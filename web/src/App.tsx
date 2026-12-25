@@ -1,0 +1,215 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { api } from "./api";
+import { Composer } from "./Composer";
+import { MessageView, type MessageActions } from "./MessageView";
+import { ChatDialog, ModelSelect, SettingsDialog, type Theme } from "./SettingsDialogs";
+import { Sidebar } from "./Sidebar";
+import { activePath, versionsOf } from "./tree";
+import type { Chat, Settings, Status } from "./types";
+import { Confirm, IconButton, type ConfirmRequest } from "./ui";
+import { useChat } from "./useChat";
+
+const chatInUrl = () => location.hash.match(/^#\/chat\/(\w+)$/)?.[1] ?? null;
+const NO_VERSIONS: string[] = [];
+
+export function App() {
+  const [chatId, setChatId] = useState(chatInUrl);
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [newModel, setNewModel] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "chat" | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("sidebar") !== "closed");
+  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("theme") as Theme) ?? "system");
+  const [following, setFollowing] = useState(true);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  // --- navigation and data ---
+
+  const open = useCallback((id: string | null) => {
+    location.hash = id ? `/chat/${id}` : "/";
+    setChatId(id);
+    setEditing(null);
+    setFollowing(true);
+  }, []);
+  useEffect(() => {
+    const onHash = () => { setChatId(chatInUrl()); setEditing(null); setFollowing(true); };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const fail = useCallback((error: unknown) => { setNotice(error instanceof Error ? error.message : String(error)); return false; }, []);
+  const attempt = useCallback((work: Promise<unknown>) => work.then(() => true, fail), [fail]);
+  const loadChats = useCallback(() => { api<Chat[]>("GET", "/chats").then(setChats, () => {}); }, []);
+  const loadStatus = useCallback(() => { api<Status>("GET", "/status").then(setStatus, () => {}); }, []);
+
+  const { state, online } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); } });
+
+  useEffect(() => {
+    loadChats();
+    api<Settings>("GET", "/settings").then(setSettings, fail);
+  }, [loadChats, fail]);
+  useEffect(() => {
+    loadStatus();
+    const timer = setInterval(() => !document.hidden && loadStatus(), status?.connected ? 15000 : 5000);
+    return () => clearInterval(timer);
+  }, [loadStatus, status?.connected]);
+  // A reply in another chat finishes without an event here.
+  const othersRunning = chats.some((c) => c.running && c.id !== chatId);
+  useEffect(() => {
+    if (!othersRunning) return;
+    const timer = setInterval(loadChats, 2000);
+    return () => clearInterval(timer);
+  }, [othersRunning, loadChats]);
+
+  useEffect(() => {
+    if (theme === "system") delete document.documentElement.dataset.openuiTheme;
+    else document.documentElement.dataset.openuiTheme = theme;
+    localStorage.setItem("theme", theme);
+  }, [theme]);
+  useEffect(() => localStorage.setItem("sidebar", sidebarOpen ? "open" : "closed"), [sidebarOpen]);
+  useEffect(() => { document.title = state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 8000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  // --- messages ---
+
+  const messages = state?.messages;
+  const path = useMemo(() => activePath(messages ?? [], state?.chat.active_leaf_id ?? null), [messages, state?.chat.active_leaf_id]);
+  // Versions depend on the shape of the tree, not on text that changes with every token.
+  const shape = messages?.map((m) => m.id).join() ?? "";
+  const versions = useMemo(() => versionsOf(messages ?? []), [shape]);
+  const running = !!state?.running;
+
+  const actions = useMemo<MessageActions>(() => ({
+    edit: (m, texts, regenerate) => attempt(api("PATCH", `/messages/${m.id}`, { texts, regenerate })),
+    regenerate: (m, model) => { setFollowing(true); void attempt(api("POST", `/messages/${m.id}/regenerate`, { model })); },
+    resume: (m) => { setFollowing(true); void attempt(api("POST", `/messages/${m.id}/continue`)); },
+    undoContinue: (m) => void attempt(api("POST", `/messages/${m.id}/undo-continue`)),
+    activate: (id) => void attempt(api("POST", `/messages/${id}/activate`)),
+    branch: (m) => void attempt(api<Chat>("POST", `/messages/${m.id}/branch`).then((c) => open(c.id))),
+    remove: (m) => setConfirm({
+      title: "Delete this message?", action: "Delete",
+      text: "Everything below it is deleted too. Other versions are kept. This cannot be undone.",
+      run: () => void attempt(api("DELETE", `/messages/${m.id}`)),
+    }),
+    setEditing,
+  }), [attempt, open]);
+
+  const send = async (text: string) => {
+    setFollowing(true);
+    try {
+      let id = chatId;
+      if (!id) id = (await api<Chat>("POST", "/chats", newModel ? { model: newModel } : {})).id;
+      await api("POST", `/chats/${id}/send`, { text });
+      if (!chatId) open(id);
+      return true;
+    } catch (error) {
+      return fail(error);
+    }
+  };
+  const stop = useCallback(() => { if (chatId) void attempt(api("POST", `/chats/${chatId}/stop`)); }, [chatId, attempt]);
+  const newChat = useCallback(() => { open(null); requestAnimationFrame(() => document.getElementById("composer")?.focus()); }, [open]);
+
+  // --- scrolling: follow new text only while the reader is at the end ---
+
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && following) el.scrollTop = el.scrollHeight;
+  }, [path, following]);
+  const onScroll = () => {
+    const el = scroller.current!;
+    setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 60);
+  };
+
+  // --- keyboard ---
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape" && running) return stop();
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const last = path.at(-1);
+      if (e.key.toLowerCase() === "n") newChat();
+      else if (e.key.toLowerCase() === "r" && last && !running) actions.regenerate(last);
+      else if (e.key === "ArrowUp" && !running) setEditing(path.findLast((m) => m.role === "user")?.id ?? null);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [running, path, actions, stop, newChat]);
+
+  const models = status?.models ?? [];
+  const loading = !!chatId && !state;
+  const noneLoaded = status?.connected && models.length > 0 && models.every((m) => m.loaded === false);
+
+  return (
+    <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
+      {sidebarOpen && (
+        <Sidebar chats={chats} current={chatId} onOpen={open} onNew={newChat} onSettings={() => setDialog("settings")}
+          onRename={(c, title) => void attempt(api("PATCH", `/chats/${c.id}`, { title }).then(loadChats))}
+          onPin={(c) => void attempt(api("PATCH", `/chats/${c.id}`, { pinned: !c.pinned }).then(loadChats))}
+          onDelete={(c) => setConfirm({
+            title: "Delete this chat?", action: "Delete", text: `“${c.title}” and all its versions are deleted. This cannot be undone.`,
+            run: () => void attempt(api("DELETE", `/chats/${c.id}`).then(() => { if (c.id === chatId) open(null); loadChats(); })),
+          })} />
+      )}
+      <main>
+        <header className="topbar">
+          <IconButton icon="menu" label={sidebarOpen ? "Hide chats" : "Show chats"} onClick={() => setSidebarOpen(!sidebarOpen)} />
+          <h1>{state?.chat.title ?? (loading ? "" : "New chat")}</h1>
+          <ModelSelect label="Model" models={models} empty="Loaded model" value={state ? state.chat.model ?? "" : newModel}
+            onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model: model || null })) : setNewModel(model)} />
+          <IconButton icon="sliders" label="Chat settings" disabled={!state} onClick={() => setDialog("chat")} />
+        </header>
+
+        {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}
+        {online && status && !status.connected && (
+          <div className="banner" role="status">{status.error} <button type="button" onClick={loadStatus}>Check again</button></div>
+        )}
+        {online && status?.connected && models.length === 0 && <div className="banner" role="status">LM Studio has no models yet. Download one there first.</div>}
+        {online && noneLoaded && <div className="banner" role="status">No model is loaded in LM Studio. Load one there, or pick one above to load it on first use.</div>}
+
+        <div className="scroller" ref={scroller} onScroll={onScroll}>
+          <div className="thread">
+            {path.map((m, i) => (
+              <MessageView key={m.id} message={m} versions={versions.get(m.id) ?? NO_VERSIONS} isLast={i === path.length - 1}
+                busy={running} editing={editing === m.id} models={models} actions={actions} />
+            ))}
+            {!path.length && !loading && <p className="empty">Ask something to start a chat.</p>}
+          </div>
+        </div>
+
+        <div className="dock">
+          {!following && path.length > 0 && (
+            <button type="button" className="to-end" onClick={() => setFollowing(true)}>Jump to latest</button>
+          )}
+          <Composer key={chatId ?? "new"} chatId={chatId} running={running} onSend={send} onStop={stop} />
+        </div>
+      </main>
+
+      {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
+      {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}
+      {dialog === "settings" && settings && (
+        <SettingsDialog settings={settings} models={models} theme={theme} onTheme={setTheme} onClose={() => setDialog(null)}
+          onSave={(changes) => attempt(api<Settings>("PATCH", "/settings", changes).then((next) => {
+            // The image rule is part of the page's security policy, so it needs a fresh page.
+            if (next.load_remote_images !== settings.load_remote_images) location.reload();
+            setSettings(next);
+            loadStatus();
+          }))} />
+      )}
+      {dialog === "chat" && state && (
+        <ChatDialog chat={state.chat} defaultPrompt={settings?.system_prompt ?? ""} onClose={() => setDialog(null)}
+          onSave={(changes) => attempt(api("PATCH", `/chats/${state.chat.id}`, changes))} />
+      )}
+    </div>
+  );
+}

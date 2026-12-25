@@ -1,0 +1,81 @@
+import { useEffect, useRef, useState } from "react";
+import { applyDelta } from "./tree";
+import type { Chat, Message, ServerEvent } from "./types";
+
+export type ChatState = { chat: Chat; messages: Message[]; running: string | null };
+
+type Handlers = { onNotice: (text: string) => void; onGone: () => void; onChange: () => void };
+
+/** Follows one chat over SSE. The first event is always the whole chat, also after a reconnect. */
+export function useChat(chatId: string | null, handlers: Handlers) {
+  const [state, setState] = useState<ChatState | null>(null);
+  const [online, setOnline] = useState(true);
+  const latest = useRef(handlers);
+  latest.current = handlers;
+
+  useEffect(() => {
+    setState(null);
+    if (!chatId) return;
+    let source: EventSource;
+    let retry: number | undefined;
+    let frame = 0;
+    let current: ChatState | null = null;
+    let closed = false;
+
+    // Tokens can arrive faster than the screen refreshes, so draw at most once per frame.
+    const draw = () => {
+      if (!frame) frame = requestAnimationFrame(() => ((frame = 0), setState(current)));
+    };
+    const patch = (id: string, change: (m: Message) => Message) => {
+      if (!current) return;
+      current = { ...current, messages: current.messages.map((m) => (m.id === id ? change(m) : m)) };
+      draw();
+    };
+
+    const connect = () => {
+      source = new EventSource(`/api/chats/${chatId}/events`);
+      source.onopen = () => setOnline(true);
+      source.onmessage = ({ data }) => {
+        const event = JSON.parse(data) as ServerEvent;
+        if (event.type === "state") {
+          const previous = new Map(current?.messages.map((m) => [m.id, m]));
+          current = {
+            chat: event.chat,
+            running: event.running,
+            // Keep unchanged messages as the same objects, so only real changes re-render.
+            messages: event.messages.map((m) => {
+              const old = previous.get(m.id);
+              return old && JSON.stringify(old) === JSON.stringify(m) ? old : m;
+            }),
+          };
+          cancelAnimationFrame(frame);
+          frame = 0;
+          setState(current);
+          latest.current.onChange();
+        } else if (event.type === "delta") patch(event.message_id, (m) => applyDelta(m, event));
+        else if (event.type === "phase") patch(event.message_id, (m) => ({ ...m, phase: event.phase }));
+        else if (event.type === "notice") latest.current.onNotice(event.text);
+        else if (event.type === "deleted") latest.current.onGone();
+      };
+      source.onerror = async () => {
+        if (source.readyState !== EventSource.CLOSED) return setOnline(false);
+        // The browser gave up. Find out whether the chat is gone or the server is away.
+        const code = await fetch(`/api/chats/${chatId}`).then((r) => r.status, () => 0);
+        if (closed) return;
+        if (code === 404) return latest.current.onGone();
+        setOnline(false);
+        retry = window.setTimeout(connect, 2000);
+      };
+    };
+    connect();
+    return () => {
+      closed = true;
+      source.close();
+      clearTimeout(retry);
+      cancelAnimationFrame(frame);
+    };
+  }, [chatId]);
+
+  // Never show the previous chat's messages under the new chat's name.
+  return { state: state?.chat.id === chatId ? state : null, online };
+}

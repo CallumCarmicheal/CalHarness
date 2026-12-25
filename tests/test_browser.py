@@ -1,0 +1,179 @@
+"""Drives the built app in Chromium. Screenshots go to test-output/."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import expect, sync_playwright
+
+from .fake_lmstudio import STORY
+
+SHOTS = Path(__file__).parent.parent / "test-output"
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as p:
+        installed = Path(p.chromium.executable_path).exists()
+        b = p.chromium.launch(channel=None if installed else "msedge")  # Edge comes with Windows.
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def page(browser, client):
+    SHOTS.mkdir(exist_ok=True)
+    context = browser.new_context(viewport={"width": 1600, "height": 900}, color_scheme="light")
+    context.grant_permissions(["clipboard-read", "clipboard-write"], origin=client.base)
+    page = context.new_page()
+    page.set_default_timeout(8000)
+    outside, problems = [], []
+    page.on("request", lambda r: None if r.url.startswith((client.base, "data:", "blob:")) else outside.append(r.url))
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    page.goto(client.base)
+    page.get_by_label("Model", exact=True).select_option("fake-good")
+    yield page
+    context.close()
+    assert outside == [], "the app contacted another host"
+    assert problems == []
+
+
+def say(page, text: str):
+    page.get_by_role("textbox", name="Message").fill(text)
+    page.keyboard.press("Enter")
+
+
+def last(page):
+    return page.locator("article").last
+
+
+def finished(page, text: str):
+    expect(last(page)).to_contain_text(text)
+    expect(last(page)).to_have_attribute("aria-busy", "false")
+
+
+def test_markdown_in_both_themes(page):
+    say(page, "markdown please")
+    finished(page, "Second point")
+    expect(last(page).locator("table")).to_contain_text("1249")
+    expect(last(page).locator(".stats")).to_contain_text("fake-good")
+    say(page, "think tag")
+    finished(page, "You said: think tag")
+    last(page).get_by_text("Reasoning").click()
+    expect(last(page)).to_contain_text("Tagged thoughts here.")
+    page.screenshot(path=SHOTS / "chat-light.png")
+    page.emulate_media(color_scheme="dark")
+    page.screenshot(path=SHOTS / "chat-dark.png")
+    page.set_viewport_size({"width": 3840, "height": 1080})
+    page.screenshot(path=SHOTS / "chat-ultrawide.png")
+    expect(page.get_by_role("navigation")).to_contain_text("markdown please")
+
+
+def test_versions_edit_and_reload(page):
+    say(page, "one")
+    finished(page, "You said: one")
+    last(page).get_by_role("button", name="Regenerate", exact=True).click()
+    expect(last(page)).to_contain_text("2/2")
+    finished(page, "You said: one")
+
+    last(page).get_by_role("button", name="Edit").click()
+    page.get_by_label("Message text").fill("My own **words**")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(last(page).locator("strong")).to_have_text("words")
+
+    page.get_by_role("button", name="Previous version").click()
+    expect(last(page)).to_contain_text("You said: one")
+    page.reload()
+    expect(last(page)).to_contain_text("1/2")
+    page.get_by_role("button", name="Next version").click()
+    expect(last(page)).to_contain_text("My own words")
+
+    page.keyboard.press("Alt+ArrowUp")
+    page.get_by_label("Message text").fill("uno")
+    page.screenshot(path=SHOTS / "editing.png")
+    page.get_by_role("button", name="Save and regenerate").click()
+    finished(page, "You said: uno")
+    page.locator("article").first.get_by_role("button", name="Previous version").click()
+    expect(last(page)).to_contain_text("My own words")
+
+
+def test_stop_continue_and_undo(page):
+    say(page, "slow story")
+    expect(last(page)).to_contain_text("lighthouse keeper")
+    page.keyboard.press("Escape")
+    expect(last(page)).to_contain_text("You stopped this reply")
+    page.screenshot(path=SHOTS / "stopped.png")
+    partial = last(page).locator(".content p").inner_text()
+    last(page).get_by_role("button", name="Continue", exact=True).click()
+    expect(last(page).locator(".content p")).to_have_text(STORY, timeout=20000)
+    last(page).get_by_role("button", name="Undo continue").click()
+    expect(last(page).locator(".content p")).to_have_text(partial)
+
+
+def test_reload_during_a_reply(page):
+    say(page, "slow story")
+    expect(last(page)).to_contain_text("lighthouse keeper")
+    page.reload()
+    expect(last(page)).to_have_attribute("aria-busy", "true")
+    expect(last(page).locator(".content p")).to_have_text(STORY, timeout=20000)
+
+
+def test_scrolling_up_is_respected(page):
+    page.set_viewport_size({"width": 900, "height": 420})
+    say(page, "slow count")
+    expect(last(page)).to_contain_text("150 ", timeout=20000)
+    scroller = page.locator(".scroller")
+    page.set_viewport_size({"width": 500, "height": 360})
+    expect(last(page)).to_contain_text("170 ", timeout=20000)
+    scroller.hover()
+    page.mouse.wheel(0, -2000)
+    expect(page.get_by_role("button", name="Jump to latest")).to_be_visible()
+    top = scroller.evaluate("e => e.scrollTop")
+    expect(last(page)).to_contain_text("200 ", timeout=20000)
+    assert scroller.evaluate("e => e.scrollTop") == top
+    page.get_by_role("button", name="Jump to latest").click()
+    assert scroller.evaluate("e => e.scrollHeight - e.scrollTop - e.clientHeight") < 60
+    page.keyboard.press("Escape")
+
+
+def test_other_model_delete_branch_and_chats(page):
+    say(page, "one")
+    finished(page, "You said: one")
+    last(page).get_by_role("button", name="Regenerate with another model").click()
+    page.screenshot(path=SHOTS / "model-menu.png")
+    page.get_by_role("menuitem", name="Fake Empty").click()
+    expect(last(page).locator(".stats")).to_contain_text("fake-empty")
+    last(page).get_by_role("button", name="Branch into a new chat").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("one (branch)")
+    last(page).get_by_role("button", name="Delete", exact=True).click()
+    page.get_by_role("dialog").get_by_role("button", name="Delete").click()
+    expect(page.locator("article")).to_have_count(1)
+    page.get_by_role("button", name="Delete one (branch)").click()
+    page.get_by_role("dialog").get_by_role("button", name="Delete").click()
+    expect(page.locator(".sidebar li")).to_have_count(1)
+
+
+def test_raw_html_and_bad_links_are_inert(page):
+    say(page, '<img src=x onerror=alert(1)> [bad](javascript:alert(1)) <script>alert(2)</script>')
+    finished(page, "onerror")
+    assert last(page).locator("img, script").count() == 0
+    assert not re.search("javascript", last(page).locator("a").first.get_attribute("href") or "")
+
+
+def test_errors_and_settings(page, client):
+    say(page, "too long")
+    expect(last(page).get_by_role("alert")).to_contain_text("no longer fits")
+    page.get_by_role("button", name="Chat settings").click()
+    page.get_by_label("Temperature").fill("0.3")
+    page.screenshot(path=SHOTS / "chat-settings.png")
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.screenshot(path=SHOTS / "settings.png")
+    page.get_by_label("LM Studio address").fill("http://127.0.0.1:9/v1")
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".banner")).to_contain_text("not reachable")
+    page.screenshot(path=SHOTS / "disconnected.png")
