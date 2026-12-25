@@ -1,0 +1,119 @@
+// Generates server/prompts/ from the installed OpenUI library, so the signatures cannot drift.
+// Run with: pnpm prompts
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createParser } from "@openuidev/react-lang";
+import { openuiChatLibrary as library } from "@openuidev/react-ui/genui-lib";
+
+const OUT = new URL("../../server/prompts/", import.meta.url);
+const COMPACT = `Card CardHeader TextContent Callout Image ImageGallery CodeBlock Table Col EditableTable
+  BarChart LineChart PieChart Series Tabs TabItem Accordion AccordionItem Steps StepsItem Carousel
+  ListBlock ListItem FollowUpBlock FollowUpItem Buttons Button Form FormControl Input TextArea
+  Select SelectItem DatePicker Slider CheckBoxGroup CheckBoxItem RadioGroup RadioItem SwitchGroup SwitchItem`.split(/\s+/);
+
+const HOW = `## Visual replies with OpenUI
+
+You can show real interface elements in the chat: tables, charts, images, carousels, tabs, forms and buttons. You do this by writing a small language called openui-lang in a fenced code block:
+
+\`\`\`openui-lang
+root = Card([title, body])
+title = CardHeader("Hello")
+body = TextContent("Text with **markdown**.")
+\`\`\`
+
+{{MODE}}
+
+Every block is complete and stands alone. Never refer to an earlier block or write only the changed lines. To change something you showed before, write the whole block again.
+
+### Syntax
+1. One statement per line: \`name = Expression\`. The first line is \`root = Card([...])\`.
+2. An expression is a "string", a number, true, false, null, an [array], an {object: "value"}, a name, or a Component(...).
+3. Arguments go by position, never by name. Write \`Input("email", "Your email")\`, not \`Input(name: "email")\`.
+4. Leave out optional arguments (marked ?) from the end. To skip one in the middle, write null.
+5. A name may be used before the line that defines it. Every name except root must be used somewhere, or it is not shown.
+6. Strings use double quotes and stay on one line. Write \\" for a quote and \\n for a new line inside a string.
+7. No comments, no HTML, no JSX.
+
+### Honest content
+- Use only facts you know, facts from the user, or facts from a tool result. Do not make up data to fill a table or chart. If the user asks for sample data, label it as sample data.
+- Use an image address only if the user, a tool result or a source gave it to you, exactly as it was given. Never invent one. With no address, leave the image out.`;
+
+const ACTIONS = `### Actions
+The action argument of a Button or ListItem is one of:
+- \`@ToAssistant("message")\` sends that message to you as the user. Form values are sent with it.
+- \`@OpenUrl("https://...")\` opens a web page.
+A Button with no action sends its own label to you.`;
+
+const RULES = `### Notes
+- Block means any component that can stand on its own: TextContent, Callout, Image, ImageGallery, CodeBlock, Table, EditableTable, charts, Tabs, Accordion, Steps, Carousel, ListBlock, Buttons, Form, FollowUpBlock.
+- Rules is an optional object such as {required: true, email: true, minLength: 3, max: 10}.
+- Table is written by column: each Col holds the values of one column, and all columns have the same length. Use type "number" for prices and amounts.
+- A chart needs one value per label in every Series. PieChart takes the values directly.
+- Carousel takes a list of slides and each slide is a list: Carousel([[t1, img1], [t2, img2]]). All slides have the same kinds of component in the same order.
+- Form needs Buttons as its second argument. Define each FormControl on its own line. Do not put a Form inside a Form.
+- FollowUpBlock goes last, with two or three useful next questions.`;
+
+const EXAMPLES = [
+  ["User: Compare SSD, HDD and tape for storage.", `root = Card([title, table, next])
+title = CardHeader("Storage types compared")
+table = Table([Col("Type", ["SSD", "HDD", "Tape"]), Col("Access", ["Very fast", "Moderate", "Slow"]), Col("Best for", ["Programs", "Bulk files", "Archives"])])
+next = FollowUpBlock([FollowUpItem("Which one suits backups?")])`],
+  ["User: Show these as a carousel: https://example.com/a.jpg (Harbour) and https://example.com/b.jpg (Forest)", `root = Card([slides])
+slides = Carousel([[t1, i1], [t2, i2]])
+t1 = TextContent("Harbour", "large-heavy")
+i1 = Image("Harbour", "https://example.com/a.jpg")
+t2 = TextContent("Forest", "large-heavy")
+i2 = Image("Forest", "https://example.com/b.jpg")`],
+  ["User: Ask me what you need to plan a trip.", `root = Card([title, form])
+title = CardHeader("Plan a trip", "A few questions first")
+form = Form("trip", buttons, [where, pace])
+buttons = Buttons([Button("Plan it", @ToAssistant("Plan my trip"), "primary")])
+where = FormControl("Where to?", Input("destination", "City or country", "text", {required: true}))
+pace = FormControl("Pace", RadioGroup("pace", [RadioItem("Relaxed", "Few stops", "relaxed"), RadioItem("Full", "See a lot", "full")]))`],
+];
+
+const stock = library.prompt({ inlineMode: true });
+const between = (start, end) => {
+  const from = stock.indexOf(start), to = stock.indexOf(end, from);
+  if (from < 0 || to < 0) throw new Error(`The stock prompt has no "${start}" section any more`);
+  return stock.slice(from + start.length, to).trim();
+};
+const signatures = between("## Component Signatures", "## Action")
+  // The list of allowed children is the same very long union wherever it appears.
+  .replace(/\((?:[A-Z]\w+ \| ){12,}[A-Z]\w+\)/g, "Block")
+  .replace(/rules\?: \{required\?: boolean[^}]*\}/g, "rules?: Rules");
+
+const lines = new Map([...signatures.matchAll(/^([A-Z]\w+)\((.*)$/gm)].map((m) => [m[1], m[0]]));
+const missing = COMPACT.filter((name) => !lines.has(name));
+if (missing.length) throw new Error(`No signature for: ${missing.join(", ")}`);
+const compactSignatures = COMPACT.map((name) => lines.get(name)
+  .replace(/\) — .*$/, ")")
+  .replace(/, (?:value|visible)\?: \$binding<.*\)$/, ")")
+  .replace(/ActionExpression/g, "Action")
+  .replace(/, sources\?:.*\)$/, ")")).join("\n");
+
+const examples = `### Examples\n\n${EXAMPLES.map(([ask, code]) => `${ask}\n\`\`\`openui-lang\n${code}\n\`\`\``).join("\n\n")}`;
+const fullSignatures = signatures.split("\n").filter((l) => !l.includes("picsum")).join("\n");
+const prompts = {
+  compact: [HOW, `### Components\n${compactSignatures}`, RULES, ACTIONS, examples].join("\n\n"),
+  full: [HOW, `### Components\n${fullSignatures}`, RULES, ACTIONS, examples].join("\n\n"),
+};
+
+const schema = library.toJSONSchema();
+const parser = createParser(schema, "Card");
+for (const [ask, code] of EXAMPLES) {
+  const { root, meta } = parser.parse(code);
+  if (!root || meta.errors?.length || meta.unresolved?.length || meta.orphaned?.length)
+    throw new Error(`Example does not parse: ${ask}\n${JSON.stringify(meta, null, 1)}`);
+}
+const components = Object.fromEntries(Object.entries(schema.$defs)
+  .filter(([name]) => lines.has(name))
+  .map(([name, def]) => [name, { params: Object.keys(def.properties ?? {}), required: def.required ?? [] }]));
+
+mkdirSync(OUT, { recursive: true });
+for (const [name, text] of Object.entries(prompts)) {
+  writeFileSync(new URL(`openui-${name}.txt`, OUT), text + "\n");
+  console.log(`${name}: ${text.length} characters, roughly ${Math.round(text.length / 3.7)} tokens`);
+}
+writeFileSync(new URL("openui-components.json", OUT), JSON.stringify(components, null, 1) + "\n");
+console.log(`${Object.keys(components).length} components`);
+if (prompts.compact.length / 3.7 > 4000) throw new Error("The compact prompt is over its 4,000 token budget");

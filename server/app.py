@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import logging
+import socket
 import sys
+import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+import httpx2
 import uvicorn
 from sse_starlette import EventSourceResponse
 from starlette.applications import Starlette
@@ -318,15 +321,45 @@ def create_app(config: Config) -> Starlette:
     return app
 
 
+def already_running(url: str) -> bool:
+    try:
+        return httpx2.get(f"{url}/api/settings", timeout=2, trust_env=False).status_code == 200
+    except httpx2.HTTPError:
+        return False
+
+
+class Server(uvicorn.Server):
+    """Opens the browser once the server is really listening."""
+
+    open_url: str | None = None
+
+    async def startup(self, sockets=None) -> None:
+        await super().startup(sockets)
+        if self.started and self.open_url:
+            webbrowser.open(self.open_url)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx2").setLevel(logging.WARNING)
     config = Config()
-    print(f"CalHarness: http://{config.host}:{config.port}   (Ctrl+C to stop)", flush=True)
-    server = uvicorn.Server(uvicorn.Config(
+    url = f"http://{config.host}:{config.port}"
+    open_browser = "--open" in sys.argv[1:]
+    with socket.socket() as probe:
+        taken = probe.connect_ex((config.host, config.port)) == 0
+    if taken:
+        if already_running(url):
+            print(f"CalHarness is already running at {url}")
+            if open_browser:
+                webbrowser.open(url)
+            return
+        sys.exit(f"Port {config.port} is used by another program. Set CALHARNESS_PORT to a free port and try again.")
+    print(f"CalHarness: {url}   (close this window or press Ctrl+C to stop)", flush=True)
+    server = Server(uvicorn.Config(
         create_app(config), host=config.host, port=config.port,
         log_level="warning", timeout_graceful_shutdown=2, server_header=False,
     ))
+    server.open_url = url if open_browser else None
     try:
         server.run()
     except KeyboardInterrupt:

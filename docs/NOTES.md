@@ -1,0 +1,41 @@
+# Facts learned while building
+
+## The user's LM Studio
+
+- Address: `http://127.0.0.1:1652/v1` (not the default port 1234).
+- Local copy of the docs: `N:\ai\devel\LMStudio-Docs\1_developer`. Read this first; it includes
+  the API changelog.
+- Models mostly have reasoning on by default, which matters for Continue and token limits.
+
+## LM Studio API
+
+- `GET /api/v1/models` gives `loaded_instances[].config.context_length` and `capabilities`
+  (`vision`, `trained_for_tool_use`, `reasoning`). Fallback: `/v1/models`.
+- `stream_options.include_usage` works since 0.3.18. Reasoning arrives as `reasoning_content`
+  or `reasoning`, depending on the model.
+- LM Studio normalises tool names (snake_case), so generated tool names must already be snake_case.
+- API tokens are optional (`0_core/authentication.mdx`). Not supported by CalHarness yet:
+  add a masked token setting in stage 4 with the other secrets.
+- Naming a model that is not loaded makes LM Studio load it.
+
+## OpenUI (react-lang 1.4.2, react-ui 0.20.8)
+
+- `@openuidev/lang-core` sends an install-time telemetry ping from `postinstall.cjs`. pnpm never
+  runs it (`allowBuilds: false` in `web/pnpm-workspace.yaml`). Runtime telemetry is opt-in and
+  never runs in browsers. Set `OPENUI_TELEMETRY_DISABLED=1` when running build scripts.
+- Theme: set `data-openui-theme="light|dark"` on `<html>`; without it, it follows the system.
+  The app's own CSS uses the same attribute.
+- `pnpm prompts` regenerates `server/prompts/`. `{{MODE}}` in them is replaced per UI mode.
+- `scripts/openui_lint.py` is a structural check only. The browser uses the real parser.
+
+## Tests
+
+- `.venv-dev` holds pytest and Playwright; `.venv` is the small runtime environment.
+- Browser tests use installed Edge when Playwright's Chromium is missing.
+- Run the test files in parallel, one pytest process per file. They do not share state.
+
+## Continue
+
+- The app judges the first 80 characters. The check script must judge the same way, step by step;
+  judging the whole output at once hides restarts.
+- A restart can hide behind a preamble ("Certainly! ..."), so the opening is searched for too.

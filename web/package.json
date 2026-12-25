@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prompts": "node scripts/build-prompts.mjs"
   },
   "devEngines": {
     "runtime": {
