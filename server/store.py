@@ -1,0 +1,284 @@
+"""Chats, the message tree and settings. Plain functions that take a connection."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+import uuid
+from typing import Any
+
+from .config import DEFAULT_SETTINGS
+
+Conn = sqlite3.Connection
+CHAT_FIELDS = {"title", "system_prompt", "model", "ui_mode", "sampling", "pinned"}
+JSON_FIELDS = {"parts", "usage", "form_state", "undo"}
+
+
+class NotFound(Exception):
+    pass
+
+
+class Invalid(Exception):
+    pass
+
+
+def now() -> int:
+    return int(time.time() * 1000)
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex
+
+
+def _dump(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+# --- settings -------------------------------------------------------------
+
+def get_settings(c: Conn) -> dict[str, Any]:
+    stored = {r["key"]: json.loads(r["value"]) for r in c.execute("SELECT key, value FROM settings")}
+    return {k: stored.get(k, v) for k, v in DEFAULT_SETTINGS.items()}
+
+
+def set_settings(c: Conn, values: dict[str, Any]) -> dict[str, Any]:
+    for key, value in values.items():
+        if key not in DEFAULT_SETTINGS:
+            raise Invalid(f"Unknown setting: {key}")
+        if type(value) is not type(DEFAULT_SETTINGS[key]):
+            raise Invalid(f"Wrong type for setting: {key}")
+        put_value(c, key, value)
+    return get_settings(c)
+
+
+def get_value(c: Conn, key: str, default: Any = None) -> Any:
+    row = c.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return json.loads(row["value"]) if row else default
+
+
+def put_value(c: Conn, key: str, value: Any) -> None:
+    c.execute(
+        "INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, _dump(value)),
+    )
+
+
+# --- chats ----------------------------------------------------------------
+
+def _chat(row: sqlite3.Row) -> dict[str, Any]:
+    chat = dict(row)
+    chat["sampling"] = json.loads(chat["sampling"])
+    chat["pinned"] = bool(chat["pinned"])
+    chat["title_auto"] = bool(chat["title_auto"])
+    return chat
+
+
+def list_chats(c: Conn) -> list[dict[str, Any]]:
+    return [_chat(r) for r in c.execute("SELECT * FROM chats ORDER BY pinned DESC, updated_at DESC, rowid DESC")]
+
+
+def get_chat(c: Conn, chat_id: str) -> dict[str, Any]:
+    row = c.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
+    if not row:
+        raise NotFound("Chat not found")
+    return _chat(row)
+
+
+def create_chat(c: Conn, **fields: Any) -> dict[str, Any]:
+    chat_id, t = new_id(), now()
+    c.execute("INSERT INTO chats(id, created_at, updated_at) VALUES (?, ?, ?)", (chat_id, t, t))
+    return update_chat(c, chat_id, fields) if fields else get_chat(c, chat_id)
+
+
+def update_chat(c: Conn, chat_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+    get_chat(c, chat_id)
+    for key, value in fields.items():
+        if key not in CHAT_FIELDS:
+            raise Invalid(f"Unknown chat field: {key}")
+        if key == "sampling":
+            if not isinstance(value, dict):
+                raise Invalid("sampling must be an object")
+            value = _dump(value)
+        elif key == "pinned":
+            value = int(bool(value))
+        elif key == "title":
+            value = str(value).strip()
+            if not value:
+                raise Invalid("The title cannot be empty")
+            c.execute("UPDATE chats SET title_auto = 0 WHERE id = ?", (chat_id,))
+        elif value is not None and not isinstance(value, str):
+            raise Invalid(f"{key} must be text")
+        c.execute(f"UPDATE chats SET {key} = ? WHERE id = ?", (value, chat_id))
+    return get_chat(c, chat_id)
+
+
+def delete_chat(c: Conn, chat_id: str) -> None:
+    get_chat(c, chat_id)
+    c.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+
+
+def touch_chat(c: Conn, chat_id: str) -> None:
+    c.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now(), chat_id))
+
+
+def auto_title(c: Conn, chat_id: str, text: str) -> None:
+    title = " ".join(text.split())
+    if len(title) > 60:
+        title = title[:60].rsplit(" ", 1)[0] + "…"
+    if title:
+        c.execute("UPDATE chats SET title = ?, title_auto = 0 WHERE id = ? AND title_auto = 1", (title, chat_id))
+
+
+# --- messages -------------------------------------------------------------
+
+def _message(row: sqlite3.Row) -> dict[str, Any]:
+    message = dict(row)
+    for key in JSON_FIELDS:
+        message[key] = json.loads(message[key]) if message[key] else None
+    return message
+
+
+def get_message(c: Conn, message_id: str) -> dict[str, Any]:
+    row = c.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
+    if not row:
+        raise NotFound("Message not found")
+    return _message(row)
+
+
+def list_messages(c: Conn, chat_id: str) -> list[dict[str, Any]]:
+    return [_message(r) for r in c.execute("SELECT * FROM messages WHERE chat_id = ? ORDER BY seq", (chat_id,))]
+
+
+def add_message(
+    c: Conn, chat_id: str, parent_id: str | None, role: str, parts: list[dict], *,
+    status: str = "done", model: str | None = None, activate: bool = True,
+) -> dict[str, Any]:
+    if parent_id is not None and get_message(c, parent_id)["chat_id"] != chat_id:
+        raise Invalid("The parent message belongs to another chat")
+    message_id, t = new_id(), now()
+    c.execute(
+        "INSERT INTO messages(id, chat_id, parent_id, role, parts, status, model, created_at, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (message_id, chat_id, parent_id, role, _dump(parts), status, model, t, t),
+    )
+    if activate:
+        set_active_leaf(c, chat_id, message_id)
+    touch_chat(c, chat_id)
+    return get_message(c, message_id)
+
+
+def update_message(c: Conn, message_id: str, **fields: Any) -> dict[str, Any]:
+    allowed = JSON_FIELDS | {"status", "error", "model"}
+    for key, value in fields.items():
+        if key not in allowed:
+            raise Invalid(f"Unknown message field: {key}")
+        if key in JSON_FIELDS and value is not None:
+            value = _dump(value)
+        c.execute(f"UPDATE messages SET {key} = ? WHERE id = ?", (value, message_id))
+    c.execute("UPDATE messages SET updated_at = ? WHERE id = ?", (now(), message_id))
+    return get_message(c, message_id)
+
+
+def path_to(c: Conn, message_id: str | None) -> list[dict[str, Any]]:
+    """Messages from the root down to message_id."""
+    if message_id is None:
+        return []
+    rows = c.execute(
+        """WITH RECURSIVE up(id, depth) AS (
+               SELECT ?, 0
+               UNION ALL
+               SELECT m.parent_id, up.depth + 1 FROM messages m JOIN up ON m.id = up.id WHERE m.parent_id IS NOT NULL
+           )
+           SELECT m.* FROM messages m JOIN up ON m.id = up.id ORDER BY up.depth DESC""",
+        (message_id,),
+    )
+    return [_message(r) for r in rows]
+
+
+def set_active_leaf(c: Conn, chat_id: str, leaf_id: str | None) -> None:
+    """Make leaf_id current and remember, at each level above it, which child was in view."""
+    c.execute("UPDATE chats SET active_leaf_id = ? WHERE id = ?", (leaf_id, chat_id))
+    path = path_to(c, leaf_id)
+    for parent, child in zip(path, path[1:]):
+        c.execute("UPDATE messages SET selected_child_id = ? WHERE id = ?", (child["id"], parent["id"]))
+
+
+def last_position_below(c: Conn, message_id: str) -> str:
+    """Follow the last viewed branch down to a leaf, or the newest child where none was viewed."""
+    current = message_id
+    while True:
+        row = c.execute(
+            """SELECT child.id FROM messages child JOIN messages parent ON child.parent_id = parent.id
+               WHERE parent.id = ? ORDER BY (child.id = parent.selected_child_id) DESC, child.seq DESC LIMIT 1""",
+            (current,),
+        ).fetchone()
+        if not row:
+            return current
+        current = row["id"]
+
+
+def activate(c: Conn, message_id: str) -> str:
+    """Switch to this version and everything below it. Returns the chat id."""
+    message = get_message(c, message_id)
+    set_active_leaf(c, message["chat_id"], last_position_below(c, message_id))
+    return message["chat_id"]
+
+
+def edit_texts(message: dict[str, Any], texts: dict[str, str]) -> list[dict]:
+    parts = [dict(p) for p in message["parts"]]
+    for index, text in texts.items():
+        if not isinstance(text, str) or not str(index).isdigit():
+            raise Invalid("Edits must map a part number to text")
+        i = int(index)
+        if i == len(parts):
+            parts.append({"type": "text", "text": text})
+        elif i < len(parts) and parts[i]["type"] == "text":
+            parts[i]["text"] = text
+        else:
+            raise Invalid("Only text can be edited")
+    return parts
+
+
+def delete_message(c: Conn, message_id: str) -> str:
+    """Delete a message and everything below it. Returns the chat id."""
+    message = get_message(c, message_id)
+    chat_id, parent_id = message["chat_id"], message["parent_id"]
+    active = [m["id"] for m in path_to(c, get_chat(c, chat_id)["active_leaf_id"])]
+    c.execute(
+        """WITH RECURSIVE down(id) AS (
+               SELECT ? UNION ALL SELECT m.id FROM messages m JOIN down ON m.parent_id = down.id
+           ) DELETE FROM messages WHERE id IN (SELECT id FROM down)""",
+        (message_id,),
+    )
+    if message_id in active:
+        # Fall back to the nearest remaining version, otherwise to the message above.
+        sibling = c.execute(
+            "SELECT id FROM messages WHERE chat_id = ? AND parent_id IS ? ORDER BY ABS(seq - ?) LIMIT 1",
+            (chat_id, parent_id, message["seq"]),
+        ).fetchone()
+        set_active_leaf(c, chat_id, last_position_below(c, sibling["id"]) if sibling else parent_id)
+    touch_chat(c, chat_id)
+    return chat_id
+
+
+def branch_chat(c: Conn, message_id: str) -> dict[str, Any]:
+    """Copy the path up to this message into a new chat."""
+    path = path_to(c, message_id)
+    if not path:
+        raise NotFound("Message not found")
+    source = get_chat(c, path[0]["chat_id"])
+    title = source["title"] if source["title"].endswith("(branch)") else f"{source['title']} (branch)"
+    chat = create_chat(c, title=title, **{k: source[k] for k in ("system_prompt", "model", "ui_mode", "sampling")})
+    parent = None
+    for old in path:
+        status = "stopped" if old["status"] == "streaming" else old["status"]
+        copy = add_message(c, chat["id"], parent, old["role"], old["parts"], status=status, model=old["model"])
+        update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"])
+        parent = copy["id"]
+    return get_chat(c, chat["id"])
+
+
+def mark_interrupted(c: Conn) -> int:
+    """After a restart nothing can still be streaming. The saved text is kept."""
+    return c.execute("UPDATE messages SET status = 'interrupted' WHERE status = 'streaming'").rowcount

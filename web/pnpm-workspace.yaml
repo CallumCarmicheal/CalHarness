@@ -1,0 +1,3 @@
+# @openuidev/lang-core's only build script is an install-time telemetry ping. Never run it.
+allowBuilds:
+  '@openuidev/lang-core': false

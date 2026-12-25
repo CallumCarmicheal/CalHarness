@@ -1,0 +1,6 @@
+# Direct imports, pinned to the tested versions. mcp brings in the rest.
+mcp==2.4.1
+starlette==1.11.2
+uvicorn==0.58.0
+sse-starlette==4.0.2
+httpx2==2.18.2

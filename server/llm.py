@@ -1,0 +1,225 @@
+"""LM Studio client: model list and streaming chat completions."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import AsyncIterator
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+import httpx2
+
+SAMPLING_KEYS = {
+    "temperature", "top_p", "top_k", "max_tokens", "repeat_penalty",
+    "presence_penalty", "frequency_penalty", "seed", "stop",
+}
+
+
+class LLMError(Exception):
+    """A failure with a code the UI can explain."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def classify_error(text: str) -> LLMError:
+    low = text.lower()
+    if "context" in low and re.search(r"exceed|overflow|length|too (long|large|small)|not enough|greater than|limit", low):
+        return LLMError("context_exceeded", f"The conversation no longer fits in the model's context. LM Studio said: {text}")
+    if re.search(r"no models? (is |are )?(currently )?loaded|model.*not.*loaded|please load a model", low):
+        return LLMError("no_model", "No model is loaded in LM Studio. Load one, then try again.")
+    return LLMError("llm_error", f"LM Studio returned an error: {text}")
+
+
+def _error_text(raw: str) -> str:
+    try:
+        error = json.loads(raw)
+        error = error.get("error", error) if isinstance(error, dict) else error
+        return str(error.get("message", error)) if isinstance(error, dict) else str(error)
+    except ValueError:
+        return raw[:500] or "empty response"
+
+
+def _partial_suffix(text: str, tag: str) -> int:
+    """Length of the longest end of text that could be the start of tag."""
+    return next((n for n in range(min(len(tag) - 1, len(text)), 0, -1) if text.endswith(tag[:n])), 0)
+
+
+class ThinkSplitter:
+    """Separates inline <think> blocks from the reply while it streams.
+
+    Only a tag at the very start opens a block, so the word <think> later in a reply stays text.
+    Some templates put the opening tag in the prompt, so the output holds only </think>. That is
+    reported as ("retag", ""): everything sent so far was reasoning.
+    """
+
+    OPEN, CLOSE = "<think>", "</think>"
+
+    def __init__(self) -> None:
+        self.mode = "start"
+        self.buffer = ""
+        self.last = "\n"
+
+    def _emit(self, kind: str, text: str) -> list[tuple[str, str]]:
+        if not text:
+            return []
+        self.last = text[-1]
+        return [(kind, text)]
+
+    def saw_reasoning_field(self) -> None:
+        """The server separates reasoning itself, so a bare closing tag means nothing special."""
+        if self.mode in ("start", "maybe"):
+            self.mode = "after"
+
+    def feed(self, text: str) -> list[tuple[str, str]]:
+        self.buffer += text
+        out: list[tuple[str, str]] = []
+        while self.buffer:
+            if self.mode == "start":
+                stripped = self.buffer.lstrip()
+                if stripped.startswith(self.OPEN):
+                    self.buffer, self.mode = stripped[len(self.OPEN):], "think"
+                elif self.OPEN.startswith(stripped):
+                    break
+                else:
+                    self.mode = "maybe"
+            elif self.mode == "think":
+                at = self.buffer.find(self.CLOSE)
+                if at >= 0:
+                    out += self._emit("reasoning", self.buffer[:at])
+                    self.buffer, self.mode = self.buffer[at + len(self.CLOSE):], "after"
+                else:
+                    keep = _partial_suffix(self.buffer, self.CLOSE)
+                    out += self._emit("reasoning", self.buffer[: len(self.buffer) - keep])
+                    self.buffer = self.buffer[len(self.buffer) - keep:]
+                    break
+            elif self.mode == "after":
+                self.buffer = self.buffer.lstrip()
+                if self.buffer:
+                    self.mode = "text"
+            elif self.mode == "maybe":
+                at = self.buffer.find(self.CLOSE)
+                if at >= 0:
+                    before = self.buffer[:at]
+                    out += self._emit("text", before)
+                    if self.last == "\n":
+                        out.append(("retag", ""))
+                        self.buffer, self.mode = self.buffer[at + len(self.CLOSE):], "after"
+                    else:
+                        out += self._emit("text", self.CLOSE)
+                        self.buffer, self.mode = self.buffer[at + len(self.CLOSE):], "text"
+                else:
+                    keep = _partial_suffix(self.buffer, self.CLOSE)
+                    out += self._emit("text", self.buffer[: len(self.buffer) - keep])
+                    self.buffer = self.buffer[len(self.buffer) - keep:]
+                    break
+            else:
+                out += self._emit("text", self.buffer)
+                self.buffer = ""
+        return out
+
+    def finish(self) -> list[tuple[str, str]]:
+        rest, self.buffer = self.buffer, ""
+        if self.mode == "after":
+            return []
+        return self._emit("reasoning" if self.mode == "think" else "text", rest)
+
+
+class LMStudio:
+    def __init__(self) -> None:
+        # Prompt processing can take minutes on a long chat, so only connecting has a short limit.
+        self._client = httpx2.AsyncClient(timeout=httpx2.Timeout(None, connect=5.0), trust_env=False)
+
+    async def close(self) -> None:
+        await self._client.aclose()
+
+    @staticmethod
+    def native_url(base_url: str) -> str:
+        parts = urlsplit(base_url)
+        return urlunsplit((parts.scheme, parts.netloc, "/api/v1/models", "", ""))
+
+    async def models(self, base_url: str) -> list[dict[str, Any]]:
+        try:
+            try:
+                response = await self._client.get(self.native_url(base_url), timeout=5.0)
+                if response.status_code == 200 and isinstance(response.json().get("models"), list):
+                    return [m for entry in response.json()["models"] if (m := self._native_model(entry))]
+            except (ValueError, AttributeError, KeyError, TypeError):
+                pass  # An older LM Studio or another server. Use the standard endpoint.
+            response = await self._client.get(f"{base_url.rstrip('/')}/models", timeout=5.0)
+            if response.status_code != 200:
+                raise classify_error(_error_text(response.text))
+            return [
+                {"id": m["id"], "name": m["id"], "loaded": None, "context_length": None, "vision": None, "tools": None}
+                for m in response.json().get("data", [])
+                if "embed" not in m["id"].lower()
+            ]
+        except httpx2.HTTPError as error:
+            raise LLMError("unreachable", f"LM Studio is not reachable at {base_url}. Start its local server.") from error
+        except (ValueError, KeyError, TypeError) as error:
+            raise LLMError("llm_error", "LM Studio sent a model list this app does not understand.") from error
+
+    @staticmethod
+    def _native_model(entry: dict[str, Any]) -> dict[str, Any] | None:
+        if entry.get("type", "llm") != "llm":
+            return None
+        instances = entry.get("loaded_instances") or []
+        capabilities = entry.get("capabilities") or {}
+        config = instances[0].get("config", {}) if instances else {}
+        return {
+            "id": instances[0]["id"] if instances else entry["key"],
+            "name": entry.get("display_name") or entry["key"],
+            "loaded": bool(instances),
+            "context_length": config.get("context_length"),
+            "max_context_length": entry.get("max_context_length"),
+            "vision": capabilities.get("vision"),
+            "tools": capabilities.get("trained_for_tool_use"),
+        }
+
+    async def stream(self, base_url: str, body: dict[str, Any]) -> AsyncIterator[tuple[str, Any]]:
+        """Yields (kind, value): reasoning, text, retag, tool, usage, finish."""
+        body = {**body, "stream": True, "stream_options": {"include_usage": True}}
+        splitter = ThinkSplitter()
+        finished = False
+        try:
+            async with self._client.stream("POST", f"{base_url.rstrip('/')}/chat/completions", json=body) as response:
+                if response.status_code != 200:
+                    raise classify_error(_error_text((await response.aread()).decode("utf-8", "replace")))
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        finished = True
+                        break
+                    try:
+                        chunk = json.loads(data)
+                    except ValueError:
+                        continue
+                    if chunk.get("error"):
+                        raise classify_error(_error_text(data))
+                    if chunk.get("usage"):
+                        yield "usage", chunk["usage"]
+                    for choice in chunk.get("choices") or []:
+                        delta = choice.get("delta") or {}
+                        if reasoning := (delta.get("reasoning_content") or delta.get("reasoning")):
+                            splitter.saw_reasoning_field()
+                            yield "reasoning", reasoning
+                        if delta.get("content"):
+                            for item in splitter.feed(delta["content"]):
+                                yield item
+                        for call in delta.get("tool_calls") or []:
+                            yield "tool", call
+                        if choice.get("finish_reason"):
+                            finished = True
+                            yield "finish", choice["finish_reason"]
+            for item in splitter.finish():
+                yield item
+        except httpx2.ConnectError as error:
+            raise LLMError("unreachable", f"LM Studio is not reachable at {base_url}. Start its local server.") from error
+        except httpx2.HTTPError as error:
+            raise LLMError("dropped", "The connection to LM Studio was lost during the reply.") from error
+        if not finished:
+            raise LLMError("dropped", "LM Studio ended the reply early.")

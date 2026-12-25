@@ -1,0 +1,30 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@dataclass
+class Config:
+    data_dir: Path = field(default_factory=lambda: Path(os.environ.get("CALHARNESS_DATA", ROOT / "data")))
+    web_dir: Path = ROOT / "web" / "dist"
+    port: int = field(default_factory=lambda: int(os.environ.get("CALHARNESS_PORT", "8765")))
+    # Not configurable on purpose: the server can start programs through MCP.
+    host: str = "127.0.0.1"
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "chat.db"
+
+
+DEFAULT_SETTINGS = {
+    "lmstudio_url": "http://localhost:1234/v1",
+    "default_model": "",
+    "system_prompt": "",
+    "ui_mode": "auto",
+    "continue_mode": "auto",
+    "load_remote_images": True,
+}
