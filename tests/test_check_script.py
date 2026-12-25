@@ -44,14 +44,17 @@ def test_prompt_examples_are_valid(name):
     assert "picsum" not in text and not re.search("plausible|realistic data", text)
 
 
-def test_script_runs_against_the_fake(fake, tmp_path):
+@pytest.mark.parametrize("options, most", [([], 4), (["--parallel", "1"], 1)])
+def test_script_runs_against_the_fake(fake, tmp_path, options, most):
+    fake.app.state.most_active = 0
     run = subprocess.run(
         [sys.executable, "-c",
          "import sys, pathlib, scripts.check_lmstudio as c; c.REPORT = pathlib.Path(sys.argv.pop()); c.main()",
-         "--url", f"http://127.0.0.1:{fake.port}/v1", "--model", "fake-restart", str(tmp_path / "report.txt")],
+         "--url", f"http://127.0.0.1:{fake.port}/v1", "--model", "fake-restart", *options, str(tmp_path / "report.txt")],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert run.returncode == 0, run.stdout + run.stderr
     assert "Streaming: works" in run.stdout
     assert "prefill: RESTARTED the reply" in run.stdout and "instruction: continues" in run.stdout
+    assert fake.app.state.most_active == most
     assert "did NOT call the tool" in run.stdout
     assert (tmp_path / "report.txt").read_text(encoding="utf-8").startswith("SUMMARY")

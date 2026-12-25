@@ -18,6 +18,13 @@
   add a masked token setting in stage 4 with the other secrets.
 - Naming a model that is not loaded makes LM Studio load it.
 
+- Unloading a model mid-reply gives "Model unloaded by user or API request.", then "Model is unloaded."
+
+### Real-model results (partial, 25 Dec 2026, qwen3.8-27b q4_k_s)
+
+Streaming, usage and separate reasoning work. Tool calling works. Prefill continued correctly in the one
+case that ran. The model was unloaded before the other Continue cases and the OpenUI cases.
+
 ## OpenUI (react-lang 1.4.2, react-ui 0.20.8)
 
 - `@openuidev/lang-core` sends an install-time telemetry ping from `postinstall.cjs`. pnpm never

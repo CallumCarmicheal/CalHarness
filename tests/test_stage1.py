@@ -6,7 +6,7 @@ import time
 import pytest
 
 from server.db import load_migrations, migrate
-from server.llm import ThinkSplitter
+from server.llm import ThinkSplitter, classify_error
 
 from .conftest import text_of
 from .fake_lmstudio import STORY
@@ -180,3 +180,9 @@ def test_migration_keeps_data_and_makes_a_backup(tmp_path):
     with pytest.raises(RuntimeError, match="newer version"):
         migrate(conn, path, first)
     conn.close()
+
+
+@pytest.mark.parametrize("text", [  # Real LM Studio wording.
+    "Model is unloaded.", "Model unloaded by user or API request.", "No models loaded. Please load a model."])
+def test_unloaded_model_is_recognised(text):
+    assert classify_error(text).code == "no_model"

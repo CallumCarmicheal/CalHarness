@@ -1,9 +1,12 @@
 """Checks how a model in your real LM Studio behaves with CalHarness.
 
-    .venv\\Scripts\\python scripts\\check_lmstudio.py [--url http://localhost:1234/v1] [--model ID]
+    .venv\\Scripts\\python scripts\\check_lmstudio.py [--url http://localhost:1234/v1] [--model ID] [--parallel 4]
 
 It lists models, then tests streaming, tool calling, both Continue methods and OpenUI output on one
 loaded model. It never loads or unloads a model. The full output goes to data/lmstudio-check.txt.
+
+The Continue and OpenUI prompts run several at a time. LM Studio has its own limit per model ("parallel"
+in its load settings, 4 by default) and queues anything above it. The speed test always runs alone.
 """
 
 from __future__ import annotations
@@ -23,7 +26,8 @@ from server.continuation import instruction, judge  # noqa: E402
 from server.llm import LLMError, LMStudio  # noqa: E402
 
 REPORT = ROOT / "data" / "lmstudio-check.txt"
-TIMEOUT = 180
+PARALLEL = 4  # Prompts at a time, unless --parallel says otherwise.
+TIMEOUT = 900  # Seconds per reply. Reasoning models on a busy GPU are slow.
 CONTINUE_CASES = {
     "prose, cut inside a word": "Write a story of about 200 words about a lighthouse keeper. Only the story.",
     "code block": "Write a Python function that parses a CSV line with quoted fields, with comments. Only the code block.",
@@ -44,8 +48,9 @@ WEATHER = {"type": "function", "function": {
 
 
 class Checker:
-    def __init__(self, url: str):
-        self.url, self.llm = url, LMStudio()
+    def __init__(self, url: str, parallel: int = PARALLEL):
+        self.url, self.llm, self.parallel = url, LMStudio(), parallel
+        self.slots = asyncio.Semaphore(parallel)
         self.log: list[str] = []
         self.summary: list[str] = []
         self.model = ""
@@ -62,6 +67,23 @@ class Checker:
         self.summary.append(f"{name}: {text}")
 
     async def ask(self, messages: list[dict], until=None, **extra) -> dict:
+        async with self.slots:  # Waiting for a slot does not count towards the timeout.
+            return await self._ask(messages, until, **extra)
+
+    async def each(self, cases: list, work) -> list:
+        """Run work(case) for all cases side by side. A case that fails is reported and gives None."""
+
+        async def one(case):
+            try:
+                return await work(case)
+            except TimeoutError:
+                self.result(case[0], f"{case[0]}: TIMED OUT after {TIMEOUT} s")
+            except LLMError as error:
+                self.result(case[0], f"{case[0]}: FAILED, {error}")
+
+        return await asyncio.gather(*(one(case) for case in cases))
+
+    async def _ask(self, messages: list[dict], until, **extra) -> dict:
         out = {"text": "", "reasoning": "", "calls": {}, "usage": None, "finish": None, "retag": False, "first": None}
         started = time.monotonic()
         stream = self.llm.stream(self.url, {"model": self.model, "messages": messages, **extra})
@@ -144,50 +166,62 @@ class Checker:
 
     async def continuing(self, system: str) -> None:
         self.say("\nContinue (the | marks where the reply was cut)")
-        wins = {"prefill": 0, "instruction": 0}
-        for name, prompt in CONTINUE_CASES.items():
+
+        async def cut(case: tuple[str, str]) -> tuple[str, list[dict], str] | None:
+            name, prompt = case
             history = [{"role": "user", "content": prompt}]
             if name.startswith("OpenUI"):
                 history.insert(0, {"role": "system", "content": system})
             r = await self.ask(history, until=lambda o: len(o["text"]) >= 330)
             if len(r["text"]) < 200:
-                self.result(f"Continue, {name}", "skipped, the reply was too short")
-                continue
+                self.result(name, f"{name}: skipped, the reply was too short")
+                return None
             old = r["text"][:300].rstrip()
             while len(old) > 150 and not old[-3:].isalpha():  # End inside a word where possible.
                 old = old[:-1]
-            for method in wins:
-                messages = history + [{"role": "assistant", "content": old}]
-                if method == "instruction":
-                    messages.append({"role": "user", "content": instruction(old)})
-                verdict = None
+            return name, history, old
 
-                def decided(o: dict) -> bool:
-                    """Judge the text as it arrives, exactly as the app does, then collect a little more."""
-                    nonlocal verdict
-                    if verdict is None:
-                        now = judge(old, o["text"], False, method == "instruction")
-                        verdict = None if now.kind == "wait" else now
-                    return verdict is not None and (verdict.kind != "ok" or len(o["text"]) >= 400)
+        async def resume(case: tuple[str, str, list[dict], str]) -> tuple[str, bool]:
+            label, method, history, old = case
+            messages = history + [{"role": "assistant", "content": old}]
+            if method == "instruction":
+                messages.append({"role": "user", "content": instruction(old)})
+            verdict = None
 
-                r = await self.ask(messages, until=decided)
-                if verdict is None or verdict.kind == "ok":  # Judge again with all the text, to show the join.
-                    verdict = judge(old, r["text"], True, method == "instruction")
-                self.detail(f"--- {name} / {method} / {verdict.kind}\nOLD: {old}\nRAW: {r['text']}\nJOINED FROM: {verdict.text}")
-                if verdict.kind == "ok":
-                    wins[method] += 1
-                meaning = {"ok": "continues", "empty": "NOTHING returned", "restart": "RESTARTED the reply", "wait": "unclear"}
-                self.result(f"Continue, {name}, {method}", f"{method}: {meaning[verdict.kind]}")
-                if verdict.kind == "ok":
-                    self.say(f"      …{old[-45:]}|{verdict.text[:60]}…".replace("\n", "⏎"))
+            def decided(o: dict) -> bool:
+                """Judge the text as it arrives, exactly as the app does, then collect a little more."""
+                nonlocal verdict
+                if verdict is None:
+                    now = judge(old, o["text"], False, method == "instruction")
+                    verdict = None if now.kind == "wait" else now
+                return verdict is not None and (verdict.kind != "ok" or len(o["text"]) >= 400)
+
+            r = await self.ask(messages, until=decided)
+            if verdict is None or verdict.kind == "ok":  # Judge again with all the text, to show the join.
+                verdict = judge(old, r["text"], True, method == "instruction")
+            self.detail(f"--- {label} / {verdict.kind}\nOLD: {old}\nRAW: {r['text']}\nJOINED FROM: {verdict.text}")
+            meaning = {"ok": "continues", "empty": "NOTHING returned", "restart": "RESTARTED the reply", "wait": "unclear"}
+            line = f"{label}: {meaning[verdict.kind]}"
+            if verdict.kind == "ok":
+                line += f"\n      …{old[-45:]}|{verdict.text[:60]}…".replace("\n", "⏎").replace("⏎", "\n", 1)
+            self.say(f"  {line}")
+            self.summary.append(f"Continue, {label}: {meaning[verdict.kind]}")
+            return method, verdict.kind == "ok"
+
+        starts = [c for c in await self.each(list(CONTINUE_CASES.items()), cut) if c]
+        cases = [(f"{name}, {method}", method, history, old)
+                 for name, history, old in starts for method in ("prefill", "instruction")]
+        good = [method for method, ok in filter(None, await self.each(cases, resume)) if ok]
         self.say("  Read the joins above: they should flow on, with no lost or doubled words.")
-        best = "prefill" if wins["prefill"] and wins["prefill"] >= wins["instruction"] else "instruction" if wins["instruction"] else "neither"
-        self.result("Best Continue method", f"{best} (prefill {wins['prefill']}/3, instruction {wins['instruction']}/3)")
+        prefill, told = good.count("prefill"), good.count("instruction")
+        best = "neither" if not good else "prefill" if prefill >= told else "instruction"
+        self.result("Best Continue method", f"{best} (prefill {prefill}/{len(starts)}, instruction {told}/{len(starts)})")
 
     async def openui(self, system: str) -> None:
         self.say("\nOpenUI with the compact prompt")
-        good = 0
-        for name, prompt in OPENUI_CASES.items():
+
+        async def reply(case: tuple[str, str]) -> bool:
+            name, prompt = case
             r = await self.ask([{"role": "system", "content": system}, {"role": "user", "content": prompt}], max_tokens=6000)
             blocks, notes = extract(r["text"])
             problems = [e for b in blocks for e in lint(b)]
@@ -200,12 +234,14 @@ class Checker:
                 fine = not problems
                 text = "valid" if fine else "PROBLEMS: " + "; ".join(problems[:3])
                 text += f" ({'; '.join(notes)}, which the app will tolerate)" if notes else ""
-            good += fine
             self.say(f"  {name}: {text}")
+            return fine
+
+        good = sum(filter(None, await self.each(list(OPENUI_CASES.items()), reply)))
         self.result("OpenUI", f"{good} of {len(OPENUI_CASES)} replies as wanted")
 
     async def run(self, wanted: str | None) -> int:
-        self.say(f"LM Studio at {self.url}\n")
+        self.say(f"LM Studio at {self.url}, up to {self.parallel} prompts at a time\n")
         system = (ROOT / "server" / "prompts" / "openui-compact.txt").read_text(encoding="utf-8").replace(
             "{{MODE}}", "Write normal markdown for ordinary answers. Use an openui-lang block when a table, chart, "
             "image, form or other visual answer helps, and you may write markdown around it.")
@@ -237,9 +273,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Check a real LM Studio model against CalHarness.")
     parser.add_argument("--url", default="http://localhost:1234/v1")
     parser.add_argument("--model", help="model id (default: the first loaded model)")
+    parser.add_argument("--parallel", type=int, default=PARALLEL, help=f"prompts to run at a time (default: {PARALLEL})")
     args = parser.parse_args()
+    if args.parallel < 1:
+        parser.error("--parallel must be at least 1")
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.exit(asyncio.run(Checker(args.url.rstrip("/")).run(args.model)))
+    sys.exit(asyncio.run(Checker(args.url.rstrip("/"), args.parallel).run(args.model)))
 
 
 if __name__ == "__main__":

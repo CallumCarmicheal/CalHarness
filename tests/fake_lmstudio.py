@@ -100,7 +100,18 @@ async def completions(request: Request):
     delay = 0.05 if "slow" in prompt else 0.001
     limit = body.get("max_tokens") if partial is None else None
 
+    state = request.app.state
+
     async def stream():
+        state.active += 1
+        state.most_active = max(state.most_active, state.active)
+        try:
+            async for piece in reply():
+                yield piece
+        finally:
+            state.active -= 1
+
+    async def reply():
         yield chunk({"role": "assistant"})
         for i in range(0, len(reasoning), 6):
             yield chunk({"reasoning_content": reasoning[i:i + 6]})
@@ -144,6 +155,7 @@ def create_fake() -> Starlette:
         Route("/v1/chat/completions", completions, methods=["POST"]),
     ])
     app.state.requests = []
+    app.state.active = app.state.most_active = 0
     return app
 
 

@@ -28,7 +28,7 @@ def classify_error(text: str) -> LLMError:
     low = text.lower()
     if "context" in low and re.search(r"exceed|overflow|length|too (long|large|small)|not enough|greater than|limit", low):
         return LLMError("context_exceeded", f"The conversation no longer fits in the model's context. LM Studio said: {text}")
-    if re.search(r"no models? (is |are )?(currently )?loaded|model.*not.*loaded|please load a model", low):
+    if re.search(r"no models? (is |are )?(currently )?loaded|model.*not.*loaded|please load a model|model (is |was )?unloaded", low):
         return LLMError("no_model", "No model is loaded in LM Studio. Load one, then try again.")
     return LLMError("llm_error", f"LM Studio returned an error: {text}")
 
