@@ -28,3 +28,6 @@
 - [ ] More refining of the interface with the user, until they like it.
 - [ ] Stage 6: users and workspaces. **Only described (WORKSPACES.md). Wait for the user.**
 - [ ] Stage 7. Already done early: `start.bat`, `start.sh`, Host/Origin/CSP checks.
+- [x] Sixth round (26 Dec 2026): monitor page, how far the model is with the prompt and the time left, "New" line where the reader stopped,
+  spinner for running chats, new first page, a section of settings for each plugin, settings that can move to the sidebar, looks for
+  plain messages. What is next is in TODO.md. **Not tried: more than one graphics card, a card that is not from NVIDIA, LM Studio on another computer.**

@@ -13,15 +13,15 @@ function groupOf(chat: Chat): string {
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days <= 7 ? "Last 7 days" : days <= 30 ? "Last 30 days" : "Older";
 }
 
-function age(at: number): string {
+export function chatAge(at: number): string {
   const minutes = Math.floor((Date.now() - at) / 60_000);
   return minutes < 1 ? "now" : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : minutes < 525_600 ? `${Math.floor(minutes / 1440)}d` : `${Math.floor(minutes / 525_600)}y`;
 }
 
-export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onSettings, onRetitle, onExport, connection, grouped }: {
+export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onSettings, onRetitle, onExport, connection, onMonitor, grouped }: {
   chats: Chat[]; current: string | null; onOpen: (id: string, messageId?: string) => void; onNew: () => void;
   onRename: (chat: Chat, title: string) => void; onPin: (chat: Chat) => void; onDelete: (chat: Chat) => void; onImport: (file: File) => void; grouped: boolean;
-  onHide: () => void; onSettings: () => void; onRetitle: (chat: Chat) => void; onExport: (chat: Chat, kind: "md" | "json") => void; connection: { ok: boolean; text: string } | null;
+  onHide: () => void; onSettings: () => void; onRetitle: (chat: Chat) => void; onExport: (chat: Chat, kind: "md" | "json") => void; connection: { ok: boolean; text: string } | null; onMonitor: () => void;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -78,11 +78,11 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
               <>
                 <button type="button" className="chat-link" aria-current={chat.id === current ? "page" : undefined}
                   title={chat.title} onClick={() => onOpen(chat.id)} onDoubleClick={() => setRenaming(chat.id)}>
-                  {chat.running && <span className={`running-dot ${chat.needs_answer ? "asks" : ""}`} role="img"
+                  {chat.running && <span className={chat.needs_answer ? "running-dot asks" : "spinner"} role="img"
                     aria-label={chat.needs_answer ? "Needs your answer" : "Replying"} />}
                   <span>{chat.title}</span>
                 </button>
-                <time dateTime={new Date(chat.updated_at).toISOString()}>{age(chat.updated_at)}</time>
+                <time dateTime={new Date(chat.updated_at).toISOString()}>{chatAge(chat.updated_at)}</time>
                 {chat.pinned && <span className="pin-mark"><Icon name="pin" size={13} /></span>}
                 <span className="chat-tools">
                   <IconButton icon="pin" size={14} className={chat.pinned ? "pinned" : ""} aria-pressed={chat.pinned}
@@ -98,7 +98,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
       </ul>}
       <footer>
         <IconButton icon="gear" size={17} label="App settings" onClick={onSettings} />
-        {connection && <small title={connection.text}><i className={connection.ok ? "on" : ""} />{connection.text}</small>}
+        {connection && <button type="button" className="connection" title="Open the monitor" onClick={onMonitor}><i className={connection.ok ? "on" : ""} />{connection.text}</button>}
       </footer>
       <input ref={picker} type="file" accept=".json,application/json" hidden aria-label="Chat file to import"
         onChange={(e) => { if (e.target.files?.[0]) onImport(e.target.files[0]); e.target.value = ""; }} />

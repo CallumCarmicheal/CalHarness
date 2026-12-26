@@ -1,0 +1,160 @@
+"""The monitor page, the progress of reading, the line above what is new, the settings in the sidebar, and plain messages."""
+
+from __future__ import annotations
+
+import json
+
+from playwright.sync_api import expect
+
+from .test_browser import SHOTS, browser, choose_model, finished, last, page, say  # noqa: F401  (fixtures)
+from .test_browser_look import settings, too_wide, view
+from .test_monitor import EngineLog
+
+
+def test_first_page(page, client):
+    expect(page.get_by_role("heading", name="What would you like to do?")).to_be_visible()
+    page.wait_for_timeout(700)
+    page.screenshot(path=SHOTS / "first-light.png")
+    page.get_by_role("button", name="Draw a chart").click()
+    expect(page.get_by_role("textbox", name="Message")).to_have_value("Draw a chart of the planets by size")
+    page.get_by_role("textbox", name="Message").fill("")
+    say(page, "hello")
+    finished(page, "You said: hello")
+    page.keyboard.press("Alt+n")
+    page.emulate_media(color_scheme="dark")
+    page.wait_for_timeout(700)
+    page.screenshot(path=SHOTS / "first-dark.png")
+    page.set_viewport_size({"width": 430, "height": 850})
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "first-430.png")
+    assert too_wide(page, ".conversation") == []
+    page.set_viewport_size({"width": 1600, "height": 900})
+    page.locator(".recent button").click()
+    finished(page, "You said: hello")
+
+
+def test_monitor_page(page, client, tmp_path):
+    log = EngineLog(tmp_path / "lm-studio")
+    log.start(3, reused=9000)
+    log.end(3, 12000, 3000, 800)
+    say(page, "hold on " + "lighthouse " * 700)
+    log.start(4, reused=100)
+    log.progress(4, 1024, 0.5, 512)
+    # The chat says how far it is, with the time that is left at this speed.
+    expect(last(page).get_by_role("progressbar", name="Prompt read")).to_be_visible()
+    expect(last(page)).to_contain_text("512 tokens/s")
+    expect(last(page)).to_contain_text("left")
+    expect(page.locator(".sidebar .spinner")).to_be_visible()
+    page.screenshot(path=SHOTS / "reading.png")
+    page.get_by_role("button", name="Monitor", exact=True).click()
+    monitor = page.locator(".monitor")
+    expect(monitor.get_by_role("status")).to_contain_text("Reading")
+    expect(monitor.locator(".state")).to_contain_text("Reading the prompt")
+    expect(monitor.locator(".requests tbody tr")).to_have_count(2, timeout=12000)
+    expect(monitor.locator(".requests")).to_contain_text("Reply")
+    expect(monitor.locator("[data-tile=cpu] .number")).to_contain_text("%")
+    page.wait_for_timeout(5000)
+    box = monitor.locator("[data-tile=cpu] .line").bounding_box()
+    page.mouse.move(box["x"] + box["width"] - 3, box["y"] + 20)
+    expect(monitor.locator("[data-tile=cpu] .tip")).to_contain_text("%")
+    page.screenshot(path=SHOTS / "monitor-light.png")
+    monitor.get_by_label("Detailed").check()
+    page.emulate_media(color_scheme="dark")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "monitor-dark.png")
+    monitor.evaluate("e => e.scrollTo(0, 99999)")
+    page.screenshot(path=SHOTS / "monitor-dark-2.png")
+    with page.expect_download() as download:
+        monitor.get_by_role("button", name="Save snapshot").click()
+    saved = json.loads(open(download.value.path(), encoding="utf-8").read())
+    assert len(saved["requests"]) == 2 and saved["points"] and saved["hardware"]["cpu"]
+    for width in (430, 1000):
+        page.set_viewport_size({"width": width, "height": 850})
+        page.wait_for_timeout(200)
+        assert [b for b in too_wide(page, ".monitor") if "table-scroll" not in b] == []
+        page.screenshot(path=SHOTS / f"monitor-{width}.png")
+    page.reload()
+    expect(page.locator(".monitor h2")).to_have_text("Monitor")
+    page.set_viewport_size({"width": 1600, "height": 900})
+    page.get_by_role("button", name="Hide chats").click()
+    page.locator(".monitor").get_by_role("button", name="Show chats").click()
+    page.locator(".chat-link").first.click()
+    expect(page.locator("article")).to_have_count(2)
+
+
+def test_line_above_what_is_new(page, client):
+    say(page, "slow story")
+    expect(last(page)).to_contain_text("lighthouse", ignore_case=True)
+    page.wait_for_timeout(600)
+    first = page.url
+    page.keyboard.press("Alt+n")
+    expect(page.locator("article")).to_have_count(0)
+    expect(page.locator(".new-line")).to_have_count(0)
+    chat = first.rsplit("/", 1)[1]
+    expect(page.locator(".sidebar .spinner")).to_be_visible()
+    client.wait(chat)
+    expect(page.locator(".sidebar .spinner")).to_have_count(0)
+    page.locator(".chat-link").first.click()
+    line = page.get_by_role("separator", name="New since you were last here")
+    expect(line).to_be_in_viewport()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "new-line.png")
+    # Read to the end, it is gone the next time.
+    page.locator(".scroller").evaluate("e => e.scrollTo(0, e.scrollHeight)")
+    page.wait_for_timeout(200)
+    page.keyboard.press("Alt+n")
+    expect(page.locator("article")).to_have_count(0)
+    page.locator(".chat-link").first.click()
+    expect(page.locator("article")).to_have_count(2)
+    page.wait_for_timeout(200)
+    expect(line).to_have_count(0)
+    # A whole new message gets the line above it.
+    page.keyboard.press("Alt+n")
+    client.send(chat, "written elsewhere")
+    page.locator(".chat-link").first.click()
+    expect(line).to_be_visible()
+    say(page, "and here")
+    finished(page, "You said: and here")
+    expect(line).to_have_count(0)
+
+
+def test_settings_in_the_sidebar(page, client):
+    say(page, "hello")
+    finished(page, "You said: hello")
+    dialog = settings(page, "Message display")
+    dialog.get_by_role("button", name="Move to the sidebar").click()
+    expect(dialog).to_have_count(0)
+    panel = page.get_by_role("complementary", name="Settings")
+    expect(panel.get_by_label("Settings section")).to_have_value("Message display")
+    expect(panel.get_by_role("heading", name="Message display")).to_be_in_viewport()
+    # The chat is in view and follows at once.
+    panel.get_by_label("Plain", exact=True).check()
+    expect(page.locator("html")).to_have_attribute("data-plain-look", "tint")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "plain-tint.png")
+    left = page.locator(".message.user .content").bounding_box()
+    panel.get_by_label("Right", exact=True).check()
+    panel.get_by_role("switch", name="Write “You” above them").click()
+    for look in ("Accent bar", "Card", "Text only", "Soft glow"):
+        panel.get_by_label(look, exact=True).check()
+        page.screenshot(path=SHOTS / f"plain-right-{look.split()[0].lower()}.png")
+    right = page.locator(".message.user .content").bounding_box()
+    assert right["x"] > left["x"] + 200 and right["width"] < left["width"]
+    panel.get_by_role("slider", name="Space around them").fill("60")
+    assert page.locator(".message.user").evaluate("e => getComputedStyle(e).marginBottom") == "60px"
+    panel.get_by_label("Settings section").select_option("Replies")
+    expect(panel.get_by_role("heading", name="Replies")).to_be_in_viewport()
+    panel.get_by_role("radio", name="This chat").check()
+    panel.get_by_label("Search settings").fill("steps")
+    expect(panel.get_by_label("Tool steps per reply")).to_be_visible()
+    assert too_wide(page, ".inspector") == []
+    page.screenshot(path=SHOTS / "settings-docked.png")
+    panel.get_by_role("button", name="Open in a large window").click()
+    dialog = page.get_by_role("dialog", name="Settings")
+    expect(dialog.get_by_role("radio", name="This chat")).to_be_checked()
+    expect(panel).to_have_count(0)
+    dialog.get_by_role("button", name="Move to the sidebar").click()
+    page.reload()
+    expect(panel).to_be_visible()  # It stays there.
+    page.get_by_role("toolbar", name="Right sidebar").get_by_role("button", name="Settings", exact=True).click()
+    expect(panel).to_have_count(0)

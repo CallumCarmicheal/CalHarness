@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ACCENTS, COMPOSER_WIDTHS, COMPOSERS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, MESSAGES, MODES, readAppearance, SEND_KEYS, themeValues, THINKING, WIDTHS, type Appearance } from "./appearance";
+import { ACCENTS, COMPOSER_WIDTHS, COMPOSERS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, MESSAGES, MODES, PLAIN_LOOKS, PLAIN_SIDES, readAppearance, SEND_KEYS, themeValues, THINKING, WIDTHS, type Appearance } from "./appearance";
 import { THEMES, type ThemeId } from "./themes";
 import { Choice, Field, Group, Slider, Switch } from "./ui";
 
@@ -88,6 +88,14 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
       </Group>
       <Group title="Message display">
         <Choice label="Your messages" options={MESSAGES} value={look.messages} onChange={set("messages")} />
+        {look.messages === "plain" && (
+          <>
+            <Choice label="How they stand out" options={PLAIN_LOOKS} value={look.plainLook} onChange={set("plainLook")} />
+            <Choice label="Side" options={PLAIN_SIDES} value={look.plainSide} onChange={set("plainSide")} />
+            <Slider label="Space around them" value={look.plainSpace} min={0} max={60} step={2} show={(v) => `${v} px`} onChange={set("plainSpace")} />
+            <Switch label="Write “You” above them" checked={look.plainName} onChange={set("plainName")} />
+          </>
+        )}
         <Switch label="Show the model's name below replies" checked={look.showModel} onChange={set("showModel")} />
         <Switch label="Show tokens and speed below replies" checked={look.showStats} onChange={set("showStats")} />
         <Choice label="Send with" options={SEND_KEYS} value={look.sendKey} onChange={set("sendKey")} />

@@ -223,6 +223,8 @@ async def completions(request: Request):
             state.active -= 1
 
     async def reply():
+        if "hold on" in prompt:  # Like a long prompt that has to be read first.
+            await asyncio.sleep(3)
         yield chunk({"role": "assistant"})
         for i in range(0, len(reasoning), 6):
             yield chunk({"reasoning_content": reasoning[i:i + 6]})

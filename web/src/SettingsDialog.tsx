@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { AppearanceGroups } from "./AppearancePage";
 import type { Appearance } from "./appearance";
 import { Icon } from "./icons";
-import { PluginsView } from "./PluginsView";
+import { PluginGroups, pluginParts, pluginSection } from "./PluginsView";
 import { ServersView } from "./ServersView";
-import { SECTIONS, sectionInfo } from "./sections";
-import { ChatTools, countOwn, SettingsGroups, type Level } from "./SettingsViews";
+import { SECTIONS, sectionInfo, type SectionInfo } from "./sections";
+import { ChatTools, countOwn, MonitorSettings, SettingsGroups, type Level } from "./SettingsViews";
 import type { Chat, Model, PluginList, Settings } from "./types";
 import { Choice, Group, IconButton } from "./ui";
+
+type Entry = Pick<SectionInfo, "title" | "icon"> & { id: string; parts?: string[] };
 
 /** Everything that can be found in one setting: its labels, choices and current values, but no secrets. */
 function textOf(el: Element): string {
@@ -27,10 +29,10 @@ function filter(root: HTMLElement, query: string): Set<string> {
     const title = section.dataset.section!;
     const matches = (text: string) => words.every((w) => text.includes(w));
     const items = [...section.querySelectorAll<HTMLElement>(":scope > :not(header, .page), :scope > .page > :not(.servers), :scope > .page > .servers > *")];
-    const all = matches(`${title} ${sectionInfo(title)?.words ?? ""}`.toLowerCase());
+    const all = matches(`${section.querySelector("h3")?.textContent} ${sectionInfo(title)?.words ?? ""}`.toLowerCase());
     let any = all;
     for (const item of items) {
-      item.hidden = !all && !matches(`${title.toLowerCase()} ${textOf(item)}`);
+      item.hidden = !all && !matches(`${section.querySelector("h3")?.textContent?.toLowerCase()} ${textOf(item)}`);
       any ||= !item.hidden;
     }
     section.hidden = !any;
@@ -54,8 +56,12 @@ function filter(root: HTMLElement, query: string): Set<string> {
   return found;
 }
 
-export function SettingsDialog({ start, onClose, settings, models, onSave, chat, onSaveChat, look, onLook, plugins, onPlugins, chatPlugins, onChatPlugins }: {
-  start: string | null; onClose: () => void;
+/** Where the reader is, to go on at the same place in the other form. */
+export type Place = { start: string | null; scope: "general" | "chat" };
+
+/** All settings, as a large window or, `docked`, in the sidebar beside the chat. */
+export function SettingsDialog({ start, scope: first = "general", docked = false, onMove, onClose, settings, models, onSave, chat, onSaveChat, look, onLook, plugins, onPlugins, chatPlugins, onChatPlugins, onDock }: {
+  start: string | null; scope?: Place["scope"]; docked?: boolean; /** Hears the place whenever it changes. */ onMove?: (place: Place) => void; /** Puts the window in the sidebar. */ onDock?: () => void; onClose: () => void;
   /** The open chat, and how to change it. */
   chat: Chat | null; onSaveChat: (changes: Partial<Chat>) => Promise<void>; chatPlugins: PluginList | null; onChatPlugins: (list: PluginList) => void;
   settings: Settings; models: Model[]; onSave: (changes: Partial<Settings>) => Promise<void>;
@@ -66,20 +72,24 @@ export function SettingsDialog({ start, onClose, settings, models, onSave, chat,
   const content = useRef<HTMLDivElement>(null);
   /** The section that was asked for. It stays the current one until the reader scrolls on their own. */
   const wanted = useRef<string | null>(start);
-  const [current, setCurrent] = useState<string>(start ?? "LM Studio connection");
-  const [scope, setScope] = useState<"general" | "chat">("general");
+  const [current, setCurrent] = useState<string>(start ?? (first === "chat" ? "Model and prompt" : "LM Studio connection"));
+  const [scope, setScope] = useState<Place["scope"]>(first);
   const here = scope === "chat" && !!chat;
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Set<string> | null>(null);
   const [error, setError] = useState("");
+  useEffect(() => onMove?.({ start: current, scope: here ? "chat" : "general" }), [current, here]);
 
   const goTo = useCallback((title: string, smooth: boolean) => {
     const root = content.current!;
-    const el = root.querySelector<HTMLElement>(`[data-section="${title}"]`);
-    if (el) root.scrollTo({ top: el.offsetTop, behavior: smooth ? "smooth" : "instant" });
+    const el = root.querySelector<HTMLElement>(`[data-section="${title}"], [data-part="${title}"]`);
+    // Below the title that stays in view.
+    const above = el?.dataset.part ? el.parentElement!.firstElementChild!.clientHeight : 0;
+    if (el) root.scrollTo({ top: el.offsetTop - above, behavior: smooth ? "smooth" : "instant" });
   }, []);
   useEffect(() => {
-    const el = dialog.current!;
+    const el = dialog.current;
+    if (!el) return;
     el.showModal();
     return () => el.close();
   }, []);
@@ -129,46 +139,84 @@ export function SettingsDialog({ start, onClose, settings, models, onSave, chat,
     content.current!.scrollTop = 0;
   };
 
+  const groups = Object.entries(SECTIONS).map(([name, fixed]) => {
+    const sections: Entry[] = fixed.filter((s) => !here || s.chat).map((s) => ({ ...s, id: s.title }));
+    if (name === "Plugins") {
+      for (const p of (here ? chatPlugins : plugins)?.plugins.filter((p) => p.enabled) ?? []) {
+        sections.push({ id: pluginSection(p), title: p.name, icon: "plugin", parts: pluginParts(p).filter(Boolean) });
+      }
+    }
+    return { name, shown: sections.filter((s) => !found || found.has(s.id)) };
+  }).filter((g) => g.shown.length);
+  const choose = (id: string) => { wanted.current = id; setCurrent(id); goTo(id, look.motion); };
+
+  const scopes = chat ? <Choice label="Settings for" options={{ general: "All chats", chat: own ? `This chat (${own})` : "This chat" }} value={here ? "chat" : "general"} onChange={show} /> : null;
+  const search = (
+    <div className="search"><Icon name="search" size={15} />
+      <input type="search" aria-label="Search settings" placeholder="Search settings" autoFocus={!docked} value={query}
+        onChange={(e) => { wanted.current = null; setQuery(e.target.value); }}
+        onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
+    </div>
+  );
+  const page = (
+    <div className="settings-content" ref={content} onScroll={spy}>
+      <div>
+        {error && <p className="outcome error" role="alert">{error}</p>}
+        <SettingsGroups key={scope} level={level} models={models} look={look} onLook={onLook} />
+        {here ? <ChatTools level={level} /> : <><AppearanceGroups look={look} onChange={onLook} /><Group title="Tools"><ServersView /></Group><MonitorSettings settings={settings} onSave={level.onSave} /></>}
+        {here ? <PluginGroups key="plugins-chat" list={chatPlugins} onList={onChatPlugins} chat={chat!.id} general={plugins} /> : <PluginGroups key="plugins-general" list={plugins} onList={onPlugins} />}
+        {found?.size === 0 && <p className="hint nothing" role="status">No setting matches “{query.trim()}”.</p>}
+      </div>
+    </div>
+  );
+  if (docked) {
+    return (
+      <div className="settings-docked">
+        <div className="docked-head">
+          {scopes}
+          <select aria-label="Settings section" value={groups.some((g) => g.shown.some((s) => s.id === current)) ? current : ""} onChange={(e) => choose(e.target.value)}>
+            {!!found && <option value="">Found in {found.size}</option>}
+            {groups.map(({ name, shown }) => <optgroup key={name} label={name}>{shown.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}</optgroup>)}
+          </select>
+          {search}
+        </div>
+        {page}
+      </div>
+    );
+  }
+
   return (
     <dialog ref={dialog} className="settings-dialog" aria-label="Settings" onCancel={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); onClose(); } }}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <nav aria-label="Settings sections">
         <h2>Settings</h2>
         <div className="scope">
-          {chat ? <Choice label="Settings for" options={{ general: "All chats", chat: own ? `This chat (${own})` : "This chat" }} value={here ? "chat" : "general"} onChange={show} /> : null}
+          {scopes}
           <small>{!chat ? "Open a chat to give it settings of its own." : here ? `Only for “${chat.title}”. What you leave alone follows the general settings.` : "Anything marked “per chat” can differ in a chat."}</small>
         </div>
-        <div className="search"><Icon name="search" size={15} />
-          <input type="search" aria-label="Search settings" placeholder="Search settings" autoFocus value={query}
-            onChange={(e) => { wanted.current = null; setQuery(e.target.value); }}
-            onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
-        </div>
+        {search}
         <div className="sections">
-          {Object.entries(SECTIONS).map(([name, sections]) => {
-            const shown = sections.filter((s) => (!here || s.chat) && (!found || found.has(s.title)));
-            return (shown.length > 0 && (
-              <div key={name}>
-                <h3>{name}</h3>
-                {shown.map(({ title, icon }) => (
-                  <button key={title} type="button" aria-current={current === title ? "true" : undefined}
-                    onClick={() => { wanted.current = title; setCurrent(title); goTo(title, look.motion); }}><Icon name={icon} size={15} />{title}</button>
-                ))}
-              </div>
-            ));
-          })}
+          {groups.map(({ name, shown }) => (
+            <div key={name}>
+              <h3>{name}</h3>
+              {shown.map(({ id, title, icon, parts }) => (
+                <Fragment key={id}>
+                  <button type="button" aria-current={current === id ? "true" : undefined} onClick={() => choose(id)}><Icon name={icon} size={15} /><span>{title}</span></button>
+                  {!found && parts?.map((part) => (
+                    <button key={part} type="button" className="sub" onClick={() => { wanted.current = null; setCurrent(id); goTo(`${id}/${part}`, look.motion); }}>{part}</button>
+                  ))}
+                </Fragment>
+              ))}
+            </div>
+          ))}
         </div>
         <small>Changes are saved as you make them.</small>
       </nav>
-      <div className="settings-content" ref={content} onScroll={spy}>
-        <div>
-          {error && <p className="outcome error" role="alert">{error}</p>}
-          <SettingsGroups key={scope} level={level} models={models} look={look} onLook={onLook} />
-          {here ? <ChatTools level={level} /> : <><AppearanceGroups look={look} onChange={onLook} /><Group title="Tools"><ServersView /></Group></>}
-          <Group title="Plugins">{here ? <PluginsView key="chat" list={chatPlugins} onList={onChatPlugins} chat={chat!.id} general={plugins} /> : <PluginsView key="general" list={plugins} onList={onPlugins} />}</Group>
-          {found?.size === 0 && <p className="hint nothing" role="status">No setting matches “{query.trim()}”.</p>}
-        </div>
+      {page}
+      <div className="window-tools">
+        {onDock && <IconButton icon="panel" label="Move to the sidebar, beside the chat" onClick={onDock} />}
+        <IconButton icon="close" label="Close" onClick={onClose} />
       </div>
-      <IconButton icon="close" label="Close" className="close" onClick={onClose} />
     </dialog>
   );
 }

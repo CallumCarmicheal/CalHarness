@@ -9,6 +9,11 @@ from .images import pictures_folder
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def lm_studio_home() -> Path | None:
+    home = Path.home()
+    return next((p for p in (home / ".lmstudio", home / ".cache" / "lm-studio") if p.is_dir()), None)
+
+
 @dataclass
 class Config:
     data_dir: Path = field(default_factory=lambda: Path(os.environ.get("CALHARNESS_DATA", ROOT / "data")))
@@ -16,6 +21,9 @@ class Config:
     port: int = field(default_factory=lambda: int(os.environ.get("CALHARNESS_PORT", "8765")))
     # Not configurable on purpose: the server can start programs through MCP.
     host: str = "127.0.0.1"
+
+    # LM Studio's folder, for its log and its command. None turns both off.
+    lm_home: Path | None = field(default_factory=lm_studio_home)
 
     @property
     def db_path(self) -> Path:
@@ -51,6 +59,8 @@ DEFAULT_SETTINGS = {
     "max_steps": 20,
     "tool_timeout": 120,
     "tool_result_limit": 30000,
+    "monitor_log": True,
+    "monitor_seconds": 1,
 }
 
 # What a chat may set for itself, in `chats.overrides`. The system prompt, the model, visual replies and sampling

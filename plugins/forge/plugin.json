@@ -15,14 +15,14 @@
     { "labels": ["forgeui.negative", "imagegen.negative"], "title": "Negative prompt" }
   ],
   "settings": [
-    { "key": "url", "label": "Forge address", "type": "text", "default": "http://127.0.0.1:7860" },
-    { "key": "width", "label": "Width", "type": "number", "default": 1024 },
-    { "key": "height", "label": "Height", "type": "number", "default": 1024 },
-    { "key": "steps", "label": "Steps", "type": "number", "default": 25 },
-    { "key": "cfg", "label": "CFG scale", "type": "number", "default": 6 },
-    { "key": "sampler", "label": "Sampler", "type": "text", "default": "", "hint": "As Forge names it, such as Euler a. Empty uses Forge's own." },
-    { "key": "scheduler", "label": "Scheduler", "type": "text", "default": "", "hint": "Empty uses Forge's own." },
-    { "key": "prefix", "label": "Add before every prompt", "type": "long", "default": "" },
-    { "key": "negative", "label": "Add to every negative prompt", "type": "long", "default": "" }
+    { "key": "url", "group": "Connection", "label": "Forge address", "type": "text", "default": "http://127.0.0.1:7860" },
+    { "key": "width", "group": "Image", "label": "Width", "type": "number", "default": 1024 },
+    { "key": "height", "group": "Image", "label": "Height", "type": "number", "default": 1024 },
+    { "key": "steps", "group": "Image", "label": "Steps", "type": "number", "default": 25 },
+    { "key": "cfg", "group": "Image", "label": "CFG scale", "type": "number", "default": 6 },
+    { "key": "sampler", "group": "Image", "label": "Sampler", "type": "text", "default": "", "hint": "As Forge names it, such as Euler a. Empty uses Forge's own." },
+    { "key": "scheduler", "group": "Image", "label": "Scheduler", "type": "text", "default": "", "hint": "Empty uses Forge's own." },
+    { "key": "prefix", "group": "Prompts", "label": "Add before every prompt", "type": "long", "default": "" },
+    { "key": "negative", "group": "Prompts", "label": "Add to every negative prompt", "type": "long", "default": "" }
   ]
 }

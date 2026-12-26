@@ -32,7 +32,7 @@ export type Part = TextPart | ToolPart | Attachment | ContextPart;
 export type Extra = { id: string; plugin: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[];
   /** How it was made. */ data?: Record<string, string | number>; seconds?: number | null; /** The model gets it too. */ shared?: boolean };
 
-export type PluginSetting = { key: string; label: string; type: "text" | "long" | "number" | "switch" | "choice"; default: unknown; hint?: string; options?: string[] };
+export type PluginSetting = { key: string; /** A heading above it. */ group?: string; label: string; type: "text" | "long" | "number" | "switch" | "choice"; default: unknown; hint?: string; options?: string[] };
 export type Plugin = {
   id: string; name: string; description: string; bundled: boolean; enabled: boolean; ready: boolean; error: string;
   settings: PluginSetting[]; values: Record<string, unknown>; /** What the asked chat changes. */ own: { enabled?: boolean; settings?: Record<string, unknown> };
@@ -68,7 +68,12 @@ export type Message = {
   form_state: Record<string, Record<string, unknown>> | null;
   created_at: number;
   phase?: "waiting" | "thinking" | "writing" | "calling" | "approval" | "tool";
+  /** While waiting: how far the model is with the prompt, and when that was. */
+  reading?: Reading & { at: number };
 };
+
+/** Measured in this one request, so the time left is no guess from earlier ones. */
+export type Reading = { read: number; total: number; reused: number; speed: number; seconds_left: number };
 
 export type Sampling = Partial<Record<string, number>>;
 
@@ -89,7 +94,8 @@ export type Chat = {
   needs_answer?: boolean;
 };
 
-export type Model = { id: string; name: string; loaded: boolean | null; context_length: number | null; vision?: boolean | null };
+export type Model = { id: string; name: string; loaded: boolean | null; context_length: number | null; vision?: boolean | null;
+  /** How it is loaded. */ details?: { engine: string | null; architecture: string | null; size: number | null; quantization: string | null; config: Record<string, unknown> } | null };
 export type Status = { connected: boolean; models: Model[]; error: string | null };
 
 export type Settings = {
@@ -113,6 +119,8 @@ export type Settings = {
   max_steps: number;
   tool_timeout: number;
   tool_result_limit: number;
+  monitor_log: boolean;
+  monitor_seconds: number;
 };
 
 export type Server = {
@@ -165,6 +173,31 @@ export type ServerEvent =
   | { type: "state"; chat: Chat; messages: Message[]; running: string | null }
   | { type: "delta"; message_id: string; index: number; kind: "text" | "reasoning"; text: string }
   | { type: "part"; message_id: string; index: number; part: Part }
-  | { type: "phase"; message_id: string; phase: Message["phase"] }
+  | { type: "phase"; message_id: string; phase: Message["phase"]; reading?: Reading }
   | { type: "notice"; message_id: string; text: string }
   | { type: "deleted" };
+
+// --- the monitor ---
+export type Gpu = {
+  name: string; load: number | null; memory: { used: number; total: number } | null; temperature: number | null; fan: number | null;
+  power: number | null; power_limit: number | null; pcie: { gen: number | null; lanes: number | null; into: number | null; out: number | null };
+};
+export type Hardware = {
+  gpus: Gpu[]; cpu: { name: string; cores: number | null; threads: number | null; load: number };
+  ram: { used: number; total: number }; disk: { read: number; write: number } | null;
+};
+export type MonitorPoint = {
+  at: number; speed: number | null; load: (number | null)[]; memory: (number | null)[]; temperature: (number | null)[];
+  power: number | null; pcie: number | null; cpu: number | null; ram: number | null; disk: number | null;
+};
+/** `what` is null for a request that did not come from CalHarness. */
+export type RunningCall = { what: string | null; phase: string; tokens: number | null; speed: number | null; seconds: number; reading: Reading | null };
+export type RequestRow = {
+  id: string; ended: number; what: string | null; earlier: boolean; model: string; status: "done" | "stopped" | "error"; prompt: number | null; reused: number | null;
+  output: number | null; speed: number | null; read_speed: number | null; seconds: number | null; accepted: number | null; drafted: number | null;
+};
+export type MonitorState = {
+  state: "idle" | "reading" | "generating" | "queued" | "error"; running: RunningCall[]; queued: number; hardware: Hardware | null; models: Model[];
+  cache: { prompts: number; used: number; limit: number } | null; /** LM Studio's log is being read. */ log: boolean; point: MonitorPoint;
+  history?: MonitorPoint[]; rows?: RequestRow[];
+};

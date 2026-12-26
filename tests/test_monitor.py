@@ -1,0 +1,121 @@
+"""The monitor: LM Studio's log, our own requests, and how the two are put together."""
+
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime
+from pathlib import Path
+
+from server.hardware import Hardware
+from server.lmlog import LogReader
+
+
+class EngineLog:
+    """Writes what LM Studio's engine writes."""
+
+    def __init__(self, home: Path):
+        self.folder = home / "server-logs"
+        self.file = self.folder / "2026-12" / "2026-12-26.1.log"
+        self.file.parent.mkdir(parents=True)
+        self.file.write_text("[2026-12-26 02:45:00][DEBUG] old\n")
+
+    def write(self, *lines: str) -> None:
+        with self.file.open("a", encoding="utf-8") as f:
+            f.writelines(f"[{datetime.now():%Y-%m-%d %H:%M:%S}][DEBUG] 172.07.1 I slot {line}\n" for line in lines)
+
+    def start(self, id: int, reused: int = 0) -> None:
+        self.write(f"launch_slot_: id  1 | task {id} | processing task, is_child = 0", f"  operator(): id  1 | task {id} | cached n_tokens = {reused}, memory_seq_rm [{reused}, end)")
+
+    def progress(self, id: int, read: int, part: float, speed: float) -> None:
+        self.write(f"print_timing: id  1 | task {id} | prompt processing, n_tokens =   {read}, progress = {part:.2f}, t =   3.11 s / {speed:.2f} tokens per second",
+                   f"  operator(): id  1 | task {id} | cached n_tokens = {read}, memory_seq_rm [{read}, end)")
+
+    def end(self, id: int, total: int, read: int, output: int) -> None:
+        self.write(f"init_sampler: id  1 | task {id} | init sampler, took 0.75 ms, tokens: text = 9, total = {total}",
+                   f"print_timing: id  1 | task {id} | prompt eval time =    1000.00 ms /    {read} tokens (   12.88 ms per token,    {read:.2f} tokens per second)",
+                   f"print_timing: id  1 | task {id} |        eval time =    2000.00 ms /    {output} tokens (   76.86 ms per token,    {output / 2:.2f} tokens per second)",
+                   f"print_timing: id  1 | task {id} |       total time =    3000.00 ms /   {read + output} tokens",
+                   f"print_timing: id  1 | task {id} | draft acceptance = 0.75000 (   30 accepted /    40 generated), mean len =  2.59",
+                   f"     release: id  1 | task {id} | stop processing: n_tokens = {total + output}, truncated = 0")
+
+
+def test_log_reader(tmp_path):
+    log = EngineLog(tmp_path)
+    reader = LogReader(log.folder)
+    log.start(5, reused=1000)
+    log.progress(5, 3000, 0.30, 500)
+    assert reader.poll() == []
+    assert reader.active[5].reading() == {"read": 3000, "total": 10000, "reused": 1000, "speed": 500.0, "seconds_left": 14.0}
+    log.end(5, 10100, 9100, 90)
+    log.write("print_timing: id  1 | task 99 | a line about nothing known")
+    [task] = reader.poll()
+    assert (task.total, task.reused, task.output, task.speed, task.seconds, task.accepted, task.drafted) == (10100, 1000, 90, 45.0, 3.0, 30, 40)
+    assert not reader.active and reader.poll() == []
+    # A line that is only half there is read when the rest comes.
+    with log.file.open("a") as f:
+        f.write("[2026-12-26 02:46:00][DEBUG] 1 I slot launch_slot_: id  1 | ta")
+    reader.poll()
+    with log.file.open("a") as f:
+        f.write("sk 6 | processing task, is_child = 0\n")
+    reader.poll()
+    assert list(reader.active) == [6]
+    assert LogReader(None).poll() == [] and LogReader(tmp_path / "missing").poll() == []
+
+
+def test_hardware_never_fails():
+    hardware = Hardware()
+    hardware.sample()
+    now = hardware.sample()
+    assert 0 <= now["cpu"]["load"] <= 100 and 0 < now["ram"]["used"] < now["ram"]["total"]
+    assert isinstance(now["gpus"], list)
+
+
+def watch(client, done, seconds: float = 10) -> dict:
+    deadline = time.time() + seconds
+    with client.http.stream("GET", "/api/monitor/events") as r:
+        for line in r.iter_lines():
+            if line.startswith("data:") and done(event := json.loads(line[5:])):
+                return event
+            assert time.time() < deadline, "the monitor did not show it"
+    raise AssertionError("the monitor stopped")
+
+
+def test_progress_reaches_the_chat_and_the_table(client, tmp_path):
+    log = EngineLog(tmp_path / "lm-studio")
+    chat = client.new_chat()
+    text = "hold on " + "lighthouse " * 700
+    client.send(chat, text, wait=False)
+    # Another program's request at the same time, of quite another size.
+    log.start(70)
+    log.progress(70, 40000, 0.5, 900)
+    log.start(71, reused=100)
+    log.progress(71, 1024, 0.5, 512)
+    for _ in client.events(chat, lambda e: e.get("reading") or e["type"] == "state" and e["messages"][-1].get("reading")):
+        pass
+    # Someone who opens the chat now sees it too.
+    assert client.state(chat)["messages"][-1]["reading"] == {"read": 1024, "total": 2048, "reused": 100, "speed": 512.0, "seconds_left": 2.0}
+    event = watch(client, lambda e: any(r["what"] is None for r in e["running"]) and e["state"] == "reading")
+    assert sorted(str(r["what"]) for r in event["running"]) == ["None", "Reply"]
+    client.wait(chat)
+    prompt = client.state(chat)["messages"][-1]["usage"]["prompt_tokens"]
+    log.end(71, prompt, prompt - 100, 60)
+    log.end(70, 80000, 80000, 10)
+    event = watch(client, lambda e: len(e.get("rows", [])) == 2 and all(r["reused"] is not None for r in e["rows"]))
+    own = next(r for r in event["rows"] if r["what"] == "Reply")
+    other = next(r for r in event["rows"] if r["what"] is None)
+    assert (own["prompt"], own["reused"], own["speed"], own["status"], own["model"]) == (prompt, 100, 30.0, "done", "fake-good")
+    assert (other["prompt"], other["reused"], other["output"]) == (80000, 0, 10)
+    assert "lighthouse" not in json.dumps(event)  # Numbers only, never what was written.
+
+
+def test_without_the_log(client, tmp_path):
+    log = EngineLog(tmp_path / "lm-studio")
+    client.call("PATCH", "/api/settings", {"monitor_log": False})
+    log.start(5)
+    chat = client.new_chat()
+    client.send(chat, "hello")
+    event = watch(client, lambda e: e.get("rows") and e["hardware"])
+    assert not event["log"] and [r["what"] for r in event["rows"]] == ["Reply"] and event["rows"][0]["reused"] is None
+    assert event["state"] == "idle" and event["running"] == []
+    client.call("PATCH", "/api/settings", {"monitor_seconds": 0}, expect=400)

@@ -80,6 +80,16 @@
 Five image requests for each name, without thinking: `forgeui.positive` was used correctly in 5 of 5, `imagegen.positive` in 4 of 5 (once
 without the backticks). Too few to tell them apart, so the name was chosen for being clear. A request for code got a normal block with both.
 
+## What LM Studio tells about its work (26 Dec 2026)
+
+- The API that the chat uses says nothing while a prompt is read. `/api/v1/chat` does stream `prompt_processing.progress`, but it takes no tools of
+  our own and keeps the history itself, so it cannot be used for the chat. `return_progress` from llama.cpp is ignored.
+- `%USERPROFILE%\.lmstudio\server-logs\YYYY-MM\YYYY-MM-DD.N.log` gets a line about every 2,048 tokens with the tokens read, the share, and the speed.
+  Measured with 9,771 new tokens: lines at 3.4, 6.4, 9.6, 12.8, 14.8 and 15.7 s, first word at 15.9 s. A short prompt gets no such line.
+- `lms ps --json` has the length of the queue (0.3 s per call). `lms log stream --stats --json` prints each finished request of any program, but with
+  its text and without reused tokens, so the log file is used.
+- `GET /api/v1/models` has how each model was loaded (`loaded_instances[].config`).
+
 ## Tests
 
 - `.venv-dev` holds pytest and Playwright; `.venv` is the small runtime environment.

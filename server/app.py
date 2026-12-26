@@ -31,6 +31,7 @@ from .db import Database
 from .images import Refused, find_image
 from .llm import SAMPLING_KEYS, LLMError, LMStudio
 from .mcp_config import ConfigError
+from .monitor import Monitor
 from .plugins import PluginError, Plugins
 from .prompt import build_messages, no_images
 from .search import search
@@ -46,7 +47,7 @@ CHOICES = {
     "continue_mode": ("auto", "prefill", "instruction"),
 }
 SAMPLING_TYPES = {"stop": (str, list)}  # The others are numbers.
-RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "summary_tokens": (500, 32_000)}
+RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "summary_tokens": (500, 32_000), "monitor_seconds": (1, 10)}
 
 
 async def body_of(request: Request) -> dict[str, Any]:
@@ -94,6 +95,8 @@ class Api:
         self.llm = LMStudio()
         self.sources = Sources(self.db, config)
         self.agent = Agent(self.db, self.llm, self.sources, config.media_dir)
+        home, lms = config.lm_home, "lms.exe" if sys.platform == "win32" else "lms"
+        self.monitor = self.llm.monitor = Monitor(home and home / "server-logs", home and home / "bin" / lms, self._loaded_models)
         self.plugins = Plugins(self.db, config, self.agent.publish_state)
         self.agent.plugin_prompts = self.plugins.prompts
         self.plugins.review = self._review
@@ -107,6 +110,19 @@ class Api:
             return JSONResponse({"connected": True, "models": models, "error": None})
         except LLMError as error:
             return JSONResponse({"connected": False, "models": [], "error": str(error)})
+
+    async def _loaded_models(self) -> list[dict[str, Any]]:
+        try:
+            return await self.agent.list_models(await self.db.run(store.get_settings))
+        except LLMError:
+            return []
+
+    async def monitor_events(self, request: Request) -> Response:
+        async def stream():
+            async for event in self.monitor.subscribe():
+                yield {"data": json.dumps(event, ensure_ascii=False)}
+
+        return EventSourceResponse(stream(), ping=15)
 
     async def get_settings(self, request: Request) -> Response:
         return JSONResponse(self._shown(await self.db.run(store.get_settings)))
@@ -135,7 +151,7 @@ class Api:
         if body.get("lmstudio_token") == mcp_config.MASK:
             del body["lmstudio_token"]  # Left as it was.
         settings = await self.db.run(store.set_settings, body)
-        self.llm.token = settings["lmstudio_token"]
+        self.llm.token, self.monitor.settings = settings["lmstudio_token"], settings
         return JSONResponse(self._shown(settings))
 
     # --- chats ------------------------------------------------------------
@@ -635,6 +651,7 @@ class Api:
             Route("/api/servers/{name}", self.delete_server, methods=["DELETE"]),
             Route("/api/servers/{name}/restart", self.restart_server, methods=["POST"]),
             Route("/api/permissions", self.set_permission, methods=["PUT"]),
+            Route("/api/monitor/events", self.monitor_events),
             Route("/api/plugins", self._plugins),
             Route("/api/plugins/reload", self.reload_plugins, methods=["POST"]),
             Route("/api/plugins/{id}", self.change_plugin, methods=["PATCH"]),
@@ -662,7 +679,8 @@ def create_app(config: Config) -> Starlette:
     async def lifespan(app: Starlette):
         await api.db.open()
         await api.db.run(store.mark_interrupted)
-        api.llm.token = (await api.db.run(store.get_settings))["lmstudio_token"]
+        api.monitor.settings = await api.db.run(store.get_settings)
+        api.llm.token = api.monitor.settings["lmstudio_token"]
         await asyncio.to_thread(media.remove_unused, config.media_dir, await api.db.run(media.names_in_use))
         await api.sources.host.sync()
         await api.plugins.sync()
@@ -670,6 +688,7 @@ def create_app(config: Config) -> Starlette:
             yield
         finally:
             await api.agent.shutdown()
+            await api.monitor.close()
             await api.plugins.close()
             await api.sources.host.close()
             await api.llm.close()

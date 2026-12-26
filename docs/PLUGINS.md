@@ -32,6 +32,7 @@ turn the plugin on, and the app never downloads plugins.
 - `review` in an action is a text for the model. When the job is done, the model gets the result with that text and replies. If the chat
   has moved on, it gets the result with the next message instead. Without `review` only the user sees the result, until they press
   "Show to the model".
+- A plugin that is on has its own section in the settings. `"group": "Prompts"` on a setting puts it under that heading.
 - A chat can turn a plugin on or off and change its settings for itself. `run` gets the values that count in that chat.
 - Setting types: `text`, `long`, `number`, `switch`, and `choice` with `options`. The Plugins view builds the form.
 

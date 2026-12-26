@@ -10,7 +10,7 @@ export const toTsv = (g: Grid) => [g.columns, ...g.rows].map((r) => r.map(oneLin
 export const toCsv = (g: Grid) => [g.columns, ...g.rows].map((r) => r.map((c) => (/[",\r\n]/.test(c) ? `"${c.replaceAll('"', '""')}"` : c)).join(",")).join("\r\n");
 const short = (text: string) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
 
-function save(blob: Blob, name: string) {
+export function save(blob: Blob, name: string) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = name;

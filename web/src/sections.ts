@@ -21,7 +21,11 @@ export const SECTIONS: Record<string, SectionInfo[]> = {
   ],
   Extensions: [
     { title: "Tools", icon: "tools", words: "mcp servers permissions", chat: true, about: "Programs the model can call, and what each one is allowed to do." },
-    { title: "Plugins", icon: "plugin", words: "extensions", chat: true, about: "Extra buttons on code blocks, such as an image generator." },
+    { title: "Monitor", icon: "pulse", words: "gpu speed log", about: "What the monitor page may read, and how often it measures." },
+  ],
+  /** Each plugin that is on follows with a section of its own. */
+  Plugins: [
+    { title: "Plugins", icon: "plugin", words: "extensions", chat: true, about: "Turn plugins on and off. Each one that is on gets a section of its own below." },
   ],
 };
 const ALL = new Map(Object.values(SECTIONS).flat().map((s) => [s.title, s]));

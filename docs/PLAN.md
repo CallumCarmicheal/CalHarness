@@ -1,6 +1,6 @@
 # Build plan
 
-The full original brief is in BRIEF.md.
+The full original brief is in BRIEF.md. What is still to come is in TODO.md.
 
 The stages come from the original brief. Test and commit each stage before the next.
 

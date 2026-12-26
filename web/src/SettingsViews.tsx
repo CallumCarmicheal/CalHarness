@@ -1,39 +1,14 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ComponentPropsWithoutRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
 import type { Appearance } from "./appearance";
 import { StepsSettings } from "./AppearancePage";
 import { ModelPicker } from "./ModelPicker";
-import { PluginsView } from "./PluginsView";
+import { Area, Input } from "./fields";
+import { PluginGroups } from "./PluginsView";
 import type { Chat, Model, PluginList, Sampling, Server, ServerList, Settings } from "./types";
 import { Field, Group, Switch } from "./ui";
 
 const UI_MODES: Record<string, string> = { auto: "Auto", always: "Always", off: "Off" };
-
-type Text = { value: string | number; onSave: (value: string) => void };
-
-/** Saves when the reader is done with a field, not on every letter. */
-function useText({ value, onSave }: Text) {
-  const [text, setText] = useState(String(value));
-  const state = useRef({ text, value: String(value), onSave, valid: true });
-  Object.assign(state.current, { text, value: String(value), onSave });
-  const commit = () => {
-    const { text, value, onSave, valid } = state.current;
-    if (text !== value && valid) onSave(text);
-  };
-  useEffect(() => setText(String(value)), [value]);
-  useEffect(() => commit, []); // Closing the window with a half-finished field saves it too.
-  return {
-    value: text, onBlur: commit,
-    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { state.current.valid = e.target.validity.valid; setText(e.target.value); },
-    onKeyDown: (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => { if (e.key === "Enter" && e.currentTarget.tagName === "INPUT") commit(); },
-  };
-}
-function Input({ value, onSave, ...rest }: Text & Omit<ComponentPropsWithoutRef<"input">, "value">) {
-  return <input {...rest} {...useText({ value, onSave })} />;
-}
-function Area({ value, onSave, ...rest }: Text & Omit<ComponentPropsWithoutRef<"textarea">, "value">) {
-  return <textarea {...rest} {...useText({ value, onSave })} />;
-}
 
 /** Whose settings are shown: those for every chat, or those of the open chat. */
 export type Level = {
@@ -213,6 +188,18 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
   );
 }
 
+export function MonitorSettings({ settings, onSave }: { settings: Settings; onSave: (changes: Partial<Settings>) => void }) {
+  return (
+    <Group title="Monitor">
+      <Switch label="Read timings from LM Studio's log" hint="LM Studio only writes there how far it is with reading a prompt and how much it could reuse. This also shows the time left in a chat. Only timings are read, never what was written. It works when LM Studio runs on this computer."
+        checked={settings.monitor_log} onChange={(monitor_log) => onSave({ monitor_log })} />
+      <Field label="Seconds between measurements" hint="Nothing is measured while the monitor is closed.">
+        <Input type="number" min={1} max={10} required value={settings.monitor_seconds} onSave={(v) => onSave({ monitor_seconds: Number(v) })} />
+      </Field>
+    </Group>
+  );
+}
+
 /** Which tool servers the open chat uses. */
 export function ChatTools({ level }: { level: Level }) {
   const [servers, setServers] = useState<Server[] | null>(null);
@@ -245,7 +232,7 @@ export function ChatView({ level, models, look, onLook, plugins, general, onPlug
       <p className="hint">What you change here counts for this chat only. Everything else follows the <button type="button" className="link" onClick={onAll}>general settings</button>.</p>
       <SettingsGroups level={level} models={models} look={look} onLook={onLook} />
       <ChatTools level={level} />
-      <Group title="Plugins"><PluginsView list={plugins} onList={onPlugins} chat={level.chat!.id} general={general} /></Group>
+      <PluginGroups list={plugins} onList={onPlugins} chat={level.chat!.id} general={general} />
     </div>
   );
 }

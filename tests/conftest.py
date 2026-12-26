@@ -132,7 +132,7 @@ def start_app(tmp_path, fake):
 
     def start() -> Client:
         port = free_port()
-        served = Served(create_app(Config(data_dir=tmp_path, port=port)), port)
+        served = Served(create_app(Config(data_dir=tmp_path, port=port, lm_home=tmp_path / "lm-studio")), port)
         running.append(served)
         client = Client(port)
         client.served = served

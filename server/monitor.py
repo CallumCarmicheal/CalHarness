@@ -1,0 +1,287 @@
+"""What LM Studio and this computer are doing, for the monitor page and for the progress shown in a chat.
+
+Three sources, each optional: our own requests, LM Studio's log (lmlog.py) and the hardware (hardware.py).
+The computer is only measured while someone looks. The log is also read while a reply of ours waits for its first
+word, because it is the only place that says how far the model is with reading.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import subprocess
+import sys
+import time
+from collections import deque
+from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from .context import CHARS_PER_TOKEN, request_tokens
+from .hardware import Hardware
+from .lmlog import LogReader, Task
+
+log = logging.getLogger("calharness")
+KEPT_POINTS, KEPT_ROWS = 180, 500
+LOG_EVERY = 0.2
+ALIKE = 2.5  # How far an estimated size may be off and still be the same request.
+
+
+class Call:
+    """One request of ours."""
+
+    count = 0
+
+    def __init__(self, monitor: Monitor, what: str, body: dict[str, Any], notify: Callable[[dict], None] | None):
+        Call.count += 1
+        self.id, self.monitor, self.what, self.model, self.notify = Call.count, monitor, what, str(body.get("model", "")), notify
+        self.size = request_tokens(body.get("messages", []), body.get("tools", []))
+        self.started, self.since = time.time(), time.monotonic()
+        self.first: float | None = None
+        self.task: Task | None = None
+        self.phase, self.chunks, self.chars, self.usage = "waiting", 0, 0, {}
+        self.ticks: deque[tuple[float, float]] = deque(maxlen=400)
+
+    @property
+    def tokens(self) -> int:
+        """A piece usually is one token, but with a draft model it can be more."""
+        return max(self.chunks, round(self.chars / CHARS_PER_TOKEN))
+
+    def saw(self, kind: str, value: Any) -> None:
+        if kind == "usage":
+            self.usage = value
+        elif kind in ("text", "reasoning", "tool"):
+            self.first = self.first or time.monotonic()
+            self.phase = {"text": "writing", "reasoning": "thinking", "tool": "calling a tool"}[kind]
+            self.chunks += 1
+            self.chars += len(value) if isinstance(value, str) else len(str((value.get("function") or {}).get("arguments") or ""))
+            self.ticks.append((time.monotonic(), self.tokens))
+
+    def speed(self) -> float | None:
+        """Over the last two seconds."""
+        now = time.monotonic()
+        recent = [t for t in self.ticks if now - t[0] < 2]
+        return (recent[-1][1] - recent[0][1]) / (recent[-1][0] - recent[0][0]) if len(recent) > 2 and recent[-1][0] > recent[0][0] else None
+
+    def alike(self, tokens: int | None) -> bool:
+        return bool(tokens) and abs(math.log(tokens / max(1, self.size))) < math.log(ALIKE)
+
+
+class Monitor:
+    def __init__(self, logs: Path | None, lms: Path | None, models: Callable[[], Awaitable[list[dict[str, Any]]]]):
+        self.settings: dict[str, Any] = {}  # Set by the app, and again when they change.
+        self.hardware, self.lms, self._models = Hardware(), lms, models
+        self.log = LogReader(logs)
+        self.calls: dict[int, Call] = {}
+        self.rows: deque[dict[str, Any]] = deque(maxlen=KEPT_ROWS)
+        self.points: deque[dict[str, Any]] = deque(maxlen=KEPT_POINTS)
+        self.viewers: set[asyncio.Queue] = set()
+        self.started, self.version = time.time(), 0
+        self.queued, self.models, self._last_error = 0, [], 0.0
+        self._watch_until = 0.0
+        self._tasks: dict[str, asyncio.Task] = {}
+
+    # --- our own requests -------------------------------------------------
+
+    def begin(self, what: str, body: dict[str, Any], notify: Callable[[dict], None] | None) -> Call:
+        call = Call(self, what, body, notify)
+        self.calls[call.id] = call
+        self._read_log(2)
+        return call
+
+    def end(self, call: Call, status: str) -> None:
+        self.calls.pop(call.id, None)
+        self._read_log(2)  # The engine writes its timings just after the last word.
+        now, usage = time.time(), call.usage
+        if status == "error":
+            self._last_error = now
+        row = {
+            "id": f"own-{call.id}", "ended": now, "what": call.what, "model": call.model, "status": status, "prompt": usage.get("prompt_tokens"),
+            "output": usage.get("completion_tokens") or call.tokens, "reused": None, "read_speed": None, "seconds": round(time.monotonic() - call.since, 1),
+            "speed": round((call.tokens - 1) / (time.monotonic() - call.first), 1) if call.first and call.tokens > 2 and time.monotonic() > call.first + 0.05 else None,
+            "accepted": None, "drafted": None, "size": call.size, "logged": False,
+        }
+        seen = next((r for r in reversed(self.rows) if r["what"] is None and self._same(row, r)), None)
+        if seen:
+            self.rows.remove(seen)
+            row = self._joined(row, seen)
+        self.rows.append(row)
+        self.version += 1
+
+    @staticmethod
+    def _same(own: dict[str, Any], other: dict[str, Any]) -> bool:
+        if abs(own["ended"] - other["ended"]) > 6 or not other["prompt"]:
+            return False
+        if own["prompt"]:
+            return own["prompt"] == other["prompt"]
+        return abs(math.log(other["prompt"] / max(1, own["size"]))) < math.log(ALIKE)  # A stopped reply has no count.
+
+    @staticmethod
+    def _joined(own: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
+        found = {k: other[k] for k in ("prompt", "output", "reused", "read_speed", "speed", "accepted", "drafted") if other[k] is not None}
+        return {**own, **found, "logged": True}
+
+    # --- LM Studio's log --------------------------------------------------
+
+    def _reads_log(self) -> bool:
+        host = urlsplit(self.settings.get("lmstudio_url", "")).hostname
+        return bool(self.log.folder and self.settings.get("monitor_log", True) and host in ("localhost", "127.0.0.1", "::1"))
+
+    def _read_log(self, seconds: float) -> None:
+        """Keeps reading for this long, and for as long as something waits."""
+        self._watch_until = max(self._watch_until, time.monotonic() + seconds)
+        if self._reads_log():
+            self._keep("log", self._log_loop)
+
+    def _keep(self, name: str, work: Callable[[], Awaitable[None]]) -> None:
+        if name not in self._tasks or self._tasks[name].done():
+            self._tasks[name] = asyncio.create_task(work())
+
+    async def _log_loop(self) -> None:
+        while self._reads_log() and (self.viewers or self.calls or time.monotonic() < self._watch_until):
+            try:
+                for task in await asyncio.to_thread(self.log.poll):
+                    self._ended(task)
+                self._tell()
+            except Exception:
+                log.exception("Could not read LM Studio's log")
+                return
+            await asyncio.sleep(LOG_EVERY)
+
+    def _tell(self) -> None:
+        """Finds out which of our requests each one in the log is, and passes on how far it is."""
+        taken = {c.task.id for c in self.calls.values() if c.task}
+        for task in self.log.active.values():
+            if task.id in taken or not (task.reading() or task.exact):
+                continue
+            waiting = [c for c in self.calls.values() if not c.task and c.first is None and c.started - 2 < task.started + 1 and c.alike(task.total)]
+            if waiting:
+                min(waiting, key=lambda c: abs(math.log(task.total / max(1, c.size)))).task = task
+        for call in self.calls.values():
+            state = call.task.reading() if call.task and call.first is None else None
+            if state and call.notify and state != getattr(call, "told", None):
+                call.told = state
+                call.notify(state)
+
+    def _ended(self, task: Task) -> None:
+        stopped = task.output is None
+        row = {
+            "id": f"log-{task.id}-{int(task.ended)}", "ended": task.ended, "what": None, "model": "", "status": "stopped" if stopped else "done", "prompt": task.total,
+            "output": task.output, "reused": task.reused, "read_speed": task.read_speed, "seconds": round(task.seconds, 1) if task.seconds else None,
+            "speed": round(task.speed, 1) if task.speed else None, "accepted": task.accepted, "drafted": task.drafted, "size": 0, "logged": True,
+        }
+        own = next((r for r in reversed(self.rows) if r["what"] and not r["logged"] and self._same(r, row)), None)
+        if own:
+            self.rows[self.rows.index(own)] = self._joined(own, row)
+        else:
+            self.rows.append(row)
+        self.version += 1
+
+    # --- the page ---------------------------------------------------------
+
+    async def subscribe(self) -> AsyncIterator[dict[str, Any]]:
+        queue: asyncio.Queue = asyncio.Queue(maxsize=4)
+        self.viewers.add(queue)
+        try:
+            # After a pause the old points would stand right beside the new ones.
+            if self.points and time.time() - self.points[-1]["at"] > 15:
+                self.points.clear()
+            yield {"history": list(self.points), "rows": self._shown_rows(), **self._now(None)}
+            self._read_log(1)
+            self._keep("sample", self._sample_loop)
+            while True:
+                yield await queue.get()
+        finally:
+            self.viewers.discard(queue)
+
+    def _shown_rows(self) -> list[dict[str, Any]]:
+        rows = sorted(self.rows, key=lambda r: -r["ended"])
+        return [{k: v for k, v in r.items() if k not in ("size", "logged")} | {"earlier": r["ended"] < self.started} for r in rows]
+
+    async def _sample_loop(self) -> None:
+        turn, sent = 0, -1
+        while self.viewers:
+            began = time.monotonic()
+            try:
+                hardware = await asyncio.to_thread(self.hardware.sample)
+                if turn % 5 == 0:
+                    self.models = [m for m in await self._models() if m["loaded"] is not False]
+                if turn % 3 == 0 and (self.calls or self.log.active or self.queued):
+                    await self._ask_lms()
+            except Exception:
+                log.exception("Could not measure")
+                return
+            now = self._now(hardware)
+            self.points.append(now["point"])
+            event = {**now, **({"rows": self._shown_rows()} if self.version != sent else {})}
+            sent = self.version
+            for queue in self.viewers:
+                if queue.full():  # A sleeping tab. It gets everything again when it reconnects.
+                    queue.get_nowait()
+                queue.put_nowait(event)
+            turn += 1
+            await asyncio.sleep(max(0.1, self.settings.get("monitor_seconds", 1) - (time.monotonic() - began)))
+
+    async def _ask_lms(self) -> None:
+        """LM Studio's own tool knows the length of the queue. The API does not."""
+        if not self.lms or not self._reads_log():
+            return
+
+        def ask() -> list[dict[str, Any]]:
+            flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+            done = subprocess.run([self.lms, "ps", "--json"], capture_output=True, timeout=5, creationflags=flags, stdin=subprocess.DEVNULL)
+            return json.loads(done.stdout)
+
+        try:
+            found = [m for m in await asyncio.to_thread(ask) if isinstance(m, dict)]
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            self.lms = None  # It will not work the next time either.
+            return
+        self.queued = sum(m.get("queued") or 0 for m in found)
+        if found and all(m.get("status") == "idle" for m in found) and not self.calls:
+            self.log.forget()
+
+    def _now(self, hardware: dict[str, Any] | None) -> dict[str, Any]:
+        at = time.monotonic()
+        running = [{
+            "what": c.what, "phase": c.phase, "tokens": c.tokens, "speed": c.speed(), "seconds": round(at - c.since, 1),
+            "reading": c.task.reading() if c.task and c.first is None else None,
+        } for c in self.calls.values()]
+        # A short prompt is never matched, so what is left over is counted and not named.
+        mine = {c.task.id for c in self.calls.values() if c.task}
+        others = [t for t in self.log.active.values() if t.id not in mine] if self._reads_log() else []
+        others = others[: max(0, len(self.log.active) - len(self.calls))]
+        running += [{
+            "what": None, "phase": "writing" if t.writing else "waiting", "tokens": None, "speed": None, "seconds": round(max(0.0, time.time() - t.started), 1), "reading": t.reading(),
+        } for t in others]
+        if any(r["phase"] != "waiting" for r in running):
+            state = "generating"
+        elif running:
+            state = "reading"
+        else:
+            state = "queued" if self.queued else "error" if time.time() - self._last_error < 10 else "idle"
+        speeds = [r["speed"] for r in running if r["speed"]]
+        gpus = (hardware or {}).get("gpus") or []
+
+        def total(key: str) -> float | None:
+            found = [g[key] for g in gpus if g[key] is not None]
+            return sum(found) if found else None
+
+        point = {
+            "at": time.time(), "speed": sum(speeds) if speeds else 0 if state != "generating" or self.calls else None,
+            "load": [g["load"] for g in gpus], "memory": [g["memory"]["used"] if g["memory"] else None for g in gpus], "temperature": [g["temperature"] for g in gpus],
+            "power": total("power"), "pcie": sum((g["pcie"]["into"] or 0) for g in gpus) if gpus else None,
+            "cpu": hardware["cpu"]["load"] if hardware else None, "ram": hardware["ram"]["used"] if hardware else None,
+            "disk": hardware["disk"]["read"] if hardware and hardware["disk"] else None,
+        }
+        return {"state": state, "running": running, "queued": self.queued, "hardware": hardware, "models": self.models,
+                "cache": self.log.cache if self._reads_log() else None, "log": self._reads_log(), "point": point}
+
+    async def close(self) -> None:
+        for task in self._tasks.values():
+            task.cancel()
+        if self._tasks:
+            await asyncio.wait(self._tasks.values())

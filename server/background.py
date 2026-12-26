@@ -52,15 +52,15 @@ class Background:
             return {"max_tokens": tokens, "reasoning_effort": "none"}
         return {"max_tokens": 1500}
 
-    async def _ask(self, settings: dict[str, Any], model: str, messages: list[dict[str, str]], tokens: int) -> str:
+    async def _ask(self, settings: dict[str, Any], model: str, messages: list[dict[str, str]], tokens: int, what: str) -> str:
         body = {"model": model, "messages": messages, "temperature": 0.3, **await self._limits(settings, model, tokens)}
         text = ""
         async with asyncio.timeout(SECONDS):
-            async for kind, value in self.agent.llm.stream(settings["lmstudio_url"], body):
+            async for kind, value in self.agent.llm.stream(settings["lmstudio_url"], body, what):
                 text += value if kind == "text" else ""
         return text
 
-    async def _ask_about(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], question: str, apart: list[dict[str, str]]) -> str:
+    async def _ask_about(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], question: str, apart: list[dict[str, str]], what: str) -> str:
         """Asks something about a chat, the cheapest way. Nothing is saved.
 
         If the chat runs without thinking, it is one more question at its end: the model has just read the rest.
@@ -71,11 +71,11 @@ class Background:
         model = path[-1]["model"]
         request, _ = await self.agent.prepare(settings, chat, path, model)
         if (await self.agent.model(settings, model)).get("can_skip_thinking") and request.body.get("reasoning_effort") != "none":
-            return await self._ask(settings, model, apart, 200)
+            return await self._ask(settings, model, apart, 200, what)
         await self.agent.fit(request, [])
         body, text = {**request.body, "max_tokens": 1500, "messages": [*request.history, {"role": "user", "content": question}]}, ""
         async with asyncio.timeout(SECONDS):
-            async for kind, value in self.agent.llm.stream(request.url, body):
+            async for kind, value in self.agent.llm.stream(request.url, body, what):
                 text += value if kind == "text" else ""
         return text
 
@@ -88,7 +88,7 @@ class Background:
         settings, chat, path, wanted = await self.db.run(read)
         if not wanted or not settings["smart_titles"] or len(path) > titles.LATEST:
             return
-        if title := titles.clean(await self._ask_about(settings, chat, path, titles.ASK, titles.ask_about(path, []))):
+        if title := titles.clean(await self._ask_about(settings, chat, path, titles.ASK, titles.ask_about(path, []), "Title")):
             await self.db.run(store.smart_title, chat_id, title)
             await self.agent.publish_state(chat_id)
 
@@ -99,7 +99,7 @@ class Background:
         settings, chat, path = await self.db.run(read)
         if not settings["suggestions"] or not suggestions.wanted(path[-1]):
             return
-        if found := suggestions.clean(await self._ask_about(settings, chat, path, suggestions.ASK, suggestions.ask_about(path))):
+        if found := suggestions.clean(await self._ask_about(settings, chat, path, suggestions.ASK, suggestions.ask_about(path), "Suggestions")):
             await self.db.run(store.update_message, message_id, suggestions=found)
             await self.agent.publish_state(chat_id)
 
@@ -118,7 +118,7 @@ class Background:
             yield {"type": "ask", "model": model, "messages": messages}
             body, text = {"model": model, "messages": messages, "temperature": 0.7, **await self._limits(settings, model, 60)}, ""
             async with asyncio.timeout(SECONDS):
-                async for kind, value in self.agent.llm.stream(settings["lmstudio_url"], body):
+                async for kind, value in self.agent.llm.stream(settings["lmstudio_url"], body, "Title"):
                     if kind in ("text", "reasoning"):
                         text += value if kind == "text" else ""
                         yield {"type": "delta", "kind": kind, "text": value}
@@ -169,7 +169,7 @@ class Background:
             if not left:
                 break
             left -= 1
-            text = await self._ask(settings, model, summaries.ask_thought(question, part["text"], budget), 120)
+            text = await self._ask(settings, model, summaries.ask_thought(question, part["text"], budget), 120, "Summary")
             if summary := summaries.clean(text, 400):
                 await save(index, summary=summary)
         for start, end in summaries.runs(parts):
@@ -177,7 +177,7 @@ class Background:
             # A continued reply can have more steps than the summary knows.
             if not summaries.is_work(steps) or (steps[0].get("worked") or {}).get("steps") == len(steps):
                 continue
-            text = await self._ask(settings, model, summaries.ask_work(question, steps, budget), 60)
+            text = await self._ask(settings, model, summaries.ask_work(question, steps, budget), 60, "Summary")
             if summary := summaries.clean(text, 160):
                 await save(start, worked={"text": summary.rstrip("."), "steps": len(steps)})
 

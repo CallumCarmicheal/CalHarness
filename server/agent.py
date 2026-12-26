@@ -7,6 +7,7 @@ import logging
 import time
 import uuid
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,6 +39,7 @@ class Run:
         self.notice: str | None = None
         self.context_changed: list[str] = []
         self.phase = "waiting"
+        self.reading: dict[str, Any] | None = None  # How far the model is with the prompt.
         self.task: asyncio.Task | None = None
         self.stopping = False
         self.saved_at = 0.0
@@ -131,7 +133,7 @@ class Agent:
         if run:
             for message in messages:
                 if message["id"] == run.message_id:
-                    message.update(parts=[dict(p) for p in run.parts], status="streaming", phase=run.phase)
+                    message.update(parts=[dict(p) for p in run.parts], status="streaming", phase=run.phase, **({"reading": run.reading} if run.reading else {}))
         return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None}
 
     def publish(self, chat_id: str, event: dict[str, Any]) -> None:
@@ -263,8 +265,15 @@ class Agent:
 
     async def _set_phase(self, run: Run, phase: str) -> None:
         if run.phase != phase:
-            run.phase = phase
+            run.phase, run.reading = phase, None
             self.publish(run.chat_id, {"type": "phase", "message_id": run.message_id, "phase": phase})
+
+    def _reading(self, run: Run) -> Callable[[dict[str, Any]], None]:
+        def tell(state: dict[str, Any]) -> None:
+            run.reading = state
+            self.publish(run.chat_id, {"type": "phase", "message_id": run.message_id, "phase": "waiting", "reading": state})
+
+        return tell
 
     async def _save(self, run: Run) -> None:
         if time.monotonic() - run.saved_at >= SAVE_INTERVAL:
@@ -382,7 +391,7 @@ class Agent:
         first = len(run.parts)
         stats, finish, calls = Stats(context.request_tokens(messages, request.body.get("tools", []))), None, ToolCalls()
         try:
-            async for kind, value in self.llm.stream(request.url, {**request.body, "messages": messages}):
+            async for kind, value in self.llm.stream(request.url, {**request.body, "messages": messages}, on_reading=self._reading(run)):
                 if kind in ("text", "reasoning"):
                     stats.tick()
                     await self._set_phase(run, "writing" if kind == "text" else "thinking")
@@ -585,7 +594,7 @@ class Agent:
                 self._append(run, "text", text)
                 await self._save(run)
 
-        stream = self.llm.stream(request.url, {**request.body, "messages": history})
+        stream = self.llm.stream(request.url, {**request.body, "messages": history}, "Continue", self._reading(run))
         try:
             async for kind, value in stream:
                 if kind == "text":

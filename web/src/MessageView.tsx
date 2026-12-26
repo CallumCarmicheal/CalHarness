@@ -1,11 +1,11 @@
-import { memo, useContext, type ReactNode } from "react";
+import { memo, useContext, useEffect, useState, type ReactNode } from "react";
 import { MenuContext } from "./ContextMenu";
 import type { Appearance } from "./appearance";
 import { Attachments } from "./Attachments";
 import { Icon } from "./icons";
 import { Editor } from "./Editor";
 import { Extras } from "./Extras";
-import { Reply } from "./Reply";
+import { NewLine, Reply } from "./Reply";
 import { Steps } from "./Steps";
 import { Thinking } from "./Thinking";
 import { plainText } from "./tree";
@@ -47,12 +47,31 @@ type Props = {
   steps: Appearance["steps"];
   showModel: boolean;
   plugins: Plugin[];
+  /** Where the new text starts, when the reader was away. */ news: { part: number; chars: number } | null;
   actions: MessageActions;
 };
 
 const WAITING: Record<NonNullable<Message["phase"]>, string> = {
   waiting: "Waiting for the model…", thinking: "", calling: "Preparing a tool call…", writing: "", approval: "", tool: "",
 };
+
+/** How far the model is with the prompt. Between two reports it goes on at the speed measured in this request. */
+function ReadingPrompt({ reading: r }: { reading: NonNullable<Message["reading"]> }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 250); return () => clearInterval(timer); }, []);
+  const passed = Math.max(0, now - r.at) / 1000;
+  const read = Math.min(r.total, r.read + Math.min(passed * r.speed, 2048)); // LM Studio reports every 2,048 tokens.
+  const part = Math.min(0.99, read / r.total);
+  const left = Math.ceil(Math.max(0, r.seconds_left - passed));
+  return (
+    <div className="prompt-read">
+      <div className="waiting" role="status"><span className="shimmer">Reading the prompt</span></div>
+      <div className="bar" role="progressbar" aria-label="Prompt read" aria-valuenow={Math.round(part * 100)}><i style={{ width: `${part * 100}%` }} /></div>
+      <p><b>{Math.round(part * 100)}%</b><span>{left ? `about ${left >= 90 ? `${Math.round(left / 60)} min` : `${left} s`} left` : "almost done"}</span>
+        <span>{Math.round(r.speed).toLocaleString()} tokens/s</span><span>{Math.round(read).toLocaleString()} of {r.total.toLocaleString()} tokens</span></p>
+    </div>
+  );
+}
 
 function Outcome({ message }: { message: Message }) {
   const [code, detail] = message.error ? [message.error.split(": ", 1)[0], message.error.slice(message.error.indexOf(": ") + 2)] : [];
@@ -86,7 +105,7 @@ function Stats({ message, showModel }: { message: Message; showModel: boolean })
   );
 }
 
-export const MessageView = memo(function MessageView({ message, versions, isLast, busy, editing, models, panel, thinking, steps, showModel, plugins, actions }: Props) {
+export const MessageView = memo(function MessageView({ message, versions, isLast, busy, editing, models, panel, thinking, steps, showModel, plugins, news, actions }: Props) {
   const openMenu = useContext(MenuContext);
   const live = message.status === "streaming";
   const mine = message.role === "user";
@@ -98,13 +117,16 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
     if (part.type === "context" && !part.at) return <details key={i} className="aside"><summary>Sent with the button</summary><div>{part.text}</div></details>;
     if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, answer) => actions.decide(message.chat_id, call, answer)} />;
     if (part.type !== "text") return null;
-    return mine ? <div key={i} className="plain">{part.text}</div> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} panel={panel} plugins={plugins} />;
+    return mine ? <div key={i} className="plain">{part.text}</div> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} panel={panel} plugins={plugins} newAt={news?.part === i && news.chars ? news.chars : undefined} />;
   };
   const isStep = (p?: Part): p is TextPart | ToolPart => p?.type === "reasoning" || p?.type === "tool";
   const body: ReactNode[] = [];
   for (let i = 0; i < message.parts.length;) {
     let end = i;
     while (isStep(message.parts[end])) end++;
+    // Work that went on is not cut in two, so the line stands above all of it.
+    const inText = news?.part === i && news.chars > 0 && message.parts[i].type === "text";
+    if (news && news.part >= i && news.part < Math.max(end, i + 1) && !inText) body.push(<NewLine key="new" />);
     const run = message.parts.slice(i, end) as (TextPart | ToolPart)[];
     if (steps === "grouped" && run.length > 1 && run.some((p) => p.type === "tool")) {
       // What still goes on, or needs an answer, stays in view below the line.
@@ -147,7 +169,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
           <Attachments files={message.parts.filter((p): p is Attachment => p.type === "image" || p.type === "file")} />
           {body}
           {!!message.extras?.length && <Extras extras={message.extras} onShare={(extra, shared) => actions.share(message.id, extra, shared)} />}
-          {live && (
+          {live && message.phase === "waiting" && message.reading ? <ReadingPrompt reading={message.reading} /> : live && (
             <div className="waiting" role="status"><span className="shimmer">{WAITING[message.phase ?? "waiting"]}</span></div>
           )}
           {!live && !mine && <Outcome message={message} />}

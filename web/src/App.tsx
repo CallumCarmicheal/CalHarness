@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { AppearancePage } from "./AppearancePage";
 import { applyAppearance, charts, isDark, readAppearance, rememberedAppearance, type Appearance, COMPOSER_WIDTHS, COMPOSERS, WIDTHS } from "./appearance";
@@ -7,29 +7,28 @@ import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
 import { Inspector, Rail, VIEWS, type View } from "./Inspector";
 import { LookContext, AskContext } from "./look";
-import { SettingsDialog } from "./SettingsDialog";
+import { SettingsDialog, type Place } from "./SettingsDialog";
 import { SessionView } from "./SessionView";
 import { ContextMenus, type MenuItem } from "./ContextMenu";
 import { TitleDialog } from "./TitleDialog";
 import { ChatView } from "./SettingsViews";
 import { ModelPicker } from "./ModelPicker";
+import { MonitorPage } from "./MonitorPage";
+import { NewLine } from "./Reply";
 import { Suggestions } from "./Suggestions";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
 import type { Attachment, Chat, ChatSize, Settings, Status, Plugin, PluginList } from "./types";
 import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
+import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
+import { Welcome } from "./Welcome";
 
+const monitorInUrl = () => location.hash === "#/monitor";
 const chatInUrl = () => location.hash.match(/^#\/chat\/(\w+)$/)?.[1] ?? null;
 const NO_VERSIONS: string[] = [];
 const NO_PLUGINS: Plugin[] = [];
-const STARTERS = [
-  "Show me some of my pictures",
-  "Compare three programming languages in a table",
-  "Draw a chart of the planets by size",
-  "Explain something interesting in two paragraphs",
-];
 
 function savedView(): View | null {
   if (innerWidth <= 1100) return null; // There it would lie over the chat.
@@ -58,7 +57,7 @@ export function App() {
   const [newModel, setNewModel] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const [allSettings, setAllSettings] = useState<{ start: string | null; remoteImages: boolean } | null>(null);
+  const [allSettings, setAllSettings] = useState<Place | null>(null);
   const [retitling, setRetitling] = useState<Chat | null>(null);
   const [dialog, setDialog] = useState<"context" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -73,6 +72,9 @@ export function App() {
   const [target, setTarget] = useState<string | null>(null);
   const [size, setSize] = useState<ChatSize | null>(null);
   const [askModel, setAskModel] = useState(0);
+  /** The monitor covers the chat, which stays open behind it. */
+  const [monitor, setMonitor] = useState(monitorInUrl);
+  const [mark, setMark] = useState<Mark | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
   // --- navigation and data ---
@@ -80,12 +82,16 @@ export function App() {
   const open = useCallback((id: string | null) => {
     location.hash = id ? `/chat/${id}` : "/";
     setChatId(id);
+    setMonitor(false);
     setPanel(null);
     setEditing(null);
     setFollowing(true);
   }, []);
   useEffect(() => {
-    const onHash = () => { setChatId(chatInUrl()); setPanel(null); setEditing(null); setFollowing(true); };
+    const onHash = () => {
+      setMonitor(monitorInUrl());
+      if (monitorInUrl()) return;
+      setChatId(chatInUrl()); setPanel(null); setEditing(null); setFollowing(true); };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -100,7 +106,7 @@ export function App() {
   }, []);
   const loadStatus = useCallback(() => { api<Status>("GET", "/status").then(setStatus, () => {}); }, []);
 
-  const { state, online } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); } });
+  const { state, online, visible } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); } });
 
   useEffect(() => {
     loadChats();
@@ -142,7 +148,7 @@ export function App() {
     saving.current = window.setTimeout(() => void attempt(api("PATCH", "/settings", { appearance: next })), 400);
   };
   useEffect(() => localStorage.setItem("sidebar", sidebarOpen ? "open" : "closed"), [sidebarOpen]);
-  useEffect(() => { document.title = state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null]);
+  useEffect(() => { document.title = monitor ? "Monitor · CalHarness" : state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null, monitor]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 8000);
@@ -205,6 +211,7 @@ export function App() {
   const send = async (text: string, attachments: Attachment[], context?: string) => {
     if (mustChoose) { setAskModel((n) => n + 1); return fail(new Error("Several models are loaded. Choose the one that should answer.")); }
     setFollowing(true);
+    setMark(null);
     try {
       let id = chatId;
       if (!id) id = (await api<Chat>("POST", "/chats", newModel ? { model: newModel } : {})).id;
@@ -274,11 +281,22 @@ export function App() {
   const panelBlock = view === "visual" ? anyBlock : null;
   const shownView = view === "visual" ? null : view;
 
-  const openSettings = (start: string | null = null) => settings && setAllSettings({ start, remoteImages: settings.load_remote_images });
-  const closeSettings = () => {
-    // The image rule is part of the page's security policy, so it needs a fresh page.
-    if (settings!.load_remote_images !== allSettings!.remoteImages) location.reload();
-    setAllSettings(null);
+  /** Where the settings are open, for the way between window and sidebar. */
+  const place = useRef<Place>({ start: null, scope: "general" });
+  const onPlace = useCallback((next: Place) => { place.current = next; }, []);
+  const docked = view === "settings" && !monitor;
+  const openSettings = (start: string | null = null) => { if (view === "settings") setView(null); setAllSettings({ start, scope: "general" }); };
+  // The image rule is part of the page's security policy, so a change needs a fresh page once the settings are closed.
+  const remoteImages = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!settings) return;
+    remoteImages.current ??= settings.load_remote_images;
+    if (!allSettings && !docked && settings.load_remote_images !== remoteImages.current) location.reload();
+  }, [settings, allSettings, docked]);
+  const allProps = settings && {
+    settings, models, look, onLook: changeLook, plugins, onPlugins: setPlugins, chatPlugins, onChatPlugins: setChatPlugins, chat: state?.chat ?? null, onMove: onPlace,
+    onSaveChat: async (changes: Partial<Chat>) => { await api("PATCH", `/chats/${state!.chat.id}`, changes); },
+    onSave: async (changes: Partial<Settings>) => { setSettings(await api<Settings>("PATCH", "/settings", changes)); loadStatus(); },
   };
   const rename = (chat: Chat, title: string) => void attempt(api("PATCH", `/chats/${chat.id}`, { title }).then(loadChats));
 
@@ -287,7 +305,23 @@ export function App() {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && following) el.scrollTop = el.scrollHeight;
-  }, [path, following]);
+  }, [path, following, monitor]);
+  // Coming back to a chat, the line goes where the reader stopped. After that, all they have in view counts as read.
+  const reading = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const id = visible && !monitor ? state?.chat.id ?? null : null;
+    if (id && id !== reading.current) setMark(markFor(path, readSeen(id)));
+    reading.current = id;
+    if (id && following) saveSeen(id, seenIn(path));
+  }, [visible, monitor, state?.chat.id, path, following]);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const line = mark && el?.querySelector(".new-line");
+    if (!el || !line) return;
+    // Start at the line when there is more below it than fits.
+    const above = line.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    if (above < 0) { setFollowing(false); el.scrollTop += above - 24; }
+  }, [mark]);
   const onScroll = () => {
     const el = scroller.current!;
     setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 60);
@@ -298,9 +332,9 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector("dialog[open]")) return;
-      if (e.key === "Escape" && running) return stop();
+      if (e.key === "Escape" && running && !monitor) return stop();
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
-      const last = path.at(-1);
+      const last = monitor ? undefined : path.at(-1);
       if (e.key.toLowerCase() === "n") newChat();
       else if (e.key.toLowerCase() === "r" && last && !running) actions.regenerate(last);
       else if (e.key === "ArrowUp" && !running) setEditing(path.findLast((m) => m.role === "user")?.id ?? null);
@@ -309,7 +343,9 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [running, path, actions, stop, newChat]);
+  }, [running, path, actions, stop, newChat, monitor]);
+
+  const toggleMonitor = () => { if (monitor) open(chatId); else { location.hash = "/monitor"; setMonitor(true); if (narrow()) setSidebarOpen(false); } };
 
   const sizeMenu: MenuItem[] = [
     { heading: "Text box size" },
@@ -325,7 +361,7 @@ export function App() {
     <ContextMenus>
     <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
       {sidebarOpen && (
-        <Sidebar chats={chats} current={chatId} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
+        <Sidebar chats={chats} current={monitor ? null : chatId} onMonitor={toggleMonitor} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
           onSettings={() => openSettings()} onRetitle={setRetitling} onExport={(c, kind) => exportChat(c.id, kind)} connection={status && { ok: status.connected, text: status.connected ? "LM Studio" : "LM Studio is not connected" }}
           onOpen={(id, message) => { if (narrow()) setSidebarOpen(false); void openHit(id, message); }}
           onNew={() => { if (narrow()) setSidebarOpen(false); newChat(); }}
@@ -336,7 +372,7 @@ export function App() {
             run: () => void attempt(api("DELETE", `/chats/${c.id}`).then(() => { if (c.id === chatId) open(null); loadChats(); })),
           })} />
       )}
-      <div className="stage">
+      {monitor ? <div className="stage"><MonitorPage onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
           <header className="topbar">
             {!sidebarOpen && (
               <>
@@ -366,18 +402,18 @@ export function App() {
           <div className="scroller" ref={scroller} onScroll={onScroll}>
             <div className="thread">
               {path.map((m, i) => (
-                <MessageView key={m.id} message={m} versions={versions.get(m.id) ?? NO_VERSIONS} isLast={i === path.length - 1}
+                <Fragment key={m.id}>
+                {mark && "before" in mark && mark.before === m.id && <NewLine />}
+                <MessageView news={mark && "inside" in mark && mark.inside === m.id ? mark : null} message={m} versions={versions.get(m.id) ?? NO_VERSIONS} isLast={i === path.length - 1}
                   busy={running} editing={editing === m.id} models={models} actions={actions} thinking={look.thinking} steps={look.steps} showModel={look.showModel}
                   plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} panel={panelBlock?.message === m.id ? panelBlock.id : null} />
+                </Fragment>
               ))}
               {!running && !!path.at(-1)?.suggestions?.length && editing !== path.at(-1)!.id && (
                 <Suggestions items={path.at(-1)!.suggestions!} onSend={(text) => void send(text, [])} onEdit={composerText} />
               )}
               {!path.length && !loading && (
-                <div className="welcome">
-                  <h2>What would you like to do?</h2>
-                  <div>{STARTERS.map((text) => <button key={text} type="button" onClick={() => composerText(text)}>{text}</button>)}</div>
-                </div>
+                <Welcome chats={chats} model={status?.connected ? activeModel : undefined} onPick={composerText} onOpen={(id) => void openHit(id)} />
               )}
             </div>
           </div>
@@ -398,7 +434,8 @@ export function App() {
 
         {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} actions={actions} onClose={() => setView(null)} />}
         {shownView && (
-          <Inspector view={shownView} onClose={() => setView(null)}>
+          <Inspector key={shownView === "settings" ? "settings" : "other"} view={shownView} onClose={() => setView(null)}
+            onPopOut={shownView === "settings" ? () => { setAllSettings(place.current); setView(null); } : undefined}>
             {shownView === "session" && (
               <SessionView chat={state?.chat ?? null} path={path} model={activeModel} size={chatId ? size : null} onDetails={() => setDialog("context")} onTools={() => openSettings("Tools")}
                 onSave={(changes) => attempt(api("PATCH", `/chats/${chatId}`, changes))} />
@@ -407,18 +444,18 @@ export function App() {
               settings && <ChatView key={state.chat.id} models={models} look={look} onLook={changeLook} plugins={chatPlugins} general={plugins} onPlugins={setChatPlugins} onAll={() => openSettings()}
                 level={{ settings, chat: state.chat, here: true, onSave: () => {}, onSaveChat: (changes) => void attempt(api("PATCH", `/chats/${state.chat.id}`, changes)) }} />
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
+            {shownView === "settings" && allProps && <SettingsDialog docked start={place.current.start} scope={place.current.scope} onClose={() => setView(null)} {...allProps} />}
             {shownView === "appearance" && <AppearancePage look={look} onChange={changeLook} onAll={() => openSettings("Colours and theme")} />}
           </Inspector>
         )}
       </main>
-      </div>
-      <Rail view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={setView} onVisual={() => setView("visual")} onSettings={() => openSettings()} />
+      </div>}
+      <Rail monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} />
 
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
-      {allSettings && settings && (
-        <SettingsDialog start={allSettings.start} onClose={closeSettings} settings={settings} models={models} look={look} onLook={changeLook} plugins={plugins} onPlugins={setPlugins} chatPlugins={chatPlugins} onChatPlugins={setChatPlugins}
-          chat={state?.chat ?? null} onSaveChat={async (changes) => { await api("PATCH", `/chats/${state!.chat.id}`, changes); }}
-          onSave={async (changes) => { setSettings(await api<Settings>("PATCH", "/settings", changes)); loadStatus(); }} />
+      {allSettings && allProps && (
+        <SettingsDialog start={allSettings.start} scope={allSettings.scope} onClose={() => setAllSettings(null)} {...allProps}
+          onDock={() => { if (monitor) open(chatId); setView("settings"); setAllSettings(null); }} />
       )}
       {retitling && <TitleDialog chat={retitling} onRename={(title) => rename(retitling, title)} onClose={() => setRetitling(null)} />}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}

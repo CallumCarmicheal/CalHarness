@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import AsyncIterator
-from typing import Any
+from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx2
+
+if TYPE_CHECKING:
+    from .monitor import Monitor
 
 SAMPLING_KEYS = {
     "temperature", "top_p", "top_k", "max_tokens", "repeat_penalty",
@@ -131,6 +135,7 @@ class LMStudio:
     def __init__(self) -> None:
         # Prompt processing can take minutes on a long chat, so only connecting has a short limit.
         self.token = ""
+        self.monitor: Monitor | None = None  # Set by the app.
         self._client = httpx2.AsyncClient(timeout=httpx2.Timeout(None, connect=5.0), trust_env=False)
 
     def _headers(self) -> dict[str, str]:
@@ -180,10 +185,32 @@ class LMStudio:
             "max_context_length": entry.get("max_context_length"),
             "vision": capabilities.get("vision"),
             "tools": capabilities.get("trained_for_tool_use"),
+            "details": {
+                "engine": instances[0].get("engine"), "architecture": entry.get("architecture"), "size": entry.get("size_bytes"),
+                "quantization": (entry.get("quantization") or {}).get("name"), "config": config,
+            } if instances else None,
             "can_skip_thinking": "off" in ((capabilities.get("reasoning") or {}).get("allowed_options") or []),
         }
 
-    async def stream(self, base_url: str, body: dict[str, Any]) -> AsyncIterator[tuple[str, Any]]:
+    async def stream(self, base_url: str, body: dict[str, Any], what: str = "Reply",
+                     on_reading: Callable[[dict], None] | None = None) -> AsyncIterator[tuple[str, Any]]:
+        """Like _stream, and seen by the monitor. `on_reading` hears how far the model is with the prompt, if that is known."""
+        call, status = self.monitor.begin(what, body, on_reading) if self.monitor else None, "stopped"
+        try:
+            async with aclosing(self._stream(base_url, body)) as events:
+                async for kind, value in events:
+                    if call:
+                        call.saw(kind, value)
+                    yield kind, value
+            status = "done"
+        except LLMError:
+            status = "error"
+            raise
+        finally:
+            if call:
+                self.monitor.end(call, status)
+
+    async def _stream(self, base_url: str, body: dict[str, Any]) -> AsyncIterator[tuple[str, Any]]:
         """Yields (kind, value): reasoning, text, retag, tool, usage, finish."""
         body = {**body, "stream": True, "stream_options": {"include_usage": True}}
         splitter = ThinkSplitter()

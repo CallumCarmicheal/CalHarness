@@ -25,6 +25,9 @@ export const FONTS = {
 export const CONTRASTS = { soft: "Soft", normal: "Normal", high: "High" };
 export const DENSITIES = { compact: "Compact", normal: "Normal", roomy: "Roomy" };
 export const MESSAGES = { bubbles: "Bubbles", plain: "Plain" };
+/** How your own messages look when they are not bubbles. */
+export const PLAIN_SIDES = { left: "Left", right: "Right" };
+export const PLAIN_LOOKS = { tint: "Soft glow", line: "Accent bar", card: "Card", none: "Text only" };
 export const THINKING = { box: "Small box", open: "Fully open", title: "Title only" };
 export const STEPS_SHOWN = { grouped: "On one line", shown: "One by one" };
 export const SEND_KEYS = { enter: "Enter", ctrl: "Ctrl+Enter" };
@@ -32,7 +35,7 @@ export const SEND_KEYS = { enter: "Enter", ctrl: "Ctrl+Enter" };
 export type Appearance = {
   mode: keyof typeof MODES; theme: ThemeId; codeTheme: ThemeId | ""; /** Empty uses the theme's own. */ accent: string; contrast: keyof typeof CONTRASTS;
   font: keyof typeof FONTS; fontName: string; codeFont: string; size: number; density: keyof typeof DENSITIES; width: number; radius: number;
-  messages: keyof typeof MESSAGES; thinking: keyof typeof THINKING; steps: keyof typeof STEPS_SHOWN; showModel: boolean; showStats: boolean; groupChats: boolean;
+  messages: keyof typeof MESSAGES; plainSide: keyof typeof PLAIN_SIDES; plainLook: keyof typeof PLAIN_LOOKS; /** Room above and below, in px. */ plainSpace: number; plainName: boolean; thinking: keyof typeof THINKING; steps: keyof typeof STEPS_SHOWN; showModel: boolean; showStats: boolean; groupChats: boolean;
   composer: keyof typeof COMPOSERS; composerWidth: string; sidebar: number; sendKey: keyof typeof SEND_KEYS; motion: boolean; css: string;
 };
 
@@ -47,7 +50,7 @@ export function readAppearance(saved: unknown): Appearance {
     font: pick(s.font, FONTS, "system"), fontName: text(s.fontName, 100), codeFont: text(s.codeFont, 100),
     size: number(s.size, 12, 22, 15), density: pick(s.density, DENSITIES, "normal"),
     width: number(s.width, 560, FULL_WIDTH, 820), radius: number(s.radius, 0, 24, 10),
-    messages: pick(s.messages, MESSAGES, "bubbles"), thinking: pick(s.thinking, THINKING, "box"), steps: pick(s.steps, STEPS_SHOWN, "grouped"),
+    messages: pick(s.messages, MESSAGES, "bubbles"), plainSide: pick(s.plainSide, PLAIN_SIDES, "left"), plainLook: pick(s.plainLook, PLAIN_LOOKS, "tint"), plainSpace: number(s.plainSpace, 0, 60, 16), plainName: on("plainName", false), thinking: pick(s.thinking, THINKING, "box"), steps: pick(s.steps, STEPS_SHOWN, "grouped"),
     showModel: on("showModel"), showStats: on("showStats"), groupChats: on("groupChats"),
     composer: pick(s.composer, COMPOSERS, "box"), composerWidth: pick(s.composerWidth, COMPOSER_WIDTHS, "chat"), sidebar: number(s.sidebar, 200, 480, 270), sendKey: pick(s.sendKey, SEND_KEYS, "enter"), motion: on("motion"), css: text(s.css, 100_000),
   };
@@ -92,14 +95,14 @@ export function applyAppearance(a: Appearance) {
   const root = document.documentElement;
   if (a.mode === "system") delete root.dataset.openuiTheme;
   else root.dataset.openuiTheme = a.mode;
-  Object.assign(root.dataset, { messages: a.messages, composer: a.composer, motion: a.motion ? "on" : "off", stats: a.showStats ? "on" : "off" });
+  Object.assign(root.dataset, { messages: a.messages, plainSide: a.plainSide, plainLook: a.plainLook, plainName: a.plainName ? "on" : "off", composer: a.composer, motion: a.motion ? "on" : "off", stats: a.showStats ? "on" : "off" });
   const font = a.font === "custom" && a.fontName.trim() ? `${quoted(a.fontName)}, ${FONTS.system.css}` : FONTS[a.font].css || FONTS.system.css;
   const wide = (width: number) => (width >= FULL_WIDTH ? "100%" : `${width}px`);
   const values: Record<string, string> = {
     ...themeValues(a), "--font": font,
     "--code-font": `${a.codeFont.trim() ? `${quoted(a.codeFont)}, ` : ""}"Cascadia Code", Consolas, monospace`,
     "--size": `${a.size}px`, "--gap": { compact: "0.7", normal: "1", roomy: "1.4" }[a.density],
-    "--read": wide(a.width), "--write": wide(a.composerWidth === "chat" ? a.width : Number(a.composerWidth)), "--radius": `${a.radius}px`, "--sidebar": `${a.sidebar}px`,
+    "--read": wide(a.width), "--write": wide(a.composerWidth === "chat" ? a.width : Number(a.composerWidth)), "--radius": `${a.radius}px`, "--plain-space": `${a.plainSpace}px`, "--sidebar": `${a.sidebar}px`,
   };
   const radii = Object.entries(STEPS).map(([step, share]) => `--openui-radius-${step}:${Math.round(a.radius * share)}px`).join(";");
   sheet("appearance").textContent =

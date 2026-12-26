@@ -155,3 +155,25 @@ No AI attribution in commits, ever. A global hook enforces it; never bypass it.
 
 `/api/chats/{id}/context` returns the next request in parts with a size for each, and `changed`: which parts of the fixed start differ from
 what was sent last. `ContextDialog.tsx` draws the parts in the order they are sent.
+
+## Monitor and the progress of reading
+
+- `llm.py`'s `stream()` tells `monitor.py` about every request of ours: replies, continues, titles, suggestions and summaries.
+- `lmlog.py` reads LM Studio's own log file, the only place that has the progress of a prompt, reused tokens, and requests of other
+  programs. It keeps numbers only, never text. The format is not documented, so an unknown line is skipped and everything works without it.
+  It is off when LM Studio runs on another computer, or with the setting `monitor_log`.
+- The log does not say which request is whose. While it runs, one of ours is matched by the size of its prompt, and at the end by the exact
+  count of tokens. One that cannot be matched shows as "Another app".
+- `hardware.py` uses psutil, and NVIDIA's library for the card. What cannot be measured is `None` and shows as unavailable.
+- The computer is only measured while a monitor page is open. The log is also read while one of our requests runs.
+- Progress goes to the chat as a `phase` event with `reading`. The time left uses the speed of that one request, never older ones.
+
+## What is new since the reader left
+
+`unread.ts` keeps, in this browser, where each chat's end was when it was last in view. `App.tsx` turns that into a `Mark` when the chat comes back
+into view, and `Reply.tsx` cuts the text at the start of a paragraph for the line. A hidden tab still takes in text (`useChat.ts`), without drawing frames.
+
+## Settings in the sidebar
+
+`SettingsDialog` has a `docked` form with the same groups, for the right sidebar. `App.tsx` carries the section and "This chat" over between the two.
+Each plugin that is on gets its own section; `group` on a setting in `plugin.json` makes the headings in it.

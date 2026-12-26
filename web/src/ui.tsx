@@ -71,10 +71,10 @@ export function CopyButton({ text, label = "Copy" }: { text: () => string; label
 }
 
 /** A titled set of settings. The settings dialog finds it by its title. */
-export function Group({ title, children }: { title: string; children: ReactNode }) {
-  const info = sectionInfo(title);
+export function Group({ title, id = title, about, icon, children }: { title: string; /** Where titles may repeat. */ id?: string; about?: string; icon?: IconName; children: ReactNode }) {
+  const info = about !== undefined && icon ? { about, icon } : sectionInfo(title);
   return (
-    <section className="group" data-section={title}>
+    <section className="group" data-section={id}>
       <header>{info && <Icon name={info.icon} size={18} />}<h3>{title}</h3>{info && <p>{info.about}</p>}</header>
       {children}
     </section>

@@ -75,6 +75,8 @@ class Plugin:
         for s in manifest.get("settings", []):
             if s.get("type") not in TYPES or not isinstance(s["key"], str) or not isinstance(s["label"], str):
                 raise PluginError("each setting needs a key, a label and a known type")
+            if not isinstance(s.get("group", ""), str):
+                raise PluginError("the group of a setting must be text")
             if not isinstance(s["default"], TYPES[s["type"]]):
                 raise PluginError(f"the default of {s['key']} has the wrong type")
         for b in manifest.get("blocks", []):
