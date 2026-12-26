@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 from .llm import SAMPLING_KEYS
+
+LoadImage = Callable[[str], str | None]  # From the address in the app to one the model can read.
 
 
 def assistant_messages(parts: list[dict]) -> list[dict[str, Any]]:
@@ -42,33 +45,42 @@ def assistant_messages(parts: list[dict]) -> list[dict[str, Any]]:
     return out
 
 
-def user_content(parts: list[dict], context: bool = True) -> str | list[dict]:
+def _user_part(part: dict, load_image: LoadImage) -> list[dict]:
+    if part["type"] == "context":
+        return [{"type": "text", "text": f"<context>\n{part['text']}\n</context>"}]
+    if part["type"] == "file":
+        name = part["name"].replace('"', "'")
+        return [{"type": "text", "text": f'<file name="{name}">\n{part["text"]}\n</file>'}]
+    if part["type"] == "image":
+        data = load_image(part["url"])
+        # The address lets the model show the image again in its reply.
+        label = f"[Image: {part.get('name') or 'unnamed'}. Its address for an openui-lang block: {part['url']}]"
+        if not data:
+            return [{"type": "text", "text": f"{label} (You cannot see this image.)"}]
+        return [{"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": data}}]
+    return [{"type": "text", "text": part["text"]}]
+
+
+def user_content(parts: list[dict], context: bool = True, load_image: LoadImage = lambda url: None) -> str | list[dict]:
     """Timed facts are left out when the user has turned them off. Context from a pressed button stays."""
-    parts = [
-        {"type": "text", "text": f"<context>\n{p['text']}\n</context>"} if p["type"] == "context" else p
-        for p in parts
-        if context or not (p["type"] == "context" and p.get("at"))
-    ]
-    if all(p["type"] == "text" for p in parts):
-        return "\n\n".join(p["text"] for p in parts)
-    return [
-        {"type": "text", "text": p["text"]} if p["type"] == "text" else {"type": "image_url", "image_url": {"url": p["url"]}}
-        for p in parts
-        if p["type"] in ("text", "image")
-    ]
+    kept = [p for p in parts if context or not (p["type"] == "context" and p.get("at"))]
+    out = [item for p in kept for item in _user_part(p, load_image)]
+    return "\n\n".join(p["text"] for p in out) if all(p["type"] == "text" for p in out) else out
 
 
 def _as_list(content: str | list[dict]) -> list[dict]:
     return content if isinstance(content, list) else [{"type": "text", "text": content}]
 
 
-def build_messages(path: list[dict], system_prompt: str, context: bool = True) -> list[dict[str, Any]]:
+def build_messages(
+    path: list[dict], system_prompt: str, context: bool = True, load_image: LoadImage = lambda url: None,
+) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] if system_prompt.strip() else []
     for message in path:
         if message["role"] == "assistant":
             out.extend(assistant_messages(message["parts"]))
             continue
-        content = user_content(message["parts"], context)
+        content = user_content(message["parts"], context, load_image)
         if not content:
             continue
         # A failed reply leaves two user turns in a row, which many chat templates reject.

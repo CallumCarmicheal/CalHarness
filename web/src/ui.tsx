@@ -49,8 +49,8 @@ export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose
   );
 }
 
-export function Menu({ icon, label, items }: {
-  icon: IconName; label: string; items: { label: string; onSelect: () => void }[];
+export function Menu({ icon, label, items, size = 12, below }: {
+  icon: IconName; label: string; size?: number; below?: boolean; items: { label: string; onSelect: () => void }[];
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -75,8 +75,8 @@ export function Menu({ icon, label, items }: {
     e.stopPropagation();
   };
   return (
-    <span className="menu" ref={ref} onKeyDown={onKeyDown}>
-      <IconButton icon={icon} label={label} size={12} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
+    <span className={`menu ${below ? "below" : ""}`} ref={ref} onKeyDown={onKeyDown}>
+      <IconButton icon={icon} label={label} size={size} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
       {open && (
         <div role="menu" aria-label={label}>
           {items.map((item) => (

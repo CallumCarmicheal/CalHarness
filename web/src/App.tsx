@@ -7,8 +7,9 @@ import { ServersDialog } from "./ServersDialog";
 import { ChatDialog, ModelSelect, SettingsDialog, type Theme } from "./SettingsDialogs";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
-import type { Chat, Settings, Status } from "./types";
-import { Confirm, IconButton, type ConfirmRequest } from "./ui";
+import { findBlock, SidePanel } from "./SidePanel";
+import type { Attachment, Chat, ChatSize, Settings, Status } from "./types";
+import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
 import { useChat } from "./useChat";
 
 const chatInUrl = () => location.hash.match(/^#\/chat\/(\w+)$/)?.[1] ?? null;
@@ -27,6 +28,9 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("sidebar") !== "closed");
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("theme") as Theme) ?? "system");
   const [following, setFollowing] = useState(true);
+  const [panel, setPanel] = useState<{ message: string; id: string } | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  const [size, setSize] = useState<ChatSize | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
   // --- navigation and data ---
@@ -34,11 +38,12 @@ export function App() {
   const open = useCallback((id: string | null) => {
     location.hash = id ? `/chat/${id}` : "/";
     setChatId(id);
+    setPanel(null);
     setEditing(null);
     setFollowing(true);
   }, []);
   useEffect(() => {
-    const onHash = () => { setChatId(chatInUrl()); setEditing(null); setFollowing(true); };
+    const onHash = () => { setChatId(chatInUrl()); setPanel(null); setEditing(null); setFollowing(true); };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -108,7 +113,8 @@ export function App() {
     }),
     setEditing,
     decide: (chat, call_id, decision) => attempt(api("POST", `/chats/${chat}/approve`, { call_id, decision })),
-    send: (text, context) => sendRef.current(text, context),
+    send: (text, context) => sendRef.current(text, [], context),
+    openPanel: setPanel,
     openLink: (url) => {
       let target: URL | null = null;
       try { target = new URL(url); } catch { /* handled below */ }
@@ -119,12 +125,12 @@ export function App() {
     notify: setNotice,
   }), [attempt, open]);
 
-  const send = async (text: string, context?: string) => {
+  const send = async (text: string, attachments: Attachment[], context?: string) => {
     setFollowing(true);
     try {
       let id = chatId;
       if (!id) id = (await api<Chat>("POST", "/chats", newModel ? { model: newModel } : {})).id;
-      await api("POST", `/chats/${id}/send`, { text, context });
+      await api("POST", `/chats/${id}/send`, { text, context, attachments });
       if (!chatId) open(id);
       return true;
     } catch (error) {
@@ -135,6 +141,49 @@ export function App() {
   sendRef.current = send;
   const stop = useCallback(() => { if (chatId) void attempt(api("POST", `/chats/${chatId}/stop`)); }, [chatId, attempt]);
   const newChat = useCallback(() => { open(null); requestAnimationFrame(() => document.getElementById("composer")?.focus()); }, [open]);
+
+  // --- size, search and files ---
+
+  const model = state?.chat.model ?? "";
+  useEffect(() => {
+    if (!chatId || running) return;
+    let current = true;
+    api<ChatSize>("GET", `/chats/${chatId}/size`).then((s) => { if (current) setSize(s); }, () => {});
+    return () => { current = false; };
+  }, [chatId, running, path, state?.chat, settings, model]);
+  useEffect(() => setSize(null), [chatId]);
+
+  const openHit = async (chat: string, message?: string) => {
+    // The match can be in a version that is not in view.
+    if (message && !(await attempt(api("POST", `/messages/${message}/activate`)))) return;
+    if (chat !== chatId) open(chat);
+    if (message) setFollowing(false);
+    setTarget(message ?? null);
+  };
+  useEffect(() => {
+    const el = target && document.querySelector(`[data-message-id="${target}"]`);
+    if (!el) return;
+    setFollowing(false);
+    el.scrollIntoView({ block: "start" });
+    el.classList.add("found");
+    setTarget(null);
+    setTimeout(() => el.classList.remove("found"), 2500);
+  }, [target, path]);
+
+  const importChat = (file: File) => void attempt(
+    file.text().then((text) => {
+      let data: unknown;
+      try { data = JSON.parse(text); } catch { throw new Error(`${file.name} is not a chat exported from CalHarness.`); }
+      return api<Chat>("POST", "/chats/import", data);
+    }).then((chat) => open(chat.id)));
+  const exportChat = (kind: string) => {
+    const link = document.createElement("a");
+    link.href = `/api/chats/${chatId}/export.${kind}`;
+    link.download = "";
+    link.click();
+  };
+  const panelMessage = panel ? path.find((m) => m.id === panel.message) : undefined;
+  const panelBlock = panel && findBlock(panelMessage, panel.id) ? panel : null;
 
   // --- scrolling: follow new text only while the reader is at the end ---
 
@@ -172,7 +221,7 @@ export function App() {
   return (
     <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
       {sidebarOpen && (
-        <Sidebar chats={chats} current={chatId} onOpen={open} onNew={newChat} onSettings={() => setDialog("settings")} onTools={() => setDialog("tools")}
+        <Sidebar chats={chats} current={chatId} onOpen={(id, message) => void openHit(id, message)} onImport={importChat} onNew={newChat} onSettings={() => setDialog("settings")} onTools={() => setDialog("tools")}
           onRename={(c, title) => void attempt(api("PATCH", `/chats/${c.id}`, { title }).then(loadChats))}
           onPin={(c) => void attempt(api("PATCH", `/chats/${c.id}`, { pinned: !c.pinned }).then(loadChats))}
           onDelete={(c) => setConfirm({
@@ -186,6 +235,10 @@ export function App() {
           <h1>{state?.chat.title ?? (loading ? "" : "New chat")}</h1>
           <ModelSelect label="Model" models={models} empty="Loaded model" value={state ? state.chat.model ?? "" : newModel}
             onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model: model || null })) : setNewModel(model)} />
+          {state && <Menu icon="save" label="Export this chat" size={16} below items={[
+            { label: "Markdown, to read", onSelect: () => exportChat("md") },
+            { label: "JSON, to import again", onSelect: () => exportChat("json") },
+          ]} />}
           <IconButton icon="eye" label="What the model sees" disabled={!state} onClick={() => setDialog("context")} />
           <IconButton icon="sliders" label="Chat settings" disabled={!state} onClick={() => setDialog("chat")} />
         </header>
@@ -197,11 +250,13 @@ export function App() {
         {online && status?.connected && models.length === 0 && <div className="banner" role="status">LM Studio has no models yet. Download one there first.</div>}
         {online && noneLoaded && <div className="banner" role="status">No model is loaded in LM Studio. Load one there, or pick one above to load it on first use.</div>}
 
+        <div className="work">
+        <div className="conversation">
         <div className="scroller" ref={scroller} onScroll={onScroll}>
           <div className="thread">
             {path.map((m, i) => (
               <MessageView key={m.id} message={m} versions={versions.get(m.id) ?? NO_VERSIONS} isLast={i === path.length - 1}
-                busy={running} editing={editing === m.id} models={models} actions={actions} />
+                busy={running} editing={editing === m.id} models={models} actions={actions} panel={panelBlock?.message === m.id ? panelBlock.id : null} />
             ))}
             {!path.length && !loading && <p className="empty">Ask something to start a chat.</p>}
           </div>
@@ -211,7 +266,11 @@ export function App() {
           {!following && path.length > 0 && (
             <button type="button" className="to-end" onClick={() => setFollowing(true)}>Jump to latest</button>
           )}
-          <Composer key={chatId ?? "new"} chatId={chatId} running={running} onSend={send} onStop={stop} />
+          <Composer key={chatId ?? "new"} chatId={chatId} running={running} onSend={send} onStop={stop} onError={setNotice} size={chatId ? size : null}
+            blind={models.find((m) => m.id === (state ? state.chat.model : newModel) || (!(state ? state.chat.model : newModel) && m.loaded))?.vision === false} />
+        </div>
+        </div>
+        {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} actions={actions} onClose={() => setPanel(null)} />}
         </div>
       </main>
 

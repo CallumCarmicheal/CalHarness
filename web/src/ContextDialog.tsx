@@ -33,6 +33,7 @@ export function ContextDialog({ chatId, model, onClose }: { chatId: string; mode
           )}
           {!seen.sections.length && !seen.tools.length && <p className="hint">Nothing. The model gets only the chat.</p>}
           <h3>The chat</h3>
+          {seen.left_out > 0 && <p>The first {count(seen.left_out)} messages no longer fit and are left out. They stay in the chat.</p>}
           <p className="hint">Reasoning is never sent back. Blocks marked context are added by CalHarness or by a button you pressed.</p>
           <details>
             <summary>{seen.messages.length} {seen.messages.length === 1 ? "message" : "messages"}<span>~{count(seen.message_tokens)}</span></summary>

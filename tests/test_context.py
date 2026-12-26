@@ -126,7 +126,7 @@ def test_panel_shows_what_was_sent(client, requests):
     assert [s["id"] for s in seen["sections"]] == ["basics", "openui", "user"]
     assert all(s["text"] in system_of(requests[-1]) and s["tokens"] > 0 for s in seen["sections"])
     assert seen["messages"][0] == requests[-1]["messages"][1] and "row 7" in seen["messages"][0]["content"]
-    assert seen["last_prompt_tokens"] == 42
+    assert seen["last_prompt_tokens"] == path_of(client.state(chat))[-1]["usage"]["prompt_tokens"] > 42
 
 
 # --- form values ----------------------------------------------------------

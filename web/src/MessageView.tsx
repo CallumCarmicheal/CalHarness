@@ -1,7 +1,8 @@
 import { memo, useEffect, useRef, useState } from "react";
+import { Attachments } from "./Attachments";
 import { Reply } from "./Reply";
 import { plainText } from "./tree";
-import type { Message, Model, TextPart } from "./types";
+import type { Attachment, Message, Model, TextPart } from "./types";
 import { ToolCard } from "./ToolCard";
 import { CopyButton, IconButton, Menu } from "./ui";
 
@@ -16,6 +17,7 @@ export type MessageActions = {
   setEditing: (id: string | null) => void;
   decide: (chatId: string, callId: string, decision: string) => Promise<boolean>;
   send: (text: string, context?: string) => Promise<boolean>;
+  openPanel: (block: { message: string; id: string } | null) => void;
   openLink: (url: string) => void;
   notify: (text: string) => void;
 };
@@ -27,6 +29,7 @@ type Props = {
   busy: boolean;
   editing: boolean;
   models: Model[];
+  panel: string | null;
   actions: MessageActions;
 };
 
@@ -112,7 +115,7 @@ function Stats({ message }: { message: Message }) {
   return <span className="stats">{bits.filter(Boolean).join(" · ")}</span>;
 }
 
-export const MessageView = memo(function MessageView({ message, versions, isLast, busy, editing, models, actions }: Props) {
+export const MessageView = memo(function MessageView({ message, versions, isLast, busy, editing, models, panel, actions }: Props) {
   const live = message.status === "streaming";
   const mine = message.role === "user";
   const at = versions.indexOf(message.id);
@@ -125,13 +128,15 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
           {!!message.usage?.context_changed?.length && (
             <div className="hint">Changed since the last reply: {message.usage.context_changed.join(", ")}. The model had to reread the chat.</div>
           )}
+          {!!message.usage?.left_out && <div className="hint">The first {message.usage.left_out} messages of this chat no longer fit and were left out of this request.</div>}
+          <Attachments files={message.parts.filter((p): p is Attachment => p.type === "image" || p.type === "file")} />
           {message.parts.map((part, i) => {
             if (part.type === "reasoning") return <Reasoning key={i} text={part.text} live={live && i === lastPart} />;
             if (part.type === "context" && !part.at)
               return <details key={i} className="reasoning"><summary>Sent with the button</summary><div>{part.text}</div></details>;
             if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, decision) => actions.decide(message.chat_id, call, decision)} />;
             if (part.type !== "text") return null;
-            return mine ? <div key={i} className="plain">{part.text}</div> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} />;
+            return mine ? <div key={i} className="plain">{part.text}</div> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} panel={panel} />;
           })}
           {live && (
             <div className="waiting" role="status">{WAITING[message.phase ?? "waiting"]}</div>

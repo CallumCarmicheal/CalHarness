@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import context, media, store
+from . import attachments, context, media, store
 from .continuation import instruction, judge
 from .db import Database
 from .llm import LLMError, LMStudio
@@ -40,6 +40,7 @@ class Run:
         self.task: asyncio.Task | None = None
         self.stopping = False
         self.saved_at = 0.0
+        self.left_out = 0  # Old messages that no longer fit.
         self.approvals: dict[str, asyncio.Future[bool]] = {}  # By call id.
 
 
@@ -49,7 +50,12 @@ class Request:
 
     url: str
     body: dict[str, Any]
-    history: list[dict[str, Any]]
+    path: list[dict[str, Any]]
+    system: str
+    history: list[dict[str, Any]]  # What is sent of the path, with the system message.
+    context_length: int | None
+    vision: bool
+    scale: float
     toolbox: Toolbox
     settings: dict[str, Any]
 
@@ -73,7 +79,8 @@ class ToolCalls:
 class Stats:
     """Token count and speed for one or more model calls in a run."""
 
-    def __init__(self) -> None:
+    def __init__(self, prompt_estimate: int) -> None:
+        self.prompt_estimate = prompt_estimate
         self.started = time.monotonic()
         self.first: float | None = None
         self.chunks = 0
@@ -89,6 +96,7 @@ class Stats:
         seconds = time.monotonic() - self.first if self.first else 0
         return {
             "prompt_tokens": reported.get("prompt_tokens"),
+            "prompt_estimate": self.prompt_estimate,
             "completion_tokens": previous.get("completion_tokens", 0) + tokens,
             "estimated": not reported or bool(previous.get("estimated")),
             "tokens_per_second": round(tokens / seconds, 1) if seconds > 0.05 and tokens > 1 else None,
@@ -100,7 +108,7 @@ class Stats:
 class Agent:
     def __init__(self, db: Database, llm: LMStudio, sources: Sources, media_dir: Path):
         self.db, self.llm, self.sources, self.media_dir = db, llm, sources, media_dir
-        self.context_lengths: dict[str, int] = {}  # Last known, by model.
+        self.models: dict[str, dict[str, Any]] = {}  # Last known, by id.
         self.runs: dict[str, Run] = {}
         self.locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.subscribers: defaultdict[str, set[asyncio.Queue]] = defaultdict(set)
@@ -207,6 +215,8 @@ class Agent:
         try:
             if run.context_changed:
                 run.usage["context_changed"] = run.context_changed
+            if run.left_out:
+                run.usage["left_out"] = run.left_out
             fields = {"parts": run.parts, "usage": run.usage or None, **outcome}
             await self.db.run(store.update_message, run.message_id, **fields)
         except store.NotFound:
@@ -242,20 +252,62 @@ class Agent:
             run.saved_at = time.monotonic()
             await self.db.run(store.update_message, run.message_id, parts=run.parts)
 
+    async def list_models(self, settings: dict[str, Any]) -> list[dict[str, Any]]:
+        models = await self.llm.models(settings["lmstudio_url"])
+        self.models = {m["id"]: m for m in models}
+        return models
+
+    async def model(self, settings: dict[str, Any], id: str) -> dict[str, Any]:
+        """What LM Studio says about a model. Empty if it says nothing."""
+        if not (self.models.get(id) or {}).get("context_length"):
+            try:
+                await self.list_models(settings)
+            except LLMError:
+                pass  # The request itself will report it.
+        return self.models.get(id) or {}
+
+    async def prepare(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], model: str) -> tuple[Request, list]:
+        """The request for a reply below this path, and the sections of its system message."""
+        toolbox, known = await self.toolbox(settings, chat, model), await self.model(settings, model)
+        sections, tools = context.baseline(context.Source(settings, chat, toolbox)), toolbox.definitions()
+        body = {"model": model, **sampling_params(chat["sampling"])}
+        if tools:
+            body["tools"] = tools
+        return Request(
+            url=settings["lmstudio_url"], body=body, path=path, system=context.system_text(sections), history=[],
+            context_length=known.get("context_length"), vision=known.get("vision") is not False,
+            scale=context.scale(path), toolbox=toolbox, settings=settings,
+        ), sections
+
+    async def fit(self, request: Request, parts: list[dict[str, Any]]) -> int:
+        """Fills in the history, without the oldest turns if they no longer fit. Returns how many messages that is."""
+
+        def work() -> int:
+            def history(left_out: int, load) -> list[dict[str, Any]]:
+                return build_messages(request.path[left_out:], request.system, request.settings["turn_context"], load)
+
+            def measure(left_out: int) -> float:
+                messages = history(left_out, lambda url: "x" if request.vision else None) + assistant_messages(parts)
+                return context.request_tokens(messages, request.body.get("tools", [])) * request.scale
+
+            left_out = 0
+            if length := request.context_length:
+                left_out = context.fit(request.path, measure, length - context.reply_room(length, request.body.get("max_tokens")))
+            request.history = history(
+                left_out, lambda url: attachments.data_url(self.media_dir, url) if request.vision else None)
+            return left_out
+
+        return await asyncio.to_thread(work)
+
     async def toolbox(self, settings: dict[str, Any], chat: dict[str, Any], model: str) -> Toolbox:
         def read(c):
             return store.server_options(c), store.permissions(c)
 
         options, permissions = await self.db.run(read)
         chosen = self.sources.for_chat(options, chat)
-        if chosen and model not in self.context_lengths:
-            try:
-                models = await self.llm.models(settings["lmstudio_url"])
-                self.context_lengths.update({m["id"]: m["context_length"] for m in models if m["context_length"]})
-            except LLMError:
-                pass  # The request itself will report it.
+        known = await self.model(settings, model)
         denied = {key for key, policy in permissions.items() if policy == "deny"}
-        return Toolbox(chosen, denied, self.context_lengths.get(model))
+        return Toolbox(chosen, denied, known.get("context_length"))
 
     async def _context(self, run: Run, message: dict[str, Any]) -> Request:
         def read(c):
@@ -264,24 +316,20 @@ class Agent:
         settings, chat, path = await self.db.run(read)
         model = message["model"] or chat["model"] or settings["default_model"]
         if not model:
-            loaded = [m for m in await self.llm.models(settings["lmstudio_url"]) if m["loaded"] is not False]
+            loaded = [m for m in await self.list_models(settings) if m["loaded"] is not False]
             if not loaded:
                 raise LLMError("no_model", "No model is loaded in LM Studio. Load one, then try again.")
             model = loaded[0]["id"]
         if model != message["model"]:
             message["model"] = model
             await self.db.run(store.update_message, message["id"], model=model)
-        toolbox = await self.toolbox(settings, chat, model)
-        sections, definitions = context.baseline(context.Source(settings, chat, toolbox)), toolbox.definitions()
-        new = context.fingerprint(sections, definitions)
+        request, sections = await self.prepare(settings, chat, path, model)
+        new = context.fingerprint(sections, request.body.get("tools", []))
         sent = await self.db.run(store.swap_baseline, chat["id"], new)
         if sent is not None and any(m["role"] == "assistant" for m in path):
             run.context_changed = context.changed_sections(sent, new) or run.context_changed
-        body = {"model": model, **sampling_params(chat["sampling"])}
-        if definitions:
-            body["tools"] = definitions
-        history = build_messages(path, context.system_text(sections), settings["turn_context"])
-        return Request(settings["lmstudio_url"], body, history, toolbox, settings)
+        run.left_out = await self.fit(request, run.parts)
+        return request
 
     async def _reply(self, run: Run, message: dict[str, Any]) -> dict[str, Any]:
         return await self._steps(run, await self._context(run, message))
@@ -299,9 +347,11 @@ class Agent:
 
     async def _turn(self, run: Run, request: Request) -> list[dict[str, str]]:
         await self._set_phase(run, "waiting")
+        # Tool results can fill the context in the middle of a reply.
+        run.left_out = await self.fit(request, run.parts)
         messages = request.history + assistant_messages(run.parts)
         first = len(run.parts)
-        stats, finish, calls = Stats(), None, ToolCalls()
+        stats, finish, calls = Stats(context.request_tokens(messages, request.body.get("tools", []))), None, ToolCalls()
         try:
             async for kind, value in self.llm.stream(request.url, {**request.body, "messages": messages}):
                 if kind in ("text", "reasoning"):
@@ -469,7 +519,7 @@ class Agent:
             history.append({"role": "user", "content": instruction(message["parts"][-1]["text"])})
         old = message["parts"][-1]["text"]
         held, accepted = "", False
-        stats, finish, calls = Stats(), None, ToolCalls()
+        stats, finish, calls = Stats(context.request_tokens(history, request.body.get("tools", []))), None, ToolCalls()
 
         async def accept(text: str) -> None:
             nonlocal accepted

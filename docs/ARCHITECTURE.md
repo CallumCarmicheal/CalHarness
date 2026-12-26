@@ -45,6 +45,20 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
 - Form values are saved per message under `"<part>.<segment>"`. Buttons send the form's labels, not field names.
 - The app's base CSS excludes `[class*="openui-"]`, because OpenUI relies on browser defaults for some properties.
 
+## Files, search and long chats
+
+- `server/attachments.py`: an uploaded image goes to `data/media`; a text file is stored in the message itself
+  (part `{"type": "file", "name", "text"}`). The page shrinks images to 2048 px and turns other types into PNG first.
+  Images no message uses any more are removed at the next start, once a day old.
+- `server/search.py` with `004_search.sql`: a trigram index, kept current by triggers when a message is finished.
+- `server/transfer.py`: export and import. An imported file is untrusted: every field is checked or dropped, ids are
+  new, and it never carries tool choices or permissions. Known secrets are masked in exports.
+- `context.fit()` leaves out the oldest turns when a request would not fit. It cuts to 60% of the room and keeps
+  that cut in later replies (`usage.left_out`), because each new cut makes the model reread everything. The
+  system prompt, tools and newest question are never cut.
+- Sizes are estimates, corrected by the last real count from LM Studio (`context.scale`).
+- `SidePanel.tsx` moves a block instead of copying it, so a form exists once.
+
 ## Security rules
 
 - Bind to 127.0.0.1. Check `Host`. State changes need same-origin `Origin` + JSON.

@@ -69,3 +69,8 @@ it("describes a form in its own words", () => {
   expect(describeForm({ to: { value: "Rome" }, pace: { value: "s" }, x: { value: { f: true, g: false } }, empty: { value: "" }, n: { value: [3] } }, labels))
     .toBe("- Where to? Rome\n- Pace: Slow\n- Extras: Food\n- n: 3");
 });
+
+it("addresses inside the app wait until they are complete", () => {
+  expect(withoutHalfAddress('i = Image("a", "/api/media/12')).toBe('i = Image("a", ""');
+  expect(withoutHalfAddress('i = Image("a", "/api/media/1.png")')).toBe('i = Image("a", "/api/media/1.png")');
+});

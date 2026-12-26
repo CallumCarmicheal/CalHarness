@@ -7,7 +7,7 @@ import type { MessageActions } from "./MessageView";
 import type { Message } from "./types";
 import { CopyButton, IconButton } from "./ui";
 
-type Props = { message: Message; id: string; code: string; closed: boolean; actions: MessageActions };
+type Props = { message: Message; id: string; code: string; closed: boolean; actions: MessageActions; inPanel?: boolean };
 type FormState = Record<string, unknown>;
 
 /** Form values typed in this tab. The message in memory only has what the server sent earlier. */
@@ -59,7 +59,7 @@ function useFormState(message: Message, id: string) {
   return { initial, change, flush: () => save.current() };
 }
 
-export default function OpenUIBlock({ message, id, code, closed, actions }: Props) {
+export default function OpenUIBlock({ message, id, code, closed, actions, inPanel }: Props) {
   const writing = message.status === "streaming" && !closed;
   const [showCode, setShowCode] = useState(false);
   const [errors, setErrors] = useState<OpenUIError[]>([]);
@@ -118,6 +118,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions }: Prop
     <section className={`openui-block ${writing ? "writing" : ""}`} aria-label="Visual reply">
       <div className="block-tools">
         <IconButton icon="code" label={showCode ? "View result" : "View code"} aria-pressed={showCode} onClick={() => setShowCode(!showCode)} />
+        {!inPanel && <IconButton icon="panel" label="Open in side panel" onClick={() => { form.flush(); actions.openPanel({ message: message.id, id }); }} />}
         <CopyButton label="Copy OpenUI code" text={() => code} />
       </div>
       {(showCode || failed) && <div className="code-block"><pre tabIndex={0}><code>{code}</code></pre></div>}

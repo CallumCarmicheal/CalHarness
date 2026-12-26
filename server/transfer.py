@@ -1,0 +1,202 @@
+"""Chats as files: Markdown to read, JSON to bring back."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import re
+import sqlite3
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from . import attachments, media, store
+from .llm import SAMPLING_KEYS
+
+FORMAT, VERSION = "calharness-chat", 1
+CHAT_KEYS = ("title", "system_prompt", "model", "ui_mode", "sampling")
+MESSAGE_KEYS = ("id", "parent_id", "role", "parts", "model", "status", "error", "usage", "form_state", "selected_child_id", "created_at")
+MESSAGE_LIMIT = 50_000
+Scrub = Callable[[str], str]
+
+
+class BadFile(Exception):
+    pass
+
+
+def load(c: sqlite3.Connection, chat_id: str) -> tuple[dict, list[dict], list[dict]]:
+    chat = store.get_chat(c, chat_id)
+    return chat, store.list_messages(c, chat_id), store.path_to(c, chat["active_leaf_id"])
+
+
+def _walk(value: Any, change: Scrub) -> Any:
+    if isinstance(value, str):
+        return change(value)
+    if isinstance(value, list):
+        return [_walk(v, change) for v in value]
+    if isinstance(value, dict):
+        return {change(k): _walk(v, change) for k, v in value.items()}
+    return value
+
+
+def file_name(title: str, extension: str) -> str:
+    name = re.sub(r'[\x00-\x1f<>:"/\\|?*]+', " ", title)
+    return f"{' '.join(name.split())[:80].rstrip('. ') or 'chat'}.{extension}"
+
+
+# --- export ---------------------------------------------------------------
+
+def _pictures(parts: list[dict]) -> list[str]:
+    return [u for p in parts for u in ([p["url"]] if p["type"] == "image" else p.get("images", []))]
+
+
+def to_json(chat: dict, messages: list[dict], folder: Path, scrub: Scrub) -> str:
+    rows = []
+    for m in messages:
+        row = {k: m[k] for k in MESSAGE_KEYS}
+        if row["status"] == "streaming":
+            row["status"] = "stopped"
+        row["parts"] = store.settle(row["parts"])
+        rows.append(row)
+    files = {}
+    for url in {u for m in rows for u in _pictures(m["parts"])}:
+        if found := media.find(folder, url.removeprefix("/api/media/")):
+            files[found[0].name] = base64.b64encode(found[0].read_bytes()).decode()
+    body = _walk({"chat": {k: chat[k] for k in CHAT_KEYS}, "active": chat["active_leaf_id"], "messages": rows}, scrub)
+    return json.dumps({"format": FORMAT, "version": VERSION, **body, "media": files}, ensure_ascii=False, indent=1)
+
+
+def fenced(text: str, label: str = "") -> str:
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}{label}\n{text.rstrip()}\n{fence}"
+
+
+def to_markdown(chat: dict, path: list[dict], scrub: Scrub) -> str:
+    """The version of the chat that is on screen, without reasoning."""
+    out = [f"# {chat['title']}"]
+    for m in path:
+        out.append("## You" if m["role"] == "user" else f"## {m['model'] or 'Assistant'}")
+        for p in m["parts"]:
+            if p["type"] == "text" and p["text"].strip():
+                out.append(p["text"].strip())
+            elif p["type"] == "image":
+                out.append(f"*Image: {p.get('name') or 'unnamed'}*")
+            elif p["type"] == "file":
+                out.append(f"*File: {p['name']}*\n\n{fenced(p['text'])}")
+            elif p["type"] == "tool":
+                out.append(f"*Tool: {p.get('tool') or p['name']}*\n\n{fenced(json.dumps(p.get('input', p['args']), indent=2, ensure_ascii=False), 'json')}")
+                if p.get("result"):
+                    out.append(fenced(p["result"]))
+    return scrub("\n\n".join(out)) + "\n"
+
+
+# --- import ---------------------------------------------------------------
+
+def _text(value: Any, limit: int = 500) -> str | None:
+    return value[:limit] if isinstance(value, str) else None
+
+
+def _tool(p: dict, folder: Path) -> dict[str, Any]:
+    if not all(isinstance(p.get(k), str) for k in ("call_id", "name")) or not isinstance(p.get("args"), dict):
+        raise BadFile("A tool call in this file is damaged.")
+    out = {
+        "type": "tool", "call_id": p["call_id"][:100], "name": p["name"][:100], "args": p["args"],
+        "step": p["step"] if type(p.get("step")) is int else 1,
+        "status": p["status"] if p.get("status") in ("done", "error", "denied", "cancelled") else "cancelled",
+        "result": p["result"] if isinstance(p.get("result"), str) else "This call did not finish.",
+    }
+    for key, kind in (("server", str), ("tool", str), ("raw", str), ("input", dict), ("full_length", int)):
+        if type(p.get(key)) is kind:
+            out[key] = p[key]
+    if isinstance(p.get("seconds"), (int, float)):
+        out["seconds"] = p["seconds"]
+    if isinstance(p.get("images"), list):
+        out["images"] = [u for u in p["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))]
+    return out
+
+
+def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
+    kind = p.get("type") if isinstance(p, dict) else None
+    if kind == "text" and isinstance(p.get("text"), str):
+        return {"type": "text", "text": p["text"]}
+    if role == "assistant" and kind == "reasoning" and isinstance(p.get("text"), str):
+        return {"type": "reasoning", "text": p["text"]}
+    if role == "assistant" and kind == "tool":
+        return _tool(p, folder)
+    if role == "user" and kind == "context" and isinstance(p.get("text"), str):
+        return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {})}
+    if role == "user" and kind == "image":
+        try:
+            return attachments.clean(folder, p)
+        except attachments.Rejected:
+            return {"type": "text", "text": f"[Image missing from the file: {_text(p.get('name'), 200) or 'unnamed'}]"}
+    if role == "user" and kind == "file":
+        return attachments.clean(folder, p)
+    raise BadFile("This file holds a kind of message this version does not know.")
+
+
+USAGE = {
+    "prompt_tokens": int, "completion_tokens": int, "estimated": bool, "tokens_per_second": (int, float),
+    "finish_reason": str, "prompt_estimate": int,
+}
+
+
+def read_file(data: dict[str, Any], folder: Path) -> tuple[dict, list[dict], str | None]:
+    """Checks everything and saves the images. The file can come from anywhere, so nothing is taken on trust."""
+    if data.get("format") != FORMAT:
+        raise BadFile("This is not a chat exported from CalHarness.")
+    if data.get("version") != VERSION:
+        raise BadFile("This chat was exported by a different version of CalHarness.")
+    chat, rows, files = data.get("chat"), data.get("messages"), data.get("media", {})
+    if not isinstance(chat, dict) or not isinstance(rows, list) or not isinstance(files, dict) or len(rows) > MESSAGE_LIMIT:
+        raise BadFile("This file is damaged.")
+    for encoded in files.values():
+        try:
+            picture = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError, TypeError):
+            raise BadFile("An image in this file is damaged.") from None
+        # Saved under the name of its content, so the name in the file does not matter.
+        if kind := media.sniff(picture):
+            media.save(folder, picture, kind)
+
+    seen: dict[str, str] = {}
+    messages = []
+    for row in rows:
+        ok = isinstance(row, dict) and row.get("role") in ("user", "assistant") and isinstance(row.get("id"), str)
+        if not ok or row["id"] in seen or not isinstance(row.get("parts"), list) or row.get("parent_id") not in (None, *seen):
+            raise BadFile("The messages in this file do not fit together.")
+        seen[row["id"]] = row["role"]
+        usage, forms, created = row.get("usage"), row.get("form_state"), row.get("created_at")
+        messages.append({
+            "id": row["id"], "parent_id": row.get("parent_id"), "role": row["role"],
+            "parts": [_part(p, row["role"], folder) for p in row["parts"]],
+            "model": _text(row.get("model")), "error": _text(row.get("error"), 2000),
+            "status": row["status"] if row.get("status") in ("done", "stopped", "interrupted", "error") else "done",
+            "usage": {k: usage[k] for k, kind in USAGE.items() if isinstance(usage.get(k), kind)} if isinstance(usage, dict) else None,
+            "form_state": {k: v for k, v in forms.items() if isinstance(v, dict)} if isinstance(forms, dict) else None,
+            "selected_child_id": row.get("selected_child_id"),
+            "created_at": created if type(created) is int and 0 < created < 10**14 else int(time.time() * 1000),
+        })
+    sampling = chat.get("sampling") if isinstance(chat.get("sampling"), dict) else {}
+    fields = {
+        "title": (_text(chat.get("title")) or "").strip() or "Imported chat",
+        "system_prompt": chat["system_prompt"] if isinstance(chat.get("system_prompt"), str) else None,
+        "model": _text(chat.get("model")),
+        "ui_mode": chat.get("ui_mode") if chat.get("ui_mode") in ("auto", "always", "off") else None,
+        "sampling": {k: v for k, v in sampling.items() if k in SAMPLING_KEYS and type(v) in (int, float)},
+    }
+    return fields, messages, data.get("active") if isinstance(data.get("active"), str) else None
+
+
+def save(c: sqlite3.Connection, fields: dict, messages: list[dict], active: str | None) -> dict[str, Any]:
+    chat = store.create_chat(c, **fields)
+    ids = {m["id"]: store.new_id() for m in messages}
+    for m in messages:
+        store.insert_message(c, {**m, "id": ids[m["id"]], "chat_id": chat["id"], "parent_id": ids.get(m["parent_id"]),
+                                 "selected_child_id": ids.get(m["selected_child_id"]) if isinstance(m["selected_child_id"], str) else None})
+    leaf = ids.get(active) or (ids[messages[-1]["id"]] if messages else None)
+    c.execute("UPDATE chats SET active_leaf_id = ? WHERE id = ?", (leaf, chat["id"]))
+    return store.get_chat(c, chat["id"])

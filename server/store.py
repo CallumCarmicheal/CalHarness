@@ -215,6 +215,13 @@ def add_message(
     return get_message(c, message_id)
 
 
+def insert_message(c: Conn, message: dict[str, Any]) -> None:
+    """A whole message as it was, for importing."""
+    row = {k: _dump(v) if k in JSON_FIELDS and v is not None else v for k, v in message.items()}
+    row["updated_at"] = row["created_at"]
+    c.execute(f"INSERT INTO messages({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+
+
 def update_message(c: Conn, message_id: str, **fields: Any) -> dict[str, Any]:
     allowed = JSON_FIELDS | {"status", "error", "model"}
     for key, value in fields.items():

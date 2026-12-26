@@ -15,10 +15,12 @@ export type ToolPart = {
   images?: string[];
   seconds?: number;
 };
-export type ImagePart = { type: "image"; url: string };
+export type ImagePart = { type: "image"; url: string; name?: string };
+export type FilePart = { type: "file"; name: string; text: string };
+export type Attachment = ImagePart | FilePart;
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
 export type ContextPart = { type: "context"; text: string; at?: number };
-export type Part = TextPart | ToolPart | ImagePart | ContextPart;
+export type Part = TextPart | ToolPart | Attachment | ContextPart;
 
 export type Usage = {
   prompt_tokens: number | null;
@@ -27,6 +29,8 @@ export type Usage = {
   tokens_per_second: number | null;
   finish_reason: string | null;
   context_changed?: string[];
+  /** Messages from the start of the chat that no longer fitted. */
+  left_out?: number;
 };
 
 export type Message = {
@@ -62,7 +66,7 @@ export type Chat = {
   needs_answer?: boolean;
 };
 
-export type Model = { id: string; name: string; loaded: boolean | null; context_length: number | null };
+export type Model = { id: string; name: string; loaded: boolean | null; context_length: number | null; vision?: boolean | null };
 export type Status = { connected: boolean; models: Model[]; error: string | null };
 
 export type Settings = {
@@ -103,10 +107,15 @@ export type ChatContext = {
   sections: { id: string; title: string; text: string; tokens: number }[];
   messages: { role: string; content: unknown; tool_calls?: unknown }[];
   message_tokens: number;
+  left_out: number;
   tools: { function: { name: string } }[];
   tool_tokens: number;
   last_prompt_tokens: number | null;
 };
+
+export type ChatSize = { tokens: number; context_length: number | null; room: number | null; left_out: number; scale: number };
+
+export type SearchHit = { chat_id: string; title: string; messages: { id: string; role: string; snippet: string }[] };
 
 export type ServerEvent =
   | { type: "state"; chat: Chat; messages: Message[]; running: string | null }

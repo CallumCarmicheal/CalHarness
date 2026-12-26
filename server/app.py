@@ -12,7 +12,7 @@ import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx2
 import uvicorn
@@ -24,14 +24,14 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import context, mcp_config, media, store
+from . import attachments, context, mcp_config, media, store, transfer
 from .agent import Agent, Busy
 from .config import Config
 from .db import Database
 from .images import Refused, find_image
 from .llm import LLMError, LMStudio
-from .prompt import build_messages
 from .mcp_config import ConfigError
+from .search import search
 from .security import LocalOnly, content_security_policy
 from .sources import Sources
 from .tools import size
@@ -77,7 +77,7 @@ class Api:
     async def status(self, request: Request) -> Response:
         settings = await self.db.run(store.get_settings)
         try:
-            models = await self.llm.models(settings["lmstudio_url"])
+            models = await self.agent.list_models(settings)
             return JSONResponse({"connected": True, "models": models, "error": None})
         except LLMError as error:
             return JSONResponse({"connected": False, "models": [], "error": str(error)})
@@ -142,32 +142,82 @@ class Api:
         self.agent.publish(chat_id, {"type": "deleted"})
         return JSONResponse({"ok": True})
 
-    async def chat_context(self, request: Request) -> Response:
-        """What the next request would contain, for the "What the model sees" panel."""
+    async def _next_request(self, chat_id: str):
         def read(c):
-            chat = store.get_chat(c, request.path_params["id"])
+            chat = store.get_chat(c, chat_id)
             return store.get_settings(c), chat, store.path_to(c, chat["active_leaf_id"])
 
         settings, chat, path = await self.db.run(read)
-        last = next((m for m in reversed(path) if m["role"] == "assistant"), None)
-        toolbox = await self.agent.toolbox(settings, chat, chat["model"] or settings["default_model"] or (last or {}).get("model") or "")
-        sections, tools = context.baseline(context.Source(settings, chat, toolbox)), toolbox.definitions()
-        messages = build_messages(path, "", settings["turn_context"])
+        used = next((m["model"] for m in reversed(path) if m["model"]), None)
+        model = chat["model"] or settings["default_model"] or used or ""
+        request, sections = await self.agent.prepare(settings, chat, path, model)
+        # A question is about to follow, so every turn so far is one that may be left out. Empty messages are not sent.
+        request.path = [*path, {"role": "user", "parts": [], "usage": None}]
+        return request, sections, await self.agent.fit(request, []), path
+
+    async def chat_context(self, request: Request) -> Response:
+        """What the next request would contain, for the "What the model sees" panel."""
+        asked, sections, left_out, path = await self._next_request(request.path_params["id"])
+        messages, tools = asked.history[1:] if asked.system.strip() else asked.history, asked.body.get("tools", [])
         for message in messages:
-            if isinstance(message.get("content"), list):
-                for part in message["content"]:
-                    if part["type"] == "image_url" and part["image_url"]["url"].startswith("data:"):
-                        part["image_url"] = {"url": "(image data)"}
+            if isinstance(message["content"], list):
+                message["content"] = [
+                    {"type": "image_url", "image_url": {"url": "(image data)"}} if p["type"] == "image_url" else p for p in message["content"]
+                ]
         return JSONResponse({
             "sections": [
-                {"id": s.id, "title": s.title, "text": s.text, "tokens": context.estimate_tokens(s.text)} for s in sections
+                {"id": s.id, "title": s.title, "text": s.text, "tokens": round(context.estimate_tokens(s.text) * asked.scale)} for s in sections
             ],
             "tools": tools,
-            "tool_tokens": size(tools) if tools else 0,
+            "tool_tokens": round(size(tools) * asked.scale) if tools else 0,
             "messages": messages,
-            "message_tokens": context.estimate_tokens(json.dumps(messages, ensure_ascii=False)) if messages else 0,
-            "last_prompt_tokens": ((last or {}).get("usage") or {}).get("prompt_tokens"),
+            "message_tokens": round(context.request_tokens(messages, []) * asked.scale) if messages else 0,
+            "left_out": left_out,
+            "last_prompt_tokens": next((n for m in reversed(path) if (n := (m["usage"] or {}).get("prompt_tokens"))), None),
         })
+
+    async def chat_size(self, request: Request) -> Response:
+        """How full the context is, for the meter."""
+        asked, _, left_out, _ = await self._next_request(request.path_params["id"])
+        tokens = context.request_tokens(asked.history, asked.body.get("tools", [])) * asked.scale
+        length = asked.context_length
+        return JSONResponse({
+            "tokens": round(tokens), "context_length": length, "left_out": left_out, "scale": asked.scale,
+            "room": length - context.reply_room(length, asked.body.get("max_tokens")) if length else None,
+        })
+
+    # --- search, files in and out -----------------------------------------
+
+    async def search(self, request: Request) -> Response:
+        return JSONResponse(await self.db.run(search, request.query_params.get("q", "")[:200]))
+
+    async def attach(self, request: Request) -> Response:
+        body = await body_of(request)
+        part = await asyncio.to_thread(attachments.receive, self.config.media_dir, text_of(body, "name"), str(body.get("data") or ""))
+        return JSONResponse(part, status_code=201)
+
+    async def export_chat(self, request: Request) -> Response:
+        chat, messages, path = await self.db.run(transfer.load, request.path_params["id"])
+        token = (await self.db.run(store.get_settings))["lmstudio_token"]
+        # A tool may have printed a server's secret.
+        configs = [c for name, c in self.sources.host.config.items() if not self.sources.host.invalid(name)]
+        configs.append({"env": {"token": token}})
+
+        def scrub(text: str) -> str:
+            return mcp_config.scrub(text, *configs)
+
+        if request.path_params["kind"] not in ("md", "json"):
+            raise HTTPException(404, "Not found")
+        if request.path_params["kind"] == "md":
+            text, kind = await asyncio.to_thread(transfer.to_markdown, chat, path, scrub), "text/markdown"
+        else:
+            text, kind = await asyncio.to_thread(transfer.to_json, chat, messages, self.config.media_dir, scrub), "application/json"
+        name = transfer.file_name(chat["title"], request.path_params["kind"])
+        return Response(text, media_type=kind, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+    async def import_chat(self, request: Request) -> Response:
+        parsed = await asyncio.to_thread(transfer.read_file, await body_of(request), self.config.media_dir)
+        return JSONResponse(await self.db.run(transfer.save, *parsed), status_code=201)
 
     async def events(self, request: Request) -> Response:
         chat_id = request.path_params["id"]
@@ -185,7 +235,11 @@ class Api:
     async def send(self, request: Request) -> Response:
         """Add a user message below parent_id (default: the current end) and start a reply."""
         chat_id, body = request.path_params["id"], await body_of(request)
-        text = text_of(body, "text")
+        given = body.get("attachments") or []
+        text = str(body.get("text") or "") if given else text_of(body, "text")
+        if not isinstance(given, list) or len(given) > attachments.COUNT_LIMIT:
+            raise HTTPException(400, f"A message can hold at most {attachments.COUNT_LIMIT} files")
+        files = [attachments.clean(self.config.media_dir, part) for part in given]
         extra = body.get("context")  # Set when a button in a reply was pressed.
         async with self.agent.locks[chat_id]:
             self.agent.ensure_idle(chat_id)
@@ -196,8 +250,8 @@ class Api:
                 parts = context.turn_context(store.get_settings(c), store.path_to(c, parent))
                 if isinstance(extra, str) and extra.strip():
                     parts.append({"type": "context", "text": extra.strip()})
-                user = store.add_message(c, chat_id, parent, "user", [*parts, {"type": "text", "text": text}])
-                store.auto_title(c, chat_id, text)
+                user = store.add_message(c, chat_id, parent, "user", [*parts, *files, *([{"type": "text", "text": text}] if text.strip() else [])])
+                store.auto_title(c, chat_id, text if text.strip() else files[0]["name"] or "Image")
                 return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
 
             return await self._begin(await self.db.run(work))
@@ -455,11 +509,16 @@ class Api:
             Route("/api/settings", self.patch_settings, methods=["PATCH"]),
             Route("/api/chats", self.list_chats),
             Route("/api/chats", self.create_chat, methods=["POST"]),
+            Route("/api/chats/import", self.import_chat, methods=["POST"]),
             Route("/api/chats/{id}", self.get_chat),
             Route("/api/chats/{id}", self.patch_chat, methods=["PATCH"]),
             Route("/api/chats/{id}", self.delete_chat, methods=["DELETE"]),
             Route("/api/chats/{id}/events", self.events),
             Route("/api/chats/{id}/context", self.chat_context),
+            Route("/api/chats/{id}/size", self.chat_size),
+            Route("/api/chats/{id}/export.{kind}", self.export_chat),
+            Route("/api/search", self.search),
+            Route("/api/attachments", self.attach, methods=["POST"]),
             Route("/api/chats/{id}/send", self.send, methods=["POST"]),
             Route("/api/chats/{id}/stop", self.stop, methods=["POST"]),
             Route("/api/chats/{id}/approve", self.approve, methods=["POST"]),
@@ -494,6 +553,7 @@ def create_app(config: Config) -> Starlette:
         await api.db.open()
         await api.db.run(store.mark_interrupted)
         api.llm.token = (await api.db.run(store.get_settings))["lmstudio_token"]
+        await asyncio.to_thread(media.remove_unused, config.media_dir, await api.db.run(media.names_in_use))
         await api.sources.host.sync()
         try:
             yield
@@ -515,7 +575,8 @@ def create_app(config: Config) -> Starlette:
         routes=api.routes(),
         middleware=[Middleware(LocalOnly, port=config.port)],
         exception_handlers={
-            store.NotFound: failure(404), store.Invalid: failure(400), ConfigError: failure(400), Busy: failure(409), HTTPException: http_error,
+            store.NotFound: failure(404), store.Invalid: failure(400), ConfigError: failure(400),
+            attachments.Rejected: failure(400), transfer.BadFile: failure(400), Busy: failure(409), HTTPException: http_error,
         },
         lifespan=lifespan,
         max_body_size=MAX_BODY,

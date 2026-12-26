@@ -143,7 +143,8 @@ def secrets(config: dict[str, Any]) -> list[str]:
     return sorted({s for s in found if len(s) >= 6}, key=len, reverse=True)
 
 
-def scrub(text: str, config: dict[str, Any]) -> str:
-    for secret in secrets(config):
-        text = text.replace(secret, MASK)
+def scrub(text: str, *configs: dict[str, Any]) -> str:
+    for config in configs:
+        for secret in secrets(config):
+            text = text.replace(secret, MASK)
     return text

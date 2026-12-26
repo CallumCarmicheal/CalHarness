@@ -117,7 +117,7 @@ def script_for(prompt: str) -> str:
 def full_reply(messages: list[dict]) -> tuple[str, str]:
     user = [m for m in messages if m["role"] == "user" and CUT_MARK not in text_of(m["content"])]
     prompt = text_of(user[-1]["content"]) if user else ""
-    prompt = re.sub(r"<context>.*?</context>\s*", "", prompt, flags=re.S)
+    prompt = re.sub(r"<context>.*?</context>\s*|<file .*?</file>\s*|\[Image: .*?\]\s*(\(You cannot see this image\.\)\s*)?", "", prompt, flags=re.S)
     return prompt, script_for(prompt)
 
 
@@ -159,6 +159,10 @@ async def completions(request: Request):
         if done < len(steps):
             return StreamingResponse(tool_calls(steps[done].split(" ;; ")), media_type="text/event-stream")
         full = "Tool said: " + " | ".join(m["content"] for m in after if m["role"] == "tool")
+
+    if prompt.startswith("what do you see"):
+        content = last["content"] if isinstance(last["content"], list) else []
+        full = f"I see {sum(p['type'] == 'image_url' for p in content)} images."
 
     partial = None
     if last["role"] == "assistant":
@@ -203,7 +207,8 @@ async def completions(request: Request):
         for i in range(0, len(reasoning), 6):
             yield chunk({"reasoning_content": reasoning[i:i + 6]})
         out = tagged + text
-        pieces = [out[i:i + 5] for i in range(0, len(out), 5)]
+        step = 5 if len(prompt) < 500 else 500  # Long echoes need not take long.
+        pieces = [out[i:i + step] for i in range(0, len(out), step)]
         finish = "stop"
         for n, piece in enumerate(pieces):
             if "drop" in prompt and partial is None and n == 12:
@@ -214,7 +219,7 @@ async def completions(request: Request):
             yield chunk({"content": piece})
             await asyncio.sleep(delay)
         yield chunk({}, finish)
-        usage = {"prompt_tokens": 42, "completion_tokens": len(pieces), "total_tokens": 42 + len(pieces)}
+        usage = {"prompt_tokens": max(42, len(re.sub(r"base64,[^\"]+", "", json.dumps(messages))) // 4), "completion_tokens": len(pieces)}
         yield "data: " + json.dumps({"choices": [], "usage": usage}) + "\n\n"
         yield "data: [DONE]\n\n"
 

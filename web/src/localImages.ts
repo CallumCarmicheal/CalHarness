@@ -34,6 +34,6 @@ export function withLocalImages(code: string): string {
 export function withoutHalfAddress(code: string): string {
   const line = code.slice(code.lastIndexOf("\n") + 1);
   // The first letters count as well: "ht" or "C:" would be requested just the same.
-  const half = line.match(/(?:^|[(,[{:\s])(["'])(?:(?:https?|file|data):(?:(?!\1).)*|[a-z]:(?:[\\/](?:(?!\1).)*)?|h|ht|https?|htt|f|fi|fil|file|d|da|dat|data|[a-z])$/i);
+  const half = line.match(/(?:^|[(,[{:\s])(["'])(?:(?:https?|file|data):(?:(?!\1).)*|\/(?:(?!\1).)*|[a-z]:(?:[\\/](?:(?!\1).)*)?|h|ht|https?|htt|f|fi|fil|file|d|da|dat|data|[a-z])$/i);
   return half ? `${code.slice(0, code.length - half[0].length + half[0].indexOf(half[1]))}${half[1]}${half[1]}` : code;
 }

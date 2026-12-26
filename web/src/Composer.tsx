@@ -1,44 +1,155 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Attachments } from "./Attachments";
+import { upload } from "./upload";
+import type { Attachment, ChatSize } from "./types";
 import { IconButton } from "./ui";
 
-export function Composer({ chatId, running, onSend, onStop }: {
-  chatId: string | null; running: boolean; onSend: (text: string) => Promise<boolean>; onStop: () => void;
+const CHARS_PER_TOKEN = 3.7;
+const IMAGE_TOKENS = 1000;
+const short = (n: number) => (n < 1000 ? `${n}` : `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}k`);
+
+function Meter({ size, draft }: { size: ChatSize | null; draft: number }) {
+  if (!size?.context_length || !size.room) return null;
+  const used = size.tokens + Math.round(draft * size.scale);
+  const over = used > size.room;
+  const near = used > size.room * 0.85;
+  const label = `About ${used.toLocaleString()} of ${size.context_length.toLocaleString()} tokens`;
+  return (
+    <div className={`meter ${near ? "near" : ""}`} title={`${label}. Includes the system prompt, tools, visual instructions and this draft.`}>
+      <span role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={size.context_length} aria-valuenow={Math.min(used, size.context_length)} aria-valuetext={label}>
+        <i style={{ width: `${Math.min(100, (used / size.context_length) * 100)}%` }} />
+      </span>
+      <small>
+        {size.left_out > 0 ? "The oldest messages are left out. " : over ? "Too long: the oldest messages will be left out. " : near ? "Almost full. " : ""}
+        {short(used)} / {short(size.context_length)}
+      </small>
+    </div>
+  );
+}
+
+function savedFiles(key: string): Attachment[] {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) ?? "[]") as Attachment[];
+  } catch {
+    return [];
+  }
+}
+
+export function Composer({ chatId, running, blind, size, onSend, onStop, onError }: {
+  chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
+  onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void;
 }) {
   const key = `draft:${chatId ?? "new"}`;
   const [text, setText] = useState(() => sessionStorage.getItem(key) ?? "");
+  const [files, setFiles] = useState(() => savedFiles(`files:${key}`));
+  const [uploading, setUploading] = useState(0);
+  const [dragging, setDragging] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   useLayoutEffect(() => {
     const el = box.current!;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
   }, [text]);
+  useEffect(() => {
+    try {
+      if (files.length) sessionStorage.setItem(`files:${key}`, JSON.stringify(files));
+      else sessionStorage.removeItem(`files:${key}`);
+    } catch {
+      // Too large to keep over a reload. It is still attached.
+    }
+  }, [files, key]);
 
   const change = (value: string) => {
     setText(value);
     if (value) sessionStorage.setItem(key, value);
     else sessionStorage.removeItem(key);
   };
-  const send = async () => {
-    const value = text;
-    if (!value.trim() || running) return;
-    change("");
-    if (!(await onSend(value))) change(value);
+  const add = async (list: File[]) => {
+    setUploading((n) => n + list.length);
+    for (const file of list) {
+      try {
+        const part = await upload(file);
+        setFiles((old) => [...old, part]);
+      } catch (error) {
+        onError((error as Error).message);
+      }
+      setUploading((n) => n - 1);
+    }
   };
+  const addRef = useRef(add);
+  addRef.current = add;
+
+  // Files can be dropped anywhere. Without this the browser would leave the app to open them.
+  useEffect(() => {
+    let leaving: number | undefined;
+    const over = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      setDragging(true);
+      clearTimeout(leaving);
+      leaving = window.setTimeout(() => setDragging(false), 300);
+    };
+    const drop = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      setDragging(false);
+      if (!document.querySelector("dialog[open]")) void addRef.current([...e.dataTransfer.files]);
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      clearTimeout(leaving);
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
+  }, []);
+
+  const ready = (!!text.trim() || files.length > 0) && !uploading;
+  const send = async () => {
+    if (!ready || running) return;
+    const [oldText, oldFiles] = [text, files];
+    change("");
+    setFiles([]);
+    if (!(await onSend(oldText, oldFiles))) {
+      change(oldText);
+      setFiles(oldFiles);
+    }
+  };
+  const draft = text.length / CHARS_PER_TOKEN
+    + files.reduce((n, f) => n + (f.type === "image" ? IMAGE_TOKENS : f.text.length / CHARS_PER_TOKEN), 0);
 
   return (
-    <form className="composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-      <textarea ref={box} id="composer" rows={1} value={text} autoFocus aria-label="Message" placeholder="Write a message"
-        onChange={(e) => change(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            void send();
-          }
-        }} />
-      {running
-        ? <IconButton icon="stop" label="Stop (Esc)" className="round" onClick={onStop} />
-        : <IconButton icon="send" label="Send (Enter)" className="round" type="submit" disabled={!text.trim()} size={18} />}
-    </form>
+    <>
+      <form className={`composer ${dragging ? "dragging" : ""}`} onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        <Attachments files={files} onRemove={(at) => setFiles(files.filter((_, i) => i !== at))} />
+        {blind && files.some((f) => f.type === "image") && <p className="hint">This model cannot see images. It is only told their names.</p>}
+        {uploading > 0 && <p className="hint" role="status">Adding {uploading === 1 ? "a file" : `${uploading} files`}…</p>}
+        <div className="composer-row">
+          <input ref={picker} type="file" multiple hidden aria-label="Files to attach"
+            onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+          <IconButton icon="clip" label="Attach images or text files" className="attach" onClick={() => picker.current!.click()} />
+          <textarea ref={box} id="composer" rows={1} value={text} autoFocus aria-label="Message" placeholder={dragging ? "Drop to attach" : "Write a message"}
+            onChange={(e) => change(e.target.value)}
+            onPaste={(e) => {
+              // Copied cells and pages come with a picture of themselves; their text is what is wanted.
+              if (!e.clipboardData.files.length || e.clipboardData.types.includes("text/plain")) return;
+              e.preventDefault();
+              void add([...e.clipboardData.files]);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void send();
+              }
+            }} />
+          {running
+            ? <IconButton icon="stop" label="Stop (Esc)" className="round" onClick={onStop} />
+            : <IconButton icon="send" label="Send (Enter)" className="round" type="submit" disabled={!ready} size={18} />}
+        </div>
+      </form>
+      <Meter size={size} draft={Math.round(draft)} />
+    </>
   );
 }

@@ -171,3 +171,62 @@ def _part(at: datetime) -> dict[str, Any]:
 
 def estimate_tokens(text: str) -> int:
     return round(len(text) / CHARS_PER_TOKEN)
+
+
+IMAGE_TOKENS = 1000  # Differs by model and size.
+
+
+def request_tokens(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> int:
+    """A rough size for a whole request."""
+    images = 0
+
+    def bare(message: dict[str, Any]) -> dict[str, Any]:
+        nonlocal images
+        if not isinstance(message.get("content"), list):
+            return message
+        images += sum(p["type"] == "image_url" for p in message["content"])
+        return {**message, "content": [p for p in message["content"] if p["type"] != "image_url"]}
+
+    text = json.dumps([[bare(m) for m in messages], tools], ensure_ascii=False)
+    return estimate_tokens(text) + images * IMAGE_TOKENS
+
+
+def scale(path: list[dict[str, Any]]) -> float:
+    """How far off the estimate was the last time LM Studio counted. Languages and models differ a lot."""
+    for message in reversed(path):
+        usage = message["usage"] or {}
+        if usage.get("prompt_tokens") and usage.get("prompt_estimate"):
+            return min(4.0, max(0.4, usage["prompt_tokens"] / usage["prompt_estimate"]))
+    return 1.0
+
+
+# --- making a long chat fit -----------------------------------------------
+
+def reply_room(context_length: int, max_tokens: Any) -> int:
+    """What is kept free for the reply."""
+    wanted = max_tokens if isinstance(max_tokens, int) and max_tokens > 0 else 4096
+    return min(wanted, context_length // 4)
+
+
+def turn_starts(path: list[dict[str, Any]]) -> list[int]:
+    """Places where the start of the chat may be cut: never between a question and its answer."""
+    return [i for i, m in enumerate(path) if i and m["role"] == "user" and path[i - 1]["role"] == "assistant"]
+
+
+def fit(path: list[dict[str, Any]], measure: Callable[[int], float], limit: int) -> int:
+    """How many of the oldest messages to leave out. `measure(n)` is the size of the request without the first n.
+
+    Cutting changes the start of the prompt, so the model rereads everything. That is why it cuts well below
+    the limit and then keeps the same cut in the next replies for as long as that fits.
+    """
+    if measure(0) <= limit:
+        return 0
+    starts = turn_starts(path)
+    last = next((m for m in reversed(path) if m["role"] == "assistant"), None)
+    before = ((last or {}).get("usage") or {}).get("left_out", 0)
+    if before in starts and measure(before) <= limit:
+        return before
+    for start in starts:
+        if start > before and measure(start) <= limit * 0.6:
+            return start
+    return starts[-1] if starts else 0  # The newest question always stays.
