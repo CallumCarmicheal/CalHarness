@@ -1,6 +1,7 @@
 import { memo, useContext, useEffect, useState, type ReactNode } from "react";
 import { MenuContext } from "./ContextMenu";
 import type { Appearance } from "./appearance";
+import { Asked } from "./Asked";
 import { Attachments } from "./Attachments";
 import { Icon } from "./icons";
 import { Editor } from "./Editor";
@@ -41,6 +42,7 @@ type Props = {
   versions: string[];
   isLast: boolean;
   busy: boolean;
+  /** It was just jumped to. */ found: boolean;
   editing: boolean;
   models: Model[];
   panel: string | null;
@@ -53,7 +55,7 @@ type Props = {
 };
 
 const WAITING: Record<NonNullable<Message["phase"]>, string> = {
-  waiting: "Waiting for the model…", thinking: "", calling: "Preparing a tool call…", writing: "", approval: "", tool: "", compacting: "Writing notes on older messages to make room…",
+  waiting: "Waiting for the model…", thinking: "", calling: "Preparing a tool call…", writing: "", approval: "", tool: "", compacting: "Compacting: writing notes on the older messages…",
 };
 
 /** How far the model is with the prompt. Between two reports it goes on at the speed measured in this request. */
@@ -106,7 +108,7 @@ function Stats({ message, showModel }: { message: Message; showModel: boolean })
   );
 }
 
-export const MessageView = memo(function MessageView({ message, versions, isLast, busy, editing, models, panel, thinking, steps, showModel, plugins, news, actions }: Props) {
+export const MessageView = memo(function MessageView({ message, versions, isLast, busy, found, editing, models, panel, thinking, steps, showModel, plugins, news, actions }: Props) {
   const openMenu = useContext(MenuContext);
   const live = message.status === "streaming";
   const mine = message.role === "user";
@@ -118,7 +120,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
     if (part.type === "context" && !part.at) return <details key={i} className="aside"><summary>Sent with the button</summary><div>{part.text}</div></details>;
     if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, answer) => actions.decide(message.chat_id, call, answer)} />;
     if (part.type !== "text") return null;
-    return mine ? <div key={i} className="plain">{part.text}</div> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} panel={panel} plugins={plugins} newAt={news?.part === i && news.chars ? news.chars : undefined} />;
+    return mine ? <Asked key={i} text={part.text} /> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} panel={panel} plugins={plugins} newAt={news?.part === i && news.chars ? news.chars : undefined} />;
   };
   const isStep = (p?: Part): p is TextPart | ToolPart => p?.type === "reasoning" || p?.type === "tool";
   const body: ReactNode[] = [];
@@ -160,7 +162,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
   };
 
   return (
-    <article className={`message ${message.role}`} data-message-id={message.id} aria-label={mine ? "You" : "Assistant"} aria-busy={live} onContextMenu={menu}>
+    <article className={`message ${message.role}${found ? " found" : ""}`} data-message-id={message.id} aria-label={mine ? "You" : "Assistant"} aria-busy={live} onContextMenu={menu}>
       {editing ? <Editor message={message} actions={actions} /> : (
         <div className="content">
           {!!message.usage?.context_changed?.length && (

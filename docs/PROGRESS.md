@@ -44,3 +44,5 @@
   greetings by the time of day, a limit on the marks, a setting for the thoughts the model gets again (measured in NOTES.md), and panels that step aside in a
   narrow window. Notes and a grid with code were tried on the real model, and the numbers per program with the real LM Studio and Forge.
   **Not run after the last changes: every test that involves Forge, as the user asked.**
+- [x] Tenth round (26 Dec 2026): chats of a thousand messages stay light and do not move by themselves, the user's messages are markdown and fold when long,
+  stored images go when nothing uses them, tidier thumbnails, "Compact" in place of "Make room". Tested against the fake LM Studio in Edge only.

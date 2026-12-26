@@ -50,7 +50,7 @@ export function ContextBreakdown({ size, draft = 0, bare, onDetails, onCompact }
       {size.left_out > 0 && <p className="hint">The {size.left_out} oldest messages no longer fit and are left out. They stay in the chat.</p>}
       <p className="hint">{size.live ? "Counted while the reply is written. LM Studio's own count follows at its end." : "Estimated, and corrected by LM Studio's last count."}</p>
       {onDetails && <button type="button" onClick={onDetails}>What the model sees</button>}
-      {onCompact && !size.live && <button type="button" onClick={onCompact} title="The model writes notes on the older messages and gets those in their place. You keep every message.">Make room</button>}
+      {onCompact && !size.live && <button type="button" onClick={onCompact} title="The model writes notes on the older messages and gets those in their place. You keep every message.">Compact</button>}
     </div>
   );
 }

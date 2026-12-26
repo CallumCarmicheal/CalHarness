@@ -13,8 +13,8 @@ def test_shorten_read_edit_and_take_back(page, client):
         say(page, text)
         finished(page, f"You said: {text}")
     page.get_by_role("button", name="Show what fills the context").click()
-    page.get_by_role("dialog", name="Context").get_by_role("button", name="Make room").click()
-    expect(page.get_by_text("Writing notes to make room")).to_be_visible()
+    page.get_by_role("dialog", name="Context").get_by_role("button", name="Compact").click()
+    expect(page.get_by_text("Compacting: writing notes")).to_be_visible()
     page.screenshot(path=SHOTS / "notes-writing.png")
     line = page.get_by_role("region", name="Shortened for the model")
     expect(line).to_contain_text("The model has notes on everything above", timeout=15000)
@@ -33,8 +33,8 @@ def test_shorten_read_edit_and_take_back(page, client):
     page.screenshot(path=SHOTS / "notes-marks.png")
     page.mouse.move(800, 300)
     page.keyboard.press("Control+Shift+P")
-    page.keyboard.type("make room")
-    expect(page.get_by_role("option", name="Make room in the context")).to_have_count(0)  # Only the newest question stands below the notes.
+    page.keyboard.type("compact this")
+    expect(page.get_by_role("option", name="Compact this chat")).to_have_count(0)  # Only the newest question stands below the notes.
     page.keyboard.press("Escape")
     page.set_viewport_size({"width": 390, "height": 800})
     page.wait_for_timeout(300)

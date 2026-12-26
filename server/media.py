@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from .images import TYPES
 
 EXTENSIONS = {kind: ext for ext, kind in reversed(TYPES.items())}
 LIMIT = 25 * 1024 * 1024
+LOCK = threading.Lock()  # Between saving a file and deleting it.
 NAME = re.compile(r"[0-9a-f]{32}\.[a-z]+")
 
 
@@ -31,9 +34,12 @@ def save(folder: Path, data: bytes, kind: str) -> str | None:
     if not extension or len(data) > LIMIT:
         return None
     path = folder / f"{hashlib.sha256(data).hexdigest()[:32]}{extension}"
-    if not path.exists():
-        folder.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+    with LOCK:
+        if path.exists():
+            os.utime(path)  # In use again, so it is not the moment to delete it.
+        else:
+            folder.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
     return f"/api/media/{path.name}"
 
 
@@ -45,7 +51,26 @@ def find(folder: Path, name: str) -> tuple[Path, str] | None:
 def names_in_use(c: sqlite3.Connection) -> set[str]:
     rows = c.execute("SELECT parts || coalesce(undo, '') || coalesce(extras, '') AS text FROM messages WHERE text LIKE '%/api/media/%'"
                      " UNION ALL SELECT attachments FROM queue WHERE attachments LIKE '%/api/media/%'")
-    return {name for row in rows for name in re.findall(r"/api/media/([0-9a-f]{32}\.[a-z]+)", row["text"])}
+    return {name for row in rows for name in names_in(row["text"])}
+
+
+def names_in(text: str) -> set[str]:
+    return set(re.findall(r"/api/media/([0-9a-f]{32}\.[a-z]+)", text))
+
+
+def names_of_chat(c: sqlite3.Connection, chat_id: str) -> set[str]:
+    rows = c.execute("SELECT parts || coalesce(undo, '') || coalesce(extras, '') AS text FROM messages WHERE chat_id = ?"
+                     " UNION ALL SELECT attachments FROM queue WHERE chat_id = ?", (chat_id, chat_id))
+    return {name for row in rows for name in names_in(row["text"])}
+
+
+def remove(folder: Path, names: set[str], before: float) -> None:
+    """Files that nothing uses any more. One that was saved again after `before` is left alone."""
+    for name in names:
+        path = folder / name
+        with LOCK:
+            if NAME.fullmatch(name) and path.is_file() and path.stat().st_mtime < before:
+                path.unlink(missing_ok=True)
 
 
 def remove_unused(folder: Path, used: set[str]) -> None:

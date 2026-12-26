@@ -9,7 +9,9 @@ import os
 import re
 import socket
 import sys
+import time
 import webbrowser
+from collections import Counter
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -119,6 +121,24 @@ class Api:
         self.monitor.home, self.monitor.plugins = home, self.plugins.monitors
         self.agent.plugin_prompts = self.plugins.prompts
         self.plugins.review = self._review
+        self.drafts: Counter[str] = Counter()  # Images that were added to a message which is not sent yet.
+
+    # --- files nothing uses any more --------------------------------------
+
+    @asynccontextmanager
+    async def tidy(self, chat_id: str | None = None, names: set[str] = frozenset()):
+        """Whatever is taken out of this chat meanwhile, its images are deleted too, unless something else uses them.
+        The name of a file comes from its content, so a fork or a second message with the same image shares it."""
+        before = await self.db.run(media.names_of_chat, chat_id) if chat_id else set()
+        yield
+        started = time.time()
+        names = before | names
+        if not names or not (await self.db.run(store.get_settings))["delete_unused_files"]:
+            return
+        used = await self.db.run(media.names_in_use)
+        used |= media.names_in(json.dumps([run.parts for run in self.agent.runs.values()]))
+        used |= {name for name, count in self.drafts.items() if count > 0}
+        await asyncio.to_thread(media.remove, self.config.media_dir, names - used, started)
 
     # --- status and settings ----------------------------------------------
 
@@ -204,7 +224,8 @@ class Api:
         chat_id = request.path_params["id"]
         async with self.agent.locks[chat_id]:
             await self.agent.stop(chat_id)
-            await self.db.run(store.delete_chat, chat_id)
+            async with self.tidy(chat_id):
+                await self.db.run(store.delete_chat, chat_id)
         self.agent.publish(chat_id, {"type": "deleted"})
         return JSONResponse({"ok": True})
 
@@ -272,7 +293,23 @@ class Api:
     async def attach(self, request: Request) -> Response:
         body = await body_of(request)
         part = await asyncio.to_thread(attachments.receive, self.config.media_dir, text_of(body, "name"), str(body.get("data") or ""))
+        self.drafts.update(media.names_in(part.get("url") or ""))
         return JSONResponse(part, status_code=201)
+
+    async def drop_attachment(self, request: Request) -> Response:
+        """The user took an image out of a message before sending it."""
+        name = request.path_params["name"]
+        if not media.NAME.fullmatch(name):
+            raise HTTPException(404, "Not found")
+        async with self.tidy(names={name}):
+            self._not_draft({name})
+        return JSONResponse({"ok": True})
+
+    def _not_draft(self, names: set[str]) -> None:
+        for name in names:
+            self.drafts[name] -= 1
+            if self.drafts[name] <= 0:
+                del self.drafts[name]
 
     async def export_chat(self, request: Request) -> Response:
         chat, messages, path = await self.db.run(transfer.load, request.path_params["id"])
@@ -396,7 +433,9 @@ class Api:
         text = str(body.get("text") or "") if given else text_of(body, "text")
         if not isinstance(given, list) or len(given) > attachments.COUNT_LIMIT:
             raise HTTPException(400, f"A message can hold at most {attachments.COUNT_LIMIT} files")
-        return text, [attachments.clean(self.config.media_dir, part) for part in given]
+        files = [attachments.clean(self.config.media_dir, part) for part in given]
+        self._not_draft({name for part in files for name in media.names_in(part.get("url") or "")})
+        return text, files
 
     @staticmethod
     def _compose(c, chat_id: str, text: str, files: list[dict[str, Any]], parent: str | None, extra: str = "") -> dict[str, Any]:
@@ -422,11 +461,18 @@ class Api:
         before, editing = body.get("before"), body.get("editing")
         if not (before is None or isinstance(before, str)) or not (editing is None or isinstance(editing, bool)):
             raise HTTPException(400, "Invalid value")
-        await self.outbox.change(request.path_params["id"], text, files, before, "before" in body, editing)
+        async with self.tidy(await self._queued_in(request)):
+            await self.outbox.change(request.path_params["id"], text, files, before, "before" in body, editing)
         return JSONResponse({"ok": True})
 
+    async def _queued_in(self, request: Request) -> str | None:
+        """The chat of a queued message."""
+        row = await self.db.run(lambda c: c.execute("SELECT chat_id FROM queue WHERE id = ?", (request.path_params["id"],)).fetchone())
+        return row and row["chat_id"]
+
     async def remove_queued(self, request: Request) -> Response:
-        await self.outbox.remove(request.path_params["id"])
+        async with self.tidy(await self._queued_in(request)):
+            await self.outbox.remove(request.path_params["id"])
         return JSONResponse({"ok": True})
 
     async def send_queued(self, request: Request) -> Response:
@@ -463,7 +509,7 @@ class Api:
         if not isinstance(texts, dict):
             raise HTTPException(400, "texts is required")
         chat_id = await self._chat_of(message_id)
-        async with self.agent.locks[chat_id]:
+        async with self.agent.locks[chat_id], self.tidy(chat_id):
             self.agent.ensure_idle(chat_id)
 
             def work(c):
@@ -547,7 +593,8 @@ class Api:
         chat_id = await self._chat_of(message_id)
         async with self.agent.locks[chat_id]:
             self.agent.ensure_idle(chat_id)
-            await self.db.run(store.delete_message, message_id)
+            async with self.tidy(chat_id):
+                await self.db.run(store.delete_message, message_id)
         await self.agent.publish_state(chat_id)
         return JSONResponse({"ok": True})
 
@@ -767,6 +814,7 @@ class Api:
             Route("/api/chats/{id}/export.{kind}", self.export_chat),
             Route("/api/search", self.search),
             Route("/api/attachments", self.attach, methods=["POST"]),
+            Route("/api/attachments/{name}", self.drop_attachment, methods=["DELETE"]),
             Route("/api/chats/{id}/send", self.send, methods=["POST"]),
             Route("/api/chats/{id}/suggest-title", self.suggest_title, methods=["POST"]),
             Route("/api/chats/{id}/compact", self.compact, methods=["POST"]),
@@ -822,7 +870,8 @@ def create_app(config: Config) -> Starlette:
         api.monitor.save_energy = lambda *used: api.db.run(store.add_energy, *used)
         api.monitor.save = lambda row: api.db.run(store.save_request, row, KEPT_ROWS)
         api.llm.token = api.monitor.settings["lmstudio_token"]
-        await asyncio.to_thread(media.remove_unused, config.media_dir, await api.db.run(media.names_in_use))
+        if api.monitor.settings["delete_unused_files"]:
+            await asyncio.to_thread(media.remove_unused, config.media_dir, await api.db.run(media.names_in_use))
         await api.sources.host.sync()
         await api.plugins.sync()
         try:

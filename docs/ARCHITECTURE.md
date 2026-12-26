@@ -268,3 +268,18 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 ## Marks beside the chat
 - One for each message, in a window of `jumpCount` marks or as many as fit. The two at each end move the window along while the mouse is on them.
   Each mark has 7 px for itself (`MARK`), and `styles.css` must agree with that.
+
+## Long chats in the page
+- `Thread.tsx` and `window.ts`. Up to 40 messages everything is drawn. In a longer chat each message keeps an `<article>` with its height, and only those near
+  the view have their contents. `Drawn` tells just the message that changes, so scrolling does not render the page again.
+- **Nothing moves by itself.** One message in view is held: its place is noted before a change and put back before the picture is shown. The browser's own
+  anchoring is off there, for both together corrected twice. A correction counts as such (`held.at`), or it would be made a second time.
+- Heights are remembered by message, width and look, and those not known yet are measured while the page has nothing to do.
+- While flying past, only outlines are shown. Drawing has a time limit per picture.
+- What was clicked stays drawn (the last 30), so opened thoughts stay open. Ctrl+F and printing draw everything first.
+- **Anything new that must be found in all messages cannot rely on their contents being in the page.** Use the data, as the marks and the palette do.
+- Checked with 1,000 messages (numbers in NOTES.md).
+
+## Files of messages
+- An image is stored once under a name made from its content, so forks and copies share it. `Api.tidy` surrounds everything that takes something away, and
+  deletes images that no message, queued message, running reply or unsent draft uses any more. `delete_unused_files` turns that off, also at the start.

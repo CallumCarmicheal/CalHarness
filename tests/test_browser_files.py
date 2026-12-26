@@ -35,7 +35,10 @@ def test_attach_by_button_paste_and_drop(page, client, requests):
     expect(waiting).to_have_count(4)
     assert waiting.nth(2).locator("img").evaluate("e => e.decode().then(() => [e.naturalWidth, e.naturalHeight])") == [2048, 1024]
     page.screenshot(path=SHOTS / "attach-draft.png")
-    waiting.nth(3).get_by_role("button", name="Remove").click()
+    with page.expect_request(lambda r: r.method == "DELETE" and "/api/attachments/" in r.url):
+        waiting.nth(3).get_by_role("button", name="Remove").click()
+    expect(waiting).to_have_count(3)
+    assert client.http.get(waiting.nth(2).locator("img").get_attribute("src")).status_code == 200  # The other one is the same image.
     page.reload()
     choose_model(page, "fake-good")
     expect(waiting).to_have_count(3)

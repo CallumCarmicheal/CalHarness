@@ -140,3 +140,17 @@ Qwen3.8 27B in LM Studio, the same chat of five questions, two of them with two 
 ## Notes on the real model
 Two rounds, 34 to 60 seconds each. The second kept every fact of the first and took over what had changed (Thursday became Friday). Asked for the exact
 words of an old message, the model used `search_earlier_messages` and quoted them rightly.
+
+## A chat of 1,000 messages in the page, measured on 26 Dec 2026
+| | Everything drawn | Only near the view |
+|---|---|---|
+| Elements | 106,800 | 3,500 |
+| Script memory | 64 MB | 21 MB |
+| Time to open | 2.1 s | 0.3 to 0.4 s |
+| 13 keys typed | 1.5 s | 0.1 to 0.2 s |
+| Slowest 5% of pictures while a reply is written | 35 ms | 5 to 6 ms |
+| Slowest 5% while scrolling fast | 13 ms | 5 to 7 ms |
+
+- Part of the time to open was the server: it measured the whole chat once for each place where it could be cut (1.2 s). It now halves the range.
+- How others do it: [Devin](https://devin.ai/blog/rebuilding-devins-chat-renderer) reserves the height with placeholders and holds one row as the anchor,
+  [TanStack](https://tanstack.com/blog/tanstack-virtual-chat) anchors to the end, and OpenCode keeps a cache of rendered markdown and loads messages in pieces.

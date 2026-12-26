@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { AppearanceGroups, AppearancePage } from "./AppearancePage";
-import { applyAppearance, charts, isDark, readAppearance, rememberedAppearance, type Appearance, COMPOSER_WIDTHS, COMPOSERS, WIDTHS } from "./appearance";
+import { applyAppearance, charts, isDark, layoutOf, readAppearance, rememberedAppearance, type Appearance, COMPOSER_WIDTHS, COMPOSERS, WIDTHS } from "./appearance";
 import type { Command, Mode } from "./commands";
 import { Composer } from "./Composer";
 import { ContextDialog } from "./ContextDialog";
@@ -25,6 +25,7 @@ import { MonitorPage } from "./MonitorPage";
 import { NewLine, SeenContext } from "./NewLine";
 import { liveSize } from "./ContextBreakdown";
 import { Suggestions } from "./Suggestions";
+import { Thread } from "./Thread";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
@@ -79,6 +80,7 @@ export function App() {
   const [following, setFollowing] = useState(true);
   const [panel, setPanel] = useState<{ message: string; id: string } | null>(null);
   const [target, setTarget] = useState<string | null>(null);
+  const [found, setFound] = useState<string | null>(null);
   const [size, setSize] = useState<ChatSize | null>(null);
   const [askModel, setAskModel] = useState(0);
   /** The command palette: what it starts with, and the text that was marked when it opened. */
@@ -281,6 +283,7 @@ export function App() {
     return () => { current = false; };
   }, [chatId, plugins, ownPlugins]);
 
+  useEffect(() => { if (!found) return; const timer = setTimeout(() => setFound(null), 2500); return () => clearTimeout(timer); }, [found]);
   const openHit = async (chat: string, message?: string) => {
     // The match can be in a version that is not in view.
     if (message && !(await attempt(api("POST", `/messages/${message}/activate`)))) return;
@@ -293,9 +296,8 @@ export function App() {
     if (!el) return;
     setFollowing(false);
     el.scrollIntoView({ block: "start" });
-    el.classList.add("found");
     setTarget(null);
-    setTimeout(() => el.classList.remove("found"), 2500);
+    setFound(target);
   }, [target, path]);
 
   const importChat = (file: File) => void attempt(
@@ -334,6 +336,8 @@ export function App() {
     onSave: async (changes: Partial<Settings>) => { setSettings(await api<Settings>("PATCH", "/settings", changes)); loadStatus(); },
   };
   const rename = (chat: Chat, title: string) => void attempt(api("PATCH", `/chats/${chat.id}`, { title }).then(loadChats));
+
+  const inside = mark && "inside" in mark ? mark : null;
 
   // --- scrolling: follow new text only while the reader is at the end ---
 
@@ -459,7 +463,7 @@ export function App() {
       } },
       ...(chat ? [
         { id: "context", group: "This chat", title: "What the model sees", icon: "eye" as const, words: "context tokens", run: inChat(() => setDialog("context")) },
-        ...(compact ? [{ id: "compact", group: "This chat", title: "Make room in the context", icon: "layers" as const, words: "compact compaction shorten summarise notes", hint: "Notes in place of older messages", run: inChat(compact) }] : []),
+        ...(compact ? [{ id: "compact", group: "This chat", title: "Compact this chat", icon: "layers" as const, words: "make room context compaction shorten summarise notes", hint: "Notes in place of older messages", run: inChat(compact) }] : []),
         { id: "chat-settings", group: "This chat", title: "Settings for this chat", icon: "sliders" as const, words: "prompt sampling", run: show("chat") },
         { id: "session", group: "This chat", title: "Session", icon: "gauge" as const, words: "context tokens tools", quiet: true, run: show("session") },
         { id: "retitle", group: "This chat", title: "Regenerate smart title", icon: "retry" as const, words: "rename name", quiet: true, run: () => setRetitling(chat) },
@@ -524,15 +528,16 @@ export function App() {
           <div className="scroller" ref={scroller} onScroll={onScroll}>
             <div className="thread">
               <SeenContext.Provider value={seenAt}>
-              {path.map((m, i) => (
+              <Thread key={state?.chat.id ?? "none"} path={path} scroller={scroller} following={following} look={layoutOf(look)} keep={(m) => m.status === "streaming" || editing === m.id || inside?.inside === m.id || target === m.id || found === m.id}
+                message={(m, i, slot) => (
                 <Fragment key={m.id}>
                 {mark && "before" in mark && mark.before === m.id && <NewLine />}
-                <MessageView news={mark && "inside" in mark && mark.inside === m.id ? mark : null} message={m} versions={versions.get(m.id) ?? NO_VERSIONS} isLast={i === path.length - 1}
+                {slot(<MessageView news={inside?.inside === m.id ? inside : null} message={m} found={found === m.id} versions={versions.get(m.id) ?? NO_VERSIONS} isLast={i === path.length - 1}
                   busy={running} editing={editing === m.id} models={models} actions={actions} thinking={look.thinking} steps={look.steps} showModel={look.showModel}
-                  plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} panel={panelBlock?.message === m.id ? panelBlock.id : null} />
+                  plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} panel={panelBlock?.message === m.id ? panelBlock.id : null} />)}
                 {m.compact && <NotesLine message={m} current={m.id === notesAt} busy={running} attempt={attempt} onNotice={setNotice} />}
                 </Fragment>
-              ))}
+                )} />
               </SeenContext.Provider>
               {!running && state?.compacting && <WritingNotes onStop={() => void attempt(api("DELETE", `/chats/${chatId}/compact`))} />}
               {!running && !!path.at(-1)?.suggestions?.length && editing !== path.at(-1)!.id && (

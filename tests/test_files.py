@@ -258,15 +258,12 @@ def test_meter_counts_what_the_next_question_will_send(client):
     assert size["left_out"] == 4 and size["tokens"] < 1000  # Even the long turn will not fit next time.
 
 
-def test_images_of_deleted_chats_are_removed_at_the_next_start(start_app, tmp_path):
+def test_images_that_were_never_sent_are_removed_at_the_next_start(start_app, tmp_path):
     import os
 
     client = start_app()
     kept, gone, fresh = (attach(client, "a.png", png((n, 0, 0))) for n in (1, 2, 3))
     client.send(client.new_chat(), "x", attachments=[kept])
-    chat = client.new_chat()
-    client.send(chat, "x", attachments=[gone])
-    client.call("DELETE", f"/api/chats/{chat}")
     folder = tmp_path / "media"
     (folder / "my own file.txt").write_text("not ours")
     for part in (kept, gone):
@@ -275,3 +272,60 @@ def test_images_of_deleted_chats_are_removed_at_the_next_start(start_app, tmp_pa
     client.served.stop()
     start_app()
     assert {p.name for p in folder.iterdir()} == {kept["url"].rsplit("/", 1)[1], fresh["url"].rsplit("/", 1)[1], "my own file.txt"}
+
+
+# --- files nothing uses any more ------------------------------------------
+
+def stored(client, part: dict) -> bool:
+    return client.http.get(part["url"]).status_code == 200
+
+
+def test_an_image_goes_with_the_last_message_that_uses_it(client):
+    chat = client.new_chat()
+    client.send(chat, "hello")
+    image = attach(client, "cat.png", PNG)
+    reply = client.send(chat, "look", attachments=[image])
+    fork = client.call("POST", f"/api/messages/{reply}/branch")["id"]
+    asked = path_of(client.state(chat))[-2]["id"]
+    client.call("DELETE", f"/api/messages/{asked}")
+    assert stored(client, image)  # The fork still shows it.
+    client.call("DELETE", f"/api/chats/{fork}")
+    assert not stored(client, image)
+
+
+def test_an_image_taken_out_before_sending(client):
+    image, other = attach(client, "cat.png", PNG), attach(client, "same.png", PNG)
+    assert image["url"] == other["url"]
+    drop = lambda: client.call("DELETE", "/api/attachments/" + image["url"].split("/")[-1])  # noqa: E731
+    drop()
+    assert stored(client, image)  # Added twice, taken out once.
+    chat = client.new_chat()
+    client.send(chat, "look", attachments=[other])
+    drop()
+    assert stored(client, image)  # It has been sent.
+    client.call("DELETE", f"/api/chats/{chat}")
+    assert not stored(client, image)
+    client.call("DELETE", "/api/attachments/calharness.db", expect=404)
+
+
+def test_a_draft_keeps_its_image_and_the_setting_keeps_all(client):
+    chat = client.new_chat()
+    image = attach(client, "cat.png", PNG)
+    client.send(chat, "look", attachments=[image])
+    attach(client, "again.png", PNG)  # Waits in the box of another chat.
+    client.call("DELETE", f"/api/chats/{chat}")
+    assert stored(client, image)
+    client.call("PATCH", "/api/settings", {"delete_unused_files": False})
+    client.call("DELETE", "/api/attachments/" + image["url"].split("/")[-1])
+    assert stored(client, image)
+
+
+def test_a_queued_image_goes_with_its_message(client):
+    chat = client.new_chat()
+    client.send(chat, "slow story", wait=False)
+    image = attach(client, "cat.png", PNG)
+    client.call("POST", f"/api/chats/{chat}/send", {"text": "look", "attachments": [image], "queue": True})
+    item = next(e for e in client.events(chat, lambda e: True))["queue"][0]["id"]
+    assert stored(client, image)
+    client.call("DELETE", f"/api/queue/{item}")
+    assert not stored(client, image)

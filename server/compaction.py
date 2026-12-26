@@ -246,13 +246,15 @@ class Compactor:
             return None
         length, base = request.context_length or 10**9, request.tokens(0, 0, notes=False)
         keep = min(length * KEEP, (request.tokens(0, len(path)) - base) / 4)
-        cut = next((i for i in cuts if request.tokens(i, len(path), notes=False) - base <= keep), cuts[-1])
+        cut = context.first_where(cuts, lambda i: request.tokens(i, len(path), notes=False) - base <= keep) or cuts[-1]
         # It is asked at the end of the chat, which the model has just read. In a chat that is too full already, a little before that.
         ends = cuts + [len(path)] * (path[-1]["role"] == "assistant")
         room = min(ROOM, length // 4)
-        end = next((i for i in reversed(ends) if request.tokens(0, i) + room <= length), None)
-        if end is None:
+        too_far = context.first_where(ends, lambda i: request.tokens(0, i) + room > length)
+        fitting = [i for i in ends if too_far is None or i < too_far]
+        if not fitting:
             return None
+        end = fitting[-1]
         cut = min(cut, end)
         if auto and request.tokens(0, cut) - base < length * WORTH:
             return None

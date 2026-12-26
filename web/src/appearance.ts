@@ -57,6 +57,10 @@ export function readAppearance(saved: unknown): Appearance {
   };
 }
 
+/** Everything that changes how tall a message is. */
+export const layoutOf = (a: Appearance) =>
+  [a.font, a.fontName, a.codeFont, a.size, a.density, a.width, a.messages, a.plainSide, a.plainLook, a.plainSpace, a.plainName, a.thinking, a.steps, a.showModel, a.showStats, a.css].join("|");
+
 /** What belongs to each section of the settings, for "Restore defaults". */
 export const SECTION_KEYS = {
   "Colours and theme": ["mode", "theme", "accent", "codeTheme", "contrast"],

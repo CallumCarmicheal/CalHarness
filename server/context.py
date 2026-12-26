@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from bisect import bisect_left
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -251,6 +252,12 @@ def turn_starts(path: list[dict[str, Any]]) -> list[int]:
     return [i for i, m in enumerate(path) if i and m["role"] == "user" and path[i - 1]["role"] == "assistant"]
 
 
+def first_where(places: list[int], test: Callable[[int], bool]) -> int | None:
+    """The first place that passes, when all after it do too. Measuring a long chat takes time, so not every place is tried."""
+    at = bisect_left(places, True, key=test)
+    return places[at] if at < len(places) else None
+
+
 def fit(path: list[dict[str, Any]], measure: Callable[[int], float], limit: int) -> int:
     """How many of the oldest messages to leave out. `measure(n)` is the size of the request without the first n.
 
@@ -264,7 +271,7 @@ def fit(path: list[dict[str, Any]], measure: Callable[[int], float], limit: int)
     before = ((last or {}).get("usage") or {}).get("left_out", 0)
     if before in starts and measure(before) <= limit:
         return before
-    for start in starts:
-        if start > before and measure(start) <= limit * 0.6:
-            return start
+    start = first_where([s for s in starts if s > before], lambda s: measure(s) <= limit * 0.6)
+    if start is not None:
+        return start
     return starts[-1] if starts else 0  # The newest question always stays.

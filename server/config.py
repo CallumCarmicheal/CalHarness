@@ -49,6 +49,7 @@ DEFAULT_SETTINGS = {
     "send_thoughts": "all",  # Or "reply": only between the tool calls of one reply. Or "none".
     "continue_mode": "auto",
     "load_remote_images": True,
+    "delete_unused_files": True,  # Images that no message, queue or draft uses any more.
     "image_folders": [pictures_folder()],
     "lmstudio_token": "",
     "smart_titles": True,

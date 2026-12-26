@@ -118,6 +118,7 @@ export type Settings = {
   ui_mode: string;
   continue_mode: string;
   load_remote_images: boolean;
+  delete_unused_files: boolean;
   openui_prompt: string;
   turn_context: boolean;
   /** Which thoughts the model gets again. */ send_thoughts: "all" | "reply" | "none";

@@ -9,7 +9,7 @@ export function Attachments({ files, onRemove, onPutBack }: { files: Attachment[
   return (
     <ul className="attachments" aria-label="Attached files">
       {files.map((file, i) => (
-        <li key={file.id ?? i} className={file.type}>
+        <li key={file.id ?? i} className={file.type} title={onRemove && file.type === "image" ? file.name : undefined}>
           {file.type === "image"
             ? <Picture src={file.url} alt={file.name || "Attached image"} />
             : onRemove

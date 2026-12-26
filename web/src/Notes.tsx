@@ -56,7 +56,7 @@ export function NotesLine({ message, current, busy, attempt, onNotice }: {
 export function WritingNotes({ onStop }: { onStop: () => void }) {
   return (
     <div className="writing-notes" role="status">
-      <Icon name="layers" size={14} /><span className="shimmer">Writing notes to make room in the context</span>
+      <Icon name="layers" size={14} /><span className="shimmer">Compacting: writing notes on the older messages</span>
       <button type="button" className="link" onClick={onStop}>Cancel</button>
     </div>
   );

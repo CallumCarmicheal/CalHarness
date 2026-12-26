@@ -3,7 +3,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNod
 import { Attachments } from "./Attachments";
 import { ContextBreakdown, short } from "./ContextBreakdown";
 import { MenuContext, type MenuItem } from "./ContextMenu";
-import { upload } from "./upload";
+import { dropFile, upload } from "./upload";
 import type { Attachment, ChatSize } from "./types";
 import { IconButton } from "./ui";
 
@@ -167,7 +167,7 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
 
   return (
       <form className={`composer ${dragging ? "dragging" : ""} ${running ? "queueing" : ""}`} onContextMenu={(e) => openMenu(e, onLook)} onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <Attachments files={files} onRemove={(at) => setFiles(files.filter((_, i) => i !== at))} onPutBack={putBack} />
+        <Attachments files={files} onRemove={(at) => { dropFile(files[at]); setFiles(files.filter((_, i) => i !== at)); }} onPutBack={putBack} />
         {blind && files.some((f) => f.type === "image") && <p className="hint">This model cannot see images. It is only told their names.</p>}
         {uploading > 0 && <p className="hint" role="status">Adding {uploading === 1 ? "a file" : `${uploading} files`}…</p>}
         <textarea ref={box} id="composer" rows={1} value={text} autoFocus aria-label="Message" placeholder={dragging ? "Drop to attach" : running ? "Write the next message. It is sent when this reply is done." : "Write a message"}
