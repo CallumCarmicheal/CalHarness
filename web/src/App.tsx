@@ -27,7 +27,8 @@ import { THEMES } from "./themes";
 import { setSystemCurrency } from "./money";
 import { AccessButton, ApprovalButton } from "./Access";
 import { PropertiesDialog } from "./Properties";
-import { atLeast, ShareDialog, Unlock, useMe } from "./Users";
+import { ShareDialog } from "./Sharing";
+import { atLeast, Unlock, useMe } from "./Users";
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
 import { QueueBar, QueuePanel } from "./QueueView";
@@ -685,12 +686,14 @@ export function App() {
             {mother && <button type="button" className="from-chat" title="An agent that works for this chat" onClick={() => open(mother.id)}><Icon name="robot" size={14} /><span>Agent of {mother.title}</span></button>}
             {state?.chat.temporary && <span className="unsaved" title="This chat is gone when CalHarness closes"><Icon name="ghost" size={14} />Not saved<button type="button" disabled={running} onClick={() => void keepChat(state.chat.id)}>Keep</button></span>}
             {!chatId && <IconButton icon="ghost" size={17} label="Temporary chat, not saved" className="ghost" aria-pressed={temporary} onClick={() => { setTemporary(!temporary); document.getElementById("composer")?.focus(); }} />}
+            {state && levelHere === "own" && !state.chat.temporary && <IconButton icon="share" size={17} label="Share this chat" onClick={() => setPlacing({ share: "chat", id: state.chat.id, name: state.chat.title })} />}
             {state && <Menu icon="more" label="Chat menu" size={18} items={[
               { label: "What the model sees", icon: "eye", onSelect: () => setDialog("context") },
-              ...(!me.alone && levelHere === "own" && !state.chat.temporary ? [{ label: "Share…", icon: "user" as const, onSelect: () => setPlacing({ share: "chat", id: state.chat.id, name: state.chat.title }) }] : []),
+              ...(levelHere === "own" && !state.chat.temporary ? [{ label: "Share…", icon: "share" as const, onSelect: () => setPlacing({ share: "chat", id: state.chat.id, name: state.chat.title }) }] : []),
               { label: "Regenerate smart title", icon: "retry", disabled: !mayChange, onSelect: () => setRetitling(state.chat) },
               { label: "Move to…", icon: "folder", disabled: !!mother || !mayChange, onSelect: () => places.moveTo(state.chat) },
               "line",
+              ...(levelHere !== "own" || state.chat.temporary ? [] : [{ label: "Export as HTML or PDF…", icon: "save" as const, onSelect: () => setPlacing({ share: "chat", id: state.chat.id, name: state.chat.title }) }]),
               { label: "Export as Markdown, to read", icon: "save", onSelect: () => exportChat(state.chat.id, "md") },
               { label: "Export as JSON, to import again", icon: "save", onSelect: () => exportChat(state.chat.id, "json") },
             ]} />}

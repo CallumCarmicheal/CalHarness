@@ -1,0 +1,268 @@
+"""Links that show a chat or a file of the Library to others. Made and taken back by the owner only.
+
+A chat is shown as it was when the link was made or updated. A link to something that was deleted, or that is over, is answered like one that never was."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import secrets
+import sqlite3
+from collections.abc import Awaitable, Callable
+from typing import Any
+from urllib.parse import quote
+
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.routing import Route
+
+from . import copies, library, media, pdf, store, transfer, users
+from .images import Refused, find_image
+from .store import Invalid, NotFound
+
+Conn = sqlite3.Connection
+ACCESS = ("open", "login", "password")
+GONE = "There is nothing at this address. The link may have been taken back, or its time is over."
+DAY = 86_400_000
+
+
+class Links:
+    def __init__(self, db, config, people: users.Users, body_of: Callable[[Request], Awaitable[dict[str, Any]]], pictures_for, folders_of, scrubber, tidy):
+        self.db, self.config, self.users, self.body_of = db, config, people, body_of
+        self.pictures_for, self.folders_of, self.scrubber, self.tidy = pictures_for, folders_of, scrubber, tidy
+        self.opened: dict[str, set[str]] = {}  # Link -> what the cookies of those hold who gave its password.
+
+    # --- what is shown ---
+
+    async def copy(self, chat_id: str, options: dict[str, Any]) -> dict[str, Any]:
+        """Of a chat the user at hand may read, with the pictures they may see."""
+        who = users.current()
+        chat, messages, path = await self.db.run(transfer.load, chat_id)
+        if options["raw"]:
+            await self.db.run(library.whole, self.config.library_dir, [p for m in [*messages, *path] for p in m["parts"]], chat_id)
+        scrub = await self.scrubber()
+        copy = await asyncio.to_thread(copies.make, chat, messages, path, options, scrub)
+        copy["media"] = sorted(await self.pictures_for(set(copy["media"])))
+        copy["pictures"] = await asyncio.to_thread(copies.allowed, copy["pictures"], await self.db.run(self.folders_of, who))
+        return copy
+
+    async def look(self, user: str) -> Any:
+        """The colours and fonts of whoever shares it. Their own CSS stays theirs."""
+        own = self.users.rows.get(user, {}).get("appearance")
+        look = json.loads(own) if own else (await self.db.run(store.get_settings))["appearance"]
+        return {k: v for k, v in (look or {}).items() if k not in ("css", "colours")}
+
+    async def file(self, request: Request) -> Response:
+        """The chat as one HTML file, or as a PDF."""
+        kind, id = request.path_params["kind"], request.path_params["id"]
+        if kind not in ("html", "pdf"):
+            raise HTTPException(404, "Not found")
+        body, who = await self.body_of(request), users.current()
+        template = self.config.web_dir / "copy.html"
+        if not template.is_file():
+            raise HTTPException(500, "The web build is missing its page for copies. Run pnpm build in web/.")
+        copy = await self.copy(id, copies.options(body.get("options")))
+        settings, folders, look = await self.db.run(store.get_settings), await self.db.run(self.folders_of, who), await self.look(who.id)
+        page = await asyncio.to_thread(lambda: copies.to_html(template.read_text("utf-8"), copy, self.config.media_dir, folders, look, settings["load_remote_images"]))
+        if kind == "pdf":
+            try:
+                data, type_ = await pdf.of(page), "application/pdf"
+            except pdf.NoBrowser as error:
+                raise HTTPException(501, str(error))
+        else:
+            data, type_ = page.encode(), "text/html"
+        name = transfer.file_name(copy["title"], kind)
+        return Response(data, media_type=type_, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+    # --- for the owner ---
+
+    @staticmethod
+    def _need(c: Conn, who: users.Who, kind: str, target: str) -> str:
+        """That it is theirs to show. Its name."""
+        if kind == "chat":
+            access = users.Access(c, who)
+            access.need("chat", target, users.OWN)
+            chat = store.get_chat(c, target)
+            if chat.get("temporary"):
+                raise Invalid("This chat is not saved. Keep it first.")
+            return chat["title"]
+        if kind != "file":
+            raise Invalid("A link is to a chat or to a file")
+        row = c.execute("SELECT path, workspace_id FROM library_items WHERE id = ? AND deleted_at IS NULL", (target,)).fetchone()
+        if not row or users.Access(c, who).workspace(row["workspace_id"]) != users.OWN:
+            raise NotFound("There is no such file in the Library")
+        users.Access(c, who).need("workspace", row["workspace_id"], users.OWN)
+        return row["path"]
+
+    def _listed(self, c: Conn, who: users.Who, kind: str | None = None, target: str | None = None) -> list[dict[str, Any]]:
+        rows = c.execute("SELECT l.*, coalesce(ch.title, i.path) AS name FROM links l LEFT JOIN chats ch ON l.kind = 'chat' AND ch.id = l.target"
+                         " LEFT JOIN library_items i ON l.kind = 'file' AND i.id = l.target AND i.deleted_at IS NULL"
+                         " WHERE l.user_id = ?1 AND (?2 IS NULL OR l.kind = ?2 AND l.target = ?3) ORDER BY l.created_at DESC", (who.id, kind, target))
+        return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at", "name")}, "options": json.loads(r["options"]),
+                 "over": bool(r["expires_at"] and r["expires_at"] < store.now()), "messages": len(json.loads(r["data"])["messages"]) if r["data"] else 0} for r in rows]
+
+    async def list(self, request: Request) -> Response:
+        q = request.query_params
+        return JSONResponse({"links": await self.db.run(self._listed, users.current(), q.get("kind"), q.get("target"))})
+
+    async def _fields(self, body: dict[str, Any], before: sqlite3.Row | None) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        access = body.get("access", before["access"] if before else "open")
+        if access not in ACCESS:
+            raise Invalid(f"access is one of {', '.join(ACCESS)}")
+        out["access"] = access
+        if access != "password":
+            out["password"] = None
+        elif body.get("password"):
+            out["password"] = await asyncio.to_thread(users.hashed, body["password"], 4)
+        elif not (before and before["password"]):
+            raise Invalid("Choose a password for this link")
+        if "days" in body:
+            days = body["days"]
+            if days is not None and (type(days) is not int or not 1 <= days <= 3650):
+                raise Invalid("days is a whole number from 1 to 3650, or null")
+            out["expires_at"] = store.now() + days * DAY if days else None
+        return out
+
+    async def add(self, request: Request) -> Response:
+        body, who = await self.body_of(request), users.current()
+        kind, target = body.get("kind"), str(body.get("target"))
+        await self.db.run(self._need, who, kind, target)
+        options = copies.options(body.get("options"))
+        fields = await self._fields(body, None)
+        data = json.dumps(await self.copy(target, options), ensure_ascii=False) if kind == "chat" else None
+        now = store.now()
+        row = {"token": secrets.token_urlsafe(18), "kind": kind, "target": target, "user_id": who.id, "options": json.dumps(options), "data": data, "created_at": now, "updated_at": now, **fields}
+        await self.db.run(lambda c: c.execute(f"INSERT INTO links({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values())) and None)
+        return JSONResponse({"token": row["token"], "links": await self.db.run(self._listed, who, kind, target)}, status_code=201)
+
+    async def _own(self, request: Request) -> sqlite3.Row:
+        token = request.path_params["token"]
+        row = await self.db.run(lambda c: c.execute("SELECT * FROM links WHERE token = ?", (token,)).fetchone())
+        if not row or row["user_id"] != users.current().id:
+            raise NotFound("There is no such link")
+        return row
+
+    async def change(self, request: Request) -> Response:
+        row, body, who = await self._own(request), await self.body_of(request), users.current()
+        fields = await self._fields(body, row)
+        if row["kind"] == "chat" and ("options" in body or body.get("update") is True):
+            await self.db.run(self._need, who, "chat", row["target"])
+            options = copies.options(body.get("options", json.loads(row["options"])))
+            fields |= {"options": json.dumps(options), "data": json.dumps(await self.copy(row["target"], options), ensure_ascii=False), "updated_at": store.now()}
+        async with self.tidy(names=media.names_in(row["data"] or "")):
+            await self.db.run(lambda c: c.execute(f"UPDATE links SET {', '.join(f'{k} = ?' for k in fields)} WHERE token = ?", (*fields.values(), row["token"])) and None)
+        if "password" in fields:  # Whoever knew the old one is asked again.
+            self.opened.pop(row["token"], None)
+        return JSONResponse({"links": await self.db.run(self._listed, who, row["kind"], row["target"])})
+
+    async def remove(self, request: Request) -> Response:
+        row = await self._own(request)
+        async with self.tidy(names=media.names_in(row["data"] or "")):
+            await self.db.run(lambda c: c.execute("DELETE FROM links WHERE token = ?", (row["token"],)) and None)
+        self.opened.pop(row["token"], None)
+        return JSONResponse({"links": await self.db.run(self._listed, users.current(), row["kind"], row["target"])})
+
+    # --- for whoever has the address ---
+
+    def _cookie(self, token: str) -> str:
+        return f"{self.users.cookie}_{token[:10].replace('-', '_')}"
+
+    async def _there(self, token: str) -> dict[str, Any]:
+        def read(c: Conn) -> dict[str, Any] | None:
+            row = c.execute("SELECT * FROM links WHERE token = ?", (token,)).fetchone()
+            if not row or row["expires_at"] and row["expires_at"] < store.now():
+                return None
+            if row["kind"] == "file":
+                item = c.execute("SELECT * FROM library_items WHERE id = ? AND deleted_at IS NULL", (row["target"],)).fetchone()
+                if not item or library.owner_of(c, item["workspace_id"]) != row["user_id"]:
+                    return None
+                return {**row, "item": library.within(c, item["workspace_id"], library.find, row["target"])}
+            return dict(row)
+
+        if not (found := await self.db.run(read)):
+            raise NotFound(GONE)
+        return found
+
+    def _wants(self, link: dict[str, Any], request: Request) -> str:
+        """What is missing before it opens. Empty when nothing is. Its owner needs nothing."""
+        who = users.current()
+        if link["access"] == "open" or who and who.id == link["user_id"]:
+            return ""
+        if link["access"] == "login":
+            return "" if who else "login"
+        return "" if users._key(request.cookies.get(self._cookie(link["token"]), "")) in self.opened.get(link["token"], ()) else "password"
+
+    async def _open(self, request: Request) -> dict[str, Any]:
+        link = await self._there(request.path_params["token"])
+        if self._wants(link, request):
+            raise NotFound(GONE)
+        return link
+
+    async def show(self, request: Request) -> Response:
+        link = await self._there(request.path_params["token"])
+        if wants := self._wants(link, request):
+            return JSONResponse({"wants": wants}, headers={"Cache-Control": "no-store"})  # Not even what it is about.
+        at = f"/api/s/{link['token']}"
+        if link["kind"] == "file":
+            item, picture = link["item"], link["item"]["kind"] == "image"
+            shown = {"kind": "file", "title": item["path"].rsplit("/", 1)[-1], "at": item["updated_at"], "given": {}, "image": f"{at}/file" if picture else None,
+                     "text": None if picture else await asyncio.to_thread(library.read, self.config.library_dir, item["version"])}
+        else:
+            data = json.loads(link["data"])
+            given = {f"/api/media/{n}": f"{at}/media/{n}" for n in data.pop("media")} | {copies.plain(p): f"{at}/picture/{i}" for i, p in enumerate(data.pop("pictures"))}
+            shown = {"kind": "chat", **data, "given": given}
+        return JSONResponse({"copy": {**shown, "look": await self.look(link["user_id"])}}, headers={"Cache-Control": "no-store"})
+
+    async def enter(self, request: Request) -> Response:
+        """Takes the password."""
+        link, body = await self._there(request.path_params["token"]), await self.body_of(request)
+        token = link["token"]
+        if link["access"] == "password":
+            await self.users._verify(f"link {token}", body.get("password"), link["password"])
+        response, key = JSONResponse({"ok": True}), secrets.token_urlsafe(24)
+        self.opened.setdefault(token, set()).add(users._key(key))
+        response.set_cookie(self._cookie(token), key, httponly=True, samesite="strict", path=f"/api/s/{token}")
+        return response
+
+    async def media(self, request: Request) -> Response:
+        link, name = await self._open(request), request.path_params["name"]
+        found = media.find(self.config.media_dir, name) if link["data"] and name in json.loads(link["data"])["media"] else None
+        if not found:
+            raise NotFound("Not found")
+        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "private, no-cache"})
+
+    async def picture(self, request: Request) -> Response:
+        """A picture of this computer that the chat names, by its number. No path comes from outside."""
+        link, at = await self._open(request), request.path_params["at"]
+        named = json.loads(link["data"])["pictures"] if link["data"] else []
+        if not at.isdigit() or int(at) >= len(named):
+            raise NotFound("Not found")
+        folders = await self.db.run(self.folders_of, self.users.who(link["user_id"]))
+        try:
+            path, kind = await asyncio.to_thread(find_image, copies.real(named[int(at)]), folders)
+        except Refused:
+            raise NotFound("This picture is not there any more")
+        return FileResponse(path, media_type=kind, headers={"Cache-Control": "private, no-cache"})
+
+    async def download(self, request: Request) -> Response:
+        link = await self._open(request)
+        if link["kind"] != "file":
+            raise NotFound("Not found")
+        item = link["item"]
+        name = {"Content-Disposition": f"{'inline' if item['kind'] == 'image' else 'attachment'}; filename*=UTF-8''{quote(item['path'].rsplit('/', 1)[-1])}", "Cache-Control": "private, no-cache"}
+        if item["kind"] == "image":
+            if not (found := media.find(self.config.media_dir, item["url"].removeprefix("/api/media/"))):
+                raise NotFound("Not found")
+            return FileResponse(found[0], media_type=found[1], headers=name)
+        return Response(await asyncio.to_thread(library.read, self.config.library_dir, item["version"]), media_type="text/plain", headers=name)
+
+    def routes(self) -> list[Route]:
+        return [
+            Route("/api/links", self.list), Route("/api/links", self.add, methods=["POST"]),
+            Route("/api/links/{token}", self.change, methods=["PATCH"]), Route("/api/links/{token}", self.remove, methods=["DELETE"]),
+            Route("/api/chats/{id}/copy.{kind}", self.file, methods=["POST"]),
+            Route("/api/s/{token}", self.show), Route("/api/s/{token}", self.enter, methods=["POST"]),
+            Route("/api/s/{token}/media/{name}", self.media), Route("/api/s/{token}/picture/{at}", self.picture), Route("/api/s/{token}/file", self.download),
+        ]

@@ -17,8 +17,9 @@ export function Attachments({ files, onRemove, onPutBack }: { files: Attachment[
             ? <Picture src={file.url} alt={file.name || "Attached image"} />
             : onRemove
               ? <span className="file-name" title={file.text.slice(0, 600)}><b>{file.name}</b><small>{size(file)}</small></span>
+              : !file.text && file.size ? <span className="file-name"><b>{file.name}</b><small>{size(file)}</small></span>
               : <details><summary>{file.name} <small>{size(file)}</small></summary><pre tabIndex={0}>{file.text}</pre>
-                {!!file.size && <p className="hint">This is the start, as the model got it. <button type="button" className="link" onClick={() => openItem(file.id!)}>Open the whole text</button></p>}</details>}
+                {!!file.size && file.size > file.text.length && file.id && <p className="hint">This is the start, as the model got it. <button type="button" className="link" onClick={() => openItem(file.id!)}>Open the whole text</button></p>}</details>}
           {onPutBack && file.type === "file" && <button type="button" className="link" onClick={() => onPutBack(i)}>Put in the message</button>}
           {onRemove && <IconButton icon="close" size={12} label={`Remove ${file.name || "image"}`} onClick={() => onRemove(i)} />}
         </li>

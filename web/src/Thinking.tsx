@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import type { Appearance } from "./appearance";
 import { Icon } from "./icons";
+import { OpenContext } from "./look";
 import { Markdown } from "./Markdown";
 
 export function duration(seconds: number): string {
@@ -10,7 +11,7 @@ export function duration(seconds: number): string {
 
 /** While the model thinks this is a small area that always shows the newest text, and unfolding it is the way to read. After that it is one line: what the thought came to. */
 export function Thinking({ text, seconds, summary, live, look }: { text: string; seconds?: number; summary?: string; live: boolean; look: Appearance["thinking"] }) {
-  const [chosen, setChosen] = useState<boolean | null>(null);
+  const [chosen, setChosen] = useState<boolean | null>(useContext(OpenContext) || null);
   const open = chosen ?? look === "open";
   const peek = live && !open && look === "box"; // Folding a running thought goes back to the small area, never to nothing.
   const body = useRef<HTMLDivElement>(null);

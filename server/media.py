@@ -55,6 +55,7 @@ def find(folder: Path, name: str) -> tuple[Path, str] | None:
 def names_in_use(c: sqlite3.Connection) -> set[str]:
     rows = c.execute("SELECT parts || coalesce(undo, '') || coalesce(extras, '') AS text FROM messages WHERE text LIKE '%/api/media/%'"
                      " UNION ALL SELECT attachments FROM queue WHERE attachments LIKE '%/api/media/%'"
+                     " UNION ALL SELECT data FROM links WHERE data LIKE '%/api/media/%'"
                      " UNION ALL SELECT '/api/media/' || media FROM library_versions WHERE media IS NOT NULL")
     return {name for row in rows for name in names_in(row["text"])}
 

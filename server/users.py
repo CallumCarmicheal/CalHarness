@@ -274,6 +274,10 @@ RULES: dict[tuple[str, str], Any] = {
     ("POST", "/api/session"): "open", ("DELETE", "/api/session"): "user",
     ("GET", "/api/users"): "user", ("POST", "/api/users"): "admin", ("PATCH", "/api/users/{id}"): "user", ("DELETE", "/api/users/{id}"): "admin",
     ("GET", "/api/shares/{kind}/{id}"): ("", OWN), ("PUT", "/api/shares/{kind}/{id}"): ("", OWN),
+    ("GET", "/view/{chat}/{message}/{block}"): "open", ("GET", "/s/{token}"): "open", ("GET", "/api/s/{token}"): "open", ("POST", "/api/s/{token}"): "open",  # What the link needs is asked in links.py.
+    ("GET", "/api/s/{token}/media/{name}"): "open", ("GET", "/api/s/{token}/picture/{at}"): "open", ("GET", "/api/s/{token}/file"): "open",
+    ("GET", "/api/links"): "user", ("POST", "/api/links"): "user", ("PATCH", "/api/links/{token}"): "user", ("DELETE", "/api/links/{token}"): "user",
+    ("POST", f"{_C}/copy.{{kind}}"): ("chat", READ),
     ("GET", "/api/status"): "user", ("GET", "/api/variables"): "user", ("GET", "/api/about"): "user",
     ("POST", "/api/models/load"): "admin", ("POST", "/api/models/unload"): "admin",
     ("GET", "/api/settings"): "user", ("PATCH", "/api/settings"): "user", ("POST", "/api/judge/try"): "admin",
@@ -357,7 +361,7 @@ def remove(c: Conn, id: str) -> None:
     if id == FIRST:
         raise Invalid("The first user runs the app, so they stay")
     c.execute("UPDATE workspaces SET user_id = ?, password = NULL, name = name || ' (' || ? || ')' WHERE user_id = ?", (FIRST, user["name"], id))
-    for table, column in (("shares", "user_id"), ("sessions", "user_id"), ("users", "id")):
+    for table, column in (("shares", "user_id"), ("sessions", "user_id"), ("links", "user_id"), ("users", "id")):
         c.execute(f"DELETE FROM {table} WHERE {column} = ?", (id,))
     c.execute("DELETE FROM shares WHERE user_id = ? AND kind = 'workspace' AND target IN (SELECT id FROM workspaces WHERE user_id = ?)", (FIRST, FIRST))
 

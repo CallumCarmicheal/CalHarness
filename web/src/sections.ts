@@ -36,6 +36,7 @@ export const SECTIONS: Record<string, SectionInfo[]> = {
   CalHarness: [
     { title: "Monitor", icon: "pulse", words: "gpu speed log", about: "What the monitor page may read, and how often it measures." },
     { title: "Users", icon: "user", words: "sign in account password share permission people", all: true, about: "Who uses CalHarness on this computer." },
+    { title: "Shared links", icon: "link", words: "share public url password export", all: true, about: "Chats and files that others can open with a link." },
     { title: "About CalHarness", icon: "info", words: "version commit hash release build", all: true, about: "Which version is running, and where it keeps your data." },
   ],
 };

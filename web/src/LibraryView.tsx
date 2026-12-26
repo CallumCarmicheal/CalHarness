@@ -4,6 +4,7 @@ import { Code } from "./Code";
 import { Area, Input } from "./fields";
 import { Icon } from "./icons";
 import { Markdown } from "./Markdown";
+import { ShareDialog } from "./Sharing";
 import type { Attachment, Chat, Workspace } from "./types";
 import { IconButton, Menu, Picture, Switch, type ConfirmRequest } from "./ui";
 import type { MenuItem } from "./ContextMenu";
@@ -337,6 +338,7 @@ function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onChat, onDe
   const [missing, setMissing] = useState("");
   const [version, setVersion] = useState("");
   const [draft, setDraft] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
   const path = `/library/${id}`;
   useEffect(() => {
     let late = false;
@@ -354,11 +356,13 @@ function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onChat, onDe
         <button type="button" onClick={onBack}><Icon name="left" size={14} />Library</button>
         <span className="library-tools">
           {!dead && <IconButton icon="clip" size={15} label="Attach to the message" onClick={onAttach} />}
+          {!dead && <IconButton icon="share" size={15} label="Share" onClick={() => setSharing(true)} />}
           <IconButton icon="save" size={15} label="Download" onClick={() => download(id, version)} />
           {item.chat_title !== null && <IconButton icon="chats" size={15} label={`Go to its chat: ${item.chat_title}`} onClick={() => onChat(item.chat_id!)} />}
           {!dead && <IconButton icon="trash" size={15} label="Delete" onClick={() => onDelete(item)} />}
         </span>
       </div>
+      {sharing && <ShareDialog kind="file" id={item.id} name={nameOf(item.path)} onClose={() => setSharing(false)} />}
       {dead && <div className="banner" role="status">This is deleted. <button type="button" onClick={() => void api("POST", "/library/restore?workspace=" + item.workspace_id, { id }).then(() => change({}), (e: Error) => onError(e.message))}>Restore</button></div>}
       <div className="library-names">
         <Input key={item.path} aria-label="Name, with its folders" title="Folders are part of the name, such as notes/plan.md" value={item.path} disabled={dead} onSave={(to) => void change({ path: to }).then((ok) => { if (!ok) setItem({ ...item }); })} />

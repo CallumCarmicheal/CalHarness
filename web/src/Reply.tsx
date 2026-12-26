@@ -33,10 +33,10 @@ export const Reply = memo(function Reply({ message, index, text, actions, panel,
   }), [live, plugins, actions, message.id]);
   return <PlaceContext.Provider value={place}>{segments.map((s, i) => s.kind === "markdown"
     ? news?.at === i ? <Fragment key={i}>{news.cut && <Markdown text={news.cut[0]} />}<NewLine /><Markdown text={news.cut ? news.cut[1] : s.text} /></Fragment> : <Markdown key={i} text={s.text} />
-    : s.kind === "html" || s.kind === "svg" ? <Fragment key={i}>{news?.at === i && <NewLine />}<LiveBlock code={s.text} svg={s.kind === "svg"} writing={live && !s.closed} actions={actions} /></Fragment>
     : panel === `${index}.${i}` ? (
       <p key={i} className="hint">Shown in the side panel. <button type="button" onClick={() => actions.openPanel(null)}>Bring it back</button></p>
-    ) : (
+    ) : s.kind === "html" || s.kind === "svg" ? <Fragment key={i}>{news?.at === i && <NewLine />}<LiveBlock message={message} id={`${index}.${i}`} code={s.text} svg={s.kind === "svg"} writing={live && !s.closed} actions={actions} /></Fragment>
+    : (
       <Suspense key={i} fallback={<div className="waiting">Loading the view…</div>}>
         {news?.at === i && <NewLine />}
         <OpenUIBlock message={message} id={`${index}.${i}`} code={s.text} closed={s.closed} actions={actions} plugins={plugins} />

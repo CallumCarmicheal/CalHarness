@@ -55,7 +55,7 @@ export function Avatar({ name, size = 30, place = false }: { name: string; size?
   return <b className={place ? "avatar place" : "avatar"} aria-hidden="true" style={{ width: size, height: size, fontSize: size * (place ? 0.46 : 0.4), "--hue": hue } as React.CSSProperties}>{letters}</b>;
 }
 
-function SignIn({ onDone }: { onDone: () => void }) {
+export function SignIn({ onDone, note }: { onDone: () => void; note?: string }) {
   const [people, setPeople] = useState(known);
   const [chosen, setChosen] = useState<Known | null>(() => known().find((k) => k.login === sessionStorage.getItem("switch-to")) ?? (known().length === 1 ? known()[0] : null));
   const [other, setOther] = useState(!people.length);
@@ -82,6 +82,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
   return (
     <main className="gate">
       <h1>CalHarness</h1>
+      {note && <p className="hint">{note}</p>}
       <p className="hint">{chosen ? "Welcome back" : people.length && !other ? "Who is there?" : "Sign in"}</p>
       {!chosen && !other && (
         <ul>
@@ -194,13 +195,13 @@ export function WorkspacePassword({ workspace, onSaved }: { workspace: Workspace
 }
 
 /** Who else can use a workspace, a folder or a chat. */
-export function ShareDialog({ kind, id, name, onClose }: { kind: "workspace" | "folder" | "chat"; id: string; name: string; onClose: () => void }) {
+export function People({ kind, id }: { kind: "workspace" | "folder" | "chat"; id: string }) {
   const [people, setPeople] = useState<{ id: string; name: string; level: "read" | "interact" | "full" | null }[] | null>(null);
   const [error, setError] = useState("");
   const take = (work: Promise<{ users: NonNullable<typeof people> }>) => void work.then((r) => { setPeople(r.users); setError(""); }, (e: Error) => setError(e.message));
   useEffect(() => take(api("GET", `/shares/${kind}/${id}`)), [kind, id]);
   return (
-    <Dialog title={`Share “${name}”`} onClose={onClose}>
+    <>
       <p className="hint">{kind === "workspace" ? "This counts for all chats and folders in it, and for new ones." : kind === "folder" ? "This counts for all chats in it, also in folders below, and for new ones." : "Only this chat, with the chats of its agents."}</p>
       {error && <p className="outcome error" role="alert">{error}</p>}
       <ul className="people">
@@ -214,8 +215,7 @@ export function ShareDialog({ kind, id, name, onClose }: { kind: "workspace" | "
         {people?.length === 0 && <li className="hint">There is nobody else yet. Add users in the settings first.</li>}
       </ul>
       <p className="hint">Files, commands and tool servers of this computer are only used for someone who may use the computer, whatever is shared here.</p>
-      <footer><button type="button" className="primary" onClick={onClose}>Done</button></footer>
-    </Dialog>
+    </>
   );
 }
 

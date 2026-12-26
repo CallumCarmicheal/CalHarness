@@ -108,3 +108,6 @@
 - [x] A Library for each workspace (26 Dec 2026), private to its owner, also by the address of a file or a picture.
 - [x] Appearance again (26 Dec 2026): nine themes at first, a button for the colour wheel, a rainbow accent in four palettes, light that follows the mouse, sub-headings and a bar that says where you are.
 - [x] "Send now" in the queue stops the reply and sends that message next (26 Dec 2026).
+- [x] Accounts (26 Dec 2026): full name, email and password, kept as bcrypt hashes, a welcome that makes the first user on a new install, and menus to switch users and workspaces.
+- [x] Share (26 Dec 2026): links to a chat or a file for anyone, signed-in users or with a password, and export as HTML and PDF. What is hidden is left out by the server.
+- [x] Live views open in the side panel or in a tab of their own, below a bar with the chat's name that can be hidden (26 Dec 2026).

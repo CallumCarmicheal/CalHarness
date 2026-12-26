@@ -1,0 +1,120 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { api } from "./api";
+import { applyAppearance, charts, isDark, readAppearance, type Appearance } from "./appearance";
+import { Code } from "./Code";
+import { ContextMenus } from "./ContextMenu";
+import { Icon } from "./icons";
+import { givenAddress, showGiven } from "./localImages";
+import { LookContext, OpenContext } from "./look";
+import { Markdown } from "./Markdown";
+import { MessageView, type MessageActions } from "./MessageView";
+import { PictureViewer } from "./PictureViewer";
+import { activePath, versionsOf } from "./tree";
+import type { Message } from "./types";
+import { IconButton, Picture, useMedia } from "./ui";
+import { SignIn } from "./Users";
+
+/** A chat or a file as its owner chose to show it, see server/copies.py. What they left out is not in here. */
+export type Copy = {
+  title: string; at: number; look: unknown; /** Where the pictures are: a path or address as the chat names it, and where to get it. */ given: Record<string, string>;
+} & ({ kind: "chat"; messages: Message[]; leaf: string | null; options: Shown } | { kind: "file"; text: string | null; image: string | null });
+/** What of a chat others see. */
+export type Shown = { thinking: boolean; tools: "full" | "summaries" | "summary" | "none"; versions: boolean; raw: boolean };
+
+/** The newest message below this one. */
+function endOf(messages: Message[], id: string): string {
+  for (let next: Message | undefined; (next = messages.findLast((m) => m.parent_id === id)); ) id = next.id;
+  return id;
+}
+
+/** Pictures that stand in a field of their own. Those in texts are looked up when they are drawn. */
+const withPictures = (messages: Message[]): Message[] => messages.map((m) => ({
+  ...m,
+  parts: m.parts.map((p) => (p.type === "image" ? { ...p, url: givenAddress(p.url) } : "images" in p && p.images ? { ...p, images: p.images.map(givenAddress) } : p)),
+  extras: m.extras?.map((e) => ({ ...e, images: e.images.map(givenAddress) })) ?? null,
+}));
+
+export function SharedPage({ copy, download, print = false }: { copy: Copy; /** Of a file. */ download?: string; /** All of it unfolded, on white. */ print?: boolean }) {
+  const [look, setLook] = useState<Appearance>(() => { const l = readAppearance(copy.look); return { ...l, rainbow: print ? "" : l.rainbow, motion: l.motion && !print, mode: print ? "light" : l.mode }; });
+  const system = useMedia("(prefers-color-scheme: dark)");
+  useEffect(() => { applyAppearance(look); document.title = copy.title; }, [look, copy.title]);
+  const dark = look.mode === "system" ? system : look.mode === "dark";
+  const context = useMemo(() => ({ chartColours: charts(look), dark: isDark(look), wrapCode: look.wrapCode || print, setWrapCode: (wrapCode: boolean) => setLook((l) => ({ ...l, wrapCode })) }), [look, system, print]);
+  const [notice, setNotice] = useState("");
+  useEffect(() => { if (notice) { const timer = setTimeout(() => setNotice(""), 6000); return () => clearTimeout(timer); } }, [notice]);
+  return (
+    <LookContext.Provider value={context}><OpenContext.Provider value={print}><ContextMenus>
+      <div className={`copy-page${print ? " printing" : ""}`}>
+        <header>
+          <div><h1>{copy.title}</h1><p>{copy.kind === "chat" ? "A copy of a chat, as it was on " : "Changed on "}{new Date(copy.at).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}</p></div>
+          {download && <a className="button" href={download} download={copy.title}><Icon name="save" size={15} />Download</a>}
+          <IconButton icon={dark ? "sun" : "moon"} label={dark ? "Light" : "Dark"} onClick={() => setLook({ ...look, mode: dark ? "light" : "dark" })} />
+        </header>
+        <main>
+          {copy.kind === "chat" ? <SharedChat copy={copy} look={look} onNotice={setNotice} /> : <div className="shared-file">{copy.image ? <Picture src={copy.image} alt={copy.title} />
+            : /\.(md|markdown)$/i.test(copy.title) ? <Markdown text={copy.text ?? ""} /> : <Code code={copy.text ?? ""} label={copy.title.includes(".") ? copy.title.split(".").pop()! : ""} />}</div>}
+        </main>
+        {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice("")} /></div>}
+        <PictureViewer blind onError={setNotice} />
+      </div>
+    </ContextMenus></OpenContext.Provider></LookContext.Provider>
+  );
+}
+
+function SharedChat({ copy, look, onNotice }: { copy: Copy & { kind: "chat" }; look: Appearance; onNotice: (text: string) => void }) {
+  const messages = useMemo(() => withPictures(copy.messages), [copy]);
+  const [leaf, setLeaf] = useState(copy.leaf);
+  const path = useMemo(() => activePath(messages, leaf), [messages, leaf]);
+  const versions = useMemo(() => versionsOf(messages), [messages]);
+  const actions = useMemo<MessageActions>(() => {
+    const no = () => onNotice("This is a copy to read. Nothing in it reaches the model."), never = async () => { no(); return false; };
+    return {
+      edit: never, regenerate: no, resume: no, undoContinue: no, branch: no, remove: no, setEditing: no, decide: never, send: never, plugin: never, share: no, summarise: never, pin: no, openPanel: no, compose: no,
+      activate: (id) => setLeaf(endOf(messages, id)), history: () => path, notify: onNotice,
+      openLink: (url) => {
+        let target: URL | null = null;
+        try { target = new URL(url); } catch { /* handled below */ }
+        if (target && /^https?:$/.test(target.protocol)) window.open(target.href, "_blank", "noopener,noreferrer");
+        else onNotice("This link was not opened. Only web addresses are allowed.");
+      },
+    };
+  }, [messages, path, onNotice]);
+  return (
+    <div className="thread">
+      {path.map((m) => (
+        <MessageView key={m.id} message={m} versions={versions.get(m.id)!} isLast={false} busy={false} found={false} editing={false} models={[]} panel={null} plugins={[]} news={null}
+          thinking={look.thinking === "open" ? "open" : "title"} steps={look.steps} showModel actions={actions} copy={copy.options} />
+      ))}
+      {!path.length && <p className="hint">This chat is empty.</p>}
+    </div>
+  );
+}
+
+/** What someone who opens a shared link sees. */
+export function SharedLink({ token }: { token: string }) {
+  const [answer, setAnswer] = useState<{ copy?: Copy; wants?: "password" | "login" } | null>(null);
+  const [problem, setProblem] = useState("");
+  const look = useCallback(() => {
+    api<{ copy?: Copy; wants?: "password" | "login" }>("GET", `/s/${token}`).then((a) => { if (a.copy) showGiven(a.copy.given); setAnswer(a); }, (e: Error) => setProblem(e.message));
+  }, [token]);
+  useEffect(look, [look]);
+  if (problem) return <main className="gate"><Icon name="link" size={28} /><p role="alert">{problem}</p></main>;
+  if (!answer) return null;
+  if (answer.wants === "login") return <SignIn note="This link is for people who have an account here." onDone={look} />;
+  if (answer.wants) return <LinkPassword token={token} onOpen={look} />;
+  return <SharedPage copy={answer.copy!} download={answer.copy!.kind === "file" ? `/api/s/${token}/file` : undefined} />;
+}
+
+function LinkPassword({ token, onOpen }: { token: string; onOpen: () => void }): ReactNode {
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  return (
+    <form className="unlock" onSubmit={(e) => { e.preventDefault(); api("POST", `/s/${token}`, { password }).then(onOpen, (problem: Error) => { setError(problem.message); setPassword(""); }); }}>
+      <Icon name="lock" size={26} />
+      <h2>This link has a password</h2>
+      <div><input type="password" aria-label="Password of the link" autoFocus autoComplete="off" value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} />
+        <button type="submit" className="primary" disabled={!password}>Open</button></div>
+      {error && <p className="outcome error" role="alert">{error}</p>}
+    </form>
+  );
+}

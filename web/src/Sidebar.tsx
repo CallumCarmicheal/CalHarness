@@ -107,7 +107,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
             { label: "Regenerate smart title", icon: "retry" as const, onSelect: () => onRetitle(chat) },
             { label: "Move to…", icon: "folder" as const, disabled: inner, onSelect: () => places.moveTo(chat) },
             ...(chat.mount_id && !inner ? [{ label: "Unmount", icon: "disk" as const, onSelect: () => places.unmountChat(chat) }] : [])]),
-            ...(!me.alone && chat.level === "own" && !chat.temporary ? [{ label: "Share…", icon: "user" as const, onSelect: () => places.share("chat", chat.id, chat.title) }] : []),
+            ...(chat.level === "own" && !chat.temporary ? [{ label: "Share…", icon: "share" as const, onSelect: () => places.share("chat", chat.id, chat.title) }] : []),
             "line",
             ...(!chat.temporary && !inner && whole ? [{ label: "Fork", icon: "branch" as const, disabled: !chat.active_leaf_id || chat.running, onSelect: () => onFork(chat) }] : []),
             { label: "Export as Markdown", icon: "save", onSelect: () => onExport(chat, "md") },

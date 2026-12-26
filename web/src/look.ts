@@ -5,3 +5,6 @@ export const LookContext = createContext<{ chartColours: string[]; dark: boolean
 
 /** Starts a question about something in a visual reply. */
 export const AskContext = createContext<(text: string) => void>(() => {});
+
+/** Whether everything that folds starts open, for a page that is printed. */
+export const OpenContext = createContext(false);

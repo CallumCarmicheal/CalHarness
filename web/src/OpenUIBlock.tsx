@@ -39,7 +39,7 @@ function useFormState(message: Message, id: string) {
   const pending = useRef<number | undefined>(undefined);
   const save = useRef(() => {});
   save.current = () => {
-    if (!pending.current) return;
+    if (!pending.current || !message.chat_id) return; // A copy belongs to no chat.
     clearTimeout(pending.current);
     pending.current = undefined;
     void fetch(`/api/messages/${message.id}/form-state`, {
@@ -140,7 +140,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
     openMenu(e, target.closest("table") ? tableMenu(target, actions.compose) : partMenu(view.current!, target, actions.compose, [
       { label: "Copy OpenUI code", icon: "code", onSelect: () => void navigator.clipboard.writeText(code).catch(() => {}) },
       { label: "View code", icon: "code", onSelect: () => setShowCode(true) },
-      ...(inPanel ? [] : [{ label: "Open in side panel", icon: "panel" as const, onSelect: () => { form.flush(); actions.openPanel({ message: message.id, id }); } }]),
+      ...(inPanel || !message.chat_id ? [] : [{ label: "Open in side panel", icon: "panel" as const, onSelect: () => { form.flush(); actions.openPanel({ message: message.id, id }); } }]),
     ]));
   };
 
@@ -148,7 +148,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
     <section ref={frame} className={`openui-block ${writing ? "writing" : ""}`} aria-label="Visual reply">
       <div className="block-tools">
         <IconButton icon="code" label={showCode ? "View result" : "View code"} aria-pressed={showCode} onClick={() => setShowCode(!showCode)} />
-        {!inPanel && <IconButton icon="panel" label="Open in side panel" onClick={() => { form.flush(); actions.openPanel({ message: message.id, id }); }} />}
+        {!inPanel && !!message.chat_id && <IconButton icon="panel" label="Open in side panel" onClick={() => { form.flush(); actions.openPanel({ message: message.id, id }); }} />}
         <CopyButton label="Copy OpenUI code" text={() => code} />
       </div>
       {(showCode || failed) && <div className="code-block"><pre tabIndex={0}><code>{code}</code></pre></div>}
@@ -175,7 +175,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
       {(failed || partly) && (
         <div className="block-notice" role="status">
           {off.length ? <span>This uses the plugin {off.map((p) => p.name).join(" and ")}, which is off in this chat.</span> : <><span>{failed ? "This block could not be shown." : "Some of this block could not be shown."}</span>
-          <button type="button" onClick={fix}>Ask the model to fix it</button></>}
+          {!!message.chat_id && <button type="button" onClick={fix}>Ask the model to fix it</button>}</>}
           {problems.length > 0 && <details><summary>Details</summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul></details>}
         </div>
       )}

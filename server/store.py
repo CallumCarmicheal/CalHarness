@@ -279,6 +279,7 @@ def swap_baseline(c: Conn, chat_id: str, new: dict[str, str]) -> dict[str, str] 
 def delete_chat(c: Conn, chat_id: str) -> None:
     get_chat(c, chat_id)
     c.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+    c.execute("DELETE FROM links WHERE kind = 'chat' AND target = ?", (chat_id,))
     if chat_id in (own := get_value(c, "chat_folders", {})):
         put_value(c, "chat_folders", {k: v for k, v in own.items() if k != chat_id})
 

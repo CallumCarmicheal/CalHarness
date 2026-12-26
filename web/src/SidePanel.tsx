@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from "react";
+import { LiveBlock } from "./LiveBlock";
 import type { MessageActions } from "./MessageView";
 import { splitReply } from "./segments";
 import type { Message, Plugin } from "./types";
@@ -13,7 +14,7 @@ export function findBlock(message: Message | undefined, id: string) {
   const [part, segment] = id.split(".").map(Number);
   const source = message?.parts[part];
   const found = source?.type === "text" ? splitReply(source.text)[segment] : undefined;
-  return found?.kind === "openui" ? found : null;
+  return found && found.kind !== "markdown" ? found : null;
 }
 
 export function SidePanel({ message, id, actions, plugins, onClose }: { plugins: Plugin[]; message: Message; id: string; actions: MessageActions; onClose: () => void }) {
@@ -41,7 +42,9 @@ export function SidePanel({ message, id, actions, plugins, onClose }: { plugins:
       <header><h2>Side panel</h2><IconButton icon="close" label="Close side panel" onClick={onClose} /></header>
       <div className="panel-body">
         <Suspense fallback={null}>
-          <OpenUIBlock key={`${message.id}/${id}`} message={message} id={id} code={block.text} closed={block.closed} actions={actions} plugins={plugins} inPanel />
+          {block.kind === "html" || block.kind === "svg"
+            ? <LiveBlock key={`${message.id}/${id}`} message={message} id={id} code={block.text} svg={block.kind === "svg"} writing={message.status === "streaming" && !block.closed} actions={actions} inPanel />
+            : <OpenUIBlock key={`${message.id}/${id}`} message={message} id={id} code={block.text} closed={block.closed} actions={actions} plugins={plugins} inPanel />}
         </Suspense>
       </div>
     </aside>

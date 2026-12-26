@@ -5,6 +5,7 @@ import type { Appearance } from "./appearance";
 import { Asked } from "./Asked";
 import { Attachments } from "./Attachments";
 import { Icon } from "./icons";
+import { Code } from "./Code";
 import { FileChanges } from "./FileChanges";
 import { Editor } from "./Editor";
 import { Extras } from "./Extras";
@@ -15,7 +16,7 @@ import { Thinking } from "./Thinking";
 import { plainText } from "./tree";
 import type { Attachment, FileChange, Message, Model, Part, Plugin, TextPart, ToolPart } from "./types";
 import { isQuestion, ToolCard, type Answer } from "./ToolCard";
-import { CopyButton, IconButton, Menu } from "./ui";
+import { CopyButton, IconButton, Menu, Picture } from "./ui";
 
 export type MessageActions = {
   edit: (m: Message, texts: Record<string, string | null>, regenerate: boolean) => Promise<boolean>;
@@ -58,6 +59,7 @@ type Props = {
   plugins: Plugin[];
   /** Where the new text starts, when the reader was away. */ news: { part: number; chars: number } | null;
   actions: MessageActions;
+  /** It is a copy for others, with nothing to change. */ copy?: { raw: boolean };
 };
 
 const WAITING: Record<NonNullable<Message["phase"]>, string> = {
@@ -114,8 +116,20 @@ function Stats({ message, showModel }: { message: Message; showModel: boolean })
   );
 }
 
-export const MessageView = memo(function MessageView({ message, versions, isLast, changes, busy, found, editing, models, panel, thinking, steps, showModel, plugins, news, actions }: Props) {
+/** What stands behind a message: its text as the model wrote it, and everything else that was shared of it. */
+function RawData({ message }: { message: Message }) {
+  const { chat_id: _, undo: _1, suggestions: _2, compact: _3, pinned: _4, form_state: _5, ...rest } = message;
+  return (
+    <section className="raw-data" aria-label="Raw data">
+      {message.parts.map((p, i) => p.type === "text" && p.text.trim() && <Code key={i} code={p.text} label="markdown" />)}
+      <Code code={JSON.stringify(rest, null, 2)} label="json" />
+    </section>
+  );
+}
+
+export const MessageView = memo(function MessageView({ message, versions, isLast, changes, busy, found, editing, models, panel, thinking, steps, showModel, plugins, news, actions, copy }: Props) {
   const openMenu = useContext(MenuContext);
+  const [raw, setRaw] = useState(false);
   const live = message.status === "streaming";
   const mine = message.role === "user";
   const at = versions.indexOf(message.id);
@@ -126,6 +140,10 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
     if (part.type === "context" && part.from) return <FromChat key={i} from={part.from} />;
     if (part.type === "context" && !part.at && !part.quiet) return <details key={i} className="aside"><summary>Sent with the button</summary><div>{part.text}</div></details>;
     if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, answer) => actions.decide(message.chat_id, call, answer)} onCompose={actions.compose} />;
+    if (part.type === "worked") {
+      return <div key={i} className="worked-line">{part.text && <p><Icon name="steps" size={15} /><strong>Worked</strong><span>{part.text}</span></p>}
+        {part.images.length > 0 && <div className="tool-images">{part.images.map((url) => <Picture key={url} src={url} alt="Made by a tool" />)}</div>}</div>;
+    }
     if (part.type !== "text") return null;
     return mine ? <Asked key={i} text={part.text} /> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} panel={panel} plugins={plugins} newAt={news?.part === i && news.chars ? news.chars : undefined} />;
   };
@@ -145,7 +163,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
       const done = shown.filter(({ p, at }) => !goesOn(p, at));
       if (done.length) {
         body.push(
-          <Steps key={`steps-${i}`} parts={done.map(({ p }) => p)} live={live && end > lastPart} onSummarise={() => actions.summarise(message.id)}>
+          <Steps key={`steps-${i}`} parts={done.map(({ p }) => p)} live={live && end > lastPart} onSummarise={copy ? undefined : () => actions.summarise(message.id)}>
             {done.map(({ p, at }) => show(p, at))}
           </Steps>);
       }
@@ -155,7 +173,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
   }
 
   const menu = (e: React.MouseEvent) => {
-    if (live || editing) return;
+    if (live || editing || copy) return;
     openMenu(e, [
       { label: "Copy", icon: "copy", onSelect: () => void navigator.clipboard.writeText(plainText(message)).catch(() => {}) },
       { label: message.pinned ? "Unpin" : "Pin, so the model always gets it as it is", icon: "pin", onSelect: () => actions.pin(message) },
@@ -180,12 +198,13 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
           {!!message.usage?.left_out && <div className="hint">The {message.usage.left_out} oldest messages no longer fit and were left out of this request.</div>}
           <Attachments files={message.parts.filter((p): p is Attachment => p.type === "image" || p.type === "file")} />
           {body}
-          {!!message.extras?.length && <Extras extras={message.extras} onShare={(extra, shared) => actions.share(message.id, extra, shared)} />}
+          {!!message.extras?.length && <Extras extras={message.extras} onShare={copy ? undefined : (extra, shared) => actions.share(message.id, extra, shared)} />}
           {live && message.phase === "waiting" && message.reading ? <ReadingPrompt reading={message.reading} /> : live && (
             <div className="waiting" role="status"><span className="shimmer">{WAITING[message.phase ?? "waiting"]}</span></div>
           )}
           {!live && !mine && changes && <FileChanges message={message.id} isLast={isLast} changes={changes} busy={busy} />}
           {!live && !mine && <Outcome message={message} />}
+          {raw && <RawData message={message} />}
         </div>
       )}
       {!editing && !live && (
@@ -198,7 +217,10 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
               <IconButton icon="right" label="Next version" disabled={at === versions.length - 1} onClick={() => actions.activate(versions[at + 1])} />
             </span>
           )}
-          <span className="tools">
+          {copy ? <span className="tools">
+            <CopyButton label="Copy message" text={() => plainText(message)} />
+            {copy.raw && <IconButton icon="code" label={raw ? "Hide the raw data" : "Raw data"} aria-pressed={raw} onClick={() => setRaw(!raw)} />}
+          </span> : <span className="tools">
             <IconButton icon="pin" label={message.pinned ? "Unpin" : "Pin: the model always gets this as it is"} aria-pressed={message.pinned} onClick={() => actions.pin(message)} />
             <CopyButton label="Copy message" text={() => plainText(message)} />
             <IconButton icon="edit" label="Edit" disabled={busy} onClick={() => actions.setEditing(message.id)} />
@@ -218,7 +240,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
             {mine && isLast && <IconButton icon="retry" label="Get a reply" disabled={busy} onClick={() => actions.regenerate(message)} />}
             <IconButton icon="branch" label="Branch into a new chat" onClick={() => actions.branch(message)} />
             <IconButton icon="trash" label="Delete" disabled={busy} onClick={() => actions.remove(message)} />
-          </span>
+          </span>}
         </div>
       )}
     </article>

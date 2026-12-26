@@ -1,0 +1,174 @@
+"""A copy of a chat for others to read: only what its owner chose to show is in it. Used for shared links, and for the HTML and PDF files.
+
+What is left out is left out here, on the server. The page never gets it, so it cannot be found there either."""
+
+from __future__ import annotations
+
+import base64
+import html
+import json
+import re
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote
+
+from . import media, store
+from .images import Refused, find_image
+
+TOOLS = ("full", "summaries", "summary", "none")
+START = {"thinking": True, "tools": "full", "versions": False, "raw": False}
+TOOL_KEYS = ("type", "call_id", "name", "args", "input", "raw", "server", "tool", "status", "result", "full_length", "seconds", "images")
+PICTURE = re.compile(r"""(?:file:/{2,3}|\b[a-z]:(?:/|\\{1,2}))[^\n"'<>|*?`]{1,400}?\.(?:png|jpe?g|gif|webp|avif|bmp)\b""", re.I)
+
+
+def options(given: Any) -> dict[str, Any]:
+    given = given if isinstance(given, dict) else {}
+    tools = given.get("tools", START["tools"])
+    if tools not in TOOLS:
+        raise store.Invalid(f"tools is one of {', '.join(TOOLS)}")
+    return {**{k: bool(given.get(k, START[k])) for k in ("thinking", "versions", "raw")}, "tools": tools}
+
+
+def _question(p: dict) -> bool:
+    """What the model asked, and what the user said, is part of the conversation."""
+    return p.get("server") == "user" and p.get("tool") == "ask_user" and p["status"] != "error"
+
+
+def _tool(p: dict, o: dict) -> dict[str, Any]:
+    out = {k: p[k] for k in TOOL_KEYS if k in p}
+    if data := {k: v for k, v in (p.get("data") or {}).items() if k in ("steps", "diff", "path")}:
+        out["data"] = data
+    if o["raw"] and "original" in p:
+        out["original"] = p["original"]
+    return out
+
+
+def _brief(p: dict) -> dict[str, Any]:
+    out = {k: p[k] for k in ("type", "call_id", "name", "server", "tool", "status", "seconds") if k in p}
+    return {**out, "args": {}, "brief": True, **({"images": _made([p])} if _made([p]) else {})}
+
+
+def _made(run: list[dict]) -> list[str]:
+    """Pictures a tool made are part of the answer. Those the model only looked at are not."""
+    return [u for p in run if p["type"] == "tool" and not str(p.get("tool")).startswith("view_image") for u in p.get("images") or []]
+
+
+def _steps(run: list[dict], o: dict) -> list[dict]:
+    tools = [p for p in run if p["type"] == "tool"]
+    worked = run[0].get("worked") or {}
+    said = worked.get("text", "") if worked.get("steps") == len(run) else ""
+    out: list[dict] = []
+    for p in run:
+        if p["type"] == "reasoning":
+            if o["thinking"]:
+                out.append({k: p[k] for k in ("type", "text", "seconds", "summary") if k in p})
+        elif o["tools"] == "full":
+            out.append(_tool(p, o))
+        elif o["tools"] == "summaries":
+            out.append(_brief(p))
+        elif p is tools[0]:
+            names = list(dict.fromkeys(str(t.get("tool") or t["name"]) for t in tools))
+            text = (said or f"Used {', '.join(names)}") if o["tools"] == "summary" else ""
+            if text or _made(run):
+                out.append({"type": "worked", "text": text, "images": _made(run)})
+    if said and out and o["tools"] in ("full", "summaries") and tools:
+        out[0]["worked"] = {"text": said, "steps": len(out)}
+    return out
+
+
+def _parts(parts: list[dict], o: dict) -> list[dict]:
+    out, run = [], []
+    for p in [*store.settle(parts), None]:
+        if p and (p["type"] == "reasoning" or p["type"] == "tool" and not _question(p)):
+            run.append(p)
+            continue
+        if run:
+            out += _steps(run, o)
+            run = []
+        if not p:
+            break
+        if p["type"] == "tool":
+            out.append({**_tool(p, o), **{k: p[k] for k in ("ask", "answers", "late") if k in p}})
+        elif p["type"] == "text":
+            out.append({"type": "text", "text": p["text"]})
+        elif p["type"] == "image":
+            out.append({k: p[k] for k in ("type", "url", "name") if k in p})
+        elif p["type"] == "file":
+            out.append({"type": "file", "name": p["name"], "text": p["text"], "size": len(p["text"])} if o["raw"] else {"type": "file", "name": p["name"], "text": "", "size": p.get("size") or len(p["text"])})
+        elif p["type"] == "context" and o["raw"]:
+            out.append({k: p[k] for k in ("type", "text", "at", "quiet") if k in p})
+    return out
+
+
+def _message(m: dict, o: dict) -> dict[str, Any]:
+    usage = {k: m["usage"].get(k) for k in ("prompt_tokens", "completion_tokens", "estimated", "tokens_per_second", "finish_reason")} if m["usage"] else None
+    extras = [{"id": e["id"], "plugin": "", "status": "done", "shared": True, **{k: e[k] for k in ("title", "label", "note", "images", *(("data", "seconds") if o["raw"] else ())) if k in e}}
+              for e in m["extras"] or [] if e["status"] == "done"]
+    return {
+        **{k: m[k] for k in ("id", "parent_id", "role", "model", "created_at")}, "chat_id": "", "status": "stopped" if m["status"] == "streaming" else m["status"],
+        "error": m["error"], "parts": _parts(m["parts"], o), "usage": usage, "extras": extras or None, "undo": None, "suggestions": None, "compact": None, "pinned": False, "form_state": None,
+    }
+
+
+def plain(path: str) -> str:
+    """One way to write a path, also in `localImages.ts`."""
+    path = path.replace("\\\\", "\\")
+    if path.lower().startswith("file:"):
+        path = unquote(re.sub(r"^file:/{2,3}(localhost/)?", "", path, flags=re.I))
+    return path.replace("\\", "/").lower()
+
+
+def make(chat: dict, messages: list[dict], path: list[dict], o: dict, scrub: Callable[[str], str]) -> dict[str, Any]:
+    """`media` and `pictures` are what it names. Whoever calls this keeps only those its owner may show."""
+    shown = [_message(m, o) for m in (messages if o["versions"] else path)]
+
+    def walk(value: Any) -> Any:
+        return scrub(value) if isinstance(value, str) else [walk(v) for v in value] if isinstance(value, list) else {k: walk(v) for k, v in value.items()} if isinstance(value, dict) else value
+
+    body = walk({"title": chat["title"], "messages": shown})
+    texts = [p["text"] for m in body["messages"] for p in m["parts"] if p["type"] == "text"]
+    return {**body, "leaf": chat["active_leaf_id"], "options": o, "at": store.now(), "media": sorted(media.names_in(json.dumps(body))),
+            "pictures": list(dict.fromkeys(hit[0] for t in texts for hit in PICTURE.finditer(t)))}
+
+
+def allowed(pictures: list[str], folders: list[str]) -> list[str]:
+    """Those pictures of this computer that are there, in folders its owner may show pictures from."""
+    out = []
+    for path in pictures[:500]:
+        try:
+            find_image(real(path), folders)
+            out.append(path)
+        except Refused:
+            pass
+    return out
+
+
+def real(path: str) -> str:
+    path = path.replace("\\\\", "\\")
+    return unquote(re.sub(r"^file:/{2,3}(localhost/)?", "", path, flags=re.I)) if path.lower().startswith("file:") else path
+
+
+def _data(path: Path, kind: str) -> str:
+    return f"data:{kind};base64,{base64.b64encode(path.read_bytes()).decode()}"
+
+
+def to_html(template: str, copy: dict, folder: Path, folders: list[str], look: Any, remote: bool) -> str:
+    """One file with everything in it: the page, the chat and its pictures. It loads nothing from anywhere, unless pictures from the web are allowed."""
+    given: dict[str, str] = {}
+    for name in copy["media"]:
+        if found := media.find(folder, name):
+            given[f"/api/media/{name}"] = _data(*found)
+    for path in copy["pictures"]:
+        try:
+            given[plain(path)] = _data(*find_image(real(path), folders))
+        except (Refused, OSError):
+            pass
+    data = json.dumps({**{k: v for k, v in copy.items() if k not in ("media", "pictures")}, "kind": "chat", "given": given, "look": look}, ensure_ascii=False).replace("<", "\\u003c")
+    out = template.replace("<title>CalHarness</title>", f"<title>{html.escape(copy['title'])}</title>", 1)
+    if remote:
+        out = out.replace("img-src data: blob:", "img-src data: blob: https: http:", 1)
+    head, found, rest = out.partition("__COPY__")
+    if not found:
+        raise RuntimeError("web/dist/copy.html has no place for the chat")
+    return head + data + rest

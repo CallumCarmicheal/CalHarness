@@ -1,0 +1,140 @@
+"""Sharing in the page: making links, what others see, the exported file by itself, and live views in the side panel and in a tab."""
+
+from __future__ import annotations
+
+import base64
+
+from .fake_mcp import png
+from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say  # noqa: F401
+from .test_browser_live import CLOCK, show
+from .test_links import PARTS, change
+from .test_users import visitor
+
+BLOCK = 'root = Card([title, chart])\ntitle = CardHeader("Lamps", "By height")\nchart = BarChart(["Red", "Blue"], [Series("cm", [40, 25])])'
+
+
+def prepared(page, client, tmp_path, text):
+    chat = client.new_chat()
+    client.send(chat, "hello", attachments=[client.call("POST", "/api/attachments", {"name": "a.png", "data": base64.b64encode(png()).decode()})])
+    client.call("PATCH", f"/api/chats/{chat}", {"title": "The lamps"})
+    change(tmp_path, client.state(chat)["chat"]["active_leaf_id"], [*PARTS[:2], {"type": "text", "text": text}])
+    return chat
+
+
+def looks_right(page):
+    expect(page.get_by_role("heading", name="The lamps")).to_be_visible()
+    expect(page.locator("article")).to_have_count(2)
+    expect(page.locator(".attachments img")).to_be_visible()
+    assert page.locator(".attachments img").evaluate("async (e) => { await e.decode(); return e.naturalWidth; }") == 120
+    expect(page.locator(".openui-block").first.get_by_text("Lamps", exact=True)).to_be_visible()
+    expect(page.locator(".openui-block svg path, .openui-block svg rect").first).to_be_attached()
+    frame = page.frame_locator("iframe.live-view")
+    expect(frame.locator("#o")).to_have_text("6")
+    frame.locator("#more").click()
+    expect(page.get_by_role("button", name="Regenerate")).to_have_count(0)
+
+
+def test_a_shared_chat(page, client, tmp_path):
+    chat = prepared(page, client, tmp_path, f"Here:\n\n```openui\n{BLOCK}\n```\n\n{CLOCK}")
+    page.set_viewport_size({"width": 1500, "height": 1100})
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.get_by_role("button", name="Share this chat").click()
+    box = page.get_by_role("dialog", name="Share “The lamps”")
+    box.get_by_role("radio", name="With a password").check(force=True)
+    box.get_by_label("Password of the link").fill("tell nobody")
+    box.get_by_role("radio", name="Each, without contents").check(force=True)
+    box.get_by_label("Raw data").check(force=True)
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "share-link.png")
+    box.get_by_role("button", name="Make a link").click()
+    expect(box.get_by_role("status")).to_contain_text("copied")
+    page.screenshot(path=SHOTS / "share-made.png")
+    address = page.evaluate("navigator.clipboard.readText()")
+    visitor(client, "Bob")  # From now on others have to sign in, but not for this.
+    page.context.clear_cookies()
+    page.goto(address)
+    page.get_by_label("Password of the link").fill("tell nobody")
+    page.screenshot(path=SHOTS / "share-password.png")
+    page.get_by_role("button", name="Open").click()
+    looks_right(page)
+    assert "SECRET-RESULT" not in page.content()
+    page.get_by_role("button", name="Raw data").last.click()
+    expect(page.locator(".raw-data")).to_contain_text("html-live")
+    page.locator("main").last.evaluate("(e) => e.scrollTo(0, 0)")
+    page.wait_for_timeout(500)
+    page.screenshot(path=SHOTS / "share-page.png")
+    page.get_by_role("button", name="Dark").click()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "share-page-dark.png")
+    page.goto(f"{client.base}/s/nothing")
+    expect(page.get_by_role("alert")).to_contain_text("nothing at this address")
+    page.problems[:] = [p for p in page.problems if "404" not in p]
+
+
+def test_the_exported_file_needs_nothing_else(page, client, tmp_path):
+    chat = prepared(page, client, tmp_path, f"Here:\n\n```openui\n{BLOCK}\n```\n\n{CLOCK}\n\n```python\nprint(1)\n```")
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.get_by_role("button", name="Share this chat").click()
+    page.get_by_role("tab", name="HTML or PDF").click()
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "share-file.png")
+    with page.expect_download() as got:
+        page.get_by_role("button", name="Export as HTML").click()
+    assert got.value.suggested_filename == "The lamps.html"
+    file = tmp_path / "out.html"
+    got.value.save_as(file)
+    with page.expect_download(timeout=60_000) as got:
+        page.get_by_role("button", name="Export as PDF").click()
+    got.value.save_as(SHOTS / "export.pdf")
+    from pypdf import PdfReader
+    text = " ".join("\n".join(p.extract_text() for p in PdfReader(SHOTS / "export.pdf").pages).split())
+    assert "Red Blue" in text and "Polygon" in text  # Not one above the other: the chart knows its width.
+    client.served.stop()  # It works by itself.
+    page.outside.clear()
+    page.goto(file.as_uri())
+    looks_right(page)
+    page.wait_for_timeout(500)
+    page.screenshot(path=SHOTS / "export-html.png")
+    page.goto(f"{file.as_uri()}#print")
+    page.reload()
+    expect(page.get_by_text("SECRET-RESULT")).to_be_visible()
+    page.problems[:] = [p for p in page.problems if "net::ERR_" not in p]
+    page.wait_for_timeout(300)
+    assert not [u for u in page.outside if not u.startswith(("file:", "about:"))], page.outside
+    page.outside.clear()
+
+
+def test_a_live_view_in_the_panel_and_in_a_tab(page, client):
+    page.set_viewport_size({"width": 1700, "height": 1000})
+    frame = show(page, client, CLOCK)
+    expect(frame.locator("#o")).to_have_text("6")
+    block = last(page).locator(".live-block")
+    block.hover()
+    page.screenshot(path=SHOTS / "live-buttons.png")
+    block.get_by_role("button", name="Open in side panel").click()
+    panel = page.get_by_role("complementary", name="Side panel")
+    expect(panel.frame_locator("iframe.live-view").locator("#o")).to_have_text("6")
+    assert panel.locator("iframe").evaluate("e => e.clientHeight") > 600
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "live-panel.png")
+    last(page).get_by_role("button", name="Bring it back").click()
+    title = page.locator(".topbar h1").inner_text()
+    block.hover()
+    with page.context.expect_page() as opened:
+        block.get_by_role("button", name="Open in a new tab").click()
+    tab = opened.value
+    expect(tab.get_by_role("heading", name=title)).to_be_visible()
+    inside = tab.frame_locator("iframe.live-view")
+    expect(inside.locator("#o")).to_have_text("6")
+    tab.wait_for_timeout(300)
+    tab.screenshot(path=SHOTS / "live-tab.png")
+    # What it sends goes to the chat.
+    inside.get_by_role("button", name="Send it").click()
+    expect(page.locator("article.user").last).to_contain_text("I chose 6")
+    finished(page, "I chose 6")
+    tab.get_by_role("button", name="Hide this bar").click()
+    expect(tab.locator("header")).to_have_count(0)
+    assert tab.locator("iframe").evaluate("e => e.clientHeight === innerHeight")
+    tab.reload()
+    with tab.expect_event("close"):
+        tab.get_by_role("button", name="Go back to chat").click()

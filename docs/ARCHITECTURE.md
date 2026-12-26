@@ -391,6 +391,11 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - Pictures in a mount can be shown and looked at in chats of that workspace. `image_folders` in the settings still counts for all.
 - These tables are on the shared side of the database, so a chat that is not saved is in a workspace as well.
 
+### A live view in the side panel or a tab
+
+`LiveBlock` offers both. The panel is that of the OpenUI blocks (`SidePanel.tsx`). The tab is `/view/<chat>/<message>/<block>` (`LivePage.tsx`): the same sandboxed frame over
+the whole window, below a bar with the chat's name, a way back and a button that hides the bar. What the view sends goes to the chat, and waits there if a reply is being written.
+
 ## Users
 
 `server/users.py`, migrations 020 and 025, `web/src/Users.tsx`, `web/src/Setup.tsx`.
@@ -418,6 +423,25 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
   (scrypt) still count and are replaced when the password is given. After five wrong ones the wait doubles, up to five minutes. Sessions last 90 days, the database holds only the hash of the cookie's value.
 - Removing a user gives their workspaces to the first user, so no chat is lost.
 - A workspace opened with its password stays open for that session until it is locked or CalHarness restarts. The monitor of the first user also shows requests made in it.
+
+## Sharing with a link, and as HTML or PDF
+
+`server/links.py`, `server/copies.py`, `server/pdf.py`, migration 026, `web/src/Sharing.tsx` (the dialog), `web/src/SharedPage.tsx` (what others see), `web/src/copy.tsx`.
+
+- **A copy** (`copies.make`) is what others get of a chat. Thinking is shown or hidden; tool calls are shown whole, each without contents, as one summary, or not at all;
+  other versions and raw data can be added. **It is filtered on the server**, so what is hidden is not in the page or file. The system prompt, notes of a
+  compaction, form entries, and names of other chats and files are never in it. Secrets of tool servers are taken out as in the other exports. Questions the
+  model asked stay, for they are part of the conversation. A new kind of message part is left out until `_parts` names it.
+- **A link** (`/s/<token>`) opens for anyone, for users who are signed in, or with a password (bcrypt, with the same slowing down of guesses). Only the owner of
+  the chat or file makes one, updates it or takes it back. A chat is stored as it was at that moment; a file of the Library is always the newest version.
+  Deleted, over and unknown links are answered alike, and before the password is given not even the title is told.
+- Pictures of a link have addresses of their own below it, and only those the owner may see themself are in the list. A picture from a folder is asked for by
+  its number, never by a path. The addresses of the originals stay closed.
+- **HTML**: `web/copy.html` is built by `vite.copy.config.ts` into one page with all scripts and styles in it (`web/dist/copy.html`, about 4.7 MB). The server puts the chat and its
+  pictures into it. Its policy allows no connections, except pictures from the web when that is on in the settings.
+- **PDF**: that page printed by Edge, Chrome or Chromium of this computer without a window, with a profile of its own. At `#print` all is unfolded and light.
+  No frames are drawn there, so `copy.tsx` brings a `ResizeObserver` of its own for it: without one, charts have no width.
+- The server still listens on 127.0.0.1 only, so links open only on this computer.
 
 ## Files and commands
 

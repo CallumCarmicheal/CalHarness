@@ -6,6 +6,7 @@ import { Icon } from "./icons";
 import { AboutGroup } from "./About";
 import { PluginGroups, pluginParts, pluginSection } from "./PluginsView";
 import { ServersView } from "./ServersView";
+import { LinksGroup } from "./Sharing";
 import { UsersGroup, useMe } from "./Users";
 import { SECTIONS, sectionInfo, type SectionInfo } from "./sections";
 import { ChatTools, ownSections, MonitorSettings, SettingsGroups, type Level } from "./SettingsViews";
@@ -233,6 +234,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
         {!here && <AppearanceGroups look={look} onChange={onLook} />}
         {!here && admin && <MonitorSettings settings={settings} onSave={level.onSave} />}
         {!here && <UsersGroup />}
+        {!here && <LinksGroup />}
         {!here && <AboutGroup />}
         {found?.size === 0 && <p className="hint nothing" role="status">No setting matches “{query.trim()}”.</p>}
       </div>

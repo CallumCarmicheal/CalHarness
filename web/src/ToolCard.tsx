@@ -4,6 +4,7 @@ import { LinkedChats } from "./ChatLinks";
 import { draw } from "./Code";
 import { Changed, Diff } from "./Diff";
 import { useHighlight } from "./highlight";
+import { OpenContext } from "./look";
 import { Icon } from "./icons";
 import { LibraryContext, WroteItem } from "./LibraryView";
 import { PlanList } from "./PlanBar";
@@ -68,7 +69,7 @@ function Arguments({ input }: { input: Record<string, unknown> }) {
 
 /** One line that unfolds, with a taste of what is in it. */
 function Detail({ title, preview, children, more, start = false }: { title: string; preview: string; children: ReactNode; more?: ReactNode; start?: boolean }) {
-  const [open, setOpen] = useState(start);
+  const [open, setOpen] = useState(useContext(OpenContext) || start);
   return (
     <div className="detail">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -195,7 +196,7 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
 }
 
 export function ToolCard({ part, onDecide, onCompose }: { part: ToolPart; onDecide: Decide; onCompose: (text: string) => void }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(useContext(OpenContext));
   const [original, setOriginal] = useState(false);
   const input = part.input ?? part.args;
   const name = part.tool ?? part.name;
@@ -203,6 +204,15 @@ export function ToolCard({ part, onDecide, onCompose }: { part: ToolPart; onDeci
   if (isQuestion(part)) return <Settled part={part} onCompose={onCompose} />;
 
   const failed = part.status === "error" || part.status === "denied";
+  if (part.brief) {
+    return (
+      <>
+        <section className="tool tool-card" aria-label={`Tool call: ${name}`}><p className="tool-line"><Icon name="terminal" size={15} /><code>{name}</code><span className="brief">{part.seconds ? `Took ${duration(part.seconds)}` : ""}</span>
+          {part.status !== "done" && <span className={`tool-state ${failed ? "failed" : ""}`}>{STATES[part.status]}</span>}{part.server && <span className="tag">{part.server === "chat_files" ? "this chat" : part.server}</span>}</p></section>
+        <ToolImages part={part} />
+      </>
+    );
+  }
   const running = part.status === "running" || part.status === "waiting";
   const result = (original ? part.original : part.result) ?? "";
   return (

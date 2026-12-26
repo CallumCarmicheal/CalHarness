@@ -3,8 +3,17 @@ const LOCAL = /^(?:file:|[a-z]:[\\/])/i;
 const QUOTED = ["\"", "'"].map((q) =>
   new RegExp(`${q}((?:file:/{2,3}|[a-z]:(?:/|\\\\))[^${q}\\n]*\\.(?:${TYPES}))${q}`, "gi"));
 
+/** In a chat that was shared: the only pictures there are, by the path or address the chat names. See server/copies.py. */
+let given: Map<string, string> | null = null;
+export const showGiven = (pictures: Record<string, string>) => { given = new Map(Object.entries(pictures)); };
+const plain = (path: string) => path.replace(/\\\\/g, "\\").replace(/\\/g, "/").toLowerCase();
+const NONE = "data:,";
+/** Where a picture is that has an address of the app. */
+export const givenAddress = (url: string) => (given && url.startsWith("/api/media/") ? given.get(url) ?? NONE : url);
+
 /** The address the server shows a file from disk at. It checks that the folder is allowed. */
 export function localImageUrl(path: string): string | null {
+  if (given && path.startsWith("/api/media/")) return givenAddress(path);
   if (!LOCAL.test(path)) return null;
   let file = path;
   if (/^file:/i.test(path)) {
@@ -14,6 +23,11 @@ export function localImageUrl(path: string): string | null {
     } catch {
       // A plain file name with a % in it.
     }
+  }
+  if (given) {
+    let read = file;
+    try { read = decodeURIComponent(file); } catch { /* A plain file name with a % in it. */ }
+    return given.get(plain(file)) ?? given.get(plain(read)) ?? NONE;
   }
   return `/api/local-image?path=${encodeURIComponent(file)}`;
 }
@@ -43,8 +57,9 @@ export function withPlainStrings(code: string): string {
 
 /** Points quoted file paths in OpenUI code at the server, whichever component they are in. */
 export function withLocalImages(code: string): string {
+  const out = given ? code.replace(/(["'])(\/api\/media\/[\w.-]+)\1/g, (_, q: string, url: string) => `${q}${givenAddress(url)}${q}`) : code;
   return QUOTED.reduce((out, pattern) => out.replace(pattern, (whole, path: string) =>
-    `${whole[0]}${localImageUrl(path.replace(/\\\\/g, "\\"))}${whole[0]}`), code);
+    `${whole[0]}${localImageUrl(path.replace(/\\\\/g, "\\"))}${whole[0]}`), out);
 }
 
 /** While text streams in, a half-written address would be requested from the wrong place. */

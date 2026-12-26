@@ -6,6 +6,7 @@ export type PlanStep = { id: number; text: string; state: "todo" | "now" | "done
 
 export type ToolPart = {
   type: "tool";
+  /** In a copy that does not show what went in or came out. */ brief?: boolean;
   call_id: string;
   name: string;
   /** What the model sent. `input` is what the real tool gets; they differ for a call through use_tool. */
@@ -41,7 +42,9 @@ export type AskControl = { id: string; kind: "choice" | "choices" | "text" | "sw
 export type Queued = { id: string; text: string; attachments: Attachment[]; created_at: number; /** The chat whose model wrote it. */ from?: ContextPart["from"] | null };
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
 export type ContextPart = { type: "context"; text: string; at?: number; /** Only for the model. */ quiet?: boolean; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat" } };
-export type Part = TextPart | ToolPart | Attachment | ContextPart;
+/** In a copy: one line for all the work, or only the pictures it made. */
+export type WorkedPart = { type: "worked"; text: string; images: string[] };
+export type Part = WorkedPart | TextPart | ToolPart | Attachment | ContextPart;
 
 /** Something a plugin made from a reply. */
 export type Extra = { id: string; plugin: string; /** The component of a plugin that asked for it. */ source?: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[];

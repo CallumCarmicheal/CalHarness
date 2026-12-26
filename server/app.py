@@ -28,7 +28,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, chat_tools, context, judge, library, lmstudio_chat, mcp_config, media, models, outbox, project, seen, store, temporary, transfer, undo, users, variables, workspaces
+from . import attachments, chat_tools, context, judge, library, links, lmstudio_chat, mcp_config, media, models, outbox, project, seen, store, temporary, transfer, undo, users, variables, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -143,6 +143,7 @@ class Api:
         self.users = users.Users(self.db, body_of, config.port)
         self.outbox.who = lambda id: self.users.who(id or users.FIRST)
         self.sources.visible = self.pictures_for
+        self.links = links.Links(self.db, config, self.users, body_of, self.pictures_for, self.folders_of, self.scrubber, self.tidy)
         self.uploads: dict[str, set[str]] = {}  # The pictures each user brought since the app started. They may not be in a message yet.
         self.seen: dict[tuple[str, str], float] = {}
         self.drafts: Counter[str] = Counter()  # Images that were added to a message which is not sent yet.
@@ -485,17 +486,17 @@ class Api:
             if self.drafts[name] <= 0:
                 del self.drafts[name]
 
+    async def scrubber(self) -> Callable[[str], str]:
+        """Takes secrets out of what leaves the app. A tool may have printed that of a server."""
+        token = (await self.db.run(store.get_settings))["lmstudio_token"]
+        configs = [c for name, c in self.sources.host.config.items() if not self.sources.host.invalid(name)]
+        configs.append({"env": {"token": token}})
+        return lambda text: mcp_config.scrub(text, *configs)
+
     async def export_chat(self, request: Request) -> Response:
         chat, messages, path = await self.db.run(transfer.load, request.path_params["id"])
         await self.db.run(library.whole, self.config.library_dir, [p for m in [*messages, *path] for p in m["parts"]], chat["id"])
-        token = (await self.db.run(store.get_settings))["lmstudio_token"]
-        # A tool may have printed a server's secret.
-        configs = [c for name, c in self.sources.host.config.items() if not self.sources.host.invalid(name)]
-        configs.append({"env": {"token": token}})
-
-        def scrub(text: str) -> str:
-            return mcp_config.scrub(text, *configs)
-
+        scrub = await self.scrubber()
         if request.path_params["kind"] not in ("md", "json"):
             raise HTTPException(404, "Not found")
         if request.path_params["kind"] == "md":
@@ -1153,18 +1154,18 @@ class Api:
                 found.add(name)
         return found
 
+    def folders_of(self, c, who: users.Who | None) -> list[str]:
+        """Those a user may see pictures from. The page does not say which chat it is for."""
+        if self.users.alone:
+            return store.image_folders(c)
+        if who is None:
+            return []
+        access = users.Access(c, who)
+        mine = [r["path"] for r in c.execute("SELECT * FROM mounts") if access.workspace(r["workspace_id"]) and "r" in r["access"]]
+        return [*(store.get_settings(c)["image_folders"] if who.admin else []), *mine]
+
     async def local_image(self, request: Request) -> Response:
-        who = users.current()
-
-        def read(c):
-            """The page does not say which chat it is for."""
-            if self.users.alone:
-                return store.image_folders(c)
-            access = users.Access(c, who)
-            mine = [r["path"] for r in c.execute("SELECT * FROM mounts") if access.workspace(r["workspace_id"]) and "r" in r["access"]]
-            return [*(store.get_settings(c)["image_folders"] if who.admin else []), *mine]
-
-        folders = await self.db.run(read)
+        folders = await self.db.run(self.folders_of, users.current())
         try:
             path, kind = await asyncio.to_thread(find_image, request.query_params.get("path", ""), folders)
         except Refused as error:
@@ -1201,7 +1202,7 @@ class Api:
         return self.users.guard([
             *self.users.routes(),
             Route("/", self.index),
-            Route("/live", self.live),
+            Route("/live", self.live), Route("/s/{token}", self.index), Route("/view/{chat}/{message}/{block}", self.index), *self.links.routes(),
             Route("/api/status", self.status),
             Route("/api/variables", self.list_variables),
             *self.models.routes(),

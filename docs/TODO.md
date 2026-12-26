@@ -39,6 +39,9 @@ D. Users
 - [x] Three levels: read only; read and interact (use the chats that are there, not make new ones); full access.
 - [x] A password for a workspace. Nothing is encrypted: it is a check before it opens.
 - [x] A Library for each workspace, which only its owner sees, also by the address of a file or picture.
+- [x] Full name, email and password for each user, kept as bcrypt hashes. A welcome for new installs. Switching users and workspaces.
+- [x] Links to a chat or a file of the Library: for anyone, signed-in users, or with a password. Export as HTML and PDF. What is shown of thinking and tools can be chosen for each.
+- [ ] Links open only on this computer, for the server listens on 127.0.0.1. To send them to others it needs a way in for them, as an option: a listener that serves shared links and nothing else, HTTPS, and a warning.
 - [ ] Left for later: the name of the writer beside a message in a shared chat.
 
 E. - [x] The list of key features of an agent harness, below under "Features of an agent harness".
@@ -81,6 +84,9 @@ A mix of how ChatGPT and Claude remember. ChatGPT shows only a summary and hides
 ### 8e. Another pass on the settings (asked for on 26 Dec 2026, after 8c and 8d)
 - [ ] The Appearance page grew with 31 themes, themes of one's own, a dark theme beside the light one and backgrounds: see whether the list of themes should fold.
 - [ ] The system prompt in a chat's settings is compared with the general one, not with that of its folder, mount or workspace.
+- [ ] Not important: in the appearance settings, "Another theme when it is dark" should say something like "Separate themes for light and dark".
+- [ ] Not important: more backgrounds behind the chat that follow the mouse, beside the light there is now.
+- [ ] The light stops following while the mouse is over a live view (an iframe) or an OpenUI block. Look into it: a frame gets the mouse for itself, so it would have to pass the moves on to the page. Why it fails over OpenUI blocks, which are no frames, is not known yet.
 
 ### 8f. Useful tools out of the box (asked for on 26 Dec 2026)
 **First, research**, from the programs' own docs and code, written down in a document of its own before anything is built:

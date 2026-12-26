@@ -393,6 +393,7 @@ def remove(c: Conn, ids: list[str]) -> list[str]:
     for id in ids:
         out += [r["id"] for r in c.execute("SELECT id FROM library_versions WHERE item_id = ? AND media IS NULL", (id,))]
         c.execute("DELETE FROM library_items WHERE id = ?", (id,))
+        c.execute("DELETE FROM links WHERE kind = 'file' AND target = ?", (id,))
     return out
 
 

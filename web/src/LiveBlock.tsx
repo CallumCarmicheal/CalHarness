@@ -1,10 +1,15 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LookContext } from "./look";
 import type { MessageActions } from "./MessageView";
 import { shownPicture } from "./localImages";
+import type { Message } from "./types";
 import { CopyButton, IconButton, useShowCode } from "./ui";
 
 // HTML and SVG from the model, shown in a frame that has no access to this page, to the server or to the network. See docs/ARCHITECTURE.md, "Live blocks".
+
+/** Where the empty page of the frame comes from. A file that was exported brings its own. */
+let page: { src: string } | { srcDoc: string } = { src: "/live" };
+export const liveFrom = (where: typeof page) => { page = where; };
 
 const PASSED = ["bg", "side", "raised", "hover", "line", "text", "muted", "accent", "bubble", "radius", "font", "code-font", "size"];
 const TALLEST = 4000;
@@ -27,20 +32,21 @@ type FromFrame = { live: true } & (
 /** The part that is a picture or a page. While it is written, a line that is not finished would flicker as text. */
 const drawable = (code: string, done: boolean) => (done ? code : code.slice(0, code.lastIndexOf(">") + 1));
 
-export function LiveView({ code, done, label, onSend, onCompose, onLink, onError }: {
-  code: string; done: boolean; label: string; onSend: (text: string) => void; /** Puts it in the message box. */ onCompose: (text: string) => void; onLink: (url: string) => void; onError?: (text: string) => void;
+export function LiveView({ code, done, label, fill = false, onSend, onCompose, onLink, onError }: {
+  code: string; done: boolean; label: string; /** It is as high as the place it is in, and scrolls in itself. */ fill?: boolean; onSend: (text: string) => void; /** Puts it in the message box. */ onCompose: (text: string) => void; onLink: (url: string) => void; onError?: (text: string) => void;
 }) {
   const look = useContext(LookContext);
   const frame = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
   const [height, setHeight] = useState(0);
-  const [tall, setTall] = useState(false);
+  const [grown, setTall] = useState(false), tall = grown || fill;
   const scheme = look.dark ? "dark" : "light";
   const post = (message: object) => frame.current?.contentWindow?.postMessage(message, "*"); // It has no origin to name.
   const handlers = useRef({ onSend, onCompose, onLink, onError });
   handlers.current = { onSend, onCompose, onLink, onError };
 
-  useEffect(() => {
+  // Before anything else runs: a frame whose page is already here is ready at once, and says so only once.
+  useLayoutEffect(() => {
     let last = 0, step = 0, same = 0, asked = 0;
     /** The frame may load nothing itself. It gets pictures only, and only from where replies may show them too. */
     const picture = async (src: string) => {
@@ -99,31 +105,33 @@ export function LiveView({ code, done, label, onSend, onCompose, onLink, onError
     return () => clearTimeout(timer);
   }, [ready, code, done]);
 
-  return <iframe ref={frame} className="live-view" title={label} src="/live" sandbox="allow-scripts" style={{ height, colorScheme: scheme }} />;
+  return <iframe ref={frame} className="live-view" title={label} {...page} sandbox="allow-scripts" style={{ height: fill ? "100%" : height, colorScheme: scheme }} />;
 }
 
 /** A live block in a reply, with the same buttons as other visual replies. */
-export function LiveBlock({ code, svg, writing, actions }: { code: string; svg: boolean; writing: boolean; actions: MessageActions }) {
+export function LiveBlock({ code, svg, writing, actions, message, id, inPanel = false }: { code: string; svg: boolean; writing: boolean; actions: MessageActions; message: Message; /** Its place in the message, see SidePanel. */ id: string; inPanel?: boolean }) {
   const { block: frame, showCode, setShowCode } = useShowCode();
   const [error, setError] = useState("");
   const name = svg ? "Drawing" : "Live view";
   const [turn, setTurn] = useState(0);
   const view = useMemo(() => (
-    <LiveView key={turn} code={code} done={!writing} label={name} onSend={(text) => void actions.send(text)} onCompose={actions.compose} onLink={actions.openLink} onError={setError} />
-  ), [turn, code, writing, name, actions]);
+    <LiveView key={turn} fill={inPanel && !svg} code={code} done={!writing} label={name} onSend={(text) => void actions.send(text)} onCompose={actions.compose} onLink={actions.openLink} onError={setError} />
+  ), [turn, code, writing, name, actions, inPanel, svg]);
   return (
-    <section ref={frame} className="openui-block live-block" aria-label={name}>
+    <section ref={frame} className={`openui-block live-block ${inPanel && !svg ? "filling" : ""}`} aria-label={name}>
       <div className="block-tools">
         <IconButton icon="code" label={showCode ? "View result" : "View code"} aria-pressed={showCode} onClick={() => setShowCode(!showCode)} />
         {!svg && <IconButton icon="retry" label="Start again" onClick={() => { setError(""); setTurn(turn + 1); }} />}
+        {!inPanel && !!message.chat_id && <IconButton icon="panel" label="Open in side panel" onClick={() => actions.openPanel({ message: message.id, id })} />}
+        {!!message.chat_id && <IconButton icon="expand" label="Open in a new tab" disabled={writing} onClick={() => window.open(`/view/${message.chat_id}/${message.id}/${id}`, "_blank")} />}
         <CopyButton label="Copy the code" text={() => code} />
       </div>
       {showCode && <div className="code-block wraps"><pre tabIndex={0}><code>{code}</code></pre></div>}
-      <div hidden={showCode}>{view}</div>
+      <div className="live-place" hidden={showCode}>{view}</div>
       {error && !writing && (
         <div className="block-notice" role="status">
           <span>Something in this block failed.</span>
-          <button type="button" onClick={() => void actions.send(`Your live block failed with this error: ${error}\n\nWrite the whole block again with this corrected.`, `The block in question:\n${code}`)}>Ask the model to fix it</button>
+          {!!message.chat_id && <button type="button" onClick={() => void actions.send(`Your live block failed with this error: ${error}\n\nWrite the whole block again with this corrected.`, `The block in question:\n${code}`)}>Ask the model to fix it</button>}
           <details><summary>Details</summary><p>{error}</p></details>
         </div>
       )}

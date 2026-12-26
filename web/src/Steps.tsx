@@ -2,6 +2,7 @@ import { useContext, useEffect, useState, type ReactNode } from "react";
 import { LinkedChats } from "./ChatLinks";
 import { MenuContext } from "./ContextMenu";
 import { Icon } from "./icons";
+import { OpenContext } from "./look";
 import { duration } from "./Thinking";
 import { ToolImages, WroteItems } from "./ToolCard";
 import type { TextPart, ToolPart } from "./types";
@@ -26,8 +27,8 @@ export function tally(parts: (TextPart | ToolPart)[]): string {
 }
 
 /** Thinking and tool calls on one line, with what they came to. */
-export function Steps({ parts, live, children, onSummarise }: { parts: (TextPart | ToolPart)[]; live: boolean; children: ReactNode; onSummarise: () => Promise<boolean> }) {
-  const [open, setOpen] = useState(false);
+export function Steps({ parts, live, children, onSummarise }: { parts: (TextPart | ToolPart)[]; live: boolean; children: ReactNode; /** Missing in a copy. */ onSummarise?: () => Promise<boolean> }) {
+  const [open, setOpen] = useState(useContext(OpenContext));
   const [asked, setAsked] = useState(false);
   const openMenu = useContext(MenuContext);
   const worked = !live && parts[0].worked?.steps === parts.length ? parts[0].worked.text : "";
@@ -45,7 +46,7 @@ export function Steps({ parts, live, children, onSummarise }: { parts: (TextPart
     <>
       <section className={`steps ${open ? "open" : ""}`} aria-label="Steps" onContextMenu={live ? undefined : (e) => openMenu(e, [
         { label: open ? "Fold" : "Unfold", icon: "steps", onSelect: () => setOpen(!open) },
-        { label: worked ? "Summarise again" : "Summarise", icon: "retry", onSelect: () => { setAsked(true); void onSummarise().then((ok) => ok || setAsked(false)); } },
+          ...(onSummarise ? [{ label: worked ? "Summarise again" : "Summarise", icon: "retry" as const, onSelect: () => { setAsked(true); void onSummarise().then((ok) => ok || setAsked(false)); } }] : []),
       ])}>
         <button type="button" className="steps-title" aria-expanded={open} title={line} onClick={() => setOpen(!open)}>
           <Icon name="steps" size={15} /><strong className={live ? "shimmer" : ""}>{live ? "Working" : "Worked"}</strong>
