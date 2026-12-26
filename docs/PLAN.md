@@ -5,7 +5,7 @@ The stages come from the original brief. Test and commit each stage before the n
 1. Server, database, streaming chat with the fake LM Studio, basic UI
 2. Message tree: edit, regenerate, version arrows, stop, Continue
    - **STOP here** and ask the user to run `scripts/check_lmstudio.py`.
-3. OpenUI rendering, compact + full prompts, actions and forms, telemetry off,
+3. **Context assembly first** (see CONTEXT.md), then OpenUI rendering, compact + full prompts, actions and forms, telemetry off,
    **local images in OpenUI** (serving side)
 4. Tool providers, MCP host, tool loop, approvals, settings page,
    **built-in `list_images` tool** (so the model can discover local files)

@@ -32,6 +32,9 @@
   plain question (5 of 5).
 - Models may write single-quoted strings. The real parser accepts them.
 
+- The user's Qwen template rejects a system message anywhere but first. Prompt cache timings: CONTEXT.md.
+- LM Studio's chat completions reported no `cached_tokens`; judge caching by time.
+
 ## OpenUI (react-lang 1.4.2, react-ui 0.20.8)
 
 - `@openuidev/lang-core` sends an install-time telemetry ping from `postinstall.cjs`. pnpm never
