@@ -758,6 +758,8 @@ class Agent:
                 part["images"] = images
             if result.data is not None:
                 part["data"] = result.data
+            if result.again:
+                part["again"] = result.again
         except TimeoutError:
             text, status = f"Error: The tool did not finish within {seconds} seconds and was stopped.", "error"
         except ToolError as error:

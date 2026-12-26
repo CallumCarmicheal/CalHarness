@@ -418,6 +418,14 @@ def test_write_while_the_picture_is_made(page, client, forge_on, forge):
     expect(card.get_by_role("button", name="Unfold Night walk")).to_be_visible()
     card.get_by_role("heading", name="Night walk").click()  # The whole title does the same as the arrow.
     expect(card.locator(".forge-body")).to_be_visible()
+    expect(card.locator(".collage")).to_be_visible()  # The pictures were open before, so they are again.
+    card.get_by_role("button", name="8 pictures").click()
+    for _ in range(2):
+        card.get_by_role("heading", name="Night walk").click()
+    expect(card.locator(".forge-body")).to_be_visible()
+    expect(card.locator(".collage")).to_have_count(0)  # Folded by hand, they stay folded.
+    card.get_by_role("button", name="8 pictures").click()
+    expect(card.locator(".collage")).to_be_visible()
     card.get_by_role("heading", name="Night walk").click()
     expect(card.locator(".forge-body")).to_have_count(0)
     expect(card.locator(".collage")).to_have_count(0)

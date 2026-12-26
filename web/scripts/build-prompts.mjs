@@ -115,13 +115,50 @@ const compactSignatures = COMPACT.map((name) => lines.get(name)
 const examples = `### Examples\n\n${EXAMPLES.map(([ask, code]) => `${ask}\n\`\`\`openui-lang\n${code}\n\`\`\``).join("\n\n")}`;
 const fullSignatures = signatures.split("\n").filter((l) => !l.includes("picsum")).join("\n");
 const prompts = {
-  compact: [HOW, `### Components\n${compactSignatures}`, RULES, ACTIONS, examples].join("\n\n"),
+  compact: [HOW, `### Components\n${compactSignatures}\n\n{{MORE}}`, RULES, ACTIONS, examples].join("\n\n"),
   full: [HOW, `### Components\n${fullSignatures}`, RULES, ACTIONS, examples].join("\n\n"),
 };
 
+// What the compact prompt leaves out, by topic. The model looks it up with a tool, see server/guides.py.
+const TOPICS = {
+  cards: ["Cards for key figures, products, facts and pictures", ["Cards"], [["User: Show these key figures: revenue £12,400, up 8%, and orders 310, down 3%.", `root = Card([title, figures])
+title = CardHeader("Key figures")
+figures = OverviewCardBlock([revenue, orders])
+revenue = OverviewCardItem("revenue", Text("text", "Revenue"), MetricIndicatorInline("£12,400", null, {direction: "up", value: 8}))
+orders = OverviewCardItem("orders", Text("text", "Orders"), MetricIndicatorInline("310", null, {direction: "down", value: 3}))`],
+  ["User: Compare the two plans: Basic, £5 a month, one user, and Team, £20 a month, ten users.", `root = Card([title, plans])
+title = CardHeader("Plans")
+plans = CompositeCardBlock([basic, team])
+basic = CompositeCardItem("basic", Text("text", "Basic"), [Text("text", "One user")], {price: BoldText("text", "£5 a month"), button: Button("Choose Basic")})
+team = CompositeCardItem("team", Text("text", "Team"), [Text("text", "Ten users")], {price: BoldText("text", "£20 a month"), button: Button("Choose Team")})`]]],
+  charts: ["More kinds of charts, and which one suits what", ["Charts (2D)", "Charts (1D)", "Charts (Scatter)"], []],
+  forms: ["More controls for forms and buttons, and how each works", ["Forms", "Buttons"], []],
+  data: ["Tables the user can edit, tags, icons and lists of facts", ["Tables", "Data Display"], []],
+  layout: ["Text, sections, lists, tabs, steps and sources", ["Content", "Lists & Follow-ups", "Sections", "Layout", "Other"], []],
+};
+const sections = new Map(fullSignatures.split(/^### /m).slice(1).map((s) => [s.slice(0, s.indexOf("\n")).trim(), s.slice(s.indexOf("\n")).trim().split("\n").filter(Boolean)]));
+const sorted = Object.values(TOPICS).flatMap(([, names]) => names);
+if ([...sections.keys()].some((n) => !sorted.includes(n)) || sorted.some((n) => !sections.has(n))) throw new Error(`The topics do not fit the sections: ${[...sections.keys()].join(", ")}`);
+const nameOf = (line) => line.match(/^([A-Z]\w+)\(/)?.[1];
+const fullLines = new Map([...sections.values()].flat().filter(nameOf).map((l) => [nameOf(l), l]));
+const guides = Object.entries(TOPICS).map(([id, [about, names, shown]]) => {
+  const all = names.flatMap((n) => sections.get(n)), known = all.filter((l) => COMPACT.includes(nameOf(l)) && l.includes(" — "));
+  const added = all.filter((l) => nameOf(l) && !COMPACT.includes(nameOf(l)));
+  // Also what these need from another topic. The list grows while it is read.
+  for (const line of added) for (const [word] of line.split(" — ")[0].matchAll(/\b[A-Z]\w+/g)) if (fullLines.has(word) && !COMPACT.includes(word) && !added.some((l) => nameOf(l) === word)) added.push(fullLines.get(word));
+  const notes = all.filter((l) => !nameOf(l) && l.startsWith("- "));
+  return { id, about, text: [
+    added.length && `More components, used like those you know:\n${added.join("\n")}`,
+    known.length && `About those you know:\n${known.map((l) => `- ${nameOf(l)}: ${l.slice(l.indexOf(" — ") + 3)}`).join("\n")}`,
+    notes.length && `Notes:\n${notes.join("\n")}`,
+    ...shown.map(([ask, code]) => `Example. ${ask}\n\`\`\`openui-lang\n${code}\n\`\`\``),
+  ].filter(Boolean).join("\n\n")
+    .replace(/;? use plucked arrays: [^\n]*/gi, "").replace(/, gap\?: number \| string\)/g, ")").replace(/, (?:value|visible)\?: \$binding<[^\n]*?>\)/g, ")").replace(/ActionExpression/g, "Action") };
+});
+
 const schema = library.toJSONSchema();
 const parser = createParser(schema, "Card");
-for (const [ask, code] of EXAMPLES) {
+for (const [ask, code] of [...EXAMPLES, ...Object.values(TOPICS).flatMap(([, , shown]) => shown)]) {
   const { root, meta } = parser.parse(withPlainStrings(code));
   if (!root || meta.errors?.length || meta.unresolved?.length || meta.orphaned?.length)
     throw new Error(`Example does not parse: ${ask}\n${JSON.stringify(meta, null, 1)}`);
@@ -135,6 +172,8 @@ for (const [name, text] of Object.entries(prompts)) {
   writeFileSync(new URL(`openui-${name}.txt`, OUT), text + "\n");
   console.log(`${name}: ${text.length} characters, roughly ${Math.round(text.length / 3.7)} tokens`);
 }
+writeFileSync(new URL("openui-guides.json", OUT), JSON.stringify(guides, null, 1) + "\n");
+console.log(guides.map((g) => `${g.id}: roughly ${Math.round(g.text.length / 3.7)} tokens`).join(", "));
 writeFileSync(new URL("openui-components.json", OUT), JSON.stringify(components, null, 1) + "\n");
 console.log(`${Object.keys(components).length} components`);
 if (prompts.compact.length / 3.7 > 4000) throw new Error("The compact prompt is over its 4,000 token budget");

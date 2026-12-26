@@ -128,3 +128,5 @@
 - [x] At an image prompt: a size from a list, a quality and a quick hires fix over those of the preset, with their lists in the settings (26 Dec 2026).
 - [x] Several pictures from one start have numbers. `#` below them names them all, `#` on one only that, and Forge's grid stands beside them (26 Dec 2026).
 - [x] Resting on `#forge:…` shows the picture. A click on its small picture opens it large, one on its words goes to where it was made (26 Dec 2026).
+- [x] Guides: the model looks up what the compact visual instructions leave out, by topic, with `guides__read`. Notes of compaction only name what it viewed (26 Dec 2026).
+- [x] Image prompts written half in the format of a tool call are read as well (26 Dec 2026).

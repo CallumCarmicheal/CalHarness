@@ -607,3 +607,10 @@ def test_one_picture_of_a_batch_can_be_deleted(forged):
     assert [p["images"] for p in named] == [[extra["images"][2]]]
     forged.call("DELETE", f"/api/messages/{message}/extras/{begun['extra']}/pictures/all")
     assert not forged.message(chat, message)["extras"] and not shelf(forged)
+
+
+def test_a_block_that_slipped_into_the_format_of_a_tool_call(forged, forge):
+    chat, message = reply_with(forged, "Here")
+    start(forged, message, '<title>Car</title>\n<parameter name="positive">a white car, rain</parameter>\n</function>\n</tool_call>', "generate")
+    wait_for(forged, chat, message)
+    assert forge.app.state.requests[-1]["prompt"] == "best quality, a white car, rain"

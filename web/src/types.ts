@@ -13,6 +13,7 @@ export type ToolPart = {
   args: Record<string, unknown>;
   input?: Record<string, unknown>;
   raw?: string;
+  /** What it was, such as "guide: visual-cards", if the model can get the same at any time. */ again?: string;
   /** The user changed `input` before the call ran. */
   changed?: boolean;
   server?: string;

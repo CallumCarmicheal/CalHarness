@@ -250,6 +250,13 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - `Agent._tell_size` sends `size` events about once a second: the estimate of the prompt, corrected by LM Studio's last count, and what was written since.
   At the end of each step it is LM Studio's own count. The next step of the same reply is estimated with that correction, so old turns are left out in time.
 
+## Guides
+- `server/guides.py`: longer instructions that are not in the system prompt. The tool `guides__read` lists the topics, one line each, and gives the text of those the model asks for.
+- Any part of the app can offer some: add a function to `Guides.providers` that gets the settings and the chat and returns its guides.
+- The first ones are what the full visual instructions have and the compact ones do not. `pnpm prompts` makes them from the library (`openui-guides.json`), and checks their examples.
+- `{{MORE}}` in the compact instructions names the tool, only where the chat has it. The result comes at the end of the chat, so what the model has read before still counts.
+- **`ToolResult.again`** says what a result was, such as `guide: visual-cards`, when the model can get the same at any time. The notes of compaction then leave out what it says and only name it. Any tool can use it.
+
 ## Compaction
 - `server/compaction.py`. Notes take the place of old messages for the model only. They are kept with the last message they cover (`messages.compact`),
   so another version of the chat has its own. The newest on the path counts. No message is changed or deleted.

@@ -32,7 +32,7 @@ LISTED = 40  # Files the model is told about.
 
 ASK = """This chat is getting too long for you, so its messages {upto} will be replaced by notes that you write now. You will carry on from these notes and the messages after them, so write down what you need.
 
-{old}{pins}Use these headings and leave out one with nothing under it:
+{old}{pins}{again}Use these headings and leave out one with nothing under it:
 ## What the user wants
 Goals, wishes and instructions that still count, close to the user's own words. Also what they corrected or did not like.
 ## What happened
@@ -52,6 +52,10 @@ OLD = """The chat starts with earlier notes. Bring those up to date:
 """
 PINS = """The user pinned some messages. You will keep getting those word for word, so do not copy them into the notes. They start with:
 {starts}
+
+"""
+# They stay in this request, since the model has read them and would have to read all after them again.
+AGAIN = """You can get the results of {tools} again at any time. Write nothing from them in the notes, also not that you read them.
 
 """
 ROUNDS = 4  # A chat that does not fit at once gets its notes in pieces, each from the last notes and the next messages.
@@ -104,7 +108,7 @@ def pin_parts(pins: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]]:
                 said.append(p["text"].strip())
             elif p["type"] == "file":
                 said.append(f"[Attached file {p['name']}]\n{p['text']}")
-            elif p["type"] == "tool":
+            elif p["type"] == "tool" and not p.get("again"):
                 said.append(f"[You called {p['name']} with {json.dumps(p.get('args') or {}, ensure_ascii=False)} and got: {p.get('result') or 'nothing'}]")
         who = "the user wrote" if m["role"] == "user" else "you wrote"
         out.append({"type": "context", "pins": True, "text": f"Message {number}, pinned. In it {who}:\n\n" + "\n\n".join(said)})
@@ -129,6 +133,9 @@ def note(path: list[dict[str, Any]], in_library: bool = False) -> dict[str, Any]
             text += "\nRead an attached text with the read_attachment tool when you need what it says."
     if steps := next((kept for m in reversed(covered) for p in reversed(m["parts"]) if p["type"] == "tool" and p.get("server") == plan.ID and (kept := plan.clean(p.get("data")))), None):
         text += "\n\nHow your plan stood by then. " + plan.told(steps)
+    seen: dict[str, None] = {f"{p['again']} ({p['name']})": None for m in covered for p in m["parts"] if p.get("again")}
+    if seen:
+        text += "\n\nYou viewed these there. You do not have them any more, so call the same tool again when you need one:\n" + "\n".join(f"- {s}" for s in list(seen)[-LISTED:])
     text += "\n\nThe old messages are kept. When you need something from them that is not in the notes, look it up with the search_earlier_messages tool before you ask the user."
     return {"type": "context", "notes": True, "text": text}
 
@@ -341,7 +348,9 @@ class Compactor:
         length = request.context_length or 10**9
         first = " ".join(" ".join(p["text"] for p in request.path[cut]["parts"] if p["type"] == "text").split())[:80] if cut < end else ""
         starts = [f'- "{" ".join(" ".join(p["text"] for p in m["parts"] if p["type"] == "text").split())[:80]}"' for _, m in [*request.pins, *numbered(request.path[:cut])]]
+        again = sorted({p["name"] for m in request.path[:end] for p in m["parts"] if p.get("again")})
         question = ASK.format(
+            again=AGAIN.format(tools=" and ".join(again)) if again else "",
             upto=f'before the user\'s message that starts with "{first}"' if first else "so far",
             old=OLD if request.note else "", pins=PINS.format(starts="\n".join(starts)) if starts else "", words=max(150, min(2000, length // 45)),
         )

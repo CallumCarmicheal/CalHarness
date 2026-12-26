@@ -194,3 +194,14 @@ def test_grids_hold_anything(page):
     assert first.bounding_box()["y"] < second.bounding_box()["y"] - 50  # Below each other when there is no room.
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.screenshot(path=SHOTS / "openui-grid-390.png")
+
+
+def test_a_guide_the_model_viewed(page, client):
+    client.call("PATCH", "/api/settings", {"ui_mode": "auto"})
+    client.call("PATCH", "/api/servers/guides", {"enabled": True})
+    say(page, 'call guides__read {"topics": ["visual-charts"]}')
+    line = page.get_by_role("region", name="Tool call: read").get_by_role("button").first
+    expect(line).to_have_text("Model viewed guide: visual-charts", timeout=15000)
+    line.click()
+    expect(page.get_by_text("Result", exact=True).first).to_be_visible()
+    page.screenshot(path=SHOTS / "guide.png")

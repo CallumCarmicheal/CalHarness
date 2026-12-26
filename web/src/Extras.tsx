@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
 import type { Use } from "./tags";
@@ -54,7 +54,7 @@ const FOLDED = "folded-pictures";
 const foldedNow = (): string[] => { try { return JSON.parse(localStorage.getItem(FOLDED) ?? "[]") as string[]; } catch { return []; } };
 
 /** What plugins made from this reply, side by side. */
-export function Extras({ message, extras, titled = true, onShare, folds = false }: { /** Folds the pictures each time it becomes true. */ folds?: boolean; message: string; extras: Extra[]; /** Say what each belongs to. */ titled?: boolean; /** Missing in a copy. */ onShare?: Share }) {
+export function Extras({ message, extras, titled = true, onShare, folds = false }: { /** What they belong to is folded, so they are too. After that they are as they were. */ folds?: boolean; message: string; extras: Extra[]; /** Say what each belongs to. */ titled?: boolean; /** Missing in a copy. */ onShare?: Share }) {
   const write = useContext(WriteContext), may = useContext(DeleteContext);
   const place = `${message} ${extras[0]?.source ?? ""}`;
   const [shut, setShut] = useState(() => foldedNow().includes(place));
@@ -64,16 +64,16 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
     localStorage.setItem(FOLDED, JSON.stringify(to ? [...rest, place].slice(-300) : rest));
     setShut(to);
   };
-  const before = useRef(folds);
-  useEffect(() => { if (folds && !before.current) fold(true); before.current = folds; }, [folds]);
+  const [peek, setPeek] = useState(false); // Opened alone, while the rest is folded.
+  useEffect(() => { if (!folds) setPeek(false); }, [folds]);
   const pictures = extras.reduce((n, e) => n + e.images.length, 0), running = extras.filter((e) => e.status === "running").length;
-  const folded = shut && pictures > 0; // Without a picture there is no line to open it with.
+  const folded = (folds ? !peek : shut) && pictures > 0; // Without a picture there is no line to open it with.
   const told = extras.find((e) => e.id === about);
   const factsOf = (e: Extra) => [...(e.tag ? [["Id", `#${e.tag}`]] : []), ...(e.seconds ? [["Time", `${e.seconds} s`]] : []), ...Object.entries(e.data ?? {})];
   return (
     <div className="extras">
       {pictures > 0 && (
-        <button type="button" className="fold-pictures" aria-expanded={!folded} onClick={() => fold(!folded)}>
+        <button type="button" className="fold-pictures" aria-expanded={!folded} onClick={() => (folds ? setPeek(!peek) : fold(!shut))}>
           <Icon name={folded ? "right" : "down"} size={13} />{pictures} {pictures === 1 ? "picture" : "pictures"}{folded && running > 0 && `, ${running} in progress`}
         </button>
       )}

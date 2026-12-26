@@ -80,6 +80,8 @@ RadioItem(label: string, description: string, value: string)
 SwitchGroup(name: string, items: SwitchItem[], variant?: "clear" | "card" | "sunk")
 SwitchItem(label?: string, description?: string, name: string, defaultChecked?: boolean)
 
+{{MORE}}
+
 ### Notes
 - Block means any component that can stand on its own: TextContent, Callout, Image, ImageGallery, CodeBlock, Grid, Table, EditableTable, charts, TagBlock, EntityList, Tabs, Accordion, Steps, Carousel, ListBlock, Buttons, Form, FollowUpBlock.
 - Rules is an optional object such as {required: true, email: true, minLength: 3, max: 10}.

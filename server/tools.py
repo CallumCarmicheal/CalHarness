@@ -40,6 +40,7 @@ class ToolResult:
     error: bool = False
     captioned: bool = False  # The text already says what each image is.
     whole: bool = False  # The source has made sure that it fits, so it is not cut to the limit in the settings.
+    again: str = ""  # What this is, such as "guide: visual-cards", if the model can get the same at any time. Notes that replace old messages then only name it, see compaction.py.
     data: Any = None  # Kept with the call for the page, and given to the next call of this source as `Call.data`.
 
 

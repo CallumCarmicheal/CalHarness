@@ -26,6 +26,8 @@ PREVIEW_LIMIT = 4_000_000
 TAG = re.compile(r"<(positive|negative)\b([^>]*)>(.*?)(?:</\1\s*>|(?=<(?:positive|negative)\b)|\Z)", re.I | re.S)
 TYPE = re.compile(r"type\s*=\s*[\"']?\s*(append|prepend|set)", re.I)
 PLACE = "{prompt}"
+PARAMETER = re.compile(r"<parameter(?:\s+name)?\s*=\s*[\"']?(id|title|positive|negative|ideas|preset|seed)[\"']?\s*>", re.I)
+SLIPS = re.compile(r"</parameter\s*>|</?(?:function|tool_call)\b[^>]*>", re.I)
 LISTS = {  # What the settings offer -> where Forge tells it, and under which name.
     "checkpoints": ("sd-models", "title"), "modules": ("sd-modules", "model_name"), "samplers": ("samplers", "name"),
     "schedulers": ("schedulers", "label"), "upscalers": ("upscalers", "name"), "latent": ("latent-upscale-modes", "name"),
@@ -39,8 +41,14 @@ def joined(*texts: str) -> str:
     return ", ".join(t.strip().strip(",").strip() for t in texts if t.strip().strip(",").strip())
 
 
+def tidied(text: str) -> str:
+    """Some models slip into their format for tool calls, see ui.js."""
+    return SLIPS.sub("", PARAMETER.sub(r"<\1>", text))
+
+
 def parse(text: str) -> tuple[str, str | None, str]:
     """(positive, negative or None, how the negative is used). A block without tags is all positive."""
+    text = tidied(text)
     found = {m[1].lower(): (m[3].strip(), m[2]) for m in TAG.finditer(text)}
     if "positive" not in found:
         return TAG.sub("", text).strip(), found.get("negative", (None,))[0], "append"

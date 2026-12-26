@@ -5,8 +5,12 @@ const WORDS = /\s+/;
 const TAG = /<(id|title|positive|negative|ideas|preset|seed)\b([^>]*)>([\s\S]*?)(?:<\/\1\s*>|(?=<(?:id|title|positive|negative|ideas|preset|seed)\b)|$)/gi;
 const TYPES = { append: "after the preset's", prepend: "before the preset's", set: "instead of the preset's" };
 
+/** Some models slip into their format for tool calls: `<parameter name="positive">` or `<parameter=positive>`, with `</function>` at the end. plugin.py does the same. */
+export const tidied = (text) => text.replace(/<parameter(?:\s+name)?\s*=\s*["']?(id|title|positive|negative|ideas|preset|seed)["']?\s*>/gi, "<$1>").replace(/<\/parameter\s*>|<\/?(?:function|tool_call)\b[^>]*>|<\/?(?:parameter|function|tool_)[^>]*$/gi, "");
+
 /** What stands in a forgeui block, or null without tags. plugin.py reads it the same way. It can be cut off while it is written. */
-export function parse(text) {
+export function parse(written) {
+  const text = tidied(written);
   const found = {};
   for (const [, name, more, body] of text.matchAll(TAG)) found[name.toLowerCase()] ??= { more, body: body.replace(/<\/?[a-z]*$/i, "").trim() };
   if (!Object.keys(found).length && !/^\s*<[a-z]*$/i.test(text)) return null;

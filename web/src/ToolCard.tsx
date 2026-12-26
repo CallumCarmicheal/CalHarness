@@ -219,14 +219,14 @@ export function ToolCard({ part, onDecide, onCompose }: { part: ToolPart; onDeci
     <>
       <section className="tool tool-card" aria-label={`Tool call: ${name}`}>
         <button type="button" className="tool-line" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Icon name="terminal" size={15} />
-          <code className={running ? "shimmer" : ""}>{name}</code>
-          <span className="brief">{part.data?.path ?? brief(input)}</span>
+          <Icon name={part.again ? "library" : "terminal"} size={15} />
+          {part.again ? <span className="brief">Model viewed {part.again}</span> : <><code className={running ? "shimmer" : ""}>{name}</code>
+          <span className="brief">{part.data?.path ?? brief(input)}</span></>}
           {part.data?.diff !== undefined && <Changed diff={part.data.diff} />}
           {(part.original !== undefined || part.changed) && <span className="tag">Edited</span>}
           {part.auto?.ok && <span className="tag auto" title={part.auto.reason}><Icon name="shieldCheck" size={13} />Auto-approved</span>}
           {part.status !== "done" && <span className={`tool-state ${failed ? "failed" : ""}`}>{STATES[part.status]}</span>}
-          {part.server && <span className="tag">{part.server === "chat_files" ? "this chat" : part.server}</span>}
+          {part.server && !part.again && <span className="tag">{part.server === "chat_files" ? "this chat" : part.server}</span>}
           <Icon name={open ? "down" : "right"} size={13} />
         </button>
         {open && (

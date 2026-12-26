@@ -82,3 +82,10 @@ test("sizes and their qualities", () => {
   expect([sizesFor("Anima", [list, anima]), sizesFor("Flux.1", [list, anima]), sizesFor("Flux.1", [list, any]), sizesFor("", [])]).toEqual([anima, list, any, undefined]);
   expect([hiresOver("", []), hiresOver("off", []), hiresOver("a", [{ id: "a", name: "A", hires_scale: 1.5 }])]).toEqual([{}, { hires: false }, { hires: true, hires_scale: 1.5, hires_width: 0, hires_height: 0 }]);
 });
+
+test("a block that slipped into the format of a tool call", () => {
+  const slip = '<id>night-car</id>\n<title>Car at night</title>\n<parameter name="positive">a white car, rain</parameter>\n</function>\n</tool_call>';
+  expect(parse(slip)).toMatchObject({ id: "night-car", title: "Car at night", positive: "a white car, rain", negative: null });
+  expect(parse("<parameter=positive>a car</parameter>\n<parameter=negative>blur\n</para")).toMatchObject({ positive: "a car", negative: "blur" });
+  for (let n = slip.indexOf("rain") + 4; n <= slip.length; n++) expect(parse(slip.slice(0, n))?.positive).toBe("a white car, rain"); // Also while it is written.
+});
