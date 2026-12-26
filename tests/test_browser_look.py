@@ -49,6 +49,7 @@ def test_appearance_applies_and_is_kept(page, client):
     panel = view(page, "Appearance")
     page.screenshot(path=SHOTS / "appearance-light.png")
     panel.get_by_label("Dark", exact=True).check()
+    panel.get_by_role("button", name="Show all").click()
     panel.get_by_role("radio", name="Tokyo Night").click()
     panel.get_by_role("radio", name="Orange").click()
     panel.get_by_role("slider", name="Text size").fill("18")
@@ -403,7 +404,15 @@ def test_themes_of_ones_own(page, client):
     page.set_viewport_size({"width": 1500, "height": 950})
     open_view(page, "Appearance")
     box = page.get_by_role("complementary", name="Appearance")
-    box.get_by_role("radiogroup", name="Theme", exact=True).get_by_role("radio", name="Sakura").click()
+    # Nine at first. The chosen one stays when the rest is hidden again.
+    themes = box.get_by_role("radiogroup", name="Theme", exact=True)
+    expect(themes.get_by_role("radio")).to_have_count(9)
+    page.screenshot(path=SHOTS / "themes-few.png")
+    themes.get_by_role("button", name="Show all").click()
+    themes.get_by_role("radio", name="Sakura").click()
+    themes.get_by_role("button", name="Show fewer").click()
+    expect(themes.get_by_role("radio")).to_have_count(9)
+    expect(themes.get_by_role("radio", name="Sakura")).to_be_checked()
     box.get_by_role("switch", name="Another theme when it is dark").click()
     box.get_by_role("radiogroup", name="Theme when it is dark").get_by_role("radio", name="Your own").click()
     box.get_by_label("Start from").select_option("ocean")
@@ -445,6 +454,63 @@ def test_themes_of_ones_own(page, client):
     expect(page.locator("main")).to_have_css("background-color", "rgb(255, 246, 248)")
     page.screenshot(path=SHOTS / "themes-light.png")
     box.get_by_role("group", name="Your own theme").screenshot(path=SHOTS / "themes-own.png")
+
+
+def test_the_accent_goes_round_as_a_rainbow(page, client):
+    box = view(page, "Appearance")
+    now = lambda: page.evaluate("getComputedStyle(document.querySelector('.bright, button.primary, .group > header svg')).color")
+    box.get_by_role("radio", name="Rainbow").click()
+    box.get_by_role("slider", name="Rainbow speed").fill("100")
+    expect(box.get_by_text("4 s a round")).to_be_visible()
+    seen = set()
+    for _ in range(8):
+        seen.add(now())
+        page.wait_for_timeout(250)
+    assert len(seen) >= 6, seen
+    for kind in ("Pastel", "Vibrant", "Deep", "Classic"):
+        box.get_by_role("radio", name=kind).check(force=True)
+        page.screenshot(path=SHOTS / f"rainbow-{kind.lower()}.png")
+    page.wait_for_timeout(700)
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("style", re.compile("--accent"))  # It is kept.
+    box = page.get_by_role("complementary", name="Appearance")
+    if not box.is_visible():
+        view(page, "Appearance")
+    # Without animations it stands still, and says so.
+    box.get_by_role("switch", name="Animations").click()
+    expect(box.get_by_text("It stands still now")).to_have_count(1)
+    before = now()
+    page.wait_for_timeout(600)
+    assert now() == before
+    box.get_by_role("radio", name="Blue").click()
+    expect(page.locator("html")).not_to_have_attribute("style", re.compile("--accent"))
+    expect(box.get_by_role("slider", name="Rainbow speed")).to_have_count(0)
+
+
+def test_the_light_behind_the_chat_goes_after_the_mouse(page, client):
+    box = view(page, "Appearance")
+    switch = box.get_by_role("switch", name="Follow the mouse")
+    expect(switch).to_have_count(0)  # Nothing is behind the chat.
+    for kind in ("Dots", "Grid", "Lines", "Weave", "Glow"):
+        box.get_by_role("radio", name=kind, exact=True).check(force=True)
+        if kind == "Dots":
+            expect(page.locator(".follow")).to_have_count(0)  # Only for those who want it.
+            switch.click()
+        page.mouse.move(400, 300)
+        page.mouse.move(640, 620, steps=6)
+        expect(page.locator(".follow")).to_have_class(re.compile("near"))
+        near = "(() => { const b = document.querySelector('.follow'), r = b.getBoundingClientRect(), m = new DOMMatrix(getComputedStyle(b.children[0]).transform); return Math.hypot(m.e + r.left - 640, m.f + r.top - 620) < 2 })()"
+        assert any(page.evaluate(near) or page.wait_for_timeout(100) for _ in range(50))
+        if kind != "Glow":  # The lit pattern lies exactly on the one behind it.
+            assert page.evaluate("(() => { const a = document.querySelector('.follow b').getBoundingClientRect(), m = document.querySelector('.follow').getBoundingClientRect(); return Math.hypot(a.x - m.x, a.y - m.y) + Math.abs(a.width - m.width) + Math.abs(a.height - m.height) })()") < 1
+        page.wait_for_timeout(500)
+        page.screenshot(path=SHOTS / f"follow-{kind.lower()}.png")
+    page.get_by_placeholder("Write a message").click()  # It is never in the way.
+    page.mouse.move(5, 5)
+    expect(page.locator(".follow")).not_to_have_class(re.compile("near"))
+    page.emulate_media(reduced_motion="reduce")
+    box.get_by_role("radio", name="Dots", exact=True).check(force=True)
+    expect(page.locator(".follow")).to_have_count(0)
 
 
 def test_the_wheel_in_the_settings_window(page, client):

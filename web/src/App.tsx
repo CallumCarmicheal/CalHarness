@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { AppearanceGroups, AppearancePage } from "./AppearancePage";
-import { applyAppearance, charts, isDark, layoutOf, readAppearance, rememberedAppearance, type Appearance, COMPOSER_WIDTHS, COMPOSERS, WIDTHS } from "./appearance";
+import { Follow } from "./Follow";
+import { applyAppearance, charts, isDark, layoutOf, readAppearance, rememberedAppearance, still, type Appearance, COMPOSER_WIDTHS, COMPOSERS, WIDTHS } from "./appearance";
 import type { Command, Mode } from "./commands";
 import type { FileChat } from "./chatFile";
 import { AsideView } from "./AsideView";
@@ -690,6 +691,7 @@ export function App() {
             ]} />}
           </header>
       <main>
+        {look.follow && look.backdrop !== "none" && !still(look) && <Follow glow={look.backdrop === "glow"} />}
         <ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
         <div className={`conversation ${mayWrite ? "" : "only-read"} ${mayChange ? "" : "no-change"}`}>
           {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}

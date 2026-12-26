@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { readAppearance, themeValues } from "./appearance";
+import { rainbow, RAINBOWS, roundOf } from "./rainbow";
 import { chartColours, colours, contrast, LEVELS, THEMES, type ThemeId } from "./themes";
 
 test("every theme is readable, whatever the accent", () => {
@@ -34,4 +35,24 @@ test("light and dark can have themes of their own", () => {
   const values = themeValues(readAppearance({ theme: "github", darkTheme: "dracula" }));
   expect(values["--bg"]).toBe("light-dark(#ffffff, #282a36)");
   expect(readAppearance({ darkTheme: "nope" }).darkTheme).toBe("ember");
+});
+
+test("the rainbow is readable all the way round, and does not jump", () => {
+  const sides = (values: Record<string, string>, name: string) => values[`--${name}`].match(/#[0-9a-f]{6}/g)!;
+  for (const theme of ["ember", "github", "black", "solarized"]) for (const kind of Object.keys(RAINBOWS)) {
+    const look = readAppearance({ theme, rainbow: kind }), at = rainbow(look), bg = themeValues(look);
+    for (let d = 0; d < 360; d += 5) {
+      const now = at(d), next = at(d + 1);
+      for (const side of [0, 1]) {
+        const accent = sides(now, "accent")[side], on = sides(bg, "bg")[side];
+        expect(contrast(accent, on), `${theme} ${kind} ${d}`).toBeGreaterThan(4);
+        expect(contrast(sides(now, "on-accent")[side], accent), `${theme} ${kind} ${d}`).toBeGreaterThan(4);
+        expect(contrast(sides(now, "text")[side], sides(now, "bubble")[side])).toBeGreaterThan(6);
+        expect(contrast(accent, sides(next, "accent")[side])).toBeLessThan(1.15);
+      }
+    }
+  }
+  expect([roundOf(0), Math.round(roundOf(100))]).toEqual([120, 4]);
+  expect(readAppearance({ rainbow: "nope", rainbowSpeed: 900 })).toMatchObject({ rainbow: "classic", rainbowSpeed: 100 });
+  expect(readAppearance(null).rainbow).toBe("");
 });

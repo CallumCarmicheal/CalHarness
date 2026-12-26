@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { ACCENTS, BACKDROPS, COMPOSER_WIDTHS, COMPOSERS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, isDark, JUMP_LIMITS, MESSAGES, MODES, PLAIN_LOOKS, PLAIN_SIDES, readAppearance, restored, SEND_KEYS, themeValues, THINKING, WIDTHS, type Appearance, type LookSection } from "./appearance";
 import { ColourPicker } from "./ColourPicker";
+import { RAINBOWS, roundOf } from "./rainbow";
 import { NumberBox } from "./fields";
+import { still } from "./appearance";
 import { nameOfTheme, sideOf, THEMES, type AnyTheme, type OwnSide, type ThemeId } from "./themes";
 import { Choice, Confirm, Field, Group, Slider, Switch } from "./ui";
 
@@ -28,19 +30,26 @@ export function AppearancePage({ look, onChange, onAll }: { look: Appearance; on
   );
 }
 
+/** How many themes show at first. The chosen one and one's own are always among them. */
+const FEW = 9;
 /** Pictures of the themes to pick from. */
 function Themes({ label, value, look, only, onPick }: { label: string; value: AnyTheme; look: Appearance; /** Shown in that light, whatever the page is in. */ only?: "light" | "dark"; onPick: (id: AnyTheme) => void }) {
+  const [whole, setWhole] = useState(false);
+  const all = [...Object.keys(THEMES), "own"] as AnyTheme[], first = all.slice(0, FEW - 1);
+  if (!first.includes(value) && value !== "own") first[FEW - 2] = value;
+  const shown = whole ? all : [...first, "own" as const];
   return (
     <div className="field" role="radiogroup" aria-label={label}>
       <span>{label}</span>
       <div className="palettes">
-        {([...Object.keys(THEMES), "own"] as AnyTheme[]).map((id) => (
+        {shown.map((id) => (
           <button key={id} type="button" role="radio" aria-checked={value === id} onClick={() => onPick(id)}
             style={{ colorScheme: only, ...themeValues({ theme: id, darkTheme: "", own: look.own, codeTheme: "", accent: "", contrast: "normal" }) } as React.CSSProperties}>
             <i><b /><b /><b /><b /><b /></i><span>{nameOfTheme(id)}</span>
           </button>
         ))}
       </div>
+      <button type="button" className="more-themes" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? "Show fewer" : `Show all ${all.length} themes`}</button>
     </div>
   );
 }
@@ -70,8 +79,11 @@ function OwnTheme({ look, onChange }: { look: Appearance; onChange: (next: Appea
   );
 }
 
+const STILL = (look: Appearance) => `It stands still now, because animations are turned off ${look.motion ? "in Windows" : "under Message display"}.`;
+
 export function AppearanceGroups({ look, onChange, children }: { look: Appearance; onChange: (next: Appearance) => void; children?: ReactNode }) {
   const set = <K extends keyof Appearance>(key: K) => (value: Appearance[K]) => onChange({ ...look, [key]: value });
+  const accent = (colour: string) => onChange({ ...look, accent: colour, rainbow: "" });
   const [asking, setAsking] = useState<LookSection | "everything" | null>(null);
   const restore = (section: LookSection) => (
     <button type="button" className="restore" aria-label={`Restore defaults: ${section}`} disabled={JSON.stringify(restored(look, section)) === JSON.stringify(look)} onClick={() => setAsking(section)}>Restore defaults</button>
@@ -90,17 +102,23 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
         <div className="field" role="radiogroup" aria-label="Accent colour">
           <span>Accent colour</span>
           <div className="swatches">
-            <button type="button" className="own" role="radio" aria-checked={!look.accent} aria-label="The theme's own" title="The theme's own" onClick={() => set("accent")("")} />
+            <button type="button" className="own" role="radio" aria-checked={!look.accent && !look.rainbow} aria-label="The theme's own" title="The theme's own" onClick={() => accent("")} />
             {Object.entries(ACCENTS).map(([name, colour]) => (
-              <button key={name} type="button" role="radio" aria-checked={look.accent.toLowerCase() === colour} aria-label={name} title={name}
-                style={{ background: colour }} onClick={() => set("accent")(colour)} />
+              <button key={name} type="button" role="radio" aria-checked={!look.rainbow && look.accent.toLowerCase() === colour} aria-label={name} title={name}
+                style={{ background: colour }} onClick={() => accent(colour)} />
             ))}
             {look.colours.map((colour) => (
-              <button key={colour} type="button" role="radio" aria-checked={look.accent.toLowerCase() === colour} aria-label={`Your colour ${colour}`} title={`Your colour ${colour}`} style={{ background: colour }} onClick={() => set("accent")(colour)} />
+              <button key={colour} type="button" role="radio" aria-checked={!look.rainbow && look.accent.toLowerCase() === colour} aria-label={`Your colour ${colour}`} title={`Your colour ${colour}`} style={{ background: colour }} onClick={() => accent(colour)} />
             ))}
-            <ColourPicker label="Custom colour" className="other" value={look.accent || sideOf(look.theme, isDark(look))[3]} saved={look.colours} onSaved={set("colours")} onChange={set("accent")}><i />Custom colour…</ColourPicker>
+            <ColourPicker label="Custom colour" className="other" value={look.accent || sideOf(look.theme, isDark(look))[3]} saved={look.colours} onSaved={set("colours")} onChange={accent}><i />Custom colour…</ColourPicker>
+            <button type="button" className="other rainbow" role="radio" aria-checked={!!look.rainbow} onClick={() => onChange({ ...look, rainbow: look.rainbow || "classic", accent: "" })}><i />Rainbow</button>
           </div>
         </div>
+        {look.rainbow && <>
+          <Choice label="Rainbow colours" options={RAINBOWS} value={look.rainbow} onChange={set("rainbow")} />
+          <Slider label="Rainbow speed" value={look.rainbowSpeed} min={0} max={100} show={(v) => `${Math.round(roundOf(v))} s a round`} onChange={set("rainbowSpeed")} />
+          {still(look) && <p className="hint">{STILL(look)}</p>}
+        </>}
         <Field label="Code colours">
           <select value={look.codeTheme} onChange={(e) => set("codeTheme")(e.target.value as ThemeId | "")}>
             <option value="">Same as the theme</option>
@@ -109,6 +127,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
         </Field>
         <Choice label="Contrast" options={CONTRASTS} value={look.contrast} onChange={set("contrast")} />
         <Choice label="Behind the chat" options={BACKDROPS} value={look.backdrop} onChange={set("backdrop")} />
+        {look.backdrop !== "none" && <Switch label="Follow the mouse" hint={still(look) ? STILL(look) : look.backdrop === "glow" ? "The glow drifts after your mouse." : "The pattern lights up around your mouse."} checked={look.follow} onChange={set("follow")} />}
       </Group>
       <Group title="Fonts and text" action={restore("Fonts and text")}>
         <Field label="Font">
