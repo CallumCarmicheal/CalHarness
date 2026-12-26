@@ -14,11 +14,33 @@ def lm_studio_home() -> Path | None:
     return next((p for p in (home / ".lmstudio", home / ".cache" / "lm-studio") if p.is_dir()), None)
 
 
+def read_env(file: Path) -> dict[str, str]:
+    """KEY=value lines. They stay in here and are not passed on to the tool servers that CalHarness starts."""
+    try:
+        lines = file.read_text("utf-8-sig").splitlines()
+    except OSError:
+        return {}
+    pairs = (line.strip().removeprefix("export ").partition("=") for line in lines if "=" in line and not line.lstrip().startswith("#"))
+    return {key.strip(): value.strip().strip("\"'") for key, _, value in pairs}
+
+
+def env(key: str, default: str) -> str:
+    """What was set for this one start counts more than the .env file. Empty is the same as not set."""
+    return os.environ.get(key) or read_env(ROOT / ".env").get(key) or default
+
+
+def port() -> int:
+    given = env("CALHARNESS_PORT", "8765")
+    if not given.isdigit() or not 0 < int(given) < 65536:
+        raise SystemExit(f"CALHARNESS_PORT must be a number from 1 to 65535, and it is {given!r}. See the .env file.")
+    return int(given)
+
+
 @dataclass
 class Config:
-    data_dir: Path = field(default_factory=lambda: Path(os.environ.get("CALHARNESS_DATA", ROOT / "data")))
+    data_dir: Path = field(default_factory=lambda: ROOT / Path(env("CALHARNESS_DATA", "data")).expanduser())  # A full path replaces ROOT.
     web_dir: Path = ROOT / "web" / "dist"
-    port: int = field(default_factory=lambda: int(os.environ.get("CALHARNESS_PORT", "8765")))
+    port: int = field(default_factory=port)
     # Not configurable on purpose: the server can start programs through MCP.
     host: str = "127.0.0.1"
 
@@ -65,6 +87,9 @@ DEFAULT_SETTINGS = {
     "max_steps": 20,
     "tool_timeout": 120,
     "tool_result_limit": 30000,
+    "answer_limit": 0,  # Seconds a tool waits for the user. 0 waits for as long as it takes.
+    "answer_limits": {"images/view_images": 30},  # Its own for a tool, by server and name.
+    "attention_sound": True,  # When something waits for the user. Notifications are a choice of each browser.
     "monitor_log": True,
     "monitor_seconds": 1,
     "energy_price": 0.0,  # Per kWh. 0 shows no cost.
@@ -76,5 +101,5 @@ DEFAULT_SETTINGS = {
 CHAT_LEVEL = {
     "openui_prompt", "turn_context", "send_thoughts", "continue_mode", "suggestions", "summaries", "summary_model", "summary_tokens", "summary_min",
     "compact", "compact_at",
-    "max_steps", "tool_timeout", "tool_result_limit",
+    "max_steps", "tool_timeout", "tool_result_limit", "answer_limit",
 }

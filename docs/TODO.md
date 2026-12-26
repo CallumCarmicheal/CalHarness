@@ -45,6 +45,15 @@ Asked for on 26 Dec 2026, next in line.
   Text that the model writes in pieces is saved when it is finished, not with every piece.
 - Older versions of an item are kept, so that a bad change by the model can be undone. (Suggestion.)
 
+### 2b. Knowledge Base, as a part of the Library
+- Asked for on 26 Dec 2026. Articles that the chats can search and open. A part of the Library with the same storage, ids and versions, not a second system.
+- Tools: `kb_search` (words; gives id, title, a sentence and the place that matches) and `kb_open` (one article). An article is **cut short by default**, and
+  the result says how long it is and how to go on: the next part (`offset`), one section by its heading, or `full` for all of it at once. `full` is refused
+  with a clear reason when it does not fit in the context that is left.
+- Articles come from the user (written, pasted, files) and, with approval, from the model. The user marks which knowledge bases a chat or workspace uses.
+- Search with SQLite FTS5 first, as the chat search does. Embeddings only if that proves too weak, for they need a second model in the user's VRAM.
+- **Later: a SKILL reader** on the same two commands. A skill is an article with a name and a description that the model always sees, and opens when it fits.
+
 ### 3. Chats that work together, and sub-agents
 Asked for on 26 Dec 2026 as part of the library. Design in WORKSPACES.md, "Chats that reach each other".
 - **Find a chat**: search by words, get ids and titles back.
@@ -54,6 +63,10 @@ Asked for on 26 Dec 2026 as part of the library. Design in WORKSPACES.md, "Chats
 - **See them**: under their parent in the chat list, and as a card in the parent with the state, that opens the chat.
 - **Never beyond the current workspace.** Workspaces do not exist yet, so all chats count as one; each function takes the limit from one place on the
   server, so that it holds when they come. A workspace will belong to a user.
+- **A one-off question agent** (26 Dec 2026): the model gives a small agent one question, for example to search the Knowledge Base, and gets only its answer.
+  A flag `with_context` lets it start from the whole chat as it stands: the notes of the last compaction and the messages after them. Without it, it starts empty.
+  When it starts with context, the beginning of its request is the same as the chat's, so LM Studio's cache can be used again.
+- Such an agent may compact when it gets long. **Its question is pinned** (`messages.pinned`), so it never forgets what it has to answer.
 
 ### 4. Tools for files and commands
 - Read a file, write or edit a file, search, run a command. Part of the app, beside the MCP servers.
@@ -61,31 +74,6 @@ Asked for on 26 Dec 2026 as part of the library. Design in WORKSPACES.md, "Chats
   workspaces exist, a list of allowed folders in the settings takes that place, and becomes the mounts later.
 - First look at how OpenCode, Codex, Claude Code and LM Studio keep this safe. At least: only allowed folders, checked on the server; writing and
   commands ask first; a difference to look at before a file is changed; a time limit and a stop for commands.
-
-### 4b. Asking for a folder outside the list
-- Asked for on 26 Dec 2026. Now `list_images` in another folder is approved and then fails with "That folder is not allowed".
-- The approval prompt says that the folder is not on the list and offers: only this time, for this chat, always (adds it to the list), or deny.
-- **A general API**: a tool or plugin gives, for these arguments, what it needs to know, as controls in the prompt (choices, switches, a text), and gets the
-  answers with the call. The model never sees the controls and cannot fill them in.
-- The paths are checked before the call runs, for `view_images` and `list_images` alike. Inside the allowed folders nothing changes. For one outside, the
-  user is asked to accept or deny.
-- **Time limit**, one mechanism for everything that waits for the user (approvals, folders, `ask_user`). The general default is "wait until answered", and
-  each tool can have its own limit in its settings. Shipped with 30 seconds for `view_images` and waiting for all others. When the time is over the call
-  ends, access stays denied, and the model is told that the user did not respond in that time.
-  The prompt shows the seconds that are left. The server counts, so a closed tab does not stop it.
-- An answer that comes too late never changes what the call was allowed. For `ask_user` it can still be sent, as a normal message.
-- When it asks: first said "only when the tool asks each time", then for `view_images` whenever the path is outside the list. So "always allow" still asks
-  for such a path, and "deny" refuses without asking.
-- The server checks the folder again when the call runs, with links and short names resolved, against exactly what was allowed.
-- Seen in the user's picture: "Always allow" stands below the bar with the buttons, where it looks like it does not belong to them.
-
-### 4c. The model asks the user, and calls for attention
-- Asked for on 26 Dec 2026. A tool `ask_user`: a question with a free text, one choice or several, and "Other" with a box. The reply waits, and goes on with
-  the answer. It uses the same controls as 4b. The user can also decline. A flag turns the tool on or off, in general and for a chat.
-- **Attention**: a notification of the browser and a sound, for a question and for an approval that waits. Each has a switch. A click opens the chat.
-- **Only one tab does it.** The open tabs agree on one with the Web Locks API, and none does when the chat is in view and has the focus.
-- The browser asks for permission, so that is only requested when the user turns notifications on. Sound needs one click in the page before it can play.
-- A question from a chat in the background also shows in the chat list, as approvals do.
 
 ### 5. Controls for the model in LM Studio
 - Load and unload from the app, with context length, batch size, flash attention, experts and where the KV cache lives
@@ -101,7 +89,8 @@ Asked for on 26 Dec 2026 as part of the library. Design in WORKSPACES.md, "Chats
 - Upload files and large .txt files as attachments, beyond what fits in a request.
 
 ### 8. Users, workspaces, folders and nested chats
-- Described in WORKSPACES.md, with a folder tree as in LM Studio. **Not to be started until the user says so.**
+- Described in WORKSPACES.md, with a folder tree as in LM Studio. To be started without asking once the items before it are done
+  (the user, 26 Dec 2026).
 
 ## Not tried yet
 

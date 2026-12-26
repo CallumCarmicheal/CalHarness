@@ -1,0 +1,89 @@
+"""What a tool may ask the user before it runs, with controls in the prompt.
+
+A source of tools that wants this has two methods in place of `call`:
+
+    async def ask(self, call: Call) -> Ask | None    # Before the call. None: nothing to ask.
+    async def run(self, call: Call) -> ToolResult    # `call.answers` holds what the user chose, by the id of the control.
+
+The user is then asked even when the tool is always allowed. The model never sees the controls and cannot fill them in.
+`Ask.keep` stays on the server's side of the answer: what exactly was asked about, to compare with when the call runs.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+TEXT_LIMIT = 20_000
+
+
+@dataclass(frozen=True)
+class Control:
+    id: str
+    kind: str  # "choice" (one), "choices" (several), "text" or "switch"
+    label: str = ""
+    options: list[dict[str, str]] = field(default_factory=list)  # value, label and maybe hint
+    other: bool = False  # The user may also write something of their own.
+    default: Any = None
+    required: bool = True
+
+
+@dataclass(frozen=True)
+class Ask:
+    text: str
+    controls: list[Control] = field(default_factory=list)
+    kind: str = "access"  # Or "question": the answer is all there is, so the page shows no arguments.
+    details: list[str] = field(default_factory=list)  # Such as the folders it is about.
+    keep: dict[str, Any] = field(default_factory=dict)
+
+    def shown(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class Call:
+    tool: str
+    args: dict[str, Any]
+    chat_id: str = ""
+    ask: dict[str, Any] | None = None  # What the user was asked, as `Ask.shown`.
+    answers: dict[str, Any] = field(default_factory=dict)
+
+
+class BadAnswer(Exception):
+    pass
+
+
+def checked(ask: dict[str, Any], given: Any) -> dict[str, Any]:
+    """The answers, if they fit the controls."""
+    given, out = given if isinstance(given, dict) else {}, {}
+    for control in ask["controls"]:
+        value, name = given.get(control["id"], control["default"]), control["label"] or "the question"
+        if control["kind"] == "switch":
+            if not isinstance(value, bool | None):
+                raise BadAnswer(f"{name} is on or off")
+            value = bool(value)
+        elif control["kind"] == "text":
+            value = value.strip() if isinstance(value, str) else ""
+            if len(value) > TEXT_LIMIT:
+                raise BadAnswer(f"The answer is longer than {TEXT_LIMIT:,} characters")
+        else:
+            value = [value] if isinstance(value, str) else value or []
+            known = {o["value"] for o in control["options"]}
+            if not isinstance(value, list) or not all(isinstance(v, str) and len(v) <= TEXT_LIMIT and (v in known or control["other"]) for v in value):
+                raise BadAnswer(f"That is not one of the choices for {name}")
+            value = list(dict.fromkeys(v.strip() for v in value if v.strip()))
+            if control["kind"] == "choice" and len(value) > 1:
+                raise BadAnswer(f"Only one choice for {name}")
+        if control["required"] and value in ("", []):
+            raise BadAnswer(f"There is no answer to {name}")
+        out[control["id"]] = value
+    return out
+
+
+def limit_for(settings: dict[str, Any], server: str, tool: str) -> int:
+    """How many seconds a call of this tool waits for the user. 0 is for as long as it takes."""
+    return settings["answer_limits"].get(f"{server}/{tool}", settings["answer_limit"])
+
+
+def lasted(seconds: int) -> str:
+    return f"{seconds // 60} minute{'s' * (seconds != 60)}" if seconds >= 60 and seconds % 60 == 0 else f"{seconds} seconds"

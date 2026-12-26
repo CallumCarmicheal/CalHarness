@@ -6,3 +6,5 @@ __pycache__/
 data/
 test-output/
 *.log
+release/
+.env

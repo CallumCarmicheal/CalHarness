@@ -299,7 +299,8 @@ Added while that was being built, with pictures of LM Studio's tool calls and it
 - Make tool calls and thinking more subtle, in line with the text. The boxes stood out too much.
 - Approval prompt as in the pictures: Proceed, Deny, Deny with reason, edit the arguments, "always allow" checkboxes.
 - Keep cloning the OpenChamber picture. Refine the interface until the user likes it.
-- **Do not start the users and workspaces stage yet.** Describe it in the docs, to come back to (WORKSPACES.md).
+- Users and workspaces are described in WORKSPACES.md. First they were to wait for the user's word. Since 26 Dec 2026 they start by
+  themselves once the items before them in TODO.md are done.
 
 Third request (26 Dec 2026), with a picture of Claude Code's folded steps ("Ran 3 commands, read 3 files", then one line per step,
 the reasoning ones as a one-sentence summary):

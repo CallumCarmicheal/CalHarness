@@ -14,6 +14,12 @@ export type ToolPart = {
   server?: string;
   tool?: string;
   status: "waiting" | "approval" | "running" | "done" | "error" | "denied" | "cancelled";
+  /** What the tool wants to know first, see server/asking.py. */
+  ask?: { text: string; kind: "access" | "question"; details: string[]; controls: AskControl[] };
+  answers?: Record<string, string | string[] | boolean>;
+  /** When the time to answer is over, and how many seconds there were. */ until?: number; limit?: number;
+  /** Nobody answered in time. */ late?: boolean;
+  /** The user always allows this tool, and is only asked because of `ask`. */ allowed?: boolean;
   result?: string;
   /** The real result, when the user has edited it. */
   original?: string;
@@ -24,6 +30,7 @@ export type ToolPart = {
 export type ImagePart = { type: "image"; url: string; name?: string };
 export type FilePart = { type: "file"; name: string; text: string };
 export type Attachment = (ImagePart | FilePart) & { /** Stays the same for good. Older files have none. */ id?: string };
+export type AskControl = { id: string; kind: "choice" | "choices" | "text" | "switch"; label: string; options: { value: string; label: string; hint?: string }[]; other: boolean; default: unknown; required: boolean };
 /** A message that waits for the reply before it. */
 export type Queued = { id: string; text: string; attachments: Attachment[]; created_at: number };
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
@@ -105,6 +112,7 @@ export type Chat = {
   overrides: Partial<Settings> & { plugins?: Record<string, object>; /** Server -> tools this chat leaves out. */ tools_off?: Record<string, string[]> };
   running?: boolean;
   needs_answer?: boolean;
+  /** The tool call that waits for the user. */ waits_for?: string | null;
 };
 
 export type Model = { id: string; name: string; loaded: boolean | null; context_length: number | null; vision?: boolean | null;
@@ -141,6 +149,8 @@ export type Settings = {
   max_steps: number;
   tool_timeout: number;
   tool_result_limit: number;
+  /** Seconds a tool waits for the user. 0 waits for as long as it takes. */ answer_limit: number;
+  attention_sound: boolean;
   monitor_log: boolean;
   monitor_seconds: number;
 };
@@ -159,7 +169,7 @@ export type Server = {
   loading: string;
   notes: string;
   tokens: number;
-  tools: { name: string; description: string; policy: string }[];
+  tools: { name: string; description: string; policy: string; /** Seconds it waits for the user. Null follows the general setting. */ limit: number | null }[];
 };
 export type ServerList = { servers: Server[]; problem: string; file: string };
 

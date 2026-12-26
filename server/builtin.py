@@ -12,10 +12,12 @@ from typing import Any
 from . import media, pictures
 from .images import TYPES, Refused, contains, find_image
 from .prompt import TOOL_SIDE
+from .asking import Ask, Call, Control
 from .tools import Tool, ToolError, ToolResult
 
 PAGE = 50
 VIEW_LIMIT = 5
+CHOICES = 8
 
 
 class LocalImages:
@@ -24,13 +26,14 @@ class LocalImages:
     id = "images"
     title = "Images on this computer"
 
-    def __init__(self, folders: Callable[[], Awaitable[list[str]]], media_dir: Path):
-        self._folders, self._media_dir = folders, media_dir
+    def __init__(self, folders: Callable[[str], Awaitable[list[str]]], allow: Callable[[str, list[str]], Awaitable[None]], media_dir: Path):
+        """`folders` gives those a chat may use, and `allow` adds some, for good when no chat is named."""
+        self._folders, self._allow, self._media_dir = folders, allow, media_dir
 
     def tools(self) -> list[Tool]:
         return [Tool(self.id, "list_images", (
-            "List image files on the user's computer, newest first. Only folders the user allowed can be listed; by "
-            "default that is their Pictures folder. Each path can be used as an image address in an openui-lang block."
+            "List image files on the user's computer, newest first. For a folder outside those they "
+            "allowed, by default their Pictures folder, the user is asked first. Each path can be used as an image address in an openui-lang block."
         ), {"type": "object", "properties": {
             "folder": {"type": "string", "description": "Full path, or a path below an allowed folder. Leave out to start at the top."},
             "include_subfolders": {"type": "boolean", "description": "Also look in the folders below. Default false."},
@@ -38,7 +41,7 @@ class LocalImages:
             "offset": {"type": "integer", "description": "How many to skip, for the next page. Default 0."},
         }}), Tool(self.id, "view_images", (
             f"Look at up to {VIEW_LIMIT} images, to describe, compare or choose them. A file name does not tell what an image shows. "
-            "Takes paths from list_images and addresses that start with /api/media/."
+            "Takes full paths and addresses that start with /api/media/. The user is asked first about a file outside the folders they allowed."
         ), {"type": "object", "required": ["paths"], "properties": {
             "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": VIEW_LIMIT},
         }}, needs_vision=True)]
@@ -46,11 +49,96 @@ class LocalImages:
     def notes(self) -> str:
         return ""
 
-    async def call(self, tool: str, args: dict[str, Any]) -> ToolResult:
-        folders = await self._folders()
-        if tool == "view_images":
+    async def ask(self, call: Call) -> Ask | None:
+        found = await asyncio.to_thread(outside, await self._folders(call.chat_id), call.tool, call.args)
+        if not found:
+            return None
+        real = sorted(set(found.values()))
+        folders = real if call.tool == "list_images" else sorted({os.path.dirname(p) for p in real})
+        what, where = ("folder", "it") if call.tool == "list_images" else ("file" if len(real) == 1 else "files", "its folder" if len(folders) == 1 else "their folders")
+        return Ask(
+            f"This {what} is not in a folder you allowed." if len(real) == 1 else f"These {what} are not in a folder you allowed.",
+            [Control("access", "choice", "If you allow it", [
+                {"value": "once", "label": "Only this time", "hint": "Pictures from there cannot be shown in a visual reply."},
+                {"value": "chat", "label": f"Allow {where} in this chat"},
+                {"value": "always", "label": f"Add {where} to the allowed folders", "hint": "For every chat. You can take it off the list in the settings."},
+            ], default="once")],
+            details=[Path(p).as_posix() for p in real], keep={"paths": real, "folders": folders},
+        )
+
+    async def run(self, call: Call) -> ToolResult:
+        folders, args = await self._folders(call.chat_id), call.args
+        if call.ask:
+            granted = call.ask["keep"]
+            # The paths are resolved again, so a link that changed since the question leads nowhere.
+            found = {p: r for p, r in (await asyncio.to_thread(outside, folders, call.tool, args)).items() if r in granted["paths"]}
+            if (access := call.answers.get("access", ["once"])[0]) != "once":
+                await self._allow("" if access == "always" else call.chat_id, granted["folders"])
+            folders = [*folders, *found.values()]
+            args = {**args, "folder": found.get(args.get("folder"), args.get("folder"))} if call.tool == "list_images" else {**args, "paths": [found.get(p, p) for p in _paths(args)]}
+        if call.tool == "view_images":
             return await asyncio.to_thread(view_images, folders, self._media_dir, args)
         return ToolResult(await asyncio.to_thread(list_images, folders, args))
+
+
+def _paths(args: dict[str, Any]) -> list[str]:
+    paths = args.get("paths")
+    return [p for p in ([paths] if isinstance(paths, str) else paths if isinstance(paths, list) else []) if isinstance(p, str)][:VIEW_LIMIT]
+
+
+def outside(allowed: list[str], tool: str, args: dict[str, Any]) -> dict[str, str]:
+    """What a call wants that is not allowed yet, and where it really is. Only what exists on this computer: asking for anything else would help nobody."""
+    wanted = [args.get("folder")] if tool == "list_images" else [p for p in _paths(args) if not p.startswith("/api/media/")]
+    allowed, out = [os.path.normpath(f) for f in allowed], {}
+    for path in wanted:
+        text = os.path.normpath(path) if isinstance(path, str) and path.strip() and "\0" not in path else ""
+        # Only looking at a network path can already send credentials to another machine.
+        if not os.path.isabs(text) or text.startswith(("\\\\", "//")):
+            continue
+        real = os.path.realpath(text)
+        if real.startswith(("\\\\", "//")) or any(contains(f, text) and contains(os.path.realpath(f), real) for f in allowed):
+            continue
+        if os.path.isdir(real) if tool == "list_images" else os.path.isfile(real) and os.path.splitext(real)[1].lower() in TYPES:
+            out[path] = real
+    return out
+
+
+class AskUser:
+    """Lets the model ask the user something in the middle of a reply."""
+
+    id = "user"
+    title = "Questions to you"
+
+    def tools(self) -> list[Tool]:
+        return [Tool(self.id, "ask_user", (
+            "Ask the user a question in the middle of your work and wait for the answer. Use it when their choice changes what you do next and you "
+            "cannot find it out yourself. Do not use it for a question that can stand at the end of your reply. The user can always write an answer of their own."
+        ), {"type": "object", "required": ["question"], "properties": {
+            "question": {"type": "string", "description": "One clear question. The user may see only this, so it must make sense alone."},
+            "choices": {"type": "array", "items": {"type": "string"}, "maxItems": CHOICES, "description": "Answers to pick from, the one you recommend first. Leave out for a free answer."},
+            "several": {"type": "boolean", "description": "The user may pick more than one. Default false."},
+        }})]
+
+    def notes(self) -> str:
+        return ""
+
+    @staticmethod
+    def _choices(args: dict[str, Any]) -> list[str]:
+        given = args.get("choices")
+        return list(dict.fromkeys(" ".join(str(c).split())[:300] for c in given if str(c).strip()))[:CHOICES] if isinstance(given, list) else []
+
+    async def ask(self, call: Call) -> Ask | None:
+        question, choices = str(call.args.get("question") or "").strip(), self._choices(call.args)
+        if not question:
+            return None
+        control = Control("answer", "choices" if call.args.get("several") is True else "choice", options=[{"value": c, "label": c} for c in choices], other=True) if choices else Control("answer", "text")
+        return Ask(question[:4000], [control], kind="question")
+
+    async def run(self, call: Call) -> ToolResult:
+        if not call.ask:
+            raise ToolError("question must be a text.")
+        answer = call.answers["answer"]
+        return ToolResult("The user answered: " + (answer if isinstance(answer, str) else "; ".join(answer)))
 
 
 def _number(args: dict[str, Any], key: str, default: int, top: int) -> int:

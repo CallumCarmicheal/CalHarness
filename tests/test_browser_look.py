@@ -247,7 +247,7 @@ def test_settings_search_and_scroll_spy(page, client):
     content = dialog.locator(".settings-content")
     content.hover()
     page.mouse.wheel(0, 30000)
-    expect(current).to_have_text("Plugins")
+    expect(current).to_have_text("About CalHarness")
     page.mouse.wheel(0, -30000)
     expect(current).to_have_text("LM Studio connection")
     nav.get_by_role("button", name="Size and layout").click()

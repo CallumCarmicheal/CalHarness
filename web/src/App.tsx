@@ -7,6 +7,7 @@ import { Composer } from "./Composer";
 import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
 import { Inspector, Rail, VIEWS, type View } from "./Inspector";
+import { useAttention } from "./attention";
 import { LookContext, AskContext } from "./look";
 import { Palette } from "./Palette";
 import { PluginGroups } from "./PluginsView";
@@ -124,6 +125,10 @@ export function App() {
   const loadStatus = useCallback(() => { api<Status>("GET", "/status").then((s) => { setSystemCurrency(s.currency ?? ""); setStatus(s); }, () => {}); }, []);
 
   const { state, online, visible } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); } });
+
+  // Only the reply that is being written can have a question.
+  const asks = state?.running ? state.messages.find((m) => m.id === state.running)?.parts.find((p) => p.type === "tool" && p.status === "approval") : undefined;
+  useAttention(chats, chatId, asks?.type === "tool" ? asks.call_id : null, settings?.attention_sound ?? false, (id) => void openHit(id));
 
   useEffect(() => {
     loadChats();

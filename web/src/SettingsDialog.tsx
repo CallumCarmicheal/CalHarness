@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { AppearanceGroups } from "./AppearancePage";
 import type { Appearance } from "./appearance";
 import { Icon } from "./icons";
+import { AboutGroup } from "./About";
 import { PluginGroups, pluginParts, pluginSection } from "./PluginsView";
 import { ServersView } from "./ServersView";
 import { SECTIONS, sectionInfo, type SectionInfo } from "./sections";
@@ -188,6 +189,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
         <SettingsGroups key={scope} level={level} models={models} look={look} onLook={onLook} />
         {here ? <ChatTools level={level} /> : <><AppearanceGroups look={look} onChange={onLook} /><Group title="Tools"><ServersView /></Group><MonitorSettings settings={settings} onSave={level.onSave} /></>}
         {here ? <PluginGroups key="plugins-chat" list={chatPlugins} onList={onChatPlugins} chat={chat!.id} general={plugins} /> : <PluginGroups key="plugins-general" list={plugins} onList={onPlugins} />}
+        {!here && <AboutGroup />}
         {found?.size === 0 && <p className="hint nothing" role="status">No setting matches “{query.trim()}”.</p>}
       </div>
     </div>

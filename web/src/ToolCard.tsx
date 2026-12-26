@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { complete, Controls, Settled, startOf, TimeLeft, type Answers } from "./Asking";
 import { draw } from "./Code";
 import { useHighlight } from "./highlight";
 import { Icon } from "./icons";
@@ -33,7 +34,7 @@ export function ToolImages({ part }: { part: ToolPart }) {
 }
 
 type Decide = (callId: string, answer: Answer) => Promise<boolean>;
-export type Answer = { decision: "once" | "always" | "always_server" | "deny"; args?: Record<string, unknown>; reason?: string };
+export type Answer = { decision: "once" | "always" | "always_server" | "deny" | "hold"; answers?: Answers; args?: Record<string, unknown>; reason?: string };
 
 function Json({ text }: { text: string }) {
   const highlight = useHighlight();
@@ -67,6 +68,9 @@ function Detail({ title, preview, children, more }: { title: string; preview: st
   );
 }
 
+/** Questions of the model stand in the open, not among its steps. */
+export const isQuestion = (part: ToolPart) => part.server === "user" && part.tool === "ask_user" && part.status !== "error";
+
 /** Asks before a call runs. Nothing is sent until the user answers. */
 function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; input: Record<string, unknown>; onDecide: Decide }) {
   const [sent, setSent] = useState(false);
@@ -75,6 +79,9 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
   const [always, setAlways] = useState<"" | "always" | "always_server">("");
   const [problem, setProblem] = useState("");
   const card = useRef<HTMLElement>(null);
+  const controls = part.ask?.controls ?? [], question = part.ask?.kind === "question";
+  const [answers, setAnswers] = useState(() => startOf(controls));
+  const ready = complete(controls, answers);
 
   const answer = async (body: Answer) => {
     if (sent) return;
@@ -83,6 +90,7 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
   };
   const deny = () => answer({ decision: "deny", reason: reason ?? undefined });
   const proceed = () => {
+    if (!ready) return setProblem(question ? "Pick or write an answer first." : "Something above still needs a choice.");
     let args: Record<string, unknown> | undefined;
     if (edited !== null) {
       try {
@@ -92,7 +100,7 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
         return setProblem(`These arguments cannot be used: ${(e as Error).message}`);
       }
     }
-    void answer({ decision: always || "once", args });
+    void answer({ decision: always || "once", args, answers: part.ask && answers });
   };
 
   const keys = useRef({ proceed, deny });
@@ -114,17 +122,33 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
 
   const pick = (which: "always" | "always_server") => (e: React.ChangeEvent<HTMLInputElement>) => setAlways(e.target.checked ? which : "");
   return (
-    <section ref={card} className="tool tool-card tool-ask" aria-label={`Allow ${name}?`}>
-      <div className="tool-line"><Icon name="terminal" size={15} /><span>The model wants to use <code>{name}</code></span><span className="tag">{part.server}</span></div>
+    <section ref={card} className="tool tool-card tool-ask" aria-label={question ? "The model asks you" : `Allow ${name}?`}>
+      <div className="tool-line"><Icon name={question ? "chats" : "terminal"} size={15} />{question ? <span>The model asks you</span> : <span>The model wants to use <code>{name}</code></span>}{!question && <span className="tag">{part.server}</span>}</div>
       <div className="tool-body">
-        <div className="ask-title">
+        {!!part.until && !sent && <TimeLeft until={part.until} limit={part.limit ?? 1} onHold={() => void onDecide(part.call_id, { decision: "hold" })} />}
+        {part.ask && (
+          <div className={`ask-tool ${part.ask.kind}`}>
+            <p>{part.ask.text}</p>
+            {part.ask.details.length > 0 && <ul>{part.ask.details.map((d) => <li key={d}><code>{d}</code></li>)}</ul>}
+            <Controls controls={controls} answers={answers} onChange={(next) => { setProblem(""); setAnswers(next); }} />
+          </div>
+        )}
+        {!question && <><div className="ask-title">
           <strong>Arguments</strong>
           <button type="button" className="link" onClick={() => { setProblem(""); setEdited(edited === null ? JSON.stringify(input, null, 2) : null); }}>
             {edited === null ? "Edit" : "Undo edits"}
           </button>
         </div>
         {edited === null ? <Arguments input={input} />
-          : <textarea className="code" aria-label="Arguments" autoFocus spellCheck={false} value={edited} onChange={(e) => { setProblem(""); setEdited(e.target.value); }} />}
+          : <textarea className="code" aria-label="Arguments" autoFocus spellCheck={false} value={edited} onChange={(e) => { setProblem(""); setEdited(e.target.value); }} />}</>}
+        {reason === null && !question && !part.allowed && (
+          <div className="ask-always">
+            <label title="You can change this under Tools."><input type="checkbox" checked={always !== ""} disabled={always === "always_server"} onChange={pick("always")} />
+              <span>Always allow <code>{name}</code> from <code>{part.server}</code></span></label>
+            <label title="Tools it adds later still ask, and tools you blocked stay blocked. You can change this under Tools."><input type="checkbox" checked={always === "always_server"} onChange={pick("always_server")} />
+              <span>Always allow every tool <code>{part.server}</code> has now</span></label>
+          </div>
+        )}
         {problem && <p className="failed" role="alert">{problem}</p>}
         {reason !== null && (
           <input name="reason" aria-label="Reason" placeholder="Tell the model why, or what to do instead" autoFocus maxLength={2000} value={reason}
@@ -137,9 +161,9 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
         <div className="editor-buttons">
           {reason === null ? (
             <>
-              <button type="button" className="primary" disabled={sent} onClick={proceed}>Proceed <kbd>Ctrl + Enter</kbd></button>
-              <button type="button" disabled={sent} onClick={() => void deny()}>Deny <kbd>Ctrl + .</kbd></button>
-              <button type="button" disabled={sent} onClick={() => setReason("")}>Deny with reason…</button>
+              <button type="button" className="primary" disabled={sent} onClick={proceed}>{question ? "Send answer" : "Proceed"} <kbd>Ctrl + Enter</kbd></button>
+              <button type="button" disabled={sent} onClick={() => void deny()}>{question ? "Do not answer" : "Deny"} <kbd>Ctrl + .</kbd></button>
+              {!question && <button type="button" disabled={sent} onClick={() => setReason("")}>Deny with reason…</button>}
             </>
           ) : (
             <>
@@ -148,25 +172,18 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
             </>
           )}
         </div>
-        {reason === null && (
-          <div className="ask-always">
-            <label title="You can change this under Tools."><input type="checkbox" checked={always !== ""} disabled={always === "always_server"} onChange={pick("always")} />
-              <span>Always allow <code>{name}</code> from <code>{part.server}</code></span></label>
-            <label title="Tools it adds later still ask, and tools you blocked stay blocked. You can change this under Tools."><input type="checkbox" checked={always === "always_server"} onChange={pick("always_server")} />
-              <span>Always allow every tool <code>{part.server}</code> has now</span></label>
-          </div>
-        )}
       </div>
     </section>
   );
 }
 
-export function ToolCard({ part, onDecide }: { part: ToolPart; onDecide: Decide }) {
+export function ToolCard({ part, onDecide, onCompose }: { part: ToolPart; onDecide: Decide; onCompose: (text: string) => void }) {
   const [open, setOpen] = useState(false);
   const [original, setOriginal] = useState(false);
   const input = part.input ?? part.args;
   const name = part.tool ?? part.name;
   if (part.status === "approval") return <Ask part={part} name={name} input={input} onDecide={onDecide} />;
+  if (isQuestion(part)) return <Settled part={part} onCompose={onCompose} />;
 
   const failed = part.status === "error" || part.status === "denied";
   const running = part.status === "running" || part.status === "waiting";

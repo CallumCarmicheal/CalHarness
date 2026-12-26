@@ -10,6 +10,8 @@ export const SECTIONS: Record<string, SectionInfo[]> = {
     { title: "Sampling", icon: "sliders", words: "creativity randomness", chat: true, about: "How freely the model writes, and how much. An empty field uses the value set in LM Studio." },
     { title: "Thinking and tool calls", icon: "steps", words: "steps collapse fold", chat: true, about: "How the model's work is folded away and summed up." },
     { title: "Replies", icon: "chats", words: "generative", chat: true, about: "Charts and tables in replies, and what happens after one." },
+    { title: "Long chats", icon: "layers", words: "compact shorten notes context", chat: true, about: "What the model gets of a chat that grows, before its context is full." },
+    { title: "When it needs you", icon: "bell", words: "notification sound alert question approval timeout", chat: true, about: "How you hear that something waits for your answer, and for how long it does." },
     { title: "Limits and images", icon: "gauge", words: "timeout pictures", chat: true, about: "How far one reply may go, and which pictures it may use." },
   ],
   Appearance: [
@@ -26,6 +28,9 @@ export const SECTIONS: Record<string, SectionInfo[]> = {
   /** Each plugin that is on follows with a section of its own. */
   Plugins: [
     { title: "Plugins", icon: "plugin", words: "extensions", chat: true, about: "Turn plugins on and off. Each one that is on gets a section of its own below." },
+  ],
+  About: [
+    { title: "About CalHarness", icon: "info", words: "version commit hash release build", about: "Which version is running, and where it keeps your data." },
   ],
 };
 const ALL = new Map(Object.values(SECTIONS).flat().map((s) => [s.title, s]));

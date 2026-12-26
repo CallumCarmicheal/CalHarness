@@ -291,3 +291,21 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - Pinned messages do not count as room that notes can win. If they leave no room for the question, the reply fails and says to unpin some.
 - While notes are written, `Compactor.live` holds the phase, the thoughts and the text. The state has all of it, and `notes` events bring what is new, so a
   page that is opened later shows the same. The thoughts are kept with the notes and are never sent to the model.
+
+## Tools that ask the user
+- `server/asking.py`. A source of tools may have `ask(call)` and `run(call)` in place of `call(tool, args)`. `ask` returns a text with controls (one choice,
+  several, a text, a switch) or None. The prompt shows them, `run` gets the answers, and the model sees neither. It is asked even when the tool is always
+  allowed. If the user edits the arguments, `ask` is called again, and a different question has to be answered too.
+- **Folders outside the list** (`LocalImages.ask`): once, for the chat (`chat_folders` in the settings table) or for good (`image_folders`). The real path is
+  shown, resolved again when the call runs, and has to be the same. Network paths and what does not exist are refused without a question.
+- **`ask_user`** (`AskUser`) is only a question: `kind="question"` hides the arguments and "always allow". Its answer stands in the open, not among the steps.
+- **Time to answer**: `answer_limit` in general (0 waits), `answer_limits` for a tool. `Agent._allowed` counts on the server, from when it is the call's turn.
+  "Take your time" (`decision: "hold"`) ends the counting. A late answer changes nothing.
+- **Attention** (`web/src/attention.ts`): every open tab sees that something waits. The one that has it in view claims it and stays quiet. Otherwise one tab
+  claims it, with a Web Lock and a list in localStorage, and calls. Notifications are chosen per browser, since each browser gives its own permission.
+
+## Settings before the start, and releases
+- `.env` in the main folder: `CALHARNESS_PORT` and `CALHARNESS_DATA`. What the start itself sets counts more. `.env.example` is the version for others.
+- `publish.bat` builds the page and runs `scripts/publish.py`, which packs a fixed list of files into `release/CalHarness-<version>-<commit>.zip`, with its files at
+  the top and no folder around them. The version is in `web/package.json`. `-changed` at the end means that files were not committed. The release carries
+  `server/release.json`, which the About section shows. Without it `server/version.py` asks git, once at the start. It stops if it finds the builder's name in a path, their mail address, or data. **A new folder that the app needs must be added to its list.**

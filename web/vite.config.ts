@@ -1,7 +1,8 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 
-const server = "http://127.0.0.1:8765";
+// The same .env file as the Python server reads.
+const server = `http://127.0.0.1:${loadEnv("", "..", "CALHARNESS_").CALHARNESS_PORT || 8765}`;
 
 export default defineConfig({
   plugins: [react()],

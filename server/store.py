@@ -71,6 +71,23 @@ def put_value(c: Conn, key: str, value: Any) -> None:
     )
 
 
+# --- folders --------------------------------------------------------------
+
+def image_folders(c: Conn, chat_id: str | None = None) -> list[str]:
+    """Those allowed in general and those the user allowed in this chat, or in any chat."""
+    own = get_value(c, "chat_folders", {})
+    return list(dict.fromkeys([*get_settings(c)["image_folders"], *(own.get(chat_id, []) if chat_id is not None else [f for some in own.values() for f in some])]))
+
+
+def allow_folders(c: Conn, chat_id: str, folders: list[str]) -> None:
+    """For one chat, or for good when none is named."""
+    if chat_id:
+        own = get_value(c, "chat_folders", {})
+        put_value(c, "chat_folders", {**own, chat_id: list(dict.fromkeys([*own.get(chat_id, []), *folders]))})
+    else:
+        put_value(c, "image_folders", list(dict.fromkeys([*get_settings(c)["image_folders"], *folders])))
+
+
 # --- tool sources ---------------------------------------------------------
 
 def server_options(c: Conn) -> dict[str, dict[str, Any]]:
@@ -222,6 +239,8 @@ def swap_baseline(c: Conn, chat_id: str, new: dict[str, str]) -> dict[str, str] 
 def delete_chat(c: Conn, chat_id: str) -> None:
     get_chat(c, chat_id)
     c.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+    if chat_id in (own := get_value(c, "chat_folders", {})):
+        put_value(c, "chat_folders", {k: v for k, v in own.items() if k != chat_id})
 
 
 def touch_chat(c: Conn, chat_id: str) -> None:

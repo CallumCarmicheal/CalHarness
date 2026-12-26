@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { chime, setNotice, wantsNotice } from "./attention";
 import { api } from "./api";
 import type { Appearance } from "./appearance";
 import { StepsSettings } from "./AppearancePage";
@@ -25,7 +26,7 @@ export type Level = {
 
 /** These are older than the other settings of a chat, and have their own place in it. */
 const COLUMNS = { system_prompt: "system_prompt", ui_mode: "ui_mode", default_model: "model", sampling: "sampling" } as const;
-type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit";
+type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit" | "answer_limit";
 const isColumn = (key: ChatKey): key is keyof typeof COLUMNS => key in COLUMNS;
 
 /** What a chat sets for itself, or undefined where it follows the general setting. */
@@ -86,6 +87,8 @@ const Options = ({ of }: { of: Record<string, string> }) => Object.entries(of).m
 export function SettingsGroups({ level, models, look, onLook }: { level: Level; models: Model[]; look: Appearance; onLook: (next: Appearance) => void }) {
   const { settings, here, onSave } = level;
   const set = <K extends keyof Settings>(key: K) => (value: Settings[K]) => onSave({ [key]: value });
+  const [notices, setNotices] = useState(wantsNotice);
+  const [noticeRefused, setNoticeRefused] = useState(false);
   const number = (key: "max_steps" | "tool_timeout" | "tool_result_limit" | "summary_tokens" | "summary_min", label: string, min: number, max: number, hint?: string) => (
     <PerChat of={key} level={level} show={(v) => v.toLocaleString()}>
       {(value, save) => <Field label={label} hint={hint}><NumberBox min={min} max={max} whole value={value} onSave={(v) => save(v!)} /></Field>}
@@ -199,6 +202,19 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
         </PerChat>
         <PerChat of="compact_at" level={level} show={(v) => `${v}%`}>
           {(value, save) => <Dial label="Shorten when this full, in percent" hint="Of the model's context. About a fifth of the context stays as the newest messages." min={30} max={95} whole bar value={value} onSave={(v) => save(v!)} />}
+        </PerChat>
+      </Group>
+      <Group title="When it needs you">
+        {!here && (
+          <>
+            <Switch label="Show a notification" hint={noticeRefused ? "This browser does not allow it. Allow notifications for this address in the browser's settings, then try again." : "When a tool waits for your answer and you are not looking at that chat. Only for this browser, and only one of its tabs does it."}
+              checked={notices} onChange={(on) => void setNotice(on).then((ok) => { setNotices(ok); setNoticeRefused(on && !ok); if (ok) new Notification("CalHarness", { body: "This is how it looks when something needs your answer.", icon: "/icon.svg" }); })} />
+            <Switch label="Play a sound" hint="Two soft notes at the same moment. A browser stays silent until you have clicked in the page once." checked={settings.attention_sound}
+              onChange={(on) => { if (on) void chime(); onSave({ attention_sound: on }); }} />
+          </>
+        )}
+        <PerChat of="answer_limit" level={level} show={(v) => (v ? `${v} s` : "No limit")}>
+          {(value, save) => <Field label="Seconds a tool waits for your answer" hint="0 waits for as long as you need. Without an answer in time the call is not allowed, and the model is told so. Under Tools each tool can have its own."><NumberBox min={0} max={86400} whole value={value} onSave={(v) => save(v!)} /></Field>}
         </PerChat>
       </Group>
       <Group title="Limits and images">

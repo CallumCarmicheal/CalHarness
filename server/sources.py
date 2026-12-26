@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import mcp_config, store
-from .builtin import LocalImages
+from .builtin import AskUser, LocalImages
 from .config import Config
 from .db import Database
 from .mcp_host import McpHost
@@ -16,10 +16,13 @@ class Sources:
     def __init__(self, db: Database, config: Config):
         self.db = db
         self.host = McpHost(db, config.mcp_path)
-        self.builtin: dict[str, Source] = {s.id: s for s in (LocalImages(self._image_folders, config.media_dir),)}
+        self.builtin: dict[str, Source] = {s.id: s for s in (LocalImages(self._image_folders, self._allow_folders, config.media_dir), AskUser())}
 
-    async def _image_folders(self) -> list[str]:
-        return (await self.db.run(store.get_settings))["image_folders"]
+    async def _image_folders(self, chat_id: str) -> list[str]:
+        return await self.db.run(store.image_folders, chat_id)
+
+    async def _allow_folders(self, chat_id: str, folders: list[str]) -> None:
+        await self.db.run(store.allow_folders, chat_id, folders)
 
     def get(self, id: str) -> Source | None:
         return self.builtin.get(id) or self.host.servers.get(id)
@@ -43,7 +46,7 @@ class Sources:
     async def describe(self) -> dict[str, Any]:
         """Everything the settings page shows. Secrets are masked here, on the server."""
         await self.host.refresh()
-        options, permissions = await self.db.run(lambda c: (store.server_options(c), store.permissions(c)))
+        options, permissions, limits = await self.db.run(lambda c: (store.server_options(c), store.permissions(c), store.get_settings(c)["answer_limits"]))
         rows = []
         for id in [*self.builtin, *self.host.config]:
             mine, source = Options.of(options.get(id)), self.get(id)
@@ -67,6 +70,6 @@ class Sources:
                 "loading": mine.loading,
                 "notes": source.notes() if source else "",
                 "tokens": size([definition(names[(t.source, t.name)], t) for t in on]) if on else 0,  # Of those that are on.
-                "tools": [{"name": t.name, "description": t.description, "policy": permissions.get((id, t.name), "ask")} for t in tools],
+                "tools": [{"name": t.name, "description": t.description, "policy": permissions.get((id, t.name), "ask"), "limit": limits.get(f"{id}/{t.name}")} for t in tools],
             })
         return {"servers": rows, "problem": self.host.problem, "file": str(self.host.path)}

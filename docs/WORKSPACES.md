@@ -1,6 +1,6 @@
 # Users, workspaces, folders and nested chats
 
-**Status: an idea to come back to. Nothing here is built, and it should not be started until the user says so.**
+**Status: nothing here is built yet. It is item 8 of TODO.md and is started without asking once the items before it are done.**
 The user asked for this on 26 Dec 2026 as a new stage before the last one. The parts marked "suggestion" are mine and
 open to change; the rest is what the user described.
 

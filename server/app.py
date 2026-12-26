@@ -42,6 +42,7 @@ from .search import search
 from .security import LocalOnly, content_security_policy
 from .sources import Sources
 from .tools import size
+from .version import about
 
 MAX_BODY = 64 * 1024 * 1024
 MAX_FORM_STATE = 256 * 1024
@@ -57,7 +58,7 @@ SAMPLING_RANGES = {
 }
 WHOLE = {"top_k", "max_tokens", "seed"}
 SAMPLING_TYPES = {"stop": (str, list)}  # The others are numbers.
-RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95)}
+RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95), "answer_limit": (0, 86_400)}
 
 
 async def body_of(request: Request) -> dict[str, Any]:
@@ -150,6 +151,9 @@ class Api:
         except LLMError as error:
             return JSONResponse({"connected": False, "models": [], "error": str(error), "currency": currency()})
 
+    async def about(self, request: Request) -> Response:
+        return JSONResponse({**await asyncio.to_thread(about), "data": str(self.config.data_dir)})
+
     async def _loaded_models(self) -> list[dict[str, Any]]:
         try:
             return await self.agent.list_models(await self.db.run(store.get_settings))
@@ -192,6 +196,8 @@ class Api:
             for folder in folders:
                 if not isinstance(folder, str) or not os.path.isabs(folder):
                     raise HTTPException(400, f"An image folder must be a full path: {folder}")
+        if isinstance(limits := body.get("answer_limits"), dict) and not all(type(v) is int and 0 <= v <= 86_400 for v in limits.values()):
+            raise HTTPException(400, "The time to answer must be a whole number of seconds up to one day")
         if len(json.dumps(body.get("appearance"))) > 200_000:
             raise HTTPException(400, "The appearance settings are too large")
         if body.get("lmstudio_token") == mcp_config.MASK:
@@ -205,7 +211,7 @@ class Api:
     async def list_chats(self, request: Request) -> Response:
         chats = await self.db.run(store.list_chats)
         return JSONResponse([
-            {**c, "running": c["id"] in self.agent.runs, "needs_answer": self.agent.needs_answer(c["id"])} for c in chats
+            {**c, "running": c["id"] in self.agent.runs, "needs_answer": bool(waits := self.agent.waits_for(c["id"])), "waits_for": waits} for c in chats
         ])
 
     async def create_chat(self, request: Request) -> Response:
@@ -612,14 +618,14 @@ class Api:
 
     async def approve(self, request: Request) -> Response:
         body = await body_of(request)
-        if body.get("decision") not in ("once", "always", "always_server", "deny"):
+        if body.get("decision") not in ("once", "always", "always_server", "deny", "hold"):
             raise HTTPException(400, "Unknown decision")
         args, reason = body.get("args"), body.get("reason", "")
         if args is not None and not isinstance(args, dict):
             raise HTTPException(400, "The arguments must be one JSON object")
         if not isinstance(reason, str) or len(reason) > 2000:
             raise HTTPException(400, "The reason must be text of at most 2,000 characters")
-        await self.agent.decide(request.path_params["id"], text_of(body, "call_id"), body["decision"], args, reason.strip())
+        await self.agent.decide(request.path_params["id"], text_of(body, "call_id"), body["decision"], args, reason.strip(), body.get("answers"))
         return JSONResponse({"ok": True})
 
     # --- tool servers -----------------------------------------------------
@@ -703,12 +709,21 @@ class Api:
 
     async def set_permission(self, request: Request) -> Response:
         body = await body_of(request)
-        server, policy = text_of(body, "server"), text_of(body, "policy")
+        """Whether tools may run without asking, or with `limit` how many seconds they wait for the user (null: as in general)."""
+        server, policy = text_of(body, "server"), None if "limit" in body else text_of(body, "policy")
+        limit = body.get("limit")
+        if limit is not None and (type(limit) is not int or not 0 <= limit <= 86_400):
+            raise HTTPException(400, "The time to answer must be a whole number of seconds up to one day")
         tools = body["tools"] if "tools" in body else [text_of(body, "tool")]
         if not isinstance(tools, list) or not all(isinstance(t, str) and t for t in tools):
             raise HTTPException(400, "tools must be a list of names")
 
         def work(c):
+            if policy is None:
+                names = {f"{server}/{tool}" for tool in tools}
+                kept = {k: v for k, v in store.get_settings(c)["answer_limits"].items() if k not in names}
+                store.put_value(c, "answer_limits", {**kept, **({} if limit is None else dict.fromkeys(names, limit))})
+                return
             for tool in tools:
                 store.set_permission(c, server, tool, policy)
 
@@ -780,7 +795,7 @@ class Api:
         return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
     async def local_image(self, request: Request) -> Response:
-        folders = (await self.db.run(store.get_settings))["image_folders"]
+        folders = await self.db.run(store.image_folders)  # The page does not say which chat it is for.
         try:
             path, kind = await asyncio.to_thread(find_image, request.query_params.get("path", ""), folders)
         except Refused as error:
@@ -843,6 +858,7 @@ class Api:
             Route("/api/servers/{name}", self.server_options, methods=["PATCH"]),
             Route("/api/servers/{name}", self.delete_server, methods=["DELETE"]),
             Route("/api/servers/{name}/restart", self.restart_server, methods=["POST"]),
+            Route("/api/about", self.about),
             Route("/api/permissions", self.set_permission, methods=["PUT"]),
             Route("/api/chats/{id}/command", self.plugin_command, methods=["POST"]),
             Route("/api/chats/{id}/queue", self.pause_queue, methods=["PATCH"]),
@@ -952,7 +968,9 @@ def main() -> None:
             if open_browser:
                 webbrowser.open(url)
             return
-        sys.exit(f"Port {config.port} is used by another program. Set CALHARNESS_PORT to a free port and try again.")
+        sys.exit(f"Port {config.port} is used by another program. Set CALHARNESS_PORT in the .env file to a free port and try again.")
+    known = about()
+    print(f"CalHarness {known['version']} {known['commit']}".rstrip())
     print(f"CalHarness: {url}   (close this window or press Ctrl+C to stop)", flush=True)
     server = Server(uvicorn.Config(
         create_app(config), host=config.host, port=config.port,

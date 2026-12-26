@@ -12,7 +12,7 @@ import { Steps } from "./Steps";
 import { Thinking } from "./Thinking";
 import { plainText } from "./tree";
 import type { Attachment, Message, Model, Part, Plugin, TextPart, ToolPart } from "./types";
-import { ToolCard, type Answer } from "./ToolCard";
+import { isQuestion, ToolCard, type Answer } from "./ToolCard";
 import { CopyButton, IconButton, Menu } from "./ui";
 
 export type MessageActions = {
@@ -119,11 +119,11 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
   const show = (part: Part, i: number): ReactNode => {
     if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} summary={part.summary} live={live && i === lastPart && part.seconds === undefined} look={thinking} />;
     if (part.type === "context" && !part.at) return <details key={i} className="aside"><summary>Sent with the button</summary><div>{part.text}</div></details>;
-    if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, answer) => actions.decide(message.chat_id, call, answer)} />;
+    if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, answer) => actions.decide(message.chat_id, call, answer)} onCompose={actions.compose} />;
     if (part.type !== "text") return null;
     return mine ? <Asked key={i} text={part.text} /> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} panel={panel} plugins={plugins} newAt={news?.part === i && news.chars ? news.chars : undefined} />;
   };
-  const isStep = (p?: Part): p is TextPart | ToolPart => p?.type === "reasoning" || p?.type === "tool";
+  const isStep = (p?: Part): p is TextPart | ToolPart => p?.type === "reasoning" || (p?.type === "tool" && !isQuestion(p));
   const body: ReactNode[] = [];
   for (let i = 0; i < message.parts.length;) {
     let end = i;

@@ -14,6 +14,7 @@ from typing import Any
 
 from . import attachments, context, media, store
 from .background import Background
+from .asking import BadAnswer, Call, checked, lasted, limit_for
 from .compaction import ROUNDS, Compactor, Earlier, Failed, latest, note, numbered, pin_parts
 from .continuation import instruction, judge
 from .db import Database
@@ -50,7 +51,8 @@ class Run:
         self.saved_at = 0.0
         self.thinking_since: float | None = None
         self.left_out = 0  # Old messages that no longer fit.
-        self.approvals: dict[str, asyncio.Future[bool]] = {}  # By call id.
+        self.approvals: dict[str, asyncio.Future[str]] = {}  # By call id: "yes", "no" or "late".
+        self.timers: dict[str, asyncio.TimerHandle] = {}  # Of a question that does not wait for ever.
         self.tools: list[tuple[str, str]] = []  # Server and name of every tool this chat may use.
 
 
@@ -528,9 +530,12 @@ class Agent:
         policies = await self.db.run(store.permissions)
         run.tools = [(t.source, t.name) for t in request.toolbox.all.values()]
         for part in parts:
-            if part["status"] == "waiting" and part["server"] not in request.own and policies.get((part["server"], part["tool"])) != "allow":
-                # Only the user's own choice counts here, whatever the server says about its tools.
-                part["status"] = "approval"
+            if part["status"] == "waiting" and (ask := await self._ask(run, request, part)):
+                part["ask"] = ask
+            # Only the user's own choice counts here, whatever the server says about its tools.
+            allowed = part.get("server") in request.own or policies.get((part.get("server"), part.get("tool"))) == "allow"
+            if part["status"] == "waiting" and (part.get("ask") or not allowed):
+                part.update(status="approval", **({"allowed": True} if allowed else {}))
                 run.approvals[part["call_id"]] = asyncio.get_running_loop().create_future()
             run.parts.append(part)
             await self._show(run, part)
@@ -538,8 +543,7 @@ class Agent:
             for part in parts:
                 if part["status"] == "approval":
                     await self._set_phase(run, "approval")
-                    if not await run.approvals[part["call_id"]]:
-                        part.update(status="denied", result=part.get("result") or "The user did not allow this call.")
+                    if not await self._allowed(run, request, part):
                         await self._show(run, part)
                         continue
                 if part["status"] in ("approval", "waiting"):
@@ -549,7 +553,57 @@ class Agent:
             run.parts[:] = store.settle(run.parts)
             raise
         finally:
+            for timer in run.timers.values():
+                timer.cancel()
             run.approvals.clear()
+            run.timers.clear()
+
+    async def _ask(self, run: Run, request: Request, part: dict[str, Any]) -> dict[str, Any] | None:
+        """What the tool itself wants to know from the user before it runs."""
+        source = request.own.get(part["server"]) or self.sources.get(part["server"])
+        if not hasattr(source, "ask"):
+            return None
+        try:
+            async with asyncio.timeout(10):  # It may look at a drive that sleeps or is gone.
+                ask = await source.ask(Call(part["tool"], part["input"], run.chat_id))
+        except Exception:
+            log.exception("A tool could not say what it wants to ask")
+            return None
+        return ask.shown() if ask else None
+
+    async def _allowed(self, run: Run, request: Request, part: dict[str, Any]) -> bool:
+        """Waits for the user, for as long as this tool may. Sets the result when the answer is no."""
+        id, seconds = part["call_id"], limit_for(request.settings, part["server"], part["tool"])
+        while True:
+            waiting = run.approvals[id]
+            if seconds and not waiting.done():
+                # The time starts when it is this call's turn, not while the ones before it are still open.
+                part.update(until=round((time.time() + seconds) * 1000), limit=seconds)
+                run.timers[id] = asyncio.get_running_loop().call_later(seconds, lambda: waiting.done() or waiting.set_result("late"))
+                await self._show(run, part)
+            answer = await waiting
+            if timer := run.timers.pop(id, None):
+                timer.cancel()
+            part.pop("until", None)
+            if answer == "late":
+                part.update(status="denied", late=True, result=f"The user did not respond within {lasted(seconds)}, so " + (
+                    "there is no answer. They may be away." if (part.get("ask") or {}).get("kind") == "question" else "this was not allowed. They may be away. Go on without it, and say so."))
+                return False
+            if answer == "no":
+                question = (part.get("ask") or {}).get("kind") == "question"
+                part.update(status="denied", result=part.get("result") or ("The user did not want to answer this." if question else "The user did not allow this call."))
+                return False
+            if not part.get("changed"):
+                return True
+            # The user changed what is sent, so what they allowed may be something else now.
+            ask = await self._ask(run, request, part)
+            if ask == part.get("ask") or not ask:
+                part.pop("ask", None) if not ask else None
+                return True
+            part["ask"] = ask
+            part.pop("answers", None)
+            run.approvals[id] = asyncio.get_running_loop().create_future()
+            await self._show(run, part)
 
     async def _run_call(self, run: Run, request: Request, part: dict[str, Any]) -> None:
         part["status"] = "running"
@@ -560,7 +614,10 @@ class Agent:
             if not source:
                 raise ToolError(f"The server {part['server']} was turned off.")
             async with asyncio.timeout(seconds):
-                result = await source.call(part["tool"], part["input"])
+                if hasattr(source, "run"):
+                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}))
+                else:
+                    result = await source.call(part["tool"], part["input"])
             texts, images = [result.text] if result.text.strip() else [], []
             for data, kind in result.images:
                 url = await asyncio.to_thread(media.save, self.media_dir, data, kind)
@@ -584,17 +641,29 @@ class Agent:
         part.update(status=status, seconds=round(time.monotonic() - started, 1))
         await self._show(run, part)
 
-    def needs_answer(self, chat_id: str) -> bool:
+    def waits_for(self, chat_id: str) -> str | None:
+        """The call that waits for the user, if one does."""
         run = self.runs.get(chat_id)
-        return bool(run) and any(not a.done() for a in run.approvals.values())
+        return next((id for id, a in run.approvals.items() if not a.done()), None) if run else None
 
-    async def decide(self, chat_id: str, call_id: str, decision: str, args: dict[str, Any] | None = None, reason: str = "") -> None:
-        """The user's answer to a call that waits. `args` replaces what the model wanted to send, for this call only."""
+    async def decide(self, chat_id: str, call_id: str, decision: str, args: dict[str, Any] | None = None, reason: str = "", answers: Any = None) -> None:
+        """The user's answer to a call that waits. `args` replaces what the model wanted to send, for this call only.
+        "hold" gives the user as long as they need."""
         run = self.runs.get(chat_id)
         waiting = run.approvals.get(call_id) if run else None
         if not run or not waiting or waiting.done():
             raise store.Invalid("This call is no longer waiting for an answer")
         part = next(p for p in run.parts if p.get("call_id") == call_id)
+        if decision == "hold":
+            if timer := run.timers.pop(call_id, None):
+                timer.cancel()
+            part.pop("until", None)
+            return await self._show(run, part)
+        if part.get("ask") and decision != "deny":
+            try:
+                answers = checked(part["ask"], answers)
+            except BadAnswer as error:
+                raise store.Invalid(str(error)) from None
         server, allowed = part["server"], set()
         if decision == "always":
             allowed = {(server, part["tool"])}
@@ -616,11 +685,13 @@ class Agent:
                 part["result"] = f"The user did not allow this call. Their reason: {reason}"
         elif args is not None and args != part["input"]:
             part.update(input=args, changed=True)
-        waiting.set_result(decision != "deny")
+        if part.get("ask") and decision != "deny":
+            part["answers"] = answers
+        waiting.set_result("no" if decision == "deny" else "yes")
         for other in run.parts:
             future = run.approvals.get(other.get("call_id"))
-            if future and not future.done() and (other["server"], other["tool"]) in allowed:
-                future.set_result(True)
+            if future and not future.done() and (other["server"], other["tool"]) in allowed and not other.get("ask"):
+                future.set_result("yes")
 
     # --- continue ---------------------------------------------------------
 

@@ -139,6 +139,7 @@ def start_app(tmp_path, fake):
         client.fake_url = f"http://127.0.0.1:{fake.port}/v1"
         if not running[:-1]:
             client.call("PATCH", "/api/servers/images", {"enabled": False})
+            client.call("PATCH", "/api/servers/user", {"enabled": False})
         client.call("PATCH", "/api/settings", {
             "smart_titles": False,
             "suggestions": False, "recaps": False,

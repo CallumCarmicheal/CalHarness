@@ -48,10 +48,19 @@ function Tools({ server, run, words }: { server: Server; run: Run; words: string
         {tools.filter((t) => matches(t, words)).map((tool) => (
           <li key={tool.name} className={tool.policy === "deny" ? "off" : ""}>
             <div><strong>{tool.name}</strong><small title={tool.description}>{tool.description.trim().split("\n")[0]}</small></div>
-            {tool.policy !== "deny" && (
+            {/* A question is its own approval. */ tool.policy !== "deny" && server.id !== "user" && (
               <select aria-label={`Permission for ${tool.name}`} value={tool.policy} onChange={(e) => set([tool], e.target.value)}>
                 <option value="ask">Ask first</option>
                 <option value="allow">Always allow</option>
+              </select>
+            )}
+            {tool.policy !== "deny" && (
+              <select className="wait" aria-label={`How long ${tool.name} waits for you`} title="How long it waits for your answer" value={tool.limit ?? ""}
+                onChange={(e) => void run(api("PUT", "/permissions", { server: server.id, tools: [tool.name], limit: e.target.value === "" ? null : Number(e.target.value) }))}>
+                <option value="">Waits as in general</option>
+                {[...new Set([0, 30, 60, 300, 900, 3600, ...(tool.limit ? [tool.limit] : [])])].sort((a, b) => a - b).map((s) => (
+                  <option key={s} value={s}>{s === 0 ? "Waits for ever" : `Waits ${s % 60 ? `${s} s` : `${s / 60} min`}`}</option>
+                ))}
               </select>
             )}
             <input type="checkbox" role="switch" aria-label={`Use ${tool.name}`} checked={tool.policy !== "deny"} onChange={(e) => set([tool], e.target.checked ? "on" : "deny")} />
