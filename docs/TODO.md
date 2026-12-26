@@ -68,6 +68,7 @@ E. - [x] The list of key features of an agent harness, below under "Features of 
 - [x] Seed: random unless one is given in the card or the preset. "Keep the last seed" compares two prompts or presets.
 - [x] A button to stop a picture, and one to run it again as it was.
 - [x] Detectors as a list, batches, variation, ids for prompts, "Review and Attach" and the tool `generate_image`.
+- [ ] Buttons to attach a picture to the next message, and ids for pictures: see 8k.
 - [ ] Try the tool and "Review and Attach" with a real model and the real Forge.
 
 ### 8. A patch tool, and no writing over changes the model has not seen (built on 26 Dec 2026)
@@ -191,6 +192,14 @@ The sizes are shares of what is free: context length, less system prompt, tools,
 - [ ] The bands only move when the chat is compacted, not with each message. Whenever something changes in the middle of the chat, LM Studio reads everything after it again. Measure that on the real model.
 - [ ] "What the model sees" and the context meter show the bands.
 
+**Pictures the model was shown** (asked for on 26 Dec 2026). Today, once the message with a generated picture is covered by the notes, the model no longer gets the picture. The notes only list an address, and no tool opens
+it, since `view_image` takes items of the Library. "Show to the model" on such an old picture changes nothing the model could see, but the button says that it is shown.
+
+- [ ] Everything above the line counts as gone for the model, and the page says so: an old picture reads "Not in the context any more", with "Attach to the next message" in place of "Show to the model" (see 8k).
+- [ ] The same for pictures the user sent, for results of tools, and where messages are left out because compaction is off.
+- [ ] The list in the notes names pictures by their id (8k), with a tool that lets the model look at one again.
+- [ ] A test: show a picture, compact, and check what is sent, what the page says and that it can be attached again.
+
 **What others do** (looked up on 26 Dec 2026, partly from descriptions by third parties, so check their code before copying anything):
 
 | Harness | Idea | For us |
@@ -208,6 +217,31 @@ Sources: [Pi](https://pi.dev/docs/latest/compaction), [OpenCode](https://opencod
 - [ ] The settings beside the chat get the same header as the Appearance view: the section one is in with its icon, buttons for the one before and after, dashes for how far one is, and its parts below. It is
       `SectionNav.tsx`, which the settings only use in its `brief` form, with a plain list of sections above it. The full form should take that list's place. Search, the choice between general and this chat, and
       the count of what a chat has of its own must stay.
+
+### 8k. Ids for pictures, and # tags in the message box (asked for on 26 Dec 2026)
+
+So that it is always clear which picture is meant, for the user and for the model. In this order:
+
+A. Ids
+- [ ] Each picture in a chat has a short id that stays: sent by the user, made by a plugin, or from a tool. Such as `fox-snow-2`, from the id of its prompt and a number, otherwise `img-7`. Kept with the picture, also in branches
+      and exports. Chats from before get them when they are opened.
+- [ ] The model reads the id right before each picture, and is told to use it. The page shows it at the picture, with copy.
+- [ ] When the model writes `[#fox-snow-2]`, the page makes it a link with a small picture that leads there.
+
+B. Attach to the message being written, as buttons at every picture (chat, "Generated", the large view)
+- [ ] **Attach as image**: the picture itself goes along, as if it was uploaded. Nothing is copied on the disk.
+- [ ] **Attach as reference**: only the id goes along, as a tag in the text. It costs a few tokens, for a picture the model still has.
+- [ ] If a reference names a picture the model does not have any more (compacted, left out, hidden), CalHarness sends the picture itself with that message and says so before sending. The model needs no tool for it.
+- [ ] A model that cannot see gets the id, the name and how the picture was made, and the user is told.
+
+C. Tags in the message box
+- [ ] `#` opens a list like `/` does: `#img:` for pictures of this chat with small previews, the newest first, found by id, title and prompt; `#lib:` for files of the Library of this workspace, with search, folders to step into,
+      and "Browse…" for a window with previews.
+- [ ] A chosen tag is a chip with a small picture or the icon of the file. Backspace takes it out as a whole, a click shows it large. The box is a plain text field today, so this needs either a layer above it or an
+      editor of its own: decide that first, with undo, pasting, spell checking and phones in mind.
+- [ ] A `#lib:` tag hands over the file as the paperclip does now: short texts in full, long ones with their start and the id to read on. Who may see what is checked by the server when it is sent, not by the page.
+- [ ] Text such as `#include`, `# Heading` or `#123` stays text. Only `#img:` and `#lib:` with something chosen become tags. Several tags in a message, also in queued and edited messages and in "Review and Attach".
+- [ ] Later with the same means: `#chat:`, `#prompt:` for a prompt by its id, `#file:` for a file of a mount.
 
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in
