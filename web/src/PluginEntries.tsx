@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "./api";
-import { Area, Dial, Input, NumberBox } from "./fields";
+import { Area, Dial, Input, NumberBox, within } from "./fields";
+import { sizeFields } from "./sizes";
 import type { PluginSetting } from "./types";
 import { Icon } from "./icons";
 import { Field, IconButton, Switch } from "./ui";
@@ -53,6 +54,8 @@ function summary(s: PluginSetting, entry: Entry, general: Record<string, unknown
   }).join(" · ");
 }
 
+export const rangeOf = (s: PluginSetting) => ({ min: s.min ?? -1e9, max: s.max ?? 1e9, step: s.step, whole: s.whole });
+
 function Fields({ plugin, colours, fields, entry, usual: known, general, choices, first, onChange }: { plugin: string; colours: PluginSetting["colours"]; fields: PluginSetting[]; usual: PluginSetting["usual"]; entry: Entry; general: Record<string, unknown>; choices: Choices; /** Stands before all others. */ first: ReactNode; onChange: (key: string, value: unknown) => void }) {
   const shown = (f: PluginSetting) => (!f.when || entry[f.when] === true) && Object.entries(f.only ?? {}).every(([by, of]) => of.includes(String(entry[by] ?? "")));
   const groups = [...new Set(fields.map((f) => f.group ?? ""))];
@@ -60,7 +63,7 @@ function Fields({ plugin, colours, fields, entry, usual: known, general, choices
       const save = (value: unknown) => onChange(f.key, value);
       const usual = String(instead(f, entry, known, general) ?? "").trim(), without = usual || f.empty || "";
       const size = f.type === "list" ? "wide list" : f.wide || f.type === "names" || f.type === "switch" ? "wide" : f.type === "number" && !f.bar ? "small" : undefined;
-      const range = { min: f.min ?? -1e9, max: f.max ?? 1e9, step: f.step, whole: f.whole }, offered = choices[f.from ?? ""] ?? [], own = String(entry[f.key] ?? "");
+      const range = rangeOf(f), pair = sizeFields(f.key, fields), offered = choices[f.from ?? ""] ?? [], own = String(entry[f.key] ?? "");
       return (
         <div key={f.key} className={size}>
           {f.type === "list" ? <EntryList plugin={plugin} setting={f} value={(entry[f.key] as Entry[]) ?? []} general={{}} choices={choices} onSave={(v) => save(v.length ? v : undefined)} />
@@ -69,7 +72,8 @@ function Fields({ plugin, colours, fields, entry, usual: known, general, choices
             : f.type === "names" ? <Names label={f.label} hint={f.hint} empty={f.empty} value={(entry[f.key] as string[]) ?? []} names={choices[f.from ?? ""] ?? []} onSave={(v) => save(v.length ? v : undefined)} />
               : (
                 <Field label={f.label} hint={f.hint}>
-                  {f.type === "number" ? <NumberBox optional {...range} placeholder={without} value={entry[f.key] as number | undefined} onSave={save} />
+                  {f.type === "number" ? <NumberBox optional {...range} placeholder={without} value={entry[f.key] as number | undefined} onSave={save}
+                    onSize={pair ? ((...size) => pair.forEach((half, i) => onChange(half.key, within(size[i], rangeOf(half))))) : undefined} />
                     : f.type === "choice" ? <select value={String(entry[f.key] ?? "")} onChange={(e) => save(e.target.value || undefined)}><option value="">{without || "Not chosen"}</option>{f.options?.map((o) => <option key={o}>{o}</option>)}</select>
                     : f.pick && offered.length ? <select value={own} onChange={(e) => save(e.target.value || undefined)}><option value="">{without || "Not chosen"}</option>{own && !offered.includes(own) && <option>{own}</option>}{offered.map((o) => <option key={o}>{o}</option>)}</select>
                         : f.type === "long" ? <Area rows={3} placeholder={without} spellCheck={false} value={String(entry[f.key] ?? "")} onSave={(v) => save(v.trim() ? v : undefined)} />

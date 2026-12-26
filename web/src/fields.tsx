@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ComponentPropsWithoutRef, type CSSProperties, type KeyboardEvent } from "react";
+import { sizeIn } from "./sizes";
 import { IconButton } from "./ui";
 
 type Text = { value: string | number; onSave: (value: string) => void };
@@ -36,11 +37,11 @@ export function within(value: number, { min, max, whole }: NumberRange): number 
 }
 
 type NumberBoxProps = NumberRange & {
-  value: number | undefined; onSave: (value: number | undefined) => void; /** An empty box means no value. Otherwise it goes back to the last one. */ optional?: boolean;
+  value: number | undefined; onSave: (value: number | undefined) => void; /** An empty box means no value. Otherwise it goes back to the last one. */ optional?: boolean; /** This box is one half of a size, and "960x1680" was pasted into it. */ onSize?: (width: number, height: number) => void;
 } & Omit<ComponentPropsWithoutRef<"input">, "value" | "min" | "max" | "step" | "type">;
 
 /** Takes only numbers. One outside the range becomes the nearest that is allowed. Saves when the reader is done. */
-export function NumberBox({ value, min, max, step = 1, whole, optional, onSave, onChange, ...rest }: NumberBoxProps) {
+export function NumberBox({ value, min, max, step = 1, whole, optional, onSave, onSize, onChange, ...rest }: NumberBoxProps) {
   const [text, setText] = useState(String(value ?? ""));
   const box = useRef<HTMLInputElement>(null);
   const now = { text, value, optional, onSave, range: { min, max, whole } };
@@ -58,6 +59,7 @@ export function NumberBox({ value, min, max, step = 1, whole, optional, onSave, 
     <input {...rest} ref={box} type="number" inputMode={whole ? "numeric" : "decimal"} min={min} max={max} step={step} title={`From ${min.toLocaleString()} to ${max.toLocaleString()}`} value={text}
       onBeforeInput={(e) => { const data = (e.nativeEvent as InputEvent).data; if (data?.length === 1 && !(whole ? /^[\d-]*$/ : /^[\d.,-]*$/).test(min < 0 ? data : data.replaceAll("-", "x"))) e.preventDefault(); }}
       onChange={(e) => { setText(e.target.value); onChange?.(e); }}
+      onPaste={(e) => { const size = onSize && sizeIn(e.clipboardData.getData("text")); if (size) { e.preventDefault(); setText(String(value ?? "")); onSize(...size); } }}
       onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
   );
 }

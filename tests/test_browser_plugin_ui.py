@@ -258,6 +258,21 @@ def test_presets_in_the_settings(page, client, forge_on, tmp_path):
     entry.get_by_label("Upscale by").press("Enter")
     page.wait_for_timeout(400)
     page.screenshot(path=SHOTS / "forge-preset.png")
+    # A size pasted into one half fills both, each within its range.
+    paste = lambda field, text: (page.evaluate("t => navigator.clipboard.writeText(t)", text), field.click(), page.keyboard.press("Control+v"))  # noqa: E731
+    paste(entry.get_by_label("Resize width to"), "1440 × 99999")
+    expect(entry.get_by_label("Resize width to")).to_have_value("1440")
+    expect(entry.get_by_label("Resize height to")).to_have_value("8192")
+    for label in ("Resize width to", "Resize height to"):
+        entry.get_by_label(label).fill("")
+        entry.get_by_label(label).press("Enter")
+    paste(entry.get_by_label("Height", exact=True), "832x1216")
+    expect(entry.get_by_label("Width", exact=True)).to_have_value("832")
+    expect(entry.get_by_label("Height", exact=True)).to_have_value("1216")
+    paste(entry.get_by_label("Width", exact=True), "960")  # One number is only for this box.
+    entry.get_by_label("Width", exact=True).fill("960")
+    entry.get_by_label("Height", exact=True).fill("")
+    entry.get_by_label("Height", exact=True).press("Enter")
     box.get_by_label("From a picture made with Forge").set_input_files(tmp_path / "made.png")
     expect(box.get_by_role("region", name="made")).to_be_visible()
     page.wait_for_timeout(400)

@@ -124,3 +124,4 @@
 - [x] Generated pictures in the Library (26 Dec 2026): each goes in a folder named after its plugin, such as "Forge", with its prompt as the description, also those from before. A picture can be deleted from its card or from "Generated", which takes it out of the chat, the Library and the disk.
 - [x] Open pages load themselves anew after a restart (26 Dec 2026), also after Ctrl+R in the terminal, but not while something in them is not saved (`web/src/restarts.ts`).
 - [x] Prompts in ordinary words have colours by what they are about, pictures fold with their card, presets read from a picture bring its negative prompt, and every tooltip in the app is drawn by CalHarness (26 Dec 2026).
+- [x] A size such as 960x1680, pasted into the width or height of a plugin's settings, fills both (26 Dec 2026).

@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useState } from "react";
 import { api } from "./api";
-import { Address, Area, Dial, Input, NumberBox } from "./fields";
-import { EntryList, Named, type Choices } from "./PluginEntries";
+import { Address, Area, Dial, Input, NumberBox, within } from "./fields";
+import { EntryList, Named, rangeOf, type Choices } from "./PluginEntries";
+import { sizeFields } from "./sizes";
 import type { Plugin, PluginList, PluginSetting } from "./types";
 import { Field, Group, Part, Switch } from "./ui";
 
@@ -15,16 +16,16 @@ export const pluginSection = (p: Plugin) => `plugin:${p.id}`;
 /** The headings inside a plugin's section, in the order they first appear. */
 export const pluginParts = (p: Plugin) => [...new Set(p.settings.map((s) => s.group ?? ""))];
 
-function Control({ setting: s, value, plugin, choices, onSave }: { setting: PluginSetting; value: unknown; plugin: Plugin; choices: Choices; onSave: (value: unknown) => void }) {
+function Control({ setting: s, value, plugin, choices, onSave, onSet }: { setting: PluginSetting; value: unknown; plugin: Plugin; choices: Choices; onSave: (value: unknown) => void; /** Several at once. */ onSet: (values: Record<string, unknown>) => void }) {
   if (s.type === "switch") return <Switch label={s.label} hint={s.hint} checked={value === true} onChange={onSave} />;
   if (s.type === "list") return <EntryList plugin={plugin.id} setting={s} value={value as never} general={plugin.values} choices={choices} onSave={onSave} />;
-  const range = { min: s.min ?? -1e9, max: s.max ?? 1e9, step: s.step, whole: s.whole };
+  const range = rangeOf(s), pair = sizeFields(s.key, plugin.settings);
   if (s.type === "number" && s.min !== undefined && s.max !== undefined && s.bar) return <Dial label={s.label} hint={s.hint} {...range} bar value={Number(value)} onSave={onSave} />;
   return (
     <Field label={s.label} hint={s.hint}>
       {s.type === "choice" ? <select value={String(value)} onChange={(e) => onSave(e.target.value)}>{s.options?.map((o) => <option key={o}>{o}</option>)}</select>
         : s.type === "long" ? <Area rows={2} value={String(value)} onSave={onSave} />
-          : s.type === "number" ? <NumberBox {...range} value={Number(value)} onSave={onSave} />
+          : s.type === "number" ? <NumberBox {...range} value={Number(value)} onSave={onSave} onSize={pair ? ((...size) => onSet(Object.fromEntries(pair.map((half, i) => [half.key, within(size[i], rangeOf(half))])))) : undefined} />
           : s.type === "url" ? <Address value={String(value)} onSave={onSave} />
             : s.from ? <Named names={choices[s.from] ?? []} value={String(value)} onSave={onSave} /> : <Input value={String(value)} spellCheck={false} onSave={onSave} />}
     </Field>
@@ -58,7 +59,7 @@ function PluginSettings({ plugin: p, chat, general, run }: { plugin: Plugin; cha
             const changed = !!chat && p.own.settings?.[s.key] !== undefined;
             return (
               <div key={s.key} className={`own ${chat ? "here" : "general"} ${changed ? "changed" : ""}`}>
-                <Control setting={s} value={p.values[s.key]} plugin={p} choices={lists} onSave={(value) => run("PATCH", `/${p.id}`, { settings: { [s.key]: value } })} />
+                <Control setting={s} value={p.values[s.key]} plugin={p} choices={lists} onSave={(value) => run("PATCH", `/${p.id}`, { settings: { [s.key]: value } })} onSet={(settings) => run("PATCH", `/${p.id}`, { settings })} />
                 {changed && (
                   <p className="level">Only in this chat. In general: <b>{said(general?.values[s.key])}</b>
                     <button type="button" className="link" onClick={() => run("PATCH", `/${p.id}`, { settings: { [s.key]: null } })}>Use general</button></p>

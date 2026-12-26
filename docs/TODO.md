@@ -316,6 +316,8 @@ Today the field uses the browser's own list of suggestions. It cannot be styled,
 - [ ] The search finds words in any order, in the folder too: "nova int8". The one in use is marked, those used last or in other presets come first.
 - [ ] As wide as the field at least, never cut off by the dialog, and usable on a phone.
 - [ ] A name that is not in the list can still be typed, for when Forge is not running. The list says so, and has "Look again".
+- [ ] **Low priority:** the same list for samplers and schedule types, in presets, detectors and "Without a preset". Their names already come from Forge, but only show as the browser's suggestions, so the fields look like plain text.
+      A real dropdown, with those that are usual for the type of model first, and a sign when Forge could not be asked.
 - [ ] One component for every setting of a plugin with `from`, so also VAE and text encoder, refiner, upscaler, sampler, schedule type and detectors.
 
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
