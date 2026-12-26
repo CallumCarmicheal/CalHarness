@@ -261,6 +261,44 @@ C. Tags in the message box
 - [ ] The prefix `forge` comes from the plugin (a key in its plugin.json), so other plugins that make something can bring their own. A plugin cannot take a prefix that is in use.
 - [ ] Text such as `#include`, `# Heading` or `#123` stays text. Only a known prefix with something chosen becomes a tag. Several tags in a message, also in queued and edited messages and in "Review and Attach".
 
+### 8l. A better editor for texts in the Library (asked for on 26 Dec 2026)
+
+Today a text opens in a plain box in the narrow side panel, also one of 270,000 characters, with the name cut off and the raw markdown running to the edge.
+
+A. The editor
+- [ ] Room to work: a button that opens the text large, over the whole window, with the list of versions beside it. The box in the side panel stays for small changes and fills the height that is left.
+- [ ] Markdown with colours for headings, links, lists and code, and code files with the colours of `Code`. Numbers of the lines for code.
+- [ ] Beside it, or in turn in a narrow window: what it looks like, scrolling along.
+- [ ] The headings as a list to jump to. Links to a heading of the same text (`[Genre](#02--genre-and-visual-identity)`) work, in the view and in the editor.
+- [ ] Find and replace, a bar with the usual markdown buttons, characters and words, and about how many tokens it costs the model.
+- [ ] The name and the folder as two fields, so that a long path does not hide the name.
+- [ ] Unsaved text: marked as such, kept in the browser until it is saved, and a question before it is lost. If the model changed the item meanwhile, both are shown in place of writing over it.
+- [ ] What changed between two versions, with the colours of the patch view.
+- [ ] Must stay quick with a text of a million characters. Decide first between a ready editor (CodeMirror 6: size, licence, fits our CSP) and a layer over the text box. The message box needs the same decision for its tags (8k).
+
+B. The summary
+- [ ] A button at the summary: "Write a summary", or "Write it again". It shows how far it is, with a stop. Today this is only in the right-click menu of the list, and an item without a summary says nothing about it.
+- [ ] A button at "One sentence about it" that suggests one, to be taken or changed. That field belongs to the user, so nothing is written there by itself.
+- [x] Items without a summary get one by themselves after 5 quiet minutes (`describing.py`, on by default, minutes in the settings). It needs a model that is loaded, and never loads one.
+- [ ] Say why nothing happens: no model loaded, another program uses LM Studio, the model cannot see pictures, failed three times (with "Try again"), or turned off.
+- [ ] Very long texts: at most 8 pieces of 6,000 tokens are read, so of 270,000 characters some parts are left out. Say so at the summary, and offer to read all of it when the user starts it by hand.
+
+### 8m. Tasks: what the app does by itself (asked for on 26 Dec 2026)
+
+A view on the right for all work that nobody waits for, in one list. Built on what is there; each kind of work tells the same few things: what, for what, state, how far, since when, why it waits.
+
+- [ ] **Running, waiting, finished, failed**, with a count at the button in the strip while something runs or has failed.
+- [ ] What belongs in it: summaries of the Library, summaries of thoughts and work, titles, recaps, suggestions, notes of compaction, pictures from Forge and other jobs of plugins, messages that wait in a queue, and
+      later memories (8c), agents and the importer (8b).
+- [ ] For each: **start now**, stop, try again, leave out, and go to where it belongs. For a kind: start all, pause, and the setting that turns it off.
+- [ ] Why something waits, in words: "Starts after 3 more quiet minutes", "No model is loaded", "Waits for the reply in …", "Forge is busy with something else".
+- [ ] The order: what the user waits for always comes first, as today. What was started by hand goes before what starts by itself. One request at a time to LM Studio, unless its settings say otherwise.
+- [ ] Waiting work outlives a restart. What was cut off is shown as such, with "Run it again" where it can go on (Forge) and by itself where it does already (summaries of the Library).
+- [ ] What it cost: time, tokens and power, from the numbers of the monitor. The monitor stays the place for single requests.
+- [ ] Each user sees their own. Work of others counts as "something else" without its name.
+- [ ] Also in the command palette (`/tasks`), and "Restart CalHarness" shows the same list of what would be cut off.
+- [ ] First step: the list with the Library's summaries and Forge, with start now and stop. Then the others, one after another.
+
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in
 WebAssembly, run by Wasmtime from Python in a worker process that CalHarness starts and stops itself. No browser, Node or Docker, and it works
