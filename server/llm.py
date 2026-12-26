@@ -181,6 +181,10 @@ class LMStudio:
         config = instances[0].get("config", {}) if instances else {}
         return {
             "id": instances[0]["id"] if instances else entry["key"],
+            "key": entry["key"],
+            "instances": [{"id": i["id"], "config": i.get("config") or {}} for i in instances],
+            "size": entry.get("size_bytes"),
+            "quantization": (entry.get("quantization") or {}).get("name"),
             "name": entry.get("display_name") or entry["key"],
             "loaded": bool(instances),
             "context_length": config.get("context_length"),
@@ -193,6 +197,27 @@ class LMStudio:
             } if instances else None,
             "can_skip_thinking": "off" in ((capabilities.get("reasoning") or {}).get("allowed_options") or []),
         }
+
+    async def load(self, base_url: str, model: str, options: dict[str, Any]) -> dict[str, Any]:
+        """Takes as long as reading the file does. Only ever asked for by a click of the user."""
+        return await self._change(base_url, "load", {"model": model, **options, "echo_load_config": True})
+
+    async def unload(self, base_url: str, instance: str) -> None:
+        await self._change(base_url, "unload", {"instance_id": instance})
+
+    async def _change(self, base_url: str, what: str, body: dict[str, Any]) -> dict[str, Any]:
+        try:
+            response = await self._client.post(f"{self.native_url(base_url)}/{what}", headers=self._headers(), json=body)
+        except httpx2.HTTPError as error:
+            raise LLMError("unreachable", f"LM Studio is not reachable at {base_url}.") from error
+        if response.status_code == 404 and "model" not in response.text.lower():
+            raise LLMError("llm_error", f"This version of LM Studio cannot {what} a model from outside.")
+        if response.status_code >= 300:
+            raise LLMError("llm_error", f"LM Studio could not {what} the model: {_error_text(response.text)}")
+        try:
+            return response.json()
+        except ValueError:
+            return {}
 
     async def stream(self, base_url: str, body: dict[str, Any], what: str = "Reply",
                      on_reading: Callable[[dict], None] | None = None) -> AsyncIterator[tuple[str, Any]]:

@@ -354,6 +354,13 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
   title, recap or suggestions, and is deleted with its chat.
 - `with_context` copies the chat up to the call. All that is above the task is then sent byte for byte as before, tools too, so LM Studio's cache is used again.
 
+## Models in LM Studio, and variables
+
+- `server/models.py` loads and unloads through LM Studio's own API (`POST /api/v1/models/load` and `/unload`). Only a click of the user does this, never the
+  app or a tool. It is refused while a reply is written. What is left out of the options is decided by LM Studio. The last choice per model is in `load_options`.
+- `server/variables.py` fills in `{{date}}` and the like in the system prompt. Every value comes from the chat itself (`created_at`, its model), so the prompt stays
+  the same for as long as the chat lives. A copy of a chat keeps `created_at` for that reason. Unknown names stay as they were written.
+
 ## Settings before the start, and releases
 - `.env` in the main folder: `CALHARNESS_PORT` and `CALHARNESS_DATA`. What the start itself sets counts more. `.env.example` is the version for others.
 - `publish.bat` builds the page and runs `scripts/publish.py`, which packs a fixed list of files into `release/CalHarness-<version>-<commit>.zip`, with its files at

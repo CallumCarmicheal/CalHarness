@@ -5,16 +5,6 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-### 4. Controls for the model in LM Studio
-- Load and unload from the app, with context length, batch size, flash attention, experts and where the KV cache lives
-  (`POST /api/v1/models/load` and `/unload`). Show what a loaded model was given.
-- Loading changes the user's VRAM, so only ever on a click.
-
-### 5. Variables in the system prompt
-- `{{date}}` and the like, with a list of them next to the box and a look at the result.
-- The start of the prompt must stay the same, or everything is read again. So a value is filled in when a chat starts and then stays. The time of day is
-  already sent with each message.
-
 ### 6. More kinds of files
 - Upload files and large .txt files as attachments, beyond what fits in a request.
 

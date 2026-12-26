@@ -3,6 +3,7 @@ import { chime, setNotice, wantsNotice } from "./attention";
 import { api } from "./api";
 import type { Appearance } from "./appearance";
 import { StepsSettings } from "./AppearancePage";
+import { PromptBox } from "./PromptBox";
 import { ModelPicker } from "./ModelPicker";
 import { Address, Area, Dial, Input, NumberBox, within, type NumberRange } from "./fields";
 import { ChatServers } from "./ChatServers";
@@ -110,7 +111,7 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
           {(value, save) => <Field label={here ? "Model of this chat" : "Default model"}><ModelPicker value={value} models={models} empty="Whichever is loaded" onChange={save} /></Field>}
         </PerChat>
         <PerChat of="system_prompt" level={level} show={(v) => (v.trim() ? `${v.trim().slice(0, 80)}${v.trim().length > 80 ? "…" : ""}` : "Empty")}>
-          {(value, save) => <Field label="System prompt"><Area rows={5} value={value} onSave={save} /></Field>}
+          {(value, save) => <PromptBox label="System prompt" chat={here ? level.chat!.id : null} value={value} onSave={save} />}
         </PerChat>
         <PerChat of="turn_context" level={level}>
           {(value, save) => <Switch label="Tell the model the date and time" hint="Added to your message when an hour has passed or the day has changed." checked={value} onChange={save} />}

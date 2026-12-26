@@ -380,7 +380,7 @@ class Agent:
         in_library = bool(covered) and not chat["temporary"] and await self.sources.offers(chat, LIBRARY, "view_item")
         own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"], not in_library)} if covered else {}
         toolbox, known = await self.toolbox(settings, chat, model, own), await self.model(settings, model)
-        sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"))), toolbox.definitions()
+        sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"), model)), toolbox.definitions()
         body = {"model": model, **sampling_params(settings["sampling"])}
         if tools:
             body["tools"] = tools

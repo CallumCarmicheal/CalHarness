@@ -18,6 +18,7 @@ import { PluginGroups } from "./PluginsView";
 import { SettingsDialog, type Place } from "./SettingsDialog";
 import { SessionView } from "./SessionView";
 import { ContextMenus, type MenuItem } from "./ContextMenu";
+import { ModelsDialog } from "./ModelsDialog";
 import { TitleDialog } from "./TitleDialog";
 import { ChatView, MonitorSettings, SettingsGroups } from "./SettingsViews";
 import { THEMES } from "./themes";
@@ -83,6 +84,7 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [allSettings, setAllSettings] = useState<Place | null>(null);
+  const [managing, setManaging] = useState(false);
   const [retitling, setRetitling] = useState<Chat | null>(null);
   const [dialog, setDialog] = useState<"context" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -521,6 +523,7 @@ export function App() {
       { id: "wrap", slash: ["wrap"], group, title: "Wrap long lines in code", icon: "wrap", on: look.wrapCode, words: "word code lines", quiet: true, run: () => put({ wrapCode: !look.wrapCode }) },
       { id: "monitor", slash: ["monitor"], group, title: monitor ? "Close the monitor" : "Open the monitor", icon: "pulse", words: "gpu speed power cost", run: bare(toggleMonitor) },
       { id: "library", slash: ["library", "files"], group, title: "Open the Library", icon: "library", words: "files documents attachments notes", run: show("library") },
+      { id: "models", slash: ["load", "unload"], group, title: "Load or unload models", icon: "box", words: "lm studio vram context length", run: () => setManaging(true) },
       { id: "settings", slash: ["settings", "config"], group, title: "Settings", icon: "gear", run: () => openSettings() },
       { id: "settings-side", group, title: "Settings beside the chat", icon: "panel", words: "dock sidebar", quiet: true, run: show("settings") },
       { id: "chat-list", group, title: sidebarOpen ? "Hide the chat list" : "Show the chat list", icon: "sidebar", words: "sidebar", quiet: true, run: bare(() => setSidebarOpen(!sidebarOpen)) },
@@ -640,7 +643,7 @@ export function App() {
             {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
             <Composer commands={commands} onChatText={importText} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
               sendKey={look.sendKey} size={sizeNow} blind={activeModel?.vision === false}>
-              <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus}
+              <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus} onManage={() => setManaging(true)}
                 onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />
               {state?.working && (
                 <span className="working" role="status">
@@ -697,6 +700,8 @@ export function App() {
             </>
           )} />
       )}
+      {managing && settings && <ModelsDialog models={models} settings={settings} loading={status?.loading ?? null} onClose={() => setManaging(false)}
+        onChanged={() => { loadStatus(); api<Settings>("GET", "/settings").then(setSettings, () => {}); }} />}
       {retitling && <TitleDialog chat={retitling} onRename={(title) => rename(retitling, title)} onClose={() => setRetitling(null)} />}
       {!!importing.length && <ImportDialog files={importing} onImport={(chats, post) => void runImport(chats, post)} onClose={() => setImporting([])} />}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}

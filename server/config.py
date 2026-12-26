@@ -67,6 +67,7 @@ class Config:
 DEFAULT_SETTINGS = {
     "lmstudio_url": "http://localhost:1234/v1",
     "default_model": "",
+    "load_options": {},  # How the user loaded each model last, by its key.
     "system_prompt": "",
     "sampling": {},
     "ui_mode": "auto",

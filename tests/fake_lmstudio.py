@@ -291,11 +291,31 @@ async def completions(request: Request):
     return StreamingResponse(stream(), media_type="text/event-stream")
 
 
+LOADED = {name: {"context_length": 8192} for name in MODELS}  # Tests that change it put it back.
+
+
+async def load(request: Request):
+    body = await request.json()
+    request.app.state.changes.append(("load", body))
+    if body["model"] == "fake-hopeless":
+        return JSONResponse({"error": {"message": "Not enough memory"}}, status_code=500)
+    await asyncio.sleep(0.6)
+    LOADED[body["model"]] = {"context_length": 4096, **{k: v for k, v in body.items() if k not in ("model", "echo_load_config")}}
+    return JSONResponse({"type": "llm", "instance_id": body["model"], "load_time_seconds": 0.6, "status": "loaded", "load_config": LOADED[body["model"]]})
+
+
+async def unload(request: Request):
+    body = await request.json()
+    request.app.state.changes.append(("unload", body))
+    LOADED.pop(body["instance_id"], None)
+    return JSONResponse({"instance_id": body["instance_id"]})
+
+
 async def native_models(request: Request):
     return JSONResponse({"models": [
         {
             "type": "llm", "key": name, "display_name": name.replace("-", " ").title(),
-            "loaded_instances": [{"id": name, "config": {"context_length": 8192}}],
+            "loaded_instances": [{"id": name, "config": LOADED[name]}] if name in LOADED else [], "size_bytes": 4_000_000_000, "quantization": {"name": "Q4_K_S"},
             "max_context_length": 32768, "capabilities": {"vision": True, "trained_for_tool_use": True, "reasoning": {"allowed_options": ["on"] if name == "fake-restart" else ["off", "on"]}},
         } for name in MODELS
     ] + [{"type": "embedding", "key": "embed", "display_name": "Embed", "loaded_instances": []}]})
@@ -308,10 +328,13 @@ async def models(request: Request):
 def create_fake() -> Starlette:
     app = Starlette(routes=[
         Route("/api/v1/models", native_models),
+        Route("/api/v1/models/load", load, methods=["POST"]),
+        Route("/api/v1/models/unload", unload, methods=["POST"]),
         Route("/v1/models", models),
         Route("/v1/chat/completions", completions, methods=["POST"]),
     ])
     app.state.requests = []
+    app.state.changes = []
     app.state.active = app.state.most_active = 0
     return app
 

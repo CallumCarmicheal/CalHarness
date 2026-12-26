@@ -28,7 +28,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, chat_tools, context, library, lmstudio_chat, mcp_config, media, outbox, store, temporary, transfer
+from . import attachments, chat_tools, context, library, lmstudio_chat, mcp_config, media, models, outbox, store, temporary, transfer, variables
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -126,6 +126,7 @@ class Api:
         self.agent.plugin_prompts = self.plugins.prompts
         self.plugins.review = self._review
         self.library = LibraryApi(self.db, config, body_of, self.tidy)
+        self.models = models.Models(self.agent, body_of)
         self.drafts: Counter[str] = Counter()  # Images that were added to a message which is not sent yet.
 
     # --- files nothing uses any more --------------------------------------
@@ -160,9 +161,16 @@ class Api:
         settings = await self.db.run(store.get_settings)
         try:
             models = await self.agent.list_models(settings)
-            return JSONResponse({"connected": True, "models": models, "error": None, "currency": currency()})
+            return JSONResponse({"connected": True, "models": models, "error": None, "currency": currency(), "loading": self.models.loading})
         except LLMError as error:
             return JSONResponse({"connected": False, "models": [], "error": str(error), "currency": currency()})
+
+    async def list_variables(self, request: Request) -> Response:
+        """What can stand in a system prompt, with the values for this chat, or for one that starts now."""
+        id = request.query_params.get("chat")
+        chat = await self.db.run(store.get_chat, id) if id else None
+        model = (chat or {}).get("model") or (await self.db.run(store.get_settings))["default_model"] or next((m["id"] for m in self.agent.models.values() if m["loaded"]), "")
+        return JSONResponse(variables.listed(chat, model))
 
     async def about(self, request: Request) -> Response:
         return JSONResponse({**await asyncio.to_thread(about), "data": str(self.config.data_dir)})
@@ -950,6 +958,8 @@ class Api:
             Route("/", self.index),
             Route("/live", self.live),
             Route("/api/status", self.status),
+            Route("/api/variables", self.list_variables),
+            *self.models.routes(),
             Route("/api/settings", self.get_settings),
             Route("/api/settings", self.patch_settings, methods=["PATCH"]),
             Route("/api/chats", self.list_chats),
@@ -1086,7 +1096,7 @@ def create_app(config: Config) -> Starlette:
         middleware=[Middleware(LocalOnly, port=config.port), Middleware(WhereItLives, db=api.db)],
         exception_handlers={
             store.NotFound: failure(404), store.Invalid: failure(400), ConfigError: failure(400), PluginError: failure(400),
-            attachments.Rejected: failure(400), transfer.BadFile: failure(400), Busy: failure(409), HTTPException: http_error,
+            attachments.Rejected: failure(400), transfer.BadFile: failure(400), Busy: failure(409), LLMError: failure(502), HTTPException: http_error,
         },
         lifespan=lifespan,
         max_body_size=MAX_BODY,

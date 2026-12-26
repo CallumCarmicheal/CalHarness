@@ -126,11 +126,15 @@ export type Chat = {
   /** The tool call that waits for the user. */ waits_for?: string | null;
 };
 
-export type Model = { id: string; name: string; loaded: boolean | null; context_length: number | null; vision?: boolean | null;
+export type Model = { id: string; name: string; loaded: boolean | null; context_length: number | null; vision?: boolean | null; max_context_length?: number | null;
+  /** The name to load it by, and what is loaded of it. Only from LM Studio itself. */ key?: string; instances?: { id: string; config: Record<string, unknown> }[]; size?: number | null; quantization?: string | null;
   /** How it is loaded. */ details?: { engine: string | null; architecture: string | null; size: number | null; quantization: string | null; config: Record<string, unknown> } | null };
-export type Status = { /** Of the region set in the system. */ currency?: string; connected: boolean; models: Model[]; error: string | null };
+export type Status = { /** Of the region set in the system. */ currency?: string; connected: boolean; models: Model[]; error: string | null; loading?: { key: string; name: string; since: number } | null };
+/** What is left out is decided by LM Studio. */
+export type LoadOptions = { context_length?: number; eval_batch_size?: number; num_experts?: number; flash_attention?: boolean; offload_kv_cache_to_gpu?: boolean };
 
 export type Settings = {
+  load_options: Record<string, LoadOptions>;
   lmstudio_url: string;
   default_model: string;
   system_prompt: string;

@@ -524,6 +524,8 @@ def branch_chat(c: Conn, message_id: str) -> dict[str, Any]:
 
 def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title: str) -> dict[str, Any]:
     chat = create_chat(c, title=title, **{k: source[k] for k in ("system_prompt", "model", "ui_mode", "sampling", "servers", "overrides")})
+    # It goes on where that one was, and the start of its prompt may hold the day it began.
+    c.execute("UPDATE chats SET created_at = ? WHERE id = ?", (source["created_at"], chat["id"]))
     parent = None
     for old in path:
         status = "stopped" if old["status"] == "streaming" else old["status"]

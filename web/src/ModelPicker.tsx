@@ -5,9 +5,9 @@ import type { Model } from "./types";
 type Row = { id: string; name: string; detail: string; model?: Model; group: string };
 
 /** A short name is often shared by several versions, so the id is always shown too. */
-export function ModelPicker({ value, models, empty, placeholder = "Choose a model", label, onChange, onOpen, ask = 0 }: {
+export function ModelPicker({ value, models, empty, placeholder = "Choose a model", label, onChange, onOpen, onManage, ask = 0 }: {
   value: string; models: Model[]; /** The name of "no fixed model", if that can be chosen. */ empty?: string; placeholder?: string; label?: string;
-  onChange: (id: string) => void; onOpen?: () => void; /** Opens the list when it goes up. */ ask?: number;
+  onChange: (id: string) => void; onOpen?: () => void; /** Loading and unloading. */ onManage?: () => void; /** Opens the list when it goes up. */ ask?: number;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -85,6 +85,7 @@ export function ModelPicker({ value, models, empty, placeholder = "Choose a mode
           ))}
           {!rows.length && <p className="hint">{models.length ? `No model matches “${query}”.` : "LM Studio has no models."}</p>}
         </div>
+        {onManage && <button type="button" className="manage" onClick={() => { list.current!.hidePopover(); onManage(); }}><Icon name="sliders" size={14} />Load or unload models…</button>}
       </div>
     </span>
   );

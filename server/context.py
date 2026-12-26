@@ -16,6 +16,7 @@ from datetime import datetime
 from functools import cache
 from typing import Any
 
+from . import variables
 from .config import ROOT
 from .tools import Toolbox
 
@@ -77,6 +78,7 @@ class Source:
     chat: dict[str, Any]
     toolbox: Toolbox | None = None
     plugins: str = ""
+    model: str = ""
 
     @property
     def ui_mode(self) -> str:
@@ -85,7 +87,7 @@ class Source:
     @property
     def user_prompt(self) -> str:
         own = self.chat.get("system_prompt")
-        return own if own is not None else self.settings["system_prompt"]
+        return variables.fill(own if own is not None else self.settings["system_prompt"], self.chat, self.model)
 
 
 @dataclass(frozen=True)
