@@ -494,23 +494,23 @@ def test_the_light_behind_the_chat_goes_after_the_mouse(page, client):
     for kind in ("Dots", "Grid", "Lines", "Weave", "Glow"):
         box.get_by_role("radio", name=kind, exact=True).check(force=True)
         if kind == "Dots":
-            expect(page.locator(".follow")).to_have_count(0)  # Only for those who want it.
+            expect(page.locator(".mouse-light")).to_have_count(0)  # Only for those who want it.
             switch.click()
         page.mouse.move(400, 300)
         page.mouse.move(640, 620, steps=6)
-        expect(page.locator(".follow")).to_have_class(re.compile("near"))
-        near = "(() => { const b = document.querySelector('.follow'), r = b.getBoundingClientRect(), m = new DOMMatrix(getComputedStyle(b.children[0]).transform); return Math.hypot(m.e + r.left - 640, m.f + r.top - 620) < 2 })()"
+        expect(page.locator(".mouse-light")).to_have_class(re.compile("near"))
+        near = "(() => { const b = document.querySelector('.mouse-light'), r = b.getBoundingClientRect(), m = new DOMMatrix(getComputedStyle(b.children[0]).transform); return Math.hypot(m.e + r.left - 640, m.f + r.top - 620) < 2 })()"
         assert any(page.evaluate(near) or page.wait_for_timeout(100) for _ in range(50))
         if kind != "Glow":  # The lit pattern lies exactly on the one behind it.
-            assert page.evaluate("(() => { const a = document.querySelector('.follow b').getBoundingClientRect(), m = document.querySelector('.follow').getBoundingClientRect(); return Math.hypot(a.x - m.x, a.y - m.y) + Math.abs(a.width - m.width) + Math.abs(a.height - m.height) })()") < 1
+            assert page.evaluate("(() => { const a = document.querySelector('.mouse-light b').getBoundingClientRect(), m = document.querySelector('.mouse-light').getBoundingClientRect(); return Math.hypot(a.x - m.x, a.y - m.y) + Math.abs(a.width - m.width) + Math.abs(a.height - m.height) })()") < 1
         page.wait_for_timeout(500)
         page.screenshot(path=SHOTS / f"follow-{kind.lower()}.png")
     page.get_by_placeholder("Write a message").click()  # It is never in the way.
     page.mouse.move(5, 5)
-    expect(page.locator(".follow")).not_to_have_class(re.compile("near"))
+    expect(page.locator(".mouse-light")).not_to_have_class(re.compile("near"))
     page.emulate_media(reduced_motion="reduce")
     box.get_by_role("radio", name="Dots", exact=True).check(force=True)
-    expect(page.locator(".follow")).to_have_count(0)
+    expect(page.locator(".mouse-light")).to_have_count(0)
 
 
 def test_the_wheel_in_the_settings_window(page, client):
@@ -548,3 +548,49 @@ def test_the_list_of_settings_follows_the_reader(page, client):
     content.evaluate("e => e.scrollTo(0, 0)")
     expect(now).to_contain_text("LM Studio connection")
     expect(now).to_be_in_viewport(ratio=0.95)
+
+
+def test_the_sidebar_says_where_you_are(page, client):
+    box = view(page, "Appearance")
+    nav = box.get_by_role("navigation", name="Sections of this view")
+    here, part = nav.get_by_role("button", name="Section:"), nav.locator(".parts [aria-current]")
+    expect(here).to_contain_text("Colours and theme")
+    expect(part).to_have_text("Theme")
+    nav.get_by_role("button", name="Behind the chat").click()
+    expect(box.get_by_role("heading", name="Behind the chat")).to_be_in_viewport()
+    expect(part).to_have_text("Behind the chat")
+    page.screenshot(path=SHOTS / "sidebar-nav.png")
+    here.click()
+    page.get_by_role("menuitemradio", name="Message display").or_(page.get_by_role("menuitem", name="Message display")).click()
+    expect(here).to_contain_text("Message display")
+    expect(box.get_by_role("heading", name="Message display")).to_be_in_viewport()
+    nav.get_by_role("button", name="Next section").click()
+    expect(here).to_contain_text("Thinking and tool calls")
+    # It goes along when the reader scrolls.
+    box.locator(".page").hover()
+    page.mouse.wheel(0, -20000)
+    expect(here).to_contain_text("Colours and theme")
+    expect(part).to_have_text("Theme")
+    expect(nav.get_by_role("button", name="Section before this one")).to_be_disabled()
+    page.mouse.wheel(0, 20000)
+    expect(nav.get_by_role("button", name="Next section")).to_be_disabled()
+    # A view without sections has none.
+    page.get_by_role("toolbar", name="Right sidebar").get_by_role("button", name="Session").click()
+    expect(page.get_by_role("navigation", name="Sections of this view")).to_have_count(0)
+
+
+def test_the_library_of_the_workspace_at_hand(page, client):
+    work = client.call("POST", "/api/workspaces", {"name": "Work"})["workspaces"][-1]["id"]
+    client.call("POST", "/api/library", {"name": "home.md", "text": "a"})
+    client.call("POST", f"/api/library?workspace={work}", {"name": "work.md", "text": "b"})
+    page.reload()
+    box = view(page, "Library")
+    expect(box.get_by_role("button", name="home.md").first).to_be_visible()
+    expect(box.get_by_text("work.md")).to_have_count(0)
+    box.get_by_role("button", name="More for home.md").click()
+    page.get_by_role("menuitem", name="Move to Work").click()
+    expect(box.get_by_text("home.md")).to_have_count(0)
+    page.evaluate("id => localStorage.setItem('workspace', id)", work)
+    page.reload()
+    for name in ("home.md", "work.md"):
+        expect(box.get_by_text(name)).to_be_visible()

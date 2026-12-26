@@ -62,6 +62,19 @@ def test_queue(page, client):
     expect(page.locator("article.user").nth(1)).to_contain_text("first question, better")
 
 
+def test_send_now(page, client):
+    say(page, "hold on, slow story")
+    expect(page.get_by_role("button", name="Stop (Esc)")).to_be_visible()
+    say(page, "first question")
+    say(page, "urgent question")
+    bar = page.get_by_role("region", name="Queue")
+    expect(bar.get_by_role("listitem")).to_have_count(2)
+    page.screenshot(path=SHOTS / "queue-now.png")
+    bar.get_by_role("button", name="Send now: urgent").click()
+    expect(page.locator("article.user").nth(1)).to_contain_text("urgent question")
+    expect(page.locator("article.user").nth(2)).to_contain_text("first question", timeout=20_000)
+
+
 def test_long_paste_becomes_a_file(page, client):
     box = page.get_by_role("textbox", name="Message")
     paste(page, "short text")

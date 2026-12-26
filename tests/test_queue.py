@@ -70,6 +70,30 @@ def test_pause_and_stop(client):
     assert client.state(chat)["chat"]["queue_paused"] == ""
 
 
+def test_send_now_stops_the_reply(client):
+    chat = client.new_chat()
+    client.send(chat, "slow story", wait=False)
+    later(client, chat, "one")
+    urgent = later(client, chat, "urgent")
+    deadline = time.time() + 10
+    while not text_of(client.state(chat)["messages"][-1]) and time.time() < deadline:
+        time.sleep(0.02)
+    client.call("POST", f"/api/queue/{urgent}/send")
+    # What was written stays, and the rest of the queue goes on by itself.
+    assert settled(client, chat) == ["slow story", "urgent", "one"]
+    replies = [m for m in path_of(client.state(chat)) if m["role"] == "assistant"]
+    assert [m["status"] for m in replies] == ["stopped", "done", "done"] and text_of(replies[0])
+    client.call("POST", f"/api/queue/{urgent}/send", expect=404)
+    # A queue that the user paused stays paused.
+    client.send(chat, "slow story", wait=False)
+    later(client, chat, "waits")
+    urgent = later(client, chat, "again urgent")
+    client.call("PATCH", f"/api/chats/{chat}/queue", {"paused": True})
+    client.call("POST", f"/api/queue/{urgent}/send")
+    client.wait(chat)
+    assert queue_of(client, chat) == ["waits"] and client.state(chat)["chat"]["queue_paused"] == "user"
+
+
 def test_a_failed_reply_pauses(client):
     chat = client.new_chat()
     client.send(chat, "slow drop story", wait=False)

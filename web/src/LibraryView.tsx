@@ -1,17 +1,17 @@
-import { createContext, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api } from "./api";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api, api as everywhere } from "./api";
 import { Code } from "./Code";
 import { Area, Input } from "./fields";
 import { Icon } from "./icons";
 import { Markdown } from "./Markdown";
-import type { Attachment, Chat } from "./types";
+import type { Attachment, Chat, Workspace } from "./types";
 import { IconButton, Menu, Picture, Switch, type ConfirmRequest } from "./ui";
 import type { MenuItem } from "./ContextMenu";
 import { ago } from "./unread";
 import { fileData } from "./upload";
 
 export type LibraryItem = {
-  id: string; path: string; kind: "text" | "image"; about: string; /** Written by the model while nothing else was to do, of the version `summary_of`. */ summary: string; tags: string; summary_of: string | null; origin: "attached" | "user" | "model"; chat_id: string | null; chat_title: string | null;
+  id: string; workspace_id: string; path: string; kind: "text" | "image"; about: string; /** Written by the model while nothing else was to do, of the version `summary_of`. */ summary: string; tags: string; summary_of: string | null; origin: "attached" | "user" | "model"; chat_id: string | null; chat_title: string | null;
   created_at: number; updated_at: number; deleted_at: number | null; version: string; size: number; start: string; by: "user" | "model"; versions: number; url: string | null;
 };
 type Shown = LibraryItem & { text: string | null; history: { id: string; size: number; by: "user" | "model"; created_at: number }[] };
@@ -33,11 +33,16 @@ const plural = (n: number, what: string) => `${n.toLocaleString()} ${what}${n ==
 type Props = {
   /** The item that is open. */ open: string | null; onOpen: (id: string | null) => void;
   /** Changes when the model may have changed something. */ stamp: string;
+  /** Whose Library. Each workspace has its own. */ workspace: Workspace; /** The others of this user, to move something there. */ others: Workspace[];
   chat: Chat | null; onSaveChat: (changes: Partial<Chat>) => void;
   onError: (text: string) => void; onConfirm: (request: ConfirmRequest) => void; onChat: (id: string) => void;
 };
 
-export function LibraryView({ open, onOpen, stamp, chat, onSaveChat, onError, onConfirm, onChat }: Props) {
+/** Asks about the Library of one workspace. */
+const about = (workspace: string) => <T = unknown,>(method: string, path: string, body?: unknown) => everywhere<T>(method, `${path}${path.includes("?") ? "&" : "?"}workspace=${workspace}`, body);
+
+export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSaveChat, onError, onConfirm, onChat }: Props) {
+  const api = useMemo(() => about(workspace.id), [workspace.id]);
   const [all, setAll] = useState<All | null>(null);
   const [folder, setFolder] = useState("");
   const [query, setQuery] = useState("");
@@ -54,7 +59,7 @@ export function LibraryView({ open, onOpen, stamp, chat, onSaveChat, onError, on
   const [writing, setWriting] = useState(false);
   const [oldAbout, setOldAbout] = useState<{ path: string; about: string } | null>(null);
 
-  const load = useCallback(() => api<All>("GET", "/library").then(setAll, (e: Error) => onError(e.message)), [onError]);
+  const load = useCallback(() => api<All>("GET", "/library").then(setAll, (e: Error) => onError(e.message)), [api, onError]);
   useEffect(() => { void load(); }, [load, stamp]);
   // Descriptions come in one by one, also while nobody does anything.
   const left = useRef(-1);
@@ -69,7 +74,7 @@ export function LibraryView({ open, onOpen, stamp, chat, onSaveChat, onError, on
     look();
     const timer = setInterval(look, 5000);
     return () => { gone = true; clearInterval(timer); };
-  }, [load, stamp]);
+  }, [api, load, stamp]);
   useEffect(() => {
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
@@ -80,7 +85,7 @@ export function LibraryView({ open, onOpen, stamp, chat, onSaveChat, onError, on
     const timer = setTimeout(() => void api<{ found: Hit[]; more: boolean }>("GET", `/library/search?q=${encodeURIComponent(words)}`)
       .then((r) => { if (!late) setFound({ query: words, hits: r.found, more: r.more }); }, (e: Error) => onError(e.message)), 180);
     return () => { late = true; clearTimeout(timer); };
-  }, [words, stamp, onError]);
+  }, [api, words, stamp, onError]);
 
   /** Does it, then shows how things are now. */
   const act = async (work: Promise<unknown>) => {
@@ -105,6 +110,8 @@ export function LibraryView({ open, onOpen, stamp, chat, onSaveChat, onError, on
     if (!count) return run();
     onConfirm({ title: `Delete the folder ${nameOf(path)}?`, text: `It holds ${plural(count, "item")}. You can restore ${count === 1 ? "it" : "them"} under Deleted.`, action: "Delete", run });
   };
+
+  const elsewhere = (what: { id: string } | { folder: string }): MenuItem[] => others.slice(0, 8).map((w) => ({ label: `Move to ${w.name}`, icon: "layers" as const, onSelect: () => void act(api("POST", "/library/move", { ...what, to: w.id })) }));
 
   /** The names in a folder, as they are shown: folders first. */
   const namesIn = (parent: string) => [...all!.folders, ...all!.items.map((i) => i.path)].filter((p) => folderOf(p).toLowerCase() === parent.toLowerCase()).map(nameOf);
@@ -172,6 +179,7 @@ export function LibraryView({ open, onOpen, stamp, chat, onSaveChat, onError, on
     { label: "Download", icon: "save", onSelect: () => download(i.id) },
     ...(i.chat_title !== null ? [{ label: `Go to its chat`, icon: "chats" as const, onSelect: () => onChat(i.chat_id!) }] : []),
     { label: i.summary ? "Write its summary again" : "Write a summary", icon: "retry", onSelect: () => void act(api("POST", `/library/${i.id}/describe`)) },
+    ...elsewhere({ id: i.id }),
     "line",
     { label: "Delete", icon: "trash", danger: true, onSelect: () => remove(i) },
   ];
@@ -270,7 +278,7 @@ export function LibraryView({ open, onOpen, stamp, chat, onSaveChat, onError, on
           return (
             <li key={path} className="folder" {...carry(path, true)}>
               <button type="button" className="library-row" onClick={() => setFolder(path)}><Icon name={marked ? "book" : "folder"} size={18} /><span><b>{nameOf(path)}</b><small>{count ? plural(count, "item") : "Empty"}{marked && " · Knowledge Base"}</small></span></button>
-              <Menu icon="more" size={15} label={`More for the folder ${nameOf(path)}`} items={[...moveMenu(path, inside), { label: "Delete", icon: "trash", danger: true, onSelect: () => removeFolder(path) }]} />
+              <Menu icon="more" size={15} label={`More for the folder ${nameOf(path)}`} items={[...moveMenu(path, inside), ...elsewhere({ folder: path }), { label: "Delete", icon: "trash", danger: true, onSelect: () => removeFolder(path) }]} />
             </li>
           );
         })}
@@ -351,7 +359,7 @@ function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onChat, onDe
           {!dead && <IconButton icon="trash" size={15} label="Delete" onClick={() => onDelete(item)} />}
         </span>
       </div>
-      {dead && <div className="banner" role="status">This is deleted. <button type="button" onClick={() => void api("POST", "/library/restore", { id }).then(() => change({}), (e: Error) => onError(e.message))}>Restore</button></div>}
+      {dead && <div className="banner" role="status">This is deleted. <button type="button" onClick={() => void api("POST", "/library/restore?workspace=" + item.workspace_id, { id }).then(() => change({}), (e: Error) => onError(e.message))}>Restore</button></div>}
       <div className="library-names">
         <Input key={item.path} aria-label="Name, with its folders" title="Folders are part of the name, such as notes/plan.md" value={item.path} disabled={dead} onSave={(to) => void change({ path: to }).then((ok) => { if (!ok) setItem({ ...item }); })} />
         <Input aria-label="What it is" placeholder="One sentence about it, for you and the model" value={item.about} maxLength={300} disabled={dead} onSave={(about) => void change({ about })} />

@@ -35,8 +35,10 @@ def test_first_other_user(page, client):
     page.get_by_role("button", name="Sign in").click()
     expect(page.get_by_role("heading", name="What would you like to do?")).to_be_visible()
     # Nothing that Bob may not use.
-    for gone in ("Library", "Monitor"):
-        expect(page.locator(".rail").get_by_role("button", name=gone)).to_have_count(0)
+    expect(page.locator(".rail").get_by_role("button", name="Monitor")).to_have_count(0)
+    # A Library, but not that of the first user.
+    page.locator(".rail").get_by_role("button", name="Library").click()
+    expect(page.get_by_role("complementary", name="Library")).to_contain_text("Files you attach")
     page.locator(".rail").get_by_role("button", name="Settings", exact=True).click()
     expect(page.get_by_text("LM Studio connection")).to_have_count(0)
     expect(page.get_by_text("Colours and theme").first).to_be_visible()

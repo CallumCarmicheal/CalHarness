@@ -2,7 +2,7 @@ import { Fragment, useState } from "react";
 import { api } from "./api";
 import { Address, Area, Dial, Input, NumberBox } from "./fields";
 import type { Plugin, PluginList, PluginSetting } from "./types";
-import { Field, Group, Switch } from "./ui";
+import { Field, Group, Part, Switch } from "./ui";
 
 type Props = {
   list: PluginList | null; onList: (list: PluginList) => void;
@@ -62,7 +62,7 @@ export function PluginGroups({ list, onList, chat, general }: Props) {
         <Group key={p.id} id={pluginSection(p)} title={p.name} about={p.description} icon="plugin">
           {pluginParts(p).map((part) => (
             <Fragment key={part}>
-              {part && <h4 className="part" data-part={`${pluginSection(p)}/${part}`}>{part}</h4>}
+              {part && <Part of={pluginSection(p)} name={part} />}
               {p.settings.filter((s) => (s.group ?? "") === part).map((s) => {
                 const changed = !!chat && p.own.settings?.[s.key] !== undefined;
                 return (

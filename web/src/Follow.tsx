@@ -46,5 +46,5 @@ export function Follow({ glow }: { glow: boolean }) {
     area.addEventListener("pointerleave", leave);
     return () => { cancelAnimationFrame(frame); area.removeEventListener("pointermove", move); area.removeEventListener("pointerleave", leave); };
   }, [glow]);
-  return <div ref={root} className={`follow ${glow ? "glows" : ""}`} aria-hidden="true">{glow ? <><i /><i /></> : <i><b /></i>}</div>;
+  return <div ref={root} className={`mouse-light ${glow ? "glows" : ""}`} aria-hidden="true">{glow ? <><i /><i /></> : <i><b /></i>}</div>;
 }

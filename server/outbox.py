@@ -62,6 +62,7 @@ class Outbox:
         self.agent, self.db, self.compose = agent, agent.db, compose
         self.who: Callable[[str | None], users.Who | None] = lambda id: users.current()  # Set by the app.
         self.editing: dict[str, float] = {}  # Until when, by message.
+        self.jumping: set[str] = set()  # Chats whose reply is stopped for a message that is sent now.
         self._timers: dict[str, asyncio.Task] = {}
 
     async def add(self, chat_id: str, text: str, files: list[dict[str, Any]]) -> None:
@@ -123,8 +124,19 @@ class Outbox:
         await self.go_on(chat_id)
 
     async def send_now(self, item: str) -> None:
-        """This one next, also from a paused queue, which stays paused."""
+        """This one next, also from a paused queue, which stays paused. A reply that is being written is stopped, and keeps what it has.
+        Once this one is answered the others go on: the user stopped the reply to be heard, not to end the queue."""
         chat_id = (await self.db.run(_get, item))["chat_id"]
+        if chat_id in self.agent.runs:
+            self.jumping.add(chat_id)
+            try:
+                # When it ends by itself just now, the next one of the queue may have started.
+                while chat_id in self.agent.runs:
+                    await self.agent.stop(chat_id)
+                    await asyncio.sleep(0)
+                    await self.db.run(_get, item)  # Unless it was this one that started.
+            finally:
+                self.jumping.discard(chat_id)
         async with self.agent.locks[chat_id]:
             self.agent.ensure_idle(chat_id)
             await self._send(chat_id, item)
@@ -132,6 +144,8 @@ class Outbox:
     async def after_reply(self, chat_id: str, status: str) -> bool:
         """True when the next message is on its way."""
         if status != "done":
+            if status == "stopped" and chat_id in self.jumping:
+                return False
             if status in ("stopped", "error"):  # A closing server notes it itself when it starts again.
                 def work(c):
                     if listed(c, chat_id) and not store.get_chat(c, chat_id)["queue_paused"]:

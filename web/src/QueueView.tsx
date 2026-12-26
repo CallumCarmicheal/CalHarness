@@ -67,6 +67,8 @@ const name = (item: Queued) => item.text.trim().replace(/\s+/g, " ").slice(0, 60
 /** The messages in the order they will be sent. Drag one by its number, or use the arrows. */
 export function QueueList({ queue, running, onError }: Omit<Props, "chat">) {
   const [editing, setEditing] = useState<string | null>(null);
+  /** While the reply is being stopped for it. */
+  const [sending, setSending] = useState<string | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const call = (method: string, path: string, body?: object) => void api(method, path, body).catch((e: Error) => onError(e.message));
@@ -91,7 +93,11 @@ export function QueueList({ queue, running, onError }: Omit<Props, "chat">) {
                 {!!item.attachments.length && <small><Icon name="clip" size={12} /> {item.attachments.map((f) => f.name || "Image").join(", ")}</small>}
               </div>
               <span className="queue-tools">
-                {!running && <IconButton icon="send" size={14} label={`Send now: ${name(item)}`} onClick={() => call("POST", `/queue/${item.id}/send`)} />}
+                <button type="button" className="send-now" disabled={sending !== null} aria-label={`Send now: ${name(item)}`}
+                  title={running ? "Stops the reply, keeps what is written so far, and sends this next. The model may have to read the chat again." : "Sends this next"}
+                  onClick={() => { setSending(item.id); void api("POST", `/queue/${item.id}/send`).catch((e: Error) => onError(e.message)).finally(() => setSending(null)); }}>
+                  <Icon name="send" size={13} />{sending === item.id ? "Sending…" : "Send now"}
+                </button>
                 <IconButton icon="up" size={14} label={`Move up: ${name(item)}`} disabled={!i} onClick={() => move(item.id, i - 1)} />
                 <IconButton icon="down" size={14} label={`Move down: ${name(item)}`} disabled={i === queue.length - 1} onClick={() => move(item.id, i + 1)} />
                 <IconButton icon="edit" size={14} label={`Edit: ${name(item)}`} onClick={() => setEditing(item.id)} />

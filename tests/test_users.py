@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import time
 
@@ -15,6 +16,7 @@ from server.app import create_app
 from server.config import Config
 
 from .conftest import Client, Served, free_port
+from .fake_mcp import png
 from .test_asking import answer, asked, call
 from .test_workspaces import every, make
 
@@ -111,13 +113,14 @@ def test_every_route_is_guarded(client):
     client.send(chat, "the secret plan")
     message = client.state(chat)["messages"][-1]["id"]
     folder = make(client, "workspaces/default/folders", {"name": "Mine"})
+    item = client.call("POST", "/api/library", {"name": "secret.md", "text": "secret"})["id"]
     bob, stranger = visitor(client, "Bob"), visitor(client)
-    ids = {"chat": chat, "message": message, "workspace": "default", "folder": folder, "queue": "none", "mount": "none"}
+    ids = {"library": item, "chat": chat, "message": message, "workspace": "default", "folder": folder, "queue": "none", "mount": "none"}
     tried = 0
     for (method, path), rule in users.RULES.items():
         if rule == "open":
             continue
-        kind = rule[0] if isinstance(rule, tuple) else ""
+        kind = rule[0] if isinstance(rule, tuple) else rule if rule == "library" else ""
         kinds = ("workspace", "folder", "chat") if "{kind}" in path else (kind,)
         for k in kinds:
             where = fill(path, {"id": ids.get(k, "none"), "kind": k if "/shares/" in path else "md", "name": "none", "extra": "none", "file": "none", "path:path": ""})
@@ -125,10 +128,12 @@ def test_every_route_is_guarded(client):
             assert r.status_code == 401, (method, where, r.status_code)
             if rule == "user":
                 continue
-            r = bob.http.request(method, where, json={})
-            assert r.status_code == (404 if isinstance(rule, tuple) and len(rule) == 2 else 403), (method, where, r.status_code, r.text)
+            r = bob.http.request(method, where + "?workspace=default" * (k == "library"), json={})
+            assert r.status_code == (404 if rule == "library" or isinstance(rule, tuple) and len(rule) == 2 else 403), (method, where, r.status_code, r.text)
             tried += 1
     assert tried > 60
+    # They have a Library of their own instead.
+    assert bob.call("GET", "/api/library")["items"] == [] and client.call("GET", f"/api/library/{item}")["path"] == "secret.md"
     # What is filtered instead.
     assert bob.call("GET", "/api/chats") == [] and [w["name"] for w in bob.call("GET", "/api/workspaces")["workspaces"]] == ["My chats"]
     assert not bob.call("GET", "/api/search?q=secret")["results"] if isinstance(bob.call("GET", "/api/search?q=secret"), dict) else not bob.call("GET", "/api/search?q=secret")
@@ -300,3 +305,74 @@ def test_passwords():
     for bad in ("", None, 5, "x" * 201):
         with pytest.raises(Invalid):
             users.hashed(bad)
+
+
+# --- the Library ----------------------------------------------------------
+
+def upload(who, chat, name, text="attached", data=None):
+    part = who.call("POST", "/api/attachments", {"name": name, "data": base64.b64encode(data or text.encode()).decode()}, expect=201)
+    who.send(chat, "look", attachments=[part])
+    return part
+
+
+def test_each_workspace_has_a_library(client):
+    bob = visitor(client, "Bob")
+    work = client.call("POST", "/api/workspaces", {"name": "Work"})["workspaces"][-1]["id"]
+    for who, where, text in ((client, "", "one"), (client, f"?workspace={work}", "two"), (bob, "", "three")):
+        assert who.call("POST", f"/api/library{where}", {"name": "plan.md", "text": text}, expect=201)["path"] == "plan.md"
+        who.call("PUT", f"/api/library/knowledge{where}", {"path": who.call("POST", f"/api/library/folders{where}", {"path": "Facts"}) and "Facts", "on": True, "about": text})
+    for who, where, text in ((client, "", "one"), (client, f"?workspace={work}", "two"), (bob, "", "three")):
+        found = who.call("GET", f"/api/library{where}")
+        assert [i["path"] for i in found["items"]] == ["plan.md"] and [k["about"] for k in found["knowledge"]] == [text]
+        assert who.call("GET", f"/api/library/{found['items'][0]['id']}")["text"] == text
+        assert [h["id"] for h in who.call("GET", f"/api/library/search?q={text}{where.replace('?', '&')}")["found"]] == [found["items"][0]["id"]]
+    # To another workspace of one's own, but not to someone else's.
+    mine = client.call("GET", "/api/library")["items"][0]["id"]
+    client.call("POST", "/api/library/move", {"id": mine, "to": home(bob)}, expect=404)
+    assert client.call("POST", "/api/library/move", {"id": mine, "to": work}) == {"moved": 1}
+    assert sorted(i["path"] for i in client.call("GET", f"/api/library?workspace={work}")["items"]) == ["plan (2).md", "plan.md"]
+    # What was in a workspace that goes is kept.
+    client.call("DELETE", f"/api/workspaces/{work}")
+    assert sorted(i["path"] for i in client.call("GET", "/api/library")["items"]) == ["plan (2).md", "plan.md"]
+
+
+def test_the_library_of_a_shared_chat_stays_with_its_owner(client, requests):
+    client.call("PATCH", "/api/servers/library", {"enabled": True})
+    chat, bob = client.new_chat(), visitor(client, "Bob")
+    part = upload(client, chat, "mine.md")
+    share(client, "chat", chat, bob, "full")
+    def offered(who, text):
+        requests.clear()
+        who.send(chat, text)
+        return json.dumps(next(r for r in requests if "stream" in r and r["stream"]))
+
+    assert "library__" in offered(client, "again") and "library__" not in offered(bob, "and me")
+    # What Bob attaches there goes to the owner, and nothing to Bob.
+    upload(bob, chat, "bobs.md")
+    assert sorted(i["path"] for i in client.call("GET", "/api/library")["items"]) == ["Attachments/bobs.md", "Attachments/mine.md"]
+    assert bob.call("GET", "/api/library")["items"] == []
+    bob.call("GET", f"/api/library/{part['id']}", expect=404)
+    # An id is only a text: a copy with that id in Bob's own chat does not open the owner's file.
+    own = bob.new_chat()
+    bob.send(own, "mine now", attachments=[{**part, "text": "made up"}])
+    assert [i["id"] != part["id"] for i in bob.call("GET", "/api/library")["items"]] == [True]
+
+
+def test_a_picture_needs_more_than_its_address(client):
+    chat, bob, stranger = client.new_chat(), visitor(client, "Bob"), visitor(client)
+    url = upload(client, chat, "me.png", data=png((1, 2, 3)))["url"]
+    get = lambda who: who.http.get(url).status_code  # noqa: E731
+    assert (get(client), get(bob), get(stranger)) == (200, 404, 401)
+    # Writing the address, sending it as an attachment or bringing it in a file does not help.
+    own = bob.new_chat()
+    bob.send(own, f"![x]({url})")
+    assert bob.http.post(f"/api/chats/{own}/send", json={"text": "x", "attachments": [{"type": "image", "url": url, "name": "x"}]}).status_code == 400
+    file = bob.http.get(f"/api/chats/{own}/export.json").json()
+    file["messages"][0]["parts"].append({"type": "image", "url": url, "name": "x"})
+    bob.http.post("/api/chats/import", json=file)
+    assert get(bob) == 404
+    share(client, "chat", chat, bob, "read")
+    assert get(bob) == 200
+    client.call("DELETE", f"/api/chats/{chat}")  # It is still in the Library of the owner.
+    client.served.app.state.api.seen.clear()
+    assert (get(client), get(bob)) == (200, 404)

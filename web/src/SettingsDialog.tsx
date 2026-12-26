@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SectionNav } from "./SectionNav";
 import { AppearanceGroups } from "./AppearancePage";
 import type { Appearance } from "./appearance";
 import { Icon } from "./icons";
@@ -36,6 +37,12 @@ function filter(root: HTMLElement, query: string): Set<string> {
     for (const item of items) {
       item.hidden = !all && !matches(`${section.querySelector("h3")?.textContent?.toLowerCase()} ${textOf(item)}`);
       any ||= !item.hidden;
+    }
+    // A sub-heading stays with what is left below it.
+    for (const head of section.querySelectorAll<HTMLElement>("[data-part]")) {
+      let next = head.nextElementSibling as HTMLElement | null, left = false;
+      for (; next && !next.dataset.part; next = next.nextElementSibling as HTMLElement | null) left ||= !next.hidden;
+      head.hidden = !left;
     }
     section.hidden = !any;
     if (any) found.add(title);
@@ -243,6 +250,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
           {search}
           {differs}
         </div>
+        <SectionNav motion={look.motion} brief />
         {page}
       </div>
     );
@@ -267,7 +275,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
                 <Fragment key={id}>
                   <button type="button" aria-current={current === id ? "true" : undefined} aria-description={here && own.has(id) ? `${own.get(id)} set for this chat` : undefined} onClick={() => choose(id)}><Icon name={icon} size={15} /><span>{title}</span>
                     {here && own.has(id) && <b className="own-count" aria-hidden="true" title={`${own.get(id)} set for this chat`}>{own.get(id)}</b>}</button>
-                  {!found && parts?.map((part) => (
+                  {!found && (name === "Plugins" || current === id) && parts?.map((part) => (
                     <button key={part} type="button" className="sub" onClick={() => { wanted.current = held.current = null; setCurrent(id); goTo(`${id}/${part}`, look.motion); }}>{part}</button>
                   ))}
                 </Fragment>

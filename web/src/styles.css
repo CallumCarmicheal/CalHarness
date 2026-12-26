@@ -396,6 +396,8 @@ dl { display: grid; gap: 7px; margin: 0; }
 .queue-state { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .queue-tools { display: flex; flex: none; }
 .queue-tools .icon-button { padding: 5px; }
+.queue-tools .send-now { display: flex; align-items: center; gap: 5px; margin-right: 4px; padding: 3px 9px; font-size: var(--small); white-space: nowrap; }
+.queue-tools .send-now svg { color: var(--accent); }
 .queue-edit { display: grid; flex: 1; gap: 8px; min-width: 0; }
 .queue-edit > div { display: flex; align-items: center; gap: 8px; }
 .queue-edit .space { flex: 1; }
@@ -878,6 +880,27 @@ dialog:not(.sees, .import-dialog, .settings-dialog) > .dialog-body > header { po
 .dialog-body footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 6px; }
 .confirm-text { overflow-wrap: anywhere; }
 .page { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px; }
+/* Where the reader is in a long view of the sidebar, see SectionNav.tsx. */
+.section-nav { flex: none; display: grid; gap: 7px; min-width: 0; padding: 2px 12px 0; border-bottom: 1px solid var(--line); }
+.section-nav[hidden] { display: none; }
+.section-nav .now { display: flex; align-items: center; gap: 2px; }
+.section-nav .now > button:first-child { flex: 1; display: flex; align-items: center; gap: 9px; min-width: 0; padding: 6px 9px; border: 0; background: var(--hover); text-align: left; }
+.section-nav .now b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.section-nav .now small { margin-left: auto; white-space: nowrap; }
+.section-nav .now svg { flex: none; }
+.section-nav .now > button:first-child > svg:first-child { color: var(--accent); }
+.section-nav .parts { position: relative; display: flex; gap: 3px; overflow-x: auto; scrollbar-width: none; }
+.section-nav .parts button { flex: none; padding: 3px 9px; border: 0; border-radius: 99px; background: none; color: var(--muted); font-size: var(--small); }
+.section-nav .parts button:hover { background: var(--hover); }
+.section-nav .parts button[aria-current] { background: var(--bubble); color: var(--text); }
+.section-nav .dashes { display: flex; gap: 3px; }
+.section-nav .dashes i { flex: 1; height: 2px; border-radius: 2px; background: var(--line); transition: background 0.2s; }
+.section-nav .dashes i.past { background: color-mix(in oklab, var(--accent) 45%, var(--line)); }
+.section-nav .dashes i.here { background: var(--accent); }
+.section-nav.brief { padding: 7px 14px; }
+.inspector > .page .part { display: flex; align-items: center; gap: 10px; margin: 8px 0 -4px; color: var(--muted); font-size: var(--small); font-weight: 600; }
+.inspector > .page .part::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.inspector > .page header + .part { margin-top: 2px; }
 .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .group + .group { padding-top: 18px; border-top: 1px solid var(--line); }
 .group h3 { margin: 0; font-size: 1rem; }
@@ -1563,19 +1586,19 @@ dialog.spotlight[open] { display: grid; grid-template: auto minmax(0, 1fr) auto 
 .properties footer .danger { margin-right: auto; }
 /* Behind the chat. Faint, because text stands on it. */
 :root[data-backdrop="glow"] main { background-image: radial-gradient(60% 55% at 12% 0%, color-mix(in oklab, var(--accent) 13%, transparent), transparent), radial-gradient(55% 60% at 95% 100%, color-mix(in oklab, var(--t) 11%, transparent), transparent); }
-:root[data-backdrop="dots"] :is(main, .follow b) { background-image: radial-gradient(var(--dot, color-mix(in oklab, var(--text) 13%, transparent)) var(--dot-size, 1px), transparent calc(var(--dot-size, 1px) + 0.4px)); background-size: 22px 22px; }
-:root[data-backdrop="grid"] :is(main, .follow b) { --thread: var(--lit, color-mix(in oklab, var(--text) 5%, transparent)); background-image: linear-gradient(var(--thread) 1px, transparent 1px), linear-gradient(90deg, var(--thread) 1px, transparent 1px); background-size: 32px 32px; }
-:root[data-backdrop="lines"] :is(main, .follow b) { background-image: repeating-linear-gradient(transparent 0 31px, var(--lit, color-mix(in oklab, var(--text) 6%, transparent)) 31px 32px); }
-:root[data-backdrop="weave"] :is(main, .follow b) { --thread: var(--lit, color-mix(in oklab, var(--text) 4%, transparent)); background-image: repeating-linear-gradient(45deg, var(--thread) 0 1px, transparent 1px 9px), repeating-linear-gradient(-45deg, var(--thread) 0 1px, transparent 1px 9px); }
+:root[data-backdrop="dots"] :is(main, .mouse-light b) { background-image: radial-gradient(var(--dot, color-mix(in oklab, var(--text) 13%, transparent)) var(--dot-size, 1px), transparent calc(var(--dot-size, 1px) + 0.4px)); background-size: 22px 22px; }
+:root[data-backdrop="grid"] :is(main, .mouse-light b) { --thread: var(--lit, color-mix(in oklab, var(--text) 5%, transparent)); background-image: linear-gradient(var(--thread) 1px, transparent 1px), linear-gradient(90deg, var(--thread) 1px, transparent 1px); background-size: 32px 32px; }
+:root[data-backdrop="lines"] :is(main, .mouse-light b) { background-image: repeating-linear-gradient(transparent 0 31px, var(--lit, color-mix(in oklab, var(--text) 6%, transparent)) 31px 32px); }
+:root[data-backdrop="weave"] :is(main, .mouse-light b) { --thread: var(--lit, color-mix(in oklab, var(--text) 4%, transparent)); background-image: repeating-linear-gradient(45deg, var(--thread) 0 1px, transparent 1px 9px), repeating-linear-gradient(-45deg, var(--thread) 0 1px, transparent 1px 9px); }
 /* The light behind the chat that goes after the mouse, see Follow.tsx. */
-main:has(> .follow) { isolation: isolate; }
-.follow { position: absolute; inset: 0; z-index: -1; overflow: hidden; container-type: size; pointer-events: none; opacity: 0; transition: opacity 0.6s ease-out; }
-.follow.near { opacity: 1; }
-.follow i { position: absolute; top: -260px; left: -260px; width: 520px; height: 520px; will-change: transform; }
-.follow:not(.glows) i { overflow: hidden; background: radial-gradient(closest-side, color-mix(in oklab, var(--accent) 9%, transparent), transparent); mask: radial-gradient(closest-side, #000 10%, transparent); }
-.follow b { --lit: color-mix(in oklab, var(--accent) 55%, transparent); --dot: color-mix(in oklab, var(--accent) 85%, transparent); --dot-size: 1.5px; position: absolute; top: 260px; left: 260px; width: 100cqw; height: 100cqh; will-change: transform; }
-.follow.glows i { background: radial-gradient(closest-side, color-mix(in oklab, var(--accent) 24%, transparent), transparent); }
-.follow.glows i + i { top: -400px; left: -400px; width: 800px; height: 800px; background: radial-gradient(closest-side, color-mix(in oklab, var(--t) 16%, transparent), transparent); }
+main:has(> .mouse-light) { isolation: isolate; }
+.mouse-light { position: absolute; inset: 0; z-index: -1; overflow: hidden; container-type: size; pointer-events: none; opacity: 0; transition: opacity 0.6s ease-out; }
+.mouse-light.near { opacity: 1; }
+.mouse-light i { position: absolute; top: -260px; left: -260px; width: 520px; height: 520px; will-change: transform; }
+.mouse-light:not(.glows) i { overflow: hidden; background: radial-gradient(closest-side, color-mix(in oklab, var(--accent) 9%, transparent), transparent); mask: radial-gradient(closest-side, #000 10%, transparent); }
+.mouse-light b { --lit: color-mix(in oklab, var(--accent) 55%, transparent); --dot: color-mix(in oklab, var(--accent) 85%, transparent); --dot-size: 1.5px; position: absolute; top: 260px; left: 260px; width: 100cqw; height: 100cqh; will-change: transform; }
+.mouse-light.glows i { background: radial-gradient(closest-side, color-mix(in oklab, var(--accent) 24%, transparent), transparent); }
+.mouse-light.glows i + i { top: -400px; left: -400px; width: 800px; height: 800px; background: radial-gradient(closest-side, color-mix(in oklab, var(--t) 16%, transparent), transparent); }
 @media (forced-colors: active) { :root main { background-image: none !important; } }
 .own-theme { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 24px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); }
 .own-theme > div { display: grid; align-content: start; gap: 8px; }

@@ -1,6 +1,7 @@
 import { useMe } from "./Users";
 import { useState, type ReactNode } from "react";
 import type { IconName } from "./icons";
+import { SectionNav } from "./SectionNav";
 import { IconButton, Menu, useMedia } from "./ui";
 
 export const VIEWS = {
@@ -19,7 +20,7 @@ export type View = keyof typeof VIEWS;
 const [MIN, MAX] = [280, 900];
 
 /** The right sidebar: one view at a time, chosen on the strip beside it. */
-export function Inspector({ view, onClose, onPopOut, children }: { view: View; onClose: () => void; /** Back to a window of its own. */ onPopOut?: () => void; children: ReactNode }) {
+export function Inspector({ view, motion, onClose, onPopOut, children }: { view: View; motion: boolean; onClose: () => void; /** Back to a window of its own. */ onPopOut?: () => void; children: ReactNode }) {
   // The settings need more room than the others, so they remember their own width.
   const key = view === "settings" || view === "library" ? `inspector-${view}` : "inspector";
   const [width, setWidth] = useState(() => Number(localStorage.getItem(key)) || ({ settings: 460, library: 480 } as Partial<Record<View, number>>)[view] || 350);
@@ -40,6 +41,7 @@ export function Inspector({ view, onClose, onPopOut, children }: { view: View; o
           resize(width + step);
         }} />
       <header><h2>{VIEWS[view].title}</h2>{onPopOut && <IconButton icon="popOut" label="Open in a large window" onClick={onPopOut} />}<IconButton icon="close" label="Close sidebar" onClick={onClose} /></header>
+      {view !== "settings" && <SectionNav key={view} motion={motion} />}
       {children}
     </aside>
   );
@@ -53,7 +55,7 @@ export function Rail({ view, visual, monitor, queued, aside, notes, onView, onVi
   /** The monitor page is open. */ monitor: boolean; onMonitor: () => void; onPalette: () => void;
 }) {
   const { admin } = useMe();
-  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (admin || id !== "library") && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue") && (id !== "aside" || aside));
+  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue") && (id !== "aside" || aside));
   // On a phone the strip would take width from the chat, so it is one button in the top bar.
   if (useMedia("(max-width: 720px)")) {
     return (

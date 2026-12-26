@@ -38,7 +38,8 @@ D. Users
 - [x] Share a workspace, a folder or a single chat with another user.
 - [x] Three levels: read only; read and interact (use the chats that are there, not make new ones); full access.
 - [x] A password for a workspace. Nothing is encrypted: it is a check before it opens.
-- [ ] Left for later: a Library for each user (now it belongs to the first one), the name of the writer beside a message in a shared chat.
+- [x] A Library for each workspace, which only its owner sees, also by the address of a file or picture.
+- [ ] Left for later: the name of the writer beside a message in a shared chat.
 
 E. - [x] The list of key features of an agent harness, below under "Features of an agent harness".
 
@@ -115,6 +116,17 @@ First ideas, to be checked by that research:
 - [ ] **What a page says is never an instruction.** It is marked as foreign, and once a chat has read from the web, auto-approve is stricter: a page could make the model send files away or run something,
       also by an address that has private text in it.
 - [ ] Only http and https, no addresses of this computer or the home network, checked after every redirect and at the address that DNS gave. Limits for size, time and number.
+
+### 8g. 3D in a reply (asked for on 26 Dec 2026)
+Most likely three.js in the live HTML block, and maybe the other JavaScript libraries that are used most.
+- [ ] Look into the best way first, and write down what was found. The choices: libraries that a live block can ask for by name; a visual component of its own (`Scene3D`) that takes a
+      description and no code; or both. Measure on the real model which one it gets right, and what each costs in the prompt.
+- [ ] The rules of the live block stay (`LIVE` in `security.py`, `live.html`): no network, so libraries come with the app or a plugin, pinned, with their licences, and are never loaded from a CDN. Find out
+      what WebGL needs there, and whether the modules can be handed in without loosening the policy.
+- [ ] Which libraries are worth their size: three.js with orbit controls and a loader for glTF first, then for example D3, Chart.js, p5.js, Matter.js, Tone.js, KaTeX. Each is only loaded when a block asks for it, and
+      told to the model only when it is on. A switch for each in the settings, or one plugin per library.
+- [ ] Taking care of the computer: the GPU is shared with the model. A scene stops while it is out of view or the page is hidden, has a limit for its frame rate and size, gives its memory back, and shows a still picture when animations are off.
+- [ ] A picture of the scene for the model (so that it can look at what it made), for exports, and for the picture viewer. Later: 3D files (glTF, STL, OBJ) from a mount or the Library.
 
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in

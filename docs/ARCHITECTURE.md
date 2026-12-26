@@ -68,6 +68,9 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
 - The theme `own` takes four colours per side from `appearance.own`, and `darkTheme` replaces the theme on the dark side. `ColourPicker.tsx` is the only way to choose a colour: a wheel in a
   popover, with the colours the user keeps (`appearance.colours`). Patterns behind the chat are CSS on `main`, by `data-backdrop`.
   Code (`Code.tsx`, `highlight.ts`), OpenUI's CodeBlock and its charts (`look.ts`) take their colours from the same place.
+- The accent can go round the wheel (`rainbow.ts`): every tenth degree is made readable for the theme, what lies between is mixed, and the variables are set on the page. Light behind the chat that
+  follows the mouse is `Follow.tsx`. Both stand still without animations, and the rainbow while the page is hidden.
+- `SectionNav.tsx` shows where the reader is in a view of the sidebar. It reads `data-section` and `data-part` off the page, so a view only needs `Group` and `Part`.
 - The right sidebar is `Inspector.tsx`. A new view is a line in `VIEWS`, and what it shows in `App.tsx`. A visual reply opened
   beside the chat uses the same place. Dialogs are for the settings, confirming, large pictures, new titles and "What the model sees".
 - The first line of tool calls and thinking is plain text with no box. In finished replies `Steps.tsx` puts several of
@@ -192,6 +195,7 @@ Each plugin that is on gets its own section; `group` on a setting in `plugin.jso
 - `chats.queue_paused` holds the reason of a pause: `user`, `stopped`, `error` or `restart`. Only `user` is chosen by hand. The others come
   from a stopped or failed reply and from a restart, so nothing is sent on top of a chat that went wrong. An empty queue has no pause.
 - While a message is edited the page renews a lease every 10 s. If the page is closed, it runs out after 25 s and the message is sent as it was.
+- **Send now** (`send_now`) stops the reply that is being written, keeps it, and sends that message next. The rest goes on after it, unless the user had paused the queue.
 - The queue is part of the chat's `state` event. It is not exported and not copied to branches. Its pictures count as in use.
 - Pasted text above `pasteLimit` (appearance settings) goes through the normal upload and becomes a `file` part. New file and image parts have
   an `id` that never changes. It is not sent to the model yet.
@@ -323,6 +327,11 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 
 ## Library
 
+- **Whose:** each workspace has its own (`workspace_id`, migration 024), and only the workspace's owner sees it, whatever is shared. Work on it happens inside `library.on(c, workspace)`.
+  The SQL functions `here()` and `on_shelf()` read that, and raise when nobody said whose Library it is, so a forgotten check fails and leaks nothing. Addresses with an id check the item's
+  workspace, others take `?workspace=` (rule `"library"` in `users.py`). In a chat of someone else the model is offered no Library tools. What others attach there goes to the owner.
+- **Pictures** (`/api/media/…`) are given to those who have them in a Library, can read a chat that holds them as an image, or just uploaded them (`Api.pictures_for`). Writing the address into
+  a chat, a sent attachment or an imported file gives no access.
 - `server/library.py` holds everything, `library_tools.py` is what the model can do and `library_api.py` what the page can do. A path is only a name in the
   database; folders exist because an item is in them or because they are in `library_folders`. No path here is ever used to open a file.
 - One gzip file per version of a text in `data/library/ab/<version>.gz`, written once. gzip and not zstd, because the app also runs on Python 3.11.
@@ -377,7 +386,7 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
   it takes the chats of a workspace that is.
 - A chat has `workspace_id`, `mount_id` and `folder_id`. `_place` makes them agree: the most exact one counts. Agents follow their chat when it moves.
 - A chat only knows of others in its workspace: `find`, `ask` and `send` go through `chat_tools.reachable`. The search beside the list does the same. The command
-  palette finds chats everywhere. The Library is shared by all workspaces.
+  palette finds chats everywhere. Each workspace has a Library of its own.
 - System prompt: that of the chat, else of the workspace, else the general one (`store.settings_for`).
 - Pictures in a mount can be shown and looked at in chats of that workspace. `image_folders` in the settings still counts for all.
 - These tables are on the shared side of the database, so a chat that is not saved is in a workspace as well.
@@ -396,7 +405,7 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
   with 404, as if it did not exist.
 - **The computer is a right of its own** (`computer`). Without it no file, command, image or MCP tool is offered to a user, whatever is shared, and they can allow no such
   call, change no access and no auto-approve, not even where they have full access: the owner may be the next to write there.
-- Settings of the app, plugins, tool servers, the monitor and the Library belong to the first user. Everyone has a look of their own.
+- Settings of the app, plugins, tool servers, and the monitor belong to the first user. Everyone has a look of their own.
 - Temporary chats and questions on the side are only for who made them. A queued message is sent as the user who wrote it.
 - Open pages: events look every two seconds whether the chat is still shared and the workspace open.
 - Passwords: scrypt. After five wrong ones the wait doubles, up to five minutes. Sessions last 90 days, the database holds only the hash of the cookie's value.

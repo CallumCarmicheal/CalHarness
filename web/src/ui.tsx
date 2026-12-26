@@ -96,6 +96,9 @@ export function Group({ title, id = title, about, icon, action, children }: { ti
   );
 }
 
+/** A sub-heading in a section. Those of the app itself are listed in sections.ts. */
+export const Part = ({ of, name }: { of: string; name: string }) => <h4 className="part" data-part={`${of}/${name}`}>{name}</h4>;
+
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 }

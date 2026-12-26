@@ -105,3 +105,6 @@
 - [x] Right-click on everything in a visual reply (26 Dec 2026): pies, rings, radar, stacked bars and areas know what is under the pointer, also with more slices than colours, and every other
       part can be copied or asked about. Before, a pie or ring chart whose values were not sorted could name the wrong slice.
 - [x] The buttons of long code and long visual replies stay at the top while they scroll by (26 Dec 2026), and going from the code back to the result shows its start.
+- [x] A Library for each workspace (26 Dec 2026), private to its owner, also by the address of a file or a picture.
+- [x] Appearance again (26 Dec 2026): nine themes at first, a button for the colour wheel, a rainbow accent in four palettes, light that follows the mouse, sub-headings and a bar that says where you are.
+- [x] "Send now" in the queue stops the reply and sends that message next (26 Dec 2026).
