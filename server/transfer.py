@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import attachments, media, store
+from . import attachments, media, plan, store
 from .llm import SAMPLING_KEYS
 
 FORMAT, VERSION = "calharness-chat", 1
@@ -152,6 +152,8 @@ def _tool(p: dict, folder: Path) -> dict[str, Any]:
             out[key] = p[key]
     if isinstance(p.get("seconds"), (int, float)):
         out["seconds"] = p["seconds"]
+    if out.get("server") == plan.ID and (kept := plan.clean(p.get("data"))):
+        out["data"] = kept
     out.update(_summaries(p))
     if isinstance(p.get("images"), list):
         out["images"] = [u for u in p["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))]

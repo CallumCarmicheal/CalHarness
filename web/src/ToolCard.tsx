@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { complete, Controls, Settled, startOf, TimeLeft, type Answers } from "./Asking";
 import { draw } from "./Code";
 import { useHighlight } from "./highlight";
 import { Icon } from "./icons";
+import { LibraryContext, WroteItem } from "./LibraryView";
+import { PlanList } from "./PlanBar";
 import { duration } from "./Thinking";
 import type { ToolPart } from "./types";
 import { Picture } from "./ui";
@@ -24,10 +26,17 @@ export function brief(input: Record<string, unknown>): string {
   return Object.values(input).filter((v) => v !== "" && v !== null).map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(", ").replace(/\s+/g, " ").slice(0, 160);
 }
 
+/** What the model wrote in the Library, once each. */
+export function WroteItems({ parts }: { parts: ToolPart[] }) {
+  const onOpen = useContext(LibraryContext);
+  const items = new Map(parts.flatMap((p) => (p.server === "library" && /^(write|edit)_item$/.test(p.tool ?? "") && p.data?.item ? [[p.data.item.id, p.data.item] as const] : [])));
+  return items.size ? <div className="wrote-items">{[...items.values()].map((i) => <WroteItem key={i.id} item={i} onOpen={onOpen} />)}</div> : null;
+}
+
 export function ToolImages({ part }: { part: ToolPart }) {
   if (!part.images?.length) return null;
   return (
-    <div className={`tool-images ${part.images.length > 1 || part.tool === "view_images" ? "small" : ""}`}>
+    <div className={`tool-images ${part.images.length > 1 || part.tool!.startsWith("view_image") ? "small" : ""}`}>
       {part.images.map((url, i) => <Picture key={i} src={url} alt={`Result ${i + 1} of ${part.tool ?? part.name}`} />)}
     </div>
   );
@@ -141,7 +150,7 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
         </div>
         {edited === null ? <Arguments input={input} />
           : <textarea className="code" aria-label="Arguments" autoFocus spellCheck={false} value={edited} onChange={(e) => { setProblem(""); setEdited(e.target.value); }} />}</>}
-        {reason === null && !question && !part.allowed && (
+        {reason === null && !question && !part.allowed && part.ask?.always !== false && (
           <div className="ask-always">
             <label title="You can change this under Tools."><input type="checkbox" checked={always !== ""} disabled={always === "always_server"} onChange={pick("always")} />
               <span>Always allow <code>{name}</code> from <code>{part.server}</code></span></label>
@@ -202,6 +211,7 @@ export function ToolCard({ part, onDecide, onCompose }: { part: ToolPart; onDeci
         </button>
         {open && (
           <div className="tool-body">
+            {part.data?.steps && <PlanList steps={part.data.steps} />}
             <Detail title="Arguments" preview={part.raw ?? JSON.stringify(input)} more={part.changed && <p className="hint">You changed these. The model had sent {JSON.stringify(part.args)}</p>}>
               {part.raw ? <pre tabIndex={0}>{part.raw}</pre> : <Arguments input={input} />}
             </Detail>
@@ -218,6 +228,7 @@ export function ToolCard({ part, onDecide, onCompose }: { part: ToolPart; onDeci
         <p className="hint">The result was cut: it had {part.full_length.toLocaleString()} characters, more than the limit in Settings.</p>
       )}
       <ToolImages part={part} />
+      <WroteItems parts={[part]} />
     </>
   );
 }

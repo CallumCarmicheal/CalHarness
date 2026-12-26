@@ -5,36 +5,8 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-### 2. Library
-- A **virtual file system** that the model writes to and reads from, like the Library of ChatGPT or the artifacts of Claude (26 Dec 2026). It lives in
-  CalHarness's own data, never in the user's folders, so writing there cannot harm anything on the computer.
-- **Attachments go there too**: long pastes, files and images, next to what the model made. One place for the user and for the model.
-- **Every item has an id**, a name, a kind, a size and one sentence about it. After compaction the notes are followed by the list:
-
-      Resources:
-        Attached text 123fefecqwdw - <one sentence about it>
-
-- **Tools**: list, read (a part of it, by lines), write, change, and **search like grep** (a pattern, with line numbers and lines around it).
-- For the user: a view with search and previews, to open, rename, download, take away or attach an item to a message.
-- Already there and to be moved over: `chat_files__read_attachment` and the list of attached texts after compaction (`server/compaction.py`).
-- **Folders**: virtual paths with folders in them, not one large messy root. A path is only a name in the database, so moving is cheap and safe.
-- **Commands** (26 Dec 2026): `library_list`, `library_search`, `library_view_item`, `library_view_image`, `library_write_item`, `library_move_item`,
-  `library_create_dir`, `library_delete_item`, `library_delete_folder`, `library_restore`.
-- **Deleting asks the user first**, by default, for an item and for a folder. "Always allow" is not offered for a folder. (Suggestion.)
-- **Deleting only marks.** What is marked is gone for the model, unless it sets a flag on list or search that shows marked items. The user sees it under
-  "Deleted" and can bring it back, also all of it at once, so that a rogue agent can wipe nothing. Overwriting keeps the version before it, for the same reason.
-  When marked items are really removed is the user's choice, never the model's.
-- The setting "Delete files that nothing uses any more" (now for attachments and images) goes over to the Library.
-- To decide: whether an item belongs to a chat or to the whole workspace. Suggestion: made in a chat, readable in the workspace, and never beyond it.
-- **Stored as files, not in the database**: one file per version under `data/library/`, with a long id as its name. The database only has the name, kind,
-  size and sentence.
-- **Compressed once, one file at a time** (asked for on 26 Dec 2026). A file is written once and then only read or deleted; a change makes a new file. So the
-  SSD sees one small write per version, and never a large archive written again. Suggestion: zstd (in Python since 3.14) or gzip rather than 7z, as they read
-  back at once and need no other program. Images are left as they are, for they are compressed already. NTFS compression is then not needed.
-  Text that the model writes in pieces is saved when it is finished, not with every piece.
-- Older versions of an item are kept, so that a bad change by the model can be undone. (Suggestion.)
-
-### 2b. Knowledge Base, as a part of the Library
+### 2. Knowledge Base, as a part of the Library
+The Library itself is there since 27 Dec 2026, see ARCHITECTURE.md.
 - Asked for on 26 Dec 2026. Articles that the chats can search and open. A part of the Library with the same storage, ids and versions, not a second system.
 - Tools: `kb_search` (words; gives id, title, a sentence and the place that matches) and `kb_open` (one article). An article is **cut short by default**, and
   the result says how long it is and how to go on: the next part (`offset`), one section by its heading, or `full` for all of it at once. `full` is refused
@@ -79,6 +51,16 @@ the parts before it are done. Described in WORKSPACES.md.
 - First look at how OpenCode, Codex, Claude Code and LM Studio keep this safe. At least: only mounted folders, checked on the server; writing and
   commands ask first; a difference to look at before a file is changed; a time limit and a stop for commands.
 
+### 8. Other programs than LM Studio (stretch goal, the last part)
+Asked for on 26 Dec 2026, not needed soon.
+- Any address that speaks the OpenAI API: `/v1/chat/completions`, and plain `/v1/completions`, which the user called "/v1/autocomplete".
+  With the plain one the app has to put the chat into the model's template itself, and tools need a format of their own.
+- **Strata.** First find out what its API offers, and whether it has more than the OpenAI part. Not known yet.
+- **LM Studio stays the main one.** What only it can do becomes optional and is hidden for a program that cannot do it, instead of failing: which models
+  are loaded and their context length, loading and unloading, how far the prompt was read, statistics of a reply, its server log in the monitor, taking
+  over its tool servers and chats. Where the context length is not told, the user types it in, because compaction and the meter depend on it.
+- How: one small class per program with a list of what it can do. The rest of the app asks that list and never the name of the program.
+
 ## Not tried yet
 
 Work that is finished but was only tested against stand-ins:
@@ -89,4 +71,5 @@ Work that is finished but was only tested against stand-ins:
 - Automatic compaction at 80% on the real model. Only the "Compact" button was tried there.
 - The message queue, long pastes and the minimum length for summaries on the real model.
 - A real phone (only a small window), more than one graphics card, a card that is not from NVIDIA, LM Studio on another computer.
+- The Library and the plan were tried on the real model once each (27 Dec 2026), without images and without a long text.
 - The user's own MCP servers, an SSE server, `npx`, `start.sh`.

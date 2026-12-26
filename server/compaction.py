@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from . import context, store
+from . import context, plan, store
 from .attachments import with_id
 from .llm import LLMError
 from .prompt import build_messages
@@ -70,7 +70,7 @@ def files(covered: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [p for m in covered for p in m["parts"] if p["type"] == "file" and p.get("id")]
 
 
-def _listed(covered: list[dict[str, Any]]) -> list[str]:
+def _listed(covered: list[dict[str, Any]], ids: bool) -> list[str]:
     out = []
     for m in covered:
         for p in m["parts"]:
@@ -78,7 +78,7 @@ def _listed(covered: list[dict[str, Any]]) -> list[str]:
                 start = " ".join(p["text"][:400].split())[:100]
                 out.append(f"- Attached text {p['id']}: {p['name']}, {len(p['text']):,} characters. It starts with: {start}")
             elif p["type"] == "image":
-                out.append(f"- Image {p['url']}: {p.get('name') or 'unnamed'}, sent by the user")
+                out.append(f"- Image {p['id'] + ', address ' if ids and p.get('id') else ''}{p['url']}: {p.get('name') or 'unnamed'}, sent by the user")
         for e in m.get("extras") or []:
             if e.get("shared", True) and e["status"] == "done":
                 out += [f"- Image {url}: made with {e['title']}" for url in e["images"]]
@@ -110,17 +110,21 @@ def pin_parts(pins: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]]:
     return out
 
 
-def note(path: list[dict[str, Any]]) -> dict[str, Any] | None:
+def note(path: list[dict[str, Any]], in_library: bool = False) -> dict[str, Any] | None:
     """The part that goes in front of the first message that is still sent."""
     if not (count := latest(path)):
         return None
     covered = path[:count]
     kept = " Those the user pinned stand above in full." if numbered(covered) else ""
     text = f"The first {count} messages of this chat were replaced by notes you wrote about them. The user can still see those messages.{kept}\n\n{covered[-1]['compact']['text']}"
-    if listed := _listed(covered):
+    if listed := _listed(covered, in_library):
         text += "\n\nResources from those messages:\n" + "\n".join(listed)
-        if files(covered):
+        if in_library:
+            text += "\nThey are in the Library. When you need one, read it with view_item or look at it with view_image, by its id."
+        elif files(covered):
             text += "\nRead an attached text with the read_attachment tool when you need what it says."
+    if steps := next((kept for m in reversed(covered) for p in reversed(m["parts"]) if p["type"] == "tool" and p.get("server") == plan.ID and (kept := plan.clean(p.get("data")))), None):
+        text += "\n\nHow your plan stood by then. " + plan.told(steps)
     text += "\n\nThe old messages are kept. When you need something from them that is not in the notes, look it up with the search_earlier_messages tool before you ask the user."
     return {"type": "context", "notes": True, "text": text}
 
@@ -130,8 +134,8 @@ class Earlier:
 
     id, title = "chat_files", "Earlier in this chat"
 
-    def __init__(self, covered: list[dict[str, Any]], page: int):
-        self.parts, self.page = {p["id"]: p for p in files(covered)}, max(500, min(20_000, page - 300))
+    def __init__(self, covered: list[dict[str, Any]], page: int, attached: bool = True):
+        self.parts, self.page = {p["id"]: p for p in files(covered) if attached}, max(500, min(20_000, page - 300))
         self.messages = [(m["role"], "\n".join(p["text"] for p in m["parts"] if p["type"] == "text").strip()) for m in covered]
 
     def tools(self) -> list[Tool]:

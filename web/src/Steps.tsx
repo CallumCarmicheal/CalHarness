@@ -2,12 +2,12 @@ import { useContext, useEffect, useState, type ReactNode } from "react";
 import { MenuContext } from "./ContextMenu";
 import { Icon } from "./icons";
 import { duration } from "./Thinking";
-import { ToolImages } from "./ToolCard";
+import { ToolImages, WroteItems } from "./ToolCard";
 import type { TextPart, ToolPart } from "./types";
 
 const PAST: Record<string, string> = {
   list: "listed", read: "read", view: "viewed", get: "got", search: "searched", find: "searched for", run: "ran", execute: "ran", write: "wrote", create: "created",
-  edit: "edited", update: "updated", delete: "deleted", remove: "removed", fetch: "fetched", open: "opened", show: "showed", query: "queried", add: "added", move: "moved",
+  edit: "edited", update: "updated", delete: "deleted", remove: "removed", fetch: "fetched", open: "opened", show: "showed", query: "queried", add: "added", move: "moved", set: "set", restore: "restored",
 };
 
 /** "list_images" is "listed images". A name that does not start with a known verb is "used name". */
@@ -56,7 +56,8 @@ export function Steps({ parts, live, children, onSummarise }: { parts: (TextPart
         {open && <div>{children}</div>}
       </section>
       {/* What a tool made is part of the answer, but what the model only looked at is not. */}
-      {!open && tools.filter((t) => t.tool !== "view_images").map((t) => <ToolImages key={t.call_id} part={t} />)}
+      {!open && tools.filter((t) => !t.tool?.startsWith("view_image")).map((t) => <ToolImages key={t.call_id} part={t} />)}
+      {!open && <WroteItems parts={tools} />}
     </>
   );
 }

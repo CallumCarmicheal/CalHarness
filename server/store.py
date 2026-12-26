@@ -119,12 +119,12 @@ def permissions(c: Conn) -> dict[tuple[str, str], str]:
     return {(r["server"], r["tool"]): r["policy"] for r in c.execute("SELECT * FROM tool_permissions")}
 
 
-def set_permission(c: Conn, server: str, tool: str, policy: str) -> None:
+def set_permission(c: Conn, server: str, tool: str, policy: str, default: str = "ask") -> None:
     """Turning a tool off with "deny" remembers what it was. "on" brings that back."""
     if policy not in ("ask", "allow", "deny", "on"):
         raise Invalid("Unknown permission")
     row = c.execute("SELECT policy, before FROM tool_permissions WHERE server = ? AND tool = ?", (server, tool)).fetchone()
-    now, before = (row["policy"], row["before"]) if row else ("ask", "ask")
+    now, before = (row["policy"], row["before"]) if row else (default, default)
     if policy == "on":
         policy = before if now == "deny" else now
     elif policy == "deny" and now != "deny":

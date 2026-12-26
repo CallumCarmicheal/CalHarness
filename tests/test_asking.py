@@ -129,7 +129,7 @@ def test_the_time_to_answer(client, folders):
     client.call("POST", f"/api/chats/{chat}/stop")
     client.wait(chat)
     rows = client.call("PUT", "/api/permissions", {"server": "images", "tool": "list_images", "limit": 1})["servers"]
-    limits = {t["name"]: t["limit"] for s in rows for t in s["tools"]}
+    limits = {t["name"]: t["limit"] for s in rows if s["id"] in ("images", "user") for t in s["tools"]}
     assert limits == {"list_images": 1, "view_images": 30, "ask_user": None}
     client.send(chat, out)
     assert "The user did not respond within 1 seconds, so this was not allowed." in end(client, chat)

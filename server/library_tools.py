@@ -1,0 +1,245 @@
+"""The Library for the model. What the files are and where they are is in library.py."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from . import library, media, pictures, store
+from .asking import Ask, Call
+from .db import Database
+from .prompt import TOOL_SIDE
+from .tools import Tool, ToolError, ToolResult
+
+ID = "library"
+IMAGES, LISTED = 10, 100
+ITEM = {"type": "string", "description": "Its path, such as notes/plan.md, or its id"}
+WRITES = {"write_item", "edit_item", "move_item", "create_folder", "delete_item", "delete_folder", "restore"}
+
+
+def _line(item: dict[str, Any]) -> str:
+    """One item in a list."""
+    what = f"image, {item['size'] // 1024 + 1:,} KB" if item["kind"] == "image" else f"{item['size']:,} characters"
+    about = item["about"] or (f"starts with: {item['start'][:100]}" if item["start"] else "")
+    return f"- {item['path']} (id {item['id']}, {what}, {datetime.fromtimestamp(item['updated_at'] / 1000):%Y-%m-%d})" + (f": {about}" if about else "")
+
+
+def _whole(args: dict[str, Any], key: str, default: int, least: int, most: int) -> int:
+    try:
+        return max(least, min(most, int(args[key]))) if args.get(key) is not None else default
+    except (TypeError, ValueError):
+        raise ToolError(f"{key} must be a whole number.") from None
+
+
+class LibraryTools:
+    id, title = ID, "Library"
+
+    def __init__(self, db: Database, folder: Path, media_dir: Path):
+        self.db, self.folder, self.media_dir = db, folder, media_dir
+
+    def tools(self) -> list[Tool]:
+        def tool(name: str, description: str, needed: list[str], free: bool = True, vision: bool = False, **properties: dict[str, Any]) -> Tool:
+            return Tool(ID, name, description, {"type": "object", **({"required": needed} if needed else {}), "properties": properties}, vision, free)
+
+        text, flag, number = {"type": "string"}, {"type": "boolean"}, {"type": "integer"}
+        return [
+            tool("list_items", "List what is in the Library, with a line about each item.", [],
+                 folder={**text, "description": "Only this folder. Default: everything."}, deleted={**flag, "description": "List deleted items instead"}, offset={**number, "description": "How many to skip, for the next page"}),
+            tool("search_items", "Find text in the items of the Library, like grep. Also finds items by their name and description. Capitals make no difference.", ["text"],
+                 text={**text, "description": "The words, exactly as they stand there"}, pattern={**flag, "description": "text is a regular expression"},
+                 folder={**text, "description": "Only in this folder"}, item={**text, "description": "Only in this item"}, around={**number, "description": "Lines to show before and after each place, up to 10. Default 1."}),
+            tool("view_item", "Read a text in the Library. A long one comes in pieces.", ["item"], item=ITEM, from_line={**number, "description": "Line to start at. Default 1."},
+                 from_character={**number, "description": "Where to start in that line, for very long lines"}),
+            tool("view_image", f"Look at up to {IMAGES} images in the Library.", ["items"], vision=True, items={"type": "array", "items": ITEM, "minItems": 1, "maxItems": IMAGES}),
+            tool("write_item", (
+                "Write a text to the Library. Use it for what the user will want to keep, open or change later, such as a document, a draft or a list, and for notes to yourself. "
+                "If there is something at this path, this becomes its new version, and the old one is kept."
+            ), ["path", "text"], path={**text, "description": "Folders and a name with an ending, such as stories/harbour.md"}, text=text,
+                 about={**text, "description": "One sentence about what it is, for the list"}, append={**flag, "description": "Add to the end of what is there"}),
+            tool("edit_item", "Change part of a text in the Library, without writing all of it again. The old version is kept.", ["item", "find", "replace"], item=ITEM,
+                 find={**text, "description": "The part to change, exactly as it stands there, and long enough to be there only once"}, replace={**text, "description": "What goes in its place"},
+                 all={**flag, "description": "Change every place"}),
+            tool("move_item", "Rename an item or a folder of the Library, or put it in another folder.", ["item", "to"], item=ITEM, to={**text, "description": "The new path. One that ends with / is a folder to put it in."}),
+            tool("create_folder", "Make an empty folder in the Library. Writing an item makes its folders by itself.", ["path"], path=text),
+            tool("delete_item", "Delete an item of the Library. It can be restored.", ["item"], free=False, item=ITEM),
+            tool("delete_folder", "Delete a folder of the Library with everything in it. The items can be restored.", ["path"], free=False, path=text),
+            tool("restore", "Bring back a deleted item of the Library, or everything that was deleted from a folder.", ["path"], path={**text, "description": "Path or id of the item, or path of the folder"}),
+        ]
+
+    def notes(self) -> str:
+        return ("The Library holds files that belong to this app: what the user attached to messages, what they put there, and what you wrote. It is shared by all chats and is not a folder on the computer. "
+                "The user can open, change and download everything in it. After you wrote something there, name it in your reply and do not repeat the text.")
+
+    async def ask(self, call: Call) -> Ask | None:
+        if call.tool != "delete_folder":
+            return None
+        try:
+            path, items = await self.db.run(lambda c: (path := library.known_folder(c, call.args.get("path")), library.listed(c, path)))
+        except (store.NotFound, store.Invalid):
+            return None  # The call itself says what is wrong.
+        return Ask(f"This deletes the folder {path} of the Library with {len(items)} item{'s' * (len(items) != 1)}. You can restore them there.",
+                   details=[i["path"] for i in items[:20]] + ([f"… and {len(items) - 20} more"] if len(items) > 20 else []), always=False)
+
+    async def run(self, call: Call) -> ToolResult:
+        try:
+            if call.tool in WRITES:
+                if (await self.db.run(store.get_chat, call.chat_id))["temporary"]:
+                    raise ToolError("Nothing is saved from this chat, so you can only read in the Library. Give the text in your reply instead.")
+                return await self.db.run(self._write, call)
+            return await self._read(call)
+        except (store.NotFound, store.Invalid) as error:
+            raise ToolError(f"{str(error).rstrip('.')}.") from None
+
+    # --- reading ----------------------------------------------------------
+
+    async def _read(self, call: Call) -> ToolResult:
+        args = call.args
+        page = (await self.db.run(store.settings_for, call.chat_id))["tool_result_limit"] - 300
+
+        def choose(c) -> list[dict[str, Any]]:
+            if call.tool in ("view_item", "view_image"):
+                given = args.get("item") if call.tool == "view_item" else args.get("items") or args.get("item")
+                given = given[:IMAGES] if isinstance(given, list) else [given]
+                return [library.find(c, one) for one in given]
+            if args.get("item"):
+                return [library.find(c, args["item"])]
+            folder, deleted = library.clean_path(args.get("folder") or "", empty=True), args.get("deleted") is True
+            return library.listed(c, folder if deleted or not folder else library.known_folder(c, folder), deleted)
+
+        items = await self.db.run(choose)
+        if call.tool == "list_items":
+            return ToolResult(self._listed(items, args, page))
+        if call.tool == "search_items":
+            words = args.get("text")
+            if not isinstance(words, str) or not words.strip() or len(words) > 500:
+                raise ToolError("text must be what to look for, at most 500 characters.")
+            found, more = await asyncio.to_thread(library.search, self.folder, items, words, args.get("pattern") is True, _whole(args, "around", 1, 0, 10))
+            return ToolResult(self._found(found, more, page))
+        if call.tool == "view_image":
+            return await asyncio.to_thread(self._look, items)
+        if items[0]["kind"] == "image":
+            raise ToolError("This is an image. Look at it with view_image.")
+        return ToolResult(self._piece(items[0], await asyncio.to_thread(library.read, self.folder, items[0]["version"]), args, page))
+
+    @staticmethod
+    def _listed(items: list[dict[str, Any]], args: dict[str, Any], page: int) -> str:
+        offset = _whole(args, "offset", 0, 0, 10**9)
+        lines, size = [], 0
+        for item in items[offset:offset + LISTED]:
+            lines.append(_line(item))
+            size += len(lines[-1]) + 1
+            if size > page:
+                lines.pop()
+                break
+        if not lines:
+            return "There is nothing here." if not offset else "There are no more items."
+        after = offset + len(lines)
+        return "\n".join(lines) + (f"\n\n{len(items) - after} more. Call again with offset {after}." if after < len(items) else "")
+
+    @staticmethod
+    def _found(found: list[dict[str, Any]], more: bool, page: int) -> str:
+        out, size = [], 0
+        for one in found:
+            item, last, lines = one["item"], None, []
+            for line in one["lines"]:
+                if last is not None and line["line"] > last + 1:
+                    lines.append("  ...")
+                lines.append(f"  {line['line']}{':' if line['hit'] else '-'} {line['text']}")
+                last = line["line"]
+            out.append("\n".join([f"{item['path']} (id {item['id']})" + (f", {one['places']} place{'s' * (one['places'] != 1)}" if lines else f", by its name{f': ' + item['about'] if item['about'] else ''}"), *lines]))
+            size += len(out[-1])
+            if size > page:
+                out[-1] = out[-1][:max(0, len(out[-1]) - (size - page))] + "…"
+                more = True
+                break
+        if not out:
+            return "Nothing was found. Try fewer or other words."
+        return "\n\n".join(out) + ("\n\nThere may be more. Search for something more exact, or in one folder or item." if more else "")
+
+    @staticmethod
+    def _piece(item: dict[str, Any], text: str, args: dict[str, Any], page: int) -> str:
+        lines = text.split("\n")
+        first, inside = _whole(args, "from_line", 1, 1, 10**9), _whole(args, "from_character", 0, 0, 10**9)
+        if first > len(lines):
+            raise ToolError(f"This text has only {len(lines):,} lines.")
+        rest = "\n".join([lines[first - 1][inside:], *lines[first:]])
+        head = f"{item['path']} (id {item['id']})"
+        if len(rest) <= page:
+            return (f"{head}, all of it:" if first == 1 and not inside else f"{head}, line {first:,} to the end:") + f"\n\n{rest}"
+        end = rest.rfind("\n", 0, page)
+        if end <= 0:  # One line that is longer than a piece.
+            return f"{head}, part of line {first:,} of {len(lines):,}:\n\n{rest[:page]}\n\n[Goes on. Next: from_line {first}, from_character {inside + page}]"
+        last = first + rest.count("\n", 0, end)
+        return f"{head}, lines {first:,} to {last:,} of {len(lines):,}:\n\n{rest[:end]}\n\n[Goes on. Next: from_line {last + 1}]"
+
+    def _look(self, items: list[dict[str, Any]]) -> ToolResult:
+        lines, images = [], []
+        for item in items:
+            try:
+                found = media.find(self.media_dir, item["url"].removeprefix("/api/media/")) if item["url"] else None
+                if not found:
+                    raise pictures.Unreadable("It is not an image." if not item["url"] else "Its file is missing.")
+                images.append(pictures.scaled(found[0], TOOL_SIDE))
+                lines.append(f"Image {len(images)}: {item['path']}. Its address for an openui-lang block: {item['url']}")
+            except pictures.Unreadable as error:
+                lines.append(f"Not shown: {item['path']}. {error}")
+        return ToolResult("\n".join(lines), images, error=not images, captioned=True)
+
+    # --- writing ----------------------------------------------------------
+
+    def _write(self, c, call: Call) -> ToolResult:
+        args, tool = call.args, call.tool
+
+        def done(item: dict[str, Any], what: str) -> ToolResult:
+            return ToolResult(f"{what} {item['path']} (id {item['id']}).", data={"item": {k: item[k] for k in ("id", "path", "kind")}})
+
+        if tool == "write_item":
+            if not isinstance(text := args.get("text"), str):
+                raise ToolError("text must be the text to write.")
+            path = library.clean_path(args.get("path"))
+            try:
+                old = library.find(c, path)
+            except store.NotFound:
+                return done(library.add(c, self.folder, path, text=text, about=args.get("about"), origin="model", chat_id=call.chat_id), "Written to")
+            if args.get("append") is True and old["kind"] == "text":
+                before = library.read(self.folder, old["version"])
+                text = before + ("" if before.endswith("\n") or text.startswith("\n") else "\n") + text
+            new = library.write(c, self.folder, old["id"], text, "model")
+            if args.get("about"):
+                library.describe(c, old["id"], args["about"])
+            return done(new, "Written to" if new["version"] != old["version"] else "Nothing changed in")
+        if tool == "edit_item":
+            old, find, put = library.find(c, args.get("item")), args.get("find"), args.get("replace")
+            if not isinstance(find, str) or not find or not isinstance(put, str):
+                raise ToolError("find and replace must be texts, and find cannot be empty.")
+            if old["kind"] != "text":
+                raise ToolError("This is an image and has no text to change.")
+            text = library.read(self.folder, old["version"])
+            places = text.count(find)
+            if not places:
+                raise ToolError("This part is not in the text. It must be exactly the same, with spaces and line breaks. Read it with view_item.")
+            if places > 1 and args.get("all") is not True:
+                raise ToolError(f"This part is there {places} times. Give more of the text around it, or set all to true.")
+            return done(library.write(c, self.folder, old["id"], text.replace(find, put), "model"), f"Changed {places} places in" if places > 1 else "Changed")
+        if tool == "move_item":
+            try:
+                return done(library.move(c, args.get("item"), args.get("to")), "It is now")
+            except store.NotFound:
+                source = library.known_folder(c, args.get("item"))
+                to = str(args.get("to") or "")
+                to = to + source.rsplit("/", 1)[-1] if to.endswith("/") else to
+                return ToolResult(f"The folder is now {library.move_folder(c, source, to)}.")
+        if tool == "create_folder":
+            return ToolResult(f"There is now a folder {library.make_folder(c, args.get('path'))}.")
+        if tool == "delete_item":
+            return ToolResult(f"Deleted {library.delete(c, args.get('item'))['path']}. It can be restored.")
+        if tool == "delete_folder":
+            return ToolResult(f"Deleted the folder with {library.delete_folder(c, args.get('path'))} items. They can be restored.")
+        try:
+            return done(library.restore(c, args.get("path")), "Restored")
+        except store.NotFound:
+            if count := library.restore_folder(c, library.clean_path(args.get("path"))):
+                return ToolResult(f"Restored {count} items.")
+            raise

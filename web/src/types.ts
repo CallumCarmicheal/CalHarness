@@ -1,6 +1,9 @@
 /** On the first of several steps: what they got done together. Only valid while there are that many. */
 type Worked = { worked?: { text: string; steps: number } };
 export type TextPart = { type: "text" | "reasoning"; text: string; /** How long the model thought. */ seconds?: number; /** A sentence about it, made in the background. */ summary?: string } & Worked;
+/** One step of the plan the model keeps, see server/plan.py. */
+export type PlanStep = { id: number; text: string; state: "todo" | "now" | "done" };
+
 export type ToolPart = {
   type: "tool";
   call_id: string;
@@ -15,10 +18,11 @@ export type ToolPart = {
   tool?: string;
   status: "waiting" | "approval" | "running" | "done" | "error" | "denied" | "cancelled";
   /** What the tool wants to know first, see server/asking.py. */
-  ask?: { text: string; kind: "access" | "question"; details: string[]; controls: AskControl[] };
+  ask?: { text: string; kind: "access" | "question"; details: string[]; controls: AskControl[]; /** Never offers to stop asking. */ always?: boolean };
   answers?: Record<string, string | string[] | boolean>;
   /** When the time to answer is over, and how many seconds there were. */ until?: number; limit?: number;
   /** Nobody answered in time. */ late?: boolean;
+  /** What the tool keeps for the page. */ data?: { steps?: PlanStep[]; /** A file in the Library. */ item?: { id: string; path: string } };
   /** The user always allows this tool, and is only asked because of `ask`. */ allowed?: boolean;
   result?: string;
   /** The real result, when the user has edited it. */

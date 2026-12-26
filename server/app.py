@@ -28,12 +28,13 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, context, lmstudio_chat, mcp_config, media, outbox, store, temporary, transfer
+from . import attachments, context, library, lmstudio_chat, mcp_config, media, outbox, store, temporary, transfer
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
 from .images import Refused, find_image
 from .hardware import currency
+from .library_api import LibraryApi
 from .llm import SAMPLING_KEYS, LLMError, LMStudio
 from .mcp_config import ConfigError
 from .monitor import KEPT_ROWS, Monitor
@@ -123,6 +124,7 @@ class Api:
         self.monitor.home, self.monitor.plugins = home, self.plugins.monitors
         self.agent.plugin_prompts = self.plugins.prompts
         self.plugins.review = self._review
+        self.library = LibraryApi(self.db, config, body_of, self.tidy)
         self.drafts: Counter[str] = Counter()  # Images that were added to a message which is not sent yet.
 
     # --- files nothing uses any more --------------------------------------
@@ -132,9 +134,13 @@ class Api:
         """Whatever is taken out of this chat meanwhile, its images are deleted too, unless something else uses them.
         The name of a file comes from its content, so a fork or a second message with the same image shares it."""
         before = await self.db.run(media.names_of_chat, chat_id) if chat_id else set()
+        saved = bool(chat_id) and not await self.db.is_unsaved(chat_id)
+        files = await self.db.run(library.ids_of_chat, chat_id) if saved else set()
         yield
         started = time.time()
         names = before | names
+        if files and (await self.db.run(store.get_settings))["delete_unused_files"]:
+            await self._forget_files(files)
         # Nothing of a chat that is not saved may stay behind.
         if not names or not (leaves_nothing or (await self.db.run(store.get_settings))["delete_unused_files"]):
             return
@@ -142,6 +148,10 @@ class Api:
         used |= media.names_in(json.dumps([run.parts for run in self.agent.runs.values()]))
         used |= {name for name, count in self.drafts.items() if count > 0}
         await asyncio.to_thread(media.remove, self.config.media_dir, names - used, started)
+
+    async def _forget_files(self, ids: set[str]) -> None:
+        """Files in the Library that came with a message which is gone now, unless the user or the model did something with them."""
+        await asyncio.to_thread(library.clean_up, self.config.library_dir, await self.db.run(lambda c: library.remove(c, library.unwanted(c, ids))))
 
     # --- status and settings ----------------------------------------------
 
@@ -254,6 +264,7 @@ class Api:
             with unsaved():
                 await self.db.run(temporary.keep, chat_id)
         with unsaved(False):
+            await self.db.run(library.adopt_chat, self.config.library_dir, self.config.media_dir, chat_id)
             await self.agent.publish_state(chat_id)
             return JSONResponse(await self.db.run(store.get_chat, chat_id))
 
@@ -400,7 +411,12 @@ class Api:
             given = lmstudio_chat.convert(data, transfer.FORMAT, transfer.VERSION)[0] if lmstudio_chat.is_one(data) else data
             return transfer.read_file(given, self.config.media_dir)
 
-        return JSONResponse(await self.db.run(transfer.save, *await asyncio.to_thread(read)), status_code=201)
+        def save(c, *given):
+            chat = transfer.save(c, *given)
+            library.adopt_chat(c, self.config.library_dir, self.config.media_dir, chat["id"])
+            return chat
+
+        return JSONResponse(await self.db.run(save, *await asyncio.to_thread(read)), status_code=201)
 
     async def events(self, request: Request) -> Response:
         chat_id = request.path_params["id"]
@@ -516,8 +532,7 @@ class Api:
         self._not_draft({name for part in files for name in media.names_in(part.get("url") or "")})
         return text, files
 
-    @staticmethod
-    def _compose(c, chat_id: str, text: str, files: list[dict[str, Any]], parent: str | None, extra: str = "") -> dict[str, Any]:
+    def _compose(self, c, chat_id: str, text: str, files: list[dict[str, Any]], parent: str | None, extra: str = "") -> dict[str, Any]:
         """Saves a message of the user and the empty reply to it."""
         parts = context.turn_context(store.settings_for(c, chat_id), store.path_to(c, parent))
         if extra.strip():
@@ -526,6 +541,8 @@ class Api:
         if chat["temporary"] == "aside" and parent == chat["starts_after"]:
             parts.append({"type": "context", "text": temporary.NOTE, "quiet": True})
         user = store.add_message(c, chat_id, parent, "user", [*parts, *files, *([{"type": "text", "text": text}] if text.strip() else [])])
+        if not chat["temporary"]:
+            library.adopt(c, self.config.library_dir, self.config.media_dir, files, chat_id)
         store.auto_title(c, chat_id, text if text.strip() else files[0]["name"] or "Image")
         return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
 
@@ -801,7 +818,7 @@ class Api:
                 store.put_value(c, "answer_limits", {**kept, **({} if limit is None else dict.fromkeys(names, limit))})
                 return
             for tool in tools:
-                store.set_permission(c, server, tool, policy)
+                store.set_permission(c, server, tool, policy, self.sources.default(server, tool))
 
         await self.db.run(work)
         return JSONResponse(await self.sources.describe())
@@ -986,6 +1003,7 @@ class Api:
             Route("/api/messages/{id}/activate", self.activate, methods=["POST"]),
             Route("/api/messages/{id}/branch", self.branch, methods=["POST"]),
             Route("/api/local-image", self.local_image),
+            *self.library.routes(),
             Route("/{path:path}", self.asset),
         ]
 
@@ -1007,6 +1025,13 @@ class WhereItLives:
             await self.app(scope, receive, send)
 
 
+def first_library(c, config: Config) -> None:
+    """Files of messages from before there was a Library. Once: what the user takes out of it later stays out."""
+    if not store.get_value(c, "library_filled"):
+        library.adopt_chat(c, config.library_dir, config.media_dir)
+        store.put_value(c, "library_filled", True)
+
+
 def create_app(config: Config) -> Starlette:
     api = Api(config)
 
@@ -1015,6 +1040,7 @@ def create_app(config: Config) -> Starlette:
         await api.db.open()
         await api.db.run(store.mark_interrupted)
         await api.db.run(store.forget_folders)
+        await api.db.run(first_library, config)
         api.monitor.settings = await api.db.run(store.get_settings)
         api.monitor.rows.extend(await api.db.run(store.saved_requests))
         api.monitor.energy = {d.pop("day"): d for d in await api.db.run(store.energy)}

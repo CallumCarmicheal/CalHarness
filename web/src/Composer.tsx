@@ -7,6 +7,7 @@ import { isChatFile } from "./chatFile";
 import type { Command } from "./commands";
 import { readSlash, takesMore } from "./slash";
 import { dropFile, upload } from "./upload";
+import { ATTACH } from "./LibraryView";
 import type { Attachment, ChatSize } from "./types";
 import { IconButton } from "./ui";
 
@@ -115,6 +116,16 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
   };
   const addRef = useRef(receive);
   addRef.current = receive;
+
+  useEffect(() => {
+    const take = (e: Event) => {
+      const part = (e as CustomEvent<Attachment>).detail;
+      setFiles((old) => (old.some((f) => f.id === part.id) ? old : [...old, part]));
+      box.current?.focus();
+    };
+    window.addEventListener(ATTACH, take);
+    return () => window.removeEventListener(ATTACH, take);
+  }, []);
 
   // Files can be dropped anywhere. Without this the browser would leave the app to open them.
   useEffect(() => {

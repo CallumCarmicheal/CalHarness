@@ -108,11 +108,11 @@ def test_no_call_for_the_chat_in_view(page, client):
 def test_the_settings(page, client):
     page.get_by_role("button", name="App settings").click()
     box = page.get_by_role("dialog", name="Settings")
-    box.get_by_role("searchbox").fill("notification")
+    box.get_by_role("searchbox", name="Search settings").fill("notification")
     expect(box.get_by_label("Show a notification")).to_be_visible()
     expect(box.get_by_label("Seconds a tool waits for your answer").first).to_be_visible()
     page.screenshot(path=SHOTS / "attention-settings.png")
-    box.get_by_role("searchbox").fill("tools")
+    box.get_by_role("searchbox", name="Search settings").fill("tools")
     box.get_by_role("region", name="Questions to you").locator(".fold").click()
     wait = box.get_by_label("How long ask_user waits for you")
     wait.select_option("300")
@@ -124,6 +124,6 @@ def test_the_settings(page, client):
 def test_about(page):
     page.get_by_role("button", name="App settings").click()
     box = page.get_by_role("dialog", name="Settings")
-    box.get_by_role("searchbox").fill("version")
+    box.get_by_role("searchbox", name="Search settings").fill("version")
     expect(box.locator(".about")).to_contain_text("The source code")
     page.screenshot(path=SHOTS / "about.png")

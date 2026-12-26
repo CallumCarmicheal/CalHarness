@@ -59,6 +59,10 @@ class Config:
     def media_dir(self) -> Path:
         return self.data_dir / "media"
 
+    @property
+    def library_dir(self) -> Path:
+        return self.data_dir / "library"
+
 
 DEFAULT_SETTINGS = {
     "lmstudio_url": "http://localhost:1234/v1",

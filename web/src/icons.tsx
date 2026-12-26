@@ -57,6 +57,8 @@ const paths = {
   heat: "M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0zM12 10v6",
   link: "M10 14l4-4M9 11l-3 3a3.500 3.500 0 0 0 5 5l3-3M15 13l3-3a3.500 3.500 0 0 0-5-5l-3 3",
   disk: "M4 7h16v10H4zM7 14h5M16.500 14h.01",
+  folder: "M4 18V6h6l2 2.500h8V18z",
+  library: "M5 4v16M9 4v16M13 4.500l5.500 15M4 20h7M4 4h6",
   picture: "M4 5h16v14H4zM4 16l5-5 4 4 2.500-2.500L20 17M15 9h.01",
   chart: "M4 20h16M7 17v-5M12 17V6M17 17v-8",
   table: "M4 5h16v14H4zM4 10h16M4 14.500h16M10 5v14",

@@ -29,12 +29,17 @@ async function prepared(file: File): Promise<Blob> {
   return canvas.convertToBlob(file.type === "image/jpeg" ? { type: "image/jpeg", quality: 0.92 } : { type: "image/png" });
 }
 
+/** A file as the server takes it. */
+export async function fileData(file: File): Promise<string> {
+  if (file.size > MAX_FILE_BYTES) throw new Error(`${file.name} is too large.`);
+  return base64(await prepared(file));
+}
+
 /** Tells the server that a file of an unsent message is not wanted any more. */
 export function dropFile(file: Attachment) {
   if (file.type === "image") void api("DELETE", `/attachments/${file.url.split("/").pop()}`).catch(() => {});
 }
 
 export async function upload(file: File): Promise<Attachment> {
-  if (file.size > MAX_FILE_BYTES) throw new Error(`${file.name} is too large to attach.`);
-  return api<Attachment>("POST", "/attachments", { name: file.name, data: await base64(await prepared(file)) });
+  return api<Attachment>("POST", "/attachments", { name: file.name, data: await fileData(file) });
 }

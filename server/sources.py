@@ -8,7 +8,9 @@ from . import mcp_config, store
 from .builtin import AskUser, LocalImages
 from .config import Config
 from .db import Database
+from .library_tools import LibraryTools
 from .mcp_host import McpHost
+from .plan import Plan
 from .tools import Options, Source, api_names, definition, size
 
 
@@ -16,7 +18,7 @@ class Sources:
     def __init__(self, db: Database, config: Config):
         self.db = db
         self.host = McpHost(db, config.mcp_path)
-        self.builtin: dict[str, Source] = {s.id: s for s in (LocalImages(self._image_folders, self._allow_folders, config.media_dir), AskUser())}
+        self.builtin: dict[str, Source] = {s.id: s for s in (LocalImages(self._image_folders, self._allow_folders, config.media_dir), AskUser(), Plan(), LibraryTools(db, config.library_dir, config.media_dir))}
 
     async def _image_folders(self, chat_id: str) -> list[str]:
         return await self.db.run(store.image_folders, chat_id)
@@ -26,6 +28,17 @@ class Sources:
 
     def get(self, id: str) -> Source | None:
         return self.builtin.get(id) or self.host.servers.get(id)
+
+    def default(self, server: str | None, tool: str | None) -> str:
+        """Whether a tool asks before it runs, as long as the user has not chosen."""
+        source = self.builtin.get(server or "")
+        return "allow" if source and any(t.name == tool and t.free for t in source.tools()) else "ask"
+
+    async def offers(self, chat: dict[str, Any], source: str, tool: str) -> bool:
+        """Whether this chat may use this tool."""
+        options, permissions = await self.db.run(lambda c: (store.server_options(c), store.permissions(c)))
+        off = chat["overrides"].get("tools_off", {}).get(source, [])
+        return any(s.id == source for s, _ in self.for_chat(options, chat)) and permissions.get((source, tool)) != "deny" and tool not in off
 
     def for_chat(self, options: dict[str, Any], chat: dict[str, Any]) -> list[tuple[Source, Options]]:
         """The sources a chat uses: its own choice, or else those on by default."""
@@ -70,6 +83,6 @@ class Sources:
                 "loading": mine.loading,
                 "notes": source.notes() if source else "",
                 "tokens": size([definition(names[(t.source, t.name)], t) for t in on]) if on else 0,  # Of those that are on.
-                "tools": [{"name": t.name, "description": t.description, "policy": permissions.get((id, t.name), "ask"), "limit": limits.get(f"{id}/{t.name}")} for t in tools],
+                "tools": [{"name": t.name, "description": t.description, "policy": permissions.get((id, t.name)) or ("allow" if t.free else "ask"), "limit": limits.get(f"{id}/{t.name}")} for t in tools],
             })
         return {"servers": rows, "problem": self.host.problem, "file": str(self.host.path)}

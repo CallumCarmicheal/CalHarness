@@ -35,8 +35,10 @@ import { Thread } from "./Thread";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
-import type { Attachment, Chat, ChatSize, Settings, Status, Plugin, PluginList } from "./types";
+import type { Message, Attachment, Chat, ChatSize, Settings, Status, Plugin, PluginList } from "./types";
 import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
+import { LibraryContext, LibraryView } from "./LibraryView";
+import { PlanBar, planOf } from "./PlanBar";
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
 import { Welcome } from "./Welcome";
@@ -103,6 +105,9 @@ export function App() {
   const [monitor, setMonitor] = useState(monitorInUrl);
   const [mark, setMark] = useState<Mark | null>(null);
   const [seenAt, setSeenAt] = useState<number | undefined>();
+  const [libraryItem, setLibraryItem] = useState<string | null>(null);
+  const openInLibrary = useCallback((id: string) => { setLibraryItem(id); setView("library"); }, []);
+  const pathNow = useRef<Message[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
 
   // --- navigation and data ---
@@ -181,6 +186,7 @@ export function App() {
   }, []);
   const wrapRef = useRef((_: boolean) => {});
   wrapRef.current = (wrapCode) => changeLook({ ...look, wrapCode });
+  const seenLine = useMemo(() => ({ at: seenAt, onDismiss: () => { setMark(null); if (chatId) saveSeen(chatId, seenIn(pathNow.current)); } }), [seenAt, chatId]);
   const lookForScripts = useMemo(() => ({ chartColours: charts(look), dark: isDark(look), wrapCode: look.wrapCode, setWrapCode: (on: boolean) => wrapRef.current(on) }), [look, systemDark]);
   // A reply in another chat finishes without an event here.
   const othersRunning = chats.some((c) => c.running && c.id !== chatId);
@@ -221,6 +227,9 @@ export function App() {
   const goTo = (id: string) => { setFollowing(false); setTarget(id); };
   // Versions depend on the shape of the tree, not on text that changes with every token.
   const shape = messages?.map((m) => m.id).join() ?? "";
+  pathNow.current = path;
+  const libraryStamp = useMemo(() => `${chatId} ${path.length} ${path.reduce((n, m) => n + m.parts.filter((p) => p.type === "tool" && p.server === "library" && p.status === "done").length, 0)}`, [path, chatId]);
+  const plan = useMemo(() => planOf(path), [path]);
   const versions = useMemo(() => versionsOf(messages ?? []), [shape]);
   const running = !!state?.running;
 
@@ -508,6 +517,7 @@ export function App() {
       { id: "dark", slash: ["dark", "light"], group, title: isDark(look) ? "Light mode" : "Dark mode", icon: "eye", words: "dark light mode theme", run: () => put({ mode: isDark(look) ? "light" : "dark" }) },
       { id: "wrap", slash: ["wrap"], group, title: "Wrap long lines in code", icon: "wrap", on: look.wrapCode, words: "word code lines", quiet: true, run: () => put({ wrapCode: !look.wrapCode }) },
       { id: "monitor", slash: ["monitor"], group, title: monitor ? "Close the monitor" : "Open the monitor", icon: "pulse", words: "gpu speed power cost", run: bare(toggleMonitor) },
+      { id: "library", slash: ["library", "files"], group, title: "Open the Library", icon: "library", words: "files documents attachments notes", run: show("library") },
       { id: "settings", slash: ["settings", "config"], group, title: "Settings", icon: "gear", run: () => openSettings() },
       { id: "settings-side", group, title: "Settings beside the chat", icon: "panel", words: "dock sidebar", quiet: true, run: show("settings") },
       { id: "chat-list", group, title: sidebarOpen ? "Hide the chat list" : "Show the chat list", icon: "sidebar", words: "sidebar", quiet: true, run: bare(() => setSidebarOpen(!sidebarOpen)) },
@@ -582,7 +592,7 @@ export function App() {
             ]} />}
           </header>
       <main>
-        <AskContext.Provider value={composerText}>
+        <AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
         <div className="conversation">
           {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}
           {online && status && !status.connected && (
@@ -595,7 +605,7 @@ export function App() {
           {look.jumpMarks && <JumpMarks key={chatId} limit={look.jumpLimit === "count" ? look.jumpCount : Infinity} path={path} scroller={scroller} onJump={(id) => { setFollowing(false); setTarget(id); }} />}
           <div className="scroller" ref={scroller} onScroll={onScroll}>
             <div className="thread">
-              <SeenContext.Provider value={seenAt}>
+              <SeenContext.Provider value={seenLine}>
               <Thread key={state?.chat.id ?? "none"} path={path} scroller={scroller} following={following} look={layoutOf(look)} keep={(m) => m.status === "streaming" || editing === m.id || inside?.inside === m.id || target === m.id || found === m.id}
                 message={(m, i, slot) => (
                 <Fragment key={m.id}>
@@ -622,6 +632,7 @@ export function App() {
             {!following && path.length > 0 && (
               <IconButton icon="toEnd" size={18} label="Jump to latest" className="to-end" onClick={() => setFollowing(true)} />
             )}
+            {state && plan && <PlanBar plan={plan} running={running} />}
             {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
             <Composer commands={commands} onChatText={importText} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
               sendKey={look.sendKey} size={sizeNow} blind={activeModel?.vision === false}>
@@ -638,11 +649,11 @@ export function App() {
           </div>
         </div>
 
-        </AskContext.Provider>
+        </LibraryContext.Provider></AskContext.Provider>
 
         {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={() => setView(null)} />}
         {shownView && (
-          <Inspector key={shownView === "settings" ? "settings" : "other"} view={shownView} onClose={() => setView(null)}
+          <Inspector key={shownView === "settings" || shownView === "library" ? shownView : "other"} view={shownView} onClose={() => setView(null)}
             onPopOut={shownView === "settings" ? () => { setAllSettings(place.current); setView(null); } : undefined}>
             {shownView === "session" && (
               <SessionView chat={state?.chat ?? null} path={path} model={activeModel} size={sizeNow} onDetails={() => setDialog("context")} onCompact={compact} onTools={() => openSettings("Tools")} onGoTo={goTo} onUnpin={actions.pin}
@@ -653,6 +664,7 @@ export function App() {
                 level={{ settings, chat: state.chat, here: true, onSave: () => {}, onSaveChat: (changes) => void attempt(api("PATCH", `/chats/${state.chat.id}`, changes)) }} />
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
             {shownView === "notes" && <NotesPanel live={state?.compacting ?? null} message={path.find((m) => m.id === shownNotes && m.compact) ?? path.findLast((m) => m.compact)} onStop={running ? undefined : stopNotes} onGoTo={goTo} />}
+            {shownView === "library" && <LibraryView open={libraryItem} onOpen={setLibraryItem} stamp={libraryStamp} onError={setNotice} onConfirm={setConfirm} onChat={(id) => { if (narrow()) setView(null); void openHit(id); }} />}
             {shownView === "queue" && (state ? <QueuePanel chat={state.chat} queue={state.queue} running={running} onError={setNotice} /> : <p className="page hint">A queue belongs to one chat.</p>)}
             {shownView === "aside" && (aside ? (
               <AsideView key={aside} id={aside} base={actions} look={look} models={models} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} onNotice={setNotice} onGone={() => forgetAside(chatId!)}

@@ -247,8 +247,11 @@ def test_long_lines_of_code_wrap_until_turned_off(page, client):
 
 def test_work_in_the_background_is_shown(page, client):
     client.call("PATCH", "/api/settings", {"summaries": True, "summary_min": 100})
+    # The stand-in for the model is so fast that the line may be there for a moment only.
+    page.evaluate("""() => new MutationObserver(() => { const line = document.querySelector(".working"); if (line) window.worked = line.textContent; })
+        .observe(document.body, { subtree: true, childList: true, characterData: true })""")
     say(page, "slow, with long thoughts")
-    expect(page.locator(".working")).to_contain_text("Summarising thoughts", timeout=20000)
+    page.wait_for_function("() => window.worked?.includes('Summarising thoughts')", timeout=20000)
     page.wait_for_function("() => document.querySelector('.thinking .summed')", timeout=20000)
     expect(page.locator(".working")).to_have_count(0)
     # Held still for a picture, also with numbers and on a phone.

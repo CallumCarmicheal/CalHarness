@@ -228,7 +228,7 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
           </Field>
         )}
         {!here && (
-          <Switch label="Delete files that nothing uses any more" hint="When you take away an image, a message or a chat, its stored images are deleted too, unless another chat, a queued message or a draft still uses them. When off, they stay on the disk."
+          <Switch label="Delete files that nothing uses any more" hint="When you take away an image, a message or a chat, its files are deleted too, also from the Library, unless something else still uses them. A file you moved out of the folder Attached, described or changed always stays. When off, everything stays."
             checked={settings.delete_unused_files} onChange={(v) => onSave({ delete_unused_files: v })} />
         )}
         {number("max_steps", "Tool steps per reply", 1, 200)}

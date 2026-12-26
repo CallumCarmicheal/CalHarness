@@ -6,6 +6,7 @@ export const VIEWS = {
   session: { title: "Session", icon: "gauge" },
   chat: { title: "Chat settings", icon: "sliders" },
   notes: { title: "Compaction", icon: "layers" },
+  library: { title: "Library", icon: "library" },
   appearance: { title: "Appearance", icon: "palette" },
   queue: { title: "Queue", icon: "queue" },
   aside: { title: "On the side", icon: "aside" },
@@ -19,8 +20,8 @@ const [MIN, MAX] = [280, 900];
 /** The right sidebar: one view at a time, chosen on the strip beside it. */
 export function Inspector({ view, onClose, onPopOut, children }: { view: View; onClose: () => void; /** Back to a window of its own. */ onPopOut?: () => void; children: ReactNode }) {
   // The settings need more room than the others, so they remember their own width.
-  const key = view === "settings" ? "inspector-settings" : "inspector";
-  const [width, setWidth] = useState(() => Number(localStorage.getItem(key)) || (view === "settings" ? 460 : 350));
+  const key = view === "settings" || view === "library" ? `inspector-${view}` : "inspector";
+  const [width, setWidth] = useState(() => Number(localStorage.getItem(key)) || ({ settings: 460, library: 480 } as Partial<Record<View, number>>)[view] || 350);
   const resize = (to: number) => {
     const next = Math.round(Math.min(MAX, Math.max(MIN, to)));
     setWidth(next);

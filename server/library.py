@@ -1,0 +1,366 @@
+"""The Library: files that belong to CalHarness itself, for the user and the model.
+
+It is a file system in name only. The database holds names, folders and versions. Each version of a text is one compressed file
+in data/library, and images stay in data/media. So nothing here can reach a folder of the user.
+
+Changing a text keeps the version before. Deleting only hides an item; `remove` is for good, and only the user can do that.
+These functions take a connection and run on the database's thread. `folder` is always data/library.
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+import re
+import sqlite3
+import time
+import uuid
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+import regex
+
+from .attachments import TEXT_LIMIT
+from .store import Invalid, NotFound, now
+
+Conn = sqlite3.Connection
+ATTACHED = "Attached"  # Where files of messages go. An item that was moved out of it counts as one the user keeps.
+NAME = re.compile(r"[0-9a-f]{32}")
+START, ABOUT, DEEPEST, LONGEST = 160, 300, 12, 400
+SECONDS = 6  # For a search through everything.
+
+
+# --- names ----------------------------------------------------------------
+
+def clean_path(path: Any, empty: bool = False) -> str:
+    if not isinstance(path, str):
+        raise Invalid("A name must be text")
+    parts = [" ".join(p.split()) for p in path.replace("\\", "/").split("/")]
+    parts = [p for p in parts if p and p != "."]
+    if ".." in parts or any(ord(ch) < 32 for ch in path) or len(parts) > DEEPEST or sum(map(len, parts)) > LONGEST:
+        raise Invalid("This name cannot be used. Give folders and a name, such as notes/plan.md")
+    if not parts and not empty:
+        raise Invalid("A name is needed")
+    return "/".join(parts)
+
+
+def _taken(c: Conn, path: str, besides: str = "") -> bool:
+    return bool(c.execute("SELECT 1 FROM library_items WHERE path = ? COLLATE NOCASE AND deleted_at IS NULL AND id <> ?", (path, besides)).fetchone())
+
+
+def _free(c: Conn, path: str, besides: str = "") -> str:
+    """This name, or with a number when there is one already."""
+    p, n, tried = PurePosixPath(path), 2, path
+    while _taken(c, tried, besides):
+        tried = str(p.with_name(f"{p.stem} ({n}){p.suffix}"))
+        n += 1
+    return tried
+
+
+def _below(folder: str) -> tuple[str, tuple]:
+    """A condition for the paths in a folder, at any depth. LIKE would read _ and % in the name as more than themselves."""
+    return ("substr(path, 1, ?) = ? COLLATE NOCASE", (len(folder) + 1, folder + "/")) if folder else ("1", ())
+
+
+# --- reading --------------------------------------------------------------
+
+COLUMNS = """SELECT i.*, v.id AS version, v.media, v.size, v.start, v.by, (SELECT count(*) FROM library_versions WHERE item_id = i.id) AS versions
+    FROM library_items i JOIN library_versions v ON v.seq = (SELECT max(seq) FROM library_versions WHERE item_id = i.id)"""
+
+
+def _item(row: sqlite3.Row) -> dict[str, Any]:
+    out = dict(row)
+    media = out.pop("media")
+    return {**out, "url": f"/api/media/{media}" if media else None}
+
+
+def find(c: Conn, item: Any, deleted: bool | None = False) -> dict[str, Any]:
+    """By id or by path. None also takes deleted ones."""
+    wanted = str(item or "").strip()
+    row = c.execute(f"{COLUMNS} WHERE i.id = ?", (wanted,)).fetchone()
+    if not row and wanted:
+        row = c.execute(f"{COLUMNS} WHERE i.path = ? COLLATE NOCASE ORDER BY i.deleted_at IS NULL {'' if deleted else 'DESC'}, i.deleted_at DESC", (clean_path(wanted),)).fetchone()
+    if not row or (deleted is not None and bool(row["deleted_at"]) is not deleted):
+        raise NotFound(f"There is nothing called {wanted} in the Library" + (", but something with this name was deleted" if row and row["deleted_at"] else ""))
+    return _item(row)
+
+
+def listed(c: Conn, folder: str = "", deleted: bool = False) -> list[dict[str, Any]]:
+    where, values = _below(folder)
+    return [_item(r) for r in c.execute(f"{COLUMNS} WHERE i.deleted_at IS {'NOT ' if deleted else ''}NULL AND {where} ORDER BY i.path COLLATE NOCASE", values)]
+
+
+def folders(c: Conn) -> list[str]:
+    """All of them, also the empty ones."""
+    out = {r["path"].lower(): r["path"] for r in c.execute("SELECT path FROM library_folders")}
+    for row in c.execute("SELECT path FROM library_items WHERE deleted_at IS NULL"):
+        for parent in PurePosixPath(row["path"]).parents:
+            if str(parent) != ".":
+                out.setdefault(str(parent).lower(), str(parent))
+    for path in list(out.values()):  # Those above a folder made by hand.
+        for parent in PurePosixPath(path).parents:
+            if str(parent) != ".":
+                out.setdefault(str(parent).lower(), str(parent))
+    return sorted(out.values(), key=str.lower)
+
+
+def versions(c: Conn, id: str) -> list[dict[str, Any]]:
+    return [{k: r[k] for k in ("id", "size", "by", "created_at")} for r in c.execute("SELECT * FROM library_versions WHERE item_id = ? ORDER BY seq DESC", (id,))]
+
+
+def _file(folder: Path, version: str) -> Path:
+    if not NAME.fullmatch(version):
+        raise NotFound("There is no such version")
+    return folder / version[:2] / f"{version}.gz"
+
+
+def read(folder: Path, version: str) -> str:
+    try:
+        return gzip.decompress(_file(folder, version).read_bytes()).decode()
+    except (OSError, EOFError, ValueError):
+        raise NotFound("The file of this item is missing or damaged") from None
+
+
+# --- writing --------------------------------------------------------------
+
+def _keep(c: Conn, folder: Path, item: str, text: str | None, media: str | None, size: int, by: str) -> None:
+    version = uuid.uuid4().hex
+    if text is not None:
+        path = _file(folder, version)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part = path.with_suffix(".part")
+        part.write_bytes(gzip.compress(text.encode(), 6))
+        part.replace(path)
+    c.execute("INSERT INTO library_versions(id, item_id, media, size, start, by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+              (version, item, media, size, " ".join((text or "")[:START * 3].split())[:START], by, now()))
+
+
+def _checked(text: Any) -> str:
+    if not isinstance(text, str):
+        raise Invalid("The text must be text")
+    if len(text) > TEXT_LIMIT:
+        raise Invalid(f"A text can have at most {TEXT_LIMIT:,} characters. This one has {len(text):,}.")
+    return text.encode("utf-8", "replace").decode()  # Half a surrogate pair cannot be stored.
+
+
+def _about(about: Any) -> str:
+    return " ".join(str(about or "").split())[:ABOUT]
+
+
+def add(c: Conn, folder: Path, path: str, *, text: str | None = None, media: str | None = None, size: int = 0, about: Any = "", origin: str = "user",
+        chat_id: str | None = None, id: str | None = None) -> dict[str, Any]:
+    """A new item. When its name is taken, it gets a number."""
+    path, id, at = _free(c, clean_path(path)), id or uuid.uuid4().hex[:12], now()
+    if text is not None:
+        text = _checked(text)
+        size = len(text)
+    c.execute("INSERT INTO library_items(id, path, kind, about, origin, chat_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+              (id, path, "text" if text is not None else "image", _about(about), origin, chat_id, at, at))
+    _keep(c, folder, id, text, media, size, "model" if origin == "model" else "user")
+    return find(c, id)
+
+
+def write(c: Conn, folder: Path, item: str, text: str, by: str) -> dict[str, Any]:
+    """A new version of a text. The one before is kept."""
+    old = find(c, item)
+    if old["kind"] != "text":
+        raise Invalid(f"{old['path']} is an image, so no text can be written to it")
+    text = _checked(text)
+    if text != read(folder, old["version"]):
+        _keep(c, folder, old["id"], text, None, len(text), by)
+        c.execute("UPDATE library_items SET updated_at = ? WHERE id = ?", (now(), old["id"]))
+    return find(c, old["id"])
+
+
+def go_back(c: Conn, folder: Path, item: str, version: str, by: str) -> dict[str, Any]:
+    """An older version becomes the newest one, as a copy, so nothing is lost by it."""
+    old = find(c, item)
+    if version not in [v["id"] for v in versions(c, old["id"])] or old["kind"] != "text":
+        raise NotFound("There is no such version")
+    return write(c, folder, old["id"], read(folder, version), by)
+
+
+def describe(c: Conn, item: str, about: Any) -> dict[str, Any]:
+    old = find(c, item)
+    c.execute("UPDATE library_items SET about = ? WHERE id = ?", (_about(about), old["id"]))
+    return find(c, old["id"])
+
+
+def move(c: Conn, item: str, to: str) -> dict[str, Any]:
+    old, into = find(c, item), isinstance(to, str) and to.rstrip().endswith(("/", "\\"))
+    path = clean_path(to, empty=into)
+    if into or path.lower() in {f.lower() for f in folders(c)}:
+        path = "/".join(p for p in (path, PurePosixPath(old["path"]).name) if p)
+    path = clean_path(path)
+    if _taken(c, path, old["id"]):
+        raise Invalid(f"There is already something called {path}")
+    c.execute("UPDATE library_items SET path = ? WHERE id = ?", (path, old["id"]))
+    return find(c, old["id"])
+
+
+def make_folder(c: Conn, path: str) -> str:
+    path = clean_path(path)
+    if _taken(c, path):
+        raise Invalid(f"There is already a file called {path}")
+    c.execute("INSERT OR IGNORE INTO library_folders(path) VALUES (?)", (path,))
+    return path
+
+
+def known_folder(c: Conn, path: str) -> str:
+    path = clean_path(path)
+    found = next((f for f in folders(c) if f.lower() == path.lower()), None)
+    if not found:
+        raise NotFound(f"There is no folder called {path} in the Library")
+    return found
+
+
+def move_folder(c: Conn, path: str, to: str) -> str:
+    path, to = known_folder(c, path), clean_path(to)
+    if (to + "/").lower().startswith((path + "/").lower()) and to.lower() != path.lower():
+        raise Invalid("A folder cannot be moved into itself")
+    moved = [(i["id"], to + i["path"][len(path):]) for i in listed(c, path)]
+    ids = {id for id, _ in moved}
+    for _, new in moved:
+        row = c.execute("SELECT id FROM library_items WHERE path = ? COLLATE NOCASE AND deleted_at IS NULL", (new,)).fetchone()
+        if row and row["id"] not in ids:
+            raise Invalid(f"There is already something called {new}")
+    clean_path(max((new for _, new in moved), key=len, default=to))
+    for id, new in moved:
+        c.execute("UPDATE library_items SET path = ? WHERE id = ?", (new, id))
+    where, values = _below(path)
+    for row in c.execute(f"SELECT path FROM library_folders WHERE {where} OR path = ?", (*values, path)).fetchall():
+        c.execute("DELETE FROM library_folders WHERE path = ?", (row["path"],))
+        c.execute("INSERT OR IGNORE INTO library_folders(path) VALUES (?)", (to + row["path"][len(path):],))
+    return to
+
+
+def delete(c: Conn, item: str) -> dict[str, Any]:
+    old = find(c, item)
+    c.execute("UPDATE library_items SET deleted_at = ? WHERE id = ?", (now(), old["id"]))
+    return old
+
+
+def delete_folder(c: Conn, path: str) -> int:
+    """Hides everything in it. Returns how many items that were."""
+    path = known_folder(c, path)
+    where, values = _below(path)
+    count = c.execute(f"UPDATE library_items SET deleted_at = ? WHERE deleted_at IS NULL AND {where}", (now(), *values)).rowcount
+    c.execute(f"DELETE FROM library_folders WHERE {where} OR path = ?", (*values, path))
+    return count
+
+
+def restore(c: Conn, item: str) -> dict[str, Any]:
+    old = find(c, item, deleted=True)
+    c.execute("UPDATE library_items SET deleted_at = NULL, path = ? WHERE id = ?", (_free(c, old["path"], old["id"]), old["id"]))
+    return find(c, old["id"])
+
+
+def restore_folder(c: Conn, path: str = "") -> int:
+    """Everything that was deleted from a folder, or from anywhere."""
+    gone = listed(c, clean_path(path, empty=True), deleted=True)
+    for item in sorted(gone, key=lambda i: -i["deleted_at"]):  # The one deleted last gets its own name back.
+        restore(c, item["id"])
+    return len(gone)
+
+
+# --- for good -------------------------------------------------------------
+
+def remove(c: Conn, ids: list[str]) -> list[str]:
+    """Returns the versions whose files can go, for `clean_up` once this is saved."""
+    out = []
+    for id in ids:
+        out += [r["id"] for r in c.execute("SELECT id FROM library_versions WHERE item_id = ? AND media IS NULL", (id,))]
+        c.execute("DELETE FROM library_items WHERE id = ?", (id,))
+    return out
+
+
+def clean_up(folder: Path, gone: list[str]) -> None:
+    for version in gone:
+        _file(folder, version).unlink(missing_ok=True)
+
+
+# --- files of messages ----------------------------------------------------
+
+def _files_in(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [p for p in parts if p.get("type") in ("file", "image") and p.get("id")]
+
+
+def adopt(c: Conn, folder: Path, media_dir: Path, parts: list[dict[str, Any]], chat_id: str) -> None:
+    """Files of a message that was just written also go here. The message keeps its own copy, so it always stays as it was sent."""
+    for part in _files_in(parts):
+        if c.execute("SELECT 1 FROM library_items WHERE id = ?", (part["id"],)).fetchone():
+            continue
+        # A name is any text. In the Library, a slash would make folders of it.
+        name = " ".join(re.sub(r"[/\\\x00-\x1f]", " ", part.get("name") or "").split()).strip(".")[:200]
+        if part["type"] == "file":
+            add(c, folder, f"{ATTACHED}/{name or 'Text.txt'}", text=part["text"][:TEXT_LIMIT], origin="attached", chat_id=chat_id, id=part["id"])
+        elif isinstance(part.get("url"), str) and (path := media_dir / part["url"].removeprefix("/api/media/")).is_file():
+            add(c, folder, f"{ATTACHED}/{name or 'Image' + path.suffix}", media=path.name, size=path.stat().st_size, origin="attached", chat_id=chat_id, id=part["id"])
+
+
+def adopt_chat(c: Conn, folder: Path, media_dir: Path, chat_id: str | None = None) -> None:
+    """The files of a chat that came as a whole, or of every chat there is."""
+    rows = c.execute("SELECT chat_id, parts FROM messages WHERE role = 'user' AND (?1 IS NULL OR chat_id = ?1) AND parts LIKE '%\"id\"%' ORDER BY seq", (chat_id,)).fetchall()
+    for row in rows:
+        adopt(c, folder, media_dir, json.loads(row["parts"]), row["chat_id"])
+
+
+def ids_of_chat(c: Conn, chat_id: str) -> set[str]:
+    rows = c.execute("SELECT parts FROM messages WHERE chat_id = ?1 AND role = 'user' UNION ALL SELECT attachments FROM queue WHERE chat_id = ?1", (chat_id,))
+    return {p["id"] for row in rows for p in _files_in(json.loads(row["parts"]))}
+
+
+def unwanted(c: Conn, ids: set[str]) -> list[str]:
+    """Which of these came with a message, were never moved or changed since, and are in no message any more."""
+    out = []
+    for id in ids:
+        row = c.execute(f"{COLUMNS} WHERE i.id = ? AND i.origin = 'attached'", (id,)).fetchone()
+        if row and row["versions"] == 1 and row["path"].startswith(ATTACHED + "/") and not row["about"] and not c.execute(
+                "SELECT 1 FROM messages WHERE instr(parts, ?1) UNION ALL SELECT 1 FROM queue WHERE instr(attachments, ?1) LIMIT 1", (id,)).fetchone():
+            out.append(id)
+    return out
+
+
+# --- search ---------------------------------------------------------------
+
+def search(folder: Path, items: list[dict[str, Any]], words: str, pattern: bool = False, around: int = 0, most: int = 40) -> tuple[list[dict[str, Any]], bool]:
+    """Lines with this text, or that match this pattern, and items with it in their name or description. Not on the database's
+    thread. Also says whether there may be more."""
+    try:
+        wanted = regex.compile(words if pattern else regex.escape(words), regex.IGNORECASE)
+    except regex.error as error:
+        raise Invalid(f"This pattern cannot be read: {error}") from None
+    end, out, count = time.monotonic() + SECONDS, [], 0
+    for item in items:
+        named, lines, places = bool(wanted.search(f"{item['path']}\n{item['about']}", timeout=1)), [], 0
+        if item["kind"] == "text":
+            try:
+                text = read(folder, item["version"]).split("\n")
+                shown = -1
+                for i, line in enumerate(text):
+                    # A pattern can be written so that it takes for ever, and a line can be the whole file.
+                    left = end - time.monotonic()
+                    if left <= 0:
+                        raise TimeoutError
+                    if not (hit := wanted.search(line, timeout=left)):
+                        continue
+                    if count == most:
+                        return out + ([{"item": item, "lines": lines, "places": places}] if lines else []), True
+                    count, places = count + 1, places + 1
+                    for n in range(max(shown + 1, i - around), min(len(text), i + around + 1)):
+                        lines.append({"line": n + 1, "hit": n == i, "text": _cut(text[n], hit.start() if n == i else 0)})
+                        shown = n
+                    if (known := next((x for x in reversed(lines) if x["line"] == i + 1), None)) and not known["hit"]:
+                        known.update(hit=True, text=_cut(line, hit.start()))  # It was there already, as a line around the one before.
+            except NotFound:
+                pass
+            except TimeoutError:
+                return out + ([{"item": item, "lines": lines, "places": places}] if lines else []), True
+        if named or lines:
+            out.append({"item": item, "lines": lines, "places": places})
+    return out, False
+
+
+def _cut(line: str, at: int, room: int = 300) -> str:
+    start = max(0, at - 80) if len(line) > room else 0
+    return ("…" if start else "") + line[start:start + room] + ("…" if len(line) > start + room else "")

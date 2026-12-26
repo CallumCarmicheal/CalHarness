@@ -51,7 +51,7 @@ def test_shorten_read_edit_and_take_back(page, client):
 def test_the_setting(page, client):
     page.get_by_role("button", name="App settings").click()
     box = page.get_by_role("dialog", name="Settings")
-    box.get_by_role("searchbox").fill("shorten")
+    box.get_by_role("searchbox", name="Search settings").fill("shorten")
     expect(box.get_by_label("Shorten long chats for the model")).to_be_visible()
     expect(box.get_by_label("Shorten when this full, in percent").first).to_be_visible()
     page.screenshot(path=SHOTS / "notes-setting.png")

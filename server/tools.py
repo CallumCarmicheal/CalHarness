@@ -26,6 +26,7 @@ class Tool:
     description: str
     schema: dict[str, Any]
     needs_vision: bool = False  # Only offered to models that can see.
+    free: bool = False  # Runs without asking until the user says otherwise. Only for tools of the app itself that can do no harm.
 
 
 @dataclass
@@ -34,6 +35,7 @@ class ToolResult:
     images: list[tuple[bytes, str]] = field(default_factory=list)  # Data and media type.
     error: bool = False
     captioned: bool = False  # The text already says what each image is.
+    data: Any = None  # Kept with the call for the page, and given to the next call of this source as `Call.data`.
 
 
 class Source(Protocol):

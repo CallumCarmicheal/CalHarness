@@ -304,6 +304,31 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - **Attention** (`web/src/attention.ts`): every open tab sees that something waits. The one that has it in view claims it and stays quiet. Otherwise one tab
   claims it, with a Web Lock and a list in localStorage, and calls. Notifications are chosen per browser, since each browser gives its own permission.
 
+## Tools that keep something, and the plan
+
+- `ToolResult.data` is stored with the call (`data` of the tool part) and given to the next call of the same source as `Call.data`. It comes from the path of
+  the chat, so every branch has its own, and nothing has to be cleaned up. The page may draw it. The model only gets the text of the result.
+- `server/plan.py` uses this for the steps of the model's work. `PlanBar.tsx` shows the last one above the message box until it is finished and the next
+  question comes. After compaction the plan as it stood then is part of the notes.
+- `Tool.free` says that a tool runs without asking as long as the user has not chosen otherwise. Only for tools of the app that can do no harm; a tool server
+  can never set it.
+- `Ask.always = False` is for questions that must come every time, so the page does not offer to stop asking.
+
+## Library
+
+- `server/library.py` holds everything, `library_tools.py` is what the model can do and `library_api.py` what the page can do. A path is only a name in the
+  database; folders exist because an item is in them or because they are in `library_folders`. No path here is ever used to open a file.
+- One gzip file per version of a text in `data/library/ab/<version>.gz`, written once. gzip and not zstd, because the app also runs on Python 3.11.
+  Images stay in `data/media`, where a version only points to them.
+- **Files of messages** are entered when the message is saved (`adopt`), under the id of the message part. The message keeps its own copy, so what was sent
+  never changes when the item is edited. Older chats were taken in once (`library_filled`). Chats that are not saved leave nothing here.
+- With "Delete files that nothing uses any more", an attached file goes when its last message does, unless it was moved out of `Attached`, described or
+  changed (`unwanted`).
+- Deleting only sets `deleted_at`. Removing for good is a route of the page and not a tool. The model is asked about before it deletes, for a folder always.
+- After compaction the resources are read with `view_item` and `view_image`. Only where a chat cannot use the Library does `chat_files__read_attachment` appear.
+- Search reads every text once per search, off the database's thread, and stops after a few seconds. Patterns run in the `regex` package because it has a time
+  limit and does not hold up the server, which `re` would.
+
 ## Settings before the start, and releases
 - `.env` in the main folder: `CALHARNESS_PORT` and `CALHARNESS_DATA`. What the start itself sets counts more. `.env.example` is the version for others.
 - `publish.bat` builds the page and runs `scripts/publish.py`, which packs a fixed list of files into `release/CalHarness-<version>-<commit>.zip`, with its files at

@@ -35,6 +35,7 @@ class Ask:
     kind: str = "access"  # Or "question": the answer is all there is, so the page shows no arguments.
     details: list[str] = field(default_factory=list)  # Such as the folders it is about.
     keep: dict[str, Any] = field(default_factory=dict)
+    always: bool = True  # Offers to allow the tool from now on.
 
     def shown(self) -> dict[str, Any]:
         return asdict(self)
@@ -47,6 +48,7 @@ class Call:
     chat_id: str = ""
     ask: dict[str, Any] | None = None  # What the user was asked, as `Ask.shown`.
     answers: dict[str, Any] = field(default_factory=dict)
+    data: Any = None  # What the last call of this source above this one kept, see `ToolResult.data`.
 
 
 class BadAnswer(Exception):

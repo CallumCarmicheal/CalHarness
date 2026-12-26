@@ -18,6 +18,7 @@ from .asking import BadAnswer, Call, checked, lasted, limit_for
 from .compaction import ROUNDS, Compactor, Earlier, Failed, latest, note, numbered, pin_parts
 from .continuation import instruction, judge
 from .db import Database, look_in_memory
+from .library_tools import ID as LIBRARY
 from .llm import LLMError, LMStudio
 from .prompt import LoadImage, assistant_messages, build_messages, no_images, sampling_params
 from .sources import Sources
@@ -31,6 +32,15 @@ SIZE_EVERY = 1.0
 
 class Busy(Exception):
     pass
+
+
+def last_data(parts: list[dict[str, Any]], source: str) -> Any:
+    return next((p["data"] for p in reversed(parts) if p["type"] == "tool" and p.get("server") == source and p.get("data") is not None), None)
+
+
+def kept_data(path: list[dict[str, Any]]) -> dict[str, Any]:
+    """What each source of tools kept last on this path."""
+    return {p["server"]: p["data"] for m in path for p in m["parts"] if p["type"] == "tool" and p.get("server") and p.get("data") is not None}
 
 
 class Run:
@@ -75,6 +85,7 @@ class Request:
     pins: list[tuple[int, dict[str, Any]]] = field(default_factory=list)  # Pinned messages that the notes stand for, with their place in the chat.
     covered: int = 0  # How many messages the notes stand for.
     own: dict[str, Source] = field(default_factory=dict)  # Tools that only this chat has.
+    data: dict[str, Any] = field(default_factory=dict)  # What each source kept last in this chat, see `ToolResult.data`.
 
     def lead(self, start: int) -> list[dict[str, Any]]:
         """What goes in front of the first message that is sent: pinned ones that are not sent in their own place, then the notes."""
@@ -365,14 +376,16 @@ class Agent:
     async def prepare(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], model: str) -> tuple[Request, list]:
         """The request for a reply below this path, and the sections of its system message."""
         covered = latest(path)
-        own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"])} if covered else {}
+        # Files of a chat that is saved are in the Library. Where the model cannot look there, this chat gives them itself.
+        in_library = bool(covered) and not chat["temporary"] and await self.sources.offers(chat, LIBRARY, "view_item")
+        own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"], not in_library)} if covered else {}
         toolbox, known = await self.toolbox(settings, chat, model, own), await self.model(settings, model)
         sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"))), toolbox.definitions()
         body = {"model": model, **sampling_params(settings["sampling"])}
         if tools:
             body["tools"] = tools
         return Request(
-            url=settings["lmstudio_url"], body=body, path=path[covered:], note=note(path), pins=numbered(path[:covered]), covered=covered, own=own, system=context.system_text(sections), history=[],
+            url=settings["lmstudio_url"], body=body, path=path[covered:], note=note(path, in_library), pins=numbered(path[:covered]), covered=covered, own=own, data=kept_data(path), system=context.system_text(sections), history=[],
             context_length=known.get("context_length"), vision=known.get("vision") is not False,
             scale=context.scale(path), toolbox=toolbox, settings=settings,
         ), sections
@@ -540,7 +553,7 @@ class Agent:
             if part["status"] == "waiting" and (ask := await self._ask(run, request, part)):
                 part["ask"] = ask
             # Only the user's own choice counts here, whatever the server says about its tools.
-            allowed = part.get("server") in request.own or policies.get((part.get("server"), part.get("tool"))) == "allow"
+            allowed = part.get("server") in request.own or (policies.get((part.get("server"), part.get("tool"))) or self.sources.default(part.get("server"), part.get("tool"))) == "allow"
             if part["status"] == "waiting" and (part.get("ask") or not allowed):
                 part.update(status="approval", **({"allowed": True} if allowed else {}))
                 run.approvals[part["call_id"]] = asyncio.get_running_loop().create_future()
@@ -622,7 +635,7 @@ class Agent:
                 raise ToolError(f"The server {part['server']} was turned off.")
             async with asyncio.timeout(seconds):
                 if hasattr(source, "run"):
-                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}))
+                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}, last_data(run.parts, part["server"]) or request.data.get(part["server"])))
                 else:
                     result = await source.call(part["tool"], part["input"])
             texts, images = [result.text] if result.text.strip() else [], []
@@ -635,6 +648,8 @@ class Agent:
             text, status = "\n\n".join(texts) or "(no output)", "error" if result.error else "done"
             if images:
                 part["images"] = images
+            if result.data is not None:
+                part["data"] = result.data
         except TimeoutError:
             text, status = f"Error: The tool did not finish within {seconds} seconds and was stopped.", "error"
         except ToolError as error:
@@ -672,7 +687,9 @@ class Agent:
             except BadAnswer as error:
                 raise store.Invalid(str(error)) from None
         server, allowed = part["server"], set()
-        if decision == "always":
+        if (part.get("ask") or {}).get("always") is False:
+            pass  # Asked every time.
+        elif decision == "always":
             allowed = {(server, part["tool"])}
         elif decision == "always_server":
             # Only the tools it has now. One it adds later still asks, and a blocked one stays blocked.
