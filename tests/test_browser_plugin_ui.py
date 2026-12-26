@@ -9,7 +9,7 @@ import pytest
 from .conftest import path_of
 from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say  # noqa: F401
 from .test_browser_look import settings
-from .test_plugins import forge  # noqa: F401
+from .test_plugins import chance, forge  # noqa: F401
 
 MANIFEST = {
     "name": "Counter", "prompt": "Write drafts in a code block.",
@@ -136,8 +136,8 @@ def test_prompt_cards(page, client, forge_on, requests):
     client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0":
         '```openui-lang\nroot = Card([p])\np = ImagePrompt("Portrait", "1girl, black hair, (blue eyes:1.2), (red coat:1.1), night city, snow, <lora:ink:0.8>", "blurry, text", ["Closer"])\n```'}})
     new = page.get_by_role("region", name="Portrait").last
-    expect(new.locator(".added")).to_have_text(["black hair", "snow"])
-    expect(new.locator("del")).to_have_text(["blonde hair", "rain"])
+    expect(new.locator(".forge-text ins")).to_have_text(["black", "snow"])
+    expect(new.locator("del")).to_have_text(["blonde", "rain"])
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "forge-change.png")
 
@@ -268,6 +268,163 @@ def test_presets_in_the_settings(page, client, forge_on, tmp_path):
     assert {k: v for k, v in got[1].items() if k != "id"} == {"name": "Anima: Realistic", "kind": "Anima", "checkpoint": "anima-x", "modules": ["qwen_vae"], "width": 960, "hires": True, "hires_scale": 1.5}
     assert (got[0]["shift"], got[0]["sampler"], got[0]["modules"], got[0]["height"]) == (3, "ER SDE", ["qwen_vae"], 1152)
     page.screenshot(path=SHOTS / "forge-presets.png")
+
+
+def test_changes_since_the_last_version(page, client, forge_on):
+    fresh(page)
+    old = "a young woman with long wavy brown hair standing in a sunlit kitchen, soft light, calm face"
+    new = "a young woman with brown hair in a loose low bun standing in a sunlit kitchen, soft light, calm face"
+    for i, text in enumerate((old, new)):
+        say(page, f"hello {i}")
+        finished(page, f"You said: hello {i}")
+        client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": f"```forgeui\n<title>Girl</title>\n<positive>\n{text}\n</positive>\n```"}})
+        card = page.get_by_role("region", name="Girl", exact=True).last
+        expect(card.locator(".forge-text")).to_contain_text("calm face")
+        if not i:  # An edit that is taken back leaves nothing, which the next card must not trip over.
+            card.get_by_role("button", name="soft light").click()
+            expect(card.get_by_role("toolbar")).to_contain_text("Selected part")
+            card.get_by_role("button", name="Stronger").click()
+            card.get_by_role("button", name="Undo my changes").click()
+            page.wait_for_timeout(900)
+            page.reload()
+            expect(card.locator(".forge-text")).to_contain_text("calm face")
+    page.reload()
+    card = page.get_by_role("region", name="Girl", exact=True).last
+    expect(card.locator(".forge-text ins")).to_have_text(["loose low bun"])  # Only the words, not the whole part.
+    expect(card.locator(".forge-gone del")).to_have_text(["long wavy"])
+    expect(page.get_by_text("This block could not be shown")).to_have_count(0)
+    page.screenshot(path=SHOTS / "forge-changes.png")
+
+
+def test_versions_by_id(page, client, forge_on):
+    fresh(page)
+    sun, sofa = "a woman standing in sunlight, long hair, soft smile, linen dress", "a woman relaxing on a sofa, long hair, soft smile, linen dress"
+    night = "a woman standing under street lamps at night, short hair, calm face"
+    for i, (id, text) in enumerate((("girl-sunlight", sun), ("girl-sofa", sofa), ("Girl_Sunlight", night))):
+        say(page, f"hello {i}")
+        finished(page, f"You said: hello {i}")
+        client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": f"```forgeui\n<id>{id}</id>\n<title>Woman</title>\n<positive>\n{text}\n</positive>\n```"}})
+        card = page.get_by_role("region", name="Woman", exact=True).nth(i)
+        expect(card.locator(".forge-text")).to_contain_text(text[:20])
+    expect(card.locator("h4 small")).to_have_text("girl-sunlight")
+    expect(card.locator(".forge-gone")).to_contain_text("sunlight")  # The first one, not the one just before it.
+    expect(card.locator(".forge-gone")).not_to_contain_text("sofa")
+    expect(page.get_by_role("region", name="Woman", exact=True).nth(1).locator("ins")).to_have_count(0)  # Alike, but another prompt.
+
+
+CALL = 'call plugin_forge__generate_image {"title": "Night walk", "positive": "1girl, red coat, bun", "same_seed": true}'
+
+
+def test_the_model_makes_an_image(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    fresh(page)
+    say(page, CALL)
+    ask = page.get_by_role("region", name="Allow generate_image?")
+    expect(ask).to_contain_text("Make the image “Night walk”?")
+    expect(ask).to_contain_text("1girl, red coat, bun")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-ask.png")
+    ask.get_by_label("Illustrious: Calicome").check()
+    ask.get_by_role("button", name="Proceed").click()
+    finished(page, "It is queued")
+    card = page.get_by_role("region", name="Night walk", exact=True)
+    expect(card.locator(".collage img[alt^=Made]")).to_have_count(1, timeout=8000)
+    expect(page.locator("section.extra")).to_have_count(1)
+    expect(card.get_by_role("combobox", name="Preset for Night walk")).to_have_value("b")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-tool.png")
+    say(page, CALL.replace("bun", "ponytail"))
+    ask.get_by_label("Show me the prompt first").check()
+    ask.get_by_role("button", name="Proceed").click()
+    finished(page, "Nothing is generated yet")
+    card = card.last
+    expect(card.locator(".forge-text ins")).to_have_text(["ponytail"])
+    expect(card.get_by_label("Seed for Night walk")).to_have_value("4242")  # That of the last one.
+    card.get_by_role("button", name="Generate", exact=True).click()
+    expect(card.locator(".collage img[alt^=Made]")).to_have_count(1, timeout=8000)
+
+
+def test_write_while_the_picture_is_made(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    page.set_viewport_size({"width": 1400, "height": 1000})
+    fresh(page)
+    say(page, "hello")
+    finished(page, "You said")
+    message = last(page).get_attribute("data-message-id")
+    client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": BLOCK.replace("night city", "night city, very slow")}})
+    card = page.get_by_role("region", name="Night walk", exact=True)
+    card.get_by_label("Batches for Night walk").fill("2")
+    card.get_by_label("Batch size for Night walk").fill("20")
+    expect(card.get_by_label("Batch size for Night walk")).to_have_value("8")  # The most there can be.
+    card.get_by_label("Batch size for Night walk").fill("2")
+    expect(card.locator(".forge-state")).to_contain_text("2 × 2 pictures")
+    card.get_by_role("button", name="Review and Attach").click()
+    window = page.get_by_role("dialog", name="Night walk")
+    expect(window.get_by_alt_text("How it looks so far")).to_be_visible()
+    page.screenshot(path=SHOTS / "forge-write.png")
+    window.get_by_label("Message about the picture").fill("Make the coat longer")
+    window.get_by_role("button", name="Send when finished").click()
+    expect(window).to_have_count(0)
+    queue = page.get_by_role("region", name="Queue")
+    expect(queue).to_contain_text("Sent as soon as the picture is finished")
+    expect(queue.get_by_alt_text("How it looks so far")).to_be_visible()
+    expect(queue.get_by_role("button", name="Send now")).to_be_disabled()
+    page.screenshot(path=SHOTS / "forge-waiting.png")
+    expect(queue).to_have_count(0, timeout=20000)
+    finished(page, "You said: Make the coat longer")
+    asked = page.locator("article.user").last
+    expect(asked.locator(".attachments img")).to_have_count(4)
+    expect(asked.get_by_title("Go to where it was made")).to_have_text("Night walk")
+    # Side by side in the card, which folds without them, as they fold without it.
+    expect(card.locator(".collage img")).to_have_count(4)
+    card.get_by_role("button", name="Generate", exact=True).click()
+    expect(card.locator(".collage img[alt^=Made]")).to_have_count(8, timeout=8000)
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "forge-collage.png")
+    card.get_by_role("button", name="Fold Night walk").click()
+    expect(card.locator(".forge-body")).to_have_count(0)
+    expect(card.locator(".collage")).to_be_visible()
+    card.get_by_role("button", name="8 pictures").click()
+    expect(card.locator(".collage")).to_have_count(0)
+    page.wait_for_timeout(700)
+    page.screenshot(path=SHOTS / "forge-folded.png")
+    page.reload()
+    expect(card.get_by_role("button", name="Unfold Night walk")).to_be_visible()
+    expect(card.locator(".collage")).to_have_count(0)
+    # About one that is there already.
+    card.get_by_role("button", name="8 pictures").click()
+    card.get_by_role("button", name="Write a message about it").last.click()
+    window.get_by_label("Message about the picture").fill("And this?")
+    window.get_by_role("button", name="Send", exact=True).click()
+    finished(page, "You said: And this?")
+
+
+def test_detectors_of_a_preset(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    page.set_viewport_size({"width": 1400, "height": 1000})
+    page.reload()
+    settings(page, "Forge image generator")
+    box = page.get_by_role("dialog").get_by_role("region", name="Illustrious: Calicome")
+    box.get_by_role("button", name="Illustrious: Calicome", exact=False).first.click()
+    box.get_by_role("switch", name="ADetailer").click()
+    expect(box.get_by_role("region", name="Detector 1")).to_have_count(0)  # None at first.
+    box.get_by_role("button", name="Add a detector").click()
+    one = box.get_by_role("region", name="Detector 1")
+    expect(one.get_by_label("Confidence", exact=True)).to_have_value("0.3")
+    expect(one.get_by_role("slider", name="Drag to set: Confidence")).to_be_visible()
+    one.get_by_role("combobox", name="Detector").select_option("face_yolov8n.pt")  # As Forge lists them.
+    one.get_by_label("Confidence", exact=True).fill("0.45")
+    one.get_by_label("Confidence", exact=True).press("Enter")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-detector.png")
+    for n in range(2, 10):
+        box.get_by_role("button", name="Add another detector").click()
+        box.get_by_role("region", name=f"Detector {n}").get_by_role("combobox", name="Detector").select_option("hand_yolov8n.pt")
+    box.get_by_role("button", name="Delete Detector 4").click()
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "forge-detectors.png")
+    got = client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"][1]
+    assert len(got["detectors"]) == 8 and {k: v for k, v in got["detectors"][0].items() if k != "id"} == {"model": "face_yolov8n.pt", "confidence": 0.45}
 
 
 def test_presets_and_tags_make_the_request():

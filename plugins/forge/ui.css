@@ -1,10 +1,52 @@
-.forge-prompt { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+/* It looks like the message box: one flat surface, quiet controls and one button that stands out. */
+.forge-prompt { --prompt: #22c55e; --out: #ef4444; container-type: inline-size; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.3); background: var(--raised); }
+.forge-prompt h4 small { margin-left: 9px; color: var(--muted); font-size: var(--small); font-weight: 400; }
+.forge-texts { margin: 0 6px; }
+.forge-body > span, .forge-negative > span { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: var(--small); }
+/* The dots have the colours of the same parts in the presets. */
+:is(.forge-body, .forge-negative) > span::before, .forge-state > span::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
+.forge-body { --tone: var(--prompt); }
+.forge-negative { --tone: var(--out); margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+.forge-text { line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.forge-gone { margin: 0 6px; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
+.forge-refine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 6px; }
+.forge-chip { padding: 2px 11px; border-radius: 99px; background: none; color: var(--muted); font-size: var(--small); }
+.forge-wish { display: flex; flex: 1 1 170px; gap: 6px; min-width: 0; }
+.forge-wish input { flex: 1; min-width: 0; padding: 3px 4px; border-width: 0 0 1px; border-radius: 0; background: none; font-size: var(--small); }
+.forge-wish button { padding: 2px 12px; }
+.forge-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: auto 6px 0; padding: 8px 0 0; border-top: 1px solid var(--line); }
+.forge-fields label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: var(--small); }
+.forge-fields input { width: 5ch; padding: 2px 4px; border-color: transparent; background: none; color: var(--text); font-size: inherit; font-variant-numeric: tabular-nums; }
+.forge-fields input:hover:not(:disabled), .forge-fields input:focus { background: var(--hover); }
+.forge-seed { display: inline-flex; align-items: center; gap: 4px; }
+.forge-fields .forge-seed input { width: auto; min-width: 5ch; max-width: 13ch; field-sizing: content; }
+.forge-seed .link { font-size: var(--small); }
+.forge-prompt > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.forge-prompt > footer select { flex: 1 1 120px; width: auto; max-width: max-content; min-width: 0; text-overflow: ellipsis; padding-block: 4px; border-color: transparent; background-color: transparent; color: var(--muted); font-size: 0.93rem; }
+.forge-prompt > footer select:hover:not(:disabled) { background-color: var(--hover); color: var(--text); }
+.forge-go { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
+.forge-prompt > header > h4:first-child { margin-left: 6px; }
+@container (max-width: 400px) {
+  .forge-prompt > footer select { flex-basis: 100%; }
+  .forge-prompt .forge-go { flex: 1 0 100%; }
+  .forge-go button { flex: 1 0 auto; }
+  .forge-go .primary { order: -1; flex-basis: 100%; }
+}
+.forge-go button { padding: 5px 12px; font-size: 0.93rem; }
+.forge-go button:not(.primary) { border-color: transparent; background: none; color: var(--muted); }
+.forge-go button:not(.primary):hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.forge-prompt > .forge-state { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0 6px; color: var(--muted); font-size: var(--small); }
+.forge-state > span { --tone: #3b82f6; display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.forge-state > .image + .image::before, .forge-state > .hires + .image::before { display: none; }
+.forge-state > .model { --tone: #a855f7; }
+.forge-state > .vary { --tone: #06b6d4; }
+.forge-state > .hires { --tone: #f97316; }
+.forge-state > .detail { --tone: #ec4899; }
+.forge-state > em { font-style: normal; }
 .forge-prompt > header { display: flex; align-items: center; gap: 4px; min-height: 28px; }
 .forge-prompt h4 { flex: 1; min-width: 0; margin: 0; font-size: 1rem; font-weight: 600; }
 .forge-prompt > header .link { font-size: var(--small); }
-.forge-prompt > .forge-text, .forge-negative > .forge-text { margin: 0; }
-.forge-text { line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
-.forge-text.tags { font: 0.9em/1.85 var(--code-font); }
+.forge-body > .forge-text, .forge-negative > .forge-text { margin: 0; }
 .forge-text > * { border-radius: 4px; }
 .forge-text > [role="button"] { cursor: pointer; }
 .forge-text > [role="button"]:hover, .forge-text > [role="button"][aria-pressed="true"] { background: var(--hover); box-shadow: 0 0 0 3px var(--hover); }
@@ -21,13 +63,12 @@
 .forge-text.prose > .plain { color: inherit; }
 .forge-text > .break { padding: 0 6px; background: var(--hover); color: var(--muted); font: 600 0.8em/1.6 var(--code-font); }
 .forge-text.tags > .sentence { font-family: var(--font, inherit); font-size: 1.05em; }
-.forge-text > .added { text-decoration: underline 2px color-mix(in oklab, var(--accent) 60%, transparent); text-underline-offset: 4px; }
-.forge-gone, .forge-negative { margin: 0; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
-.forge-negative { display: flex; gap: 10px; }
+.forge-prompt ins { text-decoration: none; }
+.forge-prompt ins { text-decoration: underline 2px color-mix(in oklab, var(--accent) 60%, transparent); text-underline-offset: 4px; }
 .forge-prompt > .forge-gone { margin: 0; }
-.forge-negative > span { flex: none; line-height: 1.75; }
 .forge-negative .forge-text { font-size: inherit; }
 .forge-negative .forge-text > * { color: var(--muted); }
+.forge-tools > .hint { align-self: center; margin: 0; }
 .forge-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .forge-tools button { padding: 2px 10px; }
 .forge-write, .forge-write label { display: flex; flex-direction: column; gap: 8px; }
@@ -35,22 +76,11 @@
 .forge-write textarea { width: 100%; min-height: 60px; font: 0.95rem/1.6 var(--code-font); resize: vertical; }
 .forge-write label.forge-type { flex-direction: row; align-items: center; }
 .forge-type select { width: auto; }
-.forge-prompt > footer select { width: auto; max-width: 100%; min-width: 0; }
 .forge-prompt > .extra { margin: 0; }
-.forge-refine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
-.forge-chip { padding: 2px 11px; border-radius: 99px; font-size: var(--small); }
 .forge-chip:is([aria-pressed="true"], [aria-checked="true"]) { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--text); }
-.forge-wish { display: flex; flex: 1 1 170px; gap: 6px; min-width: 0; }
-.forge-wish input { flex: 1; min-width: 0; padding: 3px 10px; font-size: var(--small); }
-.forge-wish button { padding: 2px 12px; }
-.forge-prompt > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; }
-.forge-seed { display: inline-flex; align-items: center; gap: 6px; }
-.forge-seed input { width: 13ch; font-variant-numeric: tabular-nums; }
-.forge-seed .link { font-size: var(--small); }
-.forge-state { color: var(--muted); font-size: var(--small); }
 .forge-set { display: grid; gap: 10px; }
 .forge-set > .link { justify-self: start; }
 .forge-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 12px; }
-.forge-option { display: flex; align-items: baseline; gap: 10px; }
+.forge-option { margin: 0 6px; display: flex; align-items: baseline; gap: 10px; }
 .forge-option > span { flex: none; width: 84px; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
 .forge-option > div { display: flex; flex-wrap: wrap; gap: 6px; }

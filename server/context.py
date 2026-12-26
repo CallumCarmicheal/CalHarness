@@ -250,7 +250,7 @@ def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], t
             elif kind == "tool":
                 add("Tool calls and results", estimate_tokens(json.dumps(part.get("args") or {}) + (part.get("result") or "")))
                 add("Images", IMAGE_TOKENS * len(part.get("images", [])))
-        add("Images", IMAGE_TOKENS * sum(len(e["images"]) for e in message.get("extras") or [] if e.get("shared", True)))
+        add("Images", IMAGE_TOKENS * sum(len(e["images"]) for e in message.get("extras") or [] if e.get("shared", True) and not e.get("attached")))
     order = ["Your system prompt", "App instructions", "Visual instructions", "Plugins", "Tools", "Notes from tool servers",
              "Pinned messages", "Notes about earlier messages", "Your messages", "Replies", "Thoughts", "Tool calls and results", "Files", "Images"]
     factor = total / (sum(amounts.values()) or 1)

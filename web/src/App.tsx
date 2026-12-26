@@ -43,13 +43,15 @@ import { Thread } from "./Thread";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
-import type { Message, Attachment, Chat, ChatSize, FileChange, ChatFolder, Settings, Status, Mount, Plugin, PluginList, Workspace } from "./types";
+import type { Message, Attachment, Chat, ChatSize, FileChange, ChatFolder, MadePart, Settings, Status, Mount, Plugin, PluginList, Workspace } from "./types";
 import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
 import { ChatsContext } from "./ChatLinks";
 import { LibraryContext, LibraryView } from "./LibraryView";
 import { PlanBar, planOf } from "./PlanBar";
 import { MadeView } from "./MadeView";
 import { PictureViewer } from "./PictureViewer";
+import { WriteContext } from "./Extras";
+import { WriteDialog } from "./WriteDialog";
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
 import { Welcome } from "./Welcome";
@@ -130,6 +132,9 @@ export function App() {
   const [size, setSize] = useState<ChatSize | null>(null);
   const [askModel, setAskModel] = useState(0);
   /** The command palette: what it starts with, and the text that was marked when it opened. */
+  /** The picture a message is being written about. */
+  const [writing, setWriting] = useState<{ message: string; extra: string } | null>(null);
+  const writeAbout = useCallback((message: string, extra: string) => setWriting({ message, extra }), []);
   const [palette, setPalette] = useState<{ start: Mode; marked: string } | null>(null);
   /** The monitor covers the chat, which stays open behind it. */
   const [monitor, setMonitor] = useState(monitorInUrl);
@@ -311,7 +316,7 @@ export function App() {
     },
     pin: (m) => void attempt(api("PUT", `/messages/${m.id}/pin`, { pinned: !m.pinned })),
     summarise: (id) => attempt(api("POST", `/messages/${id}/summarise`)),
-    plugin: (id, body) => attempt(api("POST", `/messages/${id}/plugin`, body)),
+    plugin: (id, body) => attempt(api<{ extra: string; attach: boolean }>("POST", `/messages/${id}/plugin`, body).then((begun) => { if (begun.attach) setWriting({ message: id, extra: begun.extra }); })),
     share: (id, extra, shared) => void attempt(api("PATCH", `/messages/${id}/extras/${extra}`, { shared })),
     compose: composerText,
     openLink: (url) => {
@@ -324,7 +329,7 @@ export function App() {
     notify: setNotice,
   }), [attempt, open]);
 
-  const send = async (text: string, attachments: Attachment[], context?: string, queue = false) => {
+  const send = async (text: string, attachments: (Attachment | MadePart)[], context?: string, queue = false) => {
     if (mustChoose) { setAskModel((n) => n + 1); return fail(new Error("Several models are loaded. Choose the one that should answer.")); }
     setFollowing(true);
     setMark(null);
@@ -706,7 +711,7 @@ export function App() {
           </header>
       <main>
         {look.follow && look.backdrop !== "none" && !still(look) && <Follow glow={look.backdrop === "glow"} />}
-        <ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
+        <WriteContext.Provider value={mayWrite ? writeAbout : null}><ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
         <div className={`conversation ${mayWrite ? "" : "only-read"} ${mayChange ? "" : "no-change"}`}>
           {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}
           {online && status && !status.connected && (
@@ -767,7 +772,7 @@ export function App() {
           </div>
         </div>
 
-        </LibraryContext.Provider></AskContext.Provider></ChatsContext.Provider>
+        </LibraryContext.Provider></AskContext.Provider></ChatsContext.Provider></WriteContext.Provider>
 
         {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={() => setView(null)} />}
         {shownView && (
@@ -798,6 +803,8 @@ export function App() {
       </div>}
       <Rail made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
+      {writing && state && <WriteDialog key={writing.extra} {...writing} extras={state.messages.find((m) => m.id === writing.message)?.extras ?? []} enter={look.sendKey === "enter"} blind={activeModel?.vision === false}
+        onSend={(text, made) => send(text, made ? [made] : [], undefined, true)} onClose={() => setWriting(null)} />}
       <PictureViewer blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} />
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {allSettings && allProps && (

@@ -10,6 +10,7 @@ import os
 import re
 import socket
 import sys
+import threading
 import time
 import webbrowser
 from collections import Counter
@@ -22,6 +23,7 @@ import httpx2
 import uvicorn
 from sse_starlette import EventSourceResponse
 from starlette.applications import Starlette
+from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -45,6 +47,7 @@ from .prompt import no_images
 from .search import search
 from .security import LIVE, LocalOnly, content_security_policy
 from .sources import Sources
+from .starter import AGAIN
 from .tools import size
 from .version import about
 
@@ -122,7 +125,7 @@ def text_of(body: dict[str, Any], key: str) -> str:
 
 class Api:
     def __init__(self, config: Config):
-        self.config = config
+        self.config, self.started = config, time.time()
         self.db = Database(config.db_path)
         self.llm = LMStudio()
         self.sources = Sources(self.db, config)
@@ -137,7 +140,8 @@ class Api:
         self.plugins = Plugins(self.db, config, self.agent.publish_state)
         self.monitor.home, self.monitor.plugins = home, self.plugins.monitors
         self.agent.plugin_prompts = self.plugins.prompts
-        self.plugins.review = self._review
+        self.plugins.sources = self.sources.builtin
+        self.plugins.review, self.plugins.finished = self._review, self.outbox.go_on
         self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
         self.workspaces = workspaces.WorkspacesApi(self.db, body_of, self._delete_chat)
         self.models = models.Models(self.agent, body_of)
@@ -193,7 +197,21 @@ class Api:
         return JSONResponse(variables.listed(chat, model))
 
     async def about(self, request: Request) -> Response:
-        return JSONResponse({**await asyncio.to_thread(about), "data": str(self.config.data_dir)})
+        return JSONResponse({**await asyncio.to_thread(about), "data": str(self.config.data_dir), "started": self.started, "can_restart": callable(getattr(request.app.state, "restart", None))})
+
+    async def restart(self, request: Request) -> Response:
+        """Starts the server again with the code as it is now. The starter does it, see starter.py."""
+        again = getattr(request.app.state, "restart", None)
+        if not callable(again):
+            raise store.Invalid("CalHarness was not started in a way that lets it restart itself.")
+        body = await request.json()
+        with unsaved():
+            temporary_chats = len(await self.db.run(temporary.all_ids))
+        lost = {"replies": len(self.agent.runs), "jobs": len(self.plugins.jobs), "temporary": temporary_chats}
+        if any(lost.values()) and body.get("force") is not True:
+            return JSONResponse({"lost": lost}, status_code=200)
+        # Not before this answer is out.
+        return JSONResponse({"restarting": True}, status_code=202, background=BackgroundTask(again))
 
     async def _loaded_models(self) -> list[dict[str, Any]]:
         try:
@@ -635,12 +653,13 @@ class Api:
     async def send(self, request: Request) -> Response:
         """Add a user message below parent_id (default: the current end) and start a reply. With `queue` it may wait for its turn."""
         chat_id, body = request.path_params["id"], await body_of(request)
-        text, files = await self._written(body)
+        text, files = await self._written(body, chat_id)
         extra = body.get("context")  # Set when a button in a reply was pressed.
         async with self.agent.locks[chat_id]:
-            if body.get("queue") is True:
+            goes_with = any(p["type"] == "made" for p in files)
+            if body.get("queue") is True or goes_with:
                 def waits(c):
-                    return not store.get_chat(c, chat_id)["queue_paused"] and bool(outbox.listed(c, chat_id))
+                    return outbox.state_of(c, files) == "running" or not store.get_chat(c, chat_id)["queue_paused"] and bool(outbox.listed(c, chat_id))
 
                 if chat_id in self.agent.runs or await self.db.run(waits):
                     await self.outbox.add(chat_id, text, files)
@@ -653,20 +672,36 @@ class Api:
 
             return await self._begin(await self.db.run(work))
 
-    async def _written(self, body: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    async def _written(self, body: dict[str, Any], chat_id: str | None = None) -> tuple[str, list[dict[str, Any]]]:
         """The text and files of a message, checked."""
         given = body.get("attachments") or []
         text = str(body.get("text") or "") if given else text_of(body, "text")
         if not isinstance(given, list) or len(given) > attachments.COUNT_LIMIT:
             raise HTTPException(400, f"A message can hold at most {attachments.COUNT_LIMIT} files")
-        files = [attachments.clean(self.config.media_dir, part) for part in given]
+        made = [await self._made_part(chat_id, p) for p in given if isinstance(p, dict) and p.get("type") == "made"]
+        if made and not text.strip():
+            raise HTTPException(400, "Write something to go with the picture")
+        files = [*made, *(attachments.clean(self.config.media_dir, part) for part in given if not (isinstance(part, dict) and part.get("type") == "made"))]
         if (names := media.shown_in(files)) - await self.pictures_for(names):
             raise attachments.Rejected("An attachment is damaged. Remove it and add it again.")
         self._not_draft(names)
         return text, files
 
+    async def _made_part(self, chat_id: str | None, part: dict[str, Any]) -> dict[str, Any]:
+        """Something a plugin made in this chat, or is still making."""
+        ids = {"type": "made", "message": text_of(part, "message"), "extra": text_of(part, "extra")}
+
+        def work(c):
+            found = outbox.result(c, ids)
+            if not found or store.get_message(c, ids["message"])["chat_id"] != chat_id:
+                raise store.NotFound("This picture is not there any more")
+            return {**ids, "name": found["label"][:200]}
+
+        return await self.db.run(work)
+
     def _compose(self, c, chat_id: str, text: str, files: list[dict[str, Any]], parent: str | None, extra: str = "") -> dict[str, Any]:
         """Saves a message of the user and the empty reply to it."""
+        files = [q for p in files for q in (store.attach_extra(c, p["message"], p["extra"]) if p["type"] == "made" else [p])]
         parts = context.turn_context(store.settings_for(c, chat_id), store.path_to(c, parent))
         if extra.strip():
             parts.append({"type": "context", "text": extra.strip()})
@@ -690,7 +725,7 @@ class Api:
         body = await body_of(request)
         text = files = None
         if "text" in body or "attachments" in body:
-            text, files = await self._written(body)
+            text, files = await self._written(body, await self._queued_in(request))
         before, editing = body.get("before"), body.get("editing")
         if not (before is None or isinstance(before, str)) or not (editing is None or isinstance(editing, bool)):
             raise HTTPException(400, "Invalid value")
@@ -1097,14 +1132,23 @@ class Api:
         self.plugins.stop(request.path_params["id"], request.path_params["extra"])
         return JSONResponse({"ok": True}, status_code=202)
 
-    async def _review(self, chat_id: str, message_id: str, question: str) -> None:
+    async def extra_again(self, request: Request) -> Response:
+        message_id = request.path_params["id"]
+        await self.plugins.again(message_id, request.path_params["extra"])
+        await self.outbox.picture_again(await self._chat_of(message_id))
+        return JSONResponse({"ok": True}, status_code=202)
+
+    async def _review(self, chat_id: str, message_id: str, extra_id: str, title: str, question: str) -> None:
         """Lets the model look at what a plugin just made, if the chat still ends there. Otherwise it goes with the next message."""
         def work(c):
             if store.get_chat(c, chat_id)["active_leaf_id"] != message_id:
                 return None
-            user = store.add_message(c, chat_id, message_id, "user", [{"type": "context", "text": question}])
+            user = store.add_message(c, chat_id, message_id, "user", [*store.attach_extra(c, message_id, extra_id), {"type": "context", "text": question, "title": title}])
             return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
 
+        # A tool can start something that is finished before the reply that called it.
+        while (run := self.agent.runs.get(chat_id)) and run.message_id == message_id:
+            await asyncio.sleep(0.2)
         try:
             async with self.agent.locks[chat_id]:
                 if chat_id not in self.agent.runs and (reply := await self.db.run(work)):
@@ -1128,11 +1172,11 @@ class Api:
             text = text_of(body, "text")
             if not isinstance(data, dict) or len(text) + len(json.dumps(data)) > attachments.TEXT_LIMIT:
                 raise HTTPException(400, "That is too much, or not of the right kind")
-            await self.plugins.component(request.path_params["id"], text_of(body, "plugin"), text_of(body, "action"), text,
+            begun = await self.plugins.component(request.path_params["id"], text_of(body, "plugin"), text_of(body, "action"), text,
                                          text_of(body, "title")[:200], text_of(body, "source")[:200], data)
-            return JSONResponse({"ok": True}, status_code=202)
-        await self.plugins.start(request.path_params["id"], *(text_of(body, k) for k in ("plugin", "action", "label", "text")))
-        return JSONResponse({"ok": True}, status_code=202)
+            return JSONResponse(begun, status_code=202)
+        begun = await self.plugins.start(request.path_params["id"], *(text_of(body, k) for k in ("plugin", "action", "label", "text")))
+        return JSONResponse(begun, status_code=202)
 
     async def plugin_file(self, request: Request) -> Response:
         plugin = self.plugins.all.get(request.path_params["id"])
@@ -1277,6 +1321,7 @@ class Api:
             Route("/api/servers/{name}", self.delete_server, methods=["DELETE"]),
             Route("/api/servers/{name}/restart", self.restart_server, methods=["POST"]),
             Route("/api/about", self.about),
+            Route("/api/restart", self.restart, methods=["POST"]),
             Route("/api/permissions", self.set_permission, methods=["PUT"]),
             Route("/api/chats/{id}/command", self.plugin_command, methods=["POST"]),
             Route("/api/chats/{id}/queue", self.pause_queue, methods=["PATCH"]),
@@ -1292,6 +1337,7 @@ class Api:
             Route("/api/chats/{id}/made", self.made), Route("/api/workspaces/{id}/made", self.made),
             Route("/api/messages/{id}/progress", self.plugin_progress),
             Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]),
+            Route("/api/messages/{id}/extras/{extra}/again", self.extra_again, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}/stop", self.stop_extra, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}", self.share_extra, methods=["PATCH"]),
             Route("/api/media/{name}", self.media_file),
@@ -1408,11 +1454,27 @@ class Server(uvicorn.Server):
     """Opens the browser once the server is really listening."""
 
     open_url: str | None = None
+    again = False  # Whether it ends to be started again.
 
     async def startup(self, sockets=None) -> None:
         await super().startup(sockets)
         if self.started and self.open_url:
             webbrowser.open(self.open_url)
+
+
+def until_closed(server: Server) -> None:
+    """The starter closes our input when this program should end, or when it is gone itself. See starter.py."""
+    pipe = os.dup(0)
+    empty = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(empty, 0)  # Programs we start must not read from the pipe.
+    os.close(empty)
+
+    def wait() -> None:
+        while os.read(pipe, 1):
+            pass
+        server.should_exit = True
+
+    threading.Thread(target=wait, daemon=True, name="starter").start()
 
 
 def main() -> None:
@@ -1432,14 +1494,21 @@ def main() -> None:
         sys.exit(f"Port {config.port} is used by another program. Set CALHARNESS_PORT in the .env file to a free port and try again.")
     known = about()
     print(f"CalHarness {known['version']} {known['commit']}".rstrip())
-    print(f"CalHarness: {url}   (close this window or press Ctrl+C to stop)", flush=True)
+    print(f"CalHarness: {url}   (close this window or press Ctrl+C to stop{", Ctrl+R to restart" if "--keys" in sys.argv else ""})", flush=True)
+    app = create_app(config)
     server = Server(uvicorn.Config(
-        create_app(config), host=config.host, port=config.port,
+        app, host=config.host, port=config.port,
         log_level="warning", timeout_graceful_shutdown=2, server_header=False,
     ))
     server.open_url = url if open_browser else None
+    if "--child" in sys.argv:
+        def restart() -> None:
+            server.again = server.should_exit = True
+
+        app.state.restart = restart
+        until_closed(server)
     try:
         server.run()
     except KeyboardInterrupt:
         pass
-    sys.exit(0 if server.started else 1)
+    sys.exit(AGAIN if server.again else 0 if server.started else 1)

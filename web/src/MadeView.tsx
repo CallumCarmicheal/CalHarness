@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { Running } from "./Extras";
+import { Again, Running } from "./Extras";
 import { Icon } from "./icons";
 import type { Extra, Message } from "./types";
 import { IconButton, Picture } from "./ui";
@@ -55,7 +55,7 @@ export function MadeView({ chat, workspace, path, onGoTo }: { chat: string | nul
       {running.map((e) => (
         <section key={e.id} className="made-now" aria-label={`Working on ${e.label}`}>
           <header><b>{e.label}</b>{where(e)}</header>
-          <Running message={e.message} extra={e} />
+          <Running message={e.message} extra={e} writing={false} />
         </section>
       ))}
       {pictures > 0 && <p className="hint">{pictures} {pictures === 1 ? "picture" : "pictures"}{times.length > 0 && `, about ${Math.round(times.reduce((a, b) => a + b, 0) / times.length)} s each time`}</p>}
@@ -63,6 +63,7 @@ export function MadeView({ chat, workspace, path, onGoTo }: { chat: string | nul
         {done.map((e) => (
           <figure key={e.id}>
             {e.images.length ? e.images.map((url) => <Picture key={url} src={url} alt={`Made from ${e.label}`} />) : <p className={e.status === "error" && !e.stopped ? "failed" : "hint"}>{e.note || "Finished."}</p>}
+            {e.status === "error" && e.again && <Again message={e.message} extra={e} />}
             <figcaption title={Object.entries(e.data ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n")}>
               <b>{e.label}</b>
               <small>{[e.data?.Preset, e.seconds && `${e.seconds} s`, e.started && ago(e.started)].filter(Boolean).join(" · ")}</small>

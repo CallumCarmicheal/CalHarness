@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 // @ts-ignore
-import { changesBetween, filled, isTags, kindOf, parse, piecesOf, summary, view, weigh, without } from "../../plugins/forge/ui.js";
+import { changesBetween, filled, isTags, kindOf, newWords, parse, piecesOf, summary, view, weigh, without } from "../../plugins/forge/ui.js";
 
 const TAGS = "1girl, (red hair, long hair:1.2), <lora:ink:0.8>, night sky,\nmasterpiece";
 const PROSE = "A woman in a red coat, seen from behind. She waits at a tram stop at 2.5 degrees.";
@@ -49,4 +49,13 @@ test("a preset in a line", () => {
   const general = { width: 1024, height: 1024, steps: 25, cfg: 6 };
   expect(summary(undefined, general)).toBe("1024 × 1024 · 25 steps · CFG 6");
   expect(summary({ checkpoint: "sub\\anima.safetensors [abc123]", width: 960, height: 1680, hires: true, cfg: 3, shift: 3 }, general)).toBe("anima · 960 × 1680 → 1920 × 3392 · 25 steps · CFG 3 · Shift 3");
+});
+
+test("only the new words of a changed part are marked", () => {
+  const fresh = (now: string, old: string[]) => newWords(now, old).filter((r: any) => r.fresh).map((r: any) => r.text);
+  const old = "a young woman with long wavy brown hair standing in a sunlit kitchen", now = "a young woman with brown hair in a loose low bun standing in a sunlit kitchen";
+  expect(fresh(now, ["soft light", old])).toEqual(["loose low bun"]);
+  expect(newWords(now, [old]).map((r: any) => r.text).join("")).toBe(now);
+  expect(fresh("night city", ["soft light"])).toEqual(["night city"]);
+  expect(view("forgeui", "<id>fox-snow</id><title>Fox</title><positive>a fox</positive>")).toContain('"append", "fox-snow"');
 });

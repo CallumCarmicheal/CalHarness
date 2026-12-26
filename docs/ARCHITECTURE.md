@@ -196,6 +196,8 @@ Each plugin that is on gets its own section; `group` on a setting in `plugin.jso
   from a stopped or failed reply and from a restart, so nothing is sent on top of a chat that went wrong. An empty queue has no pause.
 - While a message is edited the page renews a lease every 10 s. If the page is closed, it runs out after 25 s and the message is sent as it was.
 - **Send now** (`send_now`) stops the reply that is being written, keeps it, and sends that message next. The rest goes on after it, unless the user had paused the queue.
+- **A message can wait for a picture** ("Review and Attach"). It holds a part `{"type": "made", "message", "extra"}`. `go_on` leaves it until the job is done and then puts the pictures in its place. If the job
+  failed, the queue pauses with the reason `made`: "Go on" sends the message without them, and "Run it again" makes it wait once more.
 - The queue is part of the chat's `state` event. It is not exported and not copied to branches. Its pictures count as in use.
 - Pasted text above `pasteLimit` (appearance settings) goes through the normal upload and becomes a `file` part. New file and image parts have
   an `id` that never changes. It is not sent to the model yet.
@@ -576,8 +578,24 @@ back. The server only hands out the two files named in plugin.json, and only whi
   fields and hides others. PiD is not in the list, since Forge refuses to make a picture from text with it. **Only Anima and SDXL can be tried here. The others are from Forge's code.**
 - Wan: `batch_size` is the number of frames. The API sends each frame as a picture, and never the video, so `moving` puts them together. Its low noise model goes in as the refiner.
 - ADetailer has no route that runs it. It goes along as `alwayson_scripts: {"ADetailer": {"args": [on, skip the picture, {…}, {…}]}}`, with one object for each thing to find; what is left out of one has
-  its own default. `/adetailer/v1/ad_model` lists its models, also without `--api`. Where it does not answer, the step is left out and the result says so.
+  its own default, and unknown names are refused. Forge drops all objects beyond the tabs on its page ("Max Tabs", up to 8), so `room` asks `/sdapi/v1/script-info` and the result says it. `/adetailer/v1/ad_model` lists its models, also without `--api`. Where it does not answer, the step is left out and the result says so.
+- **Seeds** are chosen by CalHarness and saved with the whole request before Forge gets it (`prepare`), just as Forge does it in `get_fixed_seed`: any number below 4294967294, whatever the prompt says. So a
+  picture that was cut off can be made again. On the real Forge a second run was the same to the pixel with Anima, and once a little different with Illustrious (4 of 255 on average), which comes from the graphics card.
+- With a variation above 0, Forge keeps the seed for all pictures of a batch and counts up the variation seed instead.
+- `n_iter` is "Batches" and `batch_size` "Batch size". Forge puts a grid before the pictures if there are several: `info.index_of_first_image` says so, and it is left out.
+- **Ids**: `<id>` names a prompt within its chat. A prompt is only compared with the latest earlier one of the same id. Without an id the title and the wording decide.
+  The comparison only reads: an earlier card never changes. A card keeps showing the preset it was made with.
+- `generate_image` lets the model start Forge. The setting "When the model wants to make an image" decides whether the user is asked.
 - "From a picture made with Forge" reads the text Forge writes into its files. The prompt is left out, since it belongs to that picture.
+
+## Starting again
+
+- `python -m server` runs `server/starter.py`, which starts the server as `python -m server --child` and waits. **Ctrl+R** in the terminal, or "Restart CalHarness" under About (only admins), starts it again with the files as
+  they are, and with new requirements installed as `start.bat` does it. The browser is not opened again; the page asks `/api/about` until `started` is another time, and then loads itself anew.
+- The starter closes the server's input to end it. So the server also ends when the starter is killed. If it has not ended after 20 seconds, it is killed. Programs the server starts get an empty input.
+- The server ends with exit code 75 when it wants to be started again. If the new code cannot start, the starter says so and waits for another Ctrl+R. A first start that fails ends, as before.
+- The starter imports nothing else of CalHarness, so it is itself only renewed by a new window.
+- A restart cuts off replies and jobs and ends temporary chats, as closing does. The button says what would be lost, Ctrl+R does not ask.
 
 ## Pictures over the whole window
 

@@ -32,6 +32,7 @@ turn the plugin on, and the app never downloads plugins.
 - `review` in an action is a text for the model. When the job is done, the model gets the result with that text and replies. If the chat
   has moved on, it gets the result with the next message instead. Without `review` only the user sees the result, until they press
   "Show to the model".
+- `"attach": true` in an action opens a large text box next to the running job. The message waits in the queue and goes out with the result once it is finished.
 - A plugin that is on has its own section in the settings. `"group": "Prompts"` on a setting puts it under that heading.
 - A chat can turn a plugin on or off and change its settings for itself. `run` gets the values that count in that chat.
 - Setting types: `text`, `long`, `url`, `number`, `switch`, `choice` with `options`, `names` (several names) and `list`. The Plugins view builds the form.
@@ -58,7 +59,13 @@ A setting of the type `list` holds entries the user makes, each with a name and 
   some of the options: `"only": {"kind": ["", "Flux.1"]}`, where an empty text is no choice. As with `general`, the plugin has to do it: see `settled` in the Forge plugin.
 - `from` offers names. They come from `async def choices(settings) -> dict[str, list[str]]` in plugin.py, here `{"models": [...]}`. Other names can still be typed. It works for ordinary settings of
   the type `text` too. A `PluginError` in there is shown above the list.
+- `summary` of the list says what a closed entry shows about itself: `["{model}", "{width} × {height}"]`. A part with an empty field is left out, and a switch gives its label. `"wide": true` gives a
+  field a row of its own. A switch with the same label as its group, first in it, becomes the heading of the group.
 - `read` adds a button to choose a file. `def read(data: bytes) -> dict` in plugin.py gives back the fields of a new entry.
+- An entry can hold a list itself, one level deep, like the detectors of a preset. `by` names the field that stands for the name there.
+- `"pick": true` with `from` only lets the user choose from the offered names. `"fold": true` closes a group at first and says how many of its fields are set. A bar needs `default` to show where it stands.
+- `colours` of the list gives groups a dot in a colour: `"colours": {"Model": "#a855f7"}`.
+- `def upgrade(saved: dict) -> dict` in plugin.py turns settings saved by an older version into those of today. It must leave today's as they are.
 - Lists are the same for all chats.
 
 ### Components for visual replies
@@ -162,4 +169,21 @@ def monitor(look: Look) -> Reading:
 - Let users choose folders in a setting. Never write a path of your own computer into a plugin.
 
 The result is stored in the message's `extras`, so it survives a restart, a branch and an export.
-Buttons only work on finished replies, and only the user can press them. The model cannot start a plugin, also not in a review.
+Buttons only work on finished replies, and only the user can press them. The model can only start a plugin through a tool the plugin offers, as below.
+
+### Running again
+
+`def prepare(job: Job) -> dict` is optional. What it returns comes to `run` as `job.saved`, and is kept in the database with the block, `job.data` and the action until the job is finished. If CalHarness or the
+other program closes meanwhile, "Run it again" starts the job with the same `job.saved`. Settle there whatever is left to chance: the Forge plugin puts its whole request with the seeds in it. No secrets: it is stored as it is.
+
+### Tools for the model
+
+```json
+"tools": [{ "name": "make_word", "description": "When to use it", "free": true, "parameters": { "type": "object", "properties": { "word": { "type": "string" } } } }]
+```
+
+- `tool(wish: Wish) -> Reply` answers the call. `wish.args` is what the model wrote, so check it. `wish.made` is what this plugin made in the chat so far.
+- `Reply(text, show, start)`: `text` goes to the model, `show` is a block (label, text) that appears below the call with all its buttons, and `start` is a `Start` that runs one of `ui.actions`, as if the user
+  had pressed it.
+- `ask(wish)` is optional and gives the question the user sees first, with controls. What they chose is in `wish.answers`. Without a question the tool runs at once, so ask before anything that costs something.
+- `"free": true` leaves out the general question of the app, because `ask` has a better one.

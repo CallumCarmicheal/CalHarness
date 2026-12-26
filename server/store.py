@@ -9,7 +9,7 @@ import time
 import uuid
 from typing import Any
 
-from . import project
+from . import project, prompt
 from .config import CHAT_LEVEL, DEFAULT_SETTINGS
 
 Conn = sqlite3.Connection
@@ -371,6 +371,19 @@ def put_extra(c: Conn, message_id: str, extra: dict[str, Any]) -> None:
     extras = get_message(c, message_id)["extras"] or []
     known = any(e["id"] == extra["id"] for e in extras)
     update_message(c, message_id, extras=[extra if e["id"] == extra["id"] else e for e in extras] if known else [*extras, extra])
+
+
+def attach_extra(c: Conn, message_id: str, extra_id: str) -> list[dict[str, Any]]:
+    """The pictures a plugin made, as parts of a message of the user. The first one says how they were made."""
+    try:
+        extra = next((e for e in get_message(c, message_id)["extras"] or [] if e["id"] == extra_id and e["status"] == "done" and e["images"]), None)
+    except NotFound:
+        extra = None
+    if not extra:
+        return []
+    put_extra(c, message_id, {**extra, "shared": True, "attached": True})
+    made = {"message": message_id, "extra": extra_id}
+    return [{"type": "image", "url": url, "name": extra["label"][:200], "id": new_id()[:12], "made": made, **({"about": prompt.about(extra)} if not i else {})} for i, url in enumerate(extra["images"])]
 
 
 def share_extra(c: Conn, message_id: str, extra_id: str, shared: bool) -> None:

@@ -72,12 +72,13 @@ def _user_part(part: dict, load_image: LoadImage) -> list[dict]:
             f"\n\n[Only the start. The whole text has {part['size']:,} characters and the id {part['id']}. Read the parts you need by that id, with search_items and view_item, or with read_attachment.]")
         return [{"type": "text", "text": f'<file name="{name}">\n{part["text"]}{rest}\n</file>'}]
     if part["type"] == "image":
+        about = [{"type": "text", "text": f"<context>\n{part['about']}\n</context>"}] if part.get("about") else []
         data = load_image(part["url"], ATTACHED_SIDE)
         # The address lets the model show the image again in its reply.
         label = f"[Image: {part.get('name') or 'unnamed'}. Its address for an openui-lang block: {part['url']}]"
         if not data:
-            return [{"type": "text", "text": f"{label} (You cannot see this image.)"}]
-        return [{"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": data}}]
+            return [*about, {"type": "text", "text": f"{label} (You cannot see this image.)"}]
+        return [*about, {"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": data}}]
     return [{"type": "text", "text": part["text"]}]
 
 
@@ -92,26 +93,32 @@ def _as_list(content: str | list[dict]) -> list[dict]:
     return content if isinstance(content, list) else [{"type": "text", "text": content}]
 
 
-def _made(extra: dict) -> list[dict]:
-    """What a plugin made, for the model: how it was made, then the images."""
+def about(extra: dict) -> str:
+    """How something was made, or nothing if that is not known."""
     source = f"made from the {extra['label']} block above"
     facts = [f"{k}: {v}" for k, v in (extra.get("data") or {}).items()]
     if extra.get("seconds") is not None:
         facts.append(f"Time taken, with waiting: {extra['seconds']} s")
-    about = [{"type": "context", "text": "\n".join([f"{extra['title']}, {source}", *facts, *([extra["note"]] if extra["note"] else [])])}] if facts else []
-    return about + [{"type": "image", "url": url, "name": source} for url in extra["images"]]
+    return "\n".join([f"{extra['title']}, {source}", *facts, *([extra["note"]] if extra["note"] else [])]) if facts else ""
+
+
+def _made(extra: dict) -> list[dict]:
+    """What a plugin made, for the model: how it was made, then the images."""
+    how = about(extra)
+    return [*([{"type": "context", "text": how}] if how else []), *({"type": "image", "url": url, "name": f"made from the {extra['label']} block above"} for url in extra["images"])]
 
 
 def build_messages(
     path: list[dict], system_prompt: str, context: bool = True, load_image: LoadImage = no_images, thoughts: bool = False,
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] if system_prompt.strip() else []
+    attached = {p["url"] for m in path if m["role"] == "user" for p in m["parts"] if p["type"] == "image"}  # The model gets those with that message.
     made: list[dict] = []  # Images from plugins. A reply cannot hold images, so the next question brings them.
     for message in path:
         if message["role"] == "assistant":
             out.extend(assistant_messages(message["parts"], load_image, thoughts))
             for extra in message.get("extras") or []:
-                if extra.get("shared", True) and extra["status"] == "done":
+                if extra.get("shared", True) and extra["status"] == "done" and not (extra["images"] and attached.issuperset(extra["images"])):
                     made += _made(extra)
             continue
         content = user_content([*made, *message["parts"]], context, load_image)

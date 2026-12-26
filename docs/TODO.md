@@ -41,6 +41,17 @@ D. Users
 - [x] A Library for each workspace, which only its owner sees, also by the address of a file or picture.
 - [x] Full name, email and password for each user, kept as bcrypt hashes. A welcome for new installs. Switching users and workspaces.
 - [x] Links to a chat or a file of the Library: for anyone, signed-in users, or with a password. Export as HTML and PDF. What is shown of thinking and tools can be chosen for each.
+- [x] Sessions: each sign-in is kept in the database under the hash of a random cookie, for 90 days, also after a restart. A private window, another browser or a browser profile has a cookie of its own, so
+      several users can be signed in at once. Windows with the same cookies have the same user.
+
+Where to find it (asked for on 26 Dec 2026). The menus exist, but are easy to miss:
+- [ ] The bottom of the left panel always shows the user and the workspace. Today the workspace menu is at the top of the panel, and the user button at the bottom only shows once the first user has a password.
+- [ ] The user button also shows while there is only one user without a password. Its menu then offers "Your account", "Set a password" and "Add a user", which explains that the first user needs a password for it.
+- [ ] One menu for both, or two buttons side by side: switch workspace, new workspace, mounts and settings, share, lock; switch user, account, sign out. Also with the panel narrow and on a phone.
+- [ ] Command palette: "New workspace" (also at the end of the list of "Switch workspace…"), "Switch user…" with the users this browser knows, "Your account", "Sign out" and "Lock this workspace". Each only where it can be done.
+- [ ] Switching user signs out and asks for the password each time. To explore: a browser that keeps several users signed in, so that switching back needs none. Off by default, for whoever is at the browser gets into all of them.
+- [ ] A list of the browsers one is signed in with, under Users: browser, first and last use, "this one", and sign out for each or for all others. Today only a new password ends the others.
+- [ ] A test with two users signed in at the same time in two browser contexts: lists, open chats and running replies stay apart, and signing out in one leaves the other alone.
 - [ ] Links open only on this computer, for the server listens on 127.0.0.1. To send them to others it needs a way in for them, as an option: a listener that serves shared links and nothing else, HTTPS, and a warning.
 - [ ] Left for later: the name of the writer beside a message in a shared chat.
 
@@ -55,7 +66,9 @@ E. - [x] The list of key features of an agent harness, below under "Features of 
 - [ ] Types of models that change a picture (Klein, Qwen edit, PiD): they need a picture to start from, through `/sdapi/v1/img2img`.
 - [ ] Tell the model whether the preset wants tags (SDXL, Anima) or sentences (Flux, Qwen, Z-Image).
 - [x] Seed: random unless one is given in the card or the preset. "Keep the last seed" compares two prompts or presets.
-- [x] A button to stop a picture.
+- [x] A button to stop a picture, and one to run it again as it was.
+- [x] Detectors as a list, batches, variation, ids for prompts, "Review and Attach" and the tool `generate_image`.
+- [ ] Try the tool and "Review and Attach" with a real model and the real Forge.
 
 ### 8. A patch tool, and no writing over changes the model has not seen (built on 26 Dec 2026)
 How it works is in ARCHITECTURE.md, "Changing files".
@@ -138,6 +151,64 @@ Most likely three.js in the live HTML block, and maybe the other JavaScript libr
 - [ ] Taking care of the computer: the GPU is shared with the model. A scene stops while it is out of view or the page is hidden, has a limit for its frame rate and size, gives its memory back, and shows a still picture when animations are off.
 - [ ] A picture of the scene for the model (so that it can look at what it made), for exports, and for the picture viewer. Later: 3D files (glTF, STL, OBJ) from a mount or the Library.
 
+### 8h. How strong the mouse effects are (asked for on 26 Dec 2026)
+
+The light and the patterns that follow the mouse get two levels in “Colours and theme”, each from very subtle to very strong:
+
+- **Background**: the light or pattern behind everything.
+- **Foreground**: the highlight on what the mouse is over, such as cards and borders.
+
+### 8i. Better compaction (asked for on 26 Dec 2026, to explore)
+
+**The idea.** After compaction the model always has the user's last message and its own last reply, and not only as part of the notes:
+
+1. the notes on everything before
+2. the user's last message, word for word, or a detailed summary of only that message if it is longer than about 4,000 tokens
+3. the last reply, the same way
+
+**Today** the newest turns stay word for word, up to a fifth of the context and a quarter of the chat, and otherwise at least the last turn. That turn stays whole however long it is, which can leave little
+room, and in a chat that is already too full it can go into the notes with the rest. So the gain is in long last messages and small contexts.
+
+- [ ] Try it on long chats: which facts of the last two messages are still known afterwards, how many tokens are won, and how long it takes. Each summary of its own is one more request to a local model.
+- [ ] The limit as a share of the context with 4,000 as the most, since 4,000 is half of a small context. A setting only if one value does not suit all.
+- [ ] A summary of one message says that it is one, keeps code, numbers, names and what was asked for exactly, and the whole message can still be found with `search_earlier_messages`.
+- [ ] Code and long pasted text in the last message: leave out the middle and say where to read it, in place of a summary. That costs no request and invents nothing.
+
+**Bands** (the user's second idea). The older a message, the less of it is kept, with what we have already written:
+
+| Band, counted from the newest | What the model gets | Where it comes from |
+|---|---|---|
+| Newest, such as 20,000 tokens | Everything | |
+| Middle, such as up to 40,000 | Words of the user and of the reply in full. Each thought as its short summary, tool calls with name and arguments, long results shortened | `summary` at a thought |
+| Older | Words of the user in full, replies shortened, each stretch of work as one line | `worked` |
+| Oldest | The notes | compaction, as today |
+
+The sizes are shares of what is free: context length, less system prompt, tools, memories and the room for the reply. So a small context gets small bands.
+
+- [ ] Compaction does not use the summaries today: `compaction.py` lets the model read the whole messages. With them, writing the notes would also be faster, since there is less to read.
+- [ ] Results of tools have no summary. `summaries.py` never reads them, since they are untrusted and can be huge. In the middle band they are cut, with a word on how to get the whole result. Reading them for a summary would be a decision of its own.
+- [ ] Summaries can be missing (turned off, reply interrupted, short thoughts). Then the start and the end of the text count, as `shorten` does.
+- [ ] The bands only move when the chat is compacted, not with each message. Whenever something changes in the middle of the chat, LM Studio reads everything after it again. Measure that on the real model.
+- [ ] "What the model sees" and the context meter show the bands.
+
+**What others do** (looked up on 26 Dec 2026, partly from descriptions by third parties, so check their code before copying anything):
+
+| Harness | Idea | For us |
+|---|---|---|
+| Pi | Keeps the newest 20,000 tokens. If one turn is longer than that, it is cut inside: the start of the turn gets a summary of its own next to the notes, the end stays. Never parts a tool call from its result. | Closest to the idea above. Also good for one long turn with many tool calls. |
+| Codex CLI | Is said to keep the user's own messages word for word, the newest up to 20,000 tokens, and to sum up only the rest. The summary is worded as a handover to another model. | User messages are short and hold the wishes, so keeping more of them costs little. Worth trying first. |
+| OpenCode | Keeps a budget of newest tokens apart from the summary, and shortens tool results in there to 2,000 characters. | Shorten old tool results in the part that stays. |
+| Claude Code | Is said to clear old tool results first, without asking a model, and to sum up only when that is not enough. `/compact` takes a text on what matters. | Clearing first could put off compaction. It changes the start of the chat, so LM Studio reads it all again: measure that. A text for our "Compact" button is easy. |
+
+Sources: [Pi](https://pi.dev/docs/latest/compaction), [OpenCode](https://opencode.ai/docs/compaction/), [Codex CLI](https://gist.github.com/sam-saffron-jarvis/30403c1bc5682bf9f69fa00933aad815),
+[Claude Code](https://finisky.github.io/en/claude-code-context-compaction). How ours works is in ARCHITECTURE.md under "Compaction".
+
+### 8j. The header of the Appearance view for the settings in the sidebar (asked for on 26 Dec 2026)
+
+- [ ] The settings beside the chat get the same header as the Appearance view: the section one is in with its icon, buttons for the one before and after, dashes for how far one is, and its parts below. It is
+      `SectionNav.tsx`, which the settings only use in its `brief` form, with a plain list of sections above it. The full form should take that list's place. Search, the choice between general and this chat, and
+      the count of what a chat has of its own must stay.
+
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in
 WebAssembly, run by Wasmtime from Python in a worker process that CalHarness starts and stops itself. No browser, Node or Docker, and it works
@@ -149,6 +220,8 @@ while no page is open.
 - [ ] Output with one budget for prints, result and errors; BigInt, NaN and circular values without silent loss; errors the model can use.
 - [ ] Runs and calls per turn limited, so that trying again is no way around the limits.
 - [ ] The page: code, output, result, time and fuel in the tool card; the settings with fixed upper bounds.
+- [ ] Code blocks (asked for on 26 Dec 2026): a small run button on `js` and `javascript` blocks and on `CodeBlock("javascript", …)`. It runs the code in the same sandbox and shows prints, result and errors below the block, with the time and a stop button. The user starts it, so nothing is asked.
+- [ ] A button at that output that puts it into the message box as text, so the user can send it to the model, next to a plain copy button.
 - [ ] Tests of section 16 of the request (function, isolation, limits, queue without a page), benchmarks, and a document on how it works, its limits and what risk is left.
 
 ### 10. Other programs than LM Studio (stretch goal, the last part)

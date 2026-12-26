@@ -24,7 +24,7 @@ def create_forge() -> Starlette:
             await asyncio.sleep(0.02)
         state.waiting.remove(task)
         state.now, state.interrupted = task, False
-        end = asyncio.get_running_loop().time() + 1.5 * ("slow" in body["prompt"])
+        end = asyncio.get_running_loop().time() + 1.5 * ("slow" in body["prompt"]) + 5 * ("very slow" in body["prompt"])
         while asyncio.get_running_loop().time() < end and not state.interrupted:
             await asyncio.sleep(0.02)
         state.now = None
@@ -32,7 +32,12 @@ def create_forge() -> Starlette:
         if "refuse" in body["prompt"]:
             return JSONResponse({"detail": "Sampler not found"}, status_code=404 if "missing" in body["prompt"] else 422)
         picture = base64.b64encode(png((60, 120, 200), (320, 200))).decode()
-        return JSONResponse({"images": [picture] if body["send_images"] else [], "parameters": {}, "info": json.dumps({
+        count = body.get("n_iter", 1) * body.get("batch_size", 1)
+        first = 4242 if body["seed"] < 0 else body["seed"]
+        grid = int(count > 1)  # The sheet with all of them comes first.
+        shown = [base64.b64encode(png((60, 120, 200 - 9 * n), (320, 200))).decode() for n in range(count)]
+        return JSONResponse({"images": [picture] * grid + shown if body["send_images"] else [], "parameters": {}, "info": json.dumps({
+            "index_of_first_image": grid, "all_seeds": [first + n for n in range(count)],
             "seed": 4242 if body["seed"] < 0 else body["seed"], "steps": body["steps"], "cfg_scale": body["cfg_scale"], "sampler_name": "Euler a", "width": body["width"], "height": body["height"],
             "sd_model_name": "fake-xl"})})
 
@@ -43,6 +48,9 @@ def create_forge() -> Starlette:
 
     async def detectors(_: Request) -> JSONResponse:
         return JSONResponse({"ad_model": ["face_yolov8n.pt", "hand_yolov8n.pt"]} if app.state.adetailer else {"detail": "Not Found"}, status_code=200 if app.state.adetailer else 404)
+
+    async def script_info(_: Request) -> JSONResponse:
+        return JSONResponse([{"name": "adetailer", "is_img2img": False, "args": [{}] * 5}])
 
     async def progress(request: Request) -> JSONResponse:
         app.state.asked.append(asked := await request.json())
@@ -57,7 +65,7 @@ def create_forge() -> Starlette:
 
     api = "/sdapi/v1"
     app = Starlette(routes=[
-        Route(f"{api}/txt2img", txt2img, methods=["POST"]), Route("/internal/progress", progress, methods=["POST"]), Route(f"{api}/interrupt", interrupt, methods=["POST"]), Route("/adetailer/v1/ad_model", detectors),
+        Route(f"{api}/txt2img", txt2img, methods=["POST"]), Route("/internal/progress", progress, methods=["POST"]), Route(f"{api}/interrupt", interrupt, methods=["POST"]), Route("/adetailer/v1/ad_model", detectors), Route(f"{api}/script-info", script_info),
         Route(f"{api}/sd-models", names("title", "Anima\\anima-x.safetensors [0123456789]", "xl.safetensors")), Route(f"{api}/sd-modules", names("model_name", "qwen_vae.safetensors", "qwen_te.safetensors")),
         Route(f"{api}/samplers", names("name", "Euler a", "ER SDE")), Route(f"{api}/schedulers", names("label", "Simple")),
         Route(f"{api}/upscalers", names("name", "None", "ESRGAN")), Route(f"{api}/latent-upscale-modes", names("name", "Latent")),

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import copy
 import io
 import json
 import math
+import random
 import re
 import uuid
 from contextlib import suppress
@@ -15,7 +17,8 @@ from urllib.parse import urlsplit
 
 import httpx2
 
-from server.plugins import Job, Look, PluginError, Reading, Result, Stopped
+from server.asking import Ask, Control
+from server.plugins import Job, Look, PluginError, Reading, Reply, Result, Start, Stopped, Wish
 
 BUILT_IN = "Built into the checkpoint"
 NO_API = "Forge is running without its API. Start it with --api. If that is set in webui-user.bat, start that file and not webui.bat."
@@ -101,6 +104,34 @@ def seed_of(job: Job, preset: dict) -> int:
     return given if isinstance(given, int) and not isinstance(given, bool) and 0 <= given < 2**32 else int(preset.get("seed", -1))
 
 
+def variation_of(job: Job, preset: dict) -> dict:
+    """Noise of a second seed, mixed in. Some merges of Anima give much the same picture for every seed without it."""
+    given, seed = job.data.get("variation"), job.data.get("variation_seed")
+    ok = isinstance(given, (int, float)) and not isinstance(given, bool) and 0 <= given <= 1
+    out = {}
+    if (strength := given if ok else preset.get("variation", 0)) > 0:
+        out = {"subseed_strength": strength, "subseed": seed if isinstance(seed, int) and not isinstance(seed, bool) and 0 <= seed < 2**32 else int(preset.get("variation_seed", -1))}
+    if (w := int(preset.get("seed_width", 0))) and (h := int(preset.get("seed_height", 0))):
+        out |= {"seed_resize_from_w": w, "seed_resize_from_h": h}
+    return out
+
+
+def prepare(job: Job) -> dict:
+    """The whole request, with its seeds, before Forge gets it. If Forge or CalHarness closes meanwhile, the same picture can still be made.
+    The seeds are taken as Forge does it, see get_fixed_seed in its modules/processing.py: by chance, whatever the prompt says."""
+    body = request_body(job)
+    for key in ("seed", "subseed"):
+        if body.get(key) == -1:
+            body[key] = random.randrange(4294967294)
+    return {"body": body, "preset": preset_of(job)}
+
+
+def many(job: Job, preset: dict, key: str, most: int) -> int:
+    """How many at the block, or in the preset."""
+    given = job.data.get(key)
+    return min(most, given) if isinstance(given, int) and not isinstance(given, bool) and given > 0 else int(preset.get(key, 1))
+
+
 def request_body(job: Job) -> dict:
     s, preset = job.settings, preset_of(job)
     get = lambda key: preset.get(key, s.get(key, ""))  # noqa: E731
@@ -114,7 +145,7 @@ def request_body(job: Job) -> dict:
     body = {
         "prompt": with_positive(preset.get("positive", s["prefix"]), wrote), "negative_prompt": with_negative(get("negative"), told, kind),
         "width": int(get("width")), "height": int(get("height")), "steps": int(get("steps")), "cfg_scale": get("cfg"), "seed": seed_of(job, preset),
-        "save_images": True, "send_images": True,
+        "save_images": True, "send_images": True, **variation_of(job, preset),
     }
     for key, name in (("sampler", "sampler_name"), ("scheduler", "scheduler")):
         if get(key).strip():
@@ -123,17 +154,19 @@ def request_body(job: Job) -> dict:
         body["distilled_cfg_scale"] = preset["shift"]  # Forge has one number for both.
     if preset.get("frames", 1) > 1:
         body["batch_size"] = (int(preset["frames"]) - 1) // 4 * 4 + 1  # Wan has no other number of them.
+    elif (size := many(job, preset, "batch", 8)) > 1:
+        body["batch_size"] = size  # Each picture has the next seed.
     if preset.get("refiner", "").strip():
         body |= {"refiner_checkpoint": preset["refiner"].strip(), "refiner_switch_at": preset.get("refiner_at", 0.875)}
-    if preset.get("count", 1) > 1:
-        body["n_iter"] = int(preset["count"])
+    if (count := many(job, preset, "count", 16)) > 1:
+        body["n_iter"] = count
     if preset.get("hires"):
         body |= {"enable_hr": True, "hr_scale": preset.get("hires_scale", 2), "hr_resize_x": int(preset.get("hires_width", 0)), "hr_resize_y": int(preset.get("hires_height", 0)),
                  "hr_second_pass_steps": int(preset.get("hires_steps", 0)), "denoising_strength": preset.get("denoising", 0.6), "hr_upscaler": preset.get("upscaler", "").strip() or "Latent",
                  "hr_cfg": preset.get("hires_cfg", body["cfg_scale"]), "hr_additional_modules": ["Use same choices"]}  # Without the last one, newer versions of Forge fail.
         if (shift := preset.get("hires_shift", preset.get("shift"))) is not None:
             body["hr_distilled_cfg"] = shift
-    if preset.get("adetailer") and (parts := [detail(preset, n) for n in ("", "2") if preset.get(f"ad_model{n}", "").strip()]):
+    if preset.get("adetailer") and (parts := [detail(d) for d in preset.get("detectors", []) if d.get("model", "").strip() and not d.get("off")]):
         body["alwayson_scripts"] = {"ADetailer": {"args": [True, False, *parts]}}  # On, do not skip the picture itself, then one for each thing to find.
     own = {}
     if preset.get("checkpoint", "").strip():
@@ -149,16 +182,43 @@ def request_body(job: Job) -> dict:
     return body
 
 
-def detail(preset: dict, n: str) -> dict:
-    """What ADetailer finds and paints again. What is not here has its own default there."""
-    out = {"ad_model": preset[f"ad_model{n}"].strip()}
-    given = {"ad_prompt": f"ad_prompt{n}", "ad_denoising_strength": f"ad_denoising{n}", "ad_confidence": "ad_confidence", "ad_inpaint_only_masked_padding": "ad_padding"}
-    out |= {name: preset[key] for name, key in given.items() if key in preset}
-    if size := preset.get("ad_size"):
-        out |= {"ad_use_inpaint_width_height": True, "ad_inpaint_width": int(size), "ad_inpaint_height": int(size)}
-    if steps := preset.get("ad_steps"):
-        out |= {"ad_use_steps": True, "ad_steps": int(steps)}
+DETAIL = {"model": "ad_model", "classes": "ad_model_classes", "prompt": "ad_prompt", "negative": "ad_negative_prompt", "confidence": "ad_confidence", "min_ratio": "ad_mask_min_ratio", "max_ratio": "ad_mask_max_ratio",
+          "top": "ad_mask_k", "by": "ad_mask_filter_method", "denoising": "ad_denoising_strength", "blur": "ad_mask_blur", "padding": "ad_inpaint_only_masked_padding", "x": "ad_x_offset", "y": "ad_y_offset",
+          "grow": "ad_dilate_erode", "merge": "ad_mask_merge_invert", "restore": "ad_restore_face"}
+APART = {"steps": "steps", "cfg": "cfg_scale", "noise": "noise_multiplier", "checkpoint": "checkpoint"}  # These have a switch in ADetailer.
+
+
+def detail(d: dict) -> dict:
+    """What ADetailer finds and paints again. What is not here has its own default there, and a name it does not know makes it leave out the detector."""
+    number = lambda v: int(v) if isinstance(v, float) and v == int(v) else v  # noqa: E731
+    out = {name: number(d[key]) for key, name in DETAIL.items() if key in d}
+    for key, name in APART.items():
+        if key in d:
+            out |= {f"ad_use_{name}": True, f"ad_{name}": number(d[key])}
+    if d.get("width") or d.get("height"):
+        out |= {"ad_use_inpaint_width_height": True, "ad_inpaint_width": int(d.get("width") or d["height"]), "ad_inpaint_height": int(d.get("height") or d["width"])}
+    if d.get("sampler") or d.get("scheduler"):
+        out |= {"ad_use_sampler": True, "ad_sampler": d.get("sampler", "Use same sampler"), "ad_scheduler": d.get("scheduler", "Use same scheduler")}
+    if d.get("whole"):
+        out["ad_inpaint_only_masked"] = False
     return out
+
+
+def upgrade(saved: dict) -> dict:
+    """Presets had two detectors at most, with fields of their own."""
+    def one(preset: dict) -> dict:
+        if not isinstance(preset, dict) or "detectors" in preset or not ({"ad_model", "ad_model2"} & preset.keys()):
+            return preset
+        found = []
+        for n in ("", "2"):
+            if preset.get(f"ad_model{n}"):
+                size = preset.get("ad_size")
+                d = {"model": preset[f"ad_model{n}"], "prompt": preset.get(f"ad_prompt{n}"), "denoising": preset.get(f"ad_denoising{n}"), "confidence": preset.get("ad_confidence"),
+                     "padding": preset.get("ad_padding"), "steps": preset.get("ad_steps"), "width": size, "height": size}
+                found.append({"id": n or "1", **{k: v for k, v in d.items() if v is not None}})
+        return {**{k: v for k, v in preset.items() if not k.startswith("ad_")}, "detectors": found}
+
+    return {**saved, "presets": [one(p) for p in saved["presets"]]} if isinstance(saved.get("presets"), list) else saved
 
 
 def bare(name: str) -> str:
@@ -197,6 +257,14 @@ async def settle(client: httpx2.AsyncClient, url: str, body: dict) -> str:
             if not (found := match(part["ad_model"], there)):
                 raise PluginError(f"ADetailer has no model called {part['ad_model']}. Change it in the preset.")
             part["ad_model"] = found
+            if name := part.get("ad_checkpoint"):
+                if not (found := match(name, await names(client, url, "checkpoints"))):
+                    raise PluginError(f"Forge has no checkpoint called {name}. Change it in the preset.")
+                part["ad_checkpoint"] = found
+        if left := len(parts) - await room(client, url, len(parts)):
+            args = body["alwayson_scripts"]["ADetailer"]["args"]
+            del args[-left:]
+            return f"Forge took only {len(parts) - left} of the {len(parts)} detectors. “Max Tabs” in its settings for ADetailer allows up to 8, after a restart of its page."
     return ""
 
 
@@ -224,6 +292,16 @@ async def detectors(client: httpx2.AsyncClient, url: str) -> list[str]:
         if answer.status_code == 200:
             return [n for n in answer.json().get("ad_model") or [] if isinstance(n, str)]
     return []
+
+
+async def room(client: httpx2.AsyncClient, url: str, wanted: int) -> int:
+    """How many of these detectors Forge takes. It has as many places as its page has tabs, and leaves out the rest without a word."""
+    with suppress(httpx2.HTTPError, ValueError, TypeError, KeyError):
+        answer = await client.get(f"{url}/sdapi/v1/script-info")
+        places = [len(s["args"]) - 2 for s in answer.json() if s["name"].lower() == "adetailer" and not s["is_img2img"]]
+        if places and places[0] > 0:
+            return min(wanted, places[0])
+    return wanted
 
 
 async def choices(settings: dict) -> dict[str, list[str]]:
@@ -298,6 +376,17 @@ def facts(info: str | None) -> dict[str, str | int | float]:
     return {**out, "Size": f"{used['width']} × {used['height']}"} if used.get("width") and used.get("height") else out
 
 
+def picked(found: dict) -> tuple[list[str], list[int]]:
+    """The pictures without the sheet that shows all of them, which Forge may put before them, and the seed of each."""
+    images = found.get("images") or []
+    try:
+        info = json.loads(found.get("info") or "{}")
+        first, seeds = int(info.get("index_of_first_image") or 0), [int(s) for s in info.get("all_seeds") or []]
+    except (ValueError, TypeError):
+        return images, []
+    return (images[first:] if 0 < first < len(images) else images), seeds
+
+
 def size_of(body: dict) -> str:
     """The size after hires fix."""
     x, y, w, h = body["hr_resize_x"], body["hr_resize_y"], body["width"], body["height"]
@@ -307,7 +396,8 @@ def size_of(body: dict) -> str:
 
 
 async def run(job: Job) -> Result:
-    url, body, task = address(job.settings), request_body(job), f"task(calharness-{uuid.uuid4().hex[:12]})"
+    job.saved = job.saved or prepare(job)
+    url, body, preset, task = address(job.settings), copy.deepcopy(job.saved["body"]), job.saved["preset"], f"task(calharness-{uuid.uuid4().hex[:12]})"
     watcher = asyncio.create_task(watch(job, url, task))
 
     async def make() -> tuple[str, httpx2.Response]:
@@ -340,7 +430,8 @@ async def run(job: Job) -> Result:
     if answer.status_code != 200:
         raise PluginError(f"Forge refused this: {answer.text[:300]}")
     found = answer.json()
-    images = [base64.b64decode(i.split(",", 1)[-1]) for i in found.get("images") or []]
+    sent, seeds = picked(found)
+    images = [base64.b64decode(i.split(",", 1)[-1]) for i in sent]
     if job.stopping.is_set():
         images = images[:-body.get("batch_size", 1)]  # The last one is not finished.
         if not images:
@@ -348,15 +439,20 @@ async def run(job: Job) -> Result:
         note = "Stopped before the rest was made."
     if not images:
         raise PluginError("Forge returned no image.")
-    if (count := body.get("batch_size", 1)) > 1 and len(images) % count == 0:
+    frames = preset.get("frames", 1) > 1
+    if frames and len(images) % (count := body["batch_size"]) == 0:
         images = [await asyncio.to_thread(moving, images[i:i + count]) for i in range(0, len(images), count)]
     data = facts(found.get("info"))
-    if name := preset_of(job).get("name"):
+    if name := preset.get("name"):
         data = {"Preset": name, **data}
-    if body.get("batch_size", 1) > 1:
+    if frames:
         data["Frames"] = body["batch_size"]
+    elif len(images) > 1 and len(seeds) >= len(images):
+        data["Seeds"] = ", ".join(map(str, dict.fromkeys(seeds[:len(images)])))
+    if "subseed_strength" in body:
+        data |= {"Variation": body["subseed_strength"], "Variation seed": body["subseed"]}
     if "distilled_cfg_scale" in body:
-        data["Distilled CFG" if preset_of(job).get("kind") == "Flux.1" else "Shift"] = body["distilled_cfg_scale"]
+        data["Distilled CFG" if preset.get("kind") == "Flux.1" else "Shift"] = body["distilled_cfg_scale"]
     if body.get("enable_hr"):
         data["Hires fix"] = size_of(body)
     if "alwayson_scripts" in body:
@@ -366,13 +462,63 @@ async def run(job: Job) -> Result:
     return Result(note, images=[(image, "image/png") for image in images], data=data)
 
 
+# --- a tool for the model ---------------------------------------------------
+
+WAYS = {"Generate": "generate", "Generate and review": "review", "Show the prompt": "show"}
+
+
+def _said(wish: Wish, key: str) -> str:
+    text = wish.args.get(key)
+    return re.sub(r"</?(id|title|positive|negative|ideas|preset|seed)\b", "", text, flags=re.I).strip() if isinstance(text, str) else ""
+
+
+def _last_preset(wish: Wish) -> str:
+    """The one of the last picture in this chat, or else the first."""
+    presets, used = wish.settings["presets"], next((e["data"].get("Preset") for e in reversed(wish.made) if e.get("data")), None)
+    return next((p["id"] for p in presets if p.get("name") == used), presets[0]["id"] if presets else "")
+
+
+def ask(wish: Wish) -> Ask | None:
+    if not _said(wish, "positive"):
+        raise PluginError("positive must be the whole prompt.")
+    if wish.settings["direct"] in WAYS:
+        return None
+    presets = wish.settings["presets"]
+    return Ask(f"Make the image “{_said(wish, 'title') or 'Image'}”?", [
+        Control("way", "choice", "", [
+            {"value": "generate", "label": "Queue it in Forge"},
+            {"value": "review", "label": "Queue it, and let the model review it"},
+            {"value": "show", "label": "Show me the prompt first", "hint": "With all its buttons. Nothing is generated yet."},
+        ], default="generate"),
+        *([Control("preset", "choice", "Preset", [{"value": p["id"], "label": p.get("name") or "Preset"} for p in presets], default=_last_preset(wish))] if len(presets) > 1 else []),
+    ], details=[_said(wish, "positive")], always=False)
+
+
+def tool(wish: Wish) -> Reply:
+    title, positive, negative = _said(wish, "title")[:100] or "Image", _said(wish, "positive"), _said(wish, "negative")
+    if not positive:
+        raise PluginError("positive must be the whole prompt.")
+    way = WAYS.get(wish.settings["direct"]) or next(iter(wish.answers.get("way") or []), "show")
+    preset = next(iter(wish.answers.get("preset") or []), "") or _last_preset(wish)
+    seed = next((e["data"]["Seed"] for e in reversed(wish.made) if isinstance((e.get("data") or {}).get("Seed"), int)), None) if wish.args.get("same_seed") is True else None
+    block = "\n".join([*([f"<id>{name}</id>"] if (name := _said(wish, "id")[:60]) else []), f"<title>{title}</title>", f"<positive>\n{positive}\n</positive>", *([f"<negative>{negative}</negative>"] if negative else []),
+                       *([f"<preset>{preset}</preset>"] if preset else []), *([f"<seed>{seed}</seed>"] if seed is not None else [])])
+    if way == "show":
+        return Reply("The user sees the prompt with buttons to change it and to start the image. Nothing is generated yet. Do not write the prompt again.", ("forgeui", block))
+    data = {"negative": negative, "type": "append", "preset": preset, **({"seed": seed} if seed is not None else {})}
+    return Reply("It is queued. The image appears in the chat by itself when it is finished, " + ("and you are then asked to review it. " if way == "review" else "for the user only. ")
+                 + "You cannot see it yet, so do not describe it. Do not write the prompt again. Say in one short sentence what you changed or made.",
+                 ("forgeui", block), Start(way, positive, title, title, data))
+
+
 # --- a preset from a picture ----------------------------------------------
 
 FACT = re.compile(r'\s*([\w /.-]+):\s*("(?:\\.|[^"\\])+"|[^,]*)(?:,|$)')
-NUMBERS = {"Steps": "steps", "CFG scale": "cfg", "Shift": "shift", "Distilled CFG Scale": "shift", "Hires upscale": "hires_scale", "Hires steps": "hires_steps", "Denoising strength": "denoising",
-           "Hires CFG Scale": "hires_cfg", "Clip skip": "clip_skip", "Refiner switch at": "refiner_at", "Hires Shift": "hires_shift", "Hires Distilled CFG Scale": "hires_shift",
-           "ADetailer denoising strength": "ad_denoising", "ADetailer denoising strength 2nd": "ad_denoising2", "ADetailer confidence": "ad_confidence", "ADetailer inpaint padding": "ad_padding"}
-TEXTS = {"Sampler": "sampler", "Schedule type": "scheduler", "Model": "checkpoint", "Refiner": "refiner", "Diffusion in Low Bits": "low_bits", "Hires upscaler": "upscaler", "ADetailer model": "ad_model", "ADetailer model 2nd": "ad_model2"}
+NUMBERS = {"Steps": "steps", "Variation seed strength": "variation", "CFG scale": "cfg", "Shift": "shift", "Distilled CFG Scale": "shift", "Hires upscale": "hires_scale", "Hires steps": "hires_steps", "Denoising strength": "denoising",
+           "Hires CFG Scale": "hires_cfg", "Clip skip": "clip_skip", "Refiner switch at": "refiner_at", "Hires Shift": "hires_shift", "Hires Distilled CFG Scale": "hires_shift"}
+FOUND = {"model": "model", "confidence": "confidence", "denoising strength": "denoising", "inpaint padding": "padding", "mask blur": "blur", "steps": "steps", "CFG scale": "cfg", "dilate erode": "grow",
+         "x offset": "x", "y offset": "y", "mask only top k": "top", "mask min ratio": "min_ratio", "mask max ratio": "max_ratio"}
+TEXTS = {"Sampler": "sampler", "Schedule type": "scheduler", "Model": "checkpoint", "Refiner": "refiner", "Diffusion in Low Bits": "low_bits", "Hires upscaler": "upscaler"}
 
 
 def settings_in(text: str) -> dict:
@@ -387,14 +533,21 @@ def settings_in(text: str) -> dict:
             out[key] = int(number) if number == int(number) else number
     if size := re.fullmatch(r"(\d+)x(\d+)", said.get("Size", "")):
         out["width"], out["height"] = int(size[1]), int(size[2])
+    if size := re.fullmatch(r"(\d+)x(\d+)", said.get("Seed resize from", "")):
+        out["seed_width"], out["seed_height"] = int(size[1]), int(size[2])
     if size := re.fullmatch(r"(\d+)x(\d+)", said.get("Hires resize", "")):
         out["hires_width"], out["hires_height"] = int(size[1]), int(size[2])
     if modules := [value for name, value in said.items() if re.fullmatch(r"Module \d+", name)]:
         out["modules"] = modules
     if "upscaler" in out or "hires_scale" in out or "hires_width" in out:
         out["hires"] = True
-    if "ad_model" in out:
-        out["adetailer"] = True
+    found = {}
+    for name, value in said.items():
+        if (m := re.fullmatch(r"ADetailer (.+?)(?: (\d+)(?:st|nd|rd|th))?", name)) and (key := FOUND.get(m[1])):
+            with suppress(ValueError):
+                found.setdefault(int(m[2] or 1), {})[key] = value if key == "model" else float(value) if "." in value else int(value)
+    if parts := [{"id": str(n), **d} for n, d in sorted(found.items()) if "model" in d]:
+        out |= {"adetailer": True, "detectors": parts}
     if "hires" not in out:
         out.pop("denoising", None)
     return out

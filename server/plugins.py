@@ -15,18 +15,21 @@ import re
 import sys
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import media, programs, store
+from . import media, programs, store, users
+from .asking import Ask, Call
 from .config import ROOT, Config
 from .db import Database
+from .tools import Tool, ToolError, ToolResult
 
 log = logging.getLogger("calharness")
 UI_FILE = re.compile(r"[A-Za-z0-9_-]+\.(js|css)")
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}")
 TYPES = {"text": str, "long": str, "url": str, "number": (int, float), "switch": bool, "choice": str, "names": list, "list": list}
+TOOLS = "plugin-"  # Before the id of a plugin that has tools for the model.
 LIST_LIMIT = 200  # Entries of a list, and names in one.
 JOB_LIMIT = 60 * 60  # Seconds. A queue can be long.
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`\n]*\n(.*?)^ {0,3}\1[`~]*[ \t]*$", re.M | re.S)
@@ -55,6 +58,7 @@ class Job:
     after: list[Block]  # The plugin's other blocks that follow, up to the next one with the same label.
     settings: dict[str, Any]
     data: dict[str, Any] = field(default_factory=dict)  # What a component of the plugin sent along. Check it, since it comes from the page.
+    saved: dict[str, Any] = field(default_factory=dict)  # What the plugin's `prepare` gave for this job. It is kept until the job is done, so that one that was cut off can run again as it was.
     stopping: asyncio.Event = field(default_factory=asyncio.Event)  # Set when the user wants it to stop. Only for plugins with "stop": true. Others are cut off.
     tell: Callable[..., None] = lambda *_, **__: None  # tell(share=0.4, note="Step 12 of 30", picture="data:image/jpeg;base64,...") while it runs.
 
@@ -64,6 +68,37 @@ class Result:
     note: str = ""  # Shown to the user.
     images: list[tuple[bytes, str]] = field(default_factory=list)  # (data, media type).
     data: dict[str, str | int | float] = field(default_factory=dict)  # Facts about it, by the name to show.
+
+
+@dataclass
+class Wish:
+    """What a plugin's `ask` and `tool` get when the model calls one of its tools."""
+
+    tool: str
+    args: dict[str, Any]  # As the model wrote them. Check them.
+    settings: dict[str, Any]
+    made: list[dict[str, Any]]  # What this plugin made in this chat so far, oldest first: title, label, data, images.
+    answers: dict[str, Any] = field(default_factory=dict)  # What the user chose, by the id of the control.
+
+
+@dataclass
+class Start:
+    """Something to start for the model, as a button would."""
+
+    action: str  # One of `ui.actions`.
+    text: str
+    title: str
+    source: str = ""  # The name the component gives to `Made`.
+    data: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Reply:
+    """What comes of a tool call."""
+
+    text: str  # For the model.
+    show: tuple[str, str] | None = None  # (label, text) of a block that the page shows below the call, as if the model had written it.
+    start: Start | None = None
 
 
 @dataclass
@@ -106,10 +141,11 @@ def entries(s: dict[str, Any], value: list) -> list[dict[str, Any]]:
     """The entries of a list without what does not fit, so that one bad value does not cost the user the rest."""
     fields, out, seen = {f["key"]: f for f in s["fields"]}, [], set()
     for entry in value[:LIST_LIMIT]:
-        if not isinstance(entry, dict) or not all(isinstance(entry.get(k), str) and entry[k].strip() for k in ("id", "name")) or entry["id"] in seen:
+        if not isinstance(entry, dict) or not all(isinstance(entry.get(k), str) and entry[k].strip() for k in (("id",) if s.get("by") else ("id", "name"))) or entry["id"] in seen:
             continue
         seen.add(entry["id"])
-        out.append({k: v for k, v in entry.items() if k in ("id", "name") or (k in fields and fits(fields[k], v))})
+        entry = {k: entries(fields[k], v) if k in fields and fields[k]["type"] == "list" and isinstance(v, list) else v for k, v in entry.items()}
+        out.append({k: v for k, v in entry.items() if k == "id" or (k == "name" and isinstance(v, str)) or (k in fields and fits(fields[k], v))})
     return out
 
 
@@ -144,6 +180,10 @@ class Plugin:
                 raise PluginError("the prompt of ui must be text")
             Plugin._check_actions(ui.get("actions", []))
 
+        for t in manifest.get("tools", []):
+            if not all(isinstance(t.get(k), str) and t[k] for k in ("name", "description")) or not isinstance(t.get("parameters", {}), dict) or not isinstance(t.get("free", False), bool):
+                raise PluginError("each tool needs a name and a description, and its parameters are a JSON schema")
+
         seen = set()
         for cmd in manifest.get("commands", []):
             if not isinstance(cmd["id"], str) or not isinstance(cmd["label"], str) or cmd["id"] in seen:
@@ -153,16 +193,22 @@ class Plugin:
             seen.add(cmd["id"])
 
     @staticmethod
-    def _check_settings(settings: list[dict[str, Any]], inner: bool = False) -> None:
+    def _check_settings(settings: list[dict[str, Any]], inner: int = 0) -> None:
         for s in settings:
             if s.get("type") not in TYPES or not isinstance(s["key"], str) or not isinstance(s["label"], str):
                 raise PluginError("each setting needs a key, a label and a known type")
             if not isinstance(s.get("group", ""), str):
                 raise PluginError("the group of a setting must be text")
             if s["type"] == "list":
-                if inner or not isinstance(s.get("fields"), list) or {"id", "name"} & {f.get("key") for f in s["fields"]}:
-                    raise PluginError(f"the list {s['key']} needs fields, which are no lists themselves and not called id or name")
-                Plugin._check_settings(s["fields"], inner=True)
+                if inner > 1 or not isinstance(s.get("fields"), list) or {"id", "name"} & {f.get("key") for f in s["fields"]}:
+                    raise PluginError(f"the list {s['key']} needs fields, which are not called id or name. A list in a list has no lists itself")
+                Plugin._check_settings(s["fields"], inner + 1)
+                if not isinstance(s.get("summary", []), list) or not all(isinstance(x, str) for x in s.get("summary", [])):
+                    raise PluginError(f"summary of {s['key']} must be a list of texts")
+                if s.get("by") is not None and s["by"] not in {f["key"] for f in s["fields"]}:
+                    raise PluginError(f"by of {s['key']} must name one of its fields")
+                if not isinstance(s.get("colours", {}), dict) or not all(isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in s.get("colours", {}).values()):
+                    raise PluginError(f"the colours of {s['key']} must be written like #3b82f6")
                 choices = {f["key"]: f["options"] for f in s["fields"] if f["type"] == "choice"}
                 if not all(key in choices and isinstance(of, dict) and all(isinstance(v, dict) for v in of.values()) for key, of in s.get("usual", {}).items()):
                     raise PluginError(f"usual of {s['key']} must name a choice, and the values for each of its options")
@@ -184,6 +230,8 @@ class Plugin:
                 raise PluginError("each action needs an id and a label")
             if not isinstance(a.get("review", ""), str):
                 raise PluginError("the review of an action is what to ask the model, as text")
+            if not isinstance(a.get("attach", False), bool):
+                raise PluginError("attach of an action must be true or false")
 
     def ui_file(self, name: str) -> Path | None:
         """One of the two files the page may load, once the plugin runs."""
@@ -223,6 +271,11 @@ class Plugin:
 
     def values(self, saved: dict[str, Any]) -> dict[str, Any]:
         out = {}
+        if callable(upgrade := getattr(self.module, "upgrade", None)):
+            try:
+                saved = upgrade(saved)
+            except Exception as error:
+                log.warning("Plugin %s could not bring its settings up to date: %r", self.id, error)
         for s in self.manifest.get("settings", []):
             value = saved.get(s["key"], s["default"])
             if s["type"] == "list" and isinstance(value, list):
@@ -256,10 +309,59 @@ def find_blocks(plugin: Plugin, message: dict[str, Any], label: str, text: str) 
     raise PluginError("This block is no longer in the message.")
 
 
+class PluginTools:
+    """The tools one plugin gives to the model. They run where the plugin is on."""
+
+    def __init__(self, plugins: Plugins, plugin: Plugin, on: bool = True):
+        self.id, self.title = TOOLS + plugin.id, plugin.name
+        self.plugins, self.plugin, self.on = plugins, plugin, on
+
+    async def in_chat(self, chat: dict[str, Any]) -> PluginTools:
+        return PluginTools(self.plugins, self.plugin, self.plugins.ready(self.plugin, chat))
+
+    def tools(self) -> list[Tool]:
+        return [Tool(self.id, t["name"], t["description"], t.get("parameters") or {}, free=t.get("free") is True) for t in self.plugin.manifest.get("tools", [])] if self.on else []
+
+    def notes(self) -> str:
+        return ""
+
+    async def _wish(self, call: Call) -> tuple[Wish, dict[str, Any]]:
+        def read(c):
+            chat = store.get_chat(c, call.chat_id)
+            return chat, [e for m in store.path_to(c, chat["active_leaf_id"]) for e in m.get("extras") or [] if e["plugin"] == self.plugin.id and e["status"] == "done"]
+
+        chat, made = await self.plugins.db.run(read)
+        if not self.plugins.ready(self.plugin, chat):
+            raise ToolError("This plugin is off in this chat.")
+        return Wish(call.tool, call.args, self.plugins.values(self.plugin, chat), made, call.answers), chat
+
+    async def ask(self, call: Call) -> Ask | None:
+        ask = getattr(self.plugin.module, "ask", None)
+        try:
+            return ask((await self._wish(call))[0]) if callable(ask) else None
+        except PluginError as error:
+            raise ToolError(str(error)) from None
+
+    async def run(self, call: Call) -> ToolResult:
+        if not callable(tool := getattr(self.plugin.module, "tool", None)):
+            raise ToolError("This plugin has no tool function.")
+        wish, chat = await self._wish(call)
+        try:
+            reply = tool(wish)
+            place = f"tool-{call.call_id}"  # The page names the block so too.
+            if start := reply.start:
+                await self.plugins.begin_for_tool(self.plugin, start, wish.settings, call.message_id, f"{place}/{start.source}" if reply.show else "")
+        except PluginError as error:
+            raise ToolError(str(error)) from None
+        return ToolResult(reply.text, data={"show": {"id": place, "label": reply.show[0], "text": reply.show[1]}} if reply.show else None)
+
+
 class Plugins:
     def __init__(self, db: Database, config: Config, publish: Any):
         self.db, self.config, self._publish = db, config, publish
-        self.review: Callable[[str, str, str], Awaitable[None]] | None = None  # Set by the app: (chat, message, what to ask).
+        self.review: Callable[[str, str, str, str, str], Awaitable[None]] | None = None  # Set by the app: (chat, message, result, name of the button, what to ask).
+        self.finished: Callable[[str], Awaitable[Any]] | None = None  # Set by the app: a message of this chat may have waited for it.
+        self.sources: dict[str, Any] = {}  # Set by the app: where the tools for the model are listed.
         self.all: dict[str, Plugin] = {}
         self.saved: dict[str, dict[str, Any]] = {}  # id -> {"enabled": bool, "settings": {...}}
         self.jobs: set[asyncio.Task] = set()
@@ -286,6 +388,14 @@ class Plugins:
             if (self.enabled(plugin.id) or plugin.id in in_chats) and not plugin.error:
                 plugin.load()
         self.all = found
+        self._offer()
+
+    def _offer(self) -> None:
+        for id in [id for id in self.sources if id.startswith(TOOLS)]:
+            del self.sources[id]
+        for plugin in self.all.values():
+            if plugin.module and plugin.manifest.get("tools"):
+                self.sources[TOOLS + plugin.id] = PluginTools(self, plugin)
 
     @staticmethod
     def _own(chat: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
@@ -322,7 +432,7 @@ class Plugins:
                 "id": p.id, "name": p.name, "description": str(p.manifest.get("description", "")), "bundled": p.bundled,
                 "enabled": self.enabled(p.id, chat), "ready": self.ready(p, chat), "error": p.error,
                 "settings": p.manifest.get("settings", []), "values": self.values(p, chat), "own": self._own(chat).get(p.id, {}),
-                "blocks": p.manifest.get("blocks", []), "commands": p.manifest.get("commands", []), "ui": p.ui(), "overview": p.manifest.get("overview") is True,
+                "blocks": p.manifest.get("blocks", []), "tools": [t["name"] for t in p.manifest.get("tools", [])], "commands": p.manifest.get("commands", []), "ui": p.ui(), "overview": p.manifest.get("overview") is True,
             } for p in self.all.values()],
         }
 
@@ -347,6 +457,7 @@ class Plugins:
         await self.db.run(store.update_chat, chat["id"], {"overrides": {"plugins": own or None}})
         if mine.get("enabled") and not plugin.module and plugin.manifest:
             await asyncio.to_thread(plugin.load)
+            self._offer()
         await self._publish(chat["id"])
 
     async def change(self, id: str, body: dict[str, Any]) -> None:
@@ -367,6 +478,7 @@ class Plugins:
         self.saved = saved
         if self.enabled(id) and not plugin.module and plugin.manifest:
             await asyncio.to_thread(plugin.load)
+            self._offer()
 
     async def choices(self, id: str) -> dict[str, Any]:
         """Names to offer in the settings, such as the models a program has. `note` says why there are none."""
@@ -402,7 +514,7 @@ class Plugins:
 
     # --- buttons ----------------------------------------------------------
 
-    async def start(self, message_id: str, plugin_id: str, action_id: str, label: str, text: str) -> None:
+    async def start(self, message_id: str, plugin_id: str, action_id: str, label: str, text: str) -> dict[str, Any]:
         plugin = self.all.get(plugin_id)
         action = plugin.action(label, action_id) if plugin else None
 
@@ -414,9 +526,25 @@ class Plugins:
         if not action or not self.ready(plugin, chat):
             raise PluginError("This plugin is not ready.")
         block, after = find_blocks(plugin, message, label, text)
-        await self._begin(plugin, action, Job(action_id, block, after, self.values(plugin, chat)), message)
+        return await self._begin(plugin, action, Job(action_id, block, after, self.values(plugin, chat)), message)
 
-    async def component(self, message_id: str, plugin_id: str, action_id: str, text: str, title: str, source: str, data: dict[str, Any]) -> None:
+    async def again(self, message_id: str, extra_id: str) -> None:
+        """Runs something that was cut off once more, exactly as it was. The result keeps its place, and messages that wait for it get it."""
+        def read(c):
+            message = store.get_message(c, message_id)
+            return message, store.get_chat(c, message["chat_id"])
+
+        message, chat = await self.db.run(read)
+        extra = next((e for e in message["extras"] or [] if e["id"] == extra_id), None)
+        plugin, old = self.all.get(extra["plugin"]) if extra else None, (extra or {}).get("again")
+        if not extra or extra["status"] != "error" or not old:
+            raise PluginError("There is nothing to run again.")
+        if not plugin or not self.ready(plugin, chat):
+            raise PluginError("This plugin is not ready.")
+        block, *after = (Block(**b) for b in old["blocks"])
+        await self._begin(plugin, old["action"], Job(old["job"], block, after, self.values(plugin, chat), old["data"], old["saved"]), message, extra.get("source", ""), extra_id)
+
+    async def component(self, message_id: str, plugin_id: str, action_id: str, text: str, title: str, source: str, data: dict[str, Any]) -> dict[str, Any]:
         """A button in one of the plugin's own components. The user may have changed the text there, so it need not stand in the message."""
         plugin = self.all.get(plugin_id)
         action = next((a for a in ((plugin.manifest.get("ui") or {}).get("actions", []) if plugin else []) if a["id"] == action_id), None)
@@ -430,7 +558,14 @@ class Plugins:
             raise PluginError("This plugin is not ready.")
         if message["role"] != "assistant" or message["status"] == "streaming":
             raise PluginError("This works when the reply is finished.")
-        await self._begin(plugin, action, Job(action_id, Block(title, text), [], self.values(plugin, chat), data), message, source)
+        return await self._begin(plugin, action, Job(action_id, Block(title, text), [], self.values(plugin, chat), data), message, source)
+
+    async def begin_for_tool(self, plugin: Plugin, start: Start, settings: dict[str, Any], message_id: str, source: str) -> None:
+        """What a tool of the plugin starts hangs below the reply that called it, which is still being written."""
+        action = next((a for a in (plugin.manifest.get("ui") or {}).get("actions", []) if a["id"] == start.action), None)
+        if not action or not ((who := users.current()) and who.computer):
+            raise PluginError("This cannot be started here.")
+        await self._begin(plugin, action, Job(start.action, Block(start.title, start.text), [], settings, start.data), await self.db.run(store.get_message, message_id), source)
 
     async def command(self, chat_id: str, plugin_id: str, command_id: str, text: str) -> None:
         """Like a button, but picked in the command palette. What it makes goes below the last reply."""
@@ -450,14 +585,21 @@ class Plugins:
             raise PluginError("The result goes below a finished reply, and this chat does not end with one.")
         await self._begin(plugin, command, Job(command_id, Block("", text), [], self.values(plugin, chat)), message)
 
-    async def _begin(self, plugin: Plugin, action: dict[str, Any], job: Job, message: dict[str, Any], source: str = "") -> None:
+    async def _begin(self, plugin: Plugin, action: dict[str, Any], job: Job, message: dict[str, Any], source: str = "", extra_id: str = "") -> dict[str, Any]:
+        """Says which result it will be, and whether the user wants to write a message to go with it."""
+        if not job.saved and callable(prepare := getattr(plugin.module, "prepare", None)):
+            try:
+                job.saved = prepare(job)
+            except Exception as error:  # `run` will meet the same problem, and says it where it belongs.
+                log.info("Plugin %s could not prepare a job: %r", plugin.id, error)
         extra = {
-            "id": store.new_id(), "plugin": plugin.id, "title": action.get("running") or plugin.name, "label": job.block.label or (job.block.text.strip()[:80] if action.get("input") else "") or action["label"],
+            "id": extra_id or store.new_id(), "plugin": plugin.id, "title": action.get("running") or plugin.name, "label": job.block.label or (job.block.text.strip()[:80] if action.get("input") else "") or action["label"],
             "status": "running", "note": "", "images": [], "data": {}, "shared": bool(action.get("review")), "started": store.now(),
             **({"source": source} if source else {}),  # The component that asked for it.
+            "again": {"action": action, "job": job.action, "blocks": [asdict(b) for b in (job.block, *job.after)], "data": job.data, "saved": job.saved},
         }
         await self._save(message, extra)
-        task = asyncio.create_task(self._work(plugin, job, message, extra, action.get("review", "")))
+        task = asyncio.create_task(self._work(plugin, job, message, extra, action))
         def stop() -> None:
             asked = job.stopping.is_set()
             job.stopping.set()
@@ -468,6 +610,7 @@ class Plugins:
         task.add_done_callback(lambda _: self.stops.pop(extra["id"], None))
         self.jobs.add(task)
         task.add_done_callback(self.jobs.discard)
+        return {"extra": extra["id"], "attach": action.get("attach") is True}
 
     async def _save(self, message: dict[str, Any], extra: dict[str, Any]) -> None:
         try:
@@ -476,7 +619,8 @@ class Plugins:
         except store.NotFound:
             pass  # The message was deleted meanwhile.
 
-    async def _work(self, plugin: Plugin, job: Job, message: dict[str, Any], extra: dict[str, Any], review: str) -> None:
+    async def _work(self, plugin: Plugin, job: Job, message: dict[str, Any], extra: dict[str, Any], action: dict[str, Any]) -> None:
+        closing = False
         started = time.monotonic()
         told: dict[str, Any] = {}
         self.running[extra["id"]] = (message["id"], told)
@@ -488,9 +632,10 @@ class Plugins:
                 result = await plugin.module.run(job)
             images = [await asyncio.to_thread(media.save, self.config.media_dir, data, media.sniff(data) or kind) for data, kind in result.images]
             extra = {**extra, "status": "done", "title": plugin.name, "note": result.note, "images": [url for url in images if url],
-                     "data": dict(result.data), "seconds": round(time.monotonic() - started, 1)}
+                     "data": dict(result.data), "again": None, "seconds": round(time.monotonic() - started, 1)}
         except asyncio.CancelledError:
             stopped = job.stopping.is_set()
+            closing = not stopped
             extra = {**extra, "status": "error", "title": plugin.name, "note": "Stopped." if stopped else "CalHarness closed before this finished.", **({"stopped": True} if stopped else {})}
         except Stopped as error:
             extra = {**extra, "status": "error", "title": plugin.name, "note": str(error) or "Stopped.", "stopped": True}
@@ -504,8 +649,13 @@ class Plugins:
         finally:
             self.running.pop(extra["id"], None)
         await self._save(message, extra)
-        if review and extra["status"] == "done" and self.review and not job.stopping.is_set():
-            await self.review(message["chat_id"], message["id"], review)
+        if action.get("review") and extra["status"] == "done" and self.review and not job.stopping.is_set():
+            await self.review(message["chat_id"], message["id"], extra["id"], action["label"], action["review"])
+        if self.finished and not closing:
+            try:
+                await self.finished(message["chat_id"])
+            except store.NotFound:
+                pass  # The chat was deleted meanwhile.
 
     async def close(self) -> None:
         for task in list(self.jobs):

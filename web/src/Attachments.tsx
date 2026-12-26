@@ -1,17 +1,22 @@
 import { useContext } from "react";
 import { LibraryContext } from "./LibraryView";
-import type { Attachment } from "./types";
+import { MadePreview } from "./Extras";
+import { Icon } from "./icons";
+import type { Attachment, MadePart } from "./types";
 import { IconButton, Picture } from "./ui";
 
 const size = ({ text, size }: { text: string; size?: number }) => { if (size) return `${size.toLocaleString()} characters`; const lines = text.split("\n").length; return `${text.length.toLocaleString()} character${text.length === 1 ? "" : "s"}${lines > 1 ? ` in ${lines.toLocaleString()} lines` : ""}`; };
 
 /** Files on a message, or waiting to be sent when `onRemove` is given. */
-export function Attachments({ files, onRemove, onPutBack }: { files: Attachment[]; onRemove?: (index: number) => void; /** Turns a text file into ordinary text of the message. */ onPutBack?: (index: number) => void }) {
+export function Attachments({ files, onRemove, onPutBack }: { files: (Attachment | MadePart)[]; onRemove?: (index: number) => void; /** Turns a text file into ordinary text of the message. */ onPutBack?: (index: number) => void }) {
   const openItem = useContext(LibraryContext);
   if (!files.length) return null;
+  const made = files.find((f) => f.type === "image" && f.made);
   return (
     <ul className="attachments" aria-label="Attached files">
-      {files.map((file, i) => (
+      {files.map((file, i) => file.type === "made" ? (
+        <li key={file.extra} className="image"><MadePreview part={file} />{onRemove && <IconButton icon="close" size={12} label={`Remove ${file.name || "image"}`} onClick={() => onRemove(i)} />}</li>
+      ) : (
         <li key={file.id ?? i} className={file.type} title={onRemove && file.type === "image" ? file.name : undefined}>
           {file.type === "image"
             ? <Picture src={file.url} alt={file.name || "Attached image"} />
@@ -24,6 +29,9 @@ export function Attachments({ files, onRemove, onPutBack }: { files: Attachment[
           {onRemove && <IconButton icon="close" size={12} label={`Remove ${file.name || "image"}`} onClick={() => onRemove(i)} />}
         </li>
       ))}
+      {made?.type === "image" && !onRemove && (
+        <li className="made-from"><button type="button" className="link" title="Go to where it was made" onClick={() => document.querySelector(`[data-message-id="${made.made!.message}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" })}><Icon name="up" size={13} />{made.name || "Where it was made"}</button></li>
+      )}
     </ul>
   );
 }

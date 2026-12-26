@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .test_browser import SHOTS, browser, choose_model, finished, last, page, say  # noqa: F401  (fixtures)
-from .test_plugins import forge  # noqa: F401
+from .test_plugins import chance, forge  # noqa: F401
 from .tool_helpers import add, allow, config
 
 
@@ -117,9 +117,9 @@ def test_plugin_buttons(page, client, forge):  # noqa: F811
     panel.get_by_label("Forge address").fill(f"http://127.0.0.1:{forge.port}")
     panel.get_by_label("Forge address").press("Enter")
     nav = panel.get_by_role("navigation")
-    nav.get_by_role("button", name="Prompts without a preset", exact=True).click()  # A part of the plugin's own section.
+    nav.get_by_role("button", name="Without a preset", exact=True).click()  # A part of the plugin's own section.
     expect(nav.locator("[aria-current]")).to_have_text("Forge image generator")
-    expect(panel.get_by_role("heading", name="Prompts without a preset")).to_be_in_viewport()
+    expect(panel.get_by_role("heading", name="Without a preset")).to_be_in_viewport()
     page.wait_for_timeout(400)
     page.screenshot(path=SHOTS / "plugins.png")
     panel.get_by_role("button", name="Close").click()
@@ -616,3 +616,18 @@ def test_a_chat_is_compared_with_the_prompt_of_its_place(page, client):
     page.screenshot(path=SHOTS / "settings-place.png")
     dialog.get_by_role("button", name="Use that of").click()
     expect(box).to_have_value("You are of this place.")
+
+
+def test_settings_over_the_whole_window(page):
+    page.set_viewport_size({"width": 2600, "height": 900})
+    dialog = settings(page, "Fonts and text")
+    size = lambda: dialog.evaluate("e => [e.offsetWidth, e.offsetHeight]")  # noqa: E731
+    assert size()[0] <= 1400
+    dialog.get_by_role("button", name="Full screen").click()
+    assert size() == [2600, 900] and too_wide(page, ".settings-content") == []
+    page.screenshot(path=SHOTS / "settings-full.png")
+    dialog.get_by_role("button", name="Close").click()
+    settings(page)
+    assert size() == [2600, 900]  # It stays that way.
+    dialog.get_by_role("button", name="Make the window smaller").click()
+    assert size()[0] <= 1400

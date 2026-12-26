@@ -23,7 +23,7 @@ export type ToolPart = {
   answers?: Record<string, string | string[] | boolean>;
   /** When the time to answer is over, and how many seconds there were. */ until?: number; limit?: number;
   /** Nobody answered in time. */ late?: boolean;
-  /** What the tool keeps for the page. */ data?: { steps?: PlanStep[]; /** What changed in a file. */ diff?: string; /** That file, as the model names it. */ path?: string; /** A file in the Library. */ item?: { id: string; path: string }; /** The other chat this is about. */ chat?: { id: string; title: string; agent?: boolean } };
+  /** What the tool keeps for the page. */ data?: { /** A block of a plugin, shown below the call. */ show?: { id: string; label: string; text: string }; steps?: PlanStep[]; /** What changed in a file. */ diff?: string; /** That file, as the model names it. */ path?: string; /** A file in the Library. */ item?: { id: string; path: string }; /** The other chat this is about. */ chat?: { id: string; title: string; agent?: boolean } };
   /** The user always allows this tool, and is only asked because of `ask`. */ allowed?: boolean;
   /** A judge looks at it first, see server/judge.py. */ checking?: boolean;
   /** What came of that. "rules" never approve. */ auto?: { ok: boolean; reason: string; by: "rules" | "judge" | "model"; seconds?: number };
@@ -34,25 +34,27 @@ export type ToolPart = {
   images?: string[];
   seconds?: number;
 } & Worked;
-export type ImagePart = { type: "image"; url: string; name?: string };
+export type ImagePart = { type: "image"; url: string; name?: string; /** What a plugin made, and below which reply. */ made?: { message: string; extra: string } };
+/** What a plugin still makes, for a message that waits for it. */
+export type MadePart = { type: "made"; message: string; extra: string; name?: string; status?: Extra["status"]; images?: string[] };
 export type FilePart = { type: "file"; name: string; text: string; /** Characters of the whole text, when this is only its start. The rest is in the Library. */ size?: number };
 export type Attachment = (ImagePart | FilePart) & { /** Stays the same for good. Older files have none. */ id?: string };
 export type AskControl = { id: string; kind: "choice" | "choices" | "text" | "switch"; label: string; options: { value: string; label: string; hint?: string }[]; other: boolean; default: unknown; required: boolean };
 /** A message that waits for the reply before it. */
-export type Queued = { id: string; text: string; attachments: Attachment[]; created_at: number; /** The chat whose model wrote it. */ from?: ContextPart["from"] | null };
+export type Queued = { id: string; text: string; attachments: (Attachment | MadePart)[]; created_at: number; /** The chat whose model wrote it. */ from?: ContextPart["from"] | null };
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
-export type ContextPart = { type: "context"; text: string; at?: number; /** Only for the model. */ quiet?: boolean; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat" } };
+export type ContextPart = { type: "context"; text: string; /** The button that asked. */ title?: string; at?: number; /** Only for the model. */ quiet?: boolean; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat" } };
 /** In a copy: one line for all the work, or only the pictures it made. */
 export type WorkedPart = { type: "worked"; text: string; images: string[] };
 export type Part = WorkedPart | TextPart | ToolPart | Attachment | ContextPart;
 
 /** Something a plugin made from a reply. */
 export type Extra = { id: string; plugin: string; /** The component of a plugin that asked for it. */ source?: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[];
-  /** How it was made. */ data?: Record<string, string | number>; seconds?: number | null; started?: number; /** By the user. */ stopped?: boolean; /** The model gets it too. */ shared?: boolean };
+  /** How it was made. */ data?: Record<string, string | number>; seconds?: number | null; started?: number; /** By the user. */ stopped?: boolean; /** The model gets it too. */ shared?: boolean; /** It went into a message of the user. */ attached?: boolean; /** Kept until it is finished, to run it again as it was. */ again?: { saved?: { body?: { seed?: number } } } | null };
 
 export type PluginSetting = { key: string; /** Of a list: for a choice, what is usual for each of its options. */ usual?: Record<string, Record<string, Record<string, unknown>>>; /** Shown only for these options of a choice. "" is none. */ only?: Record<string, string[]>; /** A heading above it. */ group?: string; label: string; type: "text" | "long" | "url" | "number" | "switch" | "choice" | "names" | "list"; default?: unknown; /** These are for numbers. */ min?: number; max?: number; step?: number; whole?: boolean; /** A bar to drag. */ bar?: boolean; hint?: string; options?: string[];
   /** Which of the plugin's `choices` to offer. */ from?: string;
-  /** For a list: what each entry has, what one is called, and the button that reads one from a file. */ fields?: PluginSetting[]; item?: string; read?: string;
+  /** For a list: what each entry has, what one is called, and the button that reads one from a file. */ fields?: PluginSetting[]; item?: string; read?: string; /** What a closed entry says about itself: "{width} × {height}". A part with an empty field is left out. */ summary?: string[]; /** Of a list in a list: the field an entry is called by, in place of a name. */ by?: string; /** For the headings of its groups. */ colours?: Record<string, string>; /** The group that starts here is closed at first. */ fold?: boolean; /** Pick only from the names offered. */ pick?: boolean; /** A field that needs the whole row. */ wide?: boolean;
   /** For a field of a list: the setting that counts while it is empty, or what to say then, and the switch that must be on. */ general?: string; empty?: string; when?: string };
 export type Plugin = {
   id: string; name: string; description: string; bundled: boolean; enabled: boolean; ready: boolean; error: string;
@@ -133,7 +135,7 @@ export type Chat = {
   created_at: number;
   /** Of an aside: the last message it took from the other chat. */ starts_after?: string;
   /** Why the queue waits. Empty when it does not. */
-  queue_paused: "" | "user" | "stopped" | "error" | "restart";
+  queue_paused: "" | "user" | "stopped" | "error" | "restart" | "made";
   /** What it may do in each mount. One that is missing has the access of the mount. */ access: Record<string, string>;
   title: string;
   system_prompt: string | null;

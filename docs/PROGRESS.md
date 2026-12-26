@@ -113,3 +113,8 @@
 - [x] Live views open in the side panel or in a tab of their own, below a bar with the chat's name that can be hidden (26 Dec 2026).
 - [x] Forge (26 Dec 2026): presets for model, VAE, text encoder, prompts, size, Shift and hires fix, picked at each image prompt; a `forgeui` block with tags; coloured prompts; pictures and progress in the card. ADetailer, types of models, and "Generated" as an overview. Seeds and a stop. Tried on the real Forge with Anima and Illustrious.
 - [x] A pass over the settings (26 Dec 2026): Plugins stand after Appearance, "Separate themes for light and dark", one layout for every number with a bar, names in line with their fields, wider hints. A chat's system prompt is compared with that of its folder, mount or workspace. Two more backgrounds, and the light behind the chat also follows over live views and visual blocks.
+- [x] Forge again (26 Dec 2026): any number of ADetailer detectors, batches, variation, pictures side by side, cards that fold, "Review and Attach" with a message that waits for its picture, a tool so
+      the model can start an image, ids that link the versions of a prompt, and seeds saved beforehand so that a cut off picture can be run again. The card looks like the message box now. Tried on the real
+      Forge: detectors, batches, variation and running again. The tool and "Review and Attach" only against the stand-in.
+- [x] Settings over the whole window (26 Dec 2026), remembered by the browser.
+- [x] Starting again without a new window (26 Dec 2026): Ctrl+R in the terminal, or a button under About.

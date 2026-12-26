@@ -139,25 +139,30 @@ export function blockId(label: string, text: string): string {
 }
 
 const CODE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`\n]*\n([\s\S]*?)^ {0,3}\1[`~]*[ \t]*$/gm;
-const LOOK_BACK = 40;
+/** What was found in a message, as long as that message stays as it is. */
+const foundIn = new WeakMap<Message, { key: string; found: Earlier[] }>();
 
 function earlier(component: string, before: string, path: Message[], plugins: Plugin[]): Earlier[] {
   const library = libraryOf(withUi(plugins)), found: Earlier[] = [];
   const parser = createParser(library.toJSONSchema(), "Card");
   const end = path.findIndex((m) => m.id === before);
-  for (const message of path.slice(Math.max(0, end - LOOK_BACK), end < 0 ? 0 : end).reverse()) {
+  const key = `${component} ${withUi(plugins).map((p) => `${p.ui!.script} ${ready.has(p.ui!.script!)}`).join(" ")}`;
+  for (const message of path.slice(0, Math.max(0, end)).reverse()) {
     if (message.role !== "assistant") continue;
+    const known = foundIn.get(message);
+    if (known?.key === key) { found.push(...known.found); continue; }
     const here: Earlier[] = [];
     message.parts.forEach((part, index) => {
-      if (part.type !== "text") return;
-      const blocks = splitReply(part.text).flatMap((segment, i) => segment.kind === "openui" ? [{ id: `${index}.${i}`, text: segment.text }]
+      const shown = part.type === "tool" ? part.data?.show : undefined, card = shown && viewOf(plugins, shown.label, shown.text);
+      if (part.type !== "text" && !card) return;
+      const blocks = card ? [{ id: shown!.id, text: card }] : splitReply((part as { text: string }).text).flatMap((segment, i) => segment.kind === "openui" ? [{ id: `${index}.${i}`, text: segment.text }]
         : segment.kind !== "markdown" ? [] : [...segment.text.matchAll(CODE)].flatMap(([, , label, body]) => {
           const text = body.replace(/\n$/, ""), made = viewOf(plugins, label, text);
           return made ? [{ id: blockId(label, text), text: made }] : [];
         }));
       blocks.filter((b) => b.text.includes(component)).forEach((segment) => {
         const values = message.form_state?.[segment.id] ?? {};
-        const saved = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, (v as any)?.value ?? v]));
+        const saved = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v && typeof v === "object" && "value" in v ? v.value : v]));
         const walk = (node: any): void => {
           if (Array.isArray(node)) return node.forEach(walk);
           if (typeof node !== "object" || !node) return;
@@ -167,6 +172,7 @@ function earlier(component: string, before: string, path: Message[], plugins: Pl
         walk(parser.parse(withPlainStrings(segment.text)).root);
       });
     });
+    foundIn.set(message, { key, found: here });
     found.push(...here);
   }
   return found;

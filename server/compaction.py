@@ -80,7 +80,7 @@ def _listed(covered: list[dict[str, Any]], ids: bool) -> list[str]:
             elif p["type"] == "image":
                 out.append(f"- Image {p['id'] + ', address ' if ids and p.get('id') else ''}{p['url']}: {p.get('name') or 'unnamed'}, sent by the user")
         for e in m.get("extras") or []:
-            if e.get("shared", True) and e["status"] == "done":
+            if e.get("shared", True) and not e.get("attached") and e["status"] == "done":
                 out += [f"- Image {url}: made with {e['title']}" for url in e["images"]]
     return out[-LISTED:]
 

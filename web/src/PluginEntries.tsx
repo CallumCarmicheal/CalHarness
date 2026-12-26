@@ -1,12 +1,13 @@
-import { Fragment, useId, useRef, useState } from "react";
+import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "./api";
-import { Area, Input, NumberBox } from "./fields";
+import { Area, Dial, Input, NumberBox } from "./fields";
 import type { PluginSetting } from "./types";
+import { Icon } from "./icons";
 import { Field, IconButton, Switch } from "./ui";
 
 // A setting of a plugin that is a list, such as the presets of Forge: entries with a name, each with the same fields. All fields can be left empty.
 
-type Entry = { id: string; name: string } & Record<string, unknown>;
+type Entry = { id: string; name?: string } & Record<string, unknown>;
 export type Choices = Record<string, string[]>;
 
 /** A text with names to choose from. Others can be typed, since the program that knows them may not run. */
@@ -16,7 +17,7 @@ export function Named({ value, names, placeholder, onSave }: { value: string; na
 }
 
 /** Several names. */
-function Names({ label, value, names, hint, onSave }: { label: string; value: string[]; names: string[]; hint?: string; onSave: (value: string[]) => void }) {
+function Names({ label, value, names, hint, empty, onSave }: { label: string; value: string[]; names: string[]; hint?: string; /** What counts without any. */ empty?: string; onSave: (value: string[]) => void }) {
   const id = useId(), [text, setText] = useState("");
   const add = (name: string) => { if (name.trim() && !value.includes(name.trim())) onSave([...value, name.trim()]); setText(""); };
   return (
@@ -24,7 +25,7 @@ function Names({ label, value, names, hint, onSave }: { label: string; value: st
       <span>{label}</span>
       <div>
         {value.map((n) => <span key={n} className="name-chip">{n}<IconButton icon="close" size={12} label={`Take out ${n}`} onClick={() => onSave(value.filter((v) => v !== n))} /></span>)}
-        <input value={text} list={id} aria-label={`Add to ${label}`} placeholder={value.length ? "Add another" : "Add one"} spellCheck={false}
+        <input value={text} list={id} aria-label={`Add to ${label}`} placeholder={value.length ? "Add another" : empty || "Add one"} spellCheck={false}
           onChange={(e) => (names.includes(e.target.value) ? add(e.target.value) : setText(e.target.value))} onBlur={() => add(text)} onKeyDown={(e) => { if (e.key === "Enter") add(text); }} />
         <datalist id={id}>{names.filter((n) => !value.includes(n)).map((n) => <option key={n} value={n} />)}</datalist>
       </div>
@@ -35,37 +36,67 @@ function Names({ label, value, names, hint, onSave }: { label: string; value: st
 
 const freshId = () => Math.random().toString(36).slice(2, 10);
 
-function Fields({ fields, entry, usual: known, general, choices, onChange }: { fields: PluginSetting[]; usual: PluginSetting["usual"]; entry: Entry; general: Record<string, unknown>; choices: Choices; onChange: (key: string, value: unknown) => void }) {
-  /** What counts where this entry has nothing: the usual value for a choice it made, such as the type of model, or else the general setting. */
-  const instead = (f: PluginSetting) => Object.entries(known ?? {}).map(([by, of]) => of[String(entry[by] ?? "")]?.[f.key]).find((v) => v !== undefined) ?? (f.general ? general[f.general] : undefined);
+/** What counts where an entry has nothing: the usual value for a choice it made, such as the type of model, or else the general setting. */
+const instead = (f: PluginSetting, entry: Entry, usual: PluginSetting["usual"], general: Record<string, unknown>) =>
+  Object.entries(usual ?? {}).map(([by, of]) => of[String(entry[by] ?? "")]?.[f.key]).find((v) => v !== undefined) ?? (f.general ? general[f.general] : undefined) ?? f.default;
+
+/** One line about an entry that is closed. */
+function summary(s: PluginSetting, entry: Entry, general: Record<string, unknown>): string {
+  const said = (key: string) => {
+    const f = s.fields?.find((x) => x.key === key), value = f && (entry[key] ?? instead(f, entry, s.usual, general));
+    return f?.type === "switch" ? (value === true ? f.label : "") : String(value ?? "").trim();
+  };
+  return (s.summary ?? []).flatMap((part) => {
+    let whole = true;
+    const text = part.replace(/\{(\w+)\}/g, (_, key: string) => { const v = said(key); whole &&= !!v; return v; });
+    return whole ? [text] : [];
+  }).join(" · ");
+}
+
+function Fields({ plugin, colours, fields, entry, usual: known, general, choices, first, onChange }: { plugin: string; colours: PluginSetting["colours"]; fields: PluginSetting[]; usual: PluginSetting["usual"]; entry: Entry; general: Record<string, unknown>; choices: Choices; /** Stands before all others. */ first: ReactNode; onChange: (key: string, value: unknown) => void }) {
   const shown = (f: PluginSetting) => (!f.when || entry[f.when] === true) && Object.entries(f.only ?? {}).every(([by, of]) => of.includes(String(entry[by] ?? "")));
   const groups = [...new Set(fields.map((f) => f.group ?? ""))];
-  return groups.map((group) => (
-    <Fragment key={group}>
-      {group && !fields.some((f) => f.label === group) && <h5>{group}</h5>}
-      <div className="entry-fields">
-        {fields.filter((f) => (f.group ?? "") === group && shown(f)).map((f) => {
-          const save = (value: unknown) => onChange(f.key, value);
-          const usual = String(instead(f) ?? "").trim(), without = usual || f.empty || "";
-          const wide = f.type === "long" || f.type === "names" || f.type === "switch" || f.key === fields[0].key;
-          return (
-            <div key={f.key} className={wide ? "wide" : undefined}>
-              {f.type === "switch" ? <Switch label={f.label} hint={f.hint} checked={entry[f.key] === true} onChange={(on) => save(on || undefined)} />
-                : f.type === "names" ? <Names label={f.label} hint={f.hint} value={(entry[f.key] as string[]) ?? []} names={choices[f.from ?? ""] ?? []} onSave={(v) => save(v.length ? v : undefined)} />
-                  : (
-                    <Field label={f.label} hint={f.hint}>
-                      {f.type === "number" ? <NumberBox optional min={f.min ?? -1e9} max={f.max ?? 1e9} step={f.step} whole={f.whole} placeholder={without} value={entry[f.key] as number | undefined} onSave={save} />
-                        : f.type === "choice" ? <select value={String(entry[f.key] ?? "")} onChange={(e) => save(e.target.value || undefined)}><option value="">{without || "Not chosen"}</option>{f.options?.map((o) => <option key={o}>{o}</option>)}</select>
-                        : f.type === "long" ? <Area rows={2} placeholder={usual} spellCheck={false} value={String(entry[f.key] ?? "")} onSave={(v) => save(v.trim() ? v : undefined)} />
-                          : <Named names={choices[f.from ?? ""] ?? f.options ?? []} placeholder={without} value={String(entry[f.key] ?? "")} onSave={(v) => save(v.trim() || undefined)} />}
-                    </Field>
-                  )}
-            </div>
-          );
-        })}
-      </div>
-    </Fragment>
-  ));
+  const field = (f: PluginSetting) => {
+      const save = (value: unknown) => onChange(f.key, value);
+      const usual = String(instead(f, entry, known, general) ?? "").trim(), without = usual || f.empty || "";
+      const size = f.type === "list" ? "wide list" : f.wide || f.type === "names" || f.type === "switch" ? "wide" : f.type === "number" && !f.bar ? "small" : undefined;
+      const range = { min: f.min ?? -1e9, max: f.max ?? 1e9, step: f.step, whole: f.whole }, offered = choices[f.from ?? ""] ?? [], own = String(entry[f.key] ?? "");
+      return (
+        <div key={f.key} className={size}>
+          {f.type === "list" ? <EntryList plugin={plugin} setting={f} value={(entry[f.key] as Entry[]) ?? []} general={{}} choices={choices} onSave={(v) => save(v.length ? v : undefined)} />
+            : f.type === "number" && f.bar ? <Dial label={f.label} hint={f.hint} {...range} bar value={Number(entry[f.key] ?? instead(f, entry, known, general) ?? range.min)} onSave={save} />
+            : f.type === "switch" ? <Switch label={f.label} hint={f.hint} checked={entry[f.key] === true} onChange={(on) => save(on || undefined)} />
+            : f.type === "names" ? <Names label={f.label} hint={f.hint} empty={f.empty} value={(entry[f.key] as string[]) ?? []} names={choices[f.from ?? ""] ?? []} onSave={(v) => save(v.length ? v : undefined)} />
+              : (
+                <Field label={f.label} hint={f.hint}>
+                  {f.type === "number" ? <NumberBox optional {...range} placeholder={without} value={entry[f.key] as number | undefined} onSave={save} />
+                    : f.type === "choice" ? <select value={String(entry[f.key] ?? "")} onChange={(e) => save(e.target.value || undefined)}><option value="">{without || "Not chosen"}</option>{f.options?.map((o) => <option key={o}>{o}</option>)}</select>
+                    : f.pick && offered.length ? <select value={own} onChange={(e) => save(e.target.value || undefined)}><option value="">{without || "Not chosen"}</option>{own && !offered.includes(own) && <option>{own}</option>}{offered.map((o) => <option key={o}>{o}</option>)}</select>
+                        : f.type === "long" ? <Area rows={3} placeholder={without} spellCheck={false} value={String(entry[f.key] ?? "")} onSave={(v) => save(v.trim() ? v : undefined)} />
+                      : <Named names={choices[f.from ?? ""] ?? f.options ?? []} placeholder={without} value={String(entry[f.key] ?? "")} onSave={(v) => save(v.trim() || undefined)} />}
+                </Field>
+              )}
+        </div>
+      );
+  };
+  return groups.map((group, at) => {
+    const all = fields.filter((f) => (f.group ?? "") === group && shown(f));
+    // A part that can be turned off has its switch for a heading.
+    const lead = all[0]?.type === "switch" && all[0].label === group ? all[0] : undefined, rest = lead ? all.slice(1) : all;
+    if (!all.length && at) return null;
+    const colour = colours?.[group], style = colour ? { "--part": colour } as CSSProperties : undefined;
+    const body = (rest.length > 0 || at === 0) && <div className="entry-fields">{at === 0 && first}{rest.map(field)}</div>;
+    if (all[0]?.fold) {
+      const set = all.filter((f) => entry[f.key] !== undefined).length;
+      return <details key={group} className="entry-part" style={style}><summary><Icon name="down" size={13} /><b>{group}</b>{set > 0 && <small>{set} set</small>}</summary>{body}</details>;
+    }
+    return (
+    <div key={group} className="entry-part" style={style}>
+      {lead ? <Switch label={lead.label} hint={lead.hint} checked={entry[lead.key] === true} onChange={(on) => onChange(lead.key, on || undefined)} /> : <h5>{group}</h5>}
+      {body}
+    </div>
+    );
+  });
 }
 
 export function EntryList({ plugin, setting: s, value, general, choices, onSave }: {
@@ -80,7 +111,9 @@ export function EntryList({ plugin, setting: s, value, general, choices, onSave 
   const save = (next: Entry[]) => { now.current = next; onSave(next); };
   const what = s.item ?? "entry";
   const free = (name: string) => { let n = 2, out = name; while (now.current.some((e) => e.name === out)) out = `${name} ${n++}`; return out; };
-  const add = (entry: Omit<Entry, "id">) => { const id = freshId(); save([...now.current, { ...entry, id, name: free(String(entry.name)) }]); setOpen(id); setGone(null); };
+  /** Entries without a name of their own are called after a field, and by their place. */
+  const called = (e: Entry, i: number) => (s.by ? `${what[0].toUpperCase()}${what.slice(1)} ${i + 1}` : e.name ?? "");
+  const add = (entry: Omit<Entry, "id">) => { const id = freshId(); save([...now.current, { ...entry, id, ...(s.by ? {} : { name: free(String(entry.name)) }) }]); setOpen(id); setGone(null); };
   const change = (id: string, key: string, to: unknown) => save(now.current.map((e) => {
     if (e.id !== id) return e;
     const { [key]: _, ...rest } = e;
@@ -99,26 +132,29 @@ export function EntryList({ plugin, setting: s, value, general, choices, onSave 
   return (
     <div className="entries">
       {s.hint && <p className="hint">{s.hint}</p>}
-      {value.map((e, i) => (
-        <section key={e.id} aria-label={e.name} className={open === e.id ? "open" : ""}>
+      {value.map((e, i) => { const title = called(e, i); return (
+        <section key={e.id} aria-label={title} className={`${open === e.id ? "open" : ""} ${e.off === true ? "off" : ""}`}>
           <header>
-            <button type="button" className="entry-name" aria-expanded={open === e.id} onClick={() => setOpen(open === e.id ? null : e.id)}>{e.name}{i === 0 && value.length > 1 && <small>used first</small>}</button>
-            {i > 0 && <IconButton icon="up" size={14} label={`Move ${e.name} up`} onClick={() => move(i, -1)} />}
-            <IconButton icon="copy" size={14} label={`Copy ${e.name}`} onClick={() => add(e)} />
-            <IconButton icon="trash" size={14} label={`Delete ${e.name}`} onClick={() => { save(now.current.filter((x) => x.id !== e.id)); setGone({ entry: e, at: i }); }} />
+            <button type="button" className="entry-name" aria-expanded={open === e.id} onClick={() => setOpen(open === e.id ? null : e.id)}>
+              <Icon name="down" size={14} /><span>{s.by ? <><i>{i + 1}</i>{String(e[s.by] ?? "") || `New ${what}`}</> : e.name}{!s.by && i === 0 && value.length > 1 && <em>Default</em>}</span>
+              {open !== e.id && s.summary && <small>{summary(s, e, general)}</small>}
+            </button>
+            {i > 0 && <IconButton icon="up" size={14} label={`Move ${title} up`} onClick={() => move(i, -1)} />}
+            <IconButton icon="copy" size={14} label={`Copy ${title}`} onClick={() => add(e)} />
+            <IconButton icon="trash" size={14} label={`Delete ${title}`} onClick={() => { save(now.current.filter((x) => x.id !== e.id)); setGone({ entry: e, at: i }); }} />
           </header>
           {open === e.id && (
             <div className="entry">
-              <Field label="Name"><Input value={e.name} maxLength={80} onSave={(name) => name.trim() && change(e.id, "name", name.trim())} /></Field>
-              <Fields fields={s.fields ?? []} usual={s.usual} entry={e} general={general} choices={choices} onChange={(key, to) => change(e.id, key, to)} />
+              <Fields plugin={plugin} colours={s.colours} fields={s.fields ?? []} usual={s.usual} entry={e} general={general} choices={choices} onChange={(key, to) => change(e.id, key, to)}
+                first={!s.by && <div><Field label="Name"><Input value={e.name ?? ""} maxLength={80} onSave={(name) => name.trim() && change(e.id, "name", name.trim())} /></Field></div>} />
             </div>
           )}
         </section>
-      ))}
-      {gone && <p className="hint" role="status">{gone.entry.name} is deleted. <button type="button" className="link" onClick={() => { const next = [...now.current]; next.splice(gone.at, 0, gone.entry); save(next); setGone(null); }}>Undo</button></p>}
+      ); })}
+      {gone && <p className="hint" role="status">{s.by ? String(gone.entry[s.by] ?? "") || `The ${what}` : gone.entry.name} is deleted. <button type="button" className="link" onClick={() => { const next = [...now.current]; next.splice(gone.at, 0, gone.entry); save(next); setGone(null); }}>Undo</button></p>}
       {problem && <p className="outcome error" role="alert">{problem}</p>}
       <div className="entry-buttons">
-        <button type="button" onClick={() => add({ name: `New ${what}` })}>New {what}</button>
+        <button type="button" className={s.by ? "add" : undefined} onClick={() => add(s.by ? {} : { name: `New ${what}` })}>{s.by ? <><Icon name="plus" size={14} />Add {value.length ? "another" : "a"} {what}</> : `New ${what}`}</button>
         {s.read && <button type="button" onClick={() => file.current?.click()}>{s.read}</button>}
         {s.read && <input ref={file} type="file" accept="image/*" hidden aria-label={s.read} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void read(f); }} />}
       </div>

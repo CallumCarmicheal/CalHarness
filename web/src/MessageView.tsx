@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { Fragment, lazy, memo, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { FromChat } from "./ChatLinks";
 import { MenuContext } from "./ContextMenu";
 import type { Appearance } from "./appearance";
@@ -17,6 +17,9 @@ import { plainText } from "./tree";
 import type { Attachment, FileChange, Message, Model, Part, Plugin, TextPart, ToolPart } from "./types";
 import { isQuestion, ToolCard, type Answer } from "./ToolCard";
 import { CopyButton, IconButton, Menu, Picture } from "./ui";
+
+// It brings OpenUI with it, which is loaded when it is needed.
+const PluginView = lazy(() => import("./PluginView"));
 
 export type MessageActions = {
   edit: (m: Message, texts: Record<string, string | null>, regenerate: boolean) => Promise<boolean>;
@@ -144,8 +147,12 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
   const show = (part: Part, i: number): ReactNode => {
     if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} summary={part.summary} live={live && i === lastPart && part.seconds === undefined} look={thinking} />;
     if (part.type === "context" && part.from) return <FromChat key={i} from={part.from} />;
-    if (part.type === "context" && !part.at && !part.quiet) return <details key={i} className="aside"><summary>Sent with the button</summary><div>{part.text}</div></details>;
-    if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, answer) => actions.decide(message.chat_id, call, answer)} onCompose={actions.compose} />;
+    if (part.type === "context" && !part.at && !part.quiet) return <details key={i} className="aside"><summary>{part.title ?? "Sent with the button"}</summary><div>{part.text}</div></details>;
+    if (part.type === "tool") {
+      const card = <ToolCard key={i} part={part} onDecide={(call, answer) => actions.decide(message.chat_id, call, answer)} onCompose={actions.compose} />;
+      const shown = part.data?.show;
+      return shown ? <Fragment key={i}>{card}<Suspense fallback={null}><PluginView message={message} id={shown.id} label={shown.label} code={shown.text} actions={actions} plugins={plugins}>{null}</PluginView></Suspense></Fragment> : card;
+    }
     if (part.type === "worked") {
       return <div key={i} className="worked-line">{part.text && <p><Icon name="steps" size={15} /><strong>Worked</strong><span>{part.text}</span></p>}
         {part.images.length > 0 && <div className="tool-images">{part.images.map((url) => <Picture key={url} src={url} alt="Made by a tool" />)}</div>}</div>;
@@ -153,7 +160,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
     if (part.type !== "text") return null;
     return mine ? <Asked key={i} text={part.text} /> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} panel={panel} plugins={plugins} newAt={news?.part === i && news.chars ? news.chars : undefined} />;
   };
-  const isStep = (p?: Part): p is TextPart | ToolPart => p?.type === "reasoning" || (p?.type === "tool" && !isQuestion(p));
+  const isStep = (p?: Part): p is TextPart | ToolPart => p?.type === "reasoning" || (p?.type === "tool" && !isQuestion(p) && !p.data?.show);
   const body: ReactNode[] = [];
   for (let i = 0; i < message.parts.length;) {
     let end = i;

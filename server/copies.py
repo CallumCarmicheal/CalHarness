@@ -97,7 +97,7 @@ def _parts(parts: list[dict], o: dict) -> list[dict]:
         elif p["type"] == "file":
             out.append({"type": "file", "name": p["name"], "text": p["text"], "size": len(p["text"])} if o["raw"] else {"type": "file", "name": p["name"], "text": "", "size": p.get("size") or len(p["text"])})
         elif p["type"] == "context" and o["raw"]:
-            out.append({k: p[k] for k in ("type", "text", "at", "quiet") if k in p})
+            out.append({k: p[k] for k in ("type", "text", "title", "at", "quiet") if k in p})
     return out
 
 

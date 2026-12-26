@@ -33,7 +33,28 @@ def listed(c: sqlite3.Connection, chat_id: str) -> list[dict[str, Any]]:
 
 def shown(c: sqlite3.Connection, chat_id: str) -> list[dict[str, Any]]:
     """For the page. What the app itself added to a message is not a file, and says at most where it came from."""
-    return [{**r, "attachments": [p for p in r["attachments"] if p["type"] != "context"], "from": next((p["from"] for p in r["attachments"] if p.get("from")), None)} for r in listed(c, chat_id)]
+    return [{**r, "attachments": [_seen(c, p) for p in r["attachments"] if p["type"] != "context"], "from": next((p["from"] for p in r["attachments"] if p.get("from")), None)} for r in listed(c, chat_id)]
+
+
+def result(c: sqlite3.Connection, part: dict[str, Any]) -> dict[str, Any] | None:
+    """What a plugin made or still makes, which a message goes with."""
+    try:
+        return next((e for e in store.get_message(c, part["message"])["extras"] or [] if e["id"] == part["extra"]), None)
+    except store.NotFound:
+        return None
+
+
+def _seen(c: sqlite3.Connection, part: dict[str, Any]) -> dict[str, Any]:
+    if part["type"] != "made":
+        return part
+    found = result(c, part) or {"status": "error", "images": []}
+    return {**part, "status": found["status"], "images": found["images"]}
+
+
+def state_of(c: sqlite3.Connection, files: list[dict[str, Any]]) -> str:
+    """`running` while something a message goes with is not finished, `lost` when it never will be."""
+    states = [(result(c, p) or {"status": "error"})["status"] for p in files if p["type"] == "made"]
+    return "running" if "running" in states else "lost" if "error" in states else ""
 
 
 def _get(c: sqlite3.Connection, item: str) -> dict[str, Any]:
@@ -117,16 +138,35 @@ class Outbox:
     async def pause(self, chat_id: str, paused: bool) -> None:
         def work(c):
             store.get_chat(c, chat_id)
+            if not paused and store.get_chat(c, chat_id)["queue_paused"] == "made" and (first := next(iter(listed(c, chat_id)), None)):
+                # The user knows that there is no picture, and goes on without it.
+                left = [p for p in first["attachments"] if state_of(c, [p]) != "lost"]
+                c.execute("UPDATE queue SET attachments = ? WHERE id = ?", (json.dumps(left, ensure_ascii=False), first["id"]))
             _pause(c, chat_id, "user" if paused and listed(c, chat_id) else "")
 
         await self.db.run(work)
         await self.agent.publish_state(chat_id)
         await self.go_on(chat_id)
 
+    async def picture_again(self, chat_id: str) -> None:
+        """What a message lost is being made again, so the queue goes back to waiting for it."""
+        def work(c):
+            if store.get_chat(c, chat_id)["queue_paused"] == "made":
+                _pause(c, chat_id, "")
+
+        await self.db.run(work)
+        await self.agent.publish_state(chat_id)
+
     async def send_now(self, item: str) -> None:
         """This one next, also from a paused queue, which stays paused. A reply that is being written is stopped, and keeps what it has.
         Once this one is answered the others go on: the user stopped the reply to be heard, not to end the queue."""
-        chat_id = (await self.db.run(_get, item))["chat_id"]
+        def ready(c):
+            row = _get(c, item)
+            if state_of(c, row["attachments"]) == "running":
+                raise store.Invalid("The picture for this message is not finished. The message is sent as soon as it is.")
+            return row["chat_id"]
+
+        chat_id = await self.db.run(ready)
         if chat_id in self.agent.runs:
             self.jumping.add(chat_id)
             try:
@@ -163,9 +203,15 @@ class Outbox:
 
             def work(c):
                 paused = store.get_chat(c, chat_id)["queue_paused"]
-                return None if paused else next(iter(listed(c, chat_id)), None)
+                first = None if paused else next(iter(listed(c, chat_id)), None)
+                state = state_of(c, first["attachments"]) if first else ""
+                if state == "lost":
+                    _pause(c, chat_id, "made")
+                return None if state else first, state
 
-            first = await self.db.run(work)
+            first, state = await self.db.run(work)
+            if state == "lost":
+                await self.agent.publish_state(chat_id)
             if not first:
                 return False
             left = self.editing.get(first["id"], 0) - time.monotonic()

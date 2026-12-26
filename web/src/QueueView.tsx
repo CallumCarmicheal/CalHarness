@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Attachments } from "./Attachments";
+import { MadePreview } from "./Extras";
 import { Icon } from "./icons";
 import type { Chat, Queued } from "./types";
 import { IconButton } from "./ui";
@@ -8,6 +9,7 @@ import { upload } from "./upload";
 
 const WHY: Record<Chat["queue_paused"], string> = {
   "": "", user: "Paused.", stopped: "Paused, because you stopped the reply.", error: "Paused, because the last reply failed.", restart: "Paused, because CalHarness was restarted.",
+  made: "Paused, because the picture for the next message was not finished. Go on sends it without.",
 };
 
 type Props = { chat: Chat; queue: Queued[]; running: boolean; onError: (text: string) => void };
@@ -71,6 +73,8 @@ export function QueueList({ queue, running, onError }: Omit<Props, "chat">) {
   const [sending, setSending] = useState<string | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const made = (item: Queued) => item.attachments.filter((f) => f.type === "made");
+  const waits = (item: Queued) => made(item).some((f) => f.status === "running");
   const call = (method: string, path: string, body?: object) => void api(method, path, body).catch((e: Error) => onError(e.message));
   /** Puts a message in front of the one that is now at `to`. */
   const move = (id: string, to: number) => {
@@ -87,13 +91,15 @@ export function QueueList({ queue, running, onError }: Omit<Props, "chat">) {
             <>
               <span className="grip" draggable title="Drag to move" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("application/x-queued", item.id); setDragged(item.id); }}
                 onDragEnd={() => { setDragged(null); setOver(null); }}>{i + 1}</span>
+              {made(item).map((f) => <MadePreview key={f.extra} part={f} />)}
               <div className="queued" title={item.text}>
                 {item.text.trim() && <p>{item.text}</p>}
                 {item.from && <small><Icon name="chats" size={12} /> From {item.from.title}</small>}
-                {!!item.attachments.length && <small><Icon name="clip" size={12} /> {item.attachments.map((f) => f.name || "Image").join(", ")}</small>}
+                {waits(item) && <small className="waits">Sent as soon as the picture is finished</small>}
+                {item.attachments.length > made(item).length && <small><Icon name="clip" size={12} /> {item.attachments.filter((f) => f.type !== "made").map((f) => f.name || "Image").join(", ")}</small>}
               </div>
               <span className="queue-tools">
-                <button type="button" className="send-now" disabled={sending !== null} aria-label={`Send now: ${name(item)}`}
+                <button type="button" className="send-now" disabled={sending !== null || waits(item)} aria-label={`Send now: ${name(item)}`}
                   title={running ? "Stops the reply, keeps what is written so far, and sends this next. The model may have to read the chat again." : "Sends this next"}
                   onClick={() => { setSending(item.id); void api("POST", `/queue/${item.id}/send`).catch((e: Error) => onError(e.message)).finally(() => setSending(null)); }}>
                   <Icon name="send" size={13} />{sending === item.id ? "Sending…" : "Send now"}

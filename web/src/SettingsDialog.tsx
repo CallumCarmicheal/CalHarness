@@ -76,6 +76,8 @@ function settingIn(root: HTMLElement, section: string, label: string): HTMLEleme
   return names.find((el) => el.firstChild?.textContent?.trim() === label)?.parentElement ?? null;
 }
 
+const FULL = "settings-full";
+
 /** All settings, as a large window or, `docked`, in the sidebar beside the chat. */
 export function SettingsDialog({ start, scope: first = "general", docked = false, onMove, onClose, settings, models, onSave, chat, home, onSaveChat, look, onLook, plugins, onPlugins, chatPlugins, onChatPlugins, onDock }: {
   start: string | null; scope?: Place["scope"]; docked?: boolean; /** Hears the place whenever it changes. */ onMove?: (place: Place) => void; /** Puts the window in the sidebar. */ onDock?: () => void; onClose: () => void;
@@ -87,6 +89,9 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  /** Over the whole window. This browser keeps it. */
+  const [full, setFull] = useState(() => { try { return localStorage.getItem(FULL) === "1"; } catch { return false; } });
+  const resize = () => { setFull(!full); try { localStorage.setItem(FULL, full ? "" : "1"); } catch { /* Then only until it is closed. */ } };
   /** The section that was asked for. It stays the current one until the reader scrolls on their own. */
   const wanted = useRef<string | null>(start);
   /** The section of the setting that was jumped to. Near the end it cannot come to the top. */
@@ -259,7 +264,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   }
 
   return (
-    <dialog ref={dialog} className="settings-dialog" aria-label="Settings" onCancel={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); onClose(); } }}
+    <dialog ref={dialog} className={`settings-dialog${full ? " full" : ""}`} aria-label="Settings" onCancel={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); onClose(); } }}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <nav aria-label="Settings sections">
         <h2>Settings</h2>
@@ -290,6 +295,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
       {page}
       <div className="window-tools">
         {onDock && <IconButton icon="panel" label="Move to the sidebar, beside the chat" onClick={onDock} />}
+        <IconButton className="resize" icon={full ? "shrink" : "expand"} label={full ? "Make the window smaller" : "Full screen"} onClick={resize} />
         <IconButton icon="close" label="Close" onClick={onClose} />
       </div>
     </dialog>
