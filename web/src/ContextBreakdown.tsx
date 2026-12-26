@@ -3,7 +3,7 @@ import type { ChatSize } from "./types";
 const TONES = ["var(--accent)", "var(--f)", "var(--n)", "var(--t)", "var(--s)", "var(--k)"];
 /** Each group keeps its colour, whichever others are there. */
 const NAMES = ["Your messages", "Replies", "Tool calls and results", "Tools", "Files", "Images", "Visual instructions", "Your system prompt", "App instructions", "Plugins", "Notes from tool servers", "Draft"];
-const tone = (name: string) => {
+export const tone = (name: string) => {
   const at = Math.max(0, NAMES.indexOf(name));
   return at < TONES.length ? TONES[at] : `color-mix(in oklab, ${TONES[at - TONES.length]} 55%, var(--bg))`;
 };

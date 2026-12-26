@@ -7,7 +7,7 @@ import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
 import { Inspector, Rail, VIEWS, type View } from "./Inspector";
 import { LookContext, AskContext } from "./look";
-import { SettingsDialog, type SectionTitle } from "./SettingsDialog";
+import { SettingsDialog } from "./SettingsDialog";
 import { SessionView } from "./SessionView";
 import { ContextMenus, type MenuItem } from "./ContextMenu";
 import { TitleDialog } from "./TitleDialog";
@@ -58,7 +58,7 @@ export function App() {
   const [newModel, setNewModel] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const [allSettings, setAllSettings] = useState<{ start: SectionTitle | null; remoteImages: boolean } | null>(null);
+  const [allSettings, setAllSettings] = useState<{ start: string | null; remoteImages: boolean } | null>(null);
   const [retitling, setRetitling] = useState<Chat | null>(null);
   const [dialog, setDialog] = useState<"context" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -66,6 +66,7 @@ export function App() {
   const [look, setLook] = useState(rememberedAppearance);
   const [view, setView] = useState<View | "visual" | null>(savedView);
   const [plugins, setPlugins] = useState<PluginList | null>(null);
+  const [chatPlugins, setChatPlugins] = useState<PluginList | null>(null);
   const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
   const [following, setFollowing] = useState(true);
   const [panel, setPanel] = useState<{ message: string; id: string } | null>(null);
@@ -189,6 +190,7 @@ export function App() {
     },
     summarise: (id) => attempt(api("POST", `/messages/${id}/summarise`)),
     plugin: (id, body) => attempt(api("POST", `/messages/${id}/plugin`, body)),
+    share: (id, extra, shared) => void attempt(api("PATCH", `/messages/${id}/extras/${extra}`, { shared })),
     compose: composerText,
     openLink: (url) => {
       let target: URL | null = null;
@@ -228,6 +230,14 @@ export function App() {
     return () => { current = false; };
   }, [chatId, running, path, state?.chat, settings, model, plugins]);
   useEffect(() => setSize(null), [chatId]);
+  // The buttons on code blocks follow the settings of the chat.
+  const ownPlugins = JSON.stringify(state?.chat.overrides.plugins ?? null);
+  useEffect(() => {
+    if (!chatId) return setChatPlugins(null);
+    let current = true;
+    api<PluginList>("GET", `/plugins?chat=${chatId}`).then((list) => { if (current) setChatPlugins(list); }, () => {});
+    return () => { current = false; };
+  }, [chatId, plugins, ownPlugins]);
 
   const openHit = async (chat: string, message?: string) => {
     // The match can be in a version that is not in view.
@@ -264,7 +274,7 @@ export function App() {
   const panelBlock = view === "visual" ? anyBlock : null;
   const shownView = view === "visual" ? null : view;
 
-  const openSettings = (start: SectionTitle | null = null) => settings && setAllSettings({ start, remoteImages: settings.load_remote_images });
+  const openSettings = (start: string | null = null) => settings && setAllSettings({ start, remoteImages: settings.load_remote_images });
   const closeSettings = () => {
     // The image rule is part of the page's security policy, so it needs a fresh page.
     if (settings!.load_remote_images !== allSettings!.remoteImages) location.reload();
@@ -358,7 +368,7 @@ export function App() {
               {path.map((m, i) => (
                 <MessageView key={m.id} message={m} versions={versions.get(m.id) ?? NO_VERSIONS} isLast={i === path.length - 1}
                   busy={running} editing={editing === m.id} models={models} actions={actions} thinking={look.thinking} steps={look.steps} showModel={look.showModel}
-                  plugins={plugins?.plugins ?? NO_PLUGINS} panel={panelBlock?.message === m.id ? panelBlock.id : null} />
+                  plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} panel={panelBlock?.message === m.id ? panelBlock.id : null} />
               ))}
               {!running && !!path.at(-1)?.suggestions?.length && editing !== path.at(-1)!.id && (
                 <Suggestions items={path.at(-1)!.suggestions!} onSend={(text) => void send(text, [])} onEdit={composerText} />
@@ -394,10 +404,10 @@ export function App() {
                 onSave={(changes) => attempt(api("PATCH", `/chats/${chatId}`, changes))} />
             )}
             {shownView === "chat" && (state ? (
-              <ChatView key={`${state.chat.id}${JSON.stringify(state.chat.servers)}`} chat={state.chat} defaultPrompt={settings?.system_prompt ?? ""} defaultMode={settings?.ui_mode ?? "auto"}
-                onSave={(changes) => attempt(api("PATCH", `/chats/${state.chat.id}`, changes))} />
+              settings && <ChatView key={state.chat.id} models={models} look={look} onLook={changeLook} plugins={chatPlugins} general={plugins} onPlugins={setChatPlugins} onAll={() => openSettings()}
+                level={{ settings, chat: state.chat, here: true, onSave: () => {}, onSaveChat: (changes) => void attempt(api("PATCH", `/chats/${state.chat.id}`, changes)) }} />
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
-            {shownView === "appearance" && <AppearancePage look={look} onChange={changeLook} onAll={() => openSettings("Colour")} />}
+            {shownView === "appearance" && <AppearancePage look={look} onChange={changeLook} onAll={() => openSettings("Colours and theme")} />}
           </Inspector>
         )}
       </main>
@@ -406,14 +416,15 @@ export function App() {
 
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {allSettings && settings && (
-        <SettingsDialog start={allSettings.start} onClose={closeSettings} settings={settings} models={models} look={look} onLook={changeLook} plugins={plugins} onPlugins={setPlugins}
+        <SettingsDialog start={allSettings.start} onClose={closeSettings} settings={settings} models={models} look={look} onLook={changeLook} plugins={plugins} onPlugins={setPlugins} chatPlugins={chatPlugins} onChatPlugins={setChatPlugins}
+          chat={state?.chat ?? null} onSaveChat={async (changes) => { await api("PATCH", `/chats/${state!.chat.id}`, changes); }}
           onSave={async (changes) => { setSettings(await api<Settings>("PATCH", "/settings", changes)); loadStatus(); }} />
       )}
       {retitling && <TitleDialog chat={retitling} onRename={(title) => rename(retitling, title)} onClose={() => setRetitling(null)} />}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}
       {dialog === "context" && state && (
         <ContextDialog chatId={state.chat.id} onClose={() => setDialog(null)}
-          model={models.find((m) => m.id === (path.findLast((p) => p.model)?.model ?? state.chat.model))} />
+          models={models} />
       )}
     </div>
     </ContextMenus>

@@ -111,7 +111,7 @@ class Stats:
 class Agent:
     def __init__(self, db: Database, llm: LMStudio, sources: Sources, media_dir: Path):
         self.db, self.llm, self.sources, self.media_dir = db, llm, sources, media_dir
-        self.plugin_prompts = lambda: ""  # Set by the app.
+        self.plugin_prompts = lambda chat: ""  # Set by the app.
         self.models: dict[str, dict[str, Any]] = {}  # Last known, by id.
         self.runs: dict[str, Run] = {}
         self.background = Background(self)
@@ -296,8 +296,8 @@ class Agent:
     async def prepare(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], model: str) -> tuple[Request, list]:
         """The request for a reply below this path, and the sections of its system message."""
         toolbox, known = await self.toolbox(settings, chat, model), await self.model(settings, model)
-        sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts())), toolbox.definitions()
-        body = {"model": model, **sampling_params(chat["sampling"])}
+        sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat))), toolbox.definitions()
+        body = {"model": model, **sampling_params(settings["sampling"])}
         if tools:
             body["tools"] = tools
         return Request(
@@ -343,7 +343,7 @@ class Agent:
 
     async def _context(self, run: Run, message: dict[str, Any]) -> Request:
         def read(c):
-            return store.get_settings(c), store.get_chat(c, message["chat_id"]), store.path_to(c, message["parent_id"])
+            return store.settings_for(c, message["chat_id"]), store.get_chat(c, message["chat_id"]), store.path_to(c, message["parent_id"])
 
         settings, chat, path = await self.db.run(read)
         model = message["model"] or chat["model"] or settings["default_model"]
@@ -549,7 +549,7 @@ class Agent:
         await self._context(run, message)  # Settles which model is used.
 
         def read(c):
-            return store.get_settings(c)["continue_mode"], store.get_value(c, f"continue_method:{message['model']}")
+            return store.settings_for(c, message["chat_id"])["continue_mode"], store.get_value(c, f"continue_method:{message['model']}")
 
         mode, remembered = await self.db.run(read)
         methods = {"prefill": ["prefill"], "instruction": ["instruction"]}.get(mode)

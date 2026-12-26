@@ -83,7 +83,7 @@ class Background:
 
     async def _title(self, chat_id: str, message_id: str) -> None:
         def read(c):
-            return store.get_settings(c), store.get_chat(c, chat_id), store.path_to(c, message_id), store.wants_title(c, chat_id)
+            return store.settings_for(c, chat_id), store.get_chat(c, chat_id), store.path_to(c, message_id), store.wants_title(c, chat_id)
 
         settings, chat, path, wanted = await self.db.run(read)
         if not wanted or not settings["smart_titles"] or len(path) > titles.LATEST:
@@ -94,7 +94,7 @@ class Background:
 
     async def _suggest(self, chat_id: str, message_id: str) -> None:
         def read(c):
-            return store.get_settings(c), store.get_chat(c, chat_id), store.path_to(c, message_id)
+            return store.settings_for(c, chat_id), store.get_chat(c, chat_id), store.path_to(c, message_id)
 
         settings, chat, path = await self.db.run(read)
         if not settings["suggestions"] or not suggestions.wanted(path[-1]):
@@ -107,7 +107,7 @@ class Background:
         """Asks for a title in a chat of its own, and shows that chat while it goes. Nothing is saved."""
         def read(c):
             chat = store.get_chat(c, chat_id)
-            return store.get_settings(c), store.path_to(c, chat["active_leaf_id"])
+            return store.settings_for(c, chat_id), store.path_to(c, chat["active_leaf_id"])
 
         try:
             settings, path = await self.db.run(read)
@@ -135,7 +135,7 @@ class Background:
 
     async def _summaries(self, chat_id: str, message_id: str) -> None:
         def read(c):
-            return store.get_settings(c), store.path_to(c, message_id)
+            return store.settings_for(c, chat_id), store.path_to(c, message_id)
 
         settings, path = await self.db.run(read)
         if not settings["summaries"]:
@@ -186,7 +186,7 @@ class Background:
         def read(c):
             store.drop_summaries(c, message_id)
             message = store.get_message(c, message_id)
-            return store.get_settings(c), message, store.path_to(c, message["parent_id"])
+            return store.settings_for(c, message["chat_id"]), message, store.path_to(c, message["parent_id"])
 
         settings, message, above = await self.db.run(read)
         chat_id = message["chat_id"]

@@ -4,24 +4,10 @@ import type { Appearance } from "./appearance";
 import { Icon } from "./icons";
 import { PluginsView } from "./PluginsView";
 import { ServersView } from "./ServersView";
-import { SettingsGroups } from "./SettingsViews";
-import type { Model, PluginList, Settings } from "./types";
-import { Group, IconButton } from "./ui";
-
-/** The titles of all groups, in the order they are on the page. `words` are other names for the whole group; a match on them shows all of it. */
-const SECTIONS = {
-  General: [
-    ["LM Studio", "connection url"],
-    ["Chats", ""],
-    ["Thinking and tool calls", "steps collapse fold"],
-    ["Replies", "generative"],
-    ["Limits and images", "timeout pictures"],
-  ],
-  Appearance: [["Colour", "color palette"], ["Text", "typography"], ["Layout", "spacing"], ["Messages", ""], ["Advanced", ""]],
-  Extensions: [["Tools", "mcp servers permissions"], ["Plugins", "extensions"]],
-} as const;
-const WORDS = new Map<string, string>(Object.values(SECTIONS).flat().map(([title, words]) => [title, words]));
-export type SectionTitle = (typeof SECTIONS)[keyof typeof SECTIONS][number][0];
+import { SECTIONS, sectionInfo } from "./sections";
+import { ChatTools, countOwn, SettingsGroups, type Level } from "./SettingsViews";
+import type { Chat, Model, PluginList, Settings } from "./types";
+import { Choice, Group, IconButton } from "./ui";
 
 /** Everything that can be found in one setting: its labels, choices and current values, but no secrets. */
 function textOf(el: Element): string {
@@ -40,8 +26,8 @@ function filter(root: HTMLElement, query: string): Set<string> {
   for (const section of root.querySelectorAll<HTMLElement>("[data-section]")) {
     const title = section.dataset.section!;
     const matches = (text: string) => words.every((w) => text.includes(w));
-    const items = [...section.querySelectorAll<HTMLElement>(":scope > :not(h3, .page), :scope > .page > :not(.servers), :scope > .page > .servers > *")];
-    const all = matches(`${title} ${WORDS.get(title) ?? ""}`.toLowerCase());
+    const items = [...section.querySelectorAll<HTMLElement>(":scope > :not(header, .page), :scope > .page > :not(.servers), :scope > .page > .servers > *")];
+    const all = matches(`${title} ${sectionInfo(title)?.words ?? ""}`.toLowerCase());
     let any = all;
     for (const item of items) {
       item.hidden = !all && !matches(`${title.toLowerCase()} ${textOf(item)}`);
@@ -68,8 +54,10 @@ function filter(root: HTMLElement, query: string): Set<string> {
   return found;
 }
 
-export function SettingsDialog({ start, onClose, settings, models, onSave, look, onLook, plugins, onPlugins }: {
-  start: SectionTitle | null; onClose: () => void;
+export function SettingsDialog({ start, onClose, settings, models, onSave, chat, onSaveChat, look, onLook, plugins, onPlugins, chatPlugins, onChatPlugins }: {
+  start: string | null; onClose: () => void;
+  /** The open chat, and how to change it. */
+  chat: Chat | null; onSaveChat: (changes: Partial<Chat>) => Promise<void>; chatPlugins: PluginList | null; onChatPlugins: (list: PluginList) => void;
   settings: Settings; models: Model[]; onSave: (changes: Partial<Settings>) => Promise<void>;
   look: Appearance; onLook: (next: Appearance) => void;
   plugins: PluginList | null; onPlugins: (list: PluginList) => void;
@@ -78,7 +66,9 @@ export function SettingsDialog({ start, onClose, settings, models, onSave, look,
   const content = useRef<HTMLDivElement>(null);
   /** The section that was asked for. It stays the current one until the reader scrolls on their own. */
   const wanted = useRef<string | null>(start);
-  const [current, setCurrent] = useState<string>(start ?? "LM Studio");
+  const [current, setCurrent] = useState<string>(start ?? "LM Studio connection");
+  const [scope, setScope] = useState<"general" | "chat">("general");
+  const here = scope === "chat" && !!chat;
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Set<string> | null>(null);
   const [error, setError] = useState("");
@@ -86,7 +76,7 @@ export function SettingsDialog({ start, onClose, settings, models, onSave, look,
   const goTo = useCallback((title: string, smooth: boolean) => {
     const root = content.current!;
     const el = root.querySelector<HTMLElement>(`[data-section="${title}"]`);
-    if (el) root.scrollTo({ top: el.offsetTop - 12, behavior: smooth ? "smooth" : "instant" });
+    if (el) root.scrollTo({ top: el.offsetTop, behavior: smooth ? "smooth" : "instant" });
   }, []);
   useEffect(() => {
     const el = dialog.current!;
@@ -118,7 +108,7 @@ export function SettingsDialog({ start, onClose, settings, models, onSave, look,
     const watch = new MutationObserver(apply);
     watch.observe(root, { childList: true, subtree: true, characterData: true });
     return () => watch.disconnect();
-  }, [query]);
+  }, [query, here]);
   useEffect(() => () => { if ("highlights" in CSS) CSS.highlights.delete("found"); }, []);
 
   const spy = () => {
@@ -129,13 +119,25 @@ export function SettingsDialog({ start, onClose, settings, models, onSave, look,
     const now = atEnd ? shown.at(-1) : shown.findLast((s) => s.offsetTop <= root.scrollTop + root.clientHeight * 0.25) ?? shown[0];
     if (now) setCurrent(now.dataset.section!);
   };
-  const save = (changes: Partial<Settings>) => void onSave(changes).then(() => setError(""), (e: Error) => setError(e.message));
+  const tell = (work: Promise<void>) => void work.then(() => setError(""), (e: Error) => setError(e.message));
+  const level: Level = { settings, chat, here, onSave: (changes) => tell(onSave(changes)), onSaveChat: (changes) => tell(onSaveChat(changes)) };
+  const own = chat ? countOwn(chat) : 0;
+  const show = (next: "general" | "chat") => {
+    wanted.current = null;
+    setScope(next);
+    setCurrent(next === "chat" ? "Model and prompt" : "LM Studio connection");
+    content.current!.scrollTop = 0;
+  };
 
   return (
     <dialog ref={dialog} className="settings-dialog" aria-label="Settings" onCancel={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); onClose(); } }}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <nav aria-label="Settings sections">
         <h2>Settings</h2>
+        <div className="scope">
+          {chat ? <Choice label="Settings for" options={{ general: "All chats", chat: own ? `This chat (${own})` : "This chat" }} value={here ? "chat" : "general"} onChange={show} /> : null}
+          <small>{!chat ? "Open a chat to give it settings of its own." : here ? `Only for “${chat.title}”. What you leave alone follows the general settings.` : "Anything marked “per chat” can differ in a chat."}</small>
+        </div>
         <div className="search"><Icon name="search" size={15} />
           <input type="search" aria-label="Search settings" placeholder="Search settings" autoFocus value={query}
             onChange={(e) => { wanted.current = null; setQuery(e.target.value); }}
@@ -143,13 +145,13 @@ export function SettingsDialog({ start, onClose, settings, models, onSave, look,
         </div>
         <div className="sections">
           {Object.entries(SECTIONS).map(([name, sections]) => {
-            const shown = sections.filter(([title]) => !found || found.has(title));
+            const shown = sections.filter((s) => (!here || s.chat) && (!found || found.has(s.title)));
             return (shown.length > 0 && (
               <div key={name}>
                 <h3>{name}</h3>
-                {shown.map(([title]) => (
+                {shown.map(({ title, icon }) => (
                   <button key={title} type="button" aria-current={current === title ? "true" : undefined}
-                    onClick={() => { wanted.current = title; setCurrent(title); goTo(title, look.motion); }}>{title}</button>
+                    onClick={() => { wanted.current = title; setCurrent(title); goTo(title, look.motion); }}><Icon name={icon} size={15} />{title}</button>
                 ))}
               </div>
             ));
@@ -160,10 +162,9 @@ export function SettingsDialog({ start, onClose, settings, models, onSave, look,
       <div className="settings-content" ref={content} onScroll={spy}>
         <div>
           {error && <p className="outcome error" role="alert">{error}</p>}
-          <SettingsGroups settings={settings} models={models} onSave={save} look={look} onLook={onLook} />
-          <AppearanceGroups look={look} onChange={onLook} />
-          <Group title="Tools"><ServersView /></Group>
-          <Group title="Plugins"><PluginsView list={plugins} onList={onPlugins} /></Group>
+          <SettingsGroups key={scope} level={level} models={models} look={look} onLook={onLook} />
+          {here ? <ChatTools level={level} /> : <><AppearanceGroups look={look} onChange={onLook} /><Group title="Tools"><ServersView /></Group></>}
+          <Group title="Plugins">{here ? <PluginsView key="chat" list={chatPlugins} onList={onChatPlugins} chat={chat!.id} general={plugins} /> : <PluginsView key="general" list={plugins} onList={onPlugins} />}</Group>
           {found?.size === 0 && <p className="hint nothing" role="status">No setting matches “{query.trim()}”.</p>}
         </div>
       </div>

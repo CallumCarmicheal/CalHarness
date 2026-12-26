@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 
 import httpx2
 
@@ -15,16 +16,27 @@ def joined(*texts: str) -> str:
 
 def request_body(job: Job) -> dict:
     s = job.settings
-    negative = next((b.text for b in job.after if b.label.lower() == "imagegen.negative"), "")
+    negative = next((b.text for b in job.after if b.label.lower().endswith(".negative")), "")
     body = {
         "prompt": joined(s["prefix"], job.block.text), "negative_prompt": joined(negative, s["negative"]),
         "width": int(s["width"]), "height": int(s["height"]), "steps": int(s["steps"]), "cfg_scale": s["cfg"], "seed": -1,
-        "save_images": True, "send_images": job.action == "insert",
+        "save_images": True, "send_images": True,
     }
     for key, name in (("sampler", "sampler_name"), ("scheduler", "scheduler")):
         if s[key].strip():
             body[name] = s[key].strip()
     return body
+
+
+def facts(info: str | None) -> dict[str, str | int | float]:
+    """What Forge really used. It sends this as JSON inside its JSON."""
+    try:
+        used = json.loads(info or "{}")
+    except ValueError:
+        return {}
+    names = {"sd_model_name": "Model", "seed": "Seed", "steps": "Steps", "cfg_scale": "CFG scale", "sampler_name": "Sampler"}
+    out = {name: used[key] for key, name in names.items() if isinstance(used.get(key), (str, int, float))}
+    return {**out, "Size": f"{used['width']} × {used['height']}"} if used.get("width") and used.get("height") else out
 
 
 async def run(job: Job) -> Result:
@@ -41,9 +53,8 @@ async def run(job: Job) -> Result:
         raise PluginError("Forge is running without its API. Start it with --api.")
     if answer.status_code != 200:
         raise PluginError(f"Forge refused this: {answer.text[:300]}")
-    if job.action == "queue":
-        return Result("Finished. The image is in Forge's output folder.")
-    images = [base64.b64decode(i.split(",", 1)[-1]) for i in answer.json().get("images") or []]
+    found = answer.json()
+    images = [base64.b64decode(i.split(",", 1)[-1]) for i in found.get("images") or []]
     if not images:
         raise PluginError("Forge returned no image.")
-    return Result(images=[(data, "image/png") for data in images])
+    return Result(images=[(data, "image/png") for data in images], data=facts(found.get("info")))

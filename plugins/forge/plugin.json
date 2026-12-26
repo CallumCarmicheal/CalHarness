@@ -1,17 +1,18 @@
 {
   "name": "Forge image generator",
   "description": "Sends image prompts from a reply to Stable Diffusion WebUI Forge on this computer. Start Forge with --api.",
-  "prompt": "## Image prompts\n\nThe user has a Stable Diffusion image generator. When they ask for an image or an image prompt, write the prompt in a code block labelled imagegen.positive. If something should be kept out of the image, put it in a code block labelled imagegen.negative right after it. Put only the prompt in these blocks. The user starts the image with a button on the block, so never say that you made it.",
+  "prompt": "## Image prompts\n\nThe user has a Stable Diffusion image generator, Forge. When they ask for an image or an image prompt, write the prompt in a code block labelled forgeui.positive. If something should be kept out of the image, put it in a second block labelled forgeui.negative right after it:\n\n```forgeui.positive\na red fox in fresh snow, soft morning light\n```\n```forgeui.negative\nblurry, text\n```\n\nPut only the prompt in these blocks. The user starts the image with a button on the block, so never say that you made it. When a finished image comes back, you are told so.",
   "blocks": [
     {
-      "labels": ["imagegen.positive", "imagegen", "imagegen.postive"],
+      "labels": ["forgeui.positive", "forgeui", "imagegen.positive", "imagegen", "imagegen.postive"],
       "title": "Image prompt",
       "actions": [
-        { "id": "insert", "label": "Generate into chat", "running": "Generating the image", "hint": "Adds the finished image here, and the model sees it with your next message." },
-        { "id": "queue", "label": "Queue in Forge", "running": "Waiting for Forge", "hint": "Forge saves the image in its own output folder." }
+        { "id": "generate", "label": "Generate", "running": "Generating the image", "hint": "Queues it in Forge. The finished image appears below, for you only." },
+        { "id": "review", "label": "Generate and review", "running": "Generating the image for the model", "hint": "Queues it in Forge. The model then gets the image, its settings and the time it took, and says what it thinks.",
+          "review": "The image the user started from your prompt is finished and attached, with how it was made. Look at it closely. Say briefly how well it matches what the user wants and what is wrong with it, if anything. If a change would help, give the improved prompt in new forgeui blocks. If it is good, say so and leave it." }
       ]
     },
-    { "labels": ["imagegen.negative"], "title": "Negative prompt" }
+    { "labels": ["forgeui.negative", "imagegen.negative"], "title": "Negative prompt" }
   ],
   "settings": [
     { "key": "url", "label": "Forge address", "type": "text", "default": "http://127.0.0.1:7860" },

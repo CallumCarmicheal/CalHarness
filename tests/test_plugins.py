@@ -29,7 +29,7 @@ def forged(client, forge):
     return client
 
 
-def press(client, chat, message, action="insert", text="a lighthouse at dusk", label="imagegen.positive", ok=True):
+def press(client, chat, message, action="generate", text="a lighthouse at dusk", label="imagegen.positive", ok=True):
     r = client.http.post(f"/api/messages/{message}/plugin", json={"plugin": "forge", "action": action, "label": label, "text": text}, headers={"Origin": client.base})
     if not ok:
         return r
@@ -60,7 +60,7 @@ def test_off_until_turned_on(client, requests):
     assert "imagegen" not in str(requests[-1]["messages"])
 
 
-def test_image_comes_back_and_the_model_sees_it(forged, forge, requests):
+def test_image_comes_back_and_the_model_sees_it_when_shared(forged, forge, requests):
     chat, message = reply_with(forged, f"{PROMPT}\n\n```imagegen.positive\nanother one\n```\n\n```imagegen.negative\nrain\n```")
     extra = press(forged, chat, message)
     assert extra["status"] == "done" and len(extra["images"]) == 1
@@ -70,12 +70,18 @@ def test_image_comes_back_and_the_model_sees_it(forged, forge, requests):
     press(forged, chat, message, text="another one")
     assert forge.app.state.requests[-1]["negative_prompt"] == "rain, text"
 
+    assert extra["data"] == {"Model": "fake-xl", "Seed": 4242, "Steps": 25, "CFG scale": 6, "Sampler": "Euler a", "Size": "1024 × 1024"}
+    assert extra["seconds"] >= 0 and extra["shared"] is False and "Images" not in str(forged.call("GET", f"/api/chats/{chat}/size")["groups"])
+    forged.call("PATCH", f"/api/messages/{message}/extras/{extra['id']}", {"shared": True})
+    assert forged.http.patch(f"/api/messages/{message}/extras/nope", json={"shared": True}, headers={"Origin": forged.base}).status_code == 404
+
     size = forged.call("GET", f"/api/chats/{chat}/size")
     groups = {g["name"]: g["tokens"] for g in size["groups"]}
     assert groups["Images"] and groups["Plugins"] and abs(sum(groups.values()) - size["tokens"]) <= len(groups)
     forged.send(chat, "what is it")
     system, user = requests[-1]["messages"][0]["content"], requests[-1]["messages"][-1]["content"]
-    assert "imagegen.positive" in system and [p["type"] for p in user] == ["text", "image_url"] * 2 + ["text"]
+    assert "forgeui.positive" in system and [p["type"] for p in user] == ["text", "text", "image_url", "text"]
+    assert "Seed: 4242" in user[0]["text"] and "Time taken" in user[0]["text"]
     assert "made from the imagegen.positive block above" in user[0]["text"]
     # It survives Continue, branching and export.
     branch = forged.call("POST", f"/api/messages/{message}/branch")["id"]
@@ -85,11 +91,53 @@ def test_image_comes_back_and_the_model_sees_it(forged, forge, requests):
     assert path_of(forged.state(copy))[1]["extras"][0]["images"] == extra["images"]
 
 
-def test_queue_only(forged, forge):
+def finished(client, chat):
+    deadline = time.time() + 8
+    while time.time() < deadline:
+        path = path_of(client.state(chat))
+        if path[-1]["role"] == "assistant" and path[-1]["status"] == "done" and len(path) > 2:
+            return path
+        time.sleep(0.02)
+    raise AssertionError("No review came")
+
+
+def test_the_model_reviews_the_image(forged, requests):
+    chat, message = reply_with(forged, "```forgeui.positive\na lighthouse at dusk\n```\n```forgeui.negative\nfog\n```")
+    extra = press(forged, chat, message, "review", label="forgeui.positive")
+    assert extra["shared"] and len(finished(forged, chat)) == 4
+    asked = requests[-1]["messages"][-1]["content"]
+    assert [p["type"] for p in asked] == ["text", "text", "image_url", "text"]
+    assert "Seed: 4242" in asked[0]["text"] and "Look at it closely" in asked[-1]["text"]
+    # A failed image is not worth a reply, and one further up in the chat waits for the next message.
+    chat, message = reply_with(forged, "```forgeui\nrefuse\n```\n```forgeui\nslow\n```")
+    assert press(forged, chat, message, "review", text="refuse", label="forgeui")["status"] == "error"
+    assert len(path_of(forged.state(chat))) == 2
+    forged.http.post(f"/api/messages/{message}/plugin", json={"plugin": "forge", "action": "review", "label": "forgeui", "text": "slow"}, headers={"Origin": forged.base})
+    forged.send(chat, "something else")
+    time.sleep(2)
+    assert forged.message(chat, message)["extras"][-1]["status"] == "done" and len(path_of(forged.state(chat))) == 4
+
+
+def test_a_plugin_differs_in_one_chat(forged, forge, requests):
     chat, message = reply_with(forged, PROMPT)
-    extra = press(forged, chat, message, "queue")
-    assert extra["status"] == "done" and not extra["images"] and "output folder" in extra["note"]
-    assert not forge.app.state.requests[-1]["send_images"]
+    here = f"/api/plugins/forge?chat={chat}"
+    general = "/api/plugins"
+    shown = forged.call("PATCH", here, {"settings": {"width": 640, "steps": 9}})["plugins"][0]
+    assert shown["values"]["width"] == 640 and shown["own"] == {"settings": {"width": 640, "steps": 9}}
+    assert forged.call("GET", "/api/plugins")["plugins"][0]["values"]["width"] == 1024
+    press(forged, chat, message)
+    assert (forge.app.state.requests[-1]["width"], forge.app.state.requests[-1]["height"]) == (640, 1024)
+    assert forged.call("PATCH", here, {"settings": {"width": None}})["plugins"][0]["own"] == {"settings": {"steps": 9}}
+    assert forged.http.patch(here, json={"settings": {"width": "wide"}}, headers={"Origin": forged.base}).status_code == 400
+    # Off here, and the other way round: off in general, on here, also after a restart.
+    forged.call("PATCH", here, {"enabled": False})
+    assert press(forged, chat, message, ok=False).status_code == 400
+    forged.send(chat, "hi")
+    assert "forgeui" not in str(requests[-1]["messages"][0])
+    forged.call("PATCH", "/api/plugins/forge", {"enabled": False})
+    assert forged.call("PATCH", here, {"enabled": True})["plugins"][0]["ready"]
+    forged.call("POST", "/api/plugins/reload")
+    assert forged.call("GET", f"{general}?chat={chat}")["plugins"][0]["ready"] and not forged.call("GET", general)["plugins"][0]["ready"]
 
 
 def test_problems_are_explained(forged):
@@ -106,7 +154,7 @@ def test_problems_are_explained(forged):
 
 def test_closing_the_app_ends_a_job(forged, start_app):
     chat, message = reply_with(forged, "```imagegen\nslow\n```")
-    forged.http.post(f"/api/messages/{message}/plugin", json={"plugin": "forge", "action": "insert", "label": "imagegen", "text": "slow"}, headers={"Origin": forged.base})
+    forged.http.post(f"/api/messages/{message}/plugin", json={"plugin": "forge", "action": "generate", "label": "imagegen", "text": "slow"}, headers={"Origin": forged.base})
     assert forged.message(chat, message)["extras"][0]["status"] == "running"
     forged.served.stop()
     extra = start_app().message(chat, message)["extras"][0]

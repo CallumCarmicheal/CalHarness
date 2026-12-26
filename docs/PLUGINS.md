@@ -1,7 +1,8 @@
 # Writing a plugin
 
 A plugin puts buttons on code blocks with a certain label, and can tell the model when to write such blocks.
-`plugins/forge` is the example: a block labelled `imagegen.positive` gets "Generate into chat" and "Queue in Forge".
+`plugins/forge` is the example: a block labelled `forgeui.positive` gets "Generate" and "Generate and review".
+Start labels with the name of your plugin, so that two plugins for the same kind of work can be on together.
 
 Your own plugins go in `data/plugins/<id>/` (the Plugins view shows the full path); bundled ones are in `plugins/`. The id is the folder's name:
 lower-case letters, digits, `-` and `_`. After adding or changing one, press "Look for plugins again".
@@ -27,7 +28,11 @@ turn the plugin on, and the app never downloads plugins.
 
 - `prompt` (optional) becomes part of the fixed start of every chat while the plugin is on. Keep it short, since it costs context, and
   turning a plugin on or off makes the model read each chat again.
-- A block without `actions` only gets its title. The Forge plugin uses that for `imagegen.negative`.
+- A block without `actions` only gets its title. The Forge plugin uses that for `forgeui.negative`.
+- `review` in an action is a text for the model. When the job is done, the model gets the result with that text and replies. If the chat
+  has moved on, it gets the result with the next message instead. Without `review` only the user sees the result, until they press
+  "Show to the model".
+- A chat can turn a plugin on or off and change its settings for itself. `run` gets the values that count in that chat.
 - Setting types: `text`, `long`, `number`, `switch`, and `choice` with `options`. The Plugins view builds the form.
 
 ## plugin.py
@@ -44,10 +49,10 @@ async def run(job: Job) -> Result:
 
 - `job.action` is the button's id, `job.block` has `label` and `text`, `job.settings` has every setting.
 - `job.after` holds the plugin's other blocks that follow in the same reply, up to the next one with the same label.
-- `Result(note, images)`: the note is shown to the user, images are `(bytes, media type)`. Images appear under the reply and
-  the model sees them with the user's next message.
+- `Result(note, images, data)`: the note is shown to the user, images are `(bytes, media type)`, and `data` holds facts such as
+  `{"Seed": 42}`. Facts and the time taken are shown below the images. The model gets all of it once the result is shared with it.
 - Raise `PluginError` for problems worth reading. Other errors are logged and shown as a general failure.
 - `run` must be async. Use `asyncio.to_thread` for slow blocking work, or the whole server waits. A job may take an hour.
 
 The result is stored in the message's `extras`, so it survives a restart, a branch and an export.
-Buttons only appear on finished replies, and only the user can press them. The model cannot start a plugin.
+Buttons only appear on finished replies, and only the user can press them. The model cannot start a plugin, also not in a review.

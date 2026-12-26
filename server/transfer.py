@@ -53,7 +53,7 @@ def _pictures(parts: list[dict]) -> list[str]:
 
 
 def _extras(m: dict) -> list[dict]:
-    return [{k: e[k] for k in ("title", "label", "note", "images")} for e in m["extras"] or [] if e["status"] == "done"]
+    return [{k: e[k] for k in ("title", "label", "note", "images", "data", "seconds", "shared") if k in e} for e in m["extras"] or [] if e["status"] == "done"]
 
 
 def _read_extras(given: Any, folder: Path) -> list[dict] | None:
@@ -62,7 +62,9 @@ def _read_extras(given: Any, folder: Path) -> list[dict] | None:
         if isinstance(e, dict) and isinstance(e.get("images"), list):
             out.append({
                 "id": store.new_id(), "plugin": "", "status": "done", "title": _text(e.get("title"), 100) or "", "label": _text(e.get("label"), 100) or "",
-                "note": _text(e.get("note")) or "", "started": 0,
+                "note": _text(e.get("note")) or "", "started": 0, "shared": e.get("shared") is not False,
+                "data": {k[:60]: v for k, v in list(e["data"].items())[:30] if type(v) in (int, float) or isinstance(v, str) and len(v) <= 500} if isinstance(e.get("data"), dict) else {},
+                "seconds": e["seconds"] if type(e.get("seconds")) in (int, float) else None,
                 "images": [u for u in e["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))],
             })
     return out or None

@@ -23,6 +23,8 @@
 - [x] Fourth polish round (26 Dec 2026): visual replies keep to the chat's width, sizes for chat and text box, minimal text box,
   model list with search, right-click menus on charts and tables, follow-up suggestions. Titles and suggestions were tried on
   the real model. Not tried there: a model that cannot turn thinking off, and choosing between two models that are really loaded.
+- [x] Fifth round, first half (26 Dec 2026): `forgeui.*` blocks with "Generate" and "Generate and review", settings per chat, wider settings
+  window with titles that stay in view, new "What the model sees". Forge itself was not running, so this was tried against a stand-in only.
 - [ ] More refining of the interface with the user, until they like it.
 - [ ] Stage 6: users and workspaces. **Only described (WORKSPACES.md). Wait for the user.**
 - [ ] Stage 7. Already done early: `start.bat`, `start.sh`, Host/Origin/CSP checks.

@@ -1,6 +1,7 @@
 import { useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { MenuContext, type MenuItem } from "./ContextMenu";
 import { Icon, type IconName } from "./icons";
+import { sectionInfo } from "./sections";
 
 type IconButtonProps = { icon: IconName; label: string; size?: number } & ButtonHTMLAttributes<HTMLButtonElement>;
 
@@ -12,8 +13,8 @@ export function IconButton({ icon, label, size, className = "", ...rest }: IconB
   );
 }
 
-export function Dialog({ title, onClose, children, wide }: {
-  title: string; onClose: () => void; children: ReactNode; wide?: boolean;
+export function Dialog({ title, onClose, children, wide, className = "" }: {
+  title: string; onClose: () => void; children: ReactNode; wide?: boolean; className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -22,7 +23,7 @@ export function Dialog({ title, onClose, children, wide }: {
     return () => dialog.close();
   }, []);
   return (
-    <dialog ref={ref} className={wide ? "wide" : ""} aria-label={title}
+    <dialog ref={ref} className={`${wide ? "wide" : ""} ${className}`} aria-label={title}
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dialog-body">
@@ -71,7 +72,13 @@ export function CopyButton({ text, label = "Copy" }: { text: () => string; label
 
 /** A titled set of settings. The settings dialog finds it by its title. */
 export function Group({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="group" data-section={title}><h3>{title}</h3>{children}</section>;
+  const info = sectionInfo(title);
+  return (
+    <section className="group" data-section={title}>
+      <header>{info && <Icon name={info.icon} size={18} />}<h3>{title}</h3>{info && <p>{info.about}</p>}</header>
+      {children}
+    </section>
+  );
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {

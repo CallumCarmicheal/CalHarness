@@ -138,3 +138,20 @@ No AI attribution in commits, ever. A global hook enforces it; never bypass it.
   is found by colour: each mark has the colour of its series, in the order of the data.
 - `ModelPicker.tsx` is the list of models. With no chosen model, page and server use the same rule: the default model, the one that
   answered last in this chat if it is loaded, or the only loaded one. If that leaves several, the page asks before it sends.
+
+## General settings and those of one chat
+
+- `config.CHAT_LEVEL` lists the settings a chat may change. They are kept in `chats.overrides`; the system prompt, model, visual
+  replies, sampling and tool servers have older columns of their own. `store.settings_for(chat)` gives the settings that count there,
+  so everything that works on a chat must use it and not `get_settings`.
+- Not per chat, on purpose: the connection and token, image folders and remote images (these guard what leaves or is read from the
+  computer), smart titles (made once), and looks.
+- `overrides.plugins` holds `{id: {enabled?, settings?}}` and is changed with `/api/plugins/{id}?chat=`. It is not exported, so an
+  imported file can never turn a plugin on.
+- On the page, `PerChat` in `SettingsViews.tsx` wraps such a setting: one description serves the general window, "This chat" in that
+  window, and the sidebar. A new one needs its key in `CHAT_LEVEL` and `ChatKey`. `sections.ts` has the titles, icons and second lines.
+
+## What the model sees
+
+`/api/chats/{id}/context` returns the next request in parts with a size for each, and `changed`: which parts of the fixed start differ from
+what was sent last. `ContextDialog.tsx` draws the parts in the order they are sent.

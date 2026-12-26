@@ -34,6 +34,7 @@ DEFAULT_SETTINGS = {
     "lmstudio_url": "http://localhost:1234/v1",
     "default_model": "",
     "system_prompt": "",
+    "sampling": {},
     "ui_mode": "auto",
     "openui_prompt": "compact",
     "turn_context": True,
@@ -50,4 +51,11 @@ DEFAULT_SETTINGS = {
     "max_steps": 20,
     "tool_timeout": 120,
     "tool_result_limit": 30000,
+}
+
+# What a chat may set for itself, in `chats.overrides`. The system prompt, the model, visual replies and sampling
+# can differ too, but have columns of their own.
+CHAT_LEVEL = {
+    "openui_prompt", "turn_context", "continue_mode", "suggestions", "summaries", "summary_model", "summary_tokens",
+    "max_steps", "tool_timeout", "tool_result_limit",
 }

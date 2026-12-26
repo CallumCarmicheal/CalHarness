@@ -106,14 +106,22 @@ def test_plugin_buttons(page, client, forge):  # noqa: F811
     expect(panel.get_by_role("button", name="Saved")).to_be_disabled()
     page.screenshot(path=SHOTS / "plugins.png")
     panel.get_by_role("button", name="Close").click()
-    say(page, "say ```imagegen.positive\nslow lighthouse at dusk\n```")
+    say(page, "say ```forgeui.positive\nslow lighthouse at dusk\n```")
     finished(page, "lighthouse")
     client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}",
-                {"texts": {"0": "Here is a prompt:\n\n```imagegen.positive\nslow lighthouse at dusk, waves, warm light\n```\n\n```imagegen.negative\nfog\n```"}})
-    last(page).get_by_role("button", name="Generate into chat").click()
+                {"texts": {"0": "Here is a prompt:\n\n```forgeui.positive\nslow lighthouse at dusk, waves, warm light\n```\n\n```forgeui.negative\nfog\n```"}})
+    last(page).get_by_role("button", name="Generate", exact=True).click()
     expect(last(page).locator(".extra .shimmer")).to_have_text("Generating the image…")
     expect(last(page).locator(".extra img")).to_be_visible()
     page.screenshot(path=SHOTS / "plugin-image.png")
+    extra = last(page).locator(".extra")
+    expect(extra).to_contain_text("Seed 4242")
+    extra.get_by_role("button", name="Show to the model").click()
+    expect(extra.get_by_role("button", name="Hide from the model")).to_be_visible()
+    last(page).get_by_role("button", name="Generate and review").click()
+    expect(page.locator("article")).to_have_count(4, timeout=15000)
+    finished(page, "You said")
+    page.screenshot(path=SHOTS / "plugin-review.png")
 
 
 def test_thinking_box(page):
@@ -172,7 +180,7 @@ def test_nothing_is_wider_than_its_box(page, client, width):
         assert too_wide(page, ".inspector") == [], name
         page.screenshot(path=SHOTS / f"{name.lower().replace(' ', '-')}-{width}.png")
     dialog = settings(page)
-    for name in ("LM Studio", "Thinking and tool calls", "Colour", "Tools", "Plugins"):
+    for name in ("LM Studio connection", "Thinking and tool calls", "Colours and theme", "Tools", "Plugins"):
         dialog.get_by_role("navigation").get_by_role("button", name=name, exact=True).click()
         page.wait_for_timeout(500)
         if name == "Tools":
@@ -186,16 +194,16 @@ def test_settings_search_and_scroll_spy(page, client):
     dialog = settings(page)
     nav, search = dialog.get_by_role("navigation"), dialog.get_by_label("Search settings")
     current = nav.locator("[aria-current]")
-    expect(current).to_have_text("LM Studio")
+    expect(current).to_have_text("LM Studio connection")
     content = dialog.locator(".settings-content")
     content.hover()
     page.mouse.wheel(0, 20000)
     expect(current).to_have_text("Plugins")
     page.mouse.wheel(0, -20000)
-    expect(current).to_have_text("LM Studio")
-    nav.get_by_role("button", name="Layout").click()
-    expect(dialog.get_by_role("heading", name="Layout")).to_be_in_viewport()
-    expect(current).to_have_text("Layout")
+    expect(current).to_have_text("LM Studio connection")
+    nav.get_by_role("button", name="Size and layout").click()
+    expect(dialog.get_by_role("heading", name="Size and layout")).to_be_in_viewport()
+    expect(current).to_have_text("Size and layout")
 
     search.fill("summar")
     expect(dialog.get_by_label("Model for summaries")).to_be_visible()
@@ -294,3 +302,39 @@ def test_smart_title_reaches_the_list(page, client):
     say(page, "why do cats purr")
     expect(page.get_by_role("heading", level=1)).to_have_text("A fresh name")
     expect(page.locator(".sidebar .current")).to_contain_text("A fresh name")
+
+
+def test_settings_of_one_chat(page, client):
+    say(page, "hello")
+    finished(page, "You said: hello")
+    dialog = settings(page, "Replies")
+    dialog.get_by_label("Visual replies").select_option("always")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "settings-general.png")
+    # The title stays in view while its settings scroll by.
+    dialog.locator(".settings-content").evaluate("e => e.scrollBy(0, 260)")
+    title = dialog.get_by_role("heading", name="Replies").bounding_box()
+    assert abs(title["y"] - dialog.locator(".settings-content").bounding_box()["y"]) < 40
+    dialog.get_by_role("radio", name="This chat (1)").check()  # Its model was chosen.
+    nav = dialog.get_by_role("navigation")
+    expect(nav.get_by_role("button", name="Colours and theme")).to_have_count(0)
+    expect(dialog.get_by_label("LM Studio address")).to_have_count(0)
+    box = dialog.get_by_label("Visual replies")
+    expect(box).to_have_value("always")
+    box.select_option("off")
+    replies = dialog.locator("[data-section=Replies]")
+    expect(replies.get_by_text("Only in this chat")).to_contain_text("In general: Always")
+    dialog.get_by_label("Tool steps per reply").fill("5")
+    page.keyboard.press("Tab")
+    expect(dialog.get_by_text("This chat (3)")).to_be_visible()
+    page.screenshot(path=SHOTS / "settings-chat.png")
+    chat = client.call("GET", "/api/chats")[0]
+    assert (chat["ui_mode"], chat["overrides"]) == ("off", {"max_steps": 5})
+    dialog.get_by_role("radio", name="All chats").check()
+    expect(dialog.get_by_text("The open chat has its own: Off")).to_be_visible()
+    dialog.get_by_role("radio", name="This chat (3)").check()
+    replies.get_by_role("button", name="Use general").click()
+    expect(dialog.get_by_label("Visual replies")).to_have_value("always")
+    dialog.get_by_label("Search settings").fill("steps")
+    expect(dialog.get_by_label("Tool steps per reply")).to_be_visible()
+    expect(dialog.get_by_label("System prompt")).to_be_hidden()

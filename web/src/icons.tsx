@@ -38,6 +38,7 @@ const paths = {
   box: "M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9",
   bolt: "M13 3L5 14h6l-1 7 8-11h-6z",
   steps: "M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4",
+  text: "M5 7V5h14v2M12 5v14M9 19h6",
   close: "M6 6l12 12M18 6L6 18",
 } as const;
 

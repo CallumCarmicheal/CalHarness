@@ -29,9 +29,10 @@ from .agent import Agent, Busy
 from .config import Config
 from .db import Database
 from .images import Refused, find_image
-from .llm import LLMError, LMStudio
+from .llm import SAMPLING_KEYS, LLMError, LMStudio
 from .mcp_config import ConfigError
 from .plugins import PluginError, Plugins
+from .prompt import build_messages, no_images
 from .search import search
 from .security import LocalOnly, content_security_policy
 from .sources import Sources
@@ -44,6 +45,7 @@ CHOICES = {
     "openui_prompt": ("compact", "full"),
     "continue_mode": ("auto", "prefill", "instruction"),
 }
+SAMPLING_TYPES = {"stop": (str, list)}  # The others are numbers.
 RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "summary_tokens": (500, 32_000)}
 
 
@@ -55,6 +57,26 @@ async def body_of(request: Request) -> dict[str, Any]:
         raise HTTPException(400, "The request is not valid JSON")
     if not isinstance(body, dict):
         raise HTTPException(400, "Expected a JSON object")
+    return body
+
+
+def check_settings(values: dict[str, Any]) -> None:
+    """The rules for general settings and for those of a chat."""
+    for key, allowed in CHOICES.items():
+        if key in values and values[key] not in allowed:
+            raise HTTPException(400, f"{key} must be one of: {', '.join(allowed)}")
+    for key, (low, high) in RANGES.items():
+        if key in values and (type(values[key]) is not int or not low <= values[key] <= high):
+            raise HTTPException(400, f"{key} must be a whole number from {low} to {high}")
+
+
+def check_chat(body: dict[str, Any]) -> dict[str, Any]:
+    if body.get("ui_mode") not in (None, *CHOICES["ui_mode"]):
+        raise HTTPException(400, "Unknown UI mode")
+    if isinstance(own := body.get("overrides"), dict):
+        if "plugins" in own:
+            raise HTTPException(400, "Plugins are changed on their own")
+        check_settings({k: v for k, v in own.items() if v is not None})
     return body
 
 
@@ -74,6 +96,7 @@ class Api:
         self.agent = Agent(self.db, self.llm, self.sources, config.media_dir)
         self.plugins = Plugins(self.db, config, self.agent.publish_state)
         self.agent.plugin_prompts = self.plugins.prompts
+        self.plugins.review = self._review
 
     # --- status and settings ----------------------------------------------
 
@@ -99,12 +122,10 @@ class Api:
             if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).hostname:
                 raise HTTPException(400, "The LM Studio address must start with http:// or https://")
             body["lmstudio_url"] = url
-        for key, allowed in CHOICES.items():
-            if key in body and body[key] not in allowed:
-                raise HTTPException(400, f"{key} must be one of: {', '.join(allowed)}")
-        for key, (low, high) in RANGES.items():
-            if key in body and (type(body[key]) is not int or not low <= body[key] <= high):
-                raise HTTPException(400, f"{key} must be a whole number from {low} to {high}")
+        check_settings(body)
+        for key, value in (body.get("sampling") or {}).items() if isinstance(body.get("sampling"), dict) else ():
+            if key not in SAMPLING_KEYS or isinstance(value, bool) or not isinstance(value, SAMPLING_TYPES.get(key, (int, float))):
+                raise HTTPException(400, f"Not a value for sampling: {key}")
         if isinstance(folders := body.get("image_folders"), list):
             for folder in folders:
                 if not isinstance(folder, str) or not os.path.isabs(folder):
@@ -126,15 +147,13 @@ class Api:
         ])
 
     async def create_chat(self, request: Request) -> Response:
-        return JSONResponse(await self.db.run(store.create_chat, **await body_of(request)), status_code=201)
+        return JSONResponse(await self.db.run(store.create_chat, **check_chat(await body_of(request))), status_code=201)
 
     async def get_chat(self, request: Request) -> Response:
         return JSONResponse(await self.agent.state(request.path_params["id"]))
 
     async def patch_chat(self, request: Request) -> Response:
-        chat_id, body = request.path_params["id"], await body_of(request)
-        if body.get("ui_mode") not in (None, *CHOICES["ui_mode"]):
-            raise HTTPException(400, "Unknown UI mode")
+        chat_id, body = request.path_params["id"], check_chat(await body_of(request))
         chat = await self.db.run(store.update_chat, chat_id, body)
         await self.agent.publish_state(chat_id)
         return JSONResponse(chat)
@@ -150,7 +169,7 @@ class Api:
     async def _next_request(self, chat_id: str):
         def read(c):
             chat = store.get_chat(c, chat_id)
-            return store.get_settings(c), chat, store.path_to(c, chat["active_leaf_id"])
+            return store.settings_for(c, chat_id), chat, store.path_to(c, chat["active_leaf_id"])
 
         settings, chat, path = await self.db.run(read)
         used = next((m["model"] for m in reversed(path) if m["model"]), None)
@@ -162,23 +181,29 @@ class Api:
 
     async def chat_context(self, request: Request) -> Response:
         """What the next request would contain, for the "What the model sees" panel."""
-        asked, sections, left_out, path = await self._next_request(request.path_params["id"])
-        messages, tools = asked.history[1:] if asked.system.strip() else asked.history, asked.body.get("tools", [])
-        for message in messages:
-            if isinstance(message.get("content"), list):
-                message["content"] = [
-                    {"type": "image_url", "image_url": {"url": "(image data)"}} if p["type"] == "image_url" else p for p in message["content"]
-                ]
+        chat_id = request.path_params["id"]
+        asked, sections, left_out, path = await self._next_request(chat_id)
+        tools, sent = asked.body.get("tools", []), await self.db.run(store.get_baseline, chat_id)
+        # With the addresses the page can show in place of the image data.
+        messages = build_messages(asked.path[left_out:], "", asked.settings["turn_context"], (lambda url, side: url) if asked.vision else no_images)
+
+        def tokens(n: float) -> int:
+            return round(n * asked.scale)
+
+        length, answered = asked.context_length, any(m["role"] == "assistant" for m in path)
         return JSONResponse({
-            "sections": [
-                {"id": s.id, "title": s.title, "text": s.text, "tokens": round(context.estimate_tokens(s.text) * asked.scale)} for s in sections
-            ],
-            "tools": tools,
-            "tool_tokens": round(size(tools) * asked.scale) if tools else 0,
-            "messages": messages,
-            "message_tokens": round(context.request_tokens(messages, []) * asked.scale) if messages else 0,
+            "sections": [{"id": s.id, "title": s.title, "text": s.text, "tokens": tokens(context.estimate_tokens(s.text))} for s in sections],
+            "tools": [{**t, "tokens": tokens(size([t]))} for t in tools],
+            "tool_tokens": tokens(size(tools)) if tools else 0,
+            "messages": [{**m, "tokens": tokens(context.request_tokens([m], []))} for m in messages],
+            "message_tokens": tokens(context.request_tokens(messages, [])) if messages else 0,
             "left_out": left_out,
             "last_prompt_tokens": next((n for m in reversed(path) if (n := (m["usage"] or {}).get("prompt_tokens"))), None),
+            "context_length": length,
+            "room": context.reply_room(length, asked.body.get("max_tokens")) if length else None,
+            # What is no longer as it was sent last. The model reads everything from there again.
+            "changed": context.changed_sections(sent, context.fingerprint(sections, tools)) if sent is not None and answered else None,
+            "options": {k: v for k, v in asked.body.items() if k != "tools"},
         })
 
     async def chat_size(self, request: Request) -> Response:
@@ -273,7 +298,7 @@ class Api:
             def work(c):
                 chat = store.get_chat(c, chat_id)
                 parent = body["parent_id"] if "parent_id" in body else chat["active_leaf_id"]
-                parts = context.turn_context(store.get_settings(c), store.path_to(c, parent))
+                parts = context.turn_context(store.settings_for(c, chat_id), store.path_to(c, parent))
                 if isinstance(extra, str) and extra.strip():
                     parts.append({"type": "context", "text": extra.strip()})
                 user = store.add_message(c, chat_id, parent, "user", [*parts, *files, *([{"type": "text", "text": text}] if text.strip() else [])])
@@ -327,7 +352,7 @@ class Api:
                 # The new version is written now, so it gets the facts as they are now.
                 above = store.path_to(c, message["parent_id"])
                 parts = [p for p in parts if not (p["type"] == "context" and p.get("at"))]
-                parts = context.turn_context(store.get_settings(c), above) + parts
+                parts = context.turn_context(store.settings_for(c, chat_id), above) + parts
                 user = store.add_message(c, chat_id, message["parent_id"], "user", parts)
                 return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
 
@@ -500,16 +525,45 @@ class Api:
 
     # --- plugins ----------------------------------------------------------
 
-    async def list_plugins(self, request: Request) -> Response:
-        return JSONResponse(self.plugins.describe())
+    async def _plugins(self, request: Request) -> Response:
+        """In general, or with ?chat= as they are in that chat."""
+        chat = request.query_params.get("chat")
+        return JSONResponse(self.plugins.describe(await self.db.run(store.get_chat, chat) if chat else None))
 
     async def reload_plugins(self, request: Request) -> Response:
         await self.plugins.sync()
-        return JSONResponse(self.plugins.describe())
+        return await self._plugins(request)
 
     async def change_plugin(self, request: Request) -> Response:
-        await self.plugins.change(request.path_params["id"], await body_of(request))
-        return JSONResponse(self.plugins.describe())
+        id, body = request.path_params["id"], await body_of(request)
+        if chat := request.query_params.get("chat"):
+            await self.plugins.change_in_chat(id, await self.db.run(store.get_chat, chat), body)
+        else:
+            await self.plugins.change(id, body)
+        return await self._plugins(request)
+
+    async def share_extra(self, request: Request) -> Response:
+        message_id, shared = request.path_params["id"], (await body_of(request)).get("shared")
+        if not isinstance(shared, bool):
+            raise HTTPException(400, "shared must be true or false")
+        await self.db.run(store.share_extra, message_id, request.path_params["extra"], shared)
+        await self.agent.publish_state(await self._chat_of(message_id))
+        return JSONResponse({"ok": True})
+
+    async def _review(self, chat_id: str, message_id: str, question: str) -> None:
+        """Lets the model look at what a plugin just made, if the chat still ends there. Otherwise it goes with the next message."""
+        def work(c):
+            if store.get_chat(c, chat_id)["active_leaf_id"] != message_id:
+                return None
+            user = store.add_message(c, chat_id, message_id, "user", [{"type": "context", "text": question}])
+            return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
+
+        try:
+            async with self.agent.locks[chat_id]:
+                if chat_id not in self.agent.runs and (reply := await self.db.run(work)):
+                    await self._begin(reply)
+        except store.NotFound:
+            pass  # The chat was deleted meanwhile.
 
     async def run_plugin(self, request: Request) -> Response:
         body = await body_of(request)
@@ -581,10 +635,11 @@ class Api:
             Route("/api/servers/{name}", self.delete_server, methods=["DELETE"]),
             Route("/api/servers/{name}/restart", self.restart_server, methods=["POST"]),
             Route("/api/permissions", self.set_permission, methods=["PUT"]),
-            Route("/api/plugins", self.list_plugins),
+            Route("/api/plugins", self._plugins),
             Route("/api/plugins/reload", self.reload_plugins, methods=["POST"]),
             Route("/api/plugins/{id}", self.change_plugin, methods=["PATCH"]),
             Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]),
+            Route("/api/messages/{id}/extras/{extra}", self.share_extra, methods=["PATCH"]),
             Route("/api/media/{name}", self.media_file),
             Route("/api/messages/{id}", self.edit, methods=["PATCH"]),
             Route("/api/messages/{id}", self.delete_message, methods=["DELETE"]),

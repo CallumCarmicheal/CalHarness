@@ -30,7 +30,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
   const set = <K extends keyof Appearance>(key: K) => (value: Appearance[K]) => onChange({ ...look, [key]: value });
   return (
     <>
-      <Group title="Colour">
+      <Group title="Colours and theme">
         <Choice label="Light or dark" options={MODES} value={look.mode} onChange={set("mode")} />
         <div className="field" role="radiogroup" aria-label="Theme">
           <span>Theme</span>
@@ -62,7 +62,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
         </Field>
         <Choice label="Contrast" options={CONTRASTS} value={look.contrast} onChange={set("contrast")} />
       </Group>
-      <Group title="Text">
+      <Group title="Fonts and text">
         <Field label="Font">
           <select value={look.font} onChange={(e) => set("font")(e.target.value as Appearance["font"])}>
             {Object.entries(FONTS).map(([id, f]) => <option key={id} value={id}>{f.name}</option>)}
@@ -72,7 +72,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
         <Field label="Code font"><input value={look.codeFont} placeholder="Cascadia Code" spellCheck={false} onChange={(e) => set("codeFont")(e.target.value)} /></Field>
         <Slider label="Text size" value={look.size} min={12} max={22} show={(v) => `${v} px`} onChange={set("size")} />
       </Group>
-      <Group title="Layout">
+      <Group title="Size and layout">
         <Choice label="Chat size" options={WIDTHS} value={String(look.width)} onChange={(v) => set("width")(Number(v))} />
         <Field label="Text box size">
           <select value={look.composerWidth} onChange={(e) => set("composerWidth")(e.target.value)}>
@@ -86,7 +86,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
         <Choice label="Spacing" options={DENSITIES} value={look.density} onChange={set("density")} />
         <Switch label="Group chats by date" checked={look.groupChats} onChange={set("groupChats")} />
       </Group>
-      <Group title="Messages">
+      <Group title="Message display">
         <Choice label="Your messages" options={MESSAGES} value={look.messages} onChange={set("messages")} />
         <Switch label="Show the model's name below replies" checked={look.showModel} onChange={set("showModel")} />
         <Switch label="Show tokens and speed below replies" checked={look.showStats} onChange={set("showStats")} />
@@ -94,7 +94,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
         <Switch label="Animations" checked={look.motion} onChange={set("motion")} />
       </Group>
       {children}
-      <Group title="Advanced">
+      <Group title="Custom styles">
         <Field label="Your own CSS, added after the app's styles" hint={<>If it hides something you need, open the app at <code>/?safe</code>, which leaves it out.</>}>
           <textarea rows={5} className="code" value={look.css} spellCheck={false} placeholder=".message { … }" onChange={(e) => set("css")(e.target.value)} />
         </Field>

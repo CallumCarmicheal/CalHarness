@@ -324,3 +324,13 @@ the reasoning ones as a one-sentence summary):
 * More right-click menus, for example on parts of a chart.
 * Three or four suggested follow-up messages below a reply, without spoiling the prompt cache.
 * Make clear what is the summary of a thought and what is the thought itself.
+
+## Fifth request (26 Dec 2026)
+
+* Forge blocks labelled `forgeui.positive`, if that is no worse for the model than `imagegen.positive`. Two buttons: one brings the image
+  back for the user, the other also gives the model the image and how it was made (time taken and so on), so it can judge it.
+* Settings on two levels: general, and per chat wherever that makes sense. Show clearly which is which.
+* A more useful and more impressive "What the model sees".
+* Settings window: better titles, a second line under each, both staying in view while scrolling, and a wider window.
+* After that: a monitor like Strata's dashboard, fed by LM Studio's more advanced API (docs in `N:\ai\devel\LMStudio-Docs`), and a more
+  impressive first page ("What would you like to do?").

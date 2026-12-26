@@ -13,6 +13,8 @@ import json
 import logging
 import re
 import sys
+import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -51,7 +53,8 @@ class Job:
 @dataclass
 class Result:
     note: str = ""  # Shown to the user.
-    images: list[tuple[bytes, str]] = field(default_factory=list)  # (data, media type). Shown, and seen by the model.
+    images: list[tuple[bytes, str]] = field(default_factory=list)  # (data, media type).
+    data: dict[str, str | int | float] = field(default_factory=dict)  # Facts about it, by the name to show.
 
 
 class Plugin:
@@ -80,6 +83,8 @@ class Plugin:
             for a in b.get("actions", []):
                 if not isinstance(a["id"], str) or not isinstance(a["label"], str):
                     raise PluginError("each action needs an id and a label")
+                if not isinstance(a.get("review", ""), str):
+                    raise PluginError("the review of an action is what to ask the model, as text")
 
     @property
     def name(self) -> str:
@@ -139,6 +144,7 @@ def find_blocks(plugin: Plugin, message: dict[str, Any], label: str, text: str) 
 class Plugins:
     def __init__(self, db: Database, config: Config, publish: Any):
         self.db, self.config, self._publish = db, config, publish
+        self.review: Callable[[str, str, str], Awaitable[None]] | None = None  # Set by the app: (chat, message, what to ask).
         self.all: dict[str, Plugin] = {}
         self.saved: dict[str, dict[str, Any]] = {}  # id -> {"enabled": bool, "settings": {...}}
         self.jobs: set[asyncio.Task] = set()
@@ -147,40 +153,76 @@ class Plugins:
 
     async def sync(self) -> None:
         """Reads the folders again. Plugins that are on are loaded again, so an edited one takes effect."""
-        self.saved = await self.db.run(store.get_value, "plugins", {})
-        await asyncio.to_thread(self._scan)
+        def read(c):
+            return store.get_value(c, "plugins", {}), {id for chat in store.list_chats(c) for id, own in self._own(chat).items() if own.get("enabled")}
 
-    def _scan(self) -> None:
+        self.saved, in_chats = await self.db.run(read)
+        await asyncio.to_thread(self._scan, in_chats)
+
+    def _scan(self, in_chats: set[str]) -> None:
         found: dict[str, Plugin] = {}
         for base, bundled in ((ROOT / "plugins", True), (self.config.data_dir / "plugins", False)):
             for folder in sorted(base.iterdir()) if base.is_dir() else []:
                 if ID.fullmatch(folder.name) and (folder / "plugin.json").is_file():
                     found[folder.name] = Plugin(folder, bundled)
         for plugin in found.values():
-            if self.enabled(plugin.id) and not plugin.error:
+            if (self.enabled(plugin.id) or plugin.id in in_chats) and not plugin.error:
                 plugin.load()
         self.all = found
 
-    def enabled(self, id: str) -> bool:
-        return bool(self.saved.get(id, {}).get("enabled"))
+    @staticmethod
+    def _own(chat: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+        """What a chat sets for itself: id -> {"enabled"?: bool, "settings"?: {...}}."""
+        return (chat or {}).get("overrides", {}).get("plugins", {})
 
-    def _ready(self) -> list[Plugin]:
-        return [p for id, p in sorted(self.all.items()) if self.enabled(id) and p.module]
+    def enabled(self, id: str, chat: dict[str, Any] | None = None) -> bool:
+        return bool({**self.saved.get(id, {}), **self._own(chat).get(id, {})}.get("enabled"))
 
-    def prompts(self) -> str:
+    def ready(self, plugin: Plugin, chat: dict[str, Any] | None = None) -> bool:
+        return self.enabled(plugin.id, chat) and plugin.module is not None
+
+    def values(self, plugin: Plugin, chat: dict[str, Any] | None = None) -> dict[str, Any]:
+        return plugin.values({**self.saved.get(plugin.id, {}).get("settings", {}), **self._own(chat).get(plugin.id, {}).get("settings", {})})
+
+    def prompts(self, chat: dict[str, Any] | None = None) -> str:
         """For the fixed start of the prompt."""
-        return "\n\n".join(p.manifest["prompt"].strip() for p in self._ready() if isinstance(p.manifest.get("prompt"), str))
+        ready = [p for _, p in sorted(self.all.items()) if self.ready(p, chat)]
+        return "\n\n".join(p.manifest["prompt"].strip() for p in ready if isinstance(p.manifest.get("prompt"), str))
 
-    def describe(self) -> dict[str, Any]:
+    def describe(self, chat: dict[str, Any] | None = None) -> dict[str, Any]:
+        """The general settings, or how they are in one chat. `own` is what that chat changes."""
         return {
             "folder": str(self.config.data_dir / "plugins"),
             "plugins": [{
                 "id": p.id, "name": p.name, "description": str(p.manifest.get("description", "")), "bundled": p.bundled,
-                "enabled": self.enabled(p.id), "ready": self.enabled(p.id) and p.module is not None, "error": p.error,
-                "settings": p.manifest.get("settings", []), "values": p.values(self.saved.get(p.id, {}).get("settings", {})),
+                "enabled": self.enabled(p.id, chat), "ready": self.ready(p, chat), "error": p.error,
+                "settings": p.manifest.get("settings", []), "values": self.values(p, chat), "own": self._own(chat).get(p.id, {}),
                 "blocks": p.manifest.get("blocks", []),
             } for p in self.all.values()],
         }
+
+    async def change_in_chat(self, id: str, chat: dict[str, Any], body: dict[str, Any]) -> None:
+        """Like change, for one chat. None takes a value back to the general one."""
+        plugin = self.all.get(id)
+        if not plugin:
+            raise store.NotFound("Plugin not found")
+        mine = {**self._own(chat).get(id, {})}
+        if "settings" in body:
+            given = body["settings"]
+            settings = {**mine.get("settings", {}), **given} if isinstance(given, dict) else {}
+            known = {s["key"] for s in plugin.manifest.get("settings", [])}
+            mine["settings"] = {k: v for k, v in settings.items() if v is not None and k in known}
+            checked = plugin.values(mine["settings"])
+            if any(checked[k] != v for k, v in mine["settings"].items()):
+                raise store.Invalid("A setting has a value of the wrong kind")
+        if "enabled" in body:
+            mine["enabled"] = body["enabled"] if isinstance(body["enabled"], bool) else None
+        mine = {k: v for k, v in mine.items() if v not in (None, {})}
+        own = {k: v for k, v in {**self._own(chat), id: mine}.items() if v}
+        await self.db.run(store.update_chat, chat["id"], {"overrides": {"plugins": own or None}})
+        if mine.get("enabled") and not plugin.module and plugin.manifest:
+            await asyncio.to_thread(plugin.load)
+        await self._publish(chat["id"])
 
     async def change(self, id: str, body: dict[str, Any]) -> None:
         plugin = self.all.get(id)
@@ -206,17 +248,22 @@ class Plugins:
     async def start(self, message_id: str, plugin_id: str, action_id: str, label: str, text: str) -> None:
         plugin = self.all.get(plugin_id)
         action = plugin.action(label, action_id) if plugin else None
-        if not action or not self.enabled(plugin_id) or not plugin.module:
+
+        def read(c):
+            message = store.get_message(c, message_id)
+            return message, store.get_chat(c, message["chat_id"])
+
+        message, chat = await self.db.run(read)
+        if not action or not self.ready(plugin, chat):
             raise PluginError("This plugin is not ready.")
-        message = await self.db.run(store.get_message, message_id)
         block, after = find_blocks(plugin, message, label, text)
-        job = Job(action_id, block, after, plugin.values(self.saved.get(plugin_id, {}).get("settings", {})))
+        job = Job(action_id, block, after, self.values(plugin, chat))
         extra = {
             "id": store.new_id(), "plugin": plugin_id, "title": action.get("running") or plugin.name, "label": label,
-            "status": "running", "note": "", "images": [], "started": store.now(),
+            "status": "running", "note": "", "images": [], "data": {}, "shared": bool(action.get("review")), "started": store.now(),
         }
         await self._save(message, extra)
-        task = asyncio.create_task(self._work(plugin, job, message, extra))
+        task = asyncio.create_task(self._work(plugin, job, message, extra, action.get("review", "")))
         self.jobs.add(task)
         task.add_done_callback(self.jobs.discard)
 
@@ -227,12 +274,14 @@ class Plugins:
         except store.NotFound:
             pass  # The message was deleted meanwhile.
 
-    async def _work(self, plugin: Plugin, job: Job, message: dict[str, Any], extra: dict[str, Any]) -> None:
+    async def _work(self, plugin: Plugin, job: Job, message: dict[str, Any], extra: dict[str, Any], review: str) -> None:
+        started = time.monotonic()
         try:
             async with asyncio.timeout(JOB_LIMIT):
                 result = await plugin.module.run(job)
             images = [await asyncio.to_thread(media.save, self.config.media_dir, data, media.sniff(data) or kind) for data, kind in result.images]
-            extra = {**extra, "status": "done", "title": plugin.name, "note": result.note, "images": [url for url in images if url]}
+            extra = {**extra, "status": "done", "title": plugin.name, "note": result.note, "images": [url for url in images if url],
+                     "data": dict(result.data), "seconds": round(time.monotonic() - started, 1)}
         except asyncio.CancelledError:
             extra = {**extra, "status": "error", "title": plugin.name, "note": "CalHarness closed before this finished."}
         except TimeoutError:
@@ -243,6 +292,8 @@ class Plugins:
             log.exception("Plugin %s failed", plugin.id)
             extra = {**extra, "status": "error", "title": plugin.name, "note": f"The plugin failed: {type(error).__name__}"}
         await self._save(message, extra)
+        if review and extra["status"] == "done" and self.review:
+            await self.review(message["chat_id"], message["id"], review)
 
     async def close(self) -> None:
         for task in list(self.jobs):

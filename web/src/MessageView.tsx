@@ -25,6 +25,8 @@ export type MessageActions = {
   decide: (chatId: string, callId: string, answer: Answer) => Promise<boolean>;
   send: (text: string, context?: string) => Promise<boolean>;
   plugin: (messageId: string, body: { plugin: string; action: string; label: string; text: string }) => Promise<boolean>;
+  /** Lets the model see what a plugin made, or hides it again. */
+  share: (messageId: string, extra: string, shared: boolean) => void;
   summarise: (messageId: string) => Promise<boolean>;
   openPanel: (block: { message: string; id: string } | null) => void;
   /** Puts text in the message box, to finish by hand. */
@@ -144,7 +146,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
           {!!message.usage?.left_out && <div className="hint">The first {message.usage.left_out} messages of this chat no longer fit and were left out of this request.</div>}
           <Attachments files={message.parts.filter((p): p is Attachment => p.type === "image" || p.type === "file")} />
           {body}
-          {!!message.extras?.length && <Extras extras={message.extras} />}
+          {!!message.extras?.length && <Extras extras={message.extras} onShare={(extra, shared) => actions.share(message.id, extra, shared)} />}
           {live && (
             <div className="waiting" role="status"><span className="shimmer">{WAITING[message.phase ?? "waiting"]}</span></div>
           )}

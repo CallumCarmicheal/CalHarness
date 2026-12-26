@@ -125,14 +125,12 @@ def test_tools_for_one_chat(tools, client, requests):
     finished(page, "You said: hello")
     assert "tools" in requests[-1]
     page.get_by_role("button", name="What the model sees").click()
-    expect(page.get_by_role("dialog")).to_contain_text("7 tools")
+    expect(page.get_by_role("dialog").locator("[data-piece]").filter(has_text="fake__")).to_have_count(7)
     page.screenshot(path=SHOTS / "context-tools.png")
     page.keyboard.press("Escape")
     page.get_by_role("button", name="Chat settings").click()
-    page.get_by_label("Use the default ones").uncheck()
-    page.get_by_label("fake", exact=True).uncheck()
-    page.get_by_role("button", name="Save").click()
-    expect(page.get_by_role("button", name="Saved")).to_be_disabled()
+    page.get_by_role("complementary", name="Chat settings").get_by_label("fake", exact=True).click()
+    expect(page.get_by_text("Chosen for this chat")).to_be_visible()
     say(page, "hello again")
     finished(page, "You said: hello again")
     assert "tools" not in requests[-1]

@@ -29,12 +29,13 @@ export type ContextPart = { type: "context"; text: string; at?: number };
 export type Part = TextPart | ToolPart | Attachment | ContextPart;
 
 /** Something a plugin made from a reply. */
-export type Extra = { id: string; plugin: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[] };
+export type Extra = { id: string; plugin: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[];
+  /** How it was made. */ data?: Record<string, string | number>; seconds?: number | null; /** The model gets it too. */ shared?: boolean };
 
 export type PluginSetting = { key: string; label: string; type: "text" | "long" | "number" | "switch" | "choice"; default: unknown; hint?: string; options?: string[] };
 export type Plugin = {
   id: string; name: string; description: string; bundled: boolean; enabled: boolean; ready: boolean; error: string;
-  settings: PluginSetting[]; values: Record<string, unknown>;
+  settings: PluginSetting[]; values: Record<string, unknown>; /** What the asked chat changes. */ own: { enabled?: boolean; settings?: Record<string, unknown> };
   blocks: { labels: string[]; title?: string; actions?: { id: string; label: string; hint?: string }[] }[];
 };
 export type PluginList = { folder: string; plugins: Plugin[] };
@@ -82,6 +83,8 @@ export type Chat = {
   active_leaf_id: string | null;
   updated_at: number;
   servers: string[] | null;
+  /** General settings this chat changes for itself. */
+  overrides: Partial<Settings> & { plugins?: Record<string, object> };
   running?: boolean;
   needs_answer?: boolean;
 };
@@ -93,6 +96,7 @@ export type Settings = {
   lmstudio_url: string;
   default_model: string;
   system_prompt: string;
+  sampling: Sampling;
   ui_mode: string;
   continue_mode: string;
   load_remote_images: boolean;
@@ -129,14 +133,25 @@ export type Server = {
 };
 export type ServerList = { servers: Server[]; problem: string; file: string };
 
+export type SentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+export type SentMessage = {
+  role: string; content: string | SentPart[]; tokens: number; tool_call_id?: string;
+  tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+};
 export type ChatContext = {
   sections: { id: string; title: string; text: string; tokens: number }[];
-  messages: { role: string; content: unknown; tool_calls?: unknown }[];
+  messages: SentMessage[];
   message_tokens: number;
   left_out: number;
-  tools: { function: { name: string } }[];
+  tools: { function: { name: string; description?: string }; tokens: number }[];
   tool_tokens: number;
   last_prompt_tokens: number | null;
+  context_length: number | null;
+  /** Kept free for the reply. */
+  room: number | null;
+  /** Which parts of the fixed start are no longer as last sent. Null before the first reply. */
+  changed: string[] | null;
+  options: Record<string, unknown>;
 };
 
 export type ChatSize = { tokens: number; context_length: number | null; room: number | null; left_out: number; scale: number;

@@ -177,8 +177,8 @@ def test_errors_and_settings(page, client):
     page.get_by_role("button", name="Chat settings").click()
     page.get_by_label("Temperature").fill("0.3")
     page.screenshot(path=SHOTS / "chat-settings.png")
-    page.get_by_role("button", name="Save", exact=True).click()
-    expect(page.get_by_role("button", name="Saved")).to_be_disabled()
+    page.keyboard.press("Tab")  # Saved when the field is left.
+    expect(page.locator("[data-section=Sampling] .level")).to_contain_text("In general: LM Studio's values")
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_label("LM Studio address").fill("http://127.0.0.1:9/v1")
     page.keyboard.press("Escape")  # Closing saves what was typed.

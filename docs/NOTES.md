@@ -75,6 +75,11 @@
 - A small separate request without thinking took 4 to 5 s for a title and four suggestions, however long the chat is.
 - So "Continue" by prefill should read a thinking chat again the first time too. Not measured in the app itself.
 
+## Names of image blocks on the real model
+
+Five image requests for each name, without thinking: `forgeui.positive` was used correctly in 5 of 5, `imagegen.positive` in 4 of 5 (once
+without the backticks). Too few to tell them apart, so the name was chosen for being clear. A request for code got a normal block with both.
+
 ## Tests
 
 - `.venv-dev` holds pytest and Playwright; `.venv` is the small runtime environment.

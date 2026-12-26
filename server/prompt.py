@@ -84,6 +84,16 @@ def _as_list(content: str | list[dict]) -> list[dict]:
     return content if isinstance(content, list) else [{"type": "text", "text": content}]
 
 
+def _made(extra: dict) -> list[dict]:
+    """What a plugin made, for the model: how it was made, then the images."""
+    source = f"made from the {extra['label']} block above"
+    facts = [f"{k}: {v}" for k, v in (extra.get("data") or {}).items()]
+    if extra.get("seconds") is not None:
+        facts.append(f"Time taken, with waiting: {extra['seconds']} s")
+    about = [{"type": "context", "text": "\n".join([f"{extra['title']}, {source}", *facts, *([extra["note"]] if extra["note"] else [])])}] if facts else []
+    return about + [{"type": "image", "url": url, "name": source} for url in extra["images"]]
+
+
 def build_messages(
     path: list[dict], system_prompt: str, context: bool = True, load_image: LoadImage = no_images,
 ) -> list[dict[str, Any]]:
@@ -92,8 +102,9 @@ def build_messages(
     for message in path:
         if message["role"] == "assistant":
             out.extend(assistant_messages(message["parts"], load_image))
-            made += [{"type": "image", "url": url, "name": f"made from the {e['label']} block above"}
-                     for e in message.get("extras") or [] for url in e["images"]]
+            for extra in message.get("extras") or []:
+                if extra.get("shared", True) and extra["status"] == "done":
+                    made += _made(extra)
             continue
         content = user_content([*made, *message["parts"]], context, load_image)
         made = []
