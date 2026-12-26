@@ -223,10 +223,10 @@ Sources: [Pi](https://pi.dev/docs/latest/compaction), [OpenCode](https://opencod
 So that it is always clear which picture is meant, for the user and for the model. In this order:
 
 A. Ids
-- [ ] Each picture in a chat has a short id that stays: sent by the user, made by a plugin, or from a tool. Such as `fox-snow-2`, from the id of its prompt and a number, otherwise `img-7`. Kept with the picture, also in branches
+- [ ] Each picture in a chat has a short id that stays: sent by the user, made by a plugin, or from a tool. A picture made with Forge is `forge:fox-snow-2`, from the id of its prompt and a number. One that was attached is `img:7`. Kept with the picture, also in branches
       and exports. Chats from before get them when they are opened.
 - [ ] The model reads the id right before each picture, and is told to use it. The page shows it at the picture, with copy.
-- [ ] When the model writes `[#fox-snow-2]`, the page makes it a link with a small picture that leads there.
+- [ ] When the model writes `[#forge:fox-snow-2]`, the page makes it a link with a small picture that leads there.
 
 B. Attach to the message being written, as buttons at every picture (chat, "Generated", the large view)
 - [ ] **Attach as image**: the picture itself goes along, as if it was uploaded. Nothing is copied on the disk.
@@ -235,12 +235,14 @@ B. Attach to the message being written, as buttons at every picture (chat, "Gene
 - [ ] A model that cannot see gets the id, the name and how the picture was made, and the user is told.
 
 C. Tags in the message box
-- [ ] `#` opens a list like `/` does: `#img:` for pictures of this chat with small previews, the newest first, found by id, title and prompt; `#lib:` for files of the Library of this workspace, with search, folders to step into,
+- [ ] `#` opens a list like `/` does: `#forge:` for pictures made with the Forge plugin, found by id, title and prompt; `#img:` for pictures attached to this chat, by id and name; both with small previews, the newest
+      first. `#lib:` for files of the Library of this workspace, with search, folders to step into,
       and "Browse…" for a window with previews.
 - [ ] A chosen tag is a chip with a small picture or the icon of the file. Backspace takes it out as a whole, a click shows it large. The box is a plain text field today, so this needs either a layer above it or an
       editor of its own: decide that first, with undo, pasting, spell checking and phones in mind.
 - [ ] A `#lib:` tag hands over the file as the paperclip does now: short texts in full, long ones with their start and the id to read on. Who may see what is checked by the server when it is sent, not by the page.
-- [ ] Text such as `#include`, `# Heading` or `#123` stays text. Only `#img:` and `#lib:` with something chosen become tags. Several tags in a message, also in queued and edited messages and in "Review and Attach".
+- [ ] The prefix `forge` comes from the plugin (a key in its plugin.json), so other plugins that make something can bring their own. It is only offered where the plugin has made something in this chat.
+- [ ] Text such as `#include`, `# Heading` or `#123` stays text. Only a known prefix with something chosen become tags. Several tags in a message, also in queued and edited messages and in "Review and Attach".
 - [ ] Later with the same means: `#chat:`, `#prompt:` for a prompt by its id, `#file:` for a file of a mount.
 
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
