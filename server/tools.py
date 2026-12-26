@@ -35,6 +35,7 @@ class ToolResult:
     images: list[tuple[bytes, str]] = field(default_factory=list)  # Data and media type.
     error: bool = False
     captioned: bool = False  # The text already says what each image is.
+    whole: bool = False  # The source has made sure that it fits, so it is not cut to the limit in the settings.
     data: Any = None  # Kept with the call for the page, and given to the next call of this source as `Call.data`.
 
 
@@ -127,7 +128,7 @@ class Toolbox:
             if tools:
                 names = {n: t for n, t in self.all.items() if t.source == source.id}
                 # Third-party text must not be able to close its own block and pose as the app.
-                notes = re.sub(r"</?\s*server", "", source.notes(), flags=re.I).strip()[:NOTES_LIMIT] if options.notes else ""
+                notes = re.sub(r"</?\s*server", "", source.notes(), flags=re.I).strip()[:getattr(source, "notes_limit", NOTES_LIMIT)] if options.notes else ""
                 views[source.id] = SourceView(source.id, source.title, notes, options.loading, names)
         self.views = [views[key] for key in sorted(views)]
         self.on_demand = self._pick_on_demand(context_length)

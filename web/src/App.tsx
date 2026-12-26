@@ -664,7 +664,7 @@ export function App() {
                 level={{ settings, chat: state.chat, here: true, onSave: () => {}, onSaveChat: (changes) => void attempt(api("PATCH", `/chats/${state.chat.id}`, changes)) }} />
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
             {shownView === "notes" && <NotesPanel live={state?.compacting ?? null} message={path.find((m) => m.id === shownNotes && m.compact) ?? path.findLast((m) => m.compact)} onStop={running ? undefined : stopNotes} onGoTo={goTo} />}
-            {shownView === "library" && <LibraryView open={libraryItem} onOpen={setLibraryItem} stamp={libraryStamp} onError={setNotice} onConfirm={setConfirm} onChat={(id) => { if (narrow()) setView(null); void openHit(id); }} />}
+            {shownView === "library" && <LibraryView open={libraryItem} onOpen={setLibraryItem} stamp={libraryStamp} chat={state?.chat ?? null} onSaveChat={(changes) => void attempt(api("PATCH", `/chats/${chatId}`, changes))} onError={setNotice} onConfirm={setConfirm} onChat={(id) => { if (narrow()) setView(null); void openHit(id); }} />}
             {shownView === "queue" && (state ? <QueuePanel chat={state.chat} queue={state.queue} running={running} onError={setNotice} /> : <p className="page hint">A queue belongs to one chat.</p>)}
             {shownView === "aside" && (aside ? (
               <AsideView key={aside} id={aside} base={actions} look={look} models={models} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} onNotice={setNotice} onGone={() => forgetAside(chatId!)}

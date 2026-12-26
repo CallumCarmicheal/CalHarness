@@ -11,6 +11,7 @@ The user is then asked even when the tool is always allowed. The model never see
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -48,6 +49,7 @@ class Call:
     chat_id: str = ""
     ask: dict[str, Any] | None = None  # What the user was asked, as `Ask.shown`.
     answers: dict[str, Any] = field(default_factory=dict)
+    room: Callable[[], int | None] | None = None  # About how many tokens still fit in the context, if that is known.
     data: Any = None  # What the last call of this source above this one kept, see `ToolResult.data`.
 
 

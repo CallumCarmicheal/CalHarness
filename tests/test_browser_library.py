@@ -117,3 +117,28 @@ def test_deleting_a_folder_always_asks(lib, client):
     expect(ask).to_have_count(0)
     page.wait_for_timeout(200)
     assert client.call("GET", "/api/library")["items"] == []
+
+
+def test_a_folder_becomes_a_knowledge_base(lib, client):
+    page = lib
+    client.call("PATCH", "/api/servers/knowledge", {"enabled": True})
+    client.call("POST", "/api/library", {"name": "lamp.md", "folder": "house", "text": "# Lamps\nNever clean brass with vinegar.", "about": "All about lamps"})
+    say(page, "hello")
+    finished(page, "You said: hello")
+    page.get_by_role("button", name="Library", exact=True).click()
+    panel = page.get_by_role("complementary", name="Library")
+    panel.get_by_role("button", name="house 1 item").click()
+    base = panel.get_by_role("region", name="Knowledge Base")
+    base.get_by_role("switch", name="Knowledge Base").click()
+    base.get_by_label("What this Knowledge Base is about").fill("The house")
+    page.keyboard.press("Enter")
+    base.get_by_role("switch", name="Always show").click()
+    expect(base.get_by_role("switch", name="Always show")).to_be_checked()
+    page.screenshot(path=SHOTS / "knowledge.png")
+    say(page, call("knowledge__search", query="brass"))
+    finished(page, "Never clean brass")
+    base.get_by_role("switch", name="Use it in this chat").click()
+    expect(base.get_by_role("switch", name="Use it in this chat")).not_to_be_checked()
+    assert client.call("GET", "/api/chats")[0]["overrides"] == {"knowledge_off": ["house"]}
+    panel.get_by_role("navigation", name="Folder").get_by_role("button", name="Library").click()
+    expect(panel.get_by_role("button", name="house 1 item · Knowledge Base")).to_be_visible()

@@ -231,6 +231,8 @@ def move_folder(c: Conn, path: str, to: str) -> str:
     for row in c.execute(f"SELECT path FROM library_folders WHERE {where} OR path = ?", (*values, path)).fetchall():
         c.execute("DELETE FROM library_folders WHERE path = ?", (row["path"],))
         c.execute("INSERT OR IGNORE INTO library_folders(path) VALUES (?)", (to + row["path"][len(path):],))
+    for row in c.execute(f"SELECT path FROM knowledge WHERE {where} OR path = ?", (*values, path)).fetchall():
+        c.execute("UPDATE OR REPLACE knowledge SET path = ? WHERE path = ?", (to + row["path"][len(path):], row["path"]))
     return to
 
 

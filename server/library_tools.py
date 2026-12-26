@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import library, media, pictures, store
+from . import knowledge, library, media, pictures, store
 from .asking import Ask, Call
 from .db import Database
 from .prompt import TOOL_SIDE
@@ -73,6 +73,8 @@ class LibraryTools:
                 "The user can open, change and download everything in it. After you wrote something there, name it in your reply and do not repeat the text.")
 
     async def ask(self, call: Call) -> Ask | None:
+        if call.tool in ("write_item", "edit_item", "move_item"):
+            return await self.db.run(self._about_knowledge, call)
         if call.tool != "delete_folder":
             return None
         try:
@@ -81,6 +83,21 @@ class LibraryTools:
             return None  # The call itself says what is wrong.
         return Ask(f"This deletes the folder {path} of the Library with {len(items)} item{'s' * (len(items) != 1)}. You can restore them there.",
                    details=[i["path"] for i in items[:20]] + ([f"… and {len(items) - 20} more"] if len(items) > 20 else []), always=False)
+
+    @staticmethod
+    def _about_knowledge(c, call: Call) -> Ask | None:
+        """What the model is told to rely on is only changed with the user's word."""
+        if not (bases := knowledge.bases(c)):
+            return None
+        paths = []
+        for key in ("path", "item", "to"):
+            try:  # A bad name is refused by the call itself.
+                paths.append(library.clean_path(call.args.get(key)))
+                paths.append(library.find(c, call.args.get(key))["path"])
+            except (store.NotFound, store.Invalid):
+                pass
+        found = next((b for p in paths if (b := knowledge.of(p + "/", bases))), None)
+        return Ask(f"This changes your Knowledge Base {found['path']}, which the model relies on in other chats.", always=False) if found else None
 
     async def run(self, call: Call) -> ToolResult:
         try:

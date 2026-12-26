@@ -329,6 +329,19 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - Search reads every text once per search, off the database's thread, and stops after a few seconds. Patterns run in the `regex` package because it has a time
   limit and does not hold up the server, which `re` would.
 
+## Knowledge Base
+
+- A marked folder of the Library (`knowledge` table, `server/knowledge.py`), so articles have the versions and the view of all other items. The model gets two
+  tools for it, `search` and `open`, and only when a folder is marked and not turned off for the chat (`overrides.knowledge_off`). Otherwise it costs nothing.
+- `in_chat(chat)` on a source gives what it offers to one chat. The Knowledge Base uses it to name the bases in the prompt.
+- The index holds the sections of the articles (FTS5 with word stems). It is compared with the Library before every search and only what changed is read again, so
+  no other code has to know about it. When no word fits, parts of words are looked for, which also covers Japanese and the like.
+- An article is cut after 6,000 characters. `full` goes over the limit for results (`ToolResult.whole`) but is refused when it does not fit in what is left of the
+  context (`Call.room`).
+- With "Always show the model the list of articles", names and descriptions stand in the prompt, as for skills. The description is that of the item, or `description:`
+  at the top of the file, so a SKILL.md works as it is. A change to them makes the model read the chat again.
+- The model is asked about before it writes to one, every time: other chats rely on it.
+
 ## Settings before the start, and releases
 - `.env` in the main folder: `CALHARNESS_PORT` and `CALHARNESS_DATA`. What the start itself sets counts more. `.env.example` is the version for others.
 - `publish.bat` builds the page and runs `scripts/publish.py`, which packs a fixed list of files into `release/CalHarness-<version>-<commit>.zip`, with its files at

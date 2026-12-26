@@ -118,7 +118,7 @@ export type Chat = {
   updated_at: number;
   servers: string[] | null;
   /** General settings this chat changes for itself. */
-  overrides: Partial<Settings> & { plugins?: Record<string, object>; /** Server -> tools this chat leaves out. */ tools_off?: Record<string, string[]> };
+  overrides: Partial<Settings> & { plugins?: Record<string, object>; /** Server -> tools this chat leaves out. */ tools_off?: Record<string, string[]>; /** Knowledge Bases this chat does not use. */ knowledge_off?: string[] };
   running?: boolean;
   needs_answer?: boolean;
   /** The tool call that waits for the user. */ waits_for?: string | null;

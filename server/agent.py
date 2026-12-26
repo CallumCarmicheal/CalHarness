@@ -413,7 +413,8 @@ class Agent:
             return store.server_options(c), store.permissions(c)
 
         options, permissions = await self.db.run(read)
-        chosen = self.sources.for_chat(options, chat) + [(s, Options(loading="always", notes=False)) for s in (own or {}).values()]
+        # What some sources offer depends on the chat.
+        chosen = [(await s.in_chat(chat) if hasattr(s, "in_chat") else s, o) for s, o in self.sources.for_chat(options, chat)] + [(s, Options(loading="always", notes=False)) for s in (own or {}).values()]
         known = await self.model(settings, model)
         denied = {key for key, policy in permissions.items() if policy == "deny"}
         # A chat can only turn tools off. What is off in general stays off.
@@ -625,19 +626,26 @@ class Agent:
             run.approvals[id] = asyncio.get_running_loop().create_future()
             await self._show(run, part)
 
+    @staticmethod
+    def _room(run: Run, request: Request) -> int | None:
+        if not (length := request.context_length):
+            return None
+        return round(length - context.reply_room(length, request.body.get("max_tokens")) - request.tokens(run.left_out, len(request.path), run.parts))
+
     async def _run_call(self, run: Run, request: Request, part: dict[str, Any]) -> None:
         part["status"] = "running"
         await self._show(run, part)
-        started, seconds = time.monotonic(), request.settings["tool_timeout"]
+        started, seconds, whole = time.monotonic(), request.settings["tool_timeout"], False
         try:
             source = request.own.get(part["server"]) or self.sources.get(part["server"])
             if not source:
                 raise ToolError(f"The server {part['server']} was turned off.")
             async with asyncio.timeout(seconds):
                 if hasattr(source, "run"):
-                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}, last_data(run.parts, part["server"]) or request.data.get(part["server"])))
+                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}, lambda: self._room(run, request), last_data(run.parts, part["server"]) or request.data.get(part["server"])))
                 else:
                     result = await source.call(part["tool"], part["input"])
+            whole = result.whole
             texts, images = [result.text] if result.text.strip() else [], []
             for data, kind in result.images:
                 url = await asyncio.to_thread(media.save, self.media_dir, data, kind)
@@ -657,7 +665,7 @@ class Agent:
         except Exception:
             log.exception("A tool failed")
             text, status = "Error: The tool failed inside CalHarness.", "error"
-        part["result"], full = cut(text, request.settings["tool_result_limit"])
+        part["result"], full = cut(text, len(text) if whole else request.settings["tool_result_limit"])
         if full:
             part["full_length"] = full
         part.update(status=status, seconds=round(time.monotonic() - started, 1))

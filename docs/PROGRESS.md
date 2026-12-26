@@ -27,6 +27,7 @@
   window with titles that stay in view, new "What the model sees". Forge itself was not running, so this was tried against a stand-in only.
 - [x] Library (27 Dec 2026): a file system of the app's own for the user and the model, with versions, search, attached files, deleting that can be undone. Also a
   plan the model keeps above the message box, and the "New" line goes with a click. Both were tried on the real model.
+- [x] Knowledge Base (27 Dec 2026): marked folders of the Library that the model searches by sections and opens in parts, also usable for skills.
 - [ ] More refining of the interface with the user, until they like it.
 - [ ] Stage 6: users and workspaces. **Only described (WORKSPACES.md). Wait for the user.**
 - [ ] Stage 7. Already done early: `start.bat`, `start.sh`, Host/Origin/CSP checks.

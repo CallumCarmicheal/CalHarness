@@ -20,7 +20,7 @@ def raw(tmp_path) -> bytes:
 def test_every_table_is_shared_or_in_memory(tmp_path):
     """A new table has to be put on one side, or temporary chats would write to the disk or miss a setting."""
     def names(c):
-        return {r["name"] for r in c.execute("SELECT name FROM main.sqlite_master WHERE type = 'table'") if not r["name"].startswith(("sqlite_", "message_search_"))}
+        return {r["name"] for r in c.execute("SELECT name FROM main.sqlite_master WHERE type = 'table'") if not r["name"].startswith(("sqlite_", "message_search_", "knowledge_sections_"))}
 
     async def look():
         base = db.Database(tmp_path / "chat.db")

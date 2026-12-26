@@ -4,8 +4,8 @@ import { Code } from "./Code";
 import { Input } from "./fields";
 import { Icon } from "./icons";
 import { Markdown } from "./Markdown";
-import type { Attachment } from "./types";
-import { IconButton, Menu, Picture, type ConfirmRequest } from "./ui";
+import type { Attachment, Chat } from "./types";
+import { IconButton, Menu, Picture, Switch, type ConfirmRequest } from "./ui";
 import type { MenuItem } from "./ContextMenu";
 import { ago } from "./unread";
 import { fileData } from "./upload";
@@ -15,7 +15,8 @@ export type LibraryItem = {
   created_at: number; updated_at: number; deleted_at: number | null; version: string; size: number; start: string; by: "user" | "model"; versions: number; url: string | null;
 };
 type Shown = LibraryItem & { text: string | null; history: { id: string; size: number; by: "user" | "model"; created_at: number }[] };
-type All = { items: LibraryItem[]; deleted: LibraryItem[]; folders: string[] };
+type Base = { path: string; about: string; listed: boolean };
+type All = { items: LibraryItem[]; deleted: LibraryItem[]; folders: string[]; knowledge: Base[] };
 type Hit = { id: string; places: number; lines: { line: number; hit: boolean; text: string }[] };
 
 /** Opens an item in the Library, from anywhere in the page. */
@@ -31,10 +32,11 @@ const plural = (n: number, what: string) => `${n.toLocaleString()} ${what}${n ==
 type Props = {
   /** The item that is open. */ open: string | null; onOpen: (id: string | null) => void;
   /** Changes when the model may have changed something. */ stamp: string;
+  chat: Chat | null; onSaveChat: (changes: Partial<Chat>) => void;
   onError: (text: string) => void; onConfirm: (request: ConfirmRequest) => void; onChat: (id: string) => void;
 };
 
-export function LibraryView({ open, onOpen, stamp, onError, onConfirm, onChat }: Props) {
+export function LibraryView({ open, onOpen, stamp, chat, onSaveChat, onError, onConfirm, onChat }: Props) {
   const [all, setAll] = useState<All | null>(null);
   const [folder, setFolder] = useState("");
   const [query, setQuery] = useState("");
@@ -128,6 +130,10 @@ export function LibraryView({ open, onOpen, stamp, onError, onConfirm, onChat }:
   const items = words ? (found?.hits ?? []).flatMap((h) => { const i = all.items.find((x) => x.id === h.id); return i ? [{ i, h }] : []; })
     : all.items.filter((i) => folderOf(i.path).toLowerCase() === here.toLowerCase()).map((i) => ({ i, h: null }));
   const trail = here ? here.split("/") : [];
+  const same = (path: string) => path.toLowerCase() === here.toLowerCase();
+  const base = all.knowledge.find((b) => same(b.path)), above = !base && all.knowledge.find((b) => below(here, b.path));
+  const mark = (changes: object) => void act(api("PUT", "/library/knowledge", { path: here, ...changes }));
+  const off = chat?.overrides.knowledge_off ?? [];
   return (
     <div className={`page library-page ${over ? "over" : ""}`} {...drop}>
       <input type="search" aria-label="Search the Library" placeholder="Search names and contents" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -158,12 +164,25 @@ export function LibraryView({ open, onOpen, stamp, onError, onConfirm, onChat }:
           {trail.map((name, n) => <span key={n}><Icon name="right" size={11} />{n === trail.length - 1 ? <b>{name}</b> : <button type="button" className="link" onClick={() => setFolder(trail.slice(0, n + 1).join("/"))}>{name}</button>}</span>)}
         </nav>
       )}
+      {!words && !!here && (above ? <p className="hint">This is in the Knowledge Base {above.path}.</p> : (
+        <section className={`knowledge ${base ? "on" : ""}`} aria-label="Knowledge Base">
+          <Switch label="Knowledge Base" hint={base ? undefined : "The model can then search the texts in this folder, and looks here first."} checked={!!base} onChange={(on) => mark({ on })} />
+          {base && <>
+            <Input aria-label="What this Knowledge Base is about" placeholder="What it is about, so the model knows when to look here" value={base.about} maxLength={300} onSave={(about) => mark({ about })} />
+            <Switch label="Always show the model the list of articles" hint="With their descriptions. Good for a few skills or guides. For many articles the search is enough." checked={base.listed} onChange={(listed) => mark({ listed })} />
+            {chat && <Switch label="Use it in this chat" checked={!off.some(same)} onChange={(on) => {
+              const next = on ? off.filter((p) => !same(p)) : [...off, base.path];
+              onSaveChat({ overrides: { knowledge_off: next.length ? next : null } as Chat["overrides"] });
+            }} />}
+          </>}
+        </section>
+      ))}
       <ul className="library-list" aria-label={words ? "Found in the Library" : "Library"}>
         {!words && inside.map((path) => {
-          const count = all.items.filter((i) => below(i.path, path)).length;
+          const count = all.items.filter((i) => below(i.path, path)).length, marked = all.knowledge.some((b) => b.path.toLowerCase() === path.toLowerCase());
           return (
             <li key={path} className="folder">
-              <button type="button" className="library-row" onClick={() => setFolder(path)}><Icon name="folder" size={18} /><span><b>{nameOf(path)}</b><small>{count ? plural(count, "item") : "Empty"}</small></span></button>
+              <button type="button" className="library-row" onClick={() => setFolder(path)}><Icon name={marked ? "book" : "folder"} size={18} /><span><b>{nameOf(path)}</b><small>{count ? plural(count, "item") : "Empty"}{marked && " · Knowledge Base"}</small></span></button>
               <Menu icon="more" size={15} label={`More for the folder ${nameOf(path)}`} items={[{ label: "Delete", icon: "trash", danger: true, onSelect: () => removeFolder(path) }]} />
             </li>
           );

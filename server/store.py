@@ -211,7 +211,7 @@ def update_chat(c: Conn, chat_id: str, fields: dict[str, Any]) -> dict[str, Any]
 
 
 def _overrides(old: dict[str, Any], changes: Any) -> dict[str, Any]:
-    """None takes a setting back to the general one. "plugins" and "tools_off" are replaced as a whole."""
+    """None takes a setting back to the general one. "plugins", "tools_off" and "knowledge_off" are replaced as a whole."""
     if not isinstance(changes, dict):
         raise Invalid("overrides must be an object")
     for key, value in changes.items():
@@ -219,6 +219,8 @@ def _overrides(old: dict[str, Any], changes: Any) -> dict[str, Any]:
             fits = value is None or isinstance(value, dict)
         elif key == "tools_off":  # Server -> tools this chat does not use.
             fits = value is None or (isinstance(value, dict) and all(isinstance(v, list) and all(isinstance(t, str) for t in v) for v in value.values()))
+        elif key == "knowledge_off":  # Folders of the Library that are a Knowledge Base, but not for this chat.
+            fits = value is None or (isinstance(value, list) and all(isinstance(v, str) for v in value))
         elif key in CHAT_LEVEL:
             fits = value is None or type(value) is type(DEFAULT_SETTINGS[key])
         else:

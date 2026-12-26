@@ -13,7 +13,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import attachments, library, media, store
+from . import attachments, knowledge, library, media, store
 from .config import Config
 from .db import Database
 
@@ -30,7 +30,7 @@ class LibraryApi:
 
     async def all(self, request: Request) -> Response:
         def read(c):
-            return {"items": self._titles(c, library.listed(c)), "deleted": self._titles(c, library.listed(c, deleted=True)), "folders": library.folders(c)}
+            return {"items": self._titles(c, library.listed(c)), "deleted": self._titles(c, library.listed(c, deleted=True)), "folders": library.folders(c), "knowledge": knowledge.bases(c)}
 
         return JSONResponse(await self.db.run(read))
 
@@ -139,6 +139,12 @@ class LibraryApi:
 
         return JSONResponse(await self.db.run(work))
 
+    async def mark(self, request: Request) -> Response:
+        """Makes a folder a Knowledge Base, or an ordinary folder again."""
+        body = await self.body_of(request)
+        await self.db.run(knowledge.mark, body.get("path"), body.get("on") is not False, body.get("about"), body.get("listed"))
+        return JSONResponse({"ok": True})
+
     async def attach(self, request: Request) -> Response:
         """The item as a file for a message. It keeps its id, so that both are known to be the same."""
         item = await self._shown(request.path_params["id"])
@@ -154,6 +160,7 @@ class LibraryApi:
             Route("/api/library/restore", self.restore, methods=["POST"]),
             Route("/api/library/remove", self.remove, methods=["POST"]),
             Route("/api/library/folders", self.folders, methods=["POST", "PATCH", "DELETE"]),
+            Route("/api/library/knowledge", self.mark, methods=["PUT"]),
             Route("/api/library/{id}", self.one),
             Route("/api/library/{id}", self.change, methods=["PATCH"]),
             Route("/api/library/{id}", self.delete, methods=["DELETE"]),

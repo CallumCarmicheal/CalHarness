@@ -5,16 +5,6 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-### 2. Knowledge Base, as a part of the Library
-The Library itself is there since 27 Dec 2026, see ARCHITECTURE.md.
-- Asked for on 26 Dec 2026. Articles that the chats can search and open. A part of the Library with the same storage, ids and versions, not a second system.
-- Tools: `kb_search` (words; gives id, title, a sentence and the place that matches) and `kb_open` (one article). An article is **cut short by default**, and
-  the result says how long it is and how to go on: the next part (`offset`), one section by its heading, or `full` for all of it at once. `full` is refused
-  with a clear reason when it does not fit in the context that is left.
-- Articles come from the user (written, pasted, files) and, with approval, from the model. The user marks which knowledge bases a chat or workspace uses.
-- Search with SQLite FTS5 first, as the chat search does. Embeddings only if that proves too weak, for they need a second model in the user's VRAM.
-- **Later: a SKILL reader** on the same two commands. A skill is an article with a name and a description that the model always sees, and opens when it fits.
-
 ### 3. Chats that work together, and sub-agents
 Asked for on 26 Dec 2026 as part of the library. Design in WORKSPACES.md, "Chats that reach each other".
 - **Find a chat**: search by words, get ids and titles back.
