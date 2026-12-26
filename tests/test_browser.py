@@ -174,8 +174,7 @@ def test_errors_and_settings(page, client):
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.get_by_role("button", name="Saved")).to_be_disabled()
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.screenshot(path=SHOTS / "settings.png")
     page.get_by_label("LM Studio address").fill("http://127.0.0.1:9/v1")
-    page.get_by_role("button", name="Save", exact=True).click()
+    page.keyboard.press("Escape")  # Closing saves what was typed.
     expect(page.locator(".banner")).to_contain_text("not reachable")
     page.screenshot(path=SHOTS / "disconnected.png")

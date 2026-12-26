@@ -13,3 +13,18 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   if (!response.ok) throw new Error(data?.error ?? `The request failed (${response.status}).`);
   return data as T;
 }
+
+/** Reads the events of an answer that arrives bit by bit. */
+export async function stream<T>(path: string, body: unknown, onEvent: (event: T) => void, signal: AbortSignal): Promise<void> {
+  const response = await fetch(`/api${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+  if (!response.ok || !response.body) throw new Error((await response.json().catch(() => null))?.error ?? `The request failed (${response.status}).`);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const lines = (rest + value).split(/\r?\n/);
+    rest = lines.pop()!;
+    for (const line of lines) if (line.startsWith("data:")) onEvent(JSON.parse(line.slice(5)) as T);
+  }
+}

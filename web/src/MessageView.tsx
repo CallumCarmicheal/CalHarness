@@ -1,4 +1,5 @@
-import { memo, type ReactNode } from "react";
+import { memo, useContext, type ReactNode } from "react";
+import { MenuContext } from "./ContextMenu";
 import type { Appearance } from "./appearance";
 import { Attachments } from "./Attachments";
 import { Icon } from "./icons";
@@ -24,6 +25,7 @@ export type MessageActions = {
   decide: (chatId: string, callId: string, answer: Answer) => Promise<boolean>;
   send: (text: string, context?: string) => Promise<boolean>;
   plugin: (messageId: string, body: { plugin: string; action: string; label: string; text: string }) => Promise<boolean>;
+  summarise: (messageId: string) => Promise<boolean>;
   openPanel: (block: { message: string; id: string } | null) => void;
   openLink: (url: string) => void;
   notify: (text: string) => void;
@@ -81,13 +83,14 @@ function Stats({ message, showModel }: { message: Message; showModel: boolean })
 }
 
 export const MessageView = memo(function MessageView({ message, versions, isLast, busy, editing, models, panel, thinking, steps, showModel, plugins, actions }: Props) {
+  const openMenu = useContext(MenuContext);
   const live = message.status === "streaming";
   const mine = message.role === "user";
   const at = versions.indexOf(message.id);
   const lastPart = message.parts.length - 1;
 
   const show = (part: Part, i: number): ReactNode => {
-    if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} live={live && i === lastPart && part.seconds === undefined} look={thinking} />;
+    if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} summary={part.summary} live={live && i === lastPart && part.seconds === undefined} look={thinking} />;
     if (part.type === "context" && !part.at) return <details key={i} className="aside"><summary>Sent with the button</summary><div>{part.text}</div></details>;
     if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, answer) => actions.decide(message.chat_id, call, answer)} />;
     if (part.type !== "text") return null;
@@ -99,15 +102,38 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
     let end = i;
     while (isStep(message.parts[end])) end++;
     const run = message.parts.slice(i, end) as (TextPart | ToolPart)[];
-    if (!live && steps === "grouped" && run.length > 1 && run.some((p) => p.type === "tool")) {
-      const from = i;
-      body.push(<Steps key={`steps-${i}`} parts={run}>{run.map((p, n) => show(p, from + n))}</Steps>);
+    if (steps === "grouped" && run.length > 1 && run.some((p) => p.type === "tool")) {
+      // What still goes on, or needs an answer, stays in view below the line.
+      const goesOn = (p: TextPart | ToolPart, at: number) => live && (p.type === "tool" ? ["waiting", "approval", "running"].includes(p.status) : at === lastPart && p.seconds === undefined);
+      const shown = run.map((p, n) => ({ p, at: i + n }));
+      const done = shown.filter(({ p, at }) => !goesOn(p, at));
+      if (done.length) {
+        body.push(
+          <Steps key={`steps-${i}`} parts={done.map(({ p }) => p)} live={live && end > lastPart} onSummarise={() => actions.summarise(message.id)}>
+            {done.map(({ p, at }) => show(p, at))}
+          </Steps>);
+      }
+      for (const { p, at } of shown) if (goesOn(p, at)) body.push(show(p, at));
       i = end;
     } else body.push(show(message.parts[i], i++));
   }
 
+  const menu = (e: React.MouseEvent) => {
+    if (live || editing) return;
+    openMenu(e, [
+      { label: "Copy", icon: "copy", onSelect: () => void navigator.clipboard.writeText(plainText(message)).catch(() => {}) },
+      { label: "Edit", icon: "edit", disabled: busy, onSelect: () => actions.setEditing(message.id) },
+      "line",
+      ...(!mine || isLast ? [{ label: mine ? "Get a reply" : "Regenerate", icon: "retry" as const, disabled: busy, onSelect: () => actions.regenerate(message) }] : []),
+      ...(!mine && isLast ? [{ label: "Continue", icon: "forward" as const, disabled: busy, onSelect: () => actions.resume(message) }] : []),
+      { label: "Branch into a new chat", icon: "branch", onSelect: () => actions.branch(message) },
+      "line",
+      { label: "Delete", icon: "trash", danger: true, disabled: busy, onSelect: () => actions.remove(message) },
+    ]);
+  };
+
   return (
-    <article className={`message ${message.role}`} data-message-id={message.id} aria-label={mine ? "You" : "Assistant"} aria-busy={live}>
+    <article className={`message ${message.role}`} data-message-id={message.id} aria-label={mine ? "You" : "Assistant"} aria-busy={live} onContextMenu={menu}>
       {editing ? <Editor message={message} actions={actions} /> : (
         <div className="content">
           {!!message.usage?.context_changed?.length && (

@@ -25,6 +25,14 @@ def view(page, name: str):
     return page.get_by_role("complementary", name=name)
 
 
+def settings(page, section: str | None = None):
+    page.get_by_role("toolbar", name="Right sidebar").get_by_role("button", name="Settings", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Settings")
+    if section:
+        dialog.get_by_role("navigation").get_by_role("button", name=section, exact=True).click()
+    return dialog
+
+
 def test_appearance_applies_and_is_kept(page, client):
     say(page, "markdown please")
     finished(page, "Second point")
@@ -37,7 +45,7 @@ def test_appearance_applies_and_is_kept(page, client):
     panel.get_by_role("slider", name="Rounded corners").fill("0")
     panel.get_by_label("Font", exact=False).first.select_option("serif")
     panel.get_by_label("Plain", exact=True).check()
-    panel.get_by_label("Added after the app's styles").fill(".topbar h1 { letter-spacing: 3px }")
+    panel.get_by_label("Your own CSS").fill(".topbar h1 { letter-spacing: 3px }")
     page.screenshot(path=SHOTS / "appearance-dark.png")
     for check in ("before", "after"):
         assert (var(page, "--size"), var(page, "--openui-radius-m")) == ("18px", "0px")
@@ -91,12 +99,13 @@ def test_context_popover(page):
 
 
 def test_plugin_buttons(page, client, forge):  # noqa: F811
-    panel = view(page, "Plugins")
+    panel = settings(page, "Plugins")
     panel.get_by_role("switch", name="Forge image generator").click()
     panel.get_by_label("Forge address").fill(f"http://127.0.0.1:{forge.port}")
     panel.get_by_role("button", name="Save", exact=True).click()
     expect(panel.get_by_role("button", name="Saved")).to_be_disabled()
     page.screenshot(path=SHOTS / "plugins.png")
+    panel.get_by_role("button", name="Close").click()
     say(page, "say ```imagegen.positive\nslow lighthouse at dusk\n```")
     finished(page, "lighthouse")
     client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}",
@@ -115,6 +124,10 @@ def test_thinking_box(page):
     body = box.locator(".fold-body")
     assert body.evaluate("e => e.scrollHeight - e.scrollTop - e.clientHeight") < 60 and body.evaluate("e => e.clientHeight") < 140
     page.screenshot(path=SHOTS / "thinking-light.png")
+    box.get_by_role("button").click()
+    assert body.evaluate("e => e.clientHeight") > 140
+    box.get_by_role("button").click()  # Folding it goes back to the small area.
+    assert 0 < body.evaluate("e => e.clientHeight") < 140
     page.emulate_media(color_scheme="dark")
     page.wait_for_timeout(250)
     page.screenshot(path=SHOTS / "thinking-dark.png")
@@ -149,17 +162,125 @@ def test_nothing_is_wider_than_its_box(page, client, width):
     page.set_viewport_size({"width": width, "height": 800})
     client.call("PATCH", "/api/plugins/forge", {"enabled": True})
     page.reload()
-    for name in ("Chat settings", "Session", "Tools", "Plugins", "Appearance", "Settings"):
+    for name in ("Chat settings", "Session", "Appearance"):
         if name == "Chat settings" and width == 1600:
             say(page, "hello")
             finished(page, "You said: hello")
-        panel = view(page, name)
-        if name == "Tools":
-            panel.locator("summary").first.click()
-            expect(panel.get_by_label("Permission for view_images")).to_be_visible()
+        view(page, name)
         page.wait_for_timeout(150)
         assert too_wide(page, ".inspector") == [], name
         page.screenshot(path=SHOTS / f"{name.lower().replace(' ', '-')}-{width}.png")
+    dialog = settings(page)
+    for name in ("LM Studio", "Thinking and tool calls", "Colour", "Tools", "Plugins"):
+        dialog.get_by_role("navigation").get_by_role("button", name=name, exact=True).click()
+        page.wait_for_timeout(500)
+        if name == "Tools":
+            dialog.locator("[data-section=Tools] summary").first.click()
+            expect(dialog.get_by_label("Permission for view_images")).to_be_visible()
+        assert too_wide(page, ".settings-content") == [], name
+        page.screenshot(path=SHOTS / f"settings-{name.split()[0].lower()}-{width}.png")
+
+
+def test_settings_search_and_scroll_spy(page, client):
+    dialog = settings(page)
+    nav, search = dialog.get_by_role("navigation"), dialog.get_by_label("Search settings")
+    current = nav.locator("[aria-current]")
+    expect(current).to_have_text("LM Studio")
+    content = dialog.locator(".settings-content")
+    content.hover()
+    page.mouse.wheel(0, 20000)
+    expect(current).to_have_text("Plugins")
+    page.mouse.wheel(0, -20000)
+    expect(current).to_have_text("LM Studio")
+    nav.get_by_role("button", name="Layout").click()
+    expect(dialog.get_by_role("heading", name="Layout")).to_be_in_viewport()
+    expect(current).to_have_text("Layout")
+
+    search.fill("summar")
+    expect(dialog.get_by_label("Model for summaries")).to_be_visible()
+    expect(dialog.get_by_label("LM Studio address")).to_be_hidden()
+    expect(dialog.get_by_text("While the model thinks")).to_be_hidden()
+    page.screenshot(path=SHOTS / "settings-search.png")
+    search.fill("mcp")  # Another word for Tools.
+    expect(dialog.get_by_role("button", name="Add a server")).to_be_visible()
+    search.fill("dracula")  # A choice inside a list.
+    expect(dialog.get_by_label("Code colours")).to_be_visible()
+    search.fill("127.0.0.1")  # A value.
+    expect(dialog.get_by_label("LM Studio address")).to_be_visible()
+    search.fill("list_images")  # A tool.
+    expect(nav.get_by_role("button", name="Tools", exact=True)).to_be_visible()
+    search.fill("zzz")
+    expect(dialog.get_by_role("status")).to_contain_text("No setting matches")
+    page.keyboard.press("Escape")
+    expect(search).to_have_value("")
+    dialog.get_by_label("Tool steps per reply").fill("7")
+    dialog.get_by_label("Tool steps per reply").press("Enter")
+    dialog.get_by_label("Seconds per tool call").fill("0")  # Not allowed, so not sent.
+    dialog.get_by_role("switch", name="Generate summaries").click()
+    page.wait_for_timeout(200)
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    saved = client.call("GET", "/api/settings")
+    assert saved["max_steps"] == 7 and saved["tool_timeout"] > 0 and saved["summaries"]
+
+
+def test_worked_section_with_summaries(page, client):
+    add(client, fake=config())
+    client.wait_server("fake")
+    allow(client, "echo")
+    client.call("PATCH", "/api/settings", {"summaries": True})
+    say(page, 'call pondering fake__echo {"text": "a"} >> fake__echo {"text": "b"}')
+    finished(page, "Tool said:")
+    worked = last(page).locator(".steps-title")
+    expect(worked).to_contain_text("Used echo ×2 – Echoed the words back")
+    page.screenshot(path=SHOTS / "worked-closed.png")
+    worked.click()
+    expect(last(page).get_by_role("region", name="Thinking").first).to_contain_text("I worked out what the lamp is for.")
+    page.emulate_media(color_scheme="dark")
+    page.wait_for_timeout(250)
+    page.screenshot(path=SHOTS / "worked-open.png")
+    worked.click(button="right")
+    page.get_by_role("menuitem", name="Summarise again").click()
+    expect(worked).to_contain_text("Echoed the words back")
+    panel = view(page, "Appearance")
+    panel.get_by_role("switch", name="Compact reasoning").click()
+    expect(worked).to_have_count(0)
+    page.screenshot(path=SHOTS / "steps-inline.png")
+    # One line each, however long the text beside a label is.
+    card = last(page).locator(".tool-card").first
+    card.get_by_role("button").first.click()
+    assert card.get_by_role("button", name="Result").evaluate("e => e.clientHeight") < 45
+
+
+def test_right_click_menus_and_new_title(page, client):
+    say(page, "why do cats purr")
+    finished(page, "You said")
+    row = page.locator(".sidebar .current")
+    row.click(button="right")
+    menu = page.get_by_role("menu")
+    page.wait_for_timeout(300)
+    assert menu.evaluate("e => e.clientHeight") > 200
+    page.screenshot(path=SHOTS / "context-menu.png")
+    page.keyboard.press("ArrowDown")
+    expect(menu.get_by_role("menuitem", name="Pin")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    row.click(button="right")
+    menu.get_by_role("menuitem", name="Regenerate smart title").click()
+    dialog = page.get_by_role("dialog", name="Regenerate smart title")
+    expect(dialog.get_by_label("Side chat")).to_contain_text("why do cats purr")
+    name = dialog.get_by_label("Do you want to rename")
+    expect(name).to_have_value("A fresh name")
+    page.screenshot(path=SHOTS / "new-title.png")
+    dialog.get_by_role("button", name="Try again").click()
+    expect(name).to_have_value("A second name")
+    expect(row).not_to_contain_text("A second name")  # Nothing changes before the answer.
+    dialog.get_by_role("button", name="Rename").click()
+    expect(row).to_contain_text("A second name")
+    last(page).locator(".content").click(button="right", position={"x": 300, "y": 5})
+    expect(menu.get_by_role("menuitem", name="Continue")).to_be_visible()
+    page.mouse.click(5, 5)
+    expect(menu).to_have_count(0)
 
 
 def test_smart_title_reaches_the_list(page, client):

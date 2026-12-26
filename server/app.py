@@ -44,7 +44,7 @@ CHOICES = {
     "openui_prompt": ("compact", "full"),
     "continue_mode": ("auto", "prefill", "instruction"),
 }
-RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000)}
+RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "summary_tokens": (500, 32_000)}
 
 
 async def body_of(request: Request) -> dict[str, Any]:
@@ -236,6 +236,24 @@ class Api:
                 yield {"data": json.dumps(event, ensure_ascii=False)}
 
         return EventSourceResponse(stream(), ping=15)
+
+    async def suggest_title(self, request: Request) -> Response:
+        avoid = (await body_of(request)).get("avoid") or []
+        if not isinstance(avoid, list) or len(avoid) > 20 or not all(isinstance(t, str) and len(t) <= 200 for t in avoid):
+            raise HTTPException(400, "avoid must be a short list of titles")
+        await self.db.run(store.get_chat, request.path_params["id"])
+
+        async def stream():
+            async for event in self.agent.background.suggest_title(request.path_params["id"], avoid):
+                yield {"data": json.dumps(event, ensure_ascii=False)}
+
+        return EventSourceResponse(stream(), ping=15)
+
+    async def summarise(self, request: Request) -> Response:
+        message_id = request.path_params["id"]
+        self.agent.ensure_idle(await self._chat_of(message_id))
+        await self.agent.background.again(message_id)
+        return JSONResponse({"ok": True}, status_code=202)
 
     async def stop(self, request: Request) -> Response:
         return JSONResponse({"stopped": await self.agent.stop(request.path_params["id"])})
@@ -551,6 +569,7 @@ class Api:
             Route("/api/search", self.search),
             Route("/api/attachments", self.attach, methods=["POST"]),
             Route("/api/chats/{id}/send", self.send, methods=["POST"]),
+            Route("/api/chats/{id}/suggest-title", self.suggest_title, methods=["POST"]),
             Route("/api/chats/{id}/stop", self.stop, methods=["POST"]),
             Route("/api/chats/{id}/approve", self.approve, methods=["POST"]),
             Route("/api/servers", self.list_servers),
@@ -569,6 +588,7 @@ class Api:
             Route("/api/media/{name}", self.media_file),
             Route("/api/messages/{id}", self.edit, methods=["PATCH"]),
             Route("/api/messages/{id}", self.delete_message, methods=["DELETE"]),
+            Route("/api/messages/{id}/summarise", self.summarise, methods=["POST"]),
             Route("/api/messages/{id}/form-state", self.form_state, methods=["PUT"]),
             Route("/api/messages/{id}/regenerate", self.regenerate, methods=["POST"]),
             Route("/api/messages/{id}/continue", self.resume, methods=["POST"]),

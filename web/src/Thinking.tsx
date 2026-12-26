@@ -8,11 +8,11 @@ export function duration(seconds: number): string {
   return `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`;
 }
 
-/** While the model thinks this is a small box that follows the text. After that it folds to one line. */
-export function Thinking({ text, seconds, live, look }: { text: string; seconds?: number; live: boolean; look: Appearance["thinking"] }) {
+/** While the model thinks this is a small area that follows the text. After that it is one line: what the thought came to. */
+export function Thinking({ text, seconds, summary, live, look }: { text: string; seconds?: number; summary?: string; live: boolean; look: Appearance["thinking"] }) {
   const [chosen, setChosen] = useState<boolean | null>(null);
   const open = chosen ?? look === "open";
-  const peek = live && !open && chosen === null && look === "box";
+  const peek = live && !open && look === "box"; // Folding a running thought goes back to the small area, never to nothing.
   const body = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   useLayoutEffect(() => {
@@ -21,18 +21,27 @@ export function Thinking({ text, seconds, live, look }: { text: string; seconds?
     if (peek && following.current) el.scrollTop = el.scrollHeight;
     el.classList.toggle("more", peek && el.scrollTop > 4);
   }, [text, peek]);
-  const title = live ? "Thinking" : seconds === undefined ? "Thoughts" : `Thought for ${duration(seconds)}`;
+  const time = seconds === undefined ? "" : duration(seconds);
+  const title = live ? "Thinking" : time ? `Thought for ${time}` : "Thought";
   return (
-    <section className={`fold thinking ${peek ? "peek" : ""}`} aria-label="Thinking">
-      <button type="button" className="fold-title" aria-expanded={open} onClick={() => setChosen(!open)}>
+    <section className={`thinking ${peek ? "peek" : ""}`} aria-label="Thinking">
+      <button type="button" className="fold-title" aria-expanded={open} title={live ? undefined : title} onClick={() => setChosen(!open)}>
         <Icon name={open ? "down" : "right"} size={14} />
-        <span className={live ? "shimmer" : ""}>{title}</span>
+        {summary && !live ? <span className="brief">{summary}</span> : (
+          <>
+            <span className={live ? "shimmer" : "thought-title"}>{title}</span>
+            {!live && !open && <span className="brief">{text.trim().slice(0, 300)}</span>}
+          </>
+        )}
       </button>
       {(open || peek) && (
         <div ref={body} className="fold-body" tabIndex={peek ? 0 : undefined} onScroll={(e) => {
           const el = e.currentTarget;
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 12;
-        }}><Markdown text={text.trim()} /></div>
+        }}>
+          {summary && !live && <p className="summary"><strong>{title}.</strong> {summary}</p>}
+          <Markdown text={text.trim()} />
+        </div>
       )}
     </section>
   );

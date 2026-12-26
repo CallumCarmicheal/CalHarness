@@ -117,6 +117,14 @@ def _text(value: Any, limit: int = 500) -> str | None:
     return value[:limit] if isinstance(value, str) else None
 
 
+def _summaries(p: dict) -> dict[str, Any]:
+    out: dict[str, Any] = {"summary": _text(p["summary"])} if _text(p.get("summary")) else {}
+    worked = p.get("worked")
+    if isinstance(worked, dict) and _text(worked.get("text")) and type(worked.get("steps")) is int:
+        out["worked"] = {"text": _text(worked["text"]), "steps": worked["steps"]}
+    return out
+
+
 def _tool(p: dict, folder: Path) -> dict[str, Any]:
     if not all(isinstance(p.get(k), str) for k in ("call_id", "name")) or not isinstance(p.get("args"), dict):
         raise BadFile("A tool call in this file is damaged.")
@@ -131,6 +139,7 @@ def _tool(p: dict, folder: Path) -> dict[str, Any]:
             out[key] = p[key]
     if isinstance(p.get("seconds"), (int, float)):
         out["seconds"] = p["seconds"]
+    out.update(_summaries(p))
     if isinstance(p.get("images"), list):
         out["images"] = [u for u in p["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))]
     return out
@@ -141,7 +150,7 @@ def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
     if kind == "text" and isinstance(p.get("text"), str):
         return {"type": "text", "text": p["text"]}
     if role == "assistant" and kind == "reasoning" and isinstance(p.get("text"), str):
-        return {"type": "reasoning", "text": p["text"], **({"seconds": p["seconds"]} if isinstance(p.get("seconds"), (int, float)) else {})}
+        return {"type": "reasoning", "text": p["text"], **({"seconds": p["seconds"]} if isinstance(p.get("seconds"), (int, float)) else {}), **_summaries(p)}
     if role == "assistant" and kind == "tool":
         return _tool(p, folder)
     if role == "user" and kind == "context" and isinstance(p.get("text"), str):

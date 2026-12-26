@@ -300,3 +300,17 @@ Added while that was being built, with pictures of LM Studio's tool calls and it
 - Approval prompt as in the pictures: Proceed, Deny, Deny with reason, edit the arguments, "always allow" checkboxes.
 - Keep cloning the OpenChamber picture. Refine the interface until the user likes it.
 - **Do not start the users and workspaces stage yet.** Describe it in the docs, to come back to (WORKSPACES.md).
+
+Third request (26 Dec 2026), with a picture of Claude Code's folded steps ("Ran 3 commands, read 3 files", then one line per step,
+the reasoning ones as a one-sentence summary):
+
+- Settings and Appearance become a large dialog with a scroll-spy sidebar and a search over features and values. Not squeezed
+  into the right sidebar. Appearance may also stay there as a quick way to compare with a chat open.
+- Options: compact reasoning and tool calls into "Worked"; generate summaries for Worked sections.
+- When not compacting: LM Studio's inline way, short and without a large reasoning panel.
+- Reasoning is not to be hidden, but a short summary is generated in the background. A dropdown picks the model for it, by
+  default "Same model". Idea: give it the first 4,000 or 12,000 tokens, ask for one paragraph, show it like Claude does.
+  Then summarise the summaries once more: "Ran 3 commands, read 3 files - Listed all user folders and showed recent images".
+- Custom right-click menus. On a chat in the list, one option is "Regenerate smart title" from the first message, first
+  response, latest message and latest response, in a dialog that shows the sub-agent chat asking it, and at the end asks
+  "Do you want to rename to: ...".

@@ -67,7 +67,7 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
   until they can be read on every surface, so an odd accent cannot make text vanish. `themes.test.ts` checks every theme.
   Code (`Code.tsx`, `highlight.ts`), OpenUI's CodeBlock and its charts (`look.ts`) take their colours from the same place.
 - The right sidebar is `Inspector.tsx`. A new view is a line in `VIEWS`, and what it shows in `App.tsx`. A visual reply opened
-  beside the chat uses the same place. Dialogs are only for confirming, large pictures and "What the model sees".
+  beside the chat uses the same place. Dialogs are for the settings, confirming, large pictures, new titles and "What the model sees".
 - The first line of tool calls and thinking is plain text with no box. In finished replies `Steps.tsx` puts several of
   them on one "Worked" line; Appearance can turn that off.
 - OpenUI writes font and size into each text token, so `openuiText()` rewrites them from OpenUI's own stylesheet.
@@ -111,3 +111,24 @@ See PLUGINS.md. `server/plugins.py` loads them, results live in `messages.extras
 ## Git
 
 No AI attribution in commits, ever. A global hook enforces it; never bypass it.
+
+## Background questions
+
+- `background.py` asks a model small things outside the chat: titles and summaries. One task per chat, started after a
+  finished reply, title first. A new reply in that chat cancels it, and what is missing is made after the next one.
+- `summaries.py` holds the prompts. Each thought longer than 240 characters gets `summary` on its part. A run of steps
+  with a tool in it gets `worked: {text, steps}` on its first part, which only counts while the run has that many steps.
+- Only thoughts, tool names and arguments are read, never tool results. Summaries are never sent back with the chat.
+- `summary_model` empty means the model that wrote the reply. `summary_tokens` is how much of a thought is read: three
+  quarters from its start and one from its end, and never more than half of the model's context.
+- `POST /api/chats/{id}/suggest-title` streams the side chat for a new title and saves nothing. The page renames after
+  the user says yes. `POST /api/messages/{id}/summarise` makes the summaries of one reply again.
+
+## Settings window and menus
+
+- `SettingsDialog.tsx` shows every `Group`. A new group needs its title in `SECTIONS`; a new setting in a group needs
+  nothing: the search reads labels, hints, choices and values from the page itself, except passwords.
+- Settings save on change, text and numbers when the field is left. Invalid values are not sent.
+- The sidebar's Appearance view reuses `AppearanceGroups` and `StepsSettings`, so both places always match.
+- `ContextMenu.tsx`: call the function from `MenuContext` with the event and the items. The browser's own menu stays for
+  links, pictures, fields and selected text, and with Shift held.

@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useRef, useState } from "react";
+import { MenuContext } from "./ContextMenu";
 import { SearchResults } from "./SearchResults";
 import type { Chat } from "./types";
 import { Icon } from "./icons";
@@ -17,13 +18,14 @@ function age(at: number): string {
   return minutes < 1 ? "now" : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : minutes < 525_600 ? `${Math.floor(minutes / 1440)}d` : `${Math.floor(minutes / 525_600)}y`;
 }
 
-export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onSettings, connection, grouped }: {
+export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onSettings, onRetitle, onExport, connection, grouped }: {
   chats: Chat[]; current: string | null; onOpen: (id: string, messageId?: string) => void; onNew: () => void;
   onRename: (chat: Chat, title: string) => void; onPin: (chat: Chat) => void; onDelete: (chat: Chat) => void; onImport: (file: File) => void; grouped: boolean;
-  onHide: () => void; onSettings: () => void; connection: { ok: boolean; text: string } | null;
+  onHide: () => void; onSettings: () => void; onRetitle: (chat: Chat) => void; onExport: (chat: Chat, kind: "md" | "json") => void; connection: { ok: boolean; text: string } | null;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const openMenu = useContext(MenuContext);
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((n) => n + 1), 60_000);
@@ -35,7 +37,11 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
     if (value.trim() && value.trim() !== chat.title) onRename(chat, value.trim());
   };
   return (
-    <nav className="sidebar" aria-label="Chats">
+    <nav className="sidebar" aria-label="Chats" onContextMenu={(e) => openMenu(e, [
+      { label: "New chat", icon: "compose", onSelect: onNew },
+      { label: "Import a chat", icon: "upload", onSelect: () => picker.current!.click() },
+      { label: "Hide chats", icon: "sidebar", onSelect: onHide },
+    ])}>
       <header>
         <IconButton icon="sidebar" size={18} label="Hide chats" onClick={onHide} />
         <IconButton icon="compose" size={18} label="New chat (Alt+N)" onClick={onNew} />
@@ -49,7 +55,18 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
         {chats.map((chat, i) => (
           <Fragment key={chat.id}>
           {grouped && groupOf(chat) !== (i ? groupOf(chats[i - 1]) : null) && <li className="group-name">{groupOf(chat)}</li>}
-          <li className={chat.id === current ? "current" : ""}>
+          <li className={chat.id === current ? "current" : ""} onContextMenu={(e) => openMenu(e, [
+            { label: "Open", icon: "chats", onSelect: () => onOpen(chat.id) },
+            { label: chat.pinned ? "Unpin" : "Pin", icon: "pin", onSelect: () => onPin(chat) },
+            "line",
+            { label: "Rename", icon: "edit", onSelect: () => setRenaming(chat.id) },
+            { label: "Regenerate smart title", icon: "retry", onSelect: () => onRetitle(chat) },
+            "line",
+            { label: "Export as Markdown", icon: "save", onSelect: () => onExport(chat, "md") },
+            { label: "Export as JSON", icon: "save", onSelect: () => onExport(chat, "json") },
+            "line",
+            { label: "Delete", icon: "trash", danger: true, onSelect: () => onDelete(chat) },
+          ])}>
             {renaming === chat.id ? (
               <input aria-label="Chat title" defaultValue={chat.title} autoFocus onFocus={(e) => e.target.select()}
                 onBlur={(e) => finish(chat, e.target.value)}

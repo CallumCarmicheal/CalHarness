@@ -251,6 +251,22 @@ def put_extra(c: Conn, message_id: str, extra: dict[str, Any]) -> None:
     update_message(c, message_id, extras=[extra if e["id"] == extra["id"] else e for e in extras] if known else [*extras, extra])
 
 
+def put_summary(c: Conn, message_id: str, index: int, seen: dict[str, Any], found: dict[str, Any]) -> bool:
+    """Adds a summary to one step, unless the reply changed while the summary was made."""
+    message = get_message(c, message_id)
+    parts, same = message["parts"], ("type", "text", "call_id")
+    if message["status"] == "streaming" or index >= len(parts) or any(parts[index].get(k) != seen.get(k) for k in same):
+        return False
+    parts[index].update(found)
+    update_message(c, message_id, parts=parts)
+    return True
+
+
+def drop_summaries(c: Conn, message_id: str) -> None:
+    parts = get_message(c, message_id)["parts"]
+    update_message(c, message_id, parts=[{k: v for k, v in p.items() if k not in ("summary", "worked")} for p in parts])
+
+
 def settle_extras(extras: list[dict] | None) -> list[dict] | None:
     note = "CalHarness closed before this finished."
     return [{**e, "status": "error", "note": note} if e["status"] == "running" else e for e in extras or []] or None

@@ -42,6 +42,9 @@ DEFAULT_SETTINGS = {
     "image_folders": [pictures_folder()],
     "lmstudio_token": "",
     "smart_titles": True,
+    "summaries": True,
+    "summary_model": "",  # Empty: the model that wrote the reply.
+    "summary_tokens": 4000,
     "appearance": {},  # Belongs to the page, which checks it when reading.
     "max_steps": 20,
     "tool_timeout": 120,

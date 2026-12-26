@@ -125,8 +125,10 @@ def chunk(delta: dict, finish=None) -> str:
     return "data: " + json.dumps({"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n"
 
 
-async def tool_calls(calls: list[str]):
+async def tool_calls(calls: list[str], thought: str = ""):
     yield chunk({"role": "assistant"})
+    if thought:
+        yield chunk({"reasoning_content": thought})
     for index, call in enumerate(calls):
         name, _, arguments = call.partition(" ")
         yield chunk({"tool_calls": [{"index": index, "id": "same-id", "type": "function", "function": {"name": name, "arguments": ""}}]})
@@ -155,15 +157,24 @@ async def completions(request: Request):
         after = messages[max(i for i, m in enumerate(messages) if m["role"] == "user") + 1:]
         done = sum(1 for m in after if m.get("tool_calls"))
         spec = prompt.removeprefix("call ")
+        thought = "The user wants the words back, so I should call the echo tool with them. " * 5 if spec.startswith("pondering ") else ""
+        spec = spec.removeprefix("pondering ")
         steps = [spec.removeprefix("loop ")] * (done + 1) if spec.startswith("loop ") else spec.split(" >> ")
         if done < len(steps):
-            return StreamingResponse(tool_calls(steps[done].split(" ;; ")), media_type="text/event-stream")
+            return StreamingResponse(tool_calls(steps[done].split(" ;; "), thought), media_type="text/event-stream")
         full = "Tool said: " + " | ".join(text_of(m["content"]) for m in after if m["role"] == "tool")
         full += "".join(f" [saw {n} images]" for m in after if isinstance(m["content"], list) and (n := len(m["content"]) - 1))
 
     if prompt.startswith("Write a title"):
         asked = text_of(messages[-3]["content"] if len(messages) > 2 else "")
         full = "" if "untitled" in asked else '**Title:** "A smart name."\n\nmore'
+
+    if messages[0]["role"] == "system" and "Write a title for it" in text_of(messages[0]["content"]):
+        full = "A second name" if "did not like" in prompt else "A fresh name"
+    if prompt.startswith("Below is what the assistant was thinking"):
+        full = 'Summary: "I worked out what the lamp is for."'
+    if prompt.startswith("Below are the steps the assistant took"):
+        full = "Echoed the words back."
 
     if prompt.startswith("what do you see"):
         content = last["content"] if isinstance(last["content"], list) else []

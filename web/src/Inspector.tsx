@@ -5,10 +5,7 @@ import { IconButton } from "./ui";
 export const VIEWS = {
   session: { title: "Session", icon: "gauge" },
   chat: { title: "Chat settings", icon: "sliders" },
-  tools: { title: "Tools", icon: "tools" },
-  plugins: { title: "Plugins", icon: "plugin" },
   appearance: { title: "Appearance", icon: "palette" },
-  settings: { title: "Settings", icon: "gear" },
 } satisfies Record<string, { title: string; icon: IconName }>;
 export type View = keyof typeof VIEWS;
 
@@ -39,8 +36,8 @@ export function Inspector({ view, onClose, children }: { view: View; onClose: ()
   );
 }
 
-export function Rail({ view, visual, onView, onVisual }: {
-  view: View | "visual" | null; visual: boolean; onView: (view: View | null) => void; onVisual: () => void;
+export function Rail({ view, visual, onView, onVisual, onSettings }: {
+  view: View | "visual" | null; visual: boolean; onView: (view: View | null) => void; onVisual: () => void; onSettings: () => void;
 }) {
   return (
     <div className="rail" role="toolbar" aria-label="Right sidebar" aria-orientation="vertical">
@@ -48,6 +45,7 @@ export function Rail({ view, visual, onView, onVisual }: {
       {(Object.keys(VIEWS) as View[]).map((id) => (
         <IconButton key={id} icon={VIEWS[id].icon} size={18} label={VIEWS[id].title} aria-pressed={view === id} onClick={() => onView(view === id ? null : id)} />
       ))}
+      <IconButton icon="gear" size={18} label="Settings" onClick={onSettings} />
     </div>
   );
 }

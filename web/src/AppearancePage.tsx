@@ -1,16 +1,35 @@
 import type { ReactNode } from "react";
-import { ACCENTS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, MESSAGES, MODES, readAppearance, SEND_KEYS, STEPS_SHOWN, themeValues, THINKING, type Appearance } from "./appearance";
+import { ACCENTS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, MESSAGES, MODES, readAppearance, SEND_KEYS, themeValues, THINKING, type Appearance } from "./appearance";
 import { THEMES, type ThemeId } from "./themes";
-import { Choice, Field, Slider, Switch } from "./ui";
+import { Choice, Field, Group, Slider, Switch } from "./ui";
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="group"><h3>{title}</h3>{children}</section>;
+/** How the model's work is shown. Also part of the settings about thinking. */
+export function StepsSettings({ look, onChange }: { look: Appearance; onChange: (next: Appearance) => void }) {
+  return (
+    <>
+      <Switch label="Compact reasoning and tool calls into “Worked”" hint="Off shows each step in the text, one quiet line at a time."
+        checked={look.steps === "grouped"} onChange={(on) => onChange({ ...look, steps: on ? "grouped" : "shown" })} />
+      <Choice label="While the model thinks" options={THINKING} value={look.thinking} onChange={(thinking) => onChange({ ...look, thinking })} />
+    </>
+  );
 }
 
-export function AppearancePage({ look, onChange }: { look: Appearance; onChange: (next: Appearance) => void }) {
-  const set = <K extends keyof Appearance>(key: K) => (value: Appearance[K]) => onChange({ ...look, [key]: value });
+/** The quick version beside the chat, to compare looks with a chat open. */
+export function AppearancePage({ look, onChange, onAll }: { look: Appearance; onChange: (next: Appearance) => void; onAll: () => void }) {
   return (
     <div className="page">
+      <div><button type="button" onClick={onAll}>All settings</button></div>
+      <AppearanceGroups look={look} onChange={onChange}>
+        <Group title="Thinking and tool calls"><StepsSettings look={look} onChange={onChange} /></Group>
+      </AppearanceGroups>
+    </div>
+  );
+}
+
+export function AppearanceGroups({ look, onChange, children }: { look: Appearance; onChange: (next: Appearance) => void; children?: ReactNode }) {
+  const set = <K extends keyof Appearance>(key: K) => (value: Appearance[K]) => onChange({ ...look, [key]: value });
+  return (
+    <>
       <Group title="Colour">
         <Choice label="Light or dark" options={MODES} value={look.mode} onChange={set("mode")} />
         <div className="field" role="radiogroup" aria-label="Theme">
@@ -62,19 +81,18 @@ export function AppearancePage({ look, onChange }: { look: Appearance; onChange:
       </Group>
       <Group title="Messages">
         <Choice label="Your messages" options={MESSAGES} value={look.messages} onChange={set("messages")} />
-        <Choice label="While the model thinks" options={THINKING} value={look.thinking} onChange={set("thinking")} />
-        <Choice label="Tool steps of finished replies" options={STEPS_SHOWN} value={look.steps} onChange={set("steps")} />
         <Switch label="Show the model's name below replies" checked={look.showModel} onChange={set("showModel")} />
         <Switch label="Show tokens and speed below replies" checked={look.showStats} onChange={set("showStats")} />
         <Choice label="Send with" options={SEND_KEYS} value={look.sendKey} onChange={set("sendKey")} />
         <Switch label="Animations" checked={look.motion} onChange={set("motion")} />
       </Group>
-      <Group title="Your own CSS">
-        <Field label="Added after the app's styles" hint={<>If it hides something you need, open the app at <code>/?safe</code>, which leaves it out.</>}>
+      {children}
+      <Group title="Advanced">
+        <Field label="Your own CSS, added after the app's styles" hint={<>If it hides something you need, open the app at <code>/?safe</code>, which leaves it out.</>}>
           <textarea rows={5} className="code" value={look.css} spellCheck={false} placeholder=".message { … }" onChange={(e) => set("css")(e.target.value)} />
         </Field>
+        <div><button type="button" onClick={() => onChange({ ...readAppearance(null), css: look.css })}>Back to the original look</button></div>
       </Group>
-      <div><button type="button" onClick={() => onChange({ ...readAppearance(null), css: look.css })}>Back to the original look</button></div>
-    </div>
+    </>
   );
 }

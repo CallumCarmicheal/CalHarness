@@ -7,10 +7,11 @@ import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
 import { Inspector, Rail, VIEWS, type View } from "./Inspector";
 import { LookContext } from "./look";
-import { PluginsView } from "./PluginsView";
-import { ServersView } from "./ServersView";
+import { SettingsDialog, type SectionTitle } from "./SettingsDialog";
 import { SessionView } from "./SessionView";
-import { ChatView, ModelSelect, SettingsView } from "./SettingsViews";
+import { ContextMenus } from "./ContextMenu";
+import { TitleDialog } from "./TitleDialog";
+import { ChatView, ModelSelect } from "./SettingsViews";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
@@ -46,6 +47,8 @@ export function App() {
   const [newModel, setNewModel] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const [allSettings, setAllSettings] = useState<{ start: SectionTitle | null; remoteImages: boolean } | null>(null);
+  const [retitling, setRetitling] = useState<Chat | null>(null);
   const [dialog, setDialog] = useState<"context" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("sidebar") !== "closed" && !narrow());
@@ -161,6 +164,7 @@ export function App() {
       if (block) setPanel(block);
       setView((now) => (block ? "visual" : now === "visual" ? null : now));
     },
+    summarise: (id) => attempt(api("POST", `/messages/${id}/summarise`)),
     plugin: (id, body) => attempt(api("POST", `/messages/${id}/plugin`, body)),
     openLink: (url) => {
       let target: URL | null = null;
@@ -223,9 +227,9 @@ export function App() {
       try { data = JSON.parse(text); } catch { throw new Error(`${file.name} is not a chat exported from CalHarness.`); }
       return api<Chat>("POST", "/chats/import", data);
     }).then((chat) => open(chat.id)));
-  const exportChat = (kind: string) => {
+  const exportChat = (id: string, kind: string) => {
     const link = document.createElement("a");
-    link.href = `/api/chats/${chatId}/export.${kind}`;
+    link.href = `/api/chats/${id}/export.${kind}`;
     link.download = "";
     link.click();
   };
@@ -234,6 +238,14 @@ export function App() {
 
   const panelBlock = view === "visual" ? anyBlock : null;
   const shownView = view === "visual" ? null : view;
+
+  const openSettings = (start: SectionTitle | null = null) => settings && setAllSettings({ start, remoteImages: settings.load_remote_images });
+  const closeSettings = () => {
+    // The image rule is part of the page's security policy, so it needs a fresh page.
+    if (settings!.load_remote_images !== allSettings!.remoteImages) location.reload();
+    setAllSettings(null);
+  };
+  const rename = (chat: Chat, title: string) => void attempt(api("PATCH", `/chats/${chat.id}`, { title }).then(loadChats));
 
   // --- scrolling: follow new text only while the reader is at the end ---
 
@@ -279,13 +291,14 @@ export function App() {
 
   return (
     <LookContext.Provider value={lookForScripts}>
+    <ContextMenus>
     <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
       {sidebarOpen && (
         <Sidebar chats={chats} current={chatId} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
-          onSettings={() => setView("settings")} connection={status && { ok: status.connected, text: status.connected ? "LM Studio" : "LM Studio is not connected" }}
+          onSettings={() => openSettings()} onRetitle={setRetitling} onExport={(c, kind) => exportChat(c.id, kind)} connection={status && { ok: status.connected, text: status.connected ? "LM Studio" : "LM Studio is not connected" }}
           onOpen={(id, message) => { if (narrow()) setSidebarOpen(false); void openHit(id, message); }}
           onNew={() => { if (narrow()) setSidebarOpen(false); newChat(); }}
-          onRename={(c, title) => void attempt(api("PATCH", `/chats/${c.id}`, { title }).then(loadChats))}
+          onRename={rename}
           onPin={(c) => void attempt(api("PATCH", `/chats/${c.id}`, { pinned: !c.pinned }).then(loadChats))}
           onDelete={(c) => setConfirm({
             title: "Delete this chat?", action: "Delete", text: `“${c.title}” and all its versions are deleted. This cannot be undone.`,
@@ -303,8 +316,9 @@ export function App() {
             <h1>{state?.chat.title ?? (loading ? "" : "New chat")}</h1>
             {state && <Menu icon="more" label="Chat menu" size={18} below items={[
               { label: "What the model sees", onSelect: () => setDialog("context") },
-              { label: "Export as Markdown, to read", onSelect: () => exportChat("md") },
-              { label: "Export as JSON, to import again", onSelect: () => exportChat("json") },
+              { label: "Regenerate smart title", onSelect: () => setRetitling(state.chat) },
+              { label: "Export as Markdown, to read", onSelect: () => exportChat(state.chat.id, "md") },
+              { label: "Export as JSON, to import again", onSelect: () => exportChat(state.chat.id, "json") },
             ]} />}
           </header>
       <main>
@@ -348,38 +362,33 @@ export function App() {
         {shownView && (
           <Inspector view={shownView} onClose={() => setView(null)}>
             {shownView === "session" && (
-              <SessionView chat={state?.chat ?? null} path={path} model={activeModel} size={chatId ? size : null} onDetails={() => setDialog("context")} onTools={() => setView("tools")}
+              <SessionView chat={state?.chat ?? null} path={path} model={activeModel} size={chatId ? size : null} onDetails={() => setDialog("context")} onTools={() => openSettings("Tools")}
                 onSave={(changes) => attempt(api("PATCH", `/chats/${chatId}`, changes))} />
             )}
             {shownView === "chat" && (state ? (
               <ChatView key={`${state.chat.id}${JSON.stringify(state.chat.servers)}`} chat={state.chat} defaultPrompt={settings?.system_prompt ?? ""} defaultMode={settings?.ui_mode ?? "auto"}
                 onSave={(changes) => attempt(api("PATCH", `/chats/${state.chat.id}`, changes))} />
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
-            {shownView === "tools" && <ServersView />}
-            {shownView === "plugins" && <PluginsView list={plugins} onList={setPlugins} />}
-            {shownView === "appearance" && <AppearancePage look={look} onChange={changeLook} />}
-            {shownView === "settings" && settings && (
-              <SettingsView key={JSON.stringify({ ...settings, appearance: 0 })} settings={settings} models={models}
-                onSave={(changes) => attempt(api<Settings>("PATCH", "/settings", changes).then((next) => {
-                  // The image rule is part of the page's security policy, so it needs a fresh page.
-                  if (next.load_remote_images !== settings.load_remote_images) location.reload();
-                  setSettings(next);
-                  loadStatus();
-                }))} />
-            )}
+            {shownView === "appearance" && <AppearancePage look={look} onChange={changeLook} onAll={() => openSettings("Colour")} />}
           </Inspector>
         )}
       </main>
       </div>
-      <Rail view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={setView} onVisual={() => setView("visual")} />
+      <Rail view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={setView} onVisual={() => setView("visual")} onSettings={() => openSettings()} />
 
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
+      {allSettings && settings && (
+        <SettingsDialog start={allSettings.start} onClose={closeSettings} settings={settings} models={models} look={look} onLook={changeLook} plugins={plugins} onPlugins={setPlugins}
+          onSave={async (changes) => { setSettings(await api<Settings>("PATCH", "/settings", changes)); loadStatus(); }} />
+      )}
+      {retitling && <TitleDialog chat={retitling} onRename={(title) => rename(retitling, title)} onClose={() => setRetitling(null)} />}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}
       {dialog === "context" && state && (
         <ContextDialog chatId={state.chat.id} onClose={() => setDialog(null)}
           model={models.find((m) => m.id === (path.findLast((p) => p.model)?.model ?? state.chat.model))} />
       )}
     </div>
+    </ContextMenus>
     </LookContext.Provider>
   );
 }

@@ -102,6 +102,11 @@ export function CopyButton({ text, label = "Copy" }: { text: () => string; label
   );
 }
 
+/** A titled set of settings. The settings dialog finds it by its title. */
+export function Group({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="group" data-section={title}><h3>{title}</h3>{children}</section>;
+}
+
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 }

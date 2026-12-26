@@ -1,4 +1,6 @@
-export type TextPart = { type: "text" | "reasoning"; text: string; /** How long the model thought. */ seconds?: number };
+/** On the first of several steps: what they got done together. Only valid while there are that many. */
+type Worked = { worked?: { text: string; steps: number } };
+export type TextPart = { type: "text" | "reasoning"; text: string; /** How long the model thought. */ seconds?: number; /** A sentence about it, made in the background. */ summary?: string } & Worked;
 export type ToolPart = {
   type: "tool";
   call_id: string;
@@ -18,7 +20,7 @@ export type ToolPart = {
   full_length?: number;
   images?: string[];
   seconds?: number;
-};
+} & Worked;
 export type ImagePart = { type: "image"; url: string; name?: string };
 export type FilePart = { type: "file"; name: string; text: string };
 export type Attachment = ImagePart | FilePart;
@@ -97,6 +99,9 @@ export type Settings = {
   image_folders: string[];
   lmstudio_token: string;
   smart_titles: boolean;
+  summaries: boolean;
+  summary_model: string;
+  summary_tokens: number;
   appearance: object;
   max_steps: number;
   tool_timeout: number;

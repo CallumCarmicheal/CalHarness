@@ -61,6 +61,13 @@
 - The browser already stops a GIF that is scrolled out of view, in the page and in a scrolling box like our chat: 12 frames
   decoded in 1.5 s on screen, 0 when scrolled away or never shown. So the app does nothing itself. Measured on a 900x600 GIF.
 
+## Summaries on the real model
+
+- One reply with 5 thoughts and 4 tool calls took 14 s in the background (title, one thought, the headline). A title
+  suggestion took 1.6 s.
+- They are other prompts than the chat. LM Studio had 4 slots, so they should not push the chat out of its cache. With a
+  single slot they may, and the next message would be read again from the start. Not measured.
+
 ## Tests
 
 - `.venv-dev` holds pytest and Playwright; `.venv` is the small runtime environment.

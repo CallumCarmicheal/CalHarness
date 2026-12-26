@@ -17,6 +17,9 @@
   tools, plugins, appearance, settings, visual replies), context breakdown, themes with matching code colours, plugins
   with Forge as the example, quiet tool and thinking lines, new approval prompt. The look, code, chart, approval and
   `imagegen` blocks were tried on the real model. **Forge itself was only tested against `tests/fake_forge.py`.**
+- [x] Third polish round (26 Dec 2026): large settings window with search and a list that follows the scrolling, background
+  summaries of thoughts and of whole "Worked" sections, one-line steps, right-click menus, "Regenerate smart title".
+  Summaries and titles were tried on the real model with "Same model" only, not with a second model.
 - [ ] More refining of the interface with the user, until they like it.
 - [ ] Stage 6: users and workspaces. **Only described (WORKSPACES.md). Wait for the user.**
 - [ ] Stage 7. Already done early: `start.bat`, `start.sh`, Host/Origin/CSP checks.

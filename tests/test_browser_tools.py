@@ -89,8 +89,9 @@ def test_images_cut_results_and_stop(tools, client):
 
 
 def test_servers_can_be_managed(page, client):
-    page.get_by_role("button", name="Tools", exact=True).click()
-    dialog = page.get_by_role("complementary", name="Tools")
+    page.get_by_role("button", name="Settings", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Settings").locator("[data-section=Tools]")
+    page.get_by_role("navigation", name="Settings sections").get_by_role("button", name="Tools", exact=True).click()
     dialog.get_by_role("button", name="Add a server").click()
     dialog.get_by_label("Paste the server's JSON").fill(json.dumps({"mcpServers": {"fake": config(), "bad": {"command": "no-such-program"}}}))
     dialog.get_by_role("button", name="Add", exact=True).click()

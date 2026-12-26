@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import attachments, context, media, store, titles
+from . import attachments, context, media, store
+from .background import Background
 from .continuation import instruction, judge
 from .db import Database
 from .llm import LLMError, LMStudio
@@ -113,7 +114,7 @@ class Agent:
         self.plugin_prompts = lambda: ""  # Set by the app.
         self.models: dict[str, dict[str, Any]] = {}  # Last known, by id.
         self.runs: dict[str, Run] = {}
-        self.titles: dict[str, asyncio.Task] = {}  # Titles being written, by chat.
+        self.background = Background(self)
         self.locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.subscribers: defaultdict[str, set[asyncio.Queue]] = defaultdict(set)
 
@@ -178,8 +179,7 @@ class Agent:
     def start(self, message: dict[str, Any], resume: bool = False) -> None:
         """Begin writing into an assistant message. The caller holds the chat's lock."""
         self.ensure_idle(message["chat_id"])
-        if title := self.titles.pop(message["chat_id"], None):
-            title.cancel()  # The reply comes first. The title gets another chance after it.
+        self.background.stop(message["chat_id"])  # The reply comes first.
         run = Run(message)
         self.runs[run.chat_id] = run
         run.task = asyncio.create_task(self._run(run, message, resume))
@@ -195,7 +195,7 @@ class Agent:
         return True
 
     async def shutdown(self) -> None:
-        tasks = [r.task for r in self.runs.values() if r.task] + list(self.titles.values())
+        tasks = [r.task for r in self.runs.values() if r.task] + list(self.background.tasks.values())
         for task in tasks:
             task.cancel()
         if tasks:
@@ -238,34 +238,7 @@ class Agent:
         if run.notice:
             self.publish(run.chat_id, {"type": "notice", "message_id": run.message_id, "text": run.notice})
         if outcome["status"] == "done" and run.chat_id not in self.runs:
-            self.titles[run.chat_id] = task = asyncio.create_task(self._title(run.chat_id, run.message_id))
-            task.add_done_callback(lambda t: self.titles.pop(run.chat_id) if self.titles.get(run.chat_id) is t else None)
-
-    async def _title(self, chat_id: str, message_id: str) -> None:
-        def read(c):
-            return store.get_settings(c), store.get_chat(c, chat_id), store.path_to(c, message_id), store.wants_title(c, chat_id)
-
-        try:
-            settings, chat, path, wanted = await self.db.run(read)
-            if not wanted or not settings["smart_titles"] or len(path) > titles.LATEST:
-                return
-            model = path[-1]["model"]
-            request, _ = await self.prepare(settings, chat, path, model)
-            await self.fit(request, [])
-            body = {**request.body, "max_tokens": 1500, "messages": [*request.history, {"role": "user", "content": titles.ASK}]}
-            if (await self.model(settings, model)).get("can_skip_thinking"):
-                body.update(max_tokens=60, reasoning_effort="none")
-            text = ""
-            async with asyncio.timeout(90):
-                async for kind, value in self.llm.stream(request.url, body):
-                    text += value if kind == "text" else ""
-            if title := titles.clean(text):
-                await self.db.run(store.smart_title, chat_id, title)
-                await self.publish_state(chat_id)
-        except (LLMError, TimeoutError, store.NotFound) as error:
-            log.info("No title was made: %s", error)  # The first message stays the title.
-        except Exception:
-            log.exception("Could not make a title")
+            self.background.start(run.chat_id, run.message_id)
 
     # --- writing ----------------------------------------------------------
 
@@ -311,6 +284,13 @@ class Agent:
             except LLMError:
                 pass  # The request itself will report it.
         return self.models.get(id) or {}
+
+    async def pick_model(self, settings: dict[str, Any]) -> str:
+        """The loaded model, for when none was chosen."""
+        loaded = [m for m in await self.list_models(settings) if m["loaded"] is not False]
+        if not loaded:
+            raise LLMError("no_model", "No model is loaded in LM Studio. Load one, then try again.")
+        return loaded[0]["id"]
 
     async def prepare(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], model: str) -> tuple[Request, list]:
         """The request for a reply below this path, and the sections of its system message."""
@@ -367,10 +347,7 @@ class Agent:
         settings, chat, path = await self.db.run(read)
         model = message["model"] or chat["model"] or settings["default_model"]
         if not model:
-            loaded = [m for m in await self.list_models(settings) if m["loaded"] is not False]
-            if not loaded:
-                raise LLMError("no_model", "No model is loaded in LM Studio. Load one, then try again.")
-            model = loaded[0]["id"]
+            model = await self.pick_model(settings)
         if model != message["model"]:
             message["model"] = model
             await self.db.run(store.update_message, message["id"], model=model)

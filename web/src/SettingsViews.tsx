@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ComponentPropsWithoutRef, type KeyboardEvent } from "react";
 import { api } from "./api";
+import type { Appearance } from "./appearance";
+import { StepsSettings } from "./AppearancePage";
 import type { Chat, Model, Sampling, Server, ServerList, Settings } from "./types";
-import { Field, Switch } from "./ui";
+import { Field, Group, Switch } from "./ui";
 
 export function ModelSelect({ value, models, empty, onChange, label }: {
   value: string; models: Model[]; empty: string; onChange: (id: string) => void; label?: string;
@@ -17,70 +19,96 @@ export function ModelSelect({ value, models, empty, onChange, label }: {
 
 const UI_MODES: Record<string, string> = { auto: "Auto", always: "Always", off: "Off" };
 
-/** The app's own settings. How it looks has its own page. */
-export function SettingsView({ settings, models, onSave }: { settings: Settings; models: Model[]; onSave: (changes: Partial<Settings>) => Promise<boolean> }) {
-  const { appearance: _, ...saved } = settings;
-  const [draft, setDraft] = useState(saved);
-  const [folders, setFolders] = useState(settings.image_folders.join("\n"));
-  const set = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) => setDraft({ ...draft, [key]: value });
-  const next = { ...draft, image_folders: folders.split("\n").map((f) => f.trim()).filter(Boolean) };
-  const changed = JSON.stringify(next) !== JSON.stringify(saved);
+type Text = { value: string | number; onSave: (value: string) => void };
+
+/** Saves when the reader is done with a field, not on every letter. */
+function useText({ value, onSave }: Text) {
+  const [text, setText] = useState(String(value));
+  const state = useRef({ text, value: String(value), onSave, valid: true });
+  Object.assign(state.current, { text, value: String(value), onSave });
+  const commit = () => {
+    const { text, value, onSave, valid } = state.current;
+    if (text !== value && valid) onSave(text);
+  };
+  useEffect(() => setText(String(value)), [value]);
+  useEffect(() => commit, []); // Closing the window with a half-finished field saves it too.
+  return {
+    value: text, onBlur: commit,
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { state.current.valid = e.target.validity.valid; setText(e.target.value); },
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => { if (e.key === "Enter" && e.currentTarget.tagName === "INPUT") commit(); },
+  };
+}
+function Input({ value, onSave, ...rest }: Text & Omit<ComponentPropsWithoutRef<"input">, "value">) {
+  return <input {...rest} {...useText({ value, onSave })} />;
+}
+function Area({ value, onSave, ...rest }: Text & Omit<ComponentPropsWithoutRef<"textarea">, "value">) {
+  return <textarea {...rest} {...useText({ value, onSave })} />;
+}
+
+/** The app's own settings, for the settings dialog. */
+export function SettingsGroups({ settings, models, onSave, look, onLook }: {
+  settings: Settings; models: Model[]; onSave: (changes: Partial<Settings>) => void; look: Appearance; onLook: (next: Appearance) => void;
+}) {
+  const set = <K extends keyof Settings>(key: K) => (value: Settings[K]) => onSave({ [key]: value });
+  const number = (key: "max_steps" | "tool_timeout" | "tool_result_limit" | "summary_tokens", min: number, max: number) =>
+    <Input type="number" min={min} max={max} required value={settings[key]} onSave={(v) => onSave({ [key]: Number(v) })} />;
   return (
-    <form className="settings" onSubmit={(e) => { e.preventDefault(); void onSave(next); }}>
-      <div className="page">
-        <section className="group">
-          <h3>LM Studio</h3>
-          <Field label="LM Studio address"><input value={draft.lmstudio_url} spellCheck={false} onChange={(e) => set("lmstudio_url", e.target.value)} /></Field>
-          <Field label="LM Studio API token" hint="Only needed if LM Studio asks for one. It is never shown again.">
-            <input type="password" autoComplete="off" value={draft.lmstudio_token} onChange={(e) => set("lmstudio_token", e.target.value)} />
-          </Field>
-          <Field label="Default model"><ModelSelect value={draft.default_model} models={models} empty="Whichever is loaded" onChange={(v) => set("default_model", v)} /></Field>
-        </section>
-        <section className="group">
-          <h3>Chats</h3>
-          <Field label="Default system prompt"><textarea rows={5} value={draft.system_prompt} onChange={(e) => set("system_prompt", e.target.value)} /></Field>
-          <Switch label="Smart chat titles" hint="After the first reply, the model is asked for a short title. Titles you typed yourself are never changed."
-            checked={draft.smart_titles} onChange={(v) => set("smart_titles", v)} />
-          <Switch label="Tell the model the date and time" hint="Added to your message when an hour has passed or the day has changed."
-            checked={draft.turn_context} onChange={(v) => set("turn_context", v)} />
-        </section>
-        <section className="group">
-          <h3>Replies</h3>
-          <Field label="Visual replies" hint="Auto lets the model choose. Always makes every reply visual. Off tells it nothing about OpenUI.">
-            <select value={draft.ui_mode} onChange={(e) => set("ui_mode", e.target.value)}>
-              {Object.entries(UI_MODES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </select>
-          </Field>
-          <Field label="Visual instructions" hint="Full covers every component but takes about three times the context.">
-            <select value={draft.openui_prompt} onChange={(e) => set("openui_prompt", e.target.value)}>
-              <option value="compact">Compact</option>
-              <option value="full">Full</option>
-            </select>
-          </Field>
-          <Field label="Continue method" hint="Auto tries prefill first, then remembers what worked for each model.">
-            <select value={draft.continue_mode} onChange={(e) => set("continue_mode", e.target.value)}>
-              <option value="auto">Auto</option>
-              <option value="prefill">Prefill only</option>
-              <option value="instruction">Instruction only</option>
-            </select>
-          </Field>
-          <Switch label="Load remote images" hint="An image address can carry text from your chat to the site that hosts it."
-            checked={draft.load_remote_images} onChange={(v) => set("load_remote_images", v)} />
-        </section>
-        <section className="group">
-          <h3>Tools and images</h3>
-          <Field label="Image folders" hint="Replies may show images from these folders and the folders in them, and the model can ask to look at them. One full path per line.">
-            <textarea rows={3} className="code" value={folders} spellCheck={false} onChange={(e) => setFolders(e.target.value)} />
-          </Field>
-          <Field label="Tool steps per reply"><input type="number" min={1} max={200} required value={draft.max_steps} onChange={(e) => set("max_steps", e.target.valueAsNumber)} /></Field>
-          <Field label="Seconds per tool call"><input type="number" min={1} max={3600} required value={draft.tool_timeout} onChange={(e) => set("tool_timeout", e.target.valueAsNumber)} /></Field>
-          <Field label="Characters per tool result" hint="Longer results are cut before the model gets them.">
-            <input type="number" min={1000} max={1000000} required value={draft.tool_result_limit} onChange={(e) => set("tool_result_limit", e.target.valueAsNumber)} />
-          </Field>
-        </section>
-      </div>
-      <footer><button type="submit" className="primary" disabled={!changed}>{changed ? "Save" : "Saved"}</button></footer>
-    </form>
+    <>
+      <Group title="LM Studio">
+        <Field label="LM Studio address"><Input spellCheck={false} value={settings.lmstudio_url} onSave={set("lmstudio_url")} /></Field>
+        <Field label="LM Studio API token" hint="Only needed if LM Studio asks for one. It is never shown again.">
+          <Input type="password" autoComplete="off" value={settings.lmstudio_token} onSave={set("lmstudio_token")} />
+        </Field>
+        <Field label="Default model" hint="For new chats."><ModelSelect value={settings.default_model} models={models} empty="Whichever is loaded" onChange={set("default_model")} /></Field>
+      </Group>
+      <Group title="Chats">
+        <Field label="Default system prompt"><Area rows={5} value={settings.system_prompt} onSave={set("system_prompt")} /></Field>
+        <Switch label="Smart chat titles" hint="After the first reply, the model is asked for a short title. Titles you typed yourself are never changed."
+          checked={settings.smart_titles} onChange={set("smart_titles")} />
+        <Switch label="Tell the model the date and time" hint="Added to your message when an hour has passed or the day has changed."
+          checked={settings.turn_context} onChange={set("turn_context")} />
+      </Group>
+      <Group title="Thinking and tool calls">
+        <StepsSettings look={look} onChange={onLook} />
+        <Switch label="Generate summaries for “Worked” sections" hint="After a reply, each longer thought gets a sentence and the whole section a short headline. This happens in the background and stops when you send a message."
+          checked={settings.summaries} onChange={set("summaries")} />
+        <Field label="Model for summaries" hint="Also used when you ask for a new title. A model that is not loaded is loaded by LM Studio first, which takes memory.">
+          <ModelSelect value={settings.summary_model} models={models} empty="Same model" onChange={set("summary_model")} />
+        </Field>
+        <Field label="Tokens read per summary" hint="A longer thought is cut in the middle, so its beginning and its conclusion are read. More is slower.">{number("summary_tokens", 500, 32000)}</Field>
+      </Group>
+      <Group title="Replies">
+        <Field label="Visual replies" hint="Auto lets the model choose. Always makes every reply visual. Off tells it nothing about OpenUI.">
+          <select value={settings.ui_mode} onChange={(e) => onSave({ ui_mode: e.target.value })}>
+            {Object.entries(UI_MODES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </Field>
+        <Field label="Visual instructions" hint="Full covers every component but takes about three times the context.">
+          <select value={settings.openui_prompt} onChange={(e) => onSave({ openui_prompt: e.target.value })}>
+            <option value="compact">Compact</option>
+            <option value="full">Full</option>
+          </select>
+        </Field>
+        <Field label="Continue method" hint="Auto tries prefill first, then remembers what worked for each model.">
+          <select value={settings.continue_mode} onChange={(e) => onSave({ continue_mode: e.target.value })}>
+            <option value="auto">Auto</option>
+            <option value="prefill">Prefill only</option>
+            <option value="instruction">Instruction only</option>
+          </select>
+        </Field>
+        <Switch label="Load remote images" hint="An image address can carry text from your chat to the site that hosts it. The page reloads for this when you close the settings."
+          checked={settings.load_remote_images} onChange={set("load_remote_images")} />
+      </Group>
+      <Group title="Limits and images">
+        <Field label="Image folders" hint="Replies may show images from these folders and the folders in them, and the model can ask to look at them. One full path per line.">
+          <Area rows={3} className="code" spellCheck={false} value={settings.image_folders.join("\n")}
+            onSave={(v) => onSave({ image_folders: v.split("\n").map((f) => f.trim()).filter(Boolean) })} />
+        </Field>
+        <Field label="Tool steps per reply">{number("max_steps", 1, 200)}</Field>
+        <Field label="Seconds per tool call">{number("tool_timeout", 1, 3600)}</Field>
+        <Field label="Characters per tool result" hint="Longer results are cut before the model gets them.">{number("tool_result_limit", 1000, 1000000)}</Field>
+      </Group>
+    </>
   );
 }
 

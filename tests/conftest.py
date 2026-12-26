@@ -141,6 +141,7 @@ def start_app(tmp_path, fake):
             client.call("PATCH", "/api/servers/images", {"enabled": False})
         client.call("PATCH", "/api/settings", {
             "smart_titles": False,
+            "summaries": False,
             "lmstudio_url": client.fake_url,
             # Most tests check the bare chat. Tests about OpenUI or context turn these on.
             **({"ui_mode": "off", "turn_context": False} if not running[:-1] else {}),

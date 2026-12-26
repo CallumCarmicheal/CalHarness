@@ -1,0 +1,116 @@
+"""Summaries of thoughts and work, and title suggestions."""
+
+from __future__ import annotations
+
+import json
+import time
+
+import pytest
+
+from server import summaries, titles
+
+from .conftest import path_of, text_of
+from .tool_helpers import allow, fake_server  # noqa: F401
+
+WORK = 'call pondering fake__echo {"text": "a"} >> fake__echo {"text": "b"}'
+
+
+def parts_when(client, chat, ready):
+    deadline = time.time() + 8
+    while not ready(parts := path_of(client.state(chat))[-1]["parts"]):
+        assert time.time() < deadline, parts
+        time.sleep(0.02)
+    return parts
+
+
+@pytest.fixture
+def summing(fake_server):  # noqa: F811
+    allow(fake_server, "echo")
+    fake_server.call("PATCH", "/api/settings", {"summaries": True})
+    return fake_server
+
+
+def test_thoughts_and_work_are_summed_up(summing, requests):
+    chat = summing.new_chat()
+    summing.send(chat, WORK)
+    parts = parts_when(summing, chat, lambda p: p[0].get("worked"))
+    assert [p["type"] for p in parts] == ["reasoning", "tool", "reasoning", "tool", "text"]
+    assert parts[0]["summary"] == parts[2]["summary"] == "I worked out what the lamp is for."
+    assert parts[0]["worked"] == {"text": "Echoed the words back", "steps": 4}
+    thought, _, work = (r["messages"][-1]["content"] for r in requests[-3:])
+    assert "should call the echo tool" in thought and WORK[:30] in thought
+    assert "Used echo" in work and "I worked out" in work and "echo: a" not in work  # Results are not read.
+    assert requests[-1]["reasoning_effort"] == "none" and "tools" not in requests[-1]
+    before = len(requests)
+    summing.send(chat, "hello")
+    time.sleep(0.3)
+    assert len(requests) == before + 1  # Not made twice, and never sent with the chat.
+    assert "worked out" not in json.dumps(requests[-1])
+    data = summing.http.get(f"/api/chats/{chat}/export.json").json()
+    copy = summing.call("POST", "/api/chats/import", data)["id"]
+    assert path_of(summing.state(copy))[1]["parts"][0]["worked"]["steps"] == 4
+
+
+def test_another_model_and_doing_it_again(summing, requests):
+    summing.call("PATCH", "/api/settings", {"summary_model": "fake-restart"})
+    chat = summing.new_chat()
+    reply = summing.send(chat, WORK)
+    parts_when(summing, chat, lambda p: p[0].get("worked"))
+    assert {r["model"] for r in requests[-3:]} == {"fake-restart"} and requests[0]["model"] == "fake-good"
+    before = len(requests)
+    summing.call("POST", f"/api/messages/{reply}/summarise", expect=202)
+    parts_when(summing, chat, lambda p: p[0].get("worked"))
+    assert len(requests) == before + 3
+    summing.call("PATCH", "/api/settings", {"summary_tokens": 100}, expect=400)
+
+
+def test_short_thoughts_and_turned_off(summing, requests):
+    summing.send(summing.new_chat(), "think field")
+    time.sleep(0.2)
+    assert len(requests) == 1
+    summing.call("PATCH", "/api/settings", {"summaries": False})
+    summing.send(summing.new_chat(), WORK)
+    time.sleep(0.2)
+    assert len(requests) == 4
+
+
+def suggest(client, chat, **body):
+    with client.http.stream("POST", f"/api/chats/{chat}/suggest-title", json=body) as r:
+        assert r.status_code == 200
+        return [json.loads(line[5:]) for line in r.iter_lines() if line.startswith("data:")]
+
+
+def test_title_suggestion_saves_nothing(client, requests):
+    chat = client.new_chat()
+    for text in ("first question", "in between", "last question"):
+        client.send(chat, text)
+    before = client.state(chat)
+    events = suggest(client, chat)
+    assert events[0]["type"] == "ask" and events[-1] == {"type": "title", "title": "A fresh name"}
+    asked = events[0]["messages"][-1]["content"]
+    assert "first question" in asked and "You said: last question" in asked and "in between" not in asked
+    assert suggest(client, chat, avoid=["A fresh name"])[-1]["title"] == "A second name"
+    assert client.state(chat) == before
+    assert suggest(client, client.new_chat())[-1]["type"] == "error"
+    assert client.http.post("/api/chats/nope/suggest-title", json={}).status_code == 404
+
+
+def test_only_one_exchange_is_not_repeated():
+    path = [{"role": "user", "parts": [{"type": "text", "text": "hi"}]}, {"role": "assistant", "parts": [{"type": "text", "text": "x" * 9000}]}]
+    asked = titles.ask_about(path, [])[-1]["content"]
+    assert "Latest" not in asked and len(asked) < 2600
+
+
+def test_runs_and_shorten():
+    kinds = lambda *k: [{"type": t} for t in k]  # noqa: E731
+    assert summaries.runs(kinds("reasoning", "tool", "text", "tool", "text")) == [(0, 2), (3, 4)]
+    assert summaries.runs(kinds("text", "tool", "reasoning")) == [(1, 3)]
+    short = summaries.shorten("a" * 9000 + "end", 500)
+    assert len(short) < 1900 and short.endswith("end")
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("**Summary:** I looked.", "I looked."), ("“I looked.”", "I looked."), ("```x", None), ("  ", None), ("- I looked\n at it", "I looked at it"),
+])
+def test_clean(text, expected):
+    assert summaries.clean(text, 100) == expected
