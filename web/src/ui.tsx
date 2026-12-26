@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 
 type IconButtonProps = { icon: IconName; label: string; size?: number } & ButtonHTMLAttributes<HTMLButtonElement>;
@@ -99,5 +99,62 @@ export function CopyButton({ text, label = "Copy" }: { text: () => string; label
   return (
     <IconButton icon={copied ? "check" : "copy"} label={copied ? "Copied" : label}
       onClick={() => navigator.clipboard.writeText(text()).then(() => setCopied(true), () => {})} />
+  );
+}
+
+export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
+}
+
+export function Switch({ label, hint, checked, disabled, onChange }: {
+  label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className={`switch-row ${disabled ? "disabled" : ""}`}>
+      <label htmlFor={id}>{label}</label>
+      <input id={id} type="checkbox" role="switch" checked={checked} disabled={disabled} aria-describedby={hint && `${id}-hint`} onChange={(e) => onChange(e.target.checked)} />
+      {hint && <small id={`${id}-hint`}>{hint}</small>}
+    </div>
+  );
+}
+
+/** A few options side by side. Radio buttons underneath, so the arrow keys work. */
+export function Choice<T extends string>({ label, options, value, onChange }: {
+  label: string; options: Record<T, string>; value: T; onChange: (value: T) => void;
+}) {
+  const name = useId();
+  return (
+    <fieldset className="choice">
+      <legend>{label}</legend>
+      <div>
+        {(Object.entries(options) as [T, string][]).map(([id, text]) => (
+          <label key={id}><input type="radio" name={name} checked={value === id} onChange={() => onChange(id)} /><span>{text}</span></label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+export function Slider({ label, value, min, max, step = 1, show, onChange }: {
+  label: string; value: number; min: number; max: number; step?: number; show: (value: number) => string; onChange: (value: number) => void;
+}) {
+  return (
+    <label className="field slider">
+      <span>{label}<output>{show(value)}</output></span>
+      <input type="range" aria-label={label} aria-valuetext={show(value)} min={min} max={max} step={step} value={value}
+        style={{ "--done": `${((value - min) / (max - min)) * 100}%` } as React.CSSProperties} onChange={(e) => onChange(e.target.valueAsNumber)} />
+    </label>
+  );
+}
+
+/** An image that opens large. */
+export function Picture({ src, alt }: { src: string; alt: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="picture" title="Open large" onClick={() => setOpen(true)}><img src={src} alt={alt} /></button>
+      {open && <Dialog title={alt} onClose={() => setOpen(false)} wide><img className="large" src={src} alt={alt} /></Dialog>}
+    </>
   );
 }

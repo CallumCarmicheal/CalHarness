@@ -59,6 +59,29 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
 - Sizes are estimates, corrected by the last real count from LM Studio (`context.scale`).
 - `SidePanel.tsx` moves a block instead of copying it, so a form exists once.
 
+## Look and settings
+
+- `appearance.ts` holds every option on the Appearance page, checks saved values, and turns them into CSS variables.
+  All colours in `styles.css` come from `--hue`, `--tint`, `--dark` and `--pick`. To add an option: a field there, a
+  control in `AppearancePage.tsx`, and a variable or `data-` attribute used by `styles.css`.
+- OpenUI writes font and size into each text token, so `openuiText()` rewrites them from OpenUI's own stylesheet.
+- The settings are saved on the server (`appearance`), and copied to the browser so the page does not flash at start.
+- The user's own CSS is applied last. `/?safe` leaves it out.
+- Grid columns that hold text are `minmax(0, 1fr)`. A plain `1fr` or `auto` grows with a long line, which is how the
+  Tools dialog came to scroll sideways. `test_browser_look.py` checks the dialogs for this.
+
+## Titles, thinking time, images for the model, edited results
+
+- `titles.py`: after a reply, the title is asked for as one more question at the end of the same chat, with thinking
+  off where the model allows it. LM Studio has the chat cached, so only that question is read. Pasting the texts into
+  a separate request would be read from the start and could push the chat out of the cache. The question and answer are
+  not saved. A new message cancels a title in progress; it is tried again after the next reply, up to 6 messages.
+  `chats.title_auto`: 1 no title, 2 first message used as the title, 0 named by the user or the model.
+- A reasoning part has `seconds` once it is finished.
+- Images from any tool go to the model inside the tool result, at most 1024 px (`pictures.py`), and are sent the same way
+  every time so the cache stays valid. `view_images` is only offered to models that can see.
+- The user can edit a tool result. The part keeps the first real one in `original`. The model only gets the edit.
+
 ## Security rules
 
 - Bind to 127.0.0.1. Check `Host`. State changes need same-origin `Origin` + JSON.

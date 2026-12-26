@@ -158,7 +158,12 @@ async def completions(request: Request):
         steps = [spec.removeprefix("loop ")] * (done + 1) if spec.startswith("loop ") else spec.split(" >> ")
         if done < len(steps):
             return StreamingResponse(tool_calls(steps[done].split(" ;; ")), media_type="text/event-stream")
-        full = "Tool said: " + " | ".join(m["content"] for m in after if m["role"] == "tool")
+        full = "Tool said: " + " | ".join(text_of(m["content"]) for m in after if m["role"] == "tool")
+        full += "".join(f" [saw {n} images]" for m in after if isinstance(m["content"], list) and (n := len(m["content"]) - 1))
+
+    if prompt.startswith("Write a title"):
+        asked = text_of(messages[-3]["content"] if len(messages) > 2 else "")
+        full = "" if "untitled" in asked else '**Title:** "A smart name."\n\nmore'
 
     if prompt.startswith("what do you see"):
         content = last["content"] if isinstance(last["content"], list) else []
@@ -183,6 +188,8 @@ async def completions(request: Request):
         }.get(behaviour, rest)
     elif "think field" in prompt:
         reasoning = "First I consider the question."
+    elif "long thoughts" in prompt:
+        tagged = "<think>" + " ".join(f"Thought {i}. The lamp turned slowly over the water while the keeper wrote." for i in range(1, 13)) + "</think>\n\n"
     elif "think tag" in prompt:
         tagged = "<think>Tagged thoughts here.</think>\n\n"
     elif "think bare" in prompt:
@@ -231,7 +238,7 @@ async def native_models(request: Request):
         {
             "type": "llm", "key": name, "display_name": name.replace("-", " ").title(),
             "loaded_instances": [{"id": name, "config": {"context_length": 8192}}],
-            "max_context_length": 32768, "capabilities": {"vision": True, "trained_for_tool_use": True},
+            "max_context_length": 32768, "capabilities": {"vision": True, "trained_for_tool_use": True, "reasoning": {"allowed_options": ["off", "on"]}},
         } for name in MODELS
     ] + [{"type": "embedding", "key": "embed", "display_name": "Embed", "loaded_instances": []}]})
 

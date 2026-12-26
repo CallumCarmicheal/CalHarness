@@ -41,6 +41,8 @@ DEFAULT_SETTINGS = {
     "load_remote_images": True,
     "image_folders": [pictures_folder()],
     "lmstudio_token": "",
+    "smart_titles": True,
+    "appearance": {},  # Belongs to the page, which checks it when reading.
     "max_steps": 20,
     "tool_timeout": 120,
     "tool_result_limit": 30000,

@@ -1,8 +1,11 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo } from "react";
+import type { Appearance } from "./appearance";
 import { Attachments } from "./Attachments";
+import { Editor } from "./Editor";
 import { Reply } from "./Reply";
+import { Thinking } from "./Thinking";
 import { plainText } from "./tree";
-import type { Attachment, Message, Model, TextPart } from "./types";
+import type { Attachment, Message, Model } from "./types";
 import { ToolCard } from "./ToolCard";
 import { CopyButton, IconButton, Menu } from "./ui";
 
@@ -30,62 +33,13 @@ type Props = {
   editing: boolean;
   models: Model[];
   panel: string | null;
+  thinking: Appearance["thinking"];
+  showModel: boolean;
   actions: MessageActions;
 };
 
-function Editor({ message, actions }: { message: Message; actions: MessageActions }) {
-  const editable = message.parts.map((p, i) => ({ p, i })).filter((x): x is { p: TextPart; i: number } => x.p.type === "text");
-  const fields = editable.length ? editable.map(({ p, i }) => ({ i, text: p.text })) : [{ i: message.parts.length, text: "" }];
-  const [texts, setTexts] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.i, f.text])));
-  const box = useRef<HTMLDivElement>(null);
-  const mine = message.role === "user";
-
-  useEffect(() => {
-    const first = box.current?.querySelector("textarea");
-    first?.focus();
-    first?.setSelectionRange(first.value.length, first.value.length);
-  }, []);
-
-  const save = async (regenerate: boolean) => {
-    if (await actions.edit(message, texts, regenerate)) actions.setEditing(null);
-  };
-  return (
-    <div className="editor" ref={box} onKeyDown={(e) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        actions.setEditing(null);
-      } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault();
-        void save(mine);
-      }
-    }}>
-      {fields.map((f) => (
-        <textarea key={f.i} aria-label="Message text" value={texts[f.i]} spellCheck={mine}
-          onChange={(e) => setTexts({ ...texts, [f.i]: e.target.value })} />
-      ))}
-      <div className="editor-buttons">
-        {mine && <button type="button" className="primary" onClick={() => save(true)}>Save and regenerate</button>}
-        <button type="button" className={mine ? "" : "primary"} onClick={() => save(false)}>Save</button>
-        <button type="button" onClick={() => actions.setEditing(null)}>Cancel</button>
-        <span className="hint">
-          {mine ? "Regenerating keeps the old version. Save changes this one." : "The model will see your edited text."}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function Reasoning({ text, live }: { text: string; live: boolean }) {
-  return (
-    <details className="reasoning">
-      <summary>{live ? "Thinking…" : "Reasoning"}</summary>
-      <div>{text.trim()}</div>
-    </details>
-  );
-}
-
 const WAITING: Record<NonNullable<Message["phase"]>, string> = {
-  waiting: "Waiting for the model…", thinking: "Thinking…", calling: "Preparing a tool call…", writing: "", approval: "", tool: "",
+  waiting: "Waiting for the model…", thinking: "", calling: "Preparing a tool call…", writing: "", approval: "", tool: "",
 };
 
 function Outcome({ message }: { message: Message }) {
@@ -109,13 +63,13 @@ function Outcome({ message }: { message: Message }) {
 
 function Stats({ message }: { message: Message }) {
   const { usage } = message;
-  const bits = [message.model];
+  const bits: string[] = [];
   if (usage?.completion_tokens) bits.push(`${usage.estimated ? "~" : ""}${usage.completion_tokens} tokens`);
   if (usage?.tokens_per_second) bits.push(`${usage.tokens_per_second} tok/s`);
-  return <span className="stats">{bits.filter(Boolean).join(" · ")}</span>;
+  return <span className="stats">{bits.join(" · ")}</span>;
 }
 
-export const MessageView = memo(function MessageView({ message, versions, isLast, busy, editing, models, panel, actions }: Props) {
+export const MessageView = memo(function MessageView({ message, versions, isLast, busy, editing, models, panel, thinking, showModel, actions }: Props) {
   const live = message.status === "streaming";
   const mine = message.role === "user";
   const at = versions.indexOf(message.id);
@@ -123,6 +77,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
 
   return (
     <article className={`message ${message.role}`} data-message-id={message.id} aria-label={mine ? "You" : "Assistant"} aria-busy={live}>
+      {!mine && showModel && message.model && <div className="model-name">{message.model}</div>}
       {editing ? <Editor message={message} actions={actions} /> : (
         <div className="content">
           {!!message.usage?.context_changed?.length && (
@@ -131,15 +86,15 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
           {!!message.usage?.left_out && <div className="hint">The first {message.usage.left_out} messages of this chat no longer fit and were left out of this request.</div>}
           <Attachments files={message.parts.filter((p): p is Attachment => p.type === "image" || p.type === "file")} />
           {message.parts.map((part, i) => {
-            if (part.type === "reasoning") return <Reasoning key={i} text={part.text} live={live && i === lastPart} />;
+            if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} live={live && i === lastPart && part.seconds === undefined} look={thinking} />;
             if (part.type === "context" && !part.at)
-              return <details key={i} className="reasoning"><summary>Sent with the button</summary><div>{part.text}</div></details>;
+              return <details key={i} className="aside"><summary>Sent with the button</summary><div>{part.text}</div></details>;
             if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, decision) => actions.decide(message.chat_id, call, decision)} />;
             if (part.type !== "text") return null;
             return mine ? <div key={i} className="plain">{part.text}</div> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} panel={panel} />;
           })}
           {live && (
-            <div className="waiting" role="status">{WAITING[message.phase ?? "waiting"]}</div>
+            <div className="waiting" role="status"><span className="shimmer">{WAITING[message.phase ?? "waiting"]}</span></div>
           )}
           {!live && !mine && <Outcome message={message} />}
         </div>

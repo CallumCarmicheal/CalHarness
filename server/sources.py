@@ -16,7 +16,7 @@ class Sources:
     def __init__(self, db: Database, config: Config):
         self.db = db
         self.host = McpHost(db, config.mcp_path)
-        self.builtin: dict[str, Source] = {s.id: s for s in (LocalImages(self._image_folders),)}
+        self.builtin: dict[str, Source] = {s.id: s for s in (LocalImages(self._image_folders, config.media_dir),)}
 
     async def _image_folders(self) -> list[str]:
         return (await self.db.run(store.get_settings))["image_folders"]

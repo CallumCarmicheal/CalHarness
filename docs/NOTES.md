@@ -49,6 +49,13 @@
 - The model cannot find file names by itself until `list_images` exists (stage 4).
 - `scripts/openui_lint.py` is a structural check only. The browser uses the real parser.
 
+## Titles and images in tool results (26 Dec 2026, real model)
+
+- LM Studio accepts a content list with images in a `tool` message, and the model sees them.
+- `reasoning_effort: "none"` turns thinking off for a request: a title took 4 s and 5 tokens, against 15 s and 228.
+  Models that allow it list `off` in `capabilities.reasoning.allowed_options`.
+- Asked for "the one with a house", the model listed 3 meaninglessly named images, viewed them and showed the right one.
+
 ## Tests
 
 - `.venv-dev` holds pytest and Playwright; `.venv` is the small runtime environment.

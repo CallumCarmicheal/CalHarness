@@ -153,7 +153,7 @@ def test_request_building_from_parts():
         {"role": "assistant", "parts": []},
         {"role": "user", "parts": [text("again")]},
     ]
-    messages = build_messages(path, "Sys", load_image=lambda url: url)
+    messages = build_messages(path, "Sys", load_image=lambda url, side: url)
     assert [m["role"] for m in messages] == ["system", "user", "assistant", "tool", "tool", "assistant", "user"]
     assert messages[1]["content"][2] == {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}
     assert [c["id"] for c in messages[2]["tool_calls"]] == ["c1", "c2"]

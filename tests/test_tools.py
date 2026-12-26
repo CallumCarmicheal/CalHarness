@@ -254,3 +254,20 @@ def test_image_tool_in_a_chat(client, tmp_path):
     part = wait_part(client, chat, reply, "approval")
     client.call("POST", f"/api/chats/{chat}/approve", {"call_id": part["call_id"], "decision": "once"})
     assert "p/cat.png" in text_of(path_of(client.wait(chat))[-1])
+
+
+def test_a_tool_result_can_be_edited(fake_server, requests):
+    client = fake_server
+    allow(client, "echo")
+    chat = client.new_chat()
+    reply = client.send(chat, 'call fake__echo {"text": "wrong"}')
+    at = next(i for i, p in enumerate(client.message(chat, reply)["parts"]) if p["type"] == "tool")
+    edit = lambda text: client.call("PATCH", f"/api/messages/{reply}", {"texts": {str(at): text}})  # noqa: E731
+    edit("right")
+    edit("right again")
+    part = client.message(chat, reply)["parts"][at]
+    assert (part["result"], part["original"]) == ("right again", "echo: wrong")
+    client.send(chat, "next")
+    assert [m["content"] for m in requests[-1]["messages"] if m["role"] == "tool"] == ["right again"]
+    edit("echo: wrong")
+    assert "original" not in client.message(chat, reply)["parts"][at]

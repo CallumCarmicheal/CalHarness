@@ -8,10 +8,16 @@ from typing import Any
 
 from .llm import SAMPLING_KEYS
 
-LoadImage = Callable[[str], str | None]  # From the address in the app to one the model can read.
+# From the address in the app and the longest edge to an address the model can read, or None if it cannot see it.
+LoadImage = Callable[[str, int], str | None]
+ATTACHED_SIDE, TOOL_SIDE = 2048, 1024
 
 
-def assistant_messages(parts: list[dict]) -> list[dict[str, Any]]:
+def no_images(url: str, side: int) -> None:
+    return None
+
+
+def assistant_messages(parts: list[dict], load_image: LoadImage = no_images) -> list[dict[str, Any]]:
     """One stored reply can hold several model turns. Reasoning is never sent back."""
     out: list[dict[str, Any]] = []
     text, calls, results, step = "", [], [], None
@@ -39,7 +45,10 @@ def assistant_messages(parts: list[dict]) -> list[dict[str, Any]]:
                 "id": part["call_id"], "type": "function",
                 "function": {"name": part["name"], "arguments": json.dumps(part.get("args") or {}, ensure_ascii=False)},
             })
-            content = part.get("result") or "This call did not finish."
+            content: str | list[dict] = part.get("result") or "This call did not finish."
+            seen = [data for url in part.get("images", []) if (data := load_image(url, TOOL_SIDE))]
+            if seen:
+                content = [{"type": "text", "text": content}, *({"type": "image_url", "image_url": {"url": data}} for data in seen)]
             results.append({"role": "tool", "tool_call_id": part["call_id"], "content": content})
     flush()
     return out
@@ -52,7 +61,7 @@ def _user_part(part: dict, load_image: LoadImage) -> list[dict]:
         name = part["name"].replace('"', "'")
         return [{"type": "text", "text": f'<file name="{name}">\n{part["text"]}\n</file>'}]
     if part["type"] == "image":
-        data = load_image(part["url"])
+        data = load_image(part["url"], ATTACHED_SIDE)
         # The address lets the model show the image again in its reply.
         label = f"[Image: {part.get('name') or 'unnamed'}. Its address for an openui-lang block: {part['url']}]"
         if not data:
@@ -61,7 +70,7 @@ def _user_part(part: dict, load_image: LoadImage) -> list[dict]:
     return [{"type": "text", "text": part["text"]}]
 
 
-def user_content(parts: list[dict], context: bool = True, load_image: LoadImage = lambda url: None) -> str | list[dict]:
+def user_content(parts: list[dict], context: bool = True, load_image: LoadImage = no_images) -> str | list[dict]:
     """Timed facts are left out when the user has turned them off. Context from a pressed button stays."""
     kept = [p for p in parts if context or not (p["type"] == "context" and p.get("at"))]
     out = [item for p in kept for item in _user_part(p, load_image)]
@@ -73,12 +82,12 @@ def _as_list(content: str | list[dict]) -> list[dict]:
 
 
 def build_messages(
-    path: list[dict], system_prompt: str, context: bool = True, load_image: LoadImage = lambda url: None,
+    path: list[dict], system_prompt: str, context: bool = True, load_image: LoadImage = no_images,
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] if system_prompt.strip() else []
     for message in path:
         if message["role"] == "assistant":
-            out.extend(assistant_messages(message["parts"]))
+            out.extend(assistant_messages(message["parts"], load_image))
             continue
         content = user_content(message["parts"], context, load_image)
         if not content:

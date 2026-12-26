@@ -25,6 +25,7 @@ class Tool:
     name: str
     description: str
     schema: dict[str, Any]
+    needs_vision: bool = False  # Only offered to models that can see.
 
 
 @dataclass
@@ -32,6 +33,7 @@ class ToolResult:
     text: str
     images: list[tuple[bytes, str]] = field(default_factory=list)  # Data and media type.
     error: bool = False
+    captioned: bool = False  # The text already says what each image is.
 
 
 class Source(Protocol):
@@ -115,8 +117,8 @@ class SourceView:
 class Toolbox:
     """The tools of one chat, split into those sent in full and those listed by name."""
 
-    def __init__(self, sources: list[tuple[Source, Options]], denied: set[tuple[str, str]], context_length: int | None):
-        chosen = [(s, o, [t for t in s.tools() if (s.id, t.name) not in denied]) for s, o in sources]
+    def __init__(self, sources: list[tuple[Source, Options]], denied: set[tuple[str, str]], context_length: int | None, vision: bool = True):
+        chosen = [(s, o, [t for t in s.tools() if (s.id, t.name) not in denied and (vision or not t.needs_vision)]) for s, o in sources]
         self.all = api_names(t for _, _, tools in chosen for t in tools)
         views = {}
         for source, options, tools in chosen:

@@ -1,4 +1,4 @@
-export type TextPart = { type: "text" | "reasoning"; text: string };
+export type TextPart = { type: "text" | "reasoning"; text: string; /** How long the model thought. */ seconds?: number };
 export type ToolPart = {
   type: "tool";
   call_id: string;
@@ -11,6 +11,8 @@ export type ToolPart = {
   tool?: string;
   status: "waiting" | "approval" | "running" | "done" | "error" | "denied" | "cancelled";
   result?: string;
+  /** The real result, when the user has edited it. */
+  original?: string;
   full_length?: number;
   images?: string[];
   seconds?: number;
@@ -80,6 +82,8 @@ export type Settings = {
   turn_context: boolean;
   image_folders: string[];
   lmstudio_token: string;
+  smart_titles: boolean;
+  appearance: object;
   max_steps: number;
   tool_timeout: number;
   tool_result_limit: number;
@@ -120,7 +124,7 @@ export type SearchHit = { chat_id: string; title: string; messages: { id: string
 export type ServerEvent =
   | { type: "state"; chat: Chat; messages: Message[]; running: string | null }
   | { type: "delta"; message_id: string; index: number; kind: "text" | "reasoning"; text: string }
-  | { type: "part"; message_id: string; index: number; part: ToolPart }
+  | { type: "part"; message_id: string; index: number; part: Part }
   | { type: "phase"; message_id: string; phase: Message["phase"] }
   | { type: "notice"; message_id: string; text: string }
   | { type: "deleted" };

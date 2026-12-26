@@ -1,12 +1,20 @@
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { SearchResults } from "./SearchResults";
 import type { Chat } from "./types";
 import { Icon } from "./icons";
 import { IconButton } from "./ui";
 
-export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onSettings, onTools, onImport }: {
+/** The list is already in this order: pinned first, then by last use. */
+function groupOf(chat: Chat): string {
+  if (chat.pinned) return "Pinned";
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const days = Math.ceil((midnight - chat.updated_at) / 86_400_000);
+  return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days <= 7 ? "Last 7 days" : days <= 30 ? "Last 30 days" : "Older";
+}
+
+export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, grouped }: {
   chats: Chat[]; current: string | null; onOpen: (id: string, messageId?: string) => void; onNew: () => void;
-  onRename: (chat: Chat, title: string) => void; onPin: (chat: Chat) => void; onDelete: (chat: Chat) => void; onSettings: () => void; onTools: () => void; onImport: (file: File) => void;
+  onRename: (chat: Chat, title: string) => void; onPin: (chat: Chat) => void; onDelete: (chat: Chat) => void; onImport: (file: File) => void; grouped: boolean;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -17,12 +25,18 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
   };
   return (
     <nav className="sidebar" aria-label="Chats">
-      <button type="button" className="new-chat" title="New chat (Alt+N)" onClick={onNew}>New chat</button>
+      <header>
+        <h2>Chats</h2>
+        <IconButton icon="upload" label="Import a chat" onClick={() => picker.current!.click()} />
+        <IconButton icon="plus" label="New chat (Alt+N)" onClick={onNew} />
+      </header>
       <input type="search" aria-label="Search chats" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); } }} />
       {query.trim() ? <SearchResults query={query.trim()} onOpen={onOpen} /> : <ul>
-        {chats.map((chat) => (
-          <li key={chat.id} className={chat.id === current ? "current" : ""}>
+        {chats.map((chat, i) => (
+          <Fragment key={chat.id}>
+          {grouped && groupOf(chat) !== (i ? groupOf(chats[i - 1]) : null) && <li className="group-name">{groupOf(chat)}</li>}
+          <li className={chat.id === current ? "current" : ""}>
             {renaming === chat.id ? (
               <input aria-label="Chat title" defaultValue={chat.title} autoFocus onFocus={(e) => e.target.select()}
                 onBlur={(e) => finish(chat, e.target.value)}
@@ -48,13 +62,11 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
               </>
             )}
           </li>
+          </Fragment>
         ))}
       </ul>}
       <input ref={picker} type="file" accept=".json,application/json" hidden aria-label="Chat file to import"
         onChange={(e) => { if (e.target.files?.[0]) onImport(e.target.files[0]); e.target.value = ""; }} />
-      <button type="button" className="settings-link" onClick={() => picker.current!.click()}>Import a chat</button>
-      <button type="button" className="settings-link" onClick={onTools}>Tools</button>
-      <button type="button" className="settings-link" onClick={onSettings}>Settings</button>
     </nav>
   );
 }

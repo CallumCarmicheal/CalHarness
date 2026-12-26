@@ -35,9 +35,9 @@ function savedFiles(key: string): Attachment[] {
   }
 }
 
-export function Composer({ chatId, running, blind, size, onSend, onStop, onError }: {
+export function Composer({ chatId, running, blind, size, sendKey, onSend, onStop, onError }: {
   chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
-  onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void;
+  sendKey: "enter" | "ctrl"; onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void;
 }) {
   const key = `draft:${chatId ?? "new"}`;
   const [text, setText] = useState(() => sessionStorage.getItem(key) ?? "");
@@ -121,35 +121,33 @@ export function Composer({ chatId, running, blind, size, onSend, onStop, onError
     + files.reduce((n, f) => n + (f.type === "image" ? IMAGE_TOKENS : f.text.length / CHARS_PER_TOKEN), 0);
 
   return (
-    <>
       <form className={`composer ${dragging ? "dragging" : ""}`} onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <Attachments files={files} onRemove={(at) => setFiles(files.filter((_, i) => i !== at))} />
         {blind && files.some((f) => f.type === "image") && <p className="hint">This model cannot see images. It is only told their names.</p>}
         {uploading > 0 && <p className="hint" role="status">Adding {uploading === 1 ? "a file" : `${uploading} files`}…</p>}
+        <textarea ref={box} id="composer" rows={1} value={text} autoFocus aria-label="Message" placeholder={dragging ? "Drop to attach" : "Write a message"}
+          onChange={(e) => change(e.target.value)}
+          onPaste={(e) => {
+            // Copied cells and pages come with a picture of themselves; their text is what is wanted.
+            if (!e.clipboardData.files.length || e.clipboardData.types.includes("text/plain")) return;
+            e.preventDefault();
+            void add([...e.clipboardData.files]);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (sendKey === "enter" ? !e.shiftKey : e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void send();
+            }
+          }} />
         <div className="composer-row">
           <input ref={picker} type="file" multiple hidden aria-label="Files to attach"
             onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
           <IconButton icon="clip" label="Attach images or text files" className="attach" onClick={() => picker.current!.click()} />
-          <textarea ref={box} id="composer" rows={1} value={text} autoFocus aria-label="Message" placeholder={dragging ? "Drop to attach" : "Write a message"}
-            onChange={(e) => change(e.target.value)}
-            onPaste={(e) => {
-              // Copied cells and pages come with a picture of themselves; their text is what is wanted.
-              if (!e.clipboardData.files.length || e.clipboardData.types.includes("text/plain")) return;
-              e.preventDefault();
-              void add([...e.clipboardData.files]);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                void send();
-              }
-            }} />
+          <Meter size={size} draft={Math.round(draft)} />
           {running
             ? <IconButton icon="stop" label="Stop (Esc)" className="round" onClick={onStop} />
-            : <IconButton icon="send" label="Send (Enter)" className="round" type="submit" disabled={!ready} size={18} />}
+            : <IconButton icon="send" label={sendKey === "enter" ? "Send (Enter)" : "Send (Ctrl+Enter)"} className="round" type="submit" disabled={!ready} size={18} />}
         </div>
       </form>
-      <Meter size={size} draft={Math.round(draft)} />
-    </>
   );
 }

@@ -11,11 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import attachments, context, media, store
+from . import attachments, context, media, store, titles
 from .continuation import instruction, judge
 from .db import Database
 from .llm import LLMError, LMStudio
-from .prompt import assistant_messages, build_messages, sampling_params
+from .prompt import LoadImage, assistant_messages, build_messages, no_images, sampling_params
 from .sources import Sources
 from .tools import Toolbox, ToolError, cut, parse_args
 
@@ -40,6 +40,7 @@ class Run:
         self.task: asyncio.Task | None = None
         self.stopping = False
         self.saved_at = 0.0
+        self.thinking_since: float | None = None
         self.left_out = 0  # Old messages that no longer fit.
         self.approvals: dict[str, asyncio.Future[bool]] = {}  # By call id.
 
@@ -110,6 +111,7 @@ class Agent:
         self.db, self.llm, self.sources, self.media_dir = db, llm, sources, media_dir
         self.models: dict[str, dict[str, Any]] = {}  # Last known, by id.
         self.runs: dict[str, Run] = {}
+        self.titles: dict[str, asyncio.Task] = {}  # Titles being written, by chat.
         self.locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.subscribers: defaultdict[str, set[asyncio.Queue]] = defaultdict(set)
 
@@ -174,6 +176,8 @@ class Agent:
     def start(self, message: dict[str, Any], resume: bool = False) -> None:
         """Begin writing into an assistant message. The caller holds the chat's lock."""
         self.ensure_idle(message["chat_id"])
+        if title := self.titles.pop(message["chat_id"], None):
+            title.cancel()  # The reply comes first. The title gets another chance after it.
         run = Run(message)
         self.runs[run.chat_id] = run
         run.task = asyncio.create_task(self._run(run, message, resume))
@@ -189,7 +193,7 @@ class Agent:
         return True
 
     async def shutdown(self) -> None:
-        tasks = [r.task for r in self.runs.values() if r.task]
+        tasks = [r.task for r in self.runs.values() if r.task] + list(self.titles.values())
         for task in tasks:
             task.cancel()
         if tasks:
@@ -231,16 +235,56 @@ class Agent:
             return
         if run.notice:
             self.publish(run.chat_id, {"type": "notice", "message_id": run.message_id, "text": run.notice})
+        if outcome["status"] == "done" and run.chat_id not in self.runs:
+            self.titles[run.chat_id] = task = asyncio.create_task(self._title(run.chat_id, run.message_id))
+            task.add_done_callback(lambda t: self.titles.pop(run.chat_id) if self.titles.get(run.chat_id) is t else None)
+
+    async def _title(self, chat_id: str, message_id: str) -> None:
+        def read(c):
+            return store.get_settings(c), store.get_chat(c, chat_id), store.path_to(c, message_id), store.wants_title(c, chat_id)
+
+        try:
+            settings, chat, path, wanted = await self.db.run(read)
+            if not wanted or not settings["smart_titles"] or len(path) > titles.LATEST:
+                return
+            model = path[-1]["model"]
+            request, _ = await self.prepare(settings, chat, path, model)
+            await self.fit(request, [])
+            body = {**request.body, "max_tokens": 1500, "messages": [*request.history, {"role": "user", "content": titles.ASK}]}
+            if (await self.model(settings, model)).get("can_skip_thinking"):
+                body.update(max_tokens=60, reasoning_effort="none")
+            text = ""
+            async with asyncio.timeout(90):
+                async for kind, value in self.llm.stream(request.url, body):
+                    text += value if kind == "text" else ""
+            if title := titles.clean(text):
+                await self.db.run(store.smart_title, chat_id, title)
+                await self.publish_state(chat_id)
+        except (LLMError, TimeoutError, store.NotFound) as error:
+            log.info("No title was made: %s", error)  # The first message stays the title.
+        except Exception:
+            log.exception("Could not make a title")
 
     # --- writing ----------------------------------------------------------
 
     def _append(self, run: Run, kind: str, text: str) -> None:
         if not run.parts or run.parts[-1]["type"] != kind:
+            self._end_thought(run)
             run.parts.append({"type": kind, "text": ""})
+        if kind == "reasoning" and run.thinking_since is None:
+            run.thinking_since = time.monotonic()
         run.parts[-1]["text"] += text
         self.publish(run.chat_id, {
             "type": "delta", "message_id": run.message_id, "index": len(run.parts) - 1, "kind": kind, "text": text,
         })
+
+    def _end_thought(self, run: Run) -> None:
+        """Notes how long the model thought, once it does something else."""
+        if run.thinking_since is not None and run.parts and run.parts[-1]["type"] == "reasoning":
+            run.parts[-1]["seconds"] = round(run.parts[-1].get("seconds", 0) + time.monotonic() - run.thinking_since, 1)
+            self.publish(run.chat_id, {
+                "type": "part", "message_id": run.message_id, "index": len(run.parts) - 1, "part": dict(run.parts[-1])})
+        run.thinking_since = None
 
     async def _set_phase(self, run: Run, phase: str) -> None:
         if run.phase != phase:
@@ -279,6 +323,9 @@ class Agent:
             scale=context.scale(path), toolbox=toolbox, settings=settings,
         ), sections
 
+    def _loader(self, request: Request) -> LoadImage:
+        return (lambda url, side: attachments.data_url(self.media_dir, url, side)) if request.vision else no_images
+
     async def fit(self, request: Request, parts: list[dict[str, Any]]) -> int:
         """Fills in the history, without the oldest turns if they no longer fit. Returns how many messages that is."""
 
@@ -287,14 +334,16 @@ class Agent:
                 return build_messages(request.path[left_out:], request.system, request.settings["turn_context"], load)
 
             def measure(left_out: int) -> float:
-                messages = history(left_out, lambda url: "x" if request.vision else None) + assistant_messages(parts)
+                def stand_in(url: str, side: int) -> str | None:
+                    return "x" if request.vision else None
+
+                messages = history(left_out, stand_in) + assistant_messages(parts, stand_in)
                 return context.request_tokens(messages, request.body.get("tools", [])) * request.scale
 
             left_out = 0
             if length := request.context_length:
                 left_out = context.fit(request.path, measure, length - context.reply_room(length, request.body.get("max_tokens")))
-            request.history = history(
-                left_out, lambda url: attachments.data_url(self.media_dir, url) if request.vision else None)
+            request.history = history(left_out, self._loader(request))
             return left_out
 
         return await asyncio.to_thread(work)
@@ -307,7 +356,7 @@ class Agent:
         chosen = self.sources.for_chat(options, chat)
         known = await self.model(settings, model)
         denied = {key for key, policy in permissions.items() if policy == "deny"}
-        return Toolbox(chosen, denied, known.get("context_length"))
+        return Toolbox(chosen, denied, known.get("context_length"), known.get("vision") is not False)
 
     async def _context(self, run: Run, message: dict[str, Any]) -> Request:
         def read(c):
@@ -349,7 +398,7 @@ class Agent:
         await self._set_phase(run, "waiting")
         # Tool results can fill the context in the middle of a reply.
         run.left_out = await self.fit(request, run.parts)
-        messages = request.history + assistant_messages(run.parts)
+        messages = request.history + await asyncio.to_thread(assistant_messages, run.parts, self._loader(request))
         first = len(run.parts)
         stats, finish, calls = Stats(context.request_tokens(messages, request.body.get("tools", []))), None, ToolCalls()
         try:
@@ -362,9 +411,11 @@ class Agent:
                 elif kind == "retag":
                     for part in run.parts[first:]:
                         part["type"] = "reasoning"
+                    run.thinking_since = stats.first
                     await self.publish_state(run.chat_id)
                 elif kind == "tool":
                     stats.tick()
+                    self._end_thought(run)
                     calls.add(value)
                     await self._set_phase(run, "calling")
                 elif kind == "usage":
@@ -372,6 +423,7 @@ class Agent:
                 elif kind == "finish":
                     finish = value
         finally:
+            self._end_thought(run)
             run.usage = stats.result(run.usage, finish)
         return calls.finished()
 
@@ -443,6 +495,8 @@ class Agent:
             for data, kind in result.images:
                 url = await asyncio.to_thread(media.save, self.media_dir, data, kind)
                 images.append(url) if url else None
+                if result.captioned:
+                    continue
                 texts.append(f"[Image shown to the user. Its address for an openui-lang block: {url}]" if url else f"[an image that cannot be shown: {kind}]")
             text, status = "\n\n".join(texts) or "(no output)", "error" if result.error else "done"
             if images:
@@ -514,7 +568,8 @@ class Agent:
     async def _try_continue(self, run: Run, message: dict, method: str, undo: dict) -> dict[str, Any] | None:
         """Returns the outcome, or None when this method did not produce a continuation."""
         request = await self._context(run, message)
-        history = request.history + build_messages([message], "")
+        history = request.history + await asyncio.to_thread(
+            build_messages, [message], "", True, self._loader(request))
         if method == "instruction":
             history.append({"role": "user", "content": instruction(message["parts"][-1]["text"])})
         old = message["parts"][-1]["text"]

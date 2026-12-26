@@ -59,6 +59,7 @@ def test_form_is_sent_and_survives_a_reload(page, client):
     page.screenshot(path=SHOTS / "openui-form.png")
     expect(page.locator(".running-dot")).to_have_count(0)
     page.emulate_media(color_scheme="dark")
+    page.wait_for_timeout(500)  # OpenUI fades between themes.
     page.screenshot(path=SHOTS / "openui-form-dark.png")
     page.reload()
     expect(block(page).get_by_placeholder("City or country")).to_have_value("Rome")
@@ -146,6 +147,6 @@ def test_context_panel(page, client):
     page.get_by_role("button", name="Chat settings").click()
     page.get_by_label("Visual replies").select_option("off")
     page.get_by_role("button", name="Save").click()
-    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.get_by_role("button", name="Saved")).to_be_disabled()
     say(page, "two")
     finished(page, "Changed since the last reply: OpenUI instructions")

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import { applyAppearance, readAppearance, rememberedAppearance, type Appearance } from "./appearance";
 import { Composer } from "./Composer";
 import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
 import { ServersDialog } from "./ServersDialog";
-import { ChatDialog, ModelSelect, SettingsDialog, type Theme } from "./SettingsDialogs";
+import { ChatPanel, ModelSelect, SettingsDialog } from "./SettingsDialogs";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
@@ -15,6 +16,9 @@ import { useChat } from "./useChat";
 const chatInUrl = () => location.hash.match(/^#\/chat\/(\w+)$/)?.[1] ?? null;
 const NO_VERSIONS: string[] = [];
 
+/** Here the chat list lies over the chat, so it closes once a chat is chosen. */
+const narrow = () => innerWidth <= 720;
+
 export function App() {
   const [chatId, setChatId] = useState(chatInUrl);
   const [chats, setChats] = useState<Chat[]>([]);
@@ -23,10 +27,11 @@ export function App() {
   const [newModel, setNewModel] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const [dialog, setDialog] = useState<"settings" | "chat" | "context" | "tools" | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "context" | "tools" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("sidebar") !== "closed");
-  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("theme") as Theme) ?? "system");
+  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("sidebar") !== "closed" && !narrow());
+  const [look, setLook] = useState(rememberedAppearance);
+  const [chatPanel, setChatPanel] = useState(false);
   const [following, setFollowing] = useState(true);
   const [panel, setPanel] = useState<{ message: string; id: string } | null>(null);
   const [target, setTarget] = useState<string | null>(null);
@@ -62,7 +67,10 @@ export function App() {
 
   useEffect(() => {
     loadChats();
-    api<Settings>("GET", "/settings").then(setSettings, fail);
+    api<Settings>("GET", "/settings").then((s) => {
+      setSettings(s);
+      if (Object.keys(s.appearance).length) setLook(readAppearance(s.appearance));
+    }, fail);
   }, [loadChats, fail]);
   useEffect(() => {
     loadStatus();
@@ -77,11 +85,16 @@ export function App() {
     return () => clearInterval(timer);
   }, [othersRunning, loadChats]);
 
-  useEffect(() => {
-    if (theme === "system") delete document.documentElement.dataset.openuiTheme;
-    else document.documentElement.dataset.openuiTheme = theme;
-    localStorage.setItem("theme", theme);
-  }, [theme]);
+  useLayoutEffect(() => {
+    applyAppearance(look);
+    localStorage.setItem("appearance", JSON.stringify(look));
+  }, [look]);
+  const saving = useRef<number | undefined>(undefined);
+  const changeLook = (next: Appearance) => {
+    setLook(next);
+    clearTimeout(saving.current);
+    saving.current = window.setTimeout(() => void attempt(api("PATCH", "/settings", { appearance: next })), 400);
+  };
   useEffect(() => localStorage.setItem("sidebar", sidebarOpen ? "open" : "closed"), [sidebarOpen]);
   useEffect(() => { document.title = state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null]);
   useEffect(() => {
@@ -114,7 +127,7 @@ export function App() {
     setEditing,
     decide: (chat, call_id, decision) => attempt(api("POST", `/chats/${chat}/approve`, { call_id, decision })),
     send: (text, context) => sendRef.current(text, [], context),
-    openPanel: setPanel,
+    openPanel: (block) => { setPanel(block); if (block) setChatPanel(false); },
     openLink: (url) => {
       let target: URL | null = null;
       try { target = new URL(url); } catch { /* handled below */ }
@@ -220,8 +233,14 @@ export function App() {
 
   return (
     <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
+      <div className="rail" role="toolbar" aria-label="App" aria-orientation="vertical">
+        <IconButton icon="chats" size={19} label={sidebarOpen ? "Hide chats" : "Show chats"} aria-pressed={sidebarOpen} onClick={() => setSidebarOpen(!sidebarOpen)} />
+        {!sidebarOpen && <IconButton icon="plus" size={19} label="New chat (Alt+N)" onClick={newChat} />}
+        <IconButton icon="tools" size={19} label="Tools" onClick={() => setDialog("tools")} />
+        <IconButton icon="gear" size={19} label="Settings" onClick={() => setDialog("settings")} />
+      </div>
       {sidebarOpen && (
-        <Sidebar chats={chats} current={chatId} onOpen={(id, message) => void openHit(id, message)} onImport={importChat} onNew={newChat} onSettings={() => setDialog("settings")} onTools={() => setDialog("tools")}
+        <Sidebar chats={chats} current={chatId} onOpen={(id, message) => { if (narrow()) setSidebarOpen(false); void openHit(id, message); }} onImport={importChat} onNew={() => { if (narrow()) setSidebarOpen(false); newChat(); }} grouped={look.groupChats}
           onRename={(c, title) => void attempt(api("PATCH", `/chats/${c.id}`, { title }).then(loadChats))}
           onPin={(c) => void attempt(api("PATCH", `/chats/${c.id}`, { pinned: !c.pinned }).then(loadChats))}
           onDelete={(c) => setConfirm({
@@ -231,16 +250,17 @@ export function App() {
       )}
       <main>
         <header className="topbar">
-          <IconButton icon="menu" label={sidebarOpen ? "Hide chats" : "Show chats"} onClick={() => setSidebarOpen(!sidebarOpen)} />
           <h1>{state?.chat.title ?? (loading ? "" : "New chat")}</h1>
           <ModelSelect label="Model" models={models} empty="Loaded model" value={state ? state.chat.model ?? "" : newModel}
             onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model: model || null })) : setNewModel(model)} />
+          <div className="topbar-tools">
           {state && <Menu icon="save" label="Export this chat" size={16} below items={[
             { label: "Markdown, to read", onSelect: () => exportChat("md") },
             { label: "JSON, to import again", onSelect: () => exportChat("json") },
           ]} />}
           <IconButton icon="eye" label="What the model sees" disabled={!state} onClick={() => setDialog("context")} />
-          <IconButton icon="sliders" label="Chat settings" disabled={!state} onClick={() => setDialog("chat")} />
+          <IconButton icon="sliders" label="Chat settings" disabled={!state} aria-pressed={chatPanel && !!state} onClick={() => { setPanel(null); setChatPanel(!chatPanel); }} />
+          </div>
         </header>
 
         {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}
@@ -256,7 +276,7 @@ export function App() {
           <div className="thread">
             {path.map((m, i) => (
               <MessageView key={m.id} message={m} versions={versions.get(m.id) ?? NO_VERSIONS} isLast={i === path.length - 1}
-                busy={running} editing={editing === m.id} models={models} actions={actions} panel={panelBlock?.message === m.id ? panelBlock.id : null} />
+                busy={running} editing={editing === m.id} models={models} actions={actions} thinking={look.thinking} showModel={look.showModel} panel={panelBlock?.message === m.id ? panelBlock.id : null} />
             ))}
             {!path.length && !loading && <p className="empty">Ask something to start a chat.</p>}
           </div>
@@ -264,20 +284,24 @@ export function App() {
 
         <div className="dock">
           {!following && path.length > 0 && (
-            <button type="button" className="to-end" onClick={() => setFollowing(true)}>Jump to latest</button>
+            <IconButton icon="toEnd" size={18} label="Jump to latest" className="to-end" onClick={() => setFollowing(true)} />
           )}
-          <Composer key={chatId ?? "new"} chatId={chatId} running={running} onSend={send} onStop={stop} onError={setNotice} size={chatId ? size : null}
+          <Composer key={chatId ?? "new"} chatId={chatId} running={running} onSend={send} onStop={stop} onError={setNotice} sendKey={look.sendKey} size={chatId ? size : null}
             blind={models.find((m) => m.id === (state ? state.chat.model : newModel) || (!(state ? state.chat.model : newModel) && m.loaded))?.vision === false} />
         </div>
         </div>
         {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} actions={actions} onClose={() => setPanel(null)} />}
+        {chatPanel && !panelBlock && state && (
+          <ChatPanel key={state.chat.id} chat={state.chat} defaultPrompt={settings?.system_prompt ?? ""} defaultMode={settings?.ui_mode ?? "auto"} onClose={() => setChatPanel(false)}
+            onSave={(changes) => attempt(api("PATCH", `/chats/${state.chat.id}`, changes))} />
+        )}
         </div>
       </main>
 
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}
       {dialog === "settings" && settings && (
-        <SettingsDialog settings={settings} models={models} theme={theme} onTheme={setTheme} onClose={() => setDialog(null)}
+        <SettingsDialog settings={settings} models={models} look={look} onLook={changeLook} onClose={() => setDialog(null)}
           onSave={(changes) => attempt(api<Settings>("PATCH", "/settings", changes).then((next) => {
             // The image rule is part of the page's security policy, so it needs a fresh page.
             if (next.load_remote_images !== settings.load_remote_images) location.reload();
@@ -289,10 +313,6 @@ export function App() {
       {dialog === "context" && state && (
         <ContextDialog chatId={state.chat.id} onClose={() => setDialog(null)}
           model={models.find((m) => m.id === (path.findLast((p) => p.model)?.model ?? state.chat.model))} />
-      )}
-      {dialog === "chat" && state && (
-        <ChatDialog chat={state.chat} defaultPrompt={settings?.system_prompt ?? ""} defaultMode={settings?.ui_mode ?? "auto"} onClose={() => setDialog(null)}
-          onSave={(changes) => attempt(api("PATCH", `/chats/${state.chat.id}`, changes))} />
       )}
     </div>
   );

@@ -108,7 +108,7 @@ def _tool(p: dict, folder: Path) -> dict[str, Any]:
         "status": p["status"] if p.get("status") in ("done", "error", "denied", "cancelled") else "cancelled",
         "result": p["result"] if isinstance(p.get("result"), str) else "This call did not finish.",
     }
-    for key, kind in (("server", str), ("tool", str), ("raw", str), ("input", dict), ("full_length", int)):
+    for key, kind in (("server", str), ("tool", str), ("original", str), ("raw", str), ("input", dict), ("full_length", int)):
         if type(p.get(key)) is kind:
             out[key] = p[key]
     if isinstance(p.get("seconds"), (int, float)):
@@ -123,7 +123,7 @@ def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
     if kind == "text" and isinstance(p.get("text"), str):
         return {"type": "text", "text": p["text"]}
     if role == "assistant" and kind == "reasoning" and isinstance(p.get("text"), str):
-        return {"type": "reasoning", "text": p["text"]}
+        return {"type": "reasoning", "text": p["text"], **({"seconds": p["seconds"]} if isinstance(p.get("seconds"), (int, float)) else {})}
     if role == "assistant" and kind == "tool":
         return _tool(p, folder)
     if role == "user" and kind == "context" and isinstance(p.get("text"), str):

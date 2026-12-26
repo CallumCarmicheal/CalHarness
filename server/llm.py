@@ -180,6 +180,7 @@ class LMStudio:
             "max_context_length": entry.get("max_context_length"),
             "vision": capabilities.get("vision"),
             "tools": capabilities.get("trained_for_tool_use"),
+            "can_skip_thinking": "off" in ((capabilities.get("reasoning") or {}).get("allowed_options") or []),
         }
 
     async def stream(self, base_url: str, body: dict[str, Any]) -> AsyncIterator[tuple[str, Any]]:

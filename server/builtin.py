@@ -9,20 +9,23 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from .images import TYPES, contains
+from . import media, pictures
+from .images import TYPES, Refused, contains, find_image
+from .prompt import TOOL_SIDE
 from .tools import Tool, ToolError, ToolResult
 
 PAGE = 50
+VIEW_LIMIT = 5
 
 
 class LocalImages:
-    """Lets the model find images in the folders the user allowed. It never reads the images themselves."""
+    """Lets the model find and look at images in the folders the user allowed."""
 
     id = "images"
     title = "Images on this computer"
 
-    def __init__(self, folders: Callable[[], Awaitable[list[str]]]):
-        self._folders = folders
+    def __init__(self, folders: Callable[[], Awaitable[list[str]]], media_dir: Path):
+        self._folders, self._media_dir = folders, media_dir
 
     def tools(self) -> list[Tool]:
         return [Tool(self.id, "list_images", (
@@ -33,13 +36,20 @@ class LocalImages:
             "include_subfolders": {"type": "boolean", "description": "Also look in the folders below. Default false."},
             "limit": {"type": "integer", "description": f"How many to list, at most 200. Default {PAGE}."},
             "offset": {"type": "integer", "description": "How many to skip, for the next page. Default 0."},
-        }})]
+        }}), Tool(self.id, "view_images", (
+            f"Look at up to {VIEW_LIMIT} images, to describe, compare or choose them. A file name does not tell what an image shows. "
+            "Takes paths from list_images and addresses that start with /api/media/."
+        ), {"type": "object", "required": ["paths"], "properties": {
+            "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": VIEW_LIMIT},
+        }}, needs_vision=True)]
 
     def notes(self) -> str:
         return ""
 
     async def call(self, tool: str, args: dict[str, Any]) -> ToolResult:
         folders = await self._folders()
+        if tool == "view_images":
+            return await asyncio.to_thread(view_images, folders, self._media_dir, args)
         return ToolResult(await asyncio.to_thread(list_images, folders, args))
 
 
@@ -101,3 +111,23 @@ def list_images(allowed: list[str], args: dict[str, Any]) -> str:
         "images": [Path(p).as_posix() for _, p in found[offset:offset + limit]],
         "subfolders": sorted(subfolders),
     }, ensure_ascii=False)
+
+
+def view_images(allowed: list[str], media_dir: Path, args: dict[str, Any]) -> ToolResult:
+    paths = args.get("paths")
+    paths = [paths] if isinstance(paths, str) else paths
+    if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
+        raise ToolError("paths must be a list of image paths.")
+    lines, images = [], []
+    for path in paths[:VIEW_LIMIT]:
+        try:
+            found = media.find(media_dir, path.removeprefix("/api/media/")) if path.startswith("/api/media/") else find_image(path, allowed)
+            if not found:
+                raise Refused(f"There is no image at {path}.")
+            images.append(pictures.scaled(found[0], TOOL_SIDE))
+            lines.append(f"Image {len(images)}: {path}")
+        except (Refused, pictures.Unreadable) as error:
+            lines.append(f"Not shown: {path}. {error}")
+    if len(paths) > VIEW_LIMIT:
+        lines.append(f"Only the first {VIEW_LIMIT} were opened. Call again for the others.")
+    return ToolResult("\n".join(lines), images, error=not images, captioned=True)

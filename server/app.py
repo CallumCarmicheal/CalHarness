@@ -106,6 +106,8 @@ class Api:
             for folder in folders:
                 if not isinstance(folder, str) or not os.path.isabs(folder):
                     raise HTTPException(400, f"An image folder must be a full path: {folder}")
+        if len(json.dumps(body.get("appearance"))) > 200_000:
+            raise HTTPException(400, "The appearance settings are too large")
         if body.get("lmstudio_token") == mcp_config.MASK:
             del body["lmstudio_token"]  # Left as it was.
         settings = await self.db.run(store.set_settings, body)
@@ -160,7 +162,7 @@ class Api:
         asked, sections, left_out, path = await self._next_request(request.path_params["id"])
         messages, tools = asked.history[1:] if asked.system.strip() else asked.history, asked.body.get("tools", [])
         for message in messages:
-            if isinstance(message["content"], list):
+            if isinstance(message.get("content"), list):
                 message["content"] = [
                     {"type": "image_url", "image_url": {"url": "(image data)"}} if p["type"] == "image_url" else p for p in message["content"]
                 ]

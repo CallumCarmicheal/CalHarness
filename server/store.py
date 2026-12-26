@@ -174,7 +174,17 @@ def auto_title(c: Conn, chat_id: str, text: str) -> None:
     if len(title) > 60:
         title = title[:60].rsplit(" ", 1)[0] + "…"
     if title:
-        c.execute("UPDATE chats SET title = ?, title_auto = 0 WHERE id = ? AND title_auto = 1", (title, chat_id))
+        c.execute("UPDATE chats SET title = ?, title_auto = 2 WHERE id = ? AND title_auto = 1", (title, chat_id))
+
+
+def wants_title(c: Conn, chat_id: str) -> bool:
+    """title_auto: 1 has no title yet, 2 is named after the first message, 0 was named by the user or the model."""
+    row = c.execute("SELECT title_auto FROM chats WHERE id = ?", (chat_id,)).fetchone()
+    return bool(row) and row["title_auto"] == 2
+
+
+def smart_title(c: Conn, chat_id: str, title: str) -> None:
+    c.execute("UPDATE chats SET title = ?, title_auto = 0 WHERE id = ? AND title_auto = 2", (title, chat_id))
 
 
 # --- messages -------------------------------------------------------------
@@ -303,8 +313,17 @@ def edit_texts(message: dict[str, Any], texts: dict[str, str]) -> list[dict]:
             parts.append({"type": "text", "text": text})
         elif i < len(parts) and parts[i]["type"] == "text":
             parts[i]["text"] = text
+        elif i < len(parts) and parts[i]["type"] == "tool" and "result" in parts[i]:
+            part = parts[i]
+            if text == part["result"]:
+                continue
+            original = part.pop("original", part["result"])
+            part["result"] = text
+            part.pop("full_length", None)
+            if text != original:
+                part["original"] = original
         else:
-            raise Invalid("Only text can be edited")
+            raise Invalid("Only text and tool results can be edited")
     return parts
 
 

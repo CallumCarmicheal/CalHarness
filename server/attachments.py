@@ -7,7 +7,7 @@ import binascii
 from pathlib import Path
 from typing import Any
 
-from . import media
+from . import media, pictures
 
 TEXT_LIMIT = 500_000
 COUNT_LIMIT = 20
@@ -68,9 +68,7 @@ def clean(folder: Path, part: Any) -> dict[str, Any]:
     raise Rejected("An attachment is damaged. Remove it and add it again.")
 
 
-def data_url(folder: Path, url: str) -> str | None:
+def data_url(folder: Path, url: str, side: int) -> str | None:
     """The image itself, for the model."""
     found = media.find(folder, url.removeprefix("/api/media/"))
-    if not found or found[1] not in MODEL_TYPES:
-        return None
-    return f"data:{found[1]};base64,{base64.b64encode(found[0].read_bytes()).decode()}"
+    return pictures.data_url(found[0], side) if found else None

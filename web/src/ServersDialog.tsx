@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import type { Server, ServerList } from "./types";
-import { Confirm, Dialog, type ConfirmRequest } from "./ui";
+import { Confirm, Dialog, Field, Switch, type ConfirmRequest } from "./ui";
 
 const STATUS: Record<string, string> = {
   ready: "Ready", starting: "Starting…", retrying: "Trying again", failed: "Failed", stopped: "Stopped", off: "Off", invalid: "Not valid",
@@ -64,25 +64,19 @@ function ServerRow({ server, run, onRemove }: { server: Server; run: Run; onRemo
           {server.kind === "mcp" && server.enabled && server.status !== "invalid" && <button type="button" onClick={() => run(api("POST", `${path}/restart`))}>Restart</button>}
           {server.kind === "mcp" && <button type="button" onClick={onRemove}>Remove</button>}
         </div>
-        <label className="check">
-          <input type="checkbox" checked={server.by_default} onChange={(e) => option({ by_default: e.target.checked })} />
-          <span>Use in chats that have no choice of their own</span>
-        </label>
+        <Switch label="Use in every chat" hint="A chat can still choose its own tools in its chat settings."
+          checked={server.by_default} onChange={(v) => option({ by_default: v })} />
         {server.notes && (
-          <label className="check">
-            <input type="checkbox" checked={server.use_notes} onChange={(e) => option({ notes: e.target.checked })} />
-            <span>Give the model this server's notes<small>{server.notes.slice(0, 300)}{server.notes.length > 300 ? "…" : ""}</small></span>
-          </label>
+          <Switch label="Give the model this server's notes" hint={server.notes.slice(0, 300) + (server.notes.length > 300 ? "…" : "")}
+            checked={server.use_notes} onChange={(v) => option({ notes: v })} />
         )}
-        <label className="field">
-          <span>Tell the model about these tools</span>
+        <Field label="How the model learns about these tools" hint="By name takes far less context, but costs an extra step before a tool is used. Automatic does this when tools fill more than a tenth of the context.">
           <select value={server.loading} onChange={(e) => option({ loading: e.target.value })}>
-            <option value="auto">Automatically</option>
+            <option value="auto">Automatic</option>
             <option value="always">In full, always</option>
             <option value="demand">By name, details on demand</option>
           </select>
-          <small>By name takes far less context, but costs an extra step before a tool is used. Automatic does this when tools fill more than a tenth of the context.</small>
-        </label>
+        </Field>
         {server.tools.length > 0 && <Tools server={server} run={run} />}
         {server.kind === "mcp" && <ConfigEditor key={JSON.stringify(server.config)} server={server} run={run} />}
         {server.output && <details open={bad}><summary>Error output</summary><pre tabIndex={0}>{server.output}</pre></details>}
