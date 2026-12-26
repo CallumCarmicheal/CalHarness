@@ -235,15 +235,31 @@ B. Attach to the message being written, as buttons at every picture (chat, "Gene
 - [ ] A model that cannot see gets the id, the name and how the picture was made, and the user is told.
 
 C. Tags in the message box
-- [ ] `#` opens a list like `/` does: `#forge:` for pictures made with the Forge plugin, found by id, title and prompt; `#img:` for pictures attached to this chat, by id and name; both with small previews, the newest
-      first. `#lib:` for files of the Library of this workspace, with search, folders to step into,
-      and "Browse…" for a window with previews.
+- [ ] `#` alone opens a list of what can be tagged, like `/` does, so nobody has to know the prefixes. Typing on without a prefix looks in all of them. Pictures have small previews, the newest first.
+
+| Prefix | Also | What it finds | What the model gets |
+|---|---|---|---|
+| `#forge:` | | Pictures made with the Forge plugin, by id, title and prompt | The id, and the picture if it is not in the context any more |
+| `#img:` | `#image:` | Pictures attached to this chat, by id and name | The same |
+| `#attachment:` | `#att:` | Everything attached to this chat, pictures and texts | As above. Of a text its id, and the text if it is gone |
+| `#lib:` | `#library:` | Files of the Library of this workspace, with search, folders to step into and "Browse…" for a window with previews | As with the paperclip |
+| `#kb:` | `#knowledge:` | Knowledge Bases, and articles in them | For a base: search there first. For an article: as `#lib:` |
+| `#prompt:` | | Image prompts of this chat, by their id and title | The newest version in full, so "make `#prompt:fox-snow` a night scene" works however far back it is |
+| `#msg:` | `#message:` | Messages of this chat, by their words, pinned ones first | The message as a quote with its number, also when it was compacted |
+| `#chat:` | | Other chats the user may read, by title | Title and id, to read with the chat tools. "With its text" puts in a summary |
+| `#file:` | `#folder:` | Files and folders in the mounts of this chat | The path. The text only if the chat may read there |
+| `#tool:` | `#mcp:` | Tools and tool servers that are on in this chat | A wish to use it. It allows nothing: questions and flags stay as they are |
+| `#mem:` | `#memory:` | Memories, once they are built (8c) | That memory in full |
+
+- [ ] First `#forge:`, `#img:`, `#attachment:` and `#lib:`, as they share most of the work. Then `#prompt:`, `#msg:` and `#file:`, then the rest.
+- [ ] The long and the short form are the same and turn into one chip. A prefix has one meaning only: `#file:` is always the disk, `#attachment:` always this chat, `#lib:` always the Library.
+- [ ] A kind with nothing in it is not listed, such as `#forge:` in a chat without pictures from it. `/` does something, `#` names something: no command becomes a tag.
+- [ ] A source says itself what can be tagged (`prefixes`, `find(text)`, `resolve(id)`), like `in_chat` today, so that tool sources and plugins can add theirs.
 - [ ] A chosen tag is a chip with a small picture or the icon of the file. Backspace takes it out as a whole, a click shows it large. The box is a plain text field today, so this needs either a layer above it or an
       editor of its own: decide that first, with undo, pasting, spell checking and phones in mind.
 - [ ] A `#lib:` tag hands over the file as the paperclip does now: short texts in full, long ones with their start and the id to read on. Who may see what is checked by the server when it is sent, not by the page.
-- [ ] The prefix `forge` comes from the plugin (a key in its plugin.json), so other plugins that make something can bring their own. It is only offered where the plugin has made something in this chat.
-- [ ] Text such as `#include`, `# Heading` or `#123` stays text. Only a known prefix with something chosen become tags. Several tags in a message, also in queued and edited messages and in "Review and Attach".
-- [ ] Later with the same means: `#chat:`, `#prompt:` for a prompt by its id, `#file:` for a file of a mount.
+- [ ] The prefix `forge` comes from the plugin (a key in its plugin.json), so other plugins that make something can bring their own. A plugin cannot take a prefix that is in use.
+- [ ] Text such as `#include`, `# Heading` or `#123` stays text. Only a known prefix with something chosen becomes a tag. Several tags in a message, also in queued and edited messages and in "Review and Attach".
 
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in
