@@ -1,0 +1,113 @@
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { LookContext } from "./look";
+import type { MessageActions } from "./MessageView";
+import { CopyButton, IconButton } from "./ui";
+
+// HTML and SVG from the model, shown in a frame that has no access to this page, to the server or to the network. See docs/ARCHITECTURE.md, "Live blocks".
+
+const PASSED = ["bg", "side", "raised", "hover", "line", "text", "muted", "accent", "bubble", "radius", "font", "code-font", "size"];
+const TALLEST = 4000;
+/** Content as high as its window grows for ever, so after this many equal steps in a row the frame stops following. */
+const STEPS = 6;
+const DRAW_EVERY = 200;
+
+/** Browsers remember for five seconds that the user did something, but not where. Clicks in a frame do not reach this page, so what does was not in the frame. */
+const REMEMBERED = 5000;
+let here = -Infinity;
+for (const kind of ["pointerdown", "pointerup", "keydown", "touchend"]) window.addEventListener(kind, (e) => { if (e.isTrusted) here = performance.now(); }, true);
+const clickedInside = () => navigator.userActivation?.isActive && performance.now() - here > REMEMBERED;
+
+type FromFrame = { live: true } & (
+  { type: "ready" } | { type: "height"; height: number } | { type: "error"; text: string } | { type: "send"; text: string } | { type: "link"; url: string }
+  | { type: "key"; key: string; code: string; ctrl: boolean; shift: boolean; alt: boolean });
+
+/** The part that is a picture or a page. While it is written, a line that is not finished would flicker as text. */
+const drawable = (code: string, done: boolean) => (done ? code : code.slice(0, code.lastIndexOf(">") + 1));
+
+export function LiveView({ code, done, label, onSend, onCompose, onLink, onError }: {
+  code: string; done: boolean; label: string; onSend: (text: string) => void; /** Puts it in the message box. */ onCompose: (text: string) => void; onLink: (url: string) => void; onError?: (text: string) => void;
+}) {
+  const look = useContext(LookContext);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [ready, setReady] = useState(false);
+  const [height, setHeight] = useState(0);
+  const [tall, setTall] = useState(false);
+  const scheme = look.dark ? "dark" : "light";
+  const post = (message: object) => frame.current?.contentWindow?.postMessage(message, "*"); // It has no origin to name.
+  const handlers = useRef({ onSend, onCompose, onLink, onError });
+  handlers.current = { onSend, onCompose, onLink, onError };
+
+  useEffect(() => {
+    let last = 0, step = 0, same = 0;
+    const listen = (e: MessageEvent<FromFrame>) => {
+      if (!frame.current || e.source !== frame.current.contentWindow || !e.data?.live) return;
+      const m = e.data;
+      if (m.type === "ready") setReady(true);
+      else if (m.type === "height" && Number.isFinite(m.height)) {
+        same = m.height > last && m.height - last === step ? same + 1 : 0;
+        step = m.height - last;
+        last = m.height;
+        if (same >= STEPS) return setTall(true);
+        setHeight(Math.min(TALLEST, Math.max(0, m.height)));
+        setTall(m.height > TALLEST);
+      } else if (m.type === "error") handlers.current.onError?.(String(m.text).slice(0, 500));
+      else if (m.type === "link") handlers.current.onLink(String(m.url));
+      // Only as the answer to a click or a key in the frame, never by itself. When that is not certain, the user sends it.
+      else if (m.type === "send" && String(m.text).trim() && document.activeElement === frame.current) {
+        (clickedInside() ? handlers.current.onSend : handlers.current.onCompose)(String(m.text).slice(0, 20_000));
+      }
+      // The app's own shortcuts work in there too.
+      else if (m.type === "key") window.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, code: m.code, ctrlKey: m.ctrl, shiftKey: m.shift, altKey: m.alt, bubbles: true }));
+    };
+    window.addEventListener("message", listen);
+    return () => window.removeEventListener("message", listen);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const style = getComputedStyle(document.documentElement);
+    const values = PASSED.map((name) => `--${name}:${style.getPropertyValue(`--${name}`).trim().replace(/[<{};]/g, "")}`);
+    look.chartColours.forEach((c, i) => values.push(`--chart-${i + 1}:${c}`));
+    post({ look: `:root{${values.join(";")}}`, scheme, tall });
+  }, [ready, look, scheme, tall]);
+
+  const drawn = useRef(0);
+  useEffect(() => {
+    if (!ready) return;
+    const draw = () => { drawn.current = Date.now(); post({ code: drawable(code, done), done, tall }); };
+    if (done) return draw();
+    const timer = setTimeout(draw, Math.max(0, drawn.current + DRAW_EVERY - Date.now()));
+    return () => clearTimeout(timer);
+  }, [ready, code, done]);
+
+  return <iframe ref={frame} className="live-view" title={label} src="/live" sandbox="allow-scripts" style={{ height, colorScheme: scheme }} />;
+}
+
+/** A live block in a reply, with the same buttons as other visual replies. */
+export function LiveBlock({ code, svg, writing, actions }: { code: string; svg: boolean; writing: boolean; actions: MessageActions }) {
+  const [showCode, setShowCode] = useState(false);
+  const [error, setError] = useState("");
+  const name = svg ? "Drawing" : "Live view";
+  const [turn, setTurn] = useState(0);
+  const view = useMemo(() => (
+    <LiveView key={turn} code={code} done={!writing} label={name} onSend={(text) => void actions.send(text)} onCompose={actions.compose} onLink={actions.openLink} onError={setError} />
+  ), [turn, code, writing, name, actions]);
+  return (
+    <section className="openui-block live-block" aria-label={name}>
+      <div className="block-tools">
+        <IconButton icon="code" label={showCode ? "View result" : "View code"} aria-pressed={showCode} onClick={() => setShowCode(!showCode)} />
+        {!svg && <IconButton icon="retry" label="Start again" onClick={() => { setError(""); setTurn(turn + 1); }} />}
+        <CopyButton label="Copy the code" text={() => code} />
+      </div>
+      {showCode && <div className="code-block wraps"><pre tabIndex={0}><code>{code}</code></pre></div>}
+      <div hidden={showCode}>{view}</div>
+      {error && !writing && (
+        <div className="block-notice" role="status">
+          <span>Something in this block failed.</span>
+          <button type="button" onClick={() => void actions.send(`Your live block failed with this error: ${error}\n\nWrite the whole block again with this corrected.`, `The block in question:\n${code}`)}>Ask the model to fix it</button>
+          <details><summary>Details</summary><p>{error}</p></details>
+        </div>
+      )}
+    </section>
+  );
+}

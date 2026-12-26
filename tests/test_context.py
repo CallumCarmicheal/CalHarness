@@ -71,7 +71,7 @@ def test_a_changed_start_is_reported_once(client):
     assert "context_changed" not in client.message(chat, first)["usage"]
     client.call("PATCH", f"/api/chats/{chat}", {"ui_mode": "off", "system_prompt": "New"})
     second, third = client.send(chat, "two"), client.send(chat, "three")
-    assert client.message(chat, second)["usage"]["context_changed"] == ["OpenUI instructions", "Your system prompt"]
+    assert client.message(chat, second)["usage"]["context_changed"] == ["OpenUI instructions", "Live HTML and SVG", "Your system prompt"]
     assert "context_changed" not in client.message(chat, third)["usage"]
 
 
@@ -124,7 +124,7 @@ def test_panel_shows_what_was_sent(client, requests):
     chat = client.new_chat()
     client.send(chat, "one", context="row 7")
     seen = client.call("GET", f"/api/chats/{chat}/context")
-    assert [s["id"] for s in seen["sections"]] == ["basics", "openui", "user"]
+    assert [s["id"] for s in seen["sections"]] == ["basics", "openui", "live", "user"]
     assert all(s["text"] in system_of(requests[-1]) and s["tokens"] > 0 for s in seen["sections"])
     assert {k: v for k, v in seen["messages"][0].items() if k != "tokens"} == requests[-1]["messages"][1] and "row 7" in seen["messages"][0]["content"]
     assert seen["last_prompt_tokens"] == path_of(client.state(chat))[-1]["usage"]["prompt_tokens"] > 42

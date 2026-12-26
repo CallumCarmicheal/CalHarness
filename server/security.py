@@ -16,11 +16,20 @@ def content_security_policy(remote_images: bool) -> str:
         f"img-src {images}",
         "font-src 'self' data:",
         "connect-src 'self'",
+        "frame-src 'self'",
         "object-src 'none'",
         "base-uri 'none'",
         "form-action 'none'",
         "frame-ancestors 'none'",
     ])
+
+
+# For what the model wrote itself. Without an origin it cannot reach the chats, and it may load nothing, from here or elsewhere. That it cannot
+# be led to another address, with something of the chat in it, is up to the policy of the page around it: frames may only show this app.
+LIVE = "; ".join([
+    "sandbox allow-scripts", "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'", "img-src data: blob:", "font-src data:",
+    "media-src data: blob:", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'self'",
+])
 
 
 class LocalOnly:

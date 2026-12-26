@@ -10,7 +10,7 @@ const library = openuiChatLibrary.extend({ components: { add: [Grid] } });
 
 const OUT = new URL("../../server/prompts/", import.meta.url);
 const COMPACT = `Card CardHeader TextContent Callout Image ImageGallery CodeBlock Grid Table Col EditableTable
-  BarChart LineChart PieChart Series Tabs TabItem Accordion AccordionItem Steps StepsItem Carousel
+  BarChart HorizontalBarChart LineChart AreaChart PieChart RadarChart Series ScatterChart ScatterSeries Point TagBlock EntityList Tabs TabItem Accordion AccordionItem Steps StepsItem Carousel
   ListBlock ListItem FollowUpBlock FollowUpItem Buttons Button Form FormControl Input TextArea
   Select SelectItem DatePicker Slider CheckBoxGroup CheckBoxItem RadioGroup RadioItem SwitchGroup SwitchItem`.split(/\s+/);
 
@@ -51,7 +51,7 @@ The action argument of a Button or ListItem is one of:
 A Button with no action sends its own label to you.`;
 
 const RULES = `### Notes
-- Block means any component that can stand on its own: TextContent, Callout, Image, ImageGallery, CodeBlock, Grid, Table, EditableTable, charts, Tabs, Accordion, Steps, Carousel, ListBlock, Buttons, Form, FollowUpBlock.
+- Block means any component that can stand on its own: TextContent, Callout, Image, ImageGallery, CodeBlock, Grid, Table, EditableTable, charts, TagBlock, EntityList, Tabs, Accordion, Steps, Carousel, ListBlock, Buttons, Form, FollowUpBlock.
 - Rules is an optional object such as {required: true, email: true, minLength: 3, max: 10}.
 - Table is written by column: each Col holds the values of one column, and all columns have the same length. Use type "number" for prices and amounts.
 - A chart needs one value per label in every Series. PieChart takes the values directly.

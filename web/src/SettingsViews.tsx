@@ -26,7 +26,7 @@ export type Level = {
 
 /** These are older than the other settings of a chat, and have their own place in it. */
 const COLUMNS = { system_prompt: "system_prompt", ui_mode: "ui_mode", default_model: "model", sampling: "sampling" } as const;
-type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit" | "answer_limit";
+type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "live_html" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit" | "answer_limit";
 const isColumn = (key: ChatKey): key is keyof typeof COLUMNS => key in COLUMNS;
 
 /** What a chat sets for itself, or undefined where it follows the general setting. */
@@ -165,6 +165,9 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
               <select value={value} onChange={(e) => save(e.target.value)}><Options of={SIZES} /></select>
             </Field>
           )}
+        </PerChat>
+        <PerChat of="live_html" level={level}>
+          {(value, save) => <Switch label="Live HTML and SVG" hint="The model may draw, or build something small that works, right in the chat. It runs closed off from your chats, your files and the network. Only when visual replies are on Auto." checked={value} onChange={save} />}
         </PerChat>
         <PerChat of="suggestions" level={level}>
           {(value, save) => <Switch label="Suggest follow-up messages" hint="After a reply, the model writes up to four things you could say next. This does not slow down your next message." checked={value} onChange={save} />}

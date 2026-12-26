@@ -344,3 +344,15 @@ requests, energy) are removed there and found in the file, which is attached as 
 
 `web/src/pluginUi.ts` loads the script of each plugin that is on from `/api/plugins/{id}/ui/{file}`, hands it the kit and extends the OpenUI library with what it gives
 back. The server only hands out the two files named in plugin.json, and only while the plugin runs. How to write one is in PLUGINS.md.
+
+## Live blocks
+
+A block labelled `html-live`, or `svg` with a drawing in it, is shown by `LiveBlock.tsx`. Plain `html` stays code. The model hears of it through the "live" section
+in context.py, when visual replies are on Auto and "Live HTML and SVG" is on.
+- The frame shows `server/live.html`, which gets the code in a message. Its policy (`LIVE` in security.py) gives it no origin and lets it load nothing. That it
+  cannot go to another address itself is up to `frame-src` in the policy of the page around it.
+- It looks like part of the chat: clear background, the height of its content, and the colours, font and size of the look, also when that changes.
+- `chat.send(text)` in a block sends a message only after a click or key inside the frame. Browsers do not say where the user clicked, so for five seconds after
+  the user did something in the page itself, the text goes to the message box instead.
+- While a reply is written, the block is drawn without running scripts. They run once when it is complete.
+- `test_nothing_gets_out` tries to reach the page, the server and a listener outside in every way known here. Add to it when something new is allowed.

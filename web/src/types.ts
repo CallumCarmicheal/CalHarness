@@ -132,6 +132,7 @@ export type Settings = {
   ui_mode: string;
   continue_mode: string;
   load_remote_images: boolean;
+  live_html: boolean;
   delete_unused_files: boolean;
   openui_prompt: string;
   turn_context: boolean;

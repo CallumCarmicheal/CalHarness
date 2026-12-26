@@ -30,7 +30,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import attachments, context, lmstudio_chat, mcp_config, media, outbox, store, temporary, transfer
 from .agent import Agent, Busy
-from .config import Config
+from .config import ROOT, Config
 from .db import Database, unsaved
 from .images import Refused, find_image
 from .hardware import currency
@@ -40,7 +40,7 @@ from .monitor import KEPT_ROWS, Monitor
 from .plugins import PluginError, Plugins
 from .prompt import no_images
 from .search import search
-from .security import LocalOnly, content_security_policy
+from .security import LIVE, LocalOnly, content_security_policy
 from .sources import Sources
 from .tools import size
 from .version import about
@@ -906,6 +906,12 @@ class Api:
             "Cache-Control": "no-cache",
         })
 
+    async def live(self, request: Request) -> Response:
+        """The empty page that shows the model's own HTML and SVG."""
+        return FileResponse(ROOT / "server" / "live.html", media_type="text/html", headers={
+            "Content-Security-Policy": LIVE, "Cache-Control": "no-cache", "X-DNS-Prefetch-Control": "off",
+        })
+
     async def asset(self, request: Request) -> Response:
         root = self.config.web_dir.resolve()
         path: Path = (root / request.path_params["path"]).resolve()
@@ -917,6 +923,7 @@ class Api:
     def routes(self) -> list[Route]:
         return [
             Route("/", self.index),
+            Route("/live", self.live),
             Route("/api/status", self.status),
             Route("/api/settings", self.get_settings),
             Route("/api/settings", self.patch_settings, methods=["PATCH"]),

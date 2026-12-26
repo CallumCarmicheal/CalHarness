@@ -66,6 +66,7 @@ DEFAULT_SETTINGS = {
     "system_prompt": "",
     "sampling": {},
     "ui_mode": "auto",
+    "live_html": True,  # Tell the model that it can show HTML and SVG of its own.
     "openui_prompt": "compact",
     "turn_context": True,
     "send_thoughts": "all",  # Or "reply": only between the tool calls of one reply. Or "none".
@@ -99,7 +100,7 @@ DEFAULT_SETTINGS = {
 # What a chat may set for itself, in `chats.overrides`. The system prompt, the model, visual replies and sampling
 # can differ too, but have columns of their own.
 CHAT_LEVEL = {
-    "openui_prompt", "turn_context", "send_thoughts", "continue_mode", "suggestions", "summaries", "summary_model", "summary_tokens", "summary_min",
+    "openui_prompt", "live_html", "turn_context", "send_thoughts", "continue_mode", "suggestions", "summaries", "summary_model", "summary_tokens", "summary_min",
     "compact", "compact_at",
     "max_steps", "tool_timeout", "tool_result_limit", "answer_limit",
 }

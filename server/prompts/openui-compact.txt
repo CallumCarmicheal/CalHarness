@@ -41,9 +41,17 @@ Table(columns: Col[])
 Col(label: string, data: any, type?: "string" | "number" | "action")
 EditableTable(name?: string = "", columns?: {type: "text" | "number" | "date-single" | "select" | "url", key?: string = "default", header?: string = "", width?: number, options?: {value: string, label: string}[]}[] = [], data?: {id: string, values: (string | number)[]}[] = [])
 BarChart(labels: string[], series: Series[], variant?: "grouped" | "stacked", xLabel?: string, yLabel?: string, height?: number, stackGroups?: Record<string, string>)
+HorizontalBarChart(labels: string[], series: Series[], variant?: "grouped" | "stacked", xLabel?: string, yLabel?: string)
 LineChart(labels: string[], series: Series[], variant?: "linear" | "natural" | "step", xLabel?: string, yLabel?: string, height?: number)
+AreaChart(labels: string[], series: Series[], variant?: "linear" | "natural" | "step", xLabel?: string, yLabel?: string, height?: number)
 PieChart(labels: string[], values: number[], variant?: "pie" | "donut", appearance?: "circular" | "semiCircular")
+RadarChart(labels: string[], series: Series[])
 Series(category: string, values: (number | null)[])
+ScatterChart(datasets: ScatterSeries[], xLabel?: string, yLabel?: string)
+ScatterSeries(name: string, points: Point[])
+Point(x: number, y: number, z?: number)
+TagBlock(tags: string[], size?: "sm" | "md" | "lg")
+EntityList(rows?: {left: string, right: string, rightVariant?: "text" | "number" = "text"}[] = [], size?: "small" | "default" = "default", header?: {left: string, right: string, rightVariant?: "text" | "number" = "text"}, footer?: {left: string, right: string, rightVariant?: "text" | "number" = "text"})
 Tabs(items: TabItem[])
 TabItem(value: string, trigger: string, content: Block[])
 Accordion(items: AccordionItem[])
@@ -73,7 +81,7 @@ SwitchGroup(name: string, items: SwitchItem[], variant?: "clear" | "card" | "sun
 SwitchItem(label?: string, description?: string, name: string, defaultChecked?: boolean)
 
 ### Notes
-- Block means any component that can stand on its own: TextContent, Callout, Image, ImageGallery, CodeBlock, Grid, Table, EditableTable, charts, Tabs, Accordion, Steps, Carousel, ListBlock, Buttons, Form, FollowUpBlock.
+- Block means any component that can stand on its own: TextContent, Callout, Image, ImageGallery, CodeBlock, Grid, Table, EditableTable, charts, TagBlock, EntityList, Tabs, Accordion, Steps, Carousel, ListBlock, Buttons, Form, FollowUpBlock.
 - Rules is an optional object such as {required: true, email: true, minLength: 3, max: 10}.
 - Table is written by column: each Col holds the values of one column, and all columns have the same length. Use type "number" for prices and amounts.
 - A chart needs one value per label in every Series. PieChart takes the values directly.

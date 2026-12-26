@@ -34,6 +34,23 @@ MODES = {
         "Put ordinary prose in TextContent."
     ),
 }
+LIVE = """## Live HTML and SVG
+
+When nothing in OpenUI fits, you can make your own: a drawing, a diagram, a small game, a simulation, a calculator. Write HTML in a code block labelled html-live, or a drawing in a block labelled svg. The app shows it in the chat instead of its code. Use this when the user wants to see or try something, and an ordinary html block when they want the code.
+
+```html-live
+<label>Sides <input id="n" type="range" min="3" max="12" value="6"></label>
+<svg id="s" viewBox="-60 -60 120 120" width="220"></svg>
+<script>
+const draw = () => { const k = +n.value; s.innerHTML = `<polygon fill="var(--accent)" points="${Array.from({ length: k }, (_, i) => [50 * Math.sin(i * 2 * Math.PI / k), -50 * Math.cos(i * 2 * Math.PI / k)]).join(" ")}"/>`; };
+n.oninput = draw; draw();
+</script>
+```
+
+- Everything goes in the one block, with its styles and scripts. Nothing can be loaded: no libraries, fonts, web addresses, storage or requests.
+- It lies on the chat's own background and already has the app's font, colours and form controls. Do not set a page background, a frame or a heading for the whole. Colours: var(--text), var(--muted), var(--line), var(--accent), var(--raised), var(--hover), and var(--chart-1) to var(--chart-5) for data. They fit light and dark.
+- It is as wide as the chat, 300 to 1000 pixels, and as high as its content, so avoid heights in vh.
+- chat.send("text") in a click handler sends that text as the user's message."""
 TOOL_RULES = """## Tools
 
 You can call tools. They run on the user's computer, and the user may be asked to allow a call.
@@ -93,6 +110,10 @@ def _openui(source: Source) -> str:
     return _prompt_file(source.settings["openui_prompt"]).replace("{{MODE}}", MODES[source.ui_mode])
 
 
+def _live(source: Source) -> str:
+    return LIVE if source.ui_mode == "auto" and source.settings["live_html"] else ""
+
+
 def _tools(source: Source) -> str:
     return TOOL_RULES if source.toolbox and source.toolbox.all else ""
 
@@ -111,6 +132,7 @@ def _catalogue(source: Source) -> str:
 SECTIONS: list[tuple[str, str, Callable[[Source], str]]] = [
     ("basics", "App basics", _basics),
     ("openui", "OpenUI instructions", _openui),
+    ("live", "Live HTML and SVG", _live),
     ("tools", "Tool rules", _tools),
     ("notes", "Notes from tool servers", _notes),
     ("catalogue", "Tools on demand", _catalogue),
@@ -196,7 +218,7 @@ def request_tokens(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
 
 def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], total: int, thoughts: bool = False) -> list[dict[str, Any]]:
     """What fills a request, largest groups named as the user knows them. The parts add up to the total."""
-    names = {"user": "Your system prompt", "openui": "Visual instructions", "notes": "Notes from tool servers", "catalogue": "Tools", "plugins": "Plugins"}
+    names = {"user": "Your system prompt", "openui": "Visual instructions", "live": "Live HTML and SVG", "notes": "Notes from tool servers", "catalogue": "Tools", "plugins": "Plugins"}
     amounts: dict[str, float] = {}
 
     def add(name: str, tokens: float) -> None:

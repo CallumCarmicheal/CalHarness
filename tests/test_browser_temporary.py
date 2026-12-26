@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
-
 from .test_browser import SHOTS, browser, expect, finished, page, say  # noqa: F401
-
-pytestmark = pytest.mark.browser
 
 
 def test_a_question_on_the_side(page, client):

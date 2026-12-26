@@ -689,9 +689,11 @@ img.large { display: block; max-width: 100%; max-height: 76vh; margin: 0 auto; }
 .openui-block .number { font-variant-numeric: tabular-nums; }
 .openui-block { position: relative; margin: 4px 0 14px; }
 /* Above the block, so they never lie on buttons in it. */
-.openui-block > .block-tools { position: absolute; bottom: 100%; right: 0; z-index: 2; display: flex; border-radius: 6px; background: var(--bg); opacity: 0; pointer-events: none; }
-.openui-block:hover > .block-tools, .openui-block:focus-within > .block-tools { opacity: 1; pointer-events: auto; }
-.side-panel .openui-block > .block-tools { opacity: 1; pointer-events: auto; position: static; justify-content: flex-end; background: none; }
+.openui-block > .block-tools { position: absolute; bottom: 100%; right: 0; z-index: 2; display: flex; border-radius: 6px; background: var(--bg); opacity: 0; }
+.openui-block:hover > .block-tools, .openui-block:focus-within > .block-tools { opacity: 1; }
+/* The frame has 2px around its content, for the ring around what has the focus. */
+.live-view { display: block; width: calc(100% + 4px); margin: 0 -2px; border: 0; background: none; }
+.side-panel .openui-block > .block-tools { opacity: 1; position: static; justify-content: flex-end; background: none; }
 .block-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; padding: 8px 12px; border-radius: var(--radius); background: var(--warn); font-size: 0.93rem; }
 .block-notice details { flex-basis: 100%; }
 .block-notice ul { margin: 4px 0; padding-left: 20px; }

@@ -61,3 +61,5 @@
 - [x] Plugins can add components to the OpenUI toolkit, with their own instructions, buttons and saved values.
 - [x] Forge: `ImagePrompt` (tags and phrases to click, weights, ideas, asking for changes, what changed since the last version), `PromptSet` and `PromptMixer`.
       Tested without Forge. The user tests it with Forge.
+- [x] Live HTML and SVG that the model writes itself, in a closed frame that looks like part of the chat.
+- [x] The compact instructions also name horizontal bar, area, radar and scatter charts, tags and lists of facts.

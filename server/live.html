@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Live view</title>
+<style id="look"></style>
+<style>
+  html { background: transparent; color: var(--text); font: var(--size, 15px)/1.6 var(--font, system-ui, sans-serif); accent-color: var(--accent); overflow: hidden; }
+  html.tall { overflow: auto; }
+  body { margin: 0; }
+  *, ::before, ::after { box-sizing: border-box; }
+  #view { display: flow-root; padding: 2px; overflow-wrap: anywhere; }
+  img, svg, canvas, video { max-width: 100%; }
+  svg:not([height]), img { height: auto; }
+  h1, h2, h3, h4 { margin: 0.8em 0 0.4em; font-weight: 600; line-height: 1.25; }
+  #view > :first-child { margin-top: 0; }
+  #view > :last-child { margin-bottom: 0; }
+  a { color: var(--accent); }
+  button, input, select, textarea { padding: 6px 12px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.7); background: var(--raised); color: inherit; font: inherit; }
+  input[type="range"], input[type="checkbox"], input[type="radio"] { padding: 0; }
+  button { cursor: pointer; }
+  button:hover { background: var(--hover); }
+  table { border-collapse: collapse; }
+  th, td { padding: 6px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+  code, pre { font-family: var(--code-font, monospace); font-size: 0.9em; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+</style>
+<div id="view"></div>
+<script>
+  // This page has no origin of its own and may not load anything, see `LIVE` in security.py. What it shows comes from the chat page.
+  (() => {
+    const view = document.getElementById("view"), look = document.getElementById("look");
+    const tell = (message) => parent.postMessage({ live: true, ...message }, "*");
+    for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "WebTransport"]) try { delete window[name]; window[name] = undefined; } catch { /* It is not there. */ }
+    window.chat = { send: (text) => tell({ type: "send", text: String(text) }) };
+    addEventListener("error", (e) => tell({ type: "error", text: e.message + (e.lineno ? ` (line ${e.lineno})` : "") }));
+    addEventListener("unhandledrejection", (e) => tell({ type: "error", text: String(e.reason?.message ?? e.reason) }));
+    addEventListener("click", (e) => {
+      const link = e.target.closest?.("a[href]");
+      if (!link || link.getAttribute("href").startsWith("#")) return;
+      e.preventDefault();
+      tell({ type: "link", url: link.href.baseVal ?? link.href });
+    });
+    addEventListener("submit", (e) => e.preventDefault(), true);
+    addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) || e.key === "Escape") tell({ type: "key", key: e.key, code: e.code, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey }); });
+
+    let height = 0;
+    const measure = () => {
+      const now = Math.ceil(view.getBoundingClientRect().height);
+      if (now !== height) tell({ type: "height", height: height = now });
+    };
+    new ResizeObserver(measure).observe(view);
+
+    /** Whole documents work too: what is in their head comes first. */
+    const parts = (code) => {
+      const doc = new DOMParser().parseFromString(code, "text/html");
+      return [...doc.head.childNodes, ...doc.body.childNodes].filter((n) => !["TITLE", "META", "BASE"].includes(n.nodeName));
+    };
+    const run = async () => {
+      for (const old of view.querySelectorAll("script")) {
+        const made = document.createElement("script");
+        for (const a of old.attributes) made.setAttribute(a.name, a.value);
+        // On its own line, so that line numbers in errors are those of the script.
+        made.textContent = old.textContent;
+        old.replaceWith(made);
+      }
+      // Pages often wait for these.
+      document.dispatchEvent(new Event("DOMContentLoaded"));
+      window.dispatchEvent(new Event("load"));
+    };
+    addEventListener("message", (e) => {
+      if (e.source !== parent) return;
+      if (e.data.look) {
+        look.textContent = e.data.look;
+        document.documentElement.style.colorScheme = e.data.scheme;
+        dispatchEvent(new Event("lookchange"));
+      }
+      document.documentElement.classList.toggle("tall", !!e.data.tall);
+      if (typeof e.data.code !== "string") return;
+      view.replaceChildren(...parts(e.data.code).map((n) => document.importNode(n, true)));
+      if (e.data.done) void run();
+      measure();
+    });
+    tell({ type: "ready" });
+  })();
+</script>
+</html>

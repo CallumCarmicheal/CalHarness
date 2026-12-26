@@ -9,8 +9,6 @@ import pytest
 from .conftest import path_of
 from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say  # noqa: F401
 
-pytestmark = pytest.mark.browser
-
 MANIFEST = {
     "name": "Counter", "prompt": "Write drafts in a code block.",
     "ui": {"script": "ui.js", "style": "ui.css", "components": ["Draft"], "prompt": "Draft(name: string, text: string)",

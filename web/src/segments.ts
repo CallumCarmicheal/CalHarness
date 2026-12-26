@@ -1,6 +1,9 @@
-export type Segment = { kind: "markdown" | "openui"; text: string; closed: boolean };
+export type Segment = { kind: "markdown" | "openui" | "html" | "svg"; text: string; closed: boolean };
 
 const LABEL = /^openui(-?lang)?$/i;
+/** Shown live in a frame. Plain `html` stays code, since that is what people ask for when they build a page. */
+const LIVE = /^(?:html[-_.]?live|live[-_.]?html)$/i;
+const SVG = /^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/i;
 const ROOT = /^\s*root\s*=\s*[A-Z]\w*\s*\(/;
 
 /**
@@ -36,6 +39,9 @@ export function splitReply(text: string): Segment[] {
     if (LABEL.test(label) || ROOT.test(body)) {
       flush();
       segments.push({ kind: "openui", text: body.trim(), closed: end < lines.length });
+    } else if (LIVE.test(label) || (/^(svg|xml)$/i.test(label) && SVG.test(body))) {
+      flush();
+      segments.push({ kind: LIVE.test(label) ? "html" : "svg", text: body, closed: end < lines.length });
     } else plain.push(...lines.slice(i, end + 1));
     i = end;
   }

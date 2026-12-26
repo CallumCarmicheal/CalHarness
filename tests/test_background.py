@@ -210,7 +210,7 @@ def test_the_page_is_told_what_is_being_done(client):
     chat = client.call("POST", "/api/chats", {})["id"]
     client.send(chat, "long thoughts")
     end = time.time() + 15
-    while background.tasks and time.time() < end:
+    while ("Summarising thoughts" not in seen or background.tasks) and time.time() < end:
         time.sleep(0.05)
     assert [w for i, w in enumerate(seen) if w and w not in seen[:i]] == ["Finding a title", "Thinking of what you could say next", "Summarising thoughts"]
     assert client.state(chat)["working"] is None

@@ -188,7 +188,7 @@ Card(children: Block[], sources?: {url?: string, title: string, sourceName: stri
 Grid(cells: Block[][], columns?: number | number[]) — Cells side by side, filled row by row. Each cell is a list of any blocks, also another Grid.
 
 ### Notes
-- Block means any component that can stand on its own: TextContent, Callout, Image, ImageGallery, CodeBlock, Grid, Table, EditableTable, charts, Tabs, Accordion, Steps, Carousel, ListBlock, Buttons, Form, FollowUpBlock.
+- Block means any component that can stand on its own: TextContent, Callout, Image, ImageGallery, CodeBlock, Grid, Table, EditableTable, charts, TagBlock, EntityList, Tabs, Accordion, Steps, Carousel, ListBlock, Buttons, Form, FollowUpBlock.
 - Rules is an optional object such as {required: true, email: true, minLength: 3, max: 10}.
 - Table is written by column: each Col holds the values of one column, and all columns have the same length. Use type "number" for prices and amounts.
 - A chart needs one value per label in every Series. PieChart takes the values directly.

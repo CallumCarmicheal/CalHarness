@@ -5,13 +5,6 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-### 1d. HTML and SVG the model makes up on the spot
-Asked for on 26 Dec 2026, right after the plugin components.
-- A block with HTML or SVG is shown live in the chat, in a sandboxed frame: scripts may run in it, but it has no access to the chats, the files or the network.
-- It must look seamless, as if it were part of the page: no border, no scrollbars, a clear background, as high as its content, and the colours and fonts of the
-  user's look, also when that changes. Buttons in it can send a message.
-- Tell the compact instructions about more of the toolkit: horizontal bars, areas, radar and scatter charts, tags, entity lists, metric and overview cards.
-
 ### 2. Library
 - A **virtual file system** that the model writes to and reads from, like the Library of ChatGPT or the artifacts of Claude (26 Dec 2026). It lives in
   CalHarness's own data, never in the user's folders, so writing there cannot harm anything on the computer.
