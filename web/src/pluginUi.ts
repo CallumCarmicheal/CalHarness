@@ -51,9 +51,9 @@ function useSaved<T>(name: string, initial: T): [T, (value: T) => void] {
 }
 
 /** What this component started, with how far it is and the finished pictures. Without this it is shown below the reply. */
-function Made({ plugin, source }: { plugin: string; source: string }) {
+function Made({ plugin, source, folded }: { plugin: string; source: string; /** The component is folded. Its pictures fold with it, and are opened on their own. */ folded?: boolean }) {
   const block = React.useContext(BlockContext)!;
-  return React.createElement(Results, { message: block.message, plugin, source: block.scope + source, onShare: block.share });
+  return React.createElement(Results, { message: block.message, plugin, source: block.scope + source, onShare: block.share, folded });
 }
 
 export const kit = { Made, React, h: React.createElement, z, define: defineComponent, Icon, IconButton, CopyButton, useBlock, useSaved };

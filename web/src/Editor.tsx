@@ -1,3 +1,4 @@
+import { useUnsaved } from "./restarts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import type { MessageActions } from "./MessageView";
@@ -39,6 +40,7 @@ export function Editor({ message, actions }: { message: Message; actions: Messag
 
   const isChanged = (i: number) => gone.includes(i) || [String(i), `${i}:args`].some((key) => texts[key] !== saved[key]);
   const changes = rows.filter(({ i }) => isChanged(i)).length;
+  useUnsaved(changes > 0);
   const broken = rows.some(({ p, i }) => p.type === "tool" && !gone.includes(i) && texts[`${i}:args`] !== saved[`${i}:args`] && problemWith(texts[`${i}:args`]));
   const steps = rows.filter(({ p }) => p.type !== "text").map(({ i }) => i);
 

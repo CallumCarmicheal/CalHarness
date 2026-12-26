@@ -1,3 +1,5 @@
+import { noteRun } from "./restarts";
+
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
@@ -9,6 +11,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   } catch {
     throw new Error("CalHarness is not responding. Check that its window is still open.");
   }
+  noteRun(response);
   const data = await response.json().catch(() => null);
   if (response.status === 401) window.dispatchEvent(new Event("signed-out"));
   if (!response.ok) throw new Error(data?.error ?? `The request failed (${response.status}).`);

@@ -232,7 +232,7 @@ def test_presets_in_the_settings(page, client, forge_on, tmp_path):
     from PIL.PngImagePlugin import PngInfo
 
     info = PngInfo()
-    info.add_text("parameters", "a cat\nNegative prompt: x\nSteps: 32, Sampler: ER SDE, Schedule type: Simple, CFG scale: 4, Shift: 3.0, Seed: 5, Size: 896x1152, Model: anima-y, Module 1: qwen_vae")
+    info.add_text("parameters", "a cat\nNegative prompt: lowres, text,\nblurry\nSteps: 32, Sampler: ER SDE, Schedule type: Simple, CFG scale: 4, Shift: 3.0, Seed: 5, Size: 896x1152, Model: anima-y, Module 1: qwen_vae")
     Image.new("RGB", (8, 8)).save(tmp_path / "made.png", pnginfo=info)
     page.set_viewport_size({"width": 1300, "height": 1000})
     settings(page, "Forge image generator")
@@ -260,6 +260,9 @@ def test_presets_in_the_settings(page, client, forge_on, tmp_path):
     page.screenshot(path=SHOTS / "forge-preset.png")
     box.get_by_label("From a picture made with Forge").set_input_files(tmp_path / "made.png")
     expect(box.get_by_role("region", name="made")).to_be_visible()
+    page.wait_for_timeout(400)
+    made = client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"][-1]
+    assert made["negative"] == "lowres, text,\nblurry" and "positive" not in made
     box.get_by_role("button", name="Copy made").click()
     box.get_by_role("button", name="Delete made", exact=True).click()
     box.get_by_role("button", name="Undo").click()
@@ -388,8 +391,11 @@ def test_write_while_the_picture_is_made(page, client, forge_on, forge):
     page.screenshot(path=SHOTS / "forge-collage.png")
     card.get_by_role("button", name="Fold Night walk").click()
     expect(card.locator(".forge-body")).to_have_count(0)
-    expect(card.locator(".collage")).to_be_visible()
+    expect(card.locator(".collage")).to_have_count(0)  # The pictures fold with it, and can be opened alone.
     card.get_by_role("button", name="8 pictures").click()
+    expect(card.locator(".collage")).to_be_visible()
+    card.get_by_role("heading", name="Night walk").click()
+    card.get_by_role("heading", name="Night walk").click()
     expect(card.locator(".collage")).to_have_count(0)
     page.wait_for_timeout(700)
     page.screenshot(path=SHOTS / "forge-folded.png")
@@ -658,7 +664,7 @@ def test_a_failed_picture_can_be_cleared(page, client, forge_on):
 
 def test_icons_say_what_they_do(page, client, forge_on):
     visual(page, client, FOX)
-    card, tip = page.get_by_role("region", name="Portrait"), page.locator(".tip")
+    card, tip = page.get_by_role("region", name="Portrait"), page.locator(".hover-tip")
     expect(tip).to_be_hidden()
     card.get_by_role("button", name="Edit the text").hover()
     expect(tip).to_have_text("Edit the text")
@@ -666,6 +672,18 @@ def test_icons_say_what_they_do(page, client, forge_on):
     card.get_by_role("button", name="Copy the prompt").hover()
     expect(tip).to_have_text("Copy the prompt")
     page.screenshot(path=SHOTS / "tip.png")
+    # A long one has several lines, all of them inside.
+    card.get_by_role("button", name="Generate as a reference").hover()
+    expect(tip).to_contain_text("only if it does not have it.")
+    assert tip.evaluate("e => e.scrollWidth <= e.clientWidth && e.clientHeight > 40")
+    page.screenshot(path=SHOTS / "tip-long.png")
+    # Those of other things look the same, and what they are called stays.
+    attach = card.get_by_role("button", name="Review and Attach")
+    attach.hover()
+    expect(tip).to_contain_text("puts the picture in your message box")
+    assert attach.get_attribute("title") == ""
+    page.mouse.move(700, 700)
+    assert "message box" in attach.get_attribute("title")
     page.mouse.move(700, 700)
     expect(tip).to_be_hidden()
     page.get_by_role("button", name="Settings", exact=True).first.click()  # Also above a dialog.
@@ -701,3 +719,14 @@ def test_pictures_can_be_deleted(page, client, forge_on, forge):
     page.get_by_role("dialog", name="Delete these 2 pictures?").get_by_role("button", name="Delete", exact=True).click()
     expect(pictures).to_have_count(0)
     assert client.call("GET", "/api/library")["items"] == []
+
+
+def test_phrases_have_colours(page, client, forge_on):
+    text = "a rain-soaked cyberpunk alley at night, neon signs reflecting on wet pavement, a lone figure with a transparent umbrella, shallow depth of field, cinematic lighting"
+    visual(page, client, f'root = Card([p])\np = ImagePrompt("Neon alley", "{text}")')
+    prompt = page.get_by_label("Prompt", exact=True)
+    expect(prompt).to_have_text(text)
+    expect(prompt.locator(".is-light").last).to_have_text("cinematic lighting")
+    colours = prompt.evaluate("p => [...new Set([...p.querySelectorAll('[class^=is-]')].map(e => getComputedStyle(e).color))].length")
+    assert colours >= 5
+    page.screenshot(path=SHOTS / "forge-colours.png")

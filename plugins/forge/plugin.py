@@ -522,11 +522,13 @@ TEXTS = {"Sampler": "sampler", "Schedule type": "scheduler", "Model": "checkpoin
 
 
 def settings_in(text: str) -> dict:
-    """A preset from the text Forge writes into a picture. The prompt itself is left out: it belongs to that picture."""
+    """A preset from the text Forge writes into a picture. Its negative prompt comes along. The positive one belongs to that picture."""
     said = {name.strip(): value.strip().strip('"') for name, value in FACT.findall(text.strip().rsplit("\n", 1)[-1])}
     if "Steps" not in said:
         return {}
     out: dict = {key: said[name] for name, key in TEXTS.items() if said.get(name)}
+    if (negative := re.search(r"(?:^|\n)Negative prompt:(.*)\n[^\n]*$", text.strip(), re.S)) and negative[1].strip():
+        out["negative"] = negative[1].strip()
     for name, key in NUMBERS.items():
         with suppress(KeyError, ValueError):
             number = float(said[name])

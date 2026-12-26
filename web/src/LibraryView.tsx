@@ -1,3 +1,4 @@
+import { useUnsaved } from "./restarts";
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, api as everywhere } from "./api";
 import { Code } from "./Code";
@@ -338,6 +339,7 @@ function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onChat, onDe
   const [missing, setMissing] = useState("");
   const [version, setVersion] = useState("");
   const [draft, setDraft] = useState<string | null>(null);
+  useUnsaved(draft !== null && draft !== item?.text);
   const [sharing, setSharing] = useState(false);
   const path = `/library/${id}`;
   useEffect(() => {

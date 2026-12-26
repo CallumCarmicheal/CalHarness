@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
 import type { Use } from "./tags";
@@ -54,23 +54,26 @@ const FOLDED = "folded-pictures";
 const foldedNow = (): string[] => { try { return JSON.parse(localStorage.getItem(FOLDED) ?? "[]") as string[]; } catch { return []; } };
 
 /** What plugins made from this reply, side by side. */
-export function Extras({ message, extras, titled = true, onShare }: { message: string; extras: Extra[]; /** Say what each belongs to. */ titled?: boolean; /** Missing in a copy. */ onShare?: Share }) {
+export function Extras({ message, extras, titled = true, onShare, folds = false }: { /** Folds the pictures each time it becomes true. */ folds?: boolean; message: string; extras: Extra[]; /** Say what each belongs to. */ titled?: boolean; /** Missing in a copy. */ onShare?: Share }) {
   const write = useContext(WriteContext), may = useContext(DeleteContext);
   const place = `${message} ${extras[0]?.source ?? ""}`;
-  const [folded, setFolded] = useState(() => foldedNow().includes(place));
+  const [shut, setShut] = useState(() => foldedNow().includes(place));
   const [about, setAbout] = useState<string | null>(null);
-  const fold = () => {
+  const fold = (to: boolean) => {
     const rest = foldedNow().filter((f) => f !== place);
-    localStorage.setItem(FOLDED, JSON.stringify(folded ? rest : [...rest, place].slice(-300)));
-    setFolded(!folded);
+    localStorage.setItem(FOLDED, JSON.stringify(to ? [...rest, place].slice(-300) : rest));
+    setShut(to);
   };
+  const before = useRef(folds);
+  useEffect(() => { if (folds && !before.current) fold(true); before.current = folds; }, [folds]);
   const pictures = extras.reduce((n, e) => n + e.images.length, 0), running = extras.filter((e) => e.status === "running").length;
+  const folded = shut && pictures > 0; // Without a picture there is no line to open it with.
   const told = extras.find((e) => e.id === about);
   const factsOf = (e: Extra) => [...(e.tag ? [["Id", `#${e.tag}`]] : []), ...(e.seconds ? [["Time", `${e.seconds} s`]] : []), ...Object.entries(e.data ?? {})];
   return (
     <div className="extras">
       {pictures > 0 && (
-        <button type="button" className="fold-pictures" aria-expanded={!folded} onClick={fold}>
+        <button type="button" className="fold-pictures" aria-expanded={!folded} onClick={() => fold(!folded)}>
           <Icon name={folded ? "right" : "down"} size={13} />{pictures} {pictures === 1 ? "picture" : "pictures"}{folded && running > 0 && `, ${running} in progress`}
         </button>
       )}
@@ -162,9 +165,9 @@ function Growing({ part }: { part: MadePart }) {
 }
 
 /** The same for one component of a plugin, at its own place. */
-export function Results({ message, plugin, source, onShare }: { message: Message; plugin: string; source: string; onShare: Share }) {
+export function Results({ message, plugin, source, onShare, folded }: { message: Message; plugin: string; source: string; onShare: Share; folded?: boolean }) {
   const claim = useContext(ClaimContext);
   useEffect(() => claim?.(claimOf({ plugin, source })), [claim, plugin, source]);
   const mine = (message.extras ?? []).filter((e) => e.plugin === plugin && e.source === source);
-  return mine.length ? <Extras message={message.id} extras={mine} titled={false} onShare={message.chat_id ? onShare : undefined} /> : null;
+  return mine.length ? <Extras message={message.id} extras={mine} titled={false} folds={folded} onShare={message.chat_id ? onShare : undefined} /> : null;
 }

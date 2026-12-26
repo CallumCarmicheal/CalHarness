@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import secrets
+
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -37,6 +39,7 @@ class LocalOnly:
 
     def __init__(self, app: ASGIApp, port: int):
         self.app = app
+        self.run = secrets.token_hex(6)  # A page that sees another one was loaded before a restart.
         self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     def _problem(self, method: str, headers: Headers) -> tuple[int, str] | None:
@@ -68,6 +71,7 @@ class LocalOnly:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 headers["X-Content-Type-Options"] = "nosniff"
+                headers["X-CalHarness-Run"] = self.run
                 headers["Referrer-Policy"] = "no-referrer"
                 headers["Cross-Origin-Resource-Policy"] = "same-origin"
                 headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")

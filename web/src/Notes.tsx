@@ -1,3 +1,4 @@
+import { useUnsaved } from "./restarts";
 import { useState } from "react";
 import { api } from "./api";
 import { short } from "./ContextBreakdown";
@@ -15,6 +16,7 @@ export function NotesLine({ message, current, busy, attempt, onNotice, onSide }:
   const notes = message.compact!;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
+  useUnsaved(draft !== null && draft !== notes.text);
   const path = `/messages/${message.id}/compact`;
   const remove = () => void attempt(api<{ turned_off: boolean }>("DELETE", path).then(({ turned_off }) => {
     if (turned_off) onNotice("The model gets the whole chat again. Shortening by itself is now off for this chat. You can turn it on in the settings for this chat.");

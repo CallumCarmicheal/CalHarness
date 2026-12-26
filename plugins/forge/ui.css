@@ -62,6 +62,13 @@
 .forge-text > .artist { color: color-mix(in oklab, #f97316 62%, var(--text)); }
 .forge-text > .named { color: color-mix(in oklab, #06b6d4 60%, var(--text)); }
 .forge-text.prose > .plain { color: inherit; }
+.forge-text .is-camera { color: color-mix(in oklab, #06b6d4 58%, var(--text)); }
+.forge-text .is-style { color: color-mix(in oklab, #a855f7 58%, var(--text)); }
+.forge-text .is-light { color: color-mix(in oklab, #eab308 55%, var(--text)); }
+.forge-text .is-who { color: color-mix(in oklab, #ec4899 60%, var(--text)); }
+.forge-text .is-look { color: color-mix(in oklab, #f97316 58%, var(--text)); }
+.forge-text .is-place { color: color-mix(in oklab, #22c55e 52%, var(--text)); }
+.forge-text > [aria-pressed="true"] [class^="is-"], .forge-negative .forge-text [class^="is-"] { color: inherit; }
 .forge-text > .break { padding: 0 6px; background: var(--hover); color: var(--muted); font: 600 0.8em/1.6 var(--code-font); }
 .forge-text.tags > .sentence { font-family: var(--font, inherit); font-size: 1.05em; }
 .forge-prompt ins { text-decoration: none; }

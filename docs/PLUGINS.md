@@ -102,7 +102,7 @@ export default ({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBl
 ```
 
 - `useSaved(name, initial)` is `useState` that is kept with the message. The name must be one of a kind in the block.
-- `h(Made, { plugin, source })` shows what this component started: how far it is, the pictures and the facts. Without it that is shown below the reply.
+- `h(Made, { plugin, source })` shows what this component started: how far it is, the pictures and the facts. Without it that is shown below the reply. With `folded` set while the component is folded, the pictures fold with it. The user opens them again on their own. For that, `Made` has to stay the same element: give it a `key` if other things around it come and go.
 - `block.settings` has the values of the settings, and `block.fields` the settings as in plugin.json.
 - `views` in `ui` lists labels of code blocks the script shows itself, such as `["forgeui"]`. For that it also exports `view(label, text)`, which gives back openui-lang, or null to leave the block as code. It is
   called again and again while the block is written, so text can be cut off anywhere. This also works in chats without visual replies.

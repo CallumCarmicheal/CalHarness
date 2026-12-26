@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 // @ts-ignore
-import { changesBetween, filled, isTags, kindOf, newWords, parse, piecesOf, summary, view, weigh, without } from "../../plugins/forge/ui.js";
+import { aboutRuns, changesBetween, filled, isTags, kindOf, newWords, parse, piecesOf, summary, view, weigh, without } from "../../plugins/forge/ui.js";
 
 const TAGS = "1girl, (red hair, long hair:1.2), <lora:ink:0.8>, night sky,\nmasterpiece";
 const PROSE = "A woman in a red coat, seen from behind. She waits at a tram stop at 2.5 degrees.";
@@ -58,4 +58,15 @@ test("only the new words of a changed part are marked", () => {
   expect(newWords(now, [old]).map((r: any) => r.text).join("")).toBe(now);
   expect(fresh("night city", ["soft light"])).toEqual(["night city"]);
   expect(view("forgeui", "<id>fox-snow</id><title>Fox</title><positive>a fox</positive>")).toContain('"append", "fox-snow"');
+});
+
+test("words of a prompt say what they are about", () => {
+  const about = (text: string) => (aboutRuns(text) as { text: string; about?: string }[]).filter((r) => r.about).map((r) => `${r.text}: ${r.about}`);
+  expect(about("shallow depth of field")).toEqual(["shallow depth of field: camera"]);
+  expect(about("cinematic lighting")).toEqual(["cinematic lighting: light"]);
+  expect(about("red leather coat")).toEqual(["red leather coat: look"]);
+  expect(about("a lone figure with a transparent umbrella")).toEqual(["lone figure: who", "transparent umbrella: look"]);
+  expect(about("neon signs reflecting on wet pavement")).toEqual(["neon signs: light", "reflecting: light", "wet pavement: place"]);
+  expect(about("something else entirely")).toEqual([]);
+  for (const text of ["a rain-soaked cyberpunk alley at night", "", "x"]) expect((aboutRuns(text) as { text: string }[]).map((r) => r.text).join("")).toBe(text);
 });

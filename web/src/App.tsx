@@ -176,6 +176,11 @@ export function App() {
     api<Chat[]>("GET", "/chats").then((list) => { if (mine === newest.current) setChats(list); }, () => {});
   }, []);
   const loadWorkspaces = useCallback(() => { api<{ workspaces: Workspace[] }>("GET", "/workspaces").then((r) => setWorkspaces(r.workspaces), () => {}); }, []);
+  useEffect(() => {
+    const told = () => setNotice("CalHarness was restarted. This page loads anew when you have saved or closed what you are editing.");
+    window.addEventListener("restarted", told);
+    return () => window.removeEventListener("restarted", told);
+  }, []);
   const loadStatus = useCallback(() => { api<Status>("GET", "/status").then((s) => { setSystemCurrency(s.currency ?? ""); setStatus(s); }, () => {}); }, []);
 
   const { state, online, visible } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); } });

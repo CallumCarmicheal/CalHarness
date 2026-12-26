@@ -29,6 +29,35 @@ export function view(label, text) {
 const QUALITY = /^(masterpiece|(best|amazing|great|high|good|normal|low|worst|bad) quality|(very )?aesthetic|absurdres|highres|lowres|newest|recent|score_\d\w*|year \d{4}|(rating:)?(safe|general|sensitive|nsfw|questionable|explicit))$/i;
 const WHAT = { extra: "LoRA or another network", wild: "Filled in by chance", weighted: "Weighted", quality: "Quality", subject: "Who is in it", artist: "Artist or style", named: "Character or series", break: "Starts a new part of the prompt" };
 
+// What ordinary words are about. Not complete: it only gives a prompt some colour, so that its parts are found faster.
+const ABOUT = {
+  camera: "(shallow |deep )?depth of field|(extreme )?close[- ]?ups?|(wide|low|high|dutch|eye)[- ](angle|level)( (shot|view|lens))?|bird's[- ]eye view|(full|upper|lower)[- ]body|cowboy shot|(medium|long|wide|full|aerial|macro) shot|from (above|below|behind|the side)|(seen|viewed) from( \\w+)?|point of view|pov|looking (at (the )?(viewer|camera)|away|back|up|down)|bokeh|\\d+ ?mm( lens)?|f\\/\\d(\\.\\d)?|lens( flare)?|film grain|(blurry|blurred) (background|foreground)|(soft|sharp|selective) focus|in focus|composition|framing|motion blur|long exposure|macro|panorama|fisheye|symmetrical|centered",
+  style: "photo(graph|graphy|realistic|realism)?s?|realistic|realism|hyperrealistic|anime|manga|cartoon|comic|(oil|digital|watercolou?r|matte) paintings?|paintings?|painterly|watercolou?r|illustrations?|sketch|line ?art|concept art|3d render|render(ed)?|pixel art|cinematic|film still|vintage|retro|cyberpunk|steampunk|surreal|minimalist|impressionist|art nouveau|art deco|ukiyo-e|monochrome|black and white|noir|(highly |intricately |finely )?detailed|intricate|vibrant colou?rs|muted (colou?rs|tones)|pastel( colou?rs)?|colou?r palette",
+  light: "(\\w+ )?lighting|(sun|moon|candle|street|back|rim|lamp|fire|star|day|spot|flood|head|city )lights?|(back|side|sun|moon|dim|warm|candle)lit|(\\w+ )?lights?|light rays|(volumetric|god) rays|sunbeams?|sunrise|sunset|dawn|dusk|twilight|(golden|blue) hour|neon( signs?| lights?| glow)?|glow(ing)?|shadows?|chiaroscuro|reflect(ions?|ing|ed|s)?|caustics|shimmer(ing)?|sparkl(es?|ing)|silhouettes?|dark(ness)?|bright|lamps?|lanterns?|candles?",
+  who: "((young|old|elderly|lone|adult|middle-aged|little|beautiful|handsome) )*(girls?|boys?|wom[ae]n|m[ae]n|persons?|people|figures?|child(ren)?|lady|ladies|couple|crowd|warriors?|knights?|wizards?|witch(es)?|princess|queen|king|soldiers?|robots?|androids?|dragons?|angels?|demons?|cats?|dogs?|fox(es)?|wol(f|ves)|horses?|birds?|fish|cars?|ships?|boats?|trains?)",
+  look: "((\\w+|\\w+-\\w+) )?(hair|eyes|bangs|braids?|ponytail|twintails|bun|skin|freckles|beard|lips|makeup|smile|expression|dress|skirt|shirt|t-shirt|blouse|sweater|hoodie|jacket|coat|cloak|cape|kimono|yukata|uniform|suit|armou?r|jeans|trousers|pants|shorts|socks|stockings|boots|shoes|gloves|scarf|hat|cap|hood|helmet|crown|glasses|sunglasses|necklace|earrings|jewell?ery|ribbon|umbrella|wings|horns|tail)|smiling|laughing|blush(ing)?|wearing|sitting|standing|walking|running|lying|kneeling|leaning|holding",
+  place: "(in|out)doors|((\\w+|\\w+-\\w+) )?(background|streets?|alleys?|roads?|city|cityscape|skyline|town|village|house|room|bedroom|kitchen|cafe|café|bar|shop|office|library|castle|temple|shrine|church|ruins|bridge|station|forest|woods|trees?|jungle|garden|flowers?|park|fields?|meadow|grass|mountains?|hills?|cliffs?|desert|beach|ocean|sea|lake|river|waterfall|water|underwater|island|cave|sky|clouds?|stars|space|planet|pavement|asphalt|window|wall|stairs|rooftop|landscape|scenery)|underwater|night|day|daytime|morning|evening|winter|summer|spring|autumn|rain(y|ing)?|rain-soaked|snow(y|ing|fall)?|fog(gy)?|mist(y)?|storm(y)?|wind(y)?|sunny|cloudy|overcast|coral|bubbles",
+};
+const SAID = { camera: "Camera and framing", style: "Style", light: "Light", who: "Who or what is in it", look: "Looks, clothes and pose", place: "Place, time and weather" };
+const NAMES = Object.keys(ABOUT);
+const FIND = new RegExp(NAMES.map((n) => `(?<${n}>(?<![\\w-])(?:${ABOUT[n]})(?![\\w-]))`).join("|"), "gi");
+
+/** A piece in runs, each with what it is about. A short one is about one thing: what its last known word says, as in "red leather coat". */
+export function aboutRuns(piece) {
+  const found = [...piece.matchAll(FIND)].map((m) => ({ at: m.index, text: m[0], about: NAMES.find((n) => m.groups[n] !== undefined) }));
+  if (!found.length) return [{ text: piece }];
+  if (piece.split(WORDS).length <= 3) return [{ text: piece, about: found.at(-1).about }];
+  const out = [];
+  let from = 0;
+  for (const { at, text, about } of found) {
+    if (at > from) out.push({ text: piece.slice(from, at) });
+    out.push({ text, about });
+    from = at + text.length;
+  }
+  if (from < piece.length) out.push({ text: piece.slice(from) });
+  return out;
+}
+
 export function kindOf(core) {
   if (core.startsWith("<")) return "extra";
   if (/__[\w/-]+__|\{[^{}]*\|[^{}]*\}/.test(core)) return "wild";
@@ -174,13 +203,15 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
   /** The prompt with its pieces to click. Commas are faint, and what a piece does gives it its colour. Sentences are left as text. */
   function Viewer({ text, added, gone = [], picked, onPick, label }) {
     const pieces = useMemo(() => piecesOf(text), [text]);
+    const told = (t) => aboutRuns(t).map((r, n) => (r.about ? h("span", { key: n, className: `is-${r.about}`, title: SAID[r.about] }, r.text) : r.text));
+    const shown = (p, t) => (p.kind === "plain" || p.kind === "sentence" ? told(t) : t);
     return h("p", { className: `forge-text ${isTags(text) ? "tags" : "prose"}`, "aria-label": label }, pieces.map((p, i) => (p.gap ? h("span", { key: i, className: "gap" }, p.text)
       : h("span", { // Not a button element, because those do not wrap like text.
         key: i, className: p.kind, title: WHAT[p.kind] ?? (onPick ? "Click to change this part" : undefined), ...(onPick ? {
           role: "button", tabIndex: 0, "aria-pressed": picked === i, onClick: () => onPick(picked === i ? null : i),
           onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(picked === i ? null : i); } },
         } : {}),
-      }, added?.has(p.text) ? newWords(p.text, gone).map((r, n) => (r.fresh ? h("ins", { key: n, title: "New since the last version" }, r.text) : r.text)) : p.text))));
+      }, added?.has(p.text) ? newWords(p.text, gone).map((r, n) => (r.fresh ? h("ins", { key: n, title: "New since the last version" }, shown(p, r.text)) : h(React.Fragment, { key: n }, shown(p, r.text)))) : shown(p, p.text)))));
   }
 
   const LAST = "forge.preset"; // The one picked last in this browser goes on for the next prompts.
@@ -211,8 +242,8 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       await block.run(action, { text, title, source: title, data: { ...(id ? { id } : {}), negative, type: type ?? "append", edited, preset: pick, ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies } });
       setSent(false);
     };
-    const made = h(Made, { plugin: "forge", source: title });
-    if (folded) return made;
+    const made = h(Made, { key: "made", plugin: "forge", source: title, folded });
+    if (folded) return h(React.Fragment, null, made); // The same one as below, so that it notices.
     return h(React.Fragment, null,
       h("div", { className: "forge-fields" },
         h("span", { className: "forge-seed" },
@@ -230,7 +261,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       h("footer", null,
         presets.length > 0 && h("select", { "aria-label": `Preset for ${title}`, title: "Preset", value: pick, disabled: block.live, onChange: (e) => { setSaved(e.target.value); try { localStorage.setItem(LAST, e.target.value); } catch { /* Then only here. */ } } },
           presets.map((p) => h("option", { key: p.id, value: p.id }, p.name)), h("option", { value: "" }, "No preset")),
-        h("span", { className: "forge-go" }, [...block.actions.slice(1), ...block.actions.slice(0, 1)].map((a) => a.attach === "reference" ? h(IconButton, { key: a.id, icon: "hash", size: 15, label: `${a.label}: ${a.hint}`, "aria-label": a.label, className: "forge-refer", disabled: block.live || sent || !text.trim(), onClick: () => void go(a.id) }) : h("button", { key: a.id, type: "button", className: a === block.actions[0] ? "primary" : "", title: a.hint, disabled: block.live || sent || !text.trim(), onClick: () => void go(a.id) }, a.label)))),
+        h("span", { className: "forge-go" }, [...block.actions.slice(1), ...block.actions.slice(0, 1)].map((a) => a.attach === "reference" ? h(IconButton, { key: a.id, icon: "hash", size: 15, label: `${a.label}\n${a.hint}`, "aria-label": a.label, className: "forge-refer", disabled: block.live || sent || !text.trim(), onClick: () => void go(a.id) }) : h("button", { key: a.id, type: "button", className: a === block.actions[0] ? "primary" : "", title: a.hint, disabled: block.live || sent || !text.trim(), onClick: () => void go(a.id) }, a.label)))),
       h("p", { className: "forge-state" }, facts({ ...preset, ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies }, block.settings).map(([of, text]) => h("span", { key: text, className: of }, text)), deaf && h("em", null, "At CFG 1, what to keep out does nothing")),
       made);
   }

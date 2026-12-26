@@ -307,6 +307,17 @@ A view on the right for all work that nobody waits for, in one list. Built on wh
 - [ ] Also in the command palette (`/tasks`), and "Restart CalHarness" shows the same list of what would be cut off.
 - [ ] First step: the list with the Library's summaries and Forge, with start now and stop. Then the others, one after another.
 
+### 8n. A list of our own for checkpoints in the settings of Forge (asked for on 26 Dec 2026)
+
+Today the field uses the browser's own list of suggestions. It cannot be styled, and cuts off the long names of files.
+
+- [ ] A list in the look of the model picker below the message box, with the same search and keys: arrows, Enter, Esc.
+- [ ] Each checkpoint by its name in full, with the folder as a heading or a faint line. The type of file (fp16, bf16, int8) and the hash stand small beside it, and `.safetensors` is left out.
+- [ ] The search finds words in any order, in the folder too: "nova int8". The one in use is marked, those used last or in other presets come first.
+- [ ] As wide as the field at least, never cut off by the dialog, and usable on a phone.
+- [ ] A name that is not in the list can still be typed, for when Forge is not running. The list says so, and has "Look again".
+- [ ] One component for every setting of a plugin with `from`, so also VAE and text encoder, refiner, upscaler, sampler, schedule type and detectors.
+
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in
 WebAssembly, run by Wasmtime from Python in a worker process that CalHarness starts and stops itself. No browser, Node or Docker, and it works
