@@ -415,8 +415,8 @@ def test_themes_of_ones_own(page, client):
     expect(own).to_contain_text("#ff8800")
     page.keyboard.press("Escape")
     # The wheel: red is at the right edge, and the middle is white.
-    box.get_by_role("button", name="Another colour").click()
-    picker = page.get_by_role("dialog", name="Another colour")
+    box.get_by_role("button", name="Custom colour").click()
+    picker = page.get_by_role("dialog", name="Custom colour")
     wheel, code = picker.get_by_role("slider", name="Colour"), picker.get_by_label("Colour code")
     picker.get_by_label("Brightness").fill("100")
     wheel.click(position={"x": 199, "y": 100})
@@ -450,8 +450,8 @@ def test_themes_of_ones_own(page, client):
 def test_the_wheel_in_the_settings_window(page, client):
     page.set_viewport_size({"width": 390, "height": 800})
     dialog = settings(page, "Colours and theme")
-    dialog.get_by_role("button", name="Another colour").click()
-    picker = page.get_by_role("dialog", name="Another colour")
+    dialog.get_by_role("button", name="Custom colour").click()
+    picker = page.get_by_role("dialog", name="Custom colour")
     wheel = picker.get_by_role("slider", name="Colour")
     expect(wheel).to_be_in_viewport(ratio=1)
     wheel.press("ArrowRight")

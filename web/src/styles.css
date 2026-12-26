@@ -1575,7 +1575,8 @@ dialog.spotlight[open] { display: grid; grid-template: auto minmax(0, 1fr) auto 
 .own-theme > div > div { display: flex; align-items: center; gap: 10px; }
 .own-theme > div code { margin-left: auto; color: var(--muted); font-size: var(--small); }
 .own-theme .colour { flex: none; width: 34px; height: 26px; padding: 0; background: var(--colour); }
-.swatches .other { display: grid; place-items: center; border: 2px dashed var(--muted); background: none; color: var(--muted); }
+.swatches .other { display: flex; align-items: center; gap: 7px; width: auto; padding: 0 12px 0 5px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); color: var(--text); font-size: var(--small); }
+.swatches .other > i { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
 .colour-panel { position: fixed; inset: auto; width: 252px; margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.2); background: var(--raised); color: var(--text); box-shadow: 0 12px 40px rgb(0 0 0 / 0.35); }
 .colour-panel:popover-open { display: grid; gap: 14px; }
 .wheel { position: relative; width: 200px; height: 200px; margin: 0 auto; border-radius: 50%; background: radial-gradient(closest-side, #fff, transparent), conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); cursor: crosshair; touch-action: none; }

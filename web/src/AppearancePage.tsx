@@ -2,7 +2,6 @@ import { useState, type ReactNode } from "react";
 import { ACCENTS, BACKDROPS, COMPOSER_WIDTHS, COMPOSERS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, isDark, JUMP_LIMITS, MESSAGES, MODES, PLAIN_LOOKS, PLAIN_SIDES, readAppearance, restored, SEND_KEYS, themeValues, THINKING, WIDTHS, type Appearance, type LookSection } from "./appearance";
 import { ColourPicker } from "./ColourPicker";
 import { NumberBox } from "./fields";
-import { Icon } from "./icons";
 import { nameOfTheme, sideOf, THEMES, type AnyTheme, type OwnSide, type ThemeId } from "./themes";
 import { Choice, Confirm, Field, Group, Slider, Switch } from "./ui";
 
@@ -99,7 +98,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
             {look.colours.map((colour) => (
               <button key={colour} type="button" role="radio" aria-checked={look.accent.toLowerCase() === colour} aria-label={`Your colour ${colour}`} title={`Your colour ${colour}`} style={{ background: colour }} onClick={() => set("accent")(colour)} />
             ))}
-            <ColourPicker label="Another colour" className="other" value={look.accent || sideOf(look.theme, isDark(look))[3]} saved={look.colours} onSaved={set("colours")} onChange={set("accent")}><Icon name="plus" size={14} /></ColourPicker>
+            <ColourPicker label="Custom colour" className="other" value={look.accent || sideOf(look.theme, isDark(look))[3]} saved={look.colours} onSaved={set("colours")} onChange={set("accent")}><i />Custom colour…</ColourPicker>
           </div>
         </div>
         <Field label="Code colours">
