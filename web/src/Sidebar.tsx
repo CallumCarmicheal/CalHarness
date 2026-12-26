@@ -35,7 +35,7 @@ export function chatAge(at: number): string {
   return minutes < 1 ? "now" : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : minutes < 525_600 ? `${Math.floor(minutes / 1440)}d` : `${Math.floor(minutes / 525_600)}y`;
 }
 
-export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onKeep, onSettings, onRetitle, onExport, connection, onMonitor, grouped, models, workspaces, workspace, places }: {
+export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onKeep, onSettings, onRetitle, onFork, onExport, connection, onMonitor, grouped, models, workspaces, workspace, places }: {
   workspaces: Workspace[]; workspace: Workspace | undefined;
   places: {
     choose: (workspace: string) => void; make: () => void; settings: () => void; /** To choose a folder of this computer. */ mount: () => void; explore: (mount: Mount) => void; copyPath: (mount: Mount) => void; renameMount: (mount: Mount) => void; unmount: (mount: Mount) => void; share: (kind: "workspace" | "folder" | "chat", id: string, name: string) => void; lock: () => void; /** Takes a chat out of its mount. */ unmountChat: (chat: Chat) => void; move: (chat: Chat, where: Where) => void; moveFolder: (folder: ChatFolder, where: Where) => void; moveFolderTo: (folder: ChatFolder) => void; moveTo: (chat: Chat) => void; newChat: (where: Where) => void;
@@ -43,7 +43,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
   };
   models: Model[]; chats: Chat[]; current: string | null; onOpen: (id: string, messageId?: string) => void; onNew: () => void;
   onRename: (chat: Chat, title: string) => void; onPin: (chat: Chat) => void; onDelete: (chat: Chat) => void; onImport: (file: File) => void; grouped: boolean;
-  /** Saves a temporary chat. */ onKeep: (chat: Chat) => void; onHide: () => void; onSettings: () => void; onRetitle: (chat: Chat) => void; onExport: (chat: Chat, kind: "md" | "json") => void; connection: { ok: boolean; text: string } | null; onMonitor: () => void;
+  /** Saves a temporary chat. */ onKeep: (chat: Chat) => void; onHide: () => void; onSettings: () => void; onRetitle: (chat: Chat) => void; /** A copy to go on with. */ onFork: (chat: Chat) => void; onExport: (chat: Chat, kind: "md" | "json") => void; connection: { ok: boolean; text: string } | null; onMonitor: () => void;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -104,6 +104,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
             ...(chat.mount_id && !inner ? [{ label: "Unmount", icon: "disk" as const, onSelect: () => places.unmountChat(chat) }] : [])]),
             ...(!me.alone && chat.level === "own" && !chat.temporary ? [{ label: "Share…", icon: "user" as const, onSelect: () => places.share("chat", chat.id, chat.title) }] : []),
             "line",
+            ...(!chat.temporary && !inner && whole ? [{ label: "Fork", icon: "branch" as const, disabled: !chat.active_leaf_id || chat.running, onSelect: () => onFork(chat) }] : []),
             { label: "Export as Markdown", icon: "save", onSelect: () => onExport(chat, "md") },
             { label: "Export as JSON", icon: "save", onSelect: () => onExport(chat, "json") },
             ...(atLeast(chat.level, "full") ? ["line" as const, { label: "Delete", icon: "trash" as const, danger: true, onSelect: () => onDelete(chat) }] : []),

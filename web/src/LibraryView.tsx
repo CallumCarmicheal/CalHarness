@@ -1,7 +1,7 @@
 import { createContext, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { Code } from "./Code";
-import { Input } from "./fields";
+import { Area, Input } from "./fields";
 import { Icon } from "./icons";
 import { Markdown } from "./Markdown";
 import type { Attachment, Chat } from "./types";
@@ -11,12 +11,13 @@ import { ago } from "./unread";
 import { fileData } from "./upload";
 
 export type LibraryItem = {
-  id: string; path: string; kind: "text" | "image"; about: string; origin: "attached" | "user" | "model"; chat_id: string | null; chat_title: string | null;
+  id: string; path: string; kind: "text" | "image"; about: string; /** Written by the model while nothing else was to do, of the version `summary_of`. */ summary: string; tags: string; summary_of: string | null; origin: "attached" | "user" | "model"; chat_id: string | null; chat_title: string | null;
   created_at: number; updated_at: number; deleted_at: number | null; version: string; size: number; start: string; by: "user" | "model"; versions: number; url: string | null;
 };
 type Shown = LibraryItem & { text: string | null; history: { id: string; size: number; by: "user" | "model"; created_at: number }[] };
 type Base = { path: string; about: string; listed: boolean };
 type All = { items: LibraryItem[]; deleted: LibraryItem[]; folders: string[]; knowledge: Base[] };
+type Describing = { on: boolean; left: number; now: string; minutes: number };
 type Hit = { id: string; places: number; lines: { line: number; hit: boolean; text: string }[] };
 
 /** Opens an item in the Library, from anywhere in the page. */
@@ -47,9 +48,28 @@ export function LibraryView({ open, onOpen, stamp, chat, onSaveChat, onError, on
   const [busy, setBusy] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
   const words = query.trim();
+  const [describing, setDescribing] = useState<Describing | null>(null);
+  const [held, setHeld] = useState<{ path: string; folder: boolean } | null>(null);
+  const [aim, setAim] = useState<{ path: string; where: "before" | "after" | "in" } | null>(null);
+  const [writing, setWriting] = useState(false);
+  const [oldAbout, setOldAbout] = useState<{ path: string; about: string } | null>(null);
 
   const load = useCallback(() => api<All>("GET", "/library").then(setAll, (e: Error) => onError(e.message)), [onError]);
   useEffect(() => { void load(); }, [load, stamp]);
+  // Descriptions come in one by one, also while nobody does anything.
+  const left = useRef(-1);
+  useEffect(() => {
+    let gone = false;
+    const look = () => void api<Describing>("GET", "/library/describing").then((d) => {
+      if (gone) return;
+      if (left.current >= 0 && d.left !== left.current) void load();
+      left.current = d.left;
+      setDescribing(d);
+    }, () => {});
+    look();
+    const timer = setInterval(look, 5000);
+    return () => { gone = true; clearInterval(timer); };
+  }, [load, stamp]);
   useEffect(() => {
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
@@ -86,10 +106,72 @@ export function LibraryView({ open, onOpen, stamp, chat, onSaveChat, onError, on
     onConfirm({ title: `Delete the folder ${nameOf(path)}?`, text: `It holds ${plural(count, "item")}. You can restore ${count === 1 ? "it" : "them"} under Deleted.`, action: "Delete", run });
   };
 
-  const menuOf = (i: LibraryItem): MenuItem[] => [
+  /** The names in a folder, as they are shown: folders first. */
+  const namesIn = (parent: string) => [...all!.folders, ...all!.items.map((i) => i.path)].filter((p) => folderOf(p).toLowerCase() === parent.toLowerCase()).map(nameOf);
+  const arrange = (parent: string, items: string[]) => void act(api("PUT", "/library/order", { folder: parent, items }));
+  const shift = (path: string, by: number, among: string[]) => {
+    const names = namesIn(folderOf(path)), peers = among.map(nameOf), to = peers[peers.indexOf(nameOf(path)) + by];
+    const a = names.indexOf(nameOf(path)), b = names.indexOf(to);
+    [names[a], names[b]] = [names[b], names[a]];
+    arrange(folderOf(path), names);
+  };
+  const moveMenu = (path: string, among: string[]): MenuItem[] => words ? [] : [
+    { label: "Move up", icon: "up", disabled: among[0] === path, onSelect: () => shift(path, -1, among) },
+    { label: "Move down", icon: "down", disabled: among.at(-1) === path, onSelect: () => shift(path, 1, among) },
+    ...(folderOf(path) ? [{ label: "Move out of this folder", icon: "left" as const, onSelect: () => moveInto(path, folderOf(folderOf(path)), all!.folders.includes(path)) }] : []),
+    "line",
+  ];
+  const moveInto = (path: string, parent: string, folder: boolean) => {
+    const to = [parent, nameOf(path)].filter(Boolean).join("/");
+    if (folder) return void act(api("PATCH", "/library/folders", { path, to }));
+    void act(api("PATCH", `/library/${all!.items.find((i) => i.path === path)!.id}`, { path: `${to}` }));
+  };
+  /** Dropped on the edge of a row it goes there. Dropped on a folder it goes into it. */
+  const carry = (path: string, folder: boolean) => words ? {} : {
+    draggable: true,
+    className: `${folder ? "folder" : ""} ${held?.path === path ? "held" : ""} ${aim?.path === path ? `aim-${aim.where}` : ""}`,
+    onDragStart: (e: React.DragEvent) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", path); setHeld({ path, folder }); },
+    onDragEnd: () => { setHeld(null); setAim(null); },
+    onDragOver: (e: React.DragEvent) => {
+      if (!held || held.path === path) return;
+      const box = e.currentTarget.getBoundingClientRect(), at = (e.clientY - box.top) / box.height;
+      // Folders stay above files, so only those of a kind have an order among them.
+      const where = folder && (!held.folder || (at > 0.25 && at < 0.75)) ? "in" : held.folder !== folder ? null : at < 0.5 ? "before" : "after";
+      if (!where) return setAim(null);
+      e.preventDefault();
+      e.stopPropagation();
+      setAim({ path, where });
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (!held || !aim) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (aim.where === "in") moveInto(held.path, path, held.folder);
+      else {
+        const names = namesIn(folderOf(path)).filter((n) => n !== nameOf(held.path));
+        names.splice(names.indexOf(nameOf(path)) + (aim.where === "after" ? 1 : 0), 0, nameOf(held.path));
+        arrange(folderOf(path), names);
+      }
+      setHeld(null);
+      setAim(null);
+    },
+  };
+  const describeBase = async (base: Base) => {
+    setWriting(true);
+    try {
+      const { about } = await api<{ about: string }>("POST", "/library/knowledge/suggest", { path: base.path });
+      setOldAbout(base.about ? { path: base.path, about: base.about } : null);
+      await act(api("PUT", "/library/knowledge", { path: base.path, about }));
+    } catch (e) { onError((e as Error).message); }
+    setWriting(false);
+  };
+
+  const menuOf = (i: LibraryItem, among: string[]): MenuItem[] => [
+    ...moveMenu(i.path, among),
     { label: "Attach to the message", icon: "clip", onSelect: () => attach(i.id) },
     { label: "Download", icon: "save", onSelect: () => download(i.id) },
     ...(i.chat_title !== null ? [{ label: `Go to its chat`, icon: "chats" as const, onSelect: () => onChat(i.chat_id!) }] : []),
+    { label: i.summary ? "Write its summary again" : "Write a summary", icon: "retry", onSelect: () => void act(api("POST", `/library/${i.id}/describe`)) },
     "line",
     { label: "Delete", icon: "trash", danger: true, onSelect: () => remove(i) },
   ];
@@ -136,7 +218,7 @@ export function LibraryView({ open, onOpen, stamp, chat, onSaveChat, onError, on
   const off = chat?.overrides.knowledge_off ?? [];
   return (
     <div className={`page library-page ${over ? "over" : ""}`} {...drop}>
-      <input type="search" aria-label="Search the Library" placeholder="Search names and contents" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <input type="search" aria-label="Search the Library" placeholder="Search names, tags and contents" value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="library-bar">
         <button type="button" onClick={() => picker.current!.click()}><Icon name="upload" size={14} />Add files</button>
         <button type="button" onClick={() => setAsking("text")}><Icon name="plus" size={14} />Text</button>
@@ -168,7 +250,12 @@ export function LibraryView({ open, onOpen, stamp, chat, onSaveChat, onError, on
         <section className={`knowledge ${base ? "on" : ""}`} aria-label="Knowledge Base">
           <Switch label="Knowledge Base" hint={base ? undefined : "The model can then search the texts in this folder, and looks here first."} checked={!!base} onChange={(on) => mark({ on })} />
           {base && <>
-            <Input aria-label="What this Knowledge Base is about" placeholder="What it is about, so the model knows when to look here" value={base.about} maxLength={300} onSave={(about) => mark({ about })} />
+            <Area aria-label="What this Knowledge Base is about" rows={3} placeholder="What it is about, so the model knows when to look here" value={base.about} maxLength={300} onSave={(about) => { setOldAbout(null); mark({ about: about.replace(/\s+/g, " ").trim() }); }} />
+            <div className="library-bar">
+              <button type="button" disabled={writing} onClick={() => void describeBase(base)}>{writing ? <span className="spinner" /> : <Icon name="bulb" size={14} />}{writing ? "Reading the list…" : "Write this for me"}</button>
+              {oldAbout && same(oldAbout.path) && !writing && <button type="button" className="link" onClick={() => { mark({ about: oldAbout.about }); setOldAbout(null); }}>Put the old text back</button>}
+            </div>
+            <p className="hint">The model writes it from the names and summaries of the files in this folder, in a request of its own. Nothing goes into your chat.</p>
             <Switch label="Always show the model the list of articles" hint="With their descriptions. Good for a few skills or guides. For many articles the search is enough." checked={base.listed} onChange={(listed) => mark({ listed })} />
             {chat && <Switch label="Use it in this chat" checked={!off.some(same)} onChange={(on) => {
               const next = on ? off.filter((p) => !same(p)) : [...off, base.path];
@@ -181,23 +268,26 @@ export function LibraryView({ open, onOpen, stamp, chat, onSaveChat, onError, on
         {!words && inside.map((path) => {
           const count = all.items.filter((i) => below(i.path, path)).length, marked = all.knowledge.some((b) => b.path.toLowerCase() === path.toLowerCase());
           return (
-            <li key={path} className="folder">
+            <li key={path} className="folder" {...carry(path, true)}>
               <button type="button" className="library-row" onClick={() => setFolder(path)}><Icon name={marked ? "book" : "folder"} size={18} /><span><b>{nameOf(path)}</b><small>{count ? plural(count, "item") : "Empty"}{marked && " · Knowledge Base"}</small></span></button>
-              <Menu icon="more" size={15} label={`More for the folder ${nameOf(path)}`} items={[{ label: "Delete", icon: "trash", danger: true, onSelect: () => removeFolder(path) }]} />
+              <Menu icon="more" size={15} label={`More for the folder ${nameOf(path)}`} items={[...moveMenu(path, inside), { label: "Delete", icon: "trash", danger: true, onSelect: () => removeFolder(path) }]} />
             </li>
           );
         })}
         {items.map(({ i, h }) => (
-          <li key={i.id}>
+          <li key={i.id} {...carry(i.path, false)}>
             <Row item={i} onOpen={() => onOpen(i.id)} note={h ? folderOf(i.path) : undefined}>
               {h?.lines.map((l) => <small key={l.line} className="library-hit"><i>{l.line}</i>{l.hit ? <Marked text={l.text} words={found!.query} /> : l.text}</small>)}
             </Row>
-            <Menu icon="more" size={15} label={`More for ${nameOf(i.path)}`} items={menuOf(i)} />
+            <Menu icon="more" size={15} label={`More for ${nameOf(i.path)}`} items={menuOf(i, items.map((x) => x.i.path))} />
           </li>
         ))}
       </ul>
       {words ? found && !items.length && <p className="hint">Nothing in the Library has “{words}”.</p>
         : !items.length && !inside.length && <p className="hint">{here ? "This folder is empty." : "Files you attach and texts the model writes are kept here. Drop files here to add some."}</p>}
+      {!words && describing && (describing.now ? <p className="hint describing" role="status"><span className="spinner" />Describing {nameOf(describing.now)}{describing.left > 1 && `, ${describing.left - 1} more to go`}</p>
+        : describing.on && describing.left > 0 && !!all.items.length && <p className="hint">{plural(describing.left, "file")} without a summary. The model writes them when nothing happened for {plural(describing.minutes, "minute")}, and stops as soon as you need it.</p>)}
+      {!words && !!(inside.length + items.length > 1) && <p className="hint">Drag to change the order, or onto a folder to move something there. <button type="button" className="link" onClick={() => arrange(here, [])}>Sort by name</button></p>}
       {words && found?.more && <p className="hint">There may be more. Type more to narrow it down.</p>}
     </div>
   );
@@ -216,13 +306,14 @@ const download = (id: string, version?: string) => {
 };
 
 function Row({ item, note, onOpen, children }: { item: LibraryItem; note?: string; onOpen?: () => void; children?: ReactNode }) {
-  const text = item.about || item.start;
+  const text = item.about || item.summary || item.start;
   const inner = (
     <>
       {item.url ? <img src={item.url} alt="" loading="lazy" /> : <Icon name="text" size={18} />}
       <span>
         <b>{nameOf(item.path)}</b>
         {children || (text && <small className="library-about">{text}</small>)}
+        {!children && !!item.tags && <small className="library-tags">{item.tags.split(", ").map((t) => <i key={t}>{t}</i>)}</small>}
         <small>{[note, sizeOf(item), item.origin === "attached" && item.versions === 1 ? "Attached" : `${item.by === "model" ? "Model" : "You"}`, ago(item.updated_at)].filter(Boolean).join(" · ")}</small>
       </span>
     </>
@@ -265,6 +356,13 @@ function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onChat, onDe
         <Input key={item.path} aria-label="Name, with its folders" title="Folders are part of the name, such as notes/plan.md" value={item.path} disabled={dead} onSave={(to) => void change({ path: to }).then((ok) => { if (!ok) setItem({ ...item }); })} />
         <Input aria-label="What it is" placeholder="One sentence about it, for you and the model" value={item.about} maxLength={300} disabled={dead} onSave={(about) => void change({ about })} />
       </div>
+      {!!item.summary && (
+        <section className="library-summary" aria-label="Summary">
+          <p>{item.summary}</p>
+          {!!item.tags && <p className="library-tags">{item.tags.split(", ").map((t) => <i key={t}>{t}</i>)}</p>}
+          {item.summary_of !== item.version && <p className="hint">This is about an older version. A new one follows.</p>}
+        </section>
+      )}
       <p className="hint library-facts">
         {sizeOf(old ? { kind: "text", size: item.history.find((v) => v.id === version)!.size } : item)}
         {item.history.length > 1 ? (

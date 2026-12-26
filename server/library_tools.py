@@ -16,14 +16,14 @@ from .tools import Tool, ToolError, ToolResult
 ID = "library"
 IMAGES, LISTED = 10, 100
 ITEM = {"type": "string", "description": "Its path, such as notes/plan.md, or its id"}
-WRITES = {"write_item", "edit_item", "move_item", "create_folder", "delete_item", "delete_folder", "restore"}
+WRITES = {"write_item", "edit_item", "move_item", "create_folder", "delete_item", "delete_folder", "restore", "describe_item", "order_items"}
 
 
 def _line(item: dict[str, Any]) -> str:
     """One item in a list."""
     what = f"image, {item['size'] // 1024 + 1:,} KB" if item["kind"] == "image" else f"{item['size']:,} characters"
-    about = item["about"] or (f"starts with: {item['start'][:100]}" if item["start"] else "")
-    return f"- {item['path']} (id {item['id']}, {what}, {datetime.fromtimestamp(item['updated_at'] / 1000):%Y-%m-%d})" + (f": {about}" if about else "")
+    about = item["about"] or item["summary"] or (f"starts with: {item['start'][:100]}" if item["start"] else "")
+    return f"- {item['path']} (id {item['id']}, {what}, {datetime.fromtimestamp(item['updated_at'] / 1000):%Y-%m-%d})" + (f": {about}" if about else "") + (f" [{item['tags']}]" if item["tags"] else "")
 
 
 def _whole(args: dict[str, Any], key: str, default: int, least: int, most: int) -> int:
@@ -45,9 +45,9 @@ class LibraryTools:
 
         text, flag, number = {"type": "string"}, {"type": "boolean"}, {"type": "integer"}
         return [
-            tool("list_items", "List what is in the Library, with a line about each item.", [],
-                 folder={**text, "description": "Only this folder. Default: everything."}, deleted={**flag, "description": "List deleted items instead"}, offset={**number, "description": "How many to skip, for the next page"}),
-            tool("search_items", "Find text in the items of the Library, like grep. Also finds items by their name and description. Capitals make no difference.", ["text"],
+            tool("list_items", "List a folder of the Library, like ls: the folders in it, and its items with a line about each.", [],
+                 folder={**text, "description": "Which folder. Default: the top one."}, all={**flag, "description": "Also everything in the folders below, as one list"}, deleted={**flag, "description": "List deleted items instead"}, offset={**number, "description": "How many to skip, for the next page"}),
+            tool("search_items", "Find text in the items of the Library, like grep. Also finds items by their name, description and tags. Capitals make no difference.", ["text"],
                  text={**text, "description": "The words, exactly as they stand there"}, pattern={**flag, "description": "text is a regular expression"},
                  folder={**text, "description": "Only in this folder"}, item={**text, "description": "Only in this item"}, around={**number, "description": "Lines to show before and after each place, up to 10. Default 1."}),
             tool("view_item", "Read a text in the Library. A long one comes in pieces.", ["item"], item=ITEM, from_line={**number, "description": "Line to start at. Default 1."},
@@ -62,6 +62,9 @@ class LibraryTools:
                  find={**text, "description": "The part to change, exactly as it stands there, and long enough to be there only once"}, replace={**text, "description": "What goes in its place"},
                  all={**flag, "description": "Change every place"}),
             tool("move_item", "Rename an item or a folder of the Library, or put it in another folder.", ["item", "to"], item=ITEM, to={**text, "description": "The new path. One that ends with / is a folder to put it in."}),
+            tool("order_items", "Put the items and folders in a folder of the Library in an order. New ones follow at the end.", ["items"],
+                 folder={**text, "description": "Default: the top one"}, items={"type": "array", "items": text, "description": "Their names, first to last. The ones you leave out follow as they were. Empty: all by name again."}),
+            tool("describe_item", "Change the line about an item that the list of the Library shows.", ["item", "about"], item=ITEM, about={**text, "description": "One sentence about what it is"}),
             tool("create_folder", "Make an empty folder in the Library. Writing an item makes its folders by itself.", ["path"], path=text),
             tool("delete_item", "Delete an item of the Library. It can be restored.", ["item"], free=False, item=ITEM),
             tool("delete_folder", "Delete a folder of the Library with everything in it. The items can be restored.", ["path"], free=False, path=text),
@@ -73,7 +76,7 @@ class LibraryTools:
                 "The user can open, change and download everything in it. After you wrote something there, name it in your reply and do not repeat the text.")
 
     async def ask(self, call: Call) -> Ask | None:
-        if call.tool in ("write_item", "edit_item", "move_item"):
+        if call.tool in ("write_item", "edit_item", "move_item", "describe_item"):
             return await self.db.run(self._about_knowledge, call)
         if call.tool != "delete_folder":
             return None
@@ -115,6 +118,14 @@ class LibraryTools:
         args = call.args
         page = (await self.db.run(store.settings_for, call.chat_id))["tool_result_limit"] - 300
 
+        if call.tool == "list_items" and args.get("all") is not True and args.get("deleted") is not True:
+            def look(c):
+                folder = library.clean_path(args.get("folder") or "", empty=True)
+                return library.inside(c, folder and library.known_folder(c, folder))
+
+            below, items = await self.db.run(look)
+            return ToolResult(self._listed(items, args, page, [f"- {path}/ (folder, {count} item{'s' * (count != 1)})" for path, count in below]))
+
         def choose(c) -> list[dict[str, Any]]:
             if call.tool in ("view_item", "view_image"):
                 given = args.get("item") if call.tool == "view_item" else args.get("items") or args.get("item")
@@ -141,11 +152,12 @@ class LibraryTools:
         return ToolResult(self._piece(items[0], await asyncio.to_thread(library.read, self.folder, items[0]["version"]), args, page))
 
     @staticmethod
-    def _listed(items: list[dict[str, Any]], args: dict[str, Any], page: int) -> str:
+    def _listed(items: list[dict[str, Any]], args: dict[str, Any], page: int, folders: list[str] | None = None) -> str:
         offset = _whole(args, "offset", 0, 0, 10**9)
+        whole = [*(folders or []), *items]
         lines, size = [], 0
-        for item in items[offset:offset + LISTED]:
-            lines.append(_line(item))
+        for one in whole[offset:offset + LISTED]:
+            lines.append(one if isinstance(one, str) else _line(one))
             size += len(lines[-1]) + 1
             if size > page:
                 lines.pop()
@@ -153,7 +165,7 @@ class LibraryTools:
         if not lines:
             return "There is nothing here." if not offset else "There are no more items."
         after = offset + len(lines)
-        return "\n".join(lines) + (f"\n\n{len(items) - after} more. Call again with offset {after}." if after < len(items) else "")
+        return "\n".join(lines) + (f"\n\n{len(whole) - after} more. Call again with offset {after}." if after < len(whole) else "")
 
     @staticmethod
     def _found(found: list[dict[str, Any]], more: bool, page: int) -> str:
@@ -165,7 +177,7 @@ class LibraryTools:
                     lines.append("  ...")
                 lines.append(f"  {line['line']}{':' if line['hit'] else '-'} {line['text']}")
                 last = line["line"]
-            out.append("\n".join([f"{item['path']} (id {item['id']})" + (f", {one['places']} place{'s' * (one['places'] != 1)}" if lines else f", by its name{f': ' + item['about'] if item['about'] else ''}"), *lines]))
+            out.append("\n".join([f"{item['path']} (id {item['id']})" + (f", {one['places']} place{'s' * (one['places'] != 1)}" if lines else f", by its name{f': {about}' if (about := item['about'] or item['summary']) else ''}"), *lines]))
             size += len(out[-1])
             if size > page:
                 out[-1] = out[-1][:max(0, len(out[-1]) - (size - page))] + "…"
@@ -248,6 +260,12 @@ class LibraryTools:
                 to = str(args.get("to") or "")
                 to = to + source.rsplit("/", 1)[-1] if to.endswith("/") else to
                 return ToolResult(f"The folder is now {library.move_folder(c, source, to)}.")
+        if tool == "order_items":
+            if not isinstance(names := args.get("items"), list):
+                raise ToolError("items must be a list of names.")
+            return ToolResult("The order is now:\n" + "\n".join(f"{n}. {name}" for n, name in enumerate(library.arrange(c, args.get("folder") or "", names), 1)))
+        if tool == "describe_item":
+            return done(library.describe(c, args.get("item"), args.get("about")), "Described")
         if tool == "create_folder":
             return ToolResult(f"There is now a folder {library.make_folder(c, args.get('path'))}.")
         if tool == "delete_item":

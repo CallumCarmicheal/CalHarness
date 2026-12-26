@@ -280,7 +280,8 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/api/plugins"): "user", ("POST", "/api/plugins/reload"): "admin", ("PATCH", "/api/plugins/{id}"): "admin", ("GET", "/api/plugins/{id}/ui/{file}"): "user",
     **{(m, p): "admin" for m, p in (
         ("GET", "/api/library"), ("POST", "/api/library"), ("GET", "/api/library/search"), ("POST", "/api/library/restore"), ("POST", "/api/library/remove"),
-        ("POST", "/api/library/folders"), ("PATCH", "/api/library/folders"), ("DELETE", "/api/library/folders"), ("PUT", "/api/library/knowledge"),
+        ("POST", "/api/library/folders"), ("PATCH", "/api/library/folders"), ("DELETE", "/api/library/folders"), ("PUT", "/api/library/knowledge"), ("POST", "/api/library/knowledge/suggest"), ("PUT", "/api/library/order"),
+        ("GET", "/api/library/describing"), ("POST", "/api/library/{id}/describe"),
         ("GET", "/api/library/{id}"), ("PATCH", "/api/library/{id}"), ("DELETE", "/api/library/{id}"), ("POST", "/api/library/{id}/attach"), ("GET", "/api/library/{id}/file"))},
 }
 

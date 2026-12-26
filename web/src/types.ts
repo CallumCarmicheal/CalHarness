@@ -162,6 +162,8 @@ export type Settings = {
   load_remote_images: boolean;
   live_html: boolean;
   delete_unused_files: boolean;
+  /** Describe the files of the Library while nothing else is to do. */ library_summaries: boolean;
+  library_idle: number;
   openui_prompt: string;
   turn_context: boolean;
   /** Which thoughts the model gets again. */ send_thoughts: "all" | "reply" | "none";

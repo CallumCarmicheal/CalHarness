@@ -25,7 +25,7 @@ from .attachments import TEXT_LIMIT, shorten
 from .store import Invalid, NotFound, now
 
 Conn = sqlite3.Connection
-ATTACHED = "Attached"  # Where files of messages go. An item that was moved out of it counts as one the user keeps.
+ATTACHED = "Attachments"  # Where files of messages go. An item that was moved out of it counts as one the user keeps.
 NAME = re.compile(r"[0-9a-f]{32}")
 START, ABOUT, DEEPEST, LONGEST = 160, 300, 12, 400
 SECONDS = 6  # For a search through everything.
@@ -86,9 +86,22 @@ def find(c: Conn, item: Any, deleted: bool | None = False) -> dict[str, Any]:
     return _item(row)
 
 
+def _order(c: Conn) -> Any:
+    """A key to sort paths by: what was put in an order by hand comes first in its folder, the rest by name."""
+    places = {(r["folder"].lower(), r["name"].lower()): r["position"] for r in c.execute("SELECT * FROM library_order")}
+
+    def key(path: str) -> list[tuple[float, str]]:
+        parts = path.lower().split("/")
+        return [(places.get(("/".join(parts[:i]), part), float("inf")), part) for i, part in enumerate(parts)]
+
+    return key
+
+
 def listed(c: Conn, folder: str = "", deleted: bool = False) -> list[dict[str, Any]]:
     where, values = _below(folder)
-    return [_item(r) for r in c.execute(f"{COLUMNS} WHERE i.deleted_at IS {'NOT ' if deleted else ''}NULL AND {where} ORDER BY i.path COLLATE NOCASE", values)]
+    items = [_item(r) for r in c.execute(f"{COLUMNS} WHERE i.deleted_at IS {'NOT ' if deleted else ''}NULL AND {where}", values)]
+    key = _order(c)
+    return sorted(items, key=lambda i: key(i["path"]))
 
 
 def folders(c: Conn) -> list[str]:
@@ -102,8 +115,44 @@ def folders(c: Conn) -> list[str]:
         for parent in PurePosixPath(path).parents:
             if str(parent) != ".":
                 out.setdefault(str(parent).lower(), str(parent))
-    return sorted(out.values(), key=str.lower)
+    return sorted(out.values(), key=_order(c))
 
+
+def inside(c: Conn, folder: str) -> tuple[list[tuple[str, int]], list[dict[str, Any]]]:
+    """What a folder shows when it is opened: the folders in it, each with how many items it holds, and its own items."""
+    items, depth = listed(c, folder), len(folder.split("/")) if folder else 0
+    here = [f for f in folders(c) if len(f.split("/")) == depth + 1 and (not folder or f.lower().startswith(folder.lower() + "/"))]
+    return [(f, sum(i["path"].lower().startswith(f.lower() + "/") for i in items)) for f in here], [i for i in items if len(i["path"].split("/")) == depth + 1]
+
+
+def arrange(c: Conn, folder: str, names: list[Any]) -> list[str]:
+    """These first, in this order, and then the others as they were. Without names: all by name again. Returns the new order."""
+    folder = known_folder(c, folder) if clean_path(folder, empty=True) else ""
+    below, items = inside(c, folder)
+    there = [PurePosixPath(p).name for p in (*(f for f, _ in below), *(i["path"] for i in items))]
+    known = {n.lower(): n for n in there} | {i["id"]: PurePosixPath(i["path"]).name for i in items}
+    first: list[str] = []
+    for given in names:
+        name = str(given).strip().rstrip("/")
+        found = known.get(name) or known.get(name.lower()) or (known.get(PurePosixPath(name).name.lower()) if "/" in name and str(PurePosixPath(name).parent).lower() == folder.lower() else None)
+        if not found:
+            raise NotFound(f"There is nothing called {name} in {folder or 'the top folder'}")
+        if found not in first:
+            first.append(found)
+    c.execute("DELETE FROM library_order WHERE folder = ?", (folder,))
+    out = [*first, *(n for n in there if n not in first)] if first else sorted(there, key=str.lower)
+    if first:
+        c.executemany("INSERT INTO library_order(folder, name, position) VALUES (?, ?, ?)", [(folder, name, n) for n, name in enumerate(out)])
+    return out
+
+
+def _moved_in_order(c: Conn, old: str, new: str) -> None:
+    """Under a new name it keeps its place. In another folder it has none yet."""
+    (was, name), (at, now_) = (("" if (p := str(PurePosixPath(x).parent)) == "." else p, PurePosixPath(x).name) for x in (old, new))
+    if was.lower() == at.lower():
+        c.execute("UPDATE OR REPLACE library_order SET name = ? WHERE folder = ? AND name = ?", (now_, was, name))
+    else:
+        c.execute("DELETE FROM library_order WHERE folder = ? AND name = ?", (was, name))
 
 def versions(c: Conn, id: str) -> list[dict[str, Any]]:
     return [{k: r[k] for k in ("id", "size", "by", "created_at")} for r in c.execute("SELECT * FROM library_versions WHERE item_id = ? ORDER BY seq DESC", (id,))]
@@ -196,6 +245,7 @@ def move(c: Conn, item: str, to: str) -> dict[str, Any]:
     if _taken(c, path, old["id"]):
         raise Invalid(f"There is already something called {path}")
     c.execute("UPDATE library_items SET path = ? WHERE id = ?", (path, old["id"]))
+    _moved_in_order(c, old["path"], path)
     return find(c, old["id"])
 
 
@@ -228,6 +278,10 @@ def move_folder(c: Conn, path: str, to: str) -> str:
     clean_path(max((new for _, new in moved), key=len, default=to))
     for id, new in moved:
         c.execute("UPDATE library_items SET path = ? WHERE id = ?", (new, id))
+    _moved_in_order(c, path, to)
+    for row in c.execute("SELECT DISTINCT folder FROM library_order").fetchall():
+        if (row["folder"] + "/").lower().startswith((path + "/").lower()):
+            c.execute("UPDATE OR REPLACE library_order SET folder = ? WHERE folder = ?", (to + row["folder"][len(path):], row["folder"]))
     where, values = _below(path)
     for row in c.execute(f"SELECT path FROM library_folders WHERE {where} OR path = ?", (*values, path)).fetchall():
         c.execute("DELETE FROM library_folders WHERE path = ?", (row["path"],))
@@ -366,7 +420,7 @@ def search(folder: Path, items: list[dict[str, Any]], words: str, pattern: bool 
         raise Invalid(f"This pattern cannot be read: {error}") from None
     end, out, count = time.monotonic() + SECONDS, [], 0
     for item in items:
-        named, lines, places = bool(wanted.search(f"{item['path']}\n{item['about']}", timeout=1)), [], 0
+        named, lines, places = bool(wanted.search(f"{item['path']}\n{item['about']}\n{item['summary']}\n{item['tags']}", timeout=1)), [], 0
         if item["kind"] == "text":
             try:
                 text = read(folder, item["version"]).split("\n")

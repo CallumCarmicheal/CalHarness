@@ -34,6 +34,7 @@ from .config import ROOT, Config
 from .db import Database, unsaved
 from .images import Refused, find_image
 from .hardware import currency
+from .describing import Describer
 from .library_api import LibraryApi
 from .llm import SAMPLING_KEYS, LLMError, LMStudio
 from .mcp_config import ConfigError
@@ -62,7 +63,7 @@ SAMPLING_RANGES = {
 }
 WHOLE = {"top_k", "max_tokens", "seed"}
 SAMPLING_TYPES = {"stop": (str, list)}  # The others are numbers.
-RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "attach_limit": (attachments.START, attachments.TEXT_LIMIT), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95), "answer_limit": (0, 86_400), "undo_mb": (1, 1000)}
+RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "attach_limit": (attachments.START, attachments.TEXT_LIMIT), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95), "answer_limit": (0, 86_400), "undo_mb": (1, 1000), "library_idle": (1, 1440)}
 
 
 def may_open(who: users.Who, access: Any, body: dict[str, Any]) -> None:
@@ -125,6 +126,8 @@ class Api:
         self.llm = LMStudio()
         self.sources = Sources(self.db, config)
         self.agent = Agent(self.db, self.llm, self.sources, config.media_dir)
+        self.describer = Describer(self.agent, config.library_dir, config.media_dir)
+        self.llm.before, self.llm.after = self.describer.give_way, self.describer.touch
         self.outbox = outbox.Outbox(self.agent, lambda c, chat_id, text, files: self._compose(c, chat_id, text, files, store.get_chat(c, chat_id)["active_leaf_id"]))
         self.sources.builtin[chat_tools.ID] = chat_tools.ChatTools(self.agent, self.outbox)
         self.agent.queue_of, self.agent.after_reply = outbox.shown, self.outbox.after_reply
@@ -134,7 +137,7 @@ class Api:
         self.monitor.home, self.monitor.plugins = home, self.plugins.monitors
         self.agent.plugin_prompts = self.plugins.prompts
         self.plugins.review = self._review
-        self.library = LibraryApi(self.db, config, body_of, self.tidy)
+        self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
         self.workspaces = workspaces.WorkspacesApi(self.db, body_of, self._delete_chat)
         self.models = models.Models(self.agent, body_of)
         self.users = users.Users(self.db, body_of, config.port)
@@ -1230,12 +1233,14 @@ class WhereItLives:
 
     ID = re.compile(r"/api/(?:chats|messages|queue)/([0-9a-f]{32})(?:/|$)")
 
-    def __init__(self, app: ASGIApp, db: Database):
-        self.app, self.db = app, db
+    def __init__(self, app: ASGIApp, db: Database, touch: Callable[[], None]):
+        self.app, self.db, self.touch = app, db, touch
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        if scope["method"] != "GET":
+            self.touch()  # Someone does something.
         found = self.ID.match(scope["path"])
         id = found[1] if found else Request(scope).query_params.get("chat", "")
         with unsaved(bool(id) and await self.db.is_unsaved(id)):
@@ -1269,9 +1274,11 @@ def create_app(config: Config) -> Starlette:
             await asyncio.to_thread(media.remove_unused, config.media_dir, await api.db.run(media.names_in_use))
         await api.sources.host.sync()
         await api.plugins.sync()
+        api.describer.start()
         try:
             yield
         finally:
+            await api.describer.close()
             await api.outbox.close()
             await api.agent.shutdown()
             with unsaved():  # The rest goes with the memory. This takes their images away.
@@ -1293,7 +1300,7 @@ def create_app(config: Config) -> Starlette:
 
     app = Starlette(
         routes=api.routes(),
-        middleware=[Middleware(LocalOnly, port=config.port), Middleware(users.WhoIsThere, users=api.users), Middleware(WhereItLives, db=api.db)],
+        middleware=[Middleware(LocalOnly, port=config.port), Middleware(users.WhoIsThere, users=api.users), Middleware(WhereItLives, db=api.db, touch=api.describer.touch)],
         exception_handlers={
             store.NotFound: failure(404), store.Invalid: failure(400), users.SignIn: failure(401, "Sign in first"), users.Forbidden: failure(403), users.Locked: failure(423), ConfigError: failure(400), PluginError: failure(400),
             attachments.Rejected: failure(400), transfer.BadFile: failure(400), Busy: failure(409), LLMError: failure(502), HTTPException: http_error,

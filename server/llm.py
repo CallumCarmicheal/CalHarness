@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
@@ -138,6 +138,8 @@ class LMStudio:
         # Prompt processing can take minutes on a long chat, so only connecting has a short limit.
         self.token = ""
         self.monitor: Monitor | None = None  # Set by the app.
+        self.before: Callable[[str], Awaitable[None]] | None = None  # Waited for before each request, with what it is for.
+        self.after: Callable[[], None] | None = None
         self._client = httpx2.AsyncClient(timeout=httpx2.Timeout(None, connect=5.0), trust_env=False)
 
     def _headers(self) -> dict[str, str]:
@@ -222,6 +224,8 @@ class LMStudio:
     async def stream(self, base_url: str, body: dict[str, Any], what: str = "Reply",
                      on_reading: Callable[[dict], None] | None = None) -> AsyncIterator[tuple[str, Any]]:
         """Like _stream, and seen by the monitor. `on_reading` hears how far the model is with the prompt, if that is known."""
+        if self.before:
+            await self.before(what)
         call, status = self.monitor.begin(what, body, on_reading) if self.monitor else None, "stopped"
         try:
             async with aclosing(self._stream(base_url, body)) as events:
@@ -236,6 +240,8 @@ class LMStudio:
         finally:
             if call:
                 self.monitor.end(call, status)
+            if self.after and what != "Library summary":
+                self.after()
 
     async def _stream(self, base_url: str, body: dict[str, Any]) -> AsyncIterator[tuple[str, Any]]:
         """Yields (kind, value): reasoning, text, break, retag, tool, usage, finish."""

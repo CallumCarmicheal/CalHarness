@@ -95,3 +95,6 @@
       needs three minutes away and goes by itself.
 - [x] Pictures open over the whole window (26 Dec 2026), with zoom, the others of the message, copying, saving and a follow-up. Live HTML can show pictures of the user's folders, and
       the model is told how. Tested against the fake LM Studio only.
+- [x] The Library again (26 Dec 2026): the folder is called Attachments, `list_items` works like ls, items and folders can be put in an order (by the model, by dragging or from the
+      menu), and the model writes summaries and tags while nothing else is to do. A button writes what a Knowledge Base is about, and a chat can be forked from the list. Tested
+      against the fake LM Studio only.

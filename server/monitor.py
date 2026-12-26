@@ -207,6 +207,14 @@ class Monitor:
         if self._reads_log():
             self._keep("log", self._log_loop)
 
+    async def others(self) -> bool:
+        """Whether LM Studio works for another program, as far as its log says."""
+        if not self._reads_log():
+            return False
+        self._read_log(5)
+        await asyncio.sleep(2.5)
+        return len(self.log.active) > len(self.calls)
+
     def _keep(self, name: str, work: Callable[[], Awaitable[None]]) -> None:
         if name not in self._tasks or self._tasks[name].done():
             self._tasks[name] = asyncio.create_task(work())

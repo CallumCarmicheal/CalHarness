@@ -99,6 +99,41 @@ def test_a_pattern_that_never_ends_is_stopped(c, tmp_path, monkeypatch):
     assert library.search(tmp_path, library.listed(c), r"(a|aa)+$", True) == ([], True)
 
 
+def test_an_order_by_hand(c, tmp_path):
+    for name in ("b.md", "a.md", "c.md", "sub/x.md", "deep/y.md"):
+        library.add(c, tmp_path, f"k/{name}", text=name)
+    shown = lambda: [f.split("/")[-1] for f, _ in library.inside(c, "k")[0]] + [i["path"][2:] for i in library.inside(c, "k")[1]]
+    assert shown() == ["deep", "sub", "a.md", "b.md", "c.md"]
+    library.arrange(c, "K", ["sub/", "c.md", "k/b.md"])
+    assert shown() == ["sub", "deep", "c.md", "b.md", "a.md"]
+    library.move(c, "k/c.md", "k/z.md")  # Keeps its place.
+    library.move_folder(c, "k", "m")
+    assert [i["path"] for i in library.inside(c, "m")[1]] == ["m/z.md", "m/b.md", "m/a.md"]
+    library.move(c, "m/z.md", "z.md")
+    library.move(c, "z.md", "m/z.md")
+    assert [i["path"] for i in library.inside(c, "m")[1]] == ["m/b.md", "m/a.md", "m/z.md"]
+    with pytest.raises(NotFound):
+        library.arrange(c, "m", ["nope"])
+    library.arrange(c, "m", [])
+    assert paths(library.listed(c)) == ["m/a.md", "m/b.md", "m/deep/y.md", "m/sub/x.md", "m/z.md"]
+
+
+def test_the_folder_for_attachments_gets_its_new_name(tmp_path, monkeypatch):
+    conn = sqlite3.connect(tmp_path / "old.db", isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    from server import db
+    for file in sorted(db.MIGRATIONS.glob("*.sql")):
+        if file.name < "022":
+            conn.executescript(file.read_text("utf8"))
+    for id, path in (("1", "Attached/a.md"), ("2", "attached/sub/b.md"), ("3", "Attachments/a.md"), ("4", "Attached too/c.md")):
+        conn.execute("INSERT INTO library_items(id, path, kind, origin, created_at, updated_at) VALUES (?, ?, 'text', 'user', 0, 0)", (id, path))
+    conn.execute("INSERT INTO library_folders VALUES ('Attached/sub')")
+    conn.executescript((db.MIGRATIONS / "022_library.sql").read_text("utf8"))
+    assert [r["path"] for r in conn.execute("SELECT path FROM library_items ORDER BY id")] == ["Attachments/1 a.md", "Attachments/sub/b.md", "Attachments/a.md", "Attached too/c.md"]
+    assert conn.execute("SELECT path FROM library_folders").fetchone()["path"] == "Attachments/sub"
+    conn.close()
+
+
 # --- tools ----------------------------------------------------------------
 
 def test_the_model_writes_reads_and_changes(lib, requests):
@@ -117,6 +152,13 @@ def test_the_model_writes_reads_and_changes(lib, requests):
     assert "4: The end." not in (hit := does("search_items", text="the end")["result"]) and "3: The end." in hit
     assert "A story about a harbour" in does("list_items", folder="Stories")["result"]
     assert "no folder" in does("list_items", folder="nowhere")["result"]
+    top = does("list_items")["result"]  # As ls shows it.
+    assert "- stories/ (folder, 1 item)" in top and "harbour.md" not in top and "harbour.md" in does("list_items", all=True)["result"]
+    does("write_item", path="stories/zebra.md", text="x")
+    assert "1. zebra.md\n2. harbour.md" in does("order_items", folder="stories", items=["zebra.md"])["result"]
+    does("describe_item", item="stories/zebra.md", about="On stripes")
+    assert (inside := does("list_items", folder="stories")["result"]).index("On stripes") < inside.index("harbour.md")
+    lib.call("DELETE", f"/api/library/{next(i['id'] for i in lib.call('GET', '/api/library')['items'] if 'zebra' in i['path'])}")
     assert does("move_item", item="stories", to="old/")["result"].endswith("old/stories.")
     all = lib.call("GET", "/api/library")
     assert [(i["path"], i["versions"], i["by"], i["chat_title"]) for i in all["items"]] == [("old/stories/harbour.md", 3, "model", lib.state(chat)["chat"]["title"])]
@@ -170,7 +212,7 @@ def test_a_temporary_chat_only_reads(lib):
     lib.send(chat, "look", attachments=[part])
     assert paths(lib.call("GET", "/api/library")["items"]) == ["a.md"]
     lib.call("POST", f"/api/chats/{chat}/keep")
-    assert paths(lib.call("GET", "/api/library")["items"]) == ["a.md", "Attached/secret.txt"]
+    assert paths(lib.call("GET", "/api/library")["items"]) == ["a.md", "Attachments/secret.txt"]
 
 
 # --- files of messages ----------------------------------------------------
@@ -234,7 +276,7 @@ def test_files_from_before_come_in_once(start_app, tmp_path):
     base.commit()
     base.close()
     client = start_app()
-    assert paths(client.call("GET", "/api/library")["items"]) == ["Attached/old.txt"]
+    assert paths(client.call("GET", "/api/library")["items"]) == ["Attachments/old.txt"]
     client.call("DELETE", f"/api/library/{part['id']}")
     client.call("POST", "/api/library/remove", {"id": part["id"]})
     client.served.stop()

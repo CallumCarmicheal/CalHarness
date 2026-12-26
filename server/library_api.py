@@ -13,7 +13,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import attachments, knowledge, library, media, store
+from . import attachments, describing, knowledge, library, media, store
 from .config import Config
 from .db import Database
 
@@ -21,7 +21,8 @@ Body = Callable[[Request], Awaitable[dict[str, Any]]]
 
 
 class LibraryApi:
-    def __init__(self, db: Database, config: Config, body_of: Body, tidy: Callable[..., Any]):
+    def __init__(self, db: Database, config: Config, body_of: Body, tidy: Callable[..., Any], describer: describing.Describer):
+        self.describer = describer
         self.db, self.folder, self.media_dir, self.body_of, self.tidy = db, config.library_dir, config.media_dir, body_of, tidy
 
     def _titles(self, c, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -139,6 +140,29 @@ class LibraryApi:
 
         return JSONResponse(await self.db.run(work))
 
+    async def order(self, request: Request) -> Response:
+        """The names in a folder from first to last. None: all by name."""
+        body = await self.body_of(request)
+        if not isinstance(names := body.get("items"), list):
+            raise HTTPException(400, "items must be a list")
+        return JSONResponse({"items": await self.db.run(library.arrange, str(body.get("folder") or ""), names)})
+
+    async def describing(self, request: Request) -> Response:
+        return JSONResponse(await self.describer.state())
+
+    async def describe(self, request: Request) -> Response:
+        """A new summary of one item, as soon as the model is free."""
+        await self.describer.again(request.path_params["id"])
+        return JSONResponse({"ok": True})
+
+    async def suggest(self, request: Request) -> Response:
+        """What a Knowledge Base is about, written by the model from the list of what is in it. Nothing is saved."""
+        body = await self.body_of(request)
+        try:
+            return JSONResponse({"about": await self.describer.of_folder(str(body.get("path") or ""))})
+        except TimeoutError:
+            raise HTTPException(504, "The model took too long.") from None
+
     async def mark(self, request: Request) -> Response:
         """Makes a folder a Knowledge Base, or an ordinary folder again."""
         body = await self.body_of(request)
@@ -161,6 +185,10 @@ class LibraryApi:
             Route("/api/library/remove", self.remove, methods=["POST"]),
             Route("/api/library/folders", self.folders, methods=["POST", "PATCH", "DELETE"]),
             Route("/api/library/knowledge", self.mark, methods=["PUT"]),
+            Route("/api/library/knowledge/suggest", self.suggest, methods=["POST"]),
+            Route("/api/library/order", self.order, methods=["PUT"]),
+            Route("/api/library/describing", self.describing),
+            Route("/api/library/{id}/describe", self.describe, methods=["POST"]),
             Route("/api/library/{id}", self.one),
             Route("/api/library/{id}", self.change, methods=["PATCH"]),
             Route("/api/library/{id}", self.delete, methods=["DELETE"]),

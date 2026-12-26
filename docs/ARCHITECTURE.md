@@ -327,10 +327,18 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
   Images stay in `data/media`, where a version only points to them.
 - **Files of messages** are entered when the message is saved (`adopt`), under the id of the message part. The message keeps its own copy, so what was sent
   never changes when the item is edited. Older chats were taken in once (`library_filled`). Chats that are not saved leave nothing here.
-- With "Delete files that nothing uses any more", an attached file goes when its last message does, unless it was moved out of `Attached`, described or
+- With "Delete files that nothing uses any more", an attached file goes when its last message does, unless it was moved out of `Attachments`, described or
   changed (`unwanted`).
 - Deleting only sets `deleted_at`. Removing for good is a route of the page and not a tool. The model is asked about before it deletes, for a folder always.
 - After compaction the resources are read with `view_item` and `view_image`. Only where a chat cannot use the Library does `chat_files__read_attachment` appear.
+- **Order**: `library_order` holds the names of a folder that were put in an order by hand; all others follow by name (`inside`, `listed`, `arrange`). A renamed item
+  keeps its place, one that moves to another folder loses it.
+- **Summaries** (`describing.py`): one worker writes `summary` and `tags` for each text and image, apart from `about`, which people and the model set on purpose. It starts
+  when nothing changed here for `library_idle` minutes, no reply or background work runs, and LM Studio's log shows no other program. It uses only a model that is loaded.
+  `LMStudio.before` runs ahead of every request: it closes the summary's connection, which makes LM Studio stop, and waits for that. What was written and the notes on the pieces of a
+  long text go to `library_drafts`, and are continued like a stopped reply (`continuation.judge`). Three failures with one model and version, and it is left alone.
+  A file's text is only described and never obeyed: the answer has no tools and is stored as text. `POST /api/library/{id}/describe` does one without waiting.
+- `Describer.of_folder` writes what a Knowledge Base is about from the names and descriptions in it, as a request of its own. It returns the text and saves nothing.
 - Search reads every text once per search, off the database's thread, and stops after a few seconds. Patterns run in the `regex` package because it has a time
   limit and does not hold up the server, which `re` would.
 

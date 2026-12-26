@@ -303,9 +303,14 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
         </PerChat>
         {!here && <Kept settings={settings} onSave={onSave} />}
         {!here && (
-          <Switch label="Delete files that nothing uses any more" hint="When you take away an image, a message or a chat, its files are deleted too, also from the Library, unless something else still uses them. A file you moved out of the folder Attached, described or changed always stays. When off, everything stays."
+          <Switch label="Delete files that nothing uses any more" hint="When you take away an image, a message or a chat, its files are deleted too, also from the Library, unless something else still uses them. A file you moved out of the folder Attachments, described or changed always stays. When off, everything stays."
             checked={settings.delete_unused_files} onChange={(v) => onSave({ delete_unused_files: v })} />
         )}
+        {!here && (
+          <Switch label="Describe the files of the Library" hint="While nothing else is to do, the model writes a short summary and tags for each text and image, so that you and it find them again. It stops the moment you need the model, and goes on later from where it was. Only a model that is loaded already is used, and images need one that can see."
+            checked={settings.library_summaries} onChange={(v) => onSave({ library_summaries: v })} />
+        )}
+        {!here && settings.library_summaries && <Field label="Minutes of quiet before that" hint="Nothing written, clicked or changed here, and no other program using LM Studio as far as its log says."><NumberBox min={1} max={1440} whole value={settings.library_idle} onSave={(v) => onSave({ library_idle: v! })} /></Field>}
       </Group>
       <Group title="Limits">
         {number("max_steps", "Tool steps per reply", 1, 200)}

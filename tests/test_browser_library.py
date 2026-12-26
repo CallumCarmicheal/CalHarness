@@ -131,7 +131,7 @@ def test_a_folder_becomes_a_knowledge_base(lib, client):
     base = panel.get_by_role("region", name="Knowledge Base")
     base.get_by_role("switch", name="Knowledge Base").click()
     base.get_by_label("What this Knowledge Base is about").fill("The house")
-    page.keyboard.press("Enter")
+    page.keyboard.press("Tab")
     base.get_by_role("switch", name="Always show").click()
     expect(base.get_by_role("switch", name="Always show")).to_be_checked()
     page.screenshot(path=SHOTS / "knowledge.png")
@@ -142,3 +142,63 @@ def test_a_folder_becomes_a_knowledge_base(lib, client):
     assert client.call("GET", "/api/chats")[0]["overrides"] == {"knowledge_off": ["house"]}
     panel.get_by_role("navigation", name="Folder").get_by_role("button", name="Library").click()
     expect(panel.get_by_role("button", name="house 1 item · Knowledge Base")).to_be_visible()
+
+
+def test_order_summaries_and_the_text_of_a_knowledge_base(lib, client):
+    page = lib
+    for name in ("a.md", "b.md", "c.md"):
+        client.call("POST", "/api/library", {"name": name, "folder": "sea", "text": f"{name} " + "The lamp was red again. " * 20})
+    client.call("POST", "/api/library", {"name": "loose.md", "text": "Hello."})
+    page.get_by_role("button", name="Library", exact=True).click()
+    panel = page.get_by_role("complementary", name="Library")
+    # Asked for by hand, it does not wait for a quiet time.
+    panel.get_by_role("button", name=re.compile("^sea 3 items")).click()
+    names = panel.locator(".library-list b")
+    expect(names).to_have_text(["a.md", "b.md", "c.md"])
+    expect(panel).to_contain_text("3 files without a summary")
+    panel.get_by_role("button", name="More for a.md").click()
+    page.get_by_role("menuitem", name="Write a summary").click()
+    row = panel.locator(".library-list li").first
+    expect(row).to_contain_text("A keeper's log of the red lamp", timeout=20_000)
+    expect(row.locator(".library-tags i")).to_have_text(["lamp", "harbour", "log"])
+    # Dragging a row above another, the menu, and back to the names.
+    rows = panel.locator(".library-list li")
+    rows.nth(2).drag_to(rows.nth(0), target_position={"x": 60, "y": 4})
+    expect(names).to_have_text(["c.md", "a.md", "b.md"])
+    panel.get_by_role("button", name="More for c.md").click()
+    page.get_by_role("menuitem", name="Move down").click()
+    expect(names).to_have_text(["a.md", "c.md", "b.md"])
+    panel.get_by_role("button", name="Sort by name").click()
+    expect(names).to_have_text(["a.md", "b.md", "c.md"])
+    # What the folder is about.
+    panel.get_by_role("switch", name="Knowledge Base").click()
+    about = panel.get_by_label("What this Knowledge Base is about")
+    about.fill("Mine")
+    about.press("Tab")
+    panel.get_by_role("button", name="Write this for me").click()
+    expect(about).to_have_value("The harbour and its lamp: logs and notes. Knows the summaries.")
+    page.screenshot(path=SHOTS / "library-knowledge.png")
+    panel.get_by_role("button", name="Put the old text back").click()
+    expect(about).to_have_value("Mine")
+    panel.get_by_role("button", name=re.compile("^a.md")).click()
+    expect(panel.get_by_role("region", name="Summary")).to_contain_text("A keeper's log")
+    page.screenshot(path=SHOTS / "library-summary.png")
+    # Onto a folder.
+    panel.get_by_role("button", name="Library", exact=True).click()
+    panel.locator(".library-trail").get_by_role("button", name="Library").click()
+    panel.locator("li", has_text="loose.md").drag_to(panel.locator("li.folder"))
+    expect(panel.locator("li.folder")).to_contain_text("4 items")
+
+
+def test_a_chat_is_forked_from_the_list(lib, client):
+    page = lib
+    chat = client.new_chat()
+    client.send(chat, "hello there")
+    client.call("PATCH", f"/api/chats/{chat}", {"title": "The first"})
+    page.reload()
+    page.locator(".chat-link", has_text="The first").click(button="right")
+    page.screenshot(path=SHOTS / "chat-menu.png")
+    page.get_by_role("menuitem", name="Fork").click()
+    expect(page.locator(".chat-link[aria-current=page]")).to_contain_text("The first (branch)")
+    expect(page.locator(".message.user")).to_contain_text("hello there")
+    assert len(client.call("GET", "/api/chats")) == 2

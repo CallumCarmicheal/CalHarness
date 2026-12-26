@@ -222,6 +222,13 @@ async def completions(request: Request):
     if prompt.startswith("Below are the steps the assistant took"):
         full = "Echoed the words back."
 
+    system = text_of(messages[0]["content"]) if messages[0]["role"] == "system" else ""
+    if system.startswith("You describe files"):
+        full = f"Notes on a piece. {len(prompt)}" if "is piece" in prompt[:20] or "Below is piece" in prompt else (
+            "A keeper's log of the red lamp at the harbour, night by night, and what the sea did to it.\nTags: lamp, Harbour, lamp, log")
+    if system.startswith("You write one short text for the owner"):
+        full = "The harbour and its lamp: logs and notes. " + ("Knows the summaries." if "red lamp" in prompt else "Knows only names.")
+
     if prompt.startswith("what do you see"):
         content = last["content"] if isinstance(last["content"], list) else []
         full = f"I see {sum(p['type'] == 'image_url' for p in content)} images."
@@ -279,7 +286,7 @@ async def completions(request: Request):
         for i in range(0, len(reasoning), 6):
             yield chunk({"reasoning_content": reasoning[i:i + 6]})
         out = tagged + text
-        step = 5 if len(prompt) < 500 else 500  # Long echoes need not take long.
+        step = 5 if len(prompt) < 500 or system.startswith("You describe files") else 500  # Long echoes need not take long.
         pieces = [out[i:i + step] for i in range(0, len(out), step)]
         finish = "stop"
         for n, piece in enumerate(pieces):

@@ -54,6 +54,28 @@ The icon is done: it no longer looks like the one for export.
 - [ ] A chat exported as **Markdown** can be imported too. Today only JSON can. Thoughts, tool calls and other versions are not all in the Markdown, so the dialog says what is missing.
 - [ ] The choosing of messages, thoughts and tool calls is the one that is there for LM Studio (`Picker` in `ImportDialog.tsx`), for every source.
 
+### 8c. Memories (asked for on 26 Dec 2026)
+A mix of how ChatGPT and Claude remember. ChatGPT shows only a summary and hides the entries; here **both** are shown.
+- [ ] Four tiers: **chat, folder, mount and workspace**. A chat is given its own memories and those of every tier it is in.
+- [ ] **Optional.** On, off or "as above" for each chat, folder, mount and workspace. What is not set follows its parent: the chat its folder, a folder the one it is in, the top
+      folder its mount (or the workspace when it is in none), the mount its workspace. The settings say which level decided.
+- [ ] A tool with which the model adds, changes, searches and forgets memories, and a page where the user does the same.
+- [ ] After every new or changed memory, one pass over all memories of that tier writes its summary anew. Several changes in a row are one pass, and it gives way
+      to chats the way the summaries of the Library do (`describing.py`: idle, stopped at once, goes on later).
+- [ ] **They expire**: a memory that was not used or changed for a month goes to an archive and is no longer given to the model or counted in the summary. Nothing is
+      deleted; the user brings it back by hand. To decide: what counts as used (the model says which memory it used, or a search found it).
+- [ ] Tie it to the Library and to messages between chats: a memory can point to an item or a chat it came from, and the search across chats finds memories too.
+- [ ] Mind the prompt cache: a changed summary at the top of the prompt makes the model read the whole chat again, so it should reach a chat that is going on only at a good moment
+      (a new chat, after compaction) or at its end.
+- [ ] With users: whose memories a shared chat, folder or workspace gives, and who may see them. Temporary chats read none and write none, unless the user says so.
+
+### 8d. A model for each system (asked for on 26 Dec 2026)
+- [ ] One place in the settings that lists what uses a model by itself, each with "Same as the chat" or one of its own: titles, recaps and suggestions, summaries of thoughts
+      (has one: `summary_model`), compaction, the judge of auto-approve, summaries of the Library, the text of a Knowledge Base, memories.
+- [ ] Say what it costs: a second model needs its own VRAM, and LM Studio may load it when it is asked for. Summaries of the Library never load one.
+
+### 8e. Another pass on the settings (asked for on 26 Dec 2026, after 8c and 8d)
+
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in
 WebAssembly, run by Wasmtime from Python in a worker process that CalHarness starts and stops itself. No browser, Node or Docker, and it works
@@ -95,7 +117,7 @@ What programs of this kind usually have, and how far this one is. **Bold** is wh
 | Sandbox for commands | Missing. A command can do what the user can. On Windows: a restricted account, a container or WSL. This also decides how far auto-approve can go |
 | JavaScript in a sandbox | Section 9 |
 | Web search and fetching pages | Only through an MCP server. Of its own it needs a guard against addresses in the home network |
-| Memory across chats | Partly: the Library and the Knowledge Base, when the user or model writes there. Nothing is kept by itself |
+| Memory across chats | Planned (8c). Partly: the Library and the Knowledge Base, when the user or model writes there. Nothing is kept by itself |
 | Git: changes of a chat, commit, worktree for each agent | Only through commands |
 | Agents side by side, each with a model of its own | One after another. One graphics card answers one at a time |
 | Hooks: a program of the user before or after a tool call | Missing. The plugin interface is the place for it |
@@ -117,4 +139,5 @@ Work that is finished but was only tested against stand-ins:
 - The message queue, long pastes and the minimum length for summaries on the real model.
 - A real phone (only a small window), more than one graphics card, a card that is not from NVIDIA, LM Studio on another computer.
 - The Library and the plan were tried on the real model once each (26 Dec 2026), without images and without a long text.
+- Summaries of the Library's files on the real model: how good they are, whether it goes on well after a stop, and how soon LM Studio stops. The text for a Knowledge Base too.
 - The user's own MCP servers, an SSE server, `npx`, `start.sh`.
