@@ -201,6 +201,8 @@ export type ChatSize = { /** Old messages become notes when it gets full. */ com
 
 export type SearchHit = { chat_id: string; title: string; messages: { id: string; role: string; snippet: string }[] };
 
+/** What the model does beside replies: titles, recaps, summaries. With numbers when it goes through a whole chat. */
+export type Working = { what: string; done?: number; total?: number };
 export type LiveNotes = {
   phase: "reading" | "thinking" | "writing"; thought: string; text: string; messages: number; before: number; auto: boolean; model: string;
   /** How far the model is with the chat, when that is known. */ reading?: Reading & { at: number };
@@ -208,7 +210,8 @@ export type LiveNotes = {
 };
 
 export type ServerEvent =
-  | { type: "state"; chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; /** The notes that are being written. */ compacting: Omit<LiveNotes, "at"> | null }
+  | { type: "state"; chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; /** The notes that are being written. */ compacting: Omit<LiveNotes, "at"> | null; working: Working | null }
+  | { type: "working"; working: Working | null }
   | { type: "delta"; message_id: string; index: number; kind: "text" | "reasoning"; text: string }
   | { type: "part"; message_id: string; index: number; part: Part }
   | { type: "phase"; message_id: string; phase: Message["phase"]; reading?: Reading }

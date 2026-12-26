@@ -50,6 +50,7 @@ class Run:
         self.stopping = False
         self.saved_at = 0.0
         self.thinking_since: float | None = None
+        self.apart = False  # What comes next starts a new block, also when it is of the same kind.
         self.left_out = 0  # Old messages that no longer fit.
         self.approvals: dict[str, asyncio.Future[str]] = {}  # By call id: "yes", "no" or "late".
         self.timers: dict[str, asyncio.TimerHandle] = {}  # Of a question that does not wait for ever.
@@ -176,7 +177,7 @@ class Agent:
             for message in messages:
                 if message["id"] == run.message_id:
                     message.update(parts=[dict(p) for p in run.parts], status="streaming", phase=run.phase, **({"reading": run.reading} if run.reading else {}), **({"size": run.size} if run.size else {}))
-        return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None, "queue": queue, "compacting": self.compactor.watched(chat_id)}
+        return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None, "queue": queue, "compacting": self.compactor.watched(chat_id), "working": self.background.work_of(chat_id)}
 
     def publish(self, chat_id: str, event: dict[str, Any]) -> None:
         for queue in self.subscribers.get(chat_id, ()):
@@ -202,7 +203,7 @@ class Agent:
                         snapshot = await self.state(chat_id)
                         waiting = [queue.get_nowait() for _ in range(queue.qsize())]
                         # Queued deltas are already in the snapshot. A queued state may be newer.
-                        if all(e["type"] in ("delta", "size", "notes") for e in waiting):
+                        if all(e["type"] in ("delta", "size", "notes", "working") for e in waiting):
                             break
                     yield snapshot
                 event = await queue.get()
@@ -293,8 +294,9 @@ class Agent:
     # --- writing ----------------------------------------------------------
 
     def _append(self, run: Run, kind: str, text: str) -> None:
-        if not run.parts or run.parts[-1]["type"] != kind:
+        if not run.parts or run.parts[-1]["type"] != kind or run.apart:
             self._end_thought(run)
+            run.apart = False
             run.parts.append({"type": kind, "text": ""})
         if kind == "reasoning" and run.thinking_since is None:
             run.thinking_since = time.monotonic()
@@ -475,7 +477,11 @@ class Agent:
                     await self._set_phase(run, "writing" if kind == "text" else "thinking")
                     self._append(run, kind, value)
                     await self._save(run)
+                elif kind == "break":
+                    self._end_thought(run)
+                    run.apart = True
                 elif kind == "retag":
+                    run.apart = True
                     for part in run.parts[first:]:
                         part["type"] = "reasoning"
                     run.thinking_since = stats.first

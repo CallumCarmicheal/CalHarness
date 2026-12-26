@@ -309,3 +309,22 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - `publish.bat` builds the page and runs `scripts/publish.py`, which packs a fixed list of files into `release/CalHarness-<version>-<commit>.zip`, with its files at
   the top and no folder around them. The version is in `web/package.json`. `-changed` at the end means that files were not committed. The release carries
   `server/release.json`, which the About section shows. Without it `server/version.py` asks git, once at the start. It stops if it finds the builder's name in a path, their mail address, or data. **A new folder that the app needs must be added to its list.**
+
+## Importing chats
+- `server/lmstudio_chat.py` turns a `.conversation.json` of LM Studio into the shape of our own export, so both go through the checks of `transfer.read_file`.
+  The format, learned from one sample made for this: `messages[]` with `versions[]` and `currentlySelected`. A user version has `content[]`. A reply has
+  `steps[]`: `contentBlock` (a thought when `style.type` is `thinking`; or `toolCallRequest` / `toolCallResult`, joined by `callId`), `toolStatus` (outcome and
+  time) and `requestConfirmToolCall` (the user's answer and changed arguments). `genInfo` has the model and numbers. Unknown steps are shown as code.
+  LM Studio keeps one line of messages, so what follows belongs to the selected version. Files are only named there; their real format was not in the sample.
+- `POST /api/chats/convert` only converts. The page shows the result (`ImportDialog.tsx`), leaves out what was unticked (`chatFile.ts: without`) and imports.
+- **Post processing** (`Background.catch_up`): title if there is none, recap, and summaries for all replies, those on screen first. It uses the summary model
+  or one that is loaded, never the model of the file, which would load it. A new reply interrupts it and it goes on after that. Not after a restart.
+
+## Slash commands
+- A command of the palette with `slash: ["name", "another name"]` can also be typed in the message box. One with `ask` or `list` becomes a chip and takes what
+  follows; the others run at once. `slash.ts` reads the text and holds no state, so a draft survives a reload. `/usr/bin` and unknown names are text.
+- Plugin commands get their id as name. The first command with a name wins, so a plugin cannot take over one of ours.
+
+## Marks of LM Studio
+- `server/marks.py`: LM Studio puts `__LM_STUDIO_INTERNAL_…_REASONING_END_…__` between thought and answer for itself. A copy of it can reach us in a reply or a
+  file. `Marks` removes it from a stream, however it is cut, and says where a new block starts (`break`) or that all before it was a thought (`retag`).

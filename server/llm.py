@@ -11,6 +11,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx2
 
+from .marks import Marks
+
 if TYPE_CHECKING:
     from .monitor import Monitor
 
@@ -211,9 +213,9 @@ class LMStudio:
                 self.monitor.end(call, status)
 
     async def _stream(self, base_url: str, body: dict[str, Any]) -> AsyncIterator[tuple[str, Any]]:
-        """Yields (kind, value): reasoning, text, retag, tool, usage, finish."""
+        """Yields (kind, value): reasoning, text, break, retag, tool, usage, finish."""
         body = {**body, "stream": True, "stream_options": {"include_usage": True}}
-        splitter = ThinkSplitter()
+        splitter, marks = ThinkSplitter(), Marks()
         finished = False
         try:
             async with self._client.stream("POST", f"{base_url.rstrip('/')}/chat/completions", headers=self._headers(), json=body) as response:
@@ -238,16 +240,24 @@ class LMStudio:
                         delta = choice.get("delta") or {}
                         if reasoning := (delta.get("reasoning_content") or delta.get("reasoning")):
                             splitter.saw_reasoning_field()
-                            yield "reasoning", reasoning
+                            for item in marks.feed("reasoning", reasoning):
+                                yield item
                         if delta.get("content"):
-                            for item in splitter.feed(delta["content"]):
+                            for kind, text in splitter.feed(delta["content"]):
+                                for item in marks.feed(kind, text) if text else [(kind, text)]:
+                                    yield item
+                        if delta.get("tool_calls"):
+                            for item in marks.finish():
                                 yield item
                         for call in delta.get("tool_calls") or []:
                             yield "tool", call
                         if choice.get("finish_reason"):
                             finished = True
                             yield "finish", choice["finish_reason"]
-            for item in splitter.finish():
+            for kind, text in splitter.finish():
+                for item in marks.feed(kind, text):
+                    yield item
+            for item in marks.finish():
                 yield item
         except httpx2.ConnectError as error:
             raise LLMError("unreachable", f"LM Studio is not reachable at {base_url}. Start its local server.") from error

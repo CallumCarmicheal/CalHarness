@@ -34,6 +34,7 @@ MARKDOWN = (
     "| Model | Price |\n|---|---:|\n| Alpha | 999 |\n| Beta | 1249 |\n\n"
     "```python\ndef total(prices):\n    return sum(prices)\n```\n\n- First point\n- Second point\n"
 )
+MARK = "__LM_STUDIO_INTERNAL_LSEP_SYNTHETIC_REASONING_END_f4e9a8d2c6b14d0c9e5f3a7b8c1d2e6a__"
 AUTH: list[str | None] = []  # The Authorization header of each request.
 OPENUI = {
     "laptops": """Here are three laptops.
@@ -235,6 +236,10 @@ async def completions(request: Request):
             "fake-overlap": partial[-25:] + rest,
             "fake-hopeless": "Certainly! " + full if last["role"] == "user" else full,
         }.get(behaviour, rest)
+    elif "marked thoughts" in prompt:
+        reasoning = f"First I look.{MARK}\n\nThen I measure.{MARK}{MARK}"
+    elif "marked text" in prompt:
+        tagged = f"I look at it first.{MARK}\n\n"
     elif "think field" in prompt:
         reasoning = "First I consider the question."
     elif "This chat is getting too long" in prompt and "slow notes" in json.dumps(messages):

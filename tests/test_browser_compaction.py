@@ -34,7 +34,7 @@ def test_shorten_read_edit_and_take_back(page, client):
     page.mouse.move(800, 300)
     page.keyboard.press("Control+Shift+P")
     page.keyboard.type("compact this")
-    expect(page.get_by_role("option", name="Compact this chat")).to_have_count(0)  # Only the newest question stands below the notes.
+    expect(page.get_by_role("option", name="Compact this chat")).to_have_attribute("aria-disabled", "true")  # Only the newest question stands below the notes.
     page.keyboard.press("Escape")
     page.set_viewport_size({"width": 390, "height": 800})
     page.wait_for_timeout(300)

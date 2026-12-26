@@ -111,6 +111,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
             {look.jumpLimit === "count" && <Slider label="Number of marks" value={look.jumpCount} min={6} max={100} show={(v) => `${v}`} onChange={set("jumpCount")} />}
           </>
         )}
+        <Switch label="Wrap long lines in code" hint="Every code block has a button for it too." checked={look.wrapCode} onChange={set("wrapCode")} />
         <Switch label="Show the model's name below replies" checked={look.showModel} onChange={set("showModel")} />
         <Switch label="Show tokens and speed below replies" checked={look.showStats} onChange={set("showStats")} />
         <Choice label="Send with" options={SEND_KEYS} value={look.sendKey} onChange={set("sendKey")} />

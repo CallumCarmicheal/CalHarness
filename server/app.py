@@ -27,7 +27,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import attachments, context, mcp_config, media, outbox, store, transfer
+from . import attachments, context, lmstudio_chat, mcp_config, media, outbox, store, transfer
 from .agent import Agent, Busy
 from .config import Config
 from .db import Database
@@ -230,6 +230,7 @@ class Api:
         chat_id = request.path_params["id"]
         async with self.agent.locks[chat_id]:
             await self.agent.stop(chat_id)
+            await self.agent.background.give_up(chat_id)
             async with self.tidy(chat_id):
                 await self.db.run(store.delete_chat, chat_id)
         self.agent.publish(chat_id, {"type": "deleted"})
@@ -336,9 +337,23 @@ class Api:
         name = transfer.file_name(chat["title"], request.path_params["kind"])
         return Response(text, media_type=kind, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
+    async def convert_chat(self, request: Request) -> Response:
+        """A conversation of LM Studio in the shape of our own export, to choose from before it is imported. Nothing is saved."""
+        data = await body_of(request)
+        if not lmstudio_chat.is_one(data):
+            raise transfer.BadFile("This is not a conversation of LM Studio.")
+        chat, missing = await asyncio.to_thread(lmstudio_chat.convert, data, transfer.FORMAT, transfer.VERSION)
+        return JSONResponse({"chat": chat, "missing": missing})
+
     async def import_chat(self, request: Request) -> Response:
-        parsed = await asyncio.to_thread(transfer.read_file, await body_of(request), self.config.media_dir)
-        return JSONResponse(await self.db.run(transfer.save, *parsed), status_code=201)
+        """A chat exported from here, or a conversation of LM Studio."""
+        data = await body_of(request)
+
+        def read():
+            given = lmstudio_chat.convert(data, transfer.FORMAT, transfer.VERSION)[0] if lmstudio_chat.is_one(data) else data
+            return transfer.read_file(given, self.config.media_dir)
+
+        return JSONResponse(await self.db.run(transfer.save, *await asyncio.to_thread(read)), status_code=201)
 
     async def events(self, request: Request) -> Response:
         chat_id = request.path_params["id"]
@@ -366,6 +381,17 @@ class Api:
         message_id = request.path_params["id"]
         self.agent.ensure_idle(await self._chat_of(message_id))
         await self.agent.background.again(message_id)
+        return JSONResponse({"ok": True}, status_code=202)
+
+    async def post_process(self, request: Request) -> Response:
+        """Makes the title, recap and summaries that an imported chat never got, or stops doing so."""
+        chat_id = request.path_params["id"]
+        await self.db.run(store.get_chat, chat_id)
+        if request.method == "DELETE":
+            await self.agent.background.give_up(chat_id)
+        else:
+            self.agent.ensure_idle(chat_id)
+            await self.agent.background.catch_up(chat_id)
         return JSONResponse({"ok": True}, status_code=202)
 
     # --- compaction -------------------------------------------------------
@@ -831,6 +857,7 @@ class Api:
             Route("/api/chats", self.list_chats),
             Route("/api/chats", self.create_chat, methods=["POST"]),
             Route("/api/chats/import", self.import_chat, methods=["POST"]),
+            Route("/api/chats/convert", self.convert_chat, methods=["POST"]),
             Route("/api/chats/{id}", self.get_chat),
             Route("/api/chats/{id}", self.patch_chat, methods=["PATCH"]),
             Route("/api/chats/{id}", self.delete_chat, methods=["DELETE"]),
@@ -846,6 +873,7 @@ class Api:
             Route("/api/chats/{id}/suggest-title", self.suggest_title, methods=["POST"]),
             Route("/api/chats/{id}/compact", self.compact, methods=["POST"]),
             Route("/api/chats/{id}/compact", self.stop_compact, methods=["DELETE"]),
+            Route("/api/chats/{id}/post-process", self.post_process, methods=["POST", "DELETE"]),
             Route("/api/messages/{id}/pin", self.pin, methods=["PUT"]),
             Route("/api/messages/{id}/compact", self.edit_compact, methods=["PATCH", "DELETE"]),
             Route("/api/chats/{id}/stop", self.stop, methods=["POST"]),

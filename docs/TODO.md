@@ -5,12 +5,8 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-### 1b. Slash commands, questions on the side and temporary chats
+### 1b. Questions on the side and temporary chats
 Asked for on 26 Dec 2026, next in line.
-- **Commands** typed in the message box: `/compact`, `/fork` (branch into a new chat), `/aside`, `/new`, `/temporary`, `/rename <title>`, `/export`, `/model`,
-  `/pin`, `/tools`, `/help`. They use the same list as the command palette, so a plugin adds to both at once.
-- **Pleasant to type**: a list opens at `/` and gets shorter with each letter, each command says what it does, Tab or Enter completes, the command stands in the
-  box as a coloured chip, and a hint shows what it expects next. Also for commands of plugins. A `/` in the middle of a text, or a path, is only text.
 - **`/aside`** (also `/btw`, the user's first name for it): a small chat at the right that knows the open chat as it was when asked. For throwaway questions:
   nothing of it is saved, and nothing goes into the chat. It should reuse LM Studio's cache, as the start of the request is the same.
 - **Temporary chats** that are not saved. Kept in memory and gone when CalHarness closes; only what needs a real file goes to a folder in `%TEMP%`, which is

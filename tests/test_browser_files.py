@@ -87,10 +87,11 @@ def test_export_and_import(page, client):
     assert json.loads(path.read_text(encoding="utf-8"))["format"] == "calharness-chat"
     old = page.url
     page.get_by_label("Chat file to import").set_input_files(path)
+    page.get_by_role("dialog", name="Import a chat from CalHarness").get_by_role("button", name="Import", exact=True).click()
     page.wait_for_function("old => location.href !== old", arg=old)
     expect(last(page)).to_contain_text("You said: hello export")
     page.get_by_label("Chat file to import").set_input_files([file("x.json", b"nope")])
-    expect(page.get_by_role("alert")).to_contain_text("not a chat exported")
+    expect(page.get_by_role("alert")).to_contain_text("neither a chat exported")
     assert len(client.call("GET", "/api/chats")) == 2
 
 

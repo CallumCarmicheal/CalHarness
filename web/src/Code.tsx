@@ -1,7 +1,8 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { languageName, useHighlight, type Node } from "./highlight";
 import type { Plugin } from "./types";
-import { CopyButton } from "./ui";
+import { LookContext } from "./look";
+import { CopyButton, IconButton } from "./ui";
 
 /** Where a code block stands, so a plugin can offer its buttons there. */
 export type BlockPlace = {
@@ -16,6 +17,7 @@ export const draw = (nodes: Node[]): ReactNode[] => nodes.map((n, i) =>
 
 export function Code({ code, label }: { code: string; label: string }) {
   const highlight = useHighlight();
+  const { wrapCode, setWrapCode } = useContext(LookContext);
   const { live, plugins, run } = useContext(PlaceContext);
   const [sending, setSending] = useState(false);
   const lower = label.toLowerCase();
@@ -23,7 +25,7 @@ export function Code({ code, label }: { code: string; label: string }) {
   const block = plugin?.blocks.find((b) => b.labels.some((l) => l.toLowerCase() === lower));
   const shown = useMemo(() => (block ? null : highlight?.(code, lower, !live) ?? null), [highlight, code, lower, live, block]);
   return (
-    <div className={`code-block ${block ? "claimed" : ""}`}>
+    <div className={`code-block ${wrapCode ? "wraps" : ""} ${block ? "claimed" : ""}`}>
       <div className="code-title">
         <span>{block?.title ?? (shown ? languageName(shown.language) : label ? languageName(label) : "Code")}</span>
         {plugin && run && block?.actions?.map((a) => (
@@ -33,6 +35,7 @@ export function Code({ code, label }: { code: string; label: string }) {
             setSending(false);
           }}>{a.label}</button>
         ))}
+        <IconButton icon="wrap" size={15} label={wrapCode ? "Do not wrap long lines" : "Wrap long lines"} aria-pressed={wrapCode} onClick={() => setWrapCode(!wrapCode)} />
         <CopyButton label="Copy code" text={() => code} />
       </div>
       <pre tabIndex={0}><code>{shown ? draw(shown.nodes) : code}</code></pre>

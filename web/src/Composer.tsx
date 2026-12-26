@@ -3,6 +3,9 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNod
 import { Attachments } from "./Attachments";
 import { ContextBreakdown, short } from "./ContextBreakdown";
 import { MenuContext, type MenuItem } from "./ContextMenu";
+import { isChatFile } from "./chatFile";
+import type { Command } from "./commands";
+import { readSlash, takesMore } from "./slash";
 import { dropFile, upload } from "./upload";
 import type { Attachment, ChatSize } from "./types";
 import { IconButton } from "./ui";
@@ -56,9 +59,9 @@ function savedFiles(key: string): Attachment[] {
   }
 }
 
-export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onCompact, onLook }: {
+export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onCompact, onChatText, commands, onLook }: {
   chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
-  sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; onCompact?: () => void; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
+  sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; onCompact?: () => void; /** A chat was dropped or pasted, to open it. */ onChatText: (text: string) => void; /** For a slash at the start. */ commands: () => Command[]; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
 }) {
   const openMenu = useContext(MenuContext);
   const key = `draft:${chatId ?? "new"}`;
@@ -100,8 +103,18 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
       setUploading((n) => n - 1);
     }
   };
-  const addRef = useRef(add);
-  addRef.current = add;
+  /** Chats among the files are opened. The button for attaching still attaches them. */
+  const receive = async (list: File[]) => {
+    const rest: File[] = [];
+    for (const file of list) {
+      const text = /\.json$/i.test(file.name) ? await file.text() : "";
+      if (isChatFile(text)) onChatText(text);
+      else rest.push(file);
+    }
+    if (rest.length) await add(rest);
+  };
+  const addRef = useRef(receive);
+  addRef.current = receive;
 
   // Files can be dropped anywhere. Without this the browser would leave the app to open them.
   useEffect(() => {
@@ -149,9 +162,32 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
     setFiles(files.filter((_, i) => i !== index));
     box.current!.focus();
   };
-  const ready = (!!text.trim() || files.length > 0) && !uploading;
+  // --- slash commands ---
+  const slash = readSlash(text, commands);
+  const [at, setAt] = useState(0);
+  const [closed, setClosed] = useState<string | null>(null); // The text for which the list was closed with Escape.
+  const items = slash && closed !== text ? slash.items : null;
+  const chosen = items?.[Math.min(at, items.length - 1)];
+  const command = slash?.state === "rest" ? slash.command : null;
+  useEffect(() => setAt(0), [text]);
+  useEffect(() => { document.getElementById("slash-at")?.scrollIntoView({ block: "nearest" }); }, [chosen]);
+  /** Runs it, or puts it into the box when it wants more. */
+  const pick = (c: Command | undefined) => {
+    if (!c || c.off) return;
+    if (takesMore(c)) change(`/${c.slash![0]} `);
+    else { change(""); c.run?.(); }
+    box.current!.focus();
+  };
+  const ready = (command ? !command.off && (items ? !!chosen : !!slash && slash.state === "rest" && !!slash.rest.trim()) : items?.length ? !chosen?.off : !!text.trim() || files.length > 0) && !uploading;
   const send = async () => {
     if (!ready) return;
+    if (items?.length) return pick(chosen);
+    if (command?.ask && slash?.state === "rest") {
+      const given = command.ask.files ? files : [];
+      change("");
+      if (command.ask.files) setFiles([]);
+      return command.ask.run(slash.rest.trim(), given);
+    }
     const [oldText, oldFiles] = [text, files];
     change("");
     setFiles([]);
@@ -163,30 +199,66 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
   const draft = text.length / CHARS_PER_TOKEN
     + files.reduce((n, f) => n + (f.type === "image" ? IMAGE_TOKENS : f.text.length / CHARS_PER_TOKEN), 0);
 
-  const submitLabel = `${running ? "Add to the queue" : "Send"} (${sendKey === "enter" ? "Enter" : "Ctrl+Enter"})`;
+  const submitLabel = command ? `Run /${command.slash![0]}` : items?.length ? `Choose ${chosen!.title}` : `${running ? "Add to the queue" : "Send"} (${sendKey === "enter" ? "Enter" : "Ctrl+Enter"})`;
 
   return (
       <form className={`composer ${dragging ? "dragging" : ""} ${running ? "queueing" : ""}`} onContextMenu={(e) => openMenu(e, onLook)} onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <Attachments files={files} onRemove={(at) => { dropFile(files[at]); setFiles(files.filter((_, i) => i !== at)); }} onPutBack={putBack} />
         {blind && files.some((f) => f.type === "image") && <p className="hint">This model cannot see images. It is only told their names.</p>}
         {uploading > 0 && <p className="hint" role="status">Adding {uploading === 1 ? "a file" : `${uploading} files`}…</p>}
-        <textarea ref={box} id="composer" rows={1} value={text} autoFocus aria-label="Message" placeholder={dragging ? "Drop to attach" : running ? "Write the next message. It is sent when this reply is done." : "Write a message"}
-          onChange={(e) => change(e.target.value)}
+        {items && (
+          <div className="slash-list" id="slash-list" role="listbox" aria-label={command ? command.title.replace(/…$/, "") : "Commands"}>
+            {items.map((c, i) => (
+              <div key={c.id} id={c === chosen ? "slash-at" : undefined} role="option" aria-selected={c === chosen} aria-disabled={!!c.off}
+                onPointerMove={() => c !== chosen && setAt(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(c)}>
+                {!command && <b>/{c.slash![0]}</b>}
+                <span>{c.title.replace(/…$/, "")}{!command && c.ask && <i>{c.ask.placeholder}</i>}</span>
+                <small>{c.off ?? c.hint}</small>
+                {c.on && <Icon name="check" size={14} />}
+                {!command && c.keys && <kbd>{c.keys}</kbd>}
+              </div>
+            ))}
+            {!items.length && <p className="hint" role="status">{command ? "Nothing matches." : "No command has this name. It is sent as text."}</p>}
+            {!!items.length && <p className="palette-foot"><kbd>↑↓</kbd> choose <kbd>Tab</kbd> complete <kbd>Enter</kbd> {chosen && takesMore(chosen) ? "go on" : "run"} <kbd>Esc</kbd> close</p>}
+          </div>
+        )}
+        <div className="composer-text">
+        {command && <span className="slash-chip" title={command.off ?? command.title}>/{command.slash![0]}</span>}
+        <textarea ref={box} id="composer" rows={1} value={slash?.state === "rest" ? slash.rest : text} autoFocus aria-label="Message" aria-autocomplete="list" aria-controls={items ? "slash-list" : undefined} aria-activedescendant={chosen ? "slash-at" : undefined}
+          placeholder={command ? command.off ?? command.ask?.placeholder ?? "Type to find one" : dragging ? "Drop to attach" : running ? "Write the next message. It is sent when this reply is done." : "Write a message, or / for commands"}
+          onChange={(e) => change(command ? `/${command.slash![0]} ${e.target.value}` : e.target.value)}
           onPaste={(e) => {
             // Copied cells and pages come with a picture of themselves; their text is what is wanted.
             const pasted = e.clipboardData.getData("text/plain");
+            if (isChatFile(pasted)) { e.preventDefault(); return onChatText(pasted); }
             if (pasteLimit && pasted.length > pasteLimit) { e.preventDefault(); return void paste(pasted); }
             if (!e.clipboardData.files.length || e.clipboardData.types.includes("text/plain")) return;
             e.preventDefault();
-            void add([...e.clipboardData.files]);
+            void receive([...e.clipboardData.files]);
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+            const taken = () => { e.preventDefault(); e.stopPropagation(); };
+            if (items && plain) {
+              const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+              if (move && items.length) { taken(); return setAt((Math.min(at, items.length - 1) + move + items.length) % items.length); }
+              if (e.key === "Escape") { taken(); return setClosed(text); }
+              if (e.key === "Tab" && chosen) { taken(); return command || takesMore(chosen) ? pick(chosen) : change(`/${chosen.slash![0]}`); }
+              if (e.key === "Enter" && items.length) { taken(); return pick(chosen); } // Also when Ctrl+Enter sends.
+            }
+            // At the start of what follows, the command itself is what is before the cursor.
+            if (command && slash?.state === "rest" && e.key === "Backspace" && plain && !e.currentTarget.selectionStart && !e.currentTarget.selectionEnd) {
+              taken();
+              return change(slash.rest || `/${command.slash![0]}`);
+            }
             if (e.key === "Enter" && (sendKey === "enter" ? !e.shiftKey : e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
               e.preventDefault();
               if (ready) e.stopPropagation(); // Ctrl+Enter is for this message then, not for a tool that asks.
               void send();
             }
           }} />
+        </div>
         <div className="composer-row">
           <input ref={picker} type="file" multiple hidden aria-label="Files to attach"
             onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />

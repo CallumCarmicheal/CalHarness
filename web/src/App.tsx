@@ -3,9 +3,11 @@ import { api } from "./api";
 import { AppearanceGroups, AppearancePage } from "./AppearancePage";
 import { applyAppearance, charts, isDark, layoutOf, readAppearance, rememberedAppearance, type Appearance, COMPOSER_WIDTHS, COMPOSERS, WIDTHS } from "./appearance";
 import type { Command, Mode } from "./commands";
+import type { FileChat } from "./chatFile";
 import { Composer } from "./Composer";
 import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
+import { ImportDialog, readChatFile, type ChatFile } from "./ImportDialog";
 import { Inspector, Rail, VIEWS, type View } from "./Inspector";
 import { useAttention } from "./attention";
 import { LookContext, AskContext } from "./look";
@@ -168,7 +170,9 @@ export function App() {
     system.addEventListener("change", onChange);
     return () => system.removeEventListener("change", onChange);
   }, []);
-  const lookForScripts = useMemo(() => ({ chartColours: charts(look), dark: isDark(look) }), [look, systemDark]);
+  const wrapRef = useRef((_: boolean) => {});
+  wrapRef.current = (wrapCode) => changeLook({ ...look, wrapCode });
+  const lookForScripts = useMemo(() => ({ chartColours: charts(look), dark: isDark(look), wrapCode: look.wrapCode, setWrapCode: (on: boolean) => wrapRef.current(on) }), [look, systemDark]);
   // A reply in another chat finishes without an event here.
   const othersRunning = chats.some((c) => c.running && c.id !== chatId);
   useEffect(() => {
@@ -311,12 +315,19 @@ export function App() {
     setFound(target);
   }, [target, path]);
 
-  const importChat = (file: File) => void attempt(
-    file.text().then((text) => {
-      let data: unknown;
-      try { data = JSON.parse(text); } catch { throw new Error(`${file.name} is not a chat exported from CalHarness.`); }
-      return api<Chat>("POST", "/chats/import", data);
-    }).then((chat) => open(chat.id)));
+  /** Everything that is dropped together is asked about together. */
+  const [importing, setImporting] = useState<ChatFile[]>([]);
+  const importText = (text: string, name?: string) => void readChatFile(text, name).then((file) => setImporting((old) => [...old, file]), fail);
+  const importChat = (file: File) => void file.text().then((text) => importText(text, file.name), fail);
+  const runImport = async (files: FileChat[], postProcess: boolean) => {
+    for (const file of files) {
+      const ok = await attempt(api<Chat>("POST", "/chats/import", file).then(async (chat) => {
+        open(chat.id);
+        if (postProcess) await api("POST", `/chats/${chat.id}/post-process`);
+      }));
+      if (!ok) break;
+    }
+  };
   const exportChat = (id: string, kind: string) => {
     const link = document.createElement("a");
     link.href = `/api/chats/${id}/export.${kind}`;
@@ -448,44 +459,53 @@ export function App() {
     const below = !chat ? "Open a chat first" : running ? "Wait for the reply" : last?.role !== "assistant" ? "Needs a reply to go below" : undefined;
     const group = "Actions";
     return [
-      { id: "new", group, title: "New chat", icon: "compose", keys: "Alt+N", run: bare(newChat) },
-      ...(running ? [{ id: "stop", group, title: "Stop this reply", icon: "stop" as const, keys: "Esc", run: stop }] : []),
+      { id: "new", slash: ["new", "clear"], group, title: "New chat", icon: "compose", keys: "Alt+N", run: bare(newChat) },
+      ...(running ? [{ id: "stop", slash: ["stop"], group, title: "Stop this reply", icon: "stop" as const, keys: "Esc", run: stop }] : []),
       ...(chat && last && !running ? [
-        { id: "regenerate", group, title: "Regenerate the last reply", icon: "retry" as const, keys: "Alt+R", words: "again retry", run: inChat(() => actions.regenerate(last)) },
-        ...(last.role === "assistant" ? [{ id: "continue", group, title: "Continue the last reply", icon: "play" as const, quiet: true, run: inChat(() => actions.resume(last)) }] : []),
-        { id: "edit", group, title: "Edit your last message", icon: "edit" as const, keys: "Alt+↑", quiet: true, run: inChat(() => setEditing(path.findLast((m) => m.role === "user")?.id ?? null)) },
+        { id: "regenerate", slash: ["retry", "regenerate"], group, title: "Regenerate the last reply", icon: "retry" as const, keys: "Alt+R", words: "again retry", run: inChat(() => actions.regenerate(last)) },
+        ...(last.role === "assistant" ? [{ id: "continue", slash: ["continue"], group, title: "Continue the last reply", icon: "play" as const, quiet: true, run: inChat(() => actions.resume(last)) }] : []),
+        { id: "edit", slash: ["edit"], group, title: "Edit your last message", icon: "edit" as const, keys: "Alt+↑", quiet: true, run: inChat(() => setEditing(path.findLast((m) => m.role === "user")?.id ?? null)) },
       ] : []),
       ...(chat && state.queue.length ? [{ id: "pause", group, title: chat.queue_paused ? "Go on with the queue" : "Pause the queue", icon: chat.queue_paused ? "play" as const : "pause" as const,
         run: () => void attempt(api("PATCH", `/chats/${chat.id}/queue`, { paused: !chat.queue_paused })) }] : []),
-      { id: "model", group, title: "Change the model…", icon: "box", hint: activeModel?.name, words: "switch llm", list: () => models.map((m) => ({
+      { id: "model", slash: ["model"], group, title: "Change the model…", icon: "box", hint: activeModel?.name, words: "switch llm", list: () => models.map((m) => ({
         id: m.id, group: "Models", title: m.name, words: m.id, hint: m.loaded ? "Loaded" : "", on: m.id === (activeModel?.id ?? wantedModel) || undefined,
         run: () => (chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model: m.id })) : setNewModel(m.id)),
       })) },
-      { id: "theme", group, title: "Change the theme…", icon: "palette", words: "colours colors appearance", list: () => Object.entries(THEMES).map(([id, t]) => ({ id, group: "Themes", title: t.name, on: id === look.theme || undefined, run: () => put({ theme: id as Appearance["theme"], accent: "" }) })) },
-      { id: "dark", group, title: isDark(look) ? "Light mode" : "Dark mode", icon: "eye", words: "dark light mode theme", run: () => put({ mode: isDark(look) ? "light" : "dark" }) },
-      { id: "monitor", group, title: monitor ? "Close the monitor" : "Open the monitor", icon: "pulse", words: "gpu speed power cost", run: bare(toggleMonitor) },
-      { id: "settings", group, title: "Settings", icon: "gear", run: () => openSettings() },
+      { id: "theme", slash: ["theme"], group, title: "Change the theme…", icon: "palette", words: "colours colors appearance", list: () => Object.entries(THEMES).map(([id, t]) => ({ id, group: "Themes", title: t.name, on: id === look.theme || undefined, run: () => put({ theme: id as Appearance["theme"], accent: "" }) })) },
+      { id: "dark", slash: ["dark", "light"], group, title: isDark(look) ? "Light mode" : "Dark mode", icon: "eye", words: "dark light mode theme", run: () => put({ mode: isDark(look) ? "light" : "dark" }) },
+      { id: "wrap", slash: ["wrap"], group, title: "Wrap long lines in code", icon: "wrap", on: look.wrapCode, words: "word code lines", quiet: true, run: () => put({ wrapCode: !look.wrapCode }) },
+      { id: "monitor", slash: ["monitor"], group, title: monitor ? "Close the monitor" : "Open the monitor", icon: "pulse", words: "gpu speed power cost", run: bare(toggleMonitor) },
+      { id: "settings", slash: ["settings", "config"], group, title: "Settings", icon: "gear", run: () => openSettings() },
       { id: "settings-side", group, title: "Settings beside the chat", icon: "panel", words: "dock sidebar", quiet: true, run: show("settings") },
       { id: "chat-list", group, title: sidebarOpen ? "Hide the chat list" : "Show the chat list", icon: "sidebar", words: "sidebar", quiet: true, run: bare(() => setSidebarOpen(!sidebarOpen)) },
-      { id: "import", group, title: "Import a chat…", icon: "upload", quiet: true, run: () => {
+      { id: "import", slash: ["import"], group, title: "Import a chat…", icon: "upload", words: "lm studio conversation open json", quiet: true, run: () => {
         const input = Object.assign(document.createElement("input"), { type: "file", accept: ".json,application/json" });
         input.onchange = () => { if (input.files?.[0]) { setAllSettings(null); importChat(input.files[0]); } };
         input.click();
       } },
+      { id: "tools", slash: ["tools", "mcp"], group, title: "Turn tools on or off", icon: "tools", quiet: true, run: () => openPalette("!") },
+      { id: "help", slash: ["help", "commands"], group, title: "All commands", icon: "search", quiet: true, run: () => openPalette(">") },
       ...(chat ? [
-        { id: "context", group: "This chat", title: "What the model sees", icon: "eye" as const, words: "context tokens", run: inChat(() => setDialog("context")) },
-        ...(compact ? [{ id: "compact", group: "This chat", title: "Compact this chat", icon: "layers" as const, words: "make room context compaction shorten summarise notes", hint: "Notes in place of older messages", run: inChat(compact) }] : []),
-        { id: "chat-settings", group: "This chat", title: "Settings for this chat", icon: "sliders" as const, words: "prompt sampling", run: show("chat") },
+        { id: "context", slash: ["context"], group: "This chat", title: "What the model sees", icon: "eye" as const, words: "context tokens", run: inChat(() => setDialog("context")) },
+        { id: "compact", slash: ["compact"], group: "This chat", title: "Compact this chat", icon: "layers" as const, words: "make room context compaction shorten summarise notes", hint: "Notes in place of older messages", quiet: !compact,
+          off: compact ? undefined : running ? "Wait for the reply" : state.compacting ? "It is being done" : "Nothing to shorten yet", run: compact && inChat(compact) },
+        { id: "fork", slash: ["fork", "branch"], group: "This chat", title: "Fork this chat", icon: "branch" as const, words: "branch copy duplicate", hint: "A copy to go on with", quiet: true, off: !last ? "It is still empty" : running ? "Wait for the reply" : undefined, run: () => last && actions.branch(last) },
+        { id: "rename", slash: ["rename", "title"], group: "This chat", title: "Rename this chat", icon: "edit" as const, words: "title name", quiet: true, ask: { placeholder: "New title", run: (text: string) => rename(chat, text) } },
+        { id: "export", slash: ["export"], group: "This chat", title: "Export this chat…", icon: "save" as const, quiet: true, list: () => [
+          { id: "export-md", group: "", title: "Markdown", hint: "To read", icon: "save" as const, run: () => exportChat(chat.id, "md") }, { id: "export-json", group: "", title: "JSON", hint: "To import again", icon: "save" as const, run: () => exportChat(chat.id, "json") }] },
+        { id: "chat-settings", slash: ["chat"], group: "This chat", title: "Settings for this chat", icon: "sliders" as const, words: "prompt sampling", run: show("chat") },
+        ...(!running && !state.working ? [{ id: "post-process", slash: ["summarise", "summarize"], group: "This chat", title: "Post process this chat", icon: "bulb" as const, words: "summaries summarise thoughts recap", hint: "Recap and summaries of all replies", quiet: true, run: inChat(() => void attempt(api("POST", `/chats/${chat.id}/post-process`))) }] : []),
         { id: "session", group: "This chat", title: "Session", icon: "gauge" as const, words: "context tokens tools", quiet: true, run: show("session") },
         { id: "retitle", group: "This chat", title: "Regenerate smart title", icon: "retry" as const, words: "rename name", quiet: true, run: () => setRetitling(chat) },
-        { id: "pin", group: "This chat", title: chat.pinned ? "Unpin this chat" : "Pin this chat", icon: "pin" as const, quiet: true, run: () => void attempt(api("PATCH", `/chats/${chat.id}`, { pinned: !chat.pinned }).then(loadChats)) },
+        { id: "pin", slash: ["pin"], group: "This chat", title: chat.pinned ? "Unpin this chat" : "Pin this chat", icon: "pin" as const, quiet: true, run: () => void attempt(api("PATCH", `/chats/${chat.id}`, { pinned: !chat.pinned }).then(loadChats)) },
         { id: "md", group: "This chat", title: "Export as Markdown", icon: "save" as const, words: "save download", quiet: true, run: () => exportChat(chat.id, "md") },
         { id: "json", group: "This chat", title: "Export as JSON", icon: "save" as const, words: "save download backup", quiet: true, run: () => exportChat(chat.id, "json") },
-        { id: "delete", group: "This chat", title: "Delete this chat…", icon: "trash" as const, words: "remove", quiet: true, run: () => removeChat(chat) },
+        { id: "delete", slash: ["delete"], group: "This chat", title: "Delete this chat…", icon: "trash" as const, words: "remove", quiet: true, run: () => removeChat(chat) },
       ] : []),
       ...((chatPlugins ?? plugins)?.plugins ?? []).filter((p) => p.enabled && p.ready).flatMap((p) => p.commands.map((c): Command => {
         const start = (text: string) => { setFollowing(true); void attempt(api("POST", `/chats/${chatId}/command`, { plugin: p.id, command: c.id, text })); };
-        return { id: `plugin ${p.id} ${c.id}`, group: "Plugins", title: c.label, hint: p.name, words: c.hint, icon: "plugin", off: below,
+        return { id: `plugin ${p.id} ${c.id}`, slash: [c.id], group: "Plugins", title: c.label, hint: p.name, words: c.hint, icon: "plugin", off: below,
           ...(c.input ? { ask: { placeholder: c.placeholder ?? "Text", run: (text) => inChat(() => start(text))() } } : { run: inChat(() => start("")) }) };
       })),
       ...path.map((m): Command => ({ id: `message ${m.id}`, group: "Messages", title: titleOf(m), icon: m.role === "user" ? "chats" : "text", hint: m.role === "user" ? "You" : "Reply", quiet: true, run: inChat(() => { setFollowing(false); setTarget(m.id); }) })),
@@ -566,10 +586,17 @@ export function App() {
               <IconButton icon="toEnd" size={18} label="Jump to latest" className="to-end" onClick={() => setFollowing(true)} />
             )}
             {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
-            <Composer pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
+            <Composer commands={commands} onChatText={importText} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
               sendKey={look.sendKey} size={sizeNow} blind={activeModel?.vision === false}>
               <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus}
                 onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />
+              {state?.working && (
+                <span className="working" role="status">
+                  <span className="spinner" />
+                  <span>{state.working.total ? `${running ? "Post processing goes on after this reply" : state.working.what || "Post processing"} · ${state.working.done} of ${state.working.total}` : state.working.what}</span>
+                  <IconButton icon="close" size={13} label="Stop this work in the background" onClick={() => void attempt(api("DELETE", `/chats/${chatId}/post-process`))} />
+                </span>
+              )}
             </Composer>
           </div>
         </div>
@@ -614,6 +641,7 @@ export function App() {
           )} />
       )}
       {retitling && <TitleDialog chat={retitling} onRename={(title) => rename(retitling, title)} onClose={() => setRetitling(null)} />}
+      {!!importing.length && <ImportDialog files={importing} onImport={(chats, post) => void runImport(chats, post)} onClose={() => setImporting([])} />}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}
       {dialog === "context" && state && (
         <ContextDialog chatId={state.chat.id} onClose={() => setDialog(null)}

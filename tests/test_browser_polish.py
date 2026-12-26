@@ -209,3 +209,57 @@ def test_table_menus(page, client):
     last(page).get_by_role("cell", name="two").click(button="right")
     page.get_by_role("menuitem", name="Copy all data").click()
     assert pasted(page) == "A\tB\n1\ttwo"
+
+
+def test_the_thinking_preview_always_shows_the_newest(page, client):
+    from .test_browser import say
+
+    say(page, "slow, with long thoughts")
+    box = page.locator(".thinking.peek .fold-body")
+    expect(box).to_contain_text("Thought 5.", timeout=15000)
+    page.wait_for_function("() => { const e = document.querySelector('.thinking.peek .fold-body'); return e && e.scrollHeight > e.clientHeight + 20; }")
+    box.hover()
+    page.mouse.wheel(0, -400)
+    box.evaluate("e => { e.scrollTop = 0; }")
+    page.wait_for_timeout(150)
+    assert box.evaluate("e => e.scrollHeight - e.scrollTop - e.clientHeight") < 4
+    box.click()
+    expect(page.locator(".thinking:not(.peek) .fold-body")).to_contain_text("Thought 1.")
+
+
+def test_long_lines_of_code_wrap_until_turned_off(page, client):
+    from .test_browser import last
+
+    say(page, "hello")
+    finished(page, "You said")
+    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": "```python\nprint('" + "a long line " * 60 + "')\n```\n\n```text\n" + "b" * 900 + "\n```"}})
+    blocks = page.locator(".code-block pre")
+    expect(blocks).to_have_count(2)
+    wide = "all => all.map(e => e.scrollWidth > e.clientWidth + 1)"
+    assert blocks.evaluate_all(wide) == [False, False]
+    page.screenshot(path=SHOTS / "code-wrap.png")
+    page.get_by_role("button", name="Do not wrap long lines").first.click()
+    expect(page.get_by_role("button", name="Wrap long lines", exact=True)).to_have_count(2)  # All blocks follow.
+    assert blocks.evaluate_all(wide) == [True, True]
+    page.wait_for_timeout(700)
+    assert client.call("GET", "/api/settings")["appearance"]["wrapCode"] is False
+
+
+def test_work_in_the_background_is_shown(page, client):
+    client.call("PATCH", "/api/settings", {"summaries": True, "summary_min": 100})
+    say(page, "slow, with long thoughts")
+    expect(page.locator(".working")).to_contain_text("Summarising thoughts", timeout=20000)
+    page.wait_for_function("() => document.querySelector('.thinking .summed')", timeout=20000)
+    expect(page.locator(".working")).to_have_count(0)
+    # Held still for a picture, also with numbers and on a phone.
+    background, chat = client.served.app.state.api.agent.background, client.call("GET", "/api/chats")[0]["id"]
+    background.doing[chat], background.behind[chat] = "Summarising thoughts", {"done": 3, "total": 12}
+    page.reload()
+    expect(page.locator(".working")).to_contain_text("Summarising thoughts · 3 of 12")
+    page.wait_for_timeout(600)
+    page.locator(".composer").screenshot(path=SHOTS / "working.png")
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.wait_for_timeout(200)
+    page.locator(".composer").screenshot(path=SHOTS / "working-390.png")
+    page.get_by_role("button", name="Stop this work in the background").click()
+    expect(page.locator(".working")).to_have_count(0)

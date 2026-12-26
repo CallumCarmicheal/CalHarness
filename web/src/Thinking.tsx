@@ -8,17 +8,16 @@ export function duration(seconds: number): string {
   return `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`;
 }
 
-/** While the model thinks this is a small area that follows the text. After that it is one line: what the thought came to. */
+/** While the model thinks this is a small area that always shows the newest text, and unfolding it is the way to read. After that it is one line: what the thought came to. */
 export function Thinking({ text, seconds, summary, live, look }: { text: string; seconds?: number; summary?: string; live: boolean; look: Appearance["thinking"] }) {
   const [chosen, setChosen] = useState<boolean | null>(null);
   const open = chosen ?? look === "open";
   const peek = live && !open && look === "box"; // Folding a running thought goes back to the small area, never to nothing.
   const body = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
   useLayoutEffect(() => {
     const el = body.current;
     if (!el) return;
-    if (peek && following.current) el.scrollTop = el.scrollHeight;
+    if (peek) el.scrollTop = el.scrollHeight;
     el.classList.toggle("more", peek && el.scrollTop > 4);
   }, [text, peek]);
   const time = seconds === undefined ? "" : duration(seconds);
@@ -35,10 +34,8 @@ export function Thinking({ text, seconds, summary, live, look }: { text: string;
         )}
       </button>
       {(open || peek) && (
-        <div ref={body} className="fold-body" tabIndex={peek ? 0 : undefined} onScroll={(e) => {
-          const el = e.currentTarget;
-          following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 12;
-        }}>
+        <div ref={body} className="fold-body" title={peek ? "Click to read all of it" : undefined} onClick={peek ? () => setChosen(true) : undefined}
+          /* Marking text or a focused link could still move it. */ onScroll={peek ? (e) => { e.currentTarget.scrollTop = e.currentTarget.scrollHeight; } : undefined}>
           {summary && !live && <><div className="thought-summary"><h4>Summary</h4><p>{summary}</p></div><h4>Full thought</h4></>}
           <Markdown text={text.trim()} />
         </div>

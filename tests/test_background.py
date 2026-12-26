@@ -199,3 +199,19 @@ def test_recap_alone(client, requests):
 def test_split_recap():
     assert suggestions.split("- **Recap:** One. Two.\n1. a\n2. b") == ("One. Two.", "1. a\n2. b")
     assert suggestions.split("Recap:\nOne.\nx") == ("One.", "x") and suggestions.split("a\nb") == (None, "a\nb")
+
+
+def test_the_page_is_told_what_is_being_done(client):
+    """Each step has a name while it runs, and nothing is left when it is over."""
+    background, seen = client.served.app.state.api.agent.background, []
+    show = background._show
+    background._show = lambda chat, what: (seen.append(what), show(chat, what))[1]
+    client.call("PATCH", "/api/settings", {"smart_titles": True, "suggestions": True, "recaps": True, "summaries": True, "summary_min": 100})
+    chat = client.call("POST", "/api/chats", {})["id"]
+    client.send(chat, "long thoughts")
+    end = time.time() + 15
+    while background.tasks and time.time() < end:
+        time.sleep(0.05)
+    assert [w for i, w in enumerate(seen) if w and w not in seen[:i]] == ["Finding a title", "Thinking of what you could say next", "Summarising thoughts"]
+    assert client.state(chat)["working"] is None
+    assert not background.doing

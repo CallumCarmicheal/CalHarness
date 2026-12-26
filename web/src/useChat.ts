@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { applyDelta } from "./tree";
-import type { Chat, LiveNotes, Message, Queued, ServerEvent } from "./types";
+import type { Chat, LiveNotes, Message, Queued, ServerEvent, Working } from "./types";
 
-export type ChatState = { chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; compacting: LiveNotes | null };
+export type ChatState = { chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; compacting: LiveNotes | null; working: Working | null };
 
 type Handlers = { onNotice: (text: string) => void; onGone: () => void; onChange: () => void };
 
@@ -50,6 +50,7 @@ export function useChat(chatId: string | null, handlers: Handlers) {
             chat: event.chat,
             running: event.running,
             queue: event.queue,
+            working: event.working,
             compacting: event.compacting && { ...event.compacting, at: Date.now(), reading: event.compacting.reading && { ...event.compacting.reading, at: Date.now() } },
             // Keep unchanged messages as the same objects, so only real changes re-render.
             messages: event.messages.map((message) => {
@@ -72,6 +73,9 @@ export function useChat(chatId: string | null, handlers: Handlers) {
           if (!current || !n) return;
           current = { ...current, compacting: event.kind === "reading" ? { ...n, reading: event.reading && { ...event.reading, at: Date.now() } } : event.kind === "retag" ? { ...n, thought: n.thought + n.text, text: "" }
             : event.kind === "text" ? { ...n, phase: "writing", text: n.text + event.text } : { ...n, phase: "thinking", thought: n.thought + event.text } };
+          draw();
+        } else if (event.type === "working") {
+          if (current) current = { ...current, working: event.working };
           draw();
         } else if (event.type === "notice") latest.current.onNotice(event.text);
         else if (event.type === "deleted") latest.current.onGone();

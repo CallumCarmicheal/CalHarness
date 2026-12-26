@@ -340,6 +340,8 @@ class Compactor:
         started = time.monotonic()
         async with asyncio.timeout(SECONDS):
             async for kind, value in self.agent.llm.stream(request.url, body, "Compaction", on_reading=lambda state: tell("reading", state)):
+                if kind == "break":
+                    continue
                 tell(kind, value)
                 if kind == "text":
                     text += value

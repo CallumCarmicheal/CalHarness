@@ -1,4 +1,5 @@
 import type { IconName } from "./icons";
+import type { Attachment } from "./types";
 
 /** One thing the command palette (Ctrl+P) can do. */
 export type Command = {
@@ -9,7 +10,8 @@ export type Command = {
   /** Only when something is typed, so the first list stays short. */ quiet?: boolean;
   run?: () => void;
   /** A second list. */ list?: () => Command[];
-  /** Needs a text first. */ ask?: { placeholder: string; run: (text: string) => void };
+  /** Needs a text first. */ ask?: { placeholder: string; run: (text: string, files?: Attachment[]) => void; /** Takes the files of the message box along. */ files?: boolean };
+  /** What it is called in the message box, without the slash. The first is shown, the others work too. */ slash?: string[];
 };
 
 /** The first character says what is searched, as in VS Code. Without one it is everything. */

@@ -50,3 +50,9 @@
   they are written, with the thoughts. Tested against the fake LM Studio in Edge only.
 - [x] Twelfth round (26 Dec 2026): prompts with controls for folders outside the list, `ask_user`, a time to answer per tool, a notification and a sound from one
   tab, `.env`, and `publish.bat`. The release was unpacked into an empty folder and started with its own `start.bat`.
+- [x] Chats from LM Studio (26 Dec 2026): drop, paste or pick a conversation, choose what comes along, and "Post process" it. The preview of a running
+  thought always shows the newest text.
+- [x] Slash commands in the message box (26 Dec 2026), from the same list as the command palette, also those of plugins.
+- [x] LM Studio's own marks around thoughts are taken out of replies and imported chats, and part the thoughts into blocks.
+- [x] What the model does in the background (title, suggestions, recap, summaries) is shown beside the model picker, and can be stopped there.
+- [x] Long lines of code wrap. A button on each block, a setting and `/wrap` turn that off for all blocks.

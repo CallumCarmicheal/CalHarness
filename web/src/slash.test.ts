@@ -1,0 +1,30 @@
+import { expect, test } from "vitest";
+import type { Command } from "./commands";
+import { matching, readSlash } from "./slash";
+
+const COMMANDS: Command[] = [
+  { id: "new", group: "", title: "New chat", slash: ["new"], run: () => {} },
+  { id: "rename", group: "", title: "Rename this chat", slash: ["rename", "title"], ask: { placeholder: "New title", run: () => {} } },
+  { id: "retry", group: "", title: "Regenerate the last reply", slash: ["retry"], run: () => {} },
+  { id: "model", group: "", title: "Change the model", slash: ["model"], list: () => [{ id: "a", group: "", title: "Alpha 7B" }, { id: "b", group: "", title: "Beta 7B" }] },
+  { id: "dark", group: "", title: "Dark mode" },
+];
+const read = (text: string) => readSlash(text, () => COMMANDS);
+
+test("finds commands while they are typed", () => {
+  const names = (q: string) => matching(COMMANDS.filter((c) => c.slash), q).map((c) => c.id);
+  expect(names("")).toEqual(["new", "rename", "retry", "model"]);
+  expect(names("re")).toEqual(["rename", "retry"]);
+  expect(names("title")).toEqual(["rename"]);
+  expect(names("reg")).toEqual(["retry"]);
+  expect(names("zzz")).toEqual([]);
+});
+
+test("knows a command from text", () => {
+  for (const text of ["", "hello /new", "/usr/bin is a folder", "/ hello", " /new", "/new and more", "/what is this", "/2+2"]) expect(read(text)).toBeNull();
+  expect(read("/")).toMatchObject({ state: "name", query: "" });
+  expect(read("/Rename ")).toMatchObject({ state: "rest", rest: "", items: null });
+  expect(read("/title My  lamp\nx")).toMatchObject({ state: "rest", rest: "My  lamp\nx" });
+  const model = read("/model be");
+  expect(model?.state === "rest" && model.items?.map((c) => c.id)).toEqual(["b"]);
+});

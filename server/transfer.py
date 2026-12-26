@@ -187,7 +187,7 @@ USAGE = {
 def read_file(data: dict[str, Any], folder: Path) -> tuple[dict, list[dict], str | None]:
     """Checks everything and saves the images. The file can come from anywhere, so nothing is taken on trust."""
     if data.get("format") != FORMAT:
-        raise BadFile("This is not a chat exported from CalHarness.")
+        raise BadFile("This is neither a chat exported from CalHarness nor a conversation of LM Studio.")
     if data.get("version") != VERSION:
         raise BadFile("This chat was exported by a different version of CalHarness.")
     chat, rows, files = data.get("chat"), data.get("messages"), data.get("media", {})
@@ -225,6 +225,7 @@ def read_file(data: dict[str, Any], folder: Path) -> tuple[dict, list[dict], str
         })
     sampling = chat.get("sampling") if isinstance(chat.get("sampling"), dict) else {}
     fields = {
+        "unnamed": chat.get("unnamed") is True,
         "title": (_text(chat.get("title")) or "").strip() or "Imported chat",
         "system_prompt": chat["system_prompt"] if isinstance(chat.get("system_prompt"), str) else None,
         "model": _text(chat.get("model")),
@@ -235,7 +236,10 @@ def read_file(data: dict[str, Any], folder: Path) -> tuple[dict, list[dict], str
 
 
 def save(c: sqlite3.Connection, fields: dict, messages: list[dict], active: str | None) -> dict[str, Any]:
+    unnamed = fields.pop("unnamed")
     chat = store.create_chat(c, **fields)
+    if unnamed:  # As if the title was made from the first message, so the model may still find a better one.
+        c.execute("UPDATE chats SET title_auto = 2 WHERE id = ?", (chat["id"],))
     ids = {m["id"]: store.new_id() for m in messages}
     for m in messages:
         store.insert_message(c, {**m, "id": ids[m["id"]], "chat_id": chat["id"], "parent_id": ids.get(m["parent_id"]),
