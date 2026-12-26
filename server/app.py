@@ -31,6 +31,7 @@ from .db import Database
 from .images import Refused, find_image
 from .llm import LLMError, LMStudio
 from .mcp_config import ConfigError
+from .plugins import PluginError, Plugins
 from .search import search
 from .security import LocalOnly, content_security_policy
 from .sources import Sources
@@ -71,6 +72,8 @@ class Api:
         self.llm = LMStudio()
         self.sources = Sources(self.db, config)
         self.agent = Agent(self.db, self.llm, self.sources, config.media_dir)
+        self.plugins = Plugins(self.db, config, self.agent.publish_state)
+        self.agent.plugin_prompts = self.plugins.prompts
 
     # --- status and settings ----------------------------------------------
 
@@ -180,11 +183,14 @@ class Api:
 
     async def chat_size(self, request: Request) -> Response:
         """How full the context is, for the meter."""
-        asked, _, left_out, _ = await self._next_request(request.path_params["id"])
+        asked, sections, left_out, path = await self._next_request(request.path_params["id"])
         tokens = context.request_tokens(asked.history, asked.body.get("tools", [])) * asked.scale
-        length = asked.context_length
+        length, tools = asked.context_length, asked.body.get("tools", [])
+        usage = next((m["usage"] for m in reversed(path) if m["usage"]), None) or {}
         return JSONResponse({
             "tokens": round(tokens), "context_length": length, "left_out": left_out, "scale": asked.scale,
+            "groups": context.breakdown(sections, size(tools) if tools else 0, path[left_out:], round(tokens)),
+            "last": {k: usage.get(k) for k in ("prompt_tokens", "completion_tokens", "tokens_per_second", "time_to_first_token")},
             "room": length - context.reply_room(length, asked.body.get("max_tokens")) if length else None,
         })
 
@@ -378,9 +384,14 @@ class Api:
 
     async def approve(self, request: Request) -> Response:
         body = await body_of(request)
-        if body.get("decision") not in ("once", "always", "deny"):
+        if body.get("decision") not in ("once", "always", "always_server", "deny"):
             raise HTTPException(400, "Unknown decision")
-        await self.agent.decide(request.path_params["id"], text_of(body, "call_id"), body["decision"])
+        args, reason = body.get("args"), body.get("reason", "")
+        if args is not None and not isinstance(args, dict):
+            raise HTTPException(400, "The arguments must be one JSON object")
+        if not isinstance(reason, str) or len(reason) > 2000:
+            raise HTTPException(400, "The reason must be text of at most 2,000 characters")
+        await self.agent.decide(request.path_params["id"], text_of(body, "call_id"), body["decision"], args, reason.strip())
         return JSONResponse({"ok": True})
 
     # --- tool servers -----------------------------------------------------
@@ -469,6 +480,24 @@ class Api:
 
     # --- files ------------------------------------------------------------
 
+    # --- plugins ----------------------------------------------------------
+
+    async def list_plugins(self, request: Request) -> Response:
+        return JSONResponse(self.plugins.describe())
+
+    async def reload_plugins(self, request: Request) -> Response:
+        await self.plugins.sync()
+        return JSONResponse(self.plugins.describe())
+
+    async def change_plugin(self, request: Request) -> Response:
+        await self.plugins.change(request.path_params["id"], await body_of(request))
+        return JSONResponse(self.plugins.describe())
+
+    async def run_plugin(self, request: Request) -> Response:
+        body = await body_of(request)
+        await self.plugins.start(request.path_params["id"], *(text_of(body, k) for k in ("plugin", "action", "label", "text")))
+        return JSONResponse({"ok": True}, status_code=202)
+
     async def media_file(self, request: Request) -> Response:
         found = media.find(self.config.media_dir, request.path_params["name"])
         if not found:
@@ -533,6 +562,10 @@ class Api:
             Route("/api/servers/{name}", self.delete_server, methods=["DELETE"]),
             Route("/api/servers/{name}/restart", self.restart_server, methods=["POST"]),
             Route("/api/permissions", self.set_permission, methods=["PUT"]),
+            Route("/api/plugins", self.list_plugins),
+            Route("/api/plugins/reload", self.reload_plugins, methods=["POST"]),
+            Route("/api/plugins/{id}", self.change_plugin, methods=["PATCH"]),
+            Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]),
             Route("/api/media/{name}", self.media_file),
             Route("/api/messages/{id}", self.edit, methods=["PATCH"]),
             Route("/api/messages/{id}", self.delete_message, methods=["DELETE"]),
@@ -557,10 +590,12 @@ def create_app(config: Config) -> Starlette:
         api.llm.token = (await api.db.run(store.get_settings))["lmstudio_token"]
         await asyncio.to_thread(media.remove_unused, config.media_dir, await api.db.run(media.names_in_use))
         await api.sources.host.sync()
+        await api.plugins.sync()
         try:
             yield
         finally:
             await api.agent.shutdown()
+            await api.plugins.close()
             await api.sources.host.close()
             await api.llm.close()
             await api.db.close()
@@ -577,7 +612,7 @@ def create_app(config: Config) -> Starlette:
         routes=api.routes(),
         middleware=[Middleware(LocalOnly, port=config.port)],
         exception_handlers={
-            store.NotFound: failure(404), store.Invalid: failure(400), ConfigError: failure(400),
+            store.NotFound: failure(404), store.Invalid: failure(400), ConfigError: failure(400), PluginError: failure(400),
             attachments.Rejected: failure(400), transfer.BadFile: failure(400), Busy: failure(409), HTTPException: http_error,
         },
         lifespan=lifespan,

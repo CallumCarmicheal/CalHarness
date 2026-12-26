@@ -52,6 +52,22 @@ def _pictures(parts: list[dict]) -> list[str]:
     return [u for p in parts for u in ([p["url"]] if p["type"] == "image" else p.get("images", []))]
 
 
+def _extras(m: dict) -> list[dict]:
+    return [{k: e[k] for k in ("title", "label", "note", "images")} for e in m["extras"] or [] if e["status"] == "done"]
+
+
+def _read_extras(given: Any, folder: Path) -> list[dict] | None:
+    out = []
+    for e in given if isinstance(given, list) else []:
+        if isinstance(e, dict) and isinstance(e.get("images"), list):
+            out.append({
+                "id": store.new_id(), "plugin": "", "status": "done", "title": _text(e.get("title"), 100) or "", "label": _text(e.get("label"), 100) or "",
+                "note": _text(e.get("note")) or "", "started": 0,
+                "images": [u for u in e["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))],
+            })
+    return out or None
+
+
 def to_json(chat: dict, messages: list[dict], folder: Path, scrub: Scrub) -> str:
     rows = []
     for m in messages:
@@ -59,9 +75,11 @@ def to_json(chat: dict, messages: list[dict], folder: Path, scrub: Scrub) -> str
         if row["status"] == "streaming":
             row["status"] = "stopped"
         row["parts"] = store.settle(row["parts"])
+        if extras := _extras(m):
+            row["extras"] = extras
         rows.append(row)
     files = {}
-    for url in {u for m in rows for u in _pictures(m["parts"])}:
+    for url in {u for m in rows for u in [*_pictures(m["parts"]), *(u for e in m.get("extras", []) for u in e["images"])]}:
         if found := media.find(folder, url.removeprefix("/api/media/")):
             files[found[0].name] = base64.b64encode(found[0].read_bytes()).decode()
     body = _walk({"chat": {k: chat[k] for k in CHAT_KEYS}, "active": chat["active_leaf_id"], "messages": rows}, scrub)
@@ -108,7 +126,7 @@ def _tool(p: dict, folder: Path) -> dict[str, Any]:
         "status": p["status"] if p.get("status") in ("done", "error", "denied", "cancelled") else "cancelled",
         "result": p["result"] if isinstance(p.get("result"), str) else "This call did not finish.",
     }
-    for key, kind in (("server", str), ("tool", str), ("original", str), ("raw", str), ("input", dict), ("full_length", int)):
+    for key, kind in (("server", str), ("tool", str), ("original", str), ("raw", str), ("input", dict), ("full_length", int), ("changed", bool)):
         if type(p.get(key)) is kind:
             out[key] = p[key]
     if isinstance(p.get("seconds"), (int, float)):
@@ -176,6 +194,7 @@ def read_file(data: dict[str, Any], folder: Path) -> tuple[dict, list[dict], str
             "model": _text(row.get("model")), "error": _text(row.get("error"), 2000),
             "status": row["status"] if row.get("status") in ("done", "stopped", "interrupted", "error") else "done",
             "usage": {k: usage[k] for k, kind in USAGE.items() if isinstance(usage.get(k), kind)} if isinstance(usage, dict) else None,
+            "extras": _read_extras(row.get("extras"), folder) if row["role"] == "assistant" else None,
             "form_state": {k: v for k, v in forms.items() if isinstance(v, dict)} if isinstance(forms, dict) else None,
             "selected_child_id": row.get("selected_child_id"),
             "created_at": created if type(created) is int and 0 < created < 10**14 else int(time.time() * 1000),

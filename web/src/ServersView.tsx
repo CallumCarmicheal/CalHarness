@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import type { Server, ServerList } from "./types";
-import { Confirm, Dialog, Field, Switch, type ConfirmRequest } from "./ui";
+import { Confirm, Field, Switch, type ConfirmRequest } from "./ui";
 
 const STATUS: Record<string, string> = {
   ready: "Ready", starting: "Starting…", retrying: "Trying again", failed: "Failed", stopped: "Stopped", off: "Off", invalid: "Not valid",
@@ -118,7 +118,7 @@ function Import({ run, onDone }: { run: Run; onDone: () => void }) {
   );
 }
 
-export function ServersDialog({ onClose }: { onClose: () => void }) {
+export function ServersView() {
   const [list, setList] = useState<ServerList | null>(null);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState<"paste" | "import" | null>(null);
@@ -133,7 +133,7 @@ export function ServersDialog({ onClose }: { onClose: () => void }) {
   }, [run]);
 
   return (
-    <Dialog title="Tools" onClose={onClose} wide>
+    <div className="page">
       <div className="servers">
         {error && <p className="outcome error" role="alert">{error}</p>}
         {list?.problem && <p className="outcome error" role="alert">{list.problem}</p>}
@@ -168,6 +168,6 @@ export function ServersDialog({ onClose }: { onClose: () => void }) {
         {list && <p className="hint">Saved in {list.file}</p>}
       </div>
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}
-    </Dialog>
+    </div>
   );
 }

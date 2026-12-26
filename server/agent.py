@@ -43,6 +43,7 @@ class Run:
         self.thinking_since: float | None = None
         self.left_out = 0  # Old messages that no longer fit.
         self.approvals: dict[str, asyncio.Future[bool]] = {}  # By call id.
+        self.tools: list[tuple[str, str]] = []  # Server and name of every tool this chat may use.
 
 
 @dataclass
@@ -109,6 +110,7 @@ class Stats:
 class Agent:
     def __init__(self, db: Database, llm: LMStudio, sources: Sources, media_dir: Path):
         self.db, self.llm, self.sources, self.media_dir = db, llm, sources, media_dir
+        self.plugin_prompts = lambda: ""  # Set by the app.
         self.models: dict[str, dict[str, Any]] = {}  # Last known, by id.
         self.runs: dict[str, Run] = {}
         self.titles: dict[str, asyncio.Task] = {}  # Titles being written, by chat.
@@ -313,7 +315,7 @@ class Agent:
     async def prepare(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], model: str) -> tuple[Request, list]:
         """The request for a reply below this path, and the sections of its system message."""
         toolbox, known = await self.toolbox(settings, chat, model), await self.model(settings, model)
-        sections, tools = context.baseline(context.Source(settings, chat, toolbox)), toolbox.definitions()
+        sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts())), toolbox.definitions()
         body = {"model": model, **sampling_params(chat["sampling"])}
         if tools:
             body["tools"] = tools
@@ -457,6 +459,7 @@ class Agent:
         step = 1 + max((p["step"] for p in run.parts if p["type"] == "tool"), default=0)
         parts = [self._part(request.toolbox, call, step) for call in calls]
         policies = await self.db.run(store.permissions)
+        run.tools = [(t.source, t.name) for t in request.toolbox.all.values()]
         for part in parts:
             if part["status"] == "waiting" and policies.get((part["server"], part["tool"])) != "allow":
                 # Only the user's own choice counts here, whatever the server says about its tools.
@@ -469,7 +472,7 @@ class Agent:
                 if part["status"] == "approval":
                     await self._set_phase(run, "approval")
                     if not await run.approvals[part["call_id"]]:
-                        part.update(status="denied", result="The user did not allow this call.")
+                        part.update(status="denied", result=part.get("result") or "The user did not allow this call.")
                         await self._show(run, part)
                         continue
                 if part["status"] in ("approval", "waiting"):
@@ -518,21 +521,39 @@ class Agent:
         run = self.runs.get(chat_id)
         return bool(run) and any(not a.done() for a in run.approvals.values())
 
-    async def decide(self, chat_id: str, call_id: str, decision: str) -> None:
-        """The user's answer to an approval card."""
+    async def decide(self, chat_id: str, call_id: str, decision: str, args: dict[str, Any] | None = None, reason: str = "") -> None:
+        """The user's answer to a call that waits. `args` replaces what the model wanted to send, for this call only."""
         run = self.runs.get(chat_id)
         waiting = run.approvals.get(call_id) if run else None
         if not run or not waiting or waiting.done():
             raise store.Invalid("This call is no longer waiting for an answer")
         part = next(p for p in run.parts if p.get("call_id") == call_id)
-        answered = {call_id}
+        server, allowed = part["server"], set()
         if decision == "always":
-            await self.db.run(store.set_permission, part["server"], part["tool"], "allow")
-            answered |= {p["call_id"] for p in run.parts if p["type"] == "tool"
-                         and (p.get("server"), p.get("tool")) == (part["server"], part["tool"])}
-        for id in answered & run.approvals.keys():
-            if not run.approvals[id].done():
-                run.approvals[id].set_result(decision != "deny")
+            allowed = {(server, part["tool"])}
+        elif decision == "always_server":
+            # Only the tools it has now. One it adds later still asks, and a blocked one stays blocked.
+            allowed = {(server, part["tool"])} | {t for t in run.tools if t[0] == server}
+
+        def save(c):
+            now = store.permissions(c)
+            for tool in allowed:
+                if now.get(tool) != "deny":
+                    store.set_permission(c, *tool, "allow")
+
+        await self.db.run(save)
+        if waiting.done():
+            return
+        if decision == "deny":
+            if reason:
+                part["result"] = f"The user did not allow this call. Their reason: {reason}"
+        elif args is not None and args != part["input"]:
+            part.update(input=args, changed=True)
+        waiting.set_result(decision != "deny")
+        for other in run.parts:
+            future = run.approvals.get(other.get("call_id"))
+            if future and not future.done() and (other["server"], other["tool"]) in allowed:
+                future.set_result(True)
 
     # --- continue ---------------------------------------------------------
 

@@ -62,8 +62,14 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
 ## Look and settings
 
 - `appearance.ts` holds every option on the Appearance page, checks saved values, and turns them into CSS variables.
-  All colours in `styles.css` come from `--hue`, `--tint`, `--dark` and `--pick`. To add an option: a field there, a
-  control in `AppearancePage.tsx`, and a variable or `data-` attribute used by `styles.css`.
+  To add an option: a field there, a control in `AppearancePage.tsx`, and a variable or `data-` attribute used by `styles.css`.
+- `themes.ts` has ten colours for each side of a theme. `colours()` works out all others and moves text and code colours
+  until they can be read on every surface, so an odd accent cannot make text vanish. `themes.test.ts` checks every theme.
+  Code (`Code.tsx`, `highlight.ts`), OpenUI's CodeBlock and its charts (`look.ts`) take their colours from the same place.
+- The right sidebar is `Inspector.tsx`. A new view is a line in `VIEWS`, and what it shows in `App.tsx`. A visual reply opened
+  beside the chat uses the same place. Dialogs are only for confirming, large pictures and "What the model sees".
+- The first line of tool calls and thinking is plain text with no box. In finished replies `Steps.tsx` puts several of
+  them on one "Worked" line; Appearance can turn that off.
 - OpenUI writes font and size into each text token, so `openuiText()` rewrites them from OpenUI's own stylesheet.
 - The settings are saved on the server (`appearance`), and copied to the browser so the page does not flash at start.
 - The user's own CSS is applied last. `/?safe` leaves it out.
@@ -81,6 +87,20 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
 - Images from any tool go to the model inside the tool result, at most 1024 px (`pictures.py`), and are sent the same way
   every time so the cache stays valid. `view_images` is only offered to models that can see.
 - The user can edit a tool result. The part keeps the first real one in `original`. The model only gets the edit.
+
+## Asking before a tool runs
+
+- The answer is `once`, `always` (this tool), `always_server` (every tool that server has now) or `deny`, with an optional reason
+  for the model. `always_server` writes one permission per tool, so a tool the server adds later still asks, and a blocked
+  tool stays blocked. All of them can be changed in the Tools view.
+- Edited arguments count for that one call. `args` keeps what the model sent, `input` what ran, `changed` marks it, and the
+  result tells the model, so it does not build on something that never happened.
+- Ctrl+Enter proceeds and `Ctrl+.` denies (Windows opens the Start menu on Ctrl+Esc, which LM Studio shows). Neither
+  works while a message is being typed, so a message cannot approve a tool by accident.
+
+## Plugins
+
+See PLUGINS.md. `server/plugins.py` loads them, results live in `messages.extras`, and `Code.tsx` shows the buttons.
 
 ## Security rules
 

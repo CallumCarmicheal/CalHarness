@@ -12,7 +12,7 @@ from .config import DEFAULT_SETTINGS
 
 Conn = sqlite3.Connection
 CHAT_FIELDS = {"title", "system_prompt", "model", "ui_mode", "sampling", "pinned", "servers"}
-JSON_FIELDS = {"parts", "usage", "form_state", "undo"}
+JSON_FIELDS = {"parts", "usage", "form_state", "undo", "extras"}
 
 
 class NotFound(Exception):
@@ -244,6 +244,18 @@ def update_message(c: Conn, message_id: str, **fields: Any) -> dict[str, Any]:
     return get_message(c, message_id)
 
 
+def put_extra(c: Conn, message_id: str, extra: dict[str, Any]) -> None:
+    """Adds what a plugin made, or replaces it by id."""
+    extras = get_message(c, message_id)["extras"] or []
+    known = any(e["id"] == extra["id"] for e in extras)
+    update_message(c, message_id, extras=[extra if e["id"] == extra["id"] else e for e in extras] if known else [*extras, extra])
+
+
+def settle_extras(extras: list[dict] | None) -> list[dict] | None:
+    note = "CalHarness closed before this finished."
+    return [{**e, "status": "error", "note": note} if e["status"] == "running" else e for e in extras or []] or None
+
+
 def save_form_state(c: Conn, message_id: str, block: str, state: dict[str, Any]) -> None:
     saved = get_message(c, message_id)["form_state"] or {}
     c.execute("UPDATE messages SET form_state = ? WHERE id = ?", (_dump({**saved, block: state}), message_id))
@@ -361,7 +373,7 @@ def branch_chat(c: Conn, message_id: str) -> dict[str, Any]:
     for old in path:
         status = "stopped" if old["status"] == "streaming" else old["status"]
         copy = add_message(c, chat["id"], parent, old["role"], settle(old["parts"]), status=status, model=old["model"])
-        update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"])
+        update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"], extras=[e for e in old["extras"] or [] if e["status"] == "done"] or None)
         parent = copy["id"]
     return get_chat(c, chat["id"])
 
@@ -370,4 +382,6 @@ def mark_interrupted(c: Conn) -> int:
     """After a restart nothing can still be streaming. The saved text is kept."""
     for row in c.execute("SELECT id, parts FROM messages WHERE status = 'streaming'").fetchall():
         c.execute("UPDATE messages SET parts = ? WHERE id = ?", (_dump(settle(json.loads(row["parts"]))), row["id"]))
+    for row in c.execute("SELECT id, extras FROM messages WHERE extras LIKE '%\"running\"%'").fetchall():
+        c.execute("UPDATE messages SET extras = ? WHERE id = ?", (_dump(settle_extras(json.loads(row["extras"]))), row["id"]))
     return c.execute("UPDATE messages SET status = 'interrupted' WHERE status = 'streaming'").rowcount

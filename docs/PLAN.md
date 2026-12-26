@@ -13,7 +13,9 @@ The stages come from the original brief. Test and commit each stage before the n
    **built-in `list_images` tool** (so the model can discover local files)
 5. Search (FTS5), attachments (images by button/paste/drop, text files),
    export/import, context meter, side panel
-6. Polish, security tests, `start.bat`/`start.sh`, README
+6. **Users, workspaces, folders and nested chats** (WORKSPACES.md). Not to be started until the user says so;
+   until then the work is refining the interface.
+7. Polish, security tests, `start.bat`/`start.sh`, README
 
 ## Added by the user after the brief (25 Dec 2026)
 
@@ -27,7 +29,7 @@ The stages come from the original brief. Test and commit each stage before the n
 
 ## Not in version 1
 
-User accounts, cloud sync, embeddings search, voice, multi-agent, built-in shell and
+Cloud sync, embeddings search, voice, built-in shell and
 general file tools, MCP Apps (`ui://`). Leave room for them; MCP Apps is likeliest next.
 
 ## Done means

@@ -7,6 +7,8 @@ export type ToolPart = {
   args: Record<string, unknown>;
   input?: Record<string, unknown>;
   raw?: string;
+  /** The user changed `input` before the call ran. */
+  changed?: boolean;
   server?: string;
   tool?: string;
   status: "waiting" | "approval" | "running" | "done" | "error" | "denied" | "cancelled";
@@ -23,6 +25,17 @@ export type Attachment = ImagePart | FilePart;
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
 export type ContextPart = { type: "context"; text: string; at?: number };
 export type Part = TextPart | ToolPart | Attachment | ContextPart;
+
+/** Something a plugin made from a reply. */
+export type Extra = { id: string; plugin: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[] };
+
+export type PluginSetting = { key: string; label: string; type: "text" | "long" | "number" | "switch" | "choice"; default: unknown; hint?: string; options?: string[] };
+export type Plugin = {
+  id: string; name: string; description: string; bundled: boolean; enabled: boolean; ready: boolean; error: string;
+  settings: PluginSetting[]; values: Record<string, unknown>;
+  blocks: { labels: string[]; title?: string; actions?: { id: string; label: string; hint?: string }[] }[];
+};
+export type PluginList = { folder: string; plugins: Plugin[] };
 
 export type Usage = {
   prompt_tokens: number | null;
@@ -46,6 +59,7 @@ export type Message = {
   error: string | null;
   usage: Usage | null;
   undo: object | null;
+  extras: Extra[] | null;
   form_state: Record<string, Record<string, unknown>> | null;
   created_at: number;
   phase?: "waiting" | "thinking" | "writing" | "calling" | "approval" | "tool";
@@ -117,7 +131,10 @@ export type ChatContext = {
   last_prompt_tokens: number | null;
 };
 
-export type ChatSize = { tokens: number; context_length: number | null; room: number | null; left_out: number; scale: number };
+export type ChatSize = { tokens: number; context_length: number | null; room: number | null; left_out: number; scale: number;
+  groups: { name: string; tokens: number }[];
+  last: { prompt_tokens: number | null; completion_tokens: number | null; tokens_per_second: number | null; time_to_first_token: number | null };
+};
 
 export type SearchHit = { chat_id: string; title: string; messages: { id: string; role: string; snippet: string }[] };
 

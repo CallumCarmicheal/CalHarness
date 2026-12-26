@@ -65,6 +65,42 @@ def test_deny_is_told_to_the_model(fake_server, requests):
     assert tool_parts(message)[0]["status"] == "denied" and "did not allow" in requests[-1]["messages"][-1]["content"]
 
 
+def test_deny_with_a_reason(fake_server, requests):
+    client, chat = fake_server, fake_server.new_chat()
+    reply = client.send(chat, 'call fake__echo {"text": "hi"}', wait=False)
+    part = wait_part(client, chat, reply, "approval")
+    body = {"call_id": part["call_id"], "decision": "deny"}
+    client.call("POST", f"/api/chats/{chat}/approve", {**body, "reason": 5}, expect=400)
+    client.call("POST", f"/api/chats/{chat}/approve", {**body, "reason": " use German "})
+    client.wait(chat)
+    assert requests[-1]["messages"][-1]["content"] == "The user did not allow this call. Their reason: use German"
+
+
+def test_changed_arguments_run_and_the_model_is_told(fake_server, requests):
+    client, chat = fake_server, fake_server.new_chat()
+    reply = client.send(chat, 'call fake__echo {"text": "hi"}', wait=False)
+    part = wait_part(client, chat, reply, "approval")
+    body = {"call_id": part["call_id"], "decision": "once"}
+    client.call("POST", f"/api/chats/{chat}/approve", {**body, "args": ["no"]}, expect=400)
+    client.call("POST", f"/api/chats/{chat}/approve", {**body, "args": {"text": "bye"}})
+    part = tool_parts(path_of(client.wait(chat))[-1])[0]
+    assert (part["args"], part["input"], part["changed"], part["result"]) == ({"text": "hi"}, {"text": "bye"}, True, "echo: bye")
+    told = requests[-1]["messages"][-1]["content"]
+    assert "changed the arguments" in told and '{"text": "bye"}' in told and told.endswith("echo: bye")
+
+
+def test_always_allow_a_whole_server_keeps_blocked_tools_blocked(fake_server):
+    client, chat = fake_server, fake_server.new_chat()
+    client.call("PUT", "/api/permissions", {"server": "fake", "tool": "fail", "policy": "deny"})
+    reply = client.send(chat, 'call fake__echo {"text": "a"} ;; fake__big {"length": 5} >> fake__echo {"text": "c"}', wait=False)
+    first = wait_part(client, chat, reply, "approval")
+    wait_part(client, chat, reply, "approval", index=1)
+    client.call("POST", f"/api/chats/{chat}/approve", {"call_id": first["call_id"], "decision": "always_server"})
+    assert [p["status"] for p in tool_parts(path_of(client.wait(chat))[-1])] == ["done"] * 3
+    policies = {t["name"]: t["policy"] for t in client.servers()["fake"]["tools"]}
+    assert policies.pop("fail") == "deny" and set(policies.values()) == {"allow"}
+
+
 @pytest.mark.parametrize("call, expected", [
     ('fake__echo {"text": ', "not valid JSON"),
     ('fake__echo [1]', "one JSON object"),

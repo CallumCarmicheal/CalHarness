@@ -43,7 +43,7 @@ def find(folder: Path, name: str) -> tuple[Path, str] | None:
 
 
 def names_in_use(c: sqlite3.Connection) -> set[str]:
-    rows = c.execute("SELECT parts || coalesce(undo, '') AS text FROM messages WHERE text LIKE '%/api/media/%'")
+    rows = c.execute("SELECT parts || coalesce(undo, '') || coalesce(extras, '') AS text FROM messages WHERE text LIKE '%/api/media/%'")
     return {name for row in rows for name in re.findall(r"/api/media/([0-9a-f]{32}\.[a-z]+)", row["text"])}
 
 

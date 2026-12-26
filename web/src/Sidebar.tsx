@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { SearchResults } from "./SearchResults";
 import type { Chat } from "./types";
 import { Icon } from "./icons";
@@ -12,12 +12,23 @@ function groupOf(chat: Chat): string {
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days <= 7 ? "Last 7 days" : days <= 30 ? "Last 30 days" : "Older";
 }
 
-export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, grouped }: {
+function age(at: number): string {
+  const minutes = Math.floor((Date.now() - at) / 60_000);
+  return minutes < 1 ? "now" : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : minutes < 525_600 ? `${Math.floor(minutes / 1440)}d` : `${Math.floor(minutes / 525_600)}y`;
+}
+
+export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onSettings, connection, grouped }: {
   chats: Chat[]; current: string | null; onOpen: (id: string, messageId?: string) => void; onNew: () => void;
   onRename: (chat: Chat, title: string) => void; onPin: (chat: Chat) => void; onDelete: (chat: Chat) => void; onImport: (file: File) => void; grouped: boolean;
+  onHide: () => void; onSettings: () => void; connection: { ok: boolean; text: string } | null;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const picker = useRef<HTMLInputElement>(null);
   const finish = (chat: Chat, value: string) => {
     setRenaming(null);
@@ -26,12 +37,14 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
   return (
     <nav className="sidebar" aria-label="Chats">
       <header>
-        <h2>Chats</h2>
+        <IconButton icon="sidebar" size={18} label="Hide chats" onClick={onHide} />
+        <IconButton icon="compose" size={18} label="New chat (Alt+N)" onClick={onNew} />
+        <span />
         <IconButton icon="upload" label="Import a chat" onClick={() => picker.current!.click()} />
-        <IconButton icon="plus" label="New chat (Alt+N)" onClick={onNew} />
       </header>
+      <div className="search"><Icon name="search" size={15} />
       <input type="search" aria-label="Search chats" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); } }} />
+        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); } }} /></div>
       {query.trim() ? <SearchResults query={query.trim()} onOpen={onOpen} /> : <ul>
         {chats.map((chat, i) => (
           <Fragment key={chat.id}>
@@ -52,6 +65,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
                     aria-label={chat.needs_answer ? "Needs your answer" : "Replying"} />}
                   <span>{chat.title}</span>
                 </button>
+                <time dateTime={new Date(chat.updated_at).toISOString()}>{age(chat.updated_at)}</time>
                 {chat.pinned && <span className="pin-mark"><Icon name="pin" size={13} /></span>}
                 <span className="chat-tools">
                   <IconButton icon="pin" size={14} className={chat.pinned ? "pinned" : ""} aria-pressed={chat.pinned}
@@ -65,6 +79,10 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
           </Fragment>
         ))}
       </ul>}
+      <footer>
+        <IconButton icon="gear" size={17} label="App settings" onClick={onSettings} />
+        {connection && <small title={connection.text}><i className={connection.ok ? "on" : ""} />{connection.text}</small>}
+      </footer>
       <input ref={picker} type="file" accept=".json,application/json" hidden aria-label="Chat file to import"
         onChange={(e) => { if (e.target.files?.[0]) onImport(e.target.files[0]); e.target.value = ""; }} />
     </nav>

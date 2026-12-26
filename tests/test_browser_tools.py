@@ -26,16 +26,49 @@ def test_approval_card_survives_reload_and_runs(tools, client):
     page.screenshot(path=SHOTS / "approval-light.png")
     expect(page.get_by_role("img", name="Needs your answer")).to_be_visible()
     page.reload()
-    card.get_by_role("button", name="Always allow").click()
-    page.get_by_role("region", name="Allow fail?").get_by_role("button", name="Deny").click()
-    finished(page, "Tool said: echo: hi <b>there</b> | echo: again | The user did not allow this call.")
+    card.get_by_role("button", name="Edit").click()
+    box = card.get_by_label("Arguments")
+    box.fill("{oops")
+    card.get_by_label("Always allow echo from fake").check()
+    card.get_by_role("button", name="Proceed").click()
+    expect(card.get_by_role("alert")).to_contain_text("cannot be used")
+    box.fill('{"text": "hi <i>you</i>"}')
+    page.screenshot(path=SHOTS / "approval-edit.png")
+    card.get_by_role("button", name="Proceed").click()
+    ask = page.get_by_role("region", name="Allow fail?")
+    ask.get_by_role("button", name="Deny with reason").click()
+    ask.get_by_label("Reason").fill("not today")
+    page.keyboard.press("Enter")
+    finished(page, "echo: hi <i>you</i> | echo: again | The user did not allow this call. Their reason: not today")
+    last(page).get_by_role("button", name="Worked").click()
     done = last(page).locator(".tool-card")
     expect(done).to_have_count(3)
     expect(done.nth(2)).to_contain_text("Not allowed")
     done.first.get_by_role("button").first.click()
-    expect(done.first).to_contain_text("From fake")
+    expect(done.first).to_contain_text('{"text":"hi <i>you</i>"}')
+    done.first.get_by_role("button", name="Arguments").click()
+    expect(done.first).to_contain_text("You changed these")
+    done.first.get_by_role("button", name="Result").click()
     page.emulate_media(color_scheme="dark")
     page.screenshot(path=SHOTS / "tools-dark.png")
+
+
+def test_approval_shortcuts(tools, requests):
+    page = tools
+    say(page, 'call fake__echo {"text": "a"} >> fake__echo {"text": "b"}')
+    ask = page.get_by_role("region", name="Allow echo?")
+    expect(ask).to_contain_text("a")
+    composer = page.get_by_label("Message", exact=True)
+    composer.fill("my next message")
+    page.keyboard.press("Control+Enter")  # Meant for the message, so it must not approve anything.
+    page.wait_for_timeout(300)
+    expect(ask).to_be_visible()
+    assert len(requests) == 1
+    composer.fill("")
+    page.keyboard.press("Control+Enter")
+    expect(ask.locator("dd")).to_have_text("b")
+    page.keyboard.press("Control+.")
+    finished(page, "Tool said: echo: a | The user did not allow this call.")
 
 
 def test_images_cut_results_and_stop(tools, client):
@@ -44,6 +77,7 @@ def test_images_cut_results_and_stop(tools, client):
     client.call("PATCH", "/api/settings", {"tool_result_limit": 1000})
     say(page, 'call fake__picture {} >> fake__big {"length": 5000}')
     finished(page, "Tool said:")
+    last(page).get_by_role("button", name="Worked").click()
     assert last(page).locator(".tool-images img").evaluate("e => e.naturalWidth") == 120
     expect(last(page)).to_contain_text("it had 5,000 characters")
     page.screenshot(path=SHOTS / "tool-image.png")
@@ -56,7 +90,7 @@ def test_images_cut_results_and_stop(tools, client):
 
 def test_servers_can_be_managed(page, client):
     page.get_by_role("button", name="Tools", exact=True).click()
-    dialog = page.get_by_role("dialog", name="Tools")
+    dialog = page.get_by_role("complementary", name="Tools")
     dialog.get_by_role("button", name="Add a server").click()
     dialog.get_by_label("Paste the server's JSON").fill(json.dumps({"mcpServers": {"fake": config(), "bad": {"command": "no-such-program"}}}))
     dialog.get_by_role("button", name="Add", exact=True).click()

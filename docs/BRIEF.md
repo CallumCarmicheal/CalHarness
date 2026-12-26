@@ -269,3 +269,34 @@ Structure the code so these could be added, but do not build them: user accounts
 * An MCP server pasted in the common format works, and asks before each tool runs.
 * Tests pass. The README covers setup, settings, where data is stored, backup and troubleshooting.
 * Your final message says what was tested only against the fakes, and anything incomplete.
+
+---
+
+# Second brief (26 Dec 2026, in the user's words, lightly trimmed)
+
+Pictures that came with it: Claude Code's context popup (one stacked bar, then a list of what fills the context with
+tokens and percent), OpenChamber on desktop and phone ("kind of the wanted end result, in both feature set and style":
+warm near-black, chat list left, chat in the middle, session details right, icon strip on the far right), Claude Code's
+desktop app (chat list with folders and nested chats).
+
+- Add a sidebar that has the settings that pop up. Improve the entire UI on top of what we are doing.
+- When clicking on the context under the chat we should see something like how Claude breaks down its context usage.
+- A markdown renderer that auto-highlights code blocks by language, tied into the colour theme so nothing clashes.
+- Common colour swatches: Ayu, GitHub, Claude, Codex and so on.
+- An extensible plugin system, basic for now. Example: a code block `imagegen.positive` gets a button that adds it to the
+  local Forge UI queue. Maybe two buttons: one only queues, the other queues and returns the image into the chat context.
+- The right sidebar should hold several kinds of information (chat settings, context readouts) and still open OpenUI there.
+- GIFs and animated images should only play while they are on screen.
+- **A stage before stage 6: users and workspaces.** Login -> user -> select a workspace -> chats with their folders.
+  A workspace is not a directory: it can have several mounted directories and many chats. "Folders" means folders for
+  chats, as in LM Studio. Each mounted directory gets a section (as in Claude Code), and each section can have folders.
+- Chats can be nested: sub-agent chats under a parent chat.
+- Later: MCP access so chats can talk to each other. One chat asks another a question and gets a message back, without
+  reading the whole chat; sending a message to a chat starts one turn there, as if the user had sent it.
+
+Added while that was being built, with pictures of LM Studio's tool calls and its "request each time" prompt:
+
+- Make tool calls and thinking more subtle, in line with the text. The boxes stood out too much.
+- Approval prompt as in the pictures: Proceed, Deny, Deny with reason, edit the arguments, "always allow" checkboxes.
+- Keep cloning the OpenChamber picture. Refine the interface until the user likes it.
+- **Do not start the users and workspaces stage yet.** Describe it in the docs, to come back to (WORKSPACES.md).

@@ -1,0 +1,27 @@
+{
+  "name": "Forge image generator",
+  "description": "Sends image prompts from a reply to Stable Diffusion WebUI Forge on this computer. Start Forge with --api.",
+  "prompt": "## Image prompts\n\nThe user has a Stable Diffusion image generator. When they ask for an image or an image prompt, write the prompt in a code block labelled imagegen.positive. If something should be kept out of the image, put it in a code block labelled imagegen.negative right after it. Put only the prompt in these blocks. The user starts the image with a button on the block, so never say that you made it.",
+  "blocks": [
+    {
+      "labels": ["imagegen.positive", "imagegen", "imagegen.postive"],
+      "title": "Image prompt",
+      "actions": [
+        { "id": "insert", "label": "Generate into chat", "running": "Generating the image", "hint": "Adds the finished image here, and the model sees it with your next message." },
+        { "id": "queue", "label": "Queue in Forge", "running": "Waiting for Forge", "hint": "Forge saves the image in its own output folder." }
+      ]
+    },
+    { "labels": ["imagegen.negative"], "title": "Negative prompt" }
+  ],
+  "settings": [
+    { "key": "url", "label": "Forge address", "type": "text", "default": "http://127.0.0.1:7860" },
+    { "key": "width", "label": "Width", "type": "number", "default": 1024 },
+    { "key": "height", "label": "Height", "type": "number", "default": 1024 },
+    { "key": "steps", "label": "Steps", "type": "number", "default": 25 },
+    { "key": "cfg", "label": "CFG scale", "type": "number", "default": 6 },
+    { "key": "sampler", "label": "Sampler", "type": "text", "default": "", "hint": "As Forge names it, such as Euler a. Empty uses Forge's own." },
+    { "key": "scheduler", "label": "Scheduler", "type": "text", "default": "", "hint": "Empty uses Forge's own." },
+    { "key": "prefix", "label": "Add before every prompt", "type": "long", "default": "" },
+    { "key": "negative", "label": "Add to every negative prompt", "type": "long", "default": "" }
+  ]
+}

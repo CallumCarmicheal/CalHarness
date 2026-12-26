@@ -1,5 +1,8 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { draw } from "./Code";
+import { useHighlight } from "./highlight";
 import { Icon } from "./icons";
+import { duration } from "./Thinking";
 import type { ToolPart } from "./types";
 import { Picture } from "./ui";
 
@@ -20,69 +23,184 @@ export function brief(input: Record<string, unknown>): string {
   return Object.values(input).filter((v) => v !== "" && v !== null).map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(", ").replace(/\s+/g, " ").slice(0, 160);
 }
 
-export function ToolCard({ part, onDecide }: { part: ToolPart; onDecide: (callId: string, decision: string) => Promise<boolean> }) {
+export function ToolImages({ part }: { part: ToolPart }) {
+  if (!part.images?.length) return null;
+  return (
+    <div className={`tool-images ${part.images.length > 1 || part.tool === "view_images" ? "small" : ""}`}>
+      {part.images.map((url, i) => <Picture key={i} src={url} alt={`Result ${i + 1} of ${part.tool ?? part.name}`} />)}
+    </div>
+  );
+}
+
+type Decide = (callId: string, answer: Answer) => Promise<boolean>;
+export type Answer = { decision: "once" | "always" | "always_server" | "deny"; args?: Record<string, unknown>; reason?: string };
+
+function Json({ text }: { text: string }) {
+  const highlight = useHighlight();
+  const shown = useMemo(() => (/^\s*[[{]/.test(text) ? highlight?.(text, "json", false) : null), [highlight, text]);
+  return <pre tabIndex={0}>{shown ? draw(shown.nodes) : text}</pre>;
+}
+
+/** Each argument by name, with text as it is instead of in quotes. */
+function Arguments({ input }: { input: Record<string, unknown> }) {
+  const entries = Object.entries(input);
+  if (!entries.length) return <p className="hint">No arguments</p>;
+  return (
+    <dl className="arguments">
+      {entries.map(([key, value]) => (
+        <div key={key}><dt>{key}</dt><dd>{typeof value === "string" ? <pre tabIndex={0}>{value}</pre> : <Json text={JSON.stringify(value, null, 2)} />}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
+/** One line that unfolds, with a taste of what is in it. */
+function Detail({ title, preview, children, more }: { title: string; preview: string; children: ReactNode; more?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="detail">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name={open ? "down" : "right"} size={12} /><strong>{title}</strong>{!open && <span>{preview}</span>}
+      </button>
+      {open && <div>{more}{children}</div>}
+    </div>
+  );
+}
+
+/** Asks before a call runs. Nothing is sent until the user answers. */
+function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; input: Record<string, unknown>; onDecide: Decide }) {
   const [sent, setSent] = useState(false);
+  const [edited, setEdited] = useState<string | null>(null);
+  const [reason, setReason] = useState<string | null>(null);
+  const [always, setAlways] = useState<"" | "always" | "always_server">("");
+  const [problem, setProblem] = useState("");
+  const card = useRef<HTMLElement>(null);
+
+  const answer = async (body: Answer) => {
+    if (sent) return;
+    setSent(true);
+    if (!(await onDecide(part.call_id, body))) setSent(false);
+  };
+  const deny = () => answer({ decision: "deny", reason: reason ?? undefined });
+  const proceed = () => {
+    let args: Record<string, unknown> | undefined;
+    if (edited !== null) {
+      try {
+        args = JSON.parse(edited) as Record<string, unknown>;
+        if (typeof args !== "object" || !args || Array.isArray(args)) throw new Error("they must be one JSON object");
+      } catch (e) {
+        return setProblem(`These arguments cannot be used: ${(e as Error).message}`);
+      }
+    }
+    void answer({ decision: always || "once", args });
+  };
+
+  const keys = useRef({ proceed, deny });
+  keys.current = { proceed, deny };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.repeat || (e.key !== "Enter" && e.key !== ".")) return;
+      if (document.querySelector("dialog[open]") || document.querySelector(".tool-ask") !== card.current) return;
+      // Someone who is writing a message means that message, not this question.
+      const target = e.target as HTMLInputElement;
+      if (/^(TEXTAREA|INPUT)$/.test(target.tagName) && !card.current!.contains(target) && target.value) return;
+      e.preventDefault();
+      if (e.key === "." || (card.current!.contains(target) && target.name === "reason")) void keys.current.deny();
+      else keys.current.proceed();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const pick = (which: "always" | "always_server") => (e: React.ChangeEvent<HTMLInputElement>) => setAlways(e.target.checked ? which : "");
+  return (
+    <section ref={card} className="tool tool-card tool-ask" aria-label={`Allow ${name}?`}>
+      <div className="tool-line"><Icon name="terminal" size={15} /><span>The model wants to use <code>{name}</code></span><span className="tag">{part.server}</span></div>
+      <div className="tool-body">
+        <div className="ask-title">
+          <strong>Arguments</strong>
+          <button type="button" className="link" onClick={() => { setProblem(""); setEdited(edited === null ? JSON.stringify(input, null, 2) : null); }}>
+            {edited === null ? "Edit" : "Undo edits"}
+          </button>
+        </div>
+        {edited === null ? <Arguments input={input} />
+          : <textarea className="code" aria-label="Arguments" autoFocus spellCheck={false} value={edited} onChange={(e) => { setProblem(""); setEdited(e.target.value); }} />}
+        {problem && <p className="failed" role="alert">{problem}</p>}
+        {reason !== null && (
+          <input name="reason" aria-label="Reason" placeholder="Tell the model why, or what to do instead" autoFocus maxLength={2000} value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.ctrlKey && !e.nativeEvent.isComposing) void deny();
+              else if (e.key === "Escape") { e.stopPropagation(); setReason(null); }
+            }} />
+        )}
+        <div className="editor-buttons">
+          {reason === null ? (
+            <>
+              <button type="button" className="primary" disabled={sent} onClick={proceed}>Proceed <kbd>Ctrl + Enter</kbd></button>
+              <button type="button" disabled={sent} onClick={() => void deny()}>Deny <kbd>Ctrl + .</kbd></button>
+              <button type="button" disabled={sent} onClick={() => setReason("")}>Deny with reason…</button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="primary" disabled={sent} onClick={() => void deny()}>Deny <kbd>Enter</kbd></button>
+              <button type="button" disabled={sent} onClick={() => setReason(null)}>Back</button>
+            </>
+          )}
+        </div>
+        {reason === null && (
+          <div className="ask-always">
+            <label title="You can change this under Tools."><input type="checkbox" checked={always !== ""} disabled={always === "always_server"} onChange={pick("always")} />
+              <span>Always allow <code>{name}</code> from <code>{part.server}</code></span></label>
+            <label title="Tools it adds later still ask, and tools you blocked stay blocked. You can change this under Tools."><input type="checkbox" checked={always === "always_server"} onChange={pick("always_server")} />
+              <span>Always allow every tool <code>{part.server}</code> has now</span></label>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function ToolCard({ part, onDecide }: { part: ToolPart; onDecide: Decide }) {
   const [open, setOpen] = useState(false);
   const [original, setOriginal] = useState(false);
   const input = part.input ?? part.args;
   const name = part.tool ?? part.name;
-  const answer = async (decision: string) => {
-    setSent(true);
-    if (!(await onDecide(part.call_id, decision))) setSent(false);
-  };
+  if (part.status === "approval") return <Ask part={part} name={name} input={input} onDecide={onDecide} />;
 
-  if (part.status === "approval") {
-    return (
-      <section className="tool-card approval" aria-label={`Allow ${name}?`}>
-        <p>Allow <strong>{name}</strong> from <strong>{part.server}</strong> to run?</p>
-        <pre tabIndex={0}>{Object.keys(input).length ? JSON.stringify(input, null, 2) : "No arguments"}</pre>
-        <div className="editor-buttons">
-          <button type="button" className="primary" disabled={sent} onClick={() => answer("once")}>Allow once</button>
-          <button type="button" disabled={sent} onClick={() => answer("always")} title={`Stop asking about ${name}. You can change this under Tools.`}>Always allow</button>
-          <button type="button" disabled={sent} onClick={() => answer("deny")}>Deny</button>
-        </div>
-      </section>
-    );
-  }
   const failed = part.status === "error" || part.status === "denied";
   const running = part.status === "running" || part.status === "waiting";
+  const result = (original ? part.original : part.result) ?? "";
   return (
     <>
-      <section className="fold tool-card" aria-label={`Tool call: ${name}`}>
-        <button type="button" className="fold-title" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Icon name={open ? "down" : "right"} size={14} />
-          <strong className={running ? "shimmer" : ""}>{name}</strong>
+      <section className="tool tool-card" aria-label={`Tool call: ${name}`}>
+        <button type="button" className="tool-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Icon name="terminal" size={15} />
+          <code className={running ? "shimmer" : ""}>{name}</code>
           <span className="brief">{brief(input)}</span>
-          {part.original !== undefined && <span className="tag">Edited</span>}
-          <span className={`tool-state ${failed ? "failed" : ""}`}>
-            {part.status === "done" && part.seconds !== undefined ? `${part.seconds} s` : STATES[part.status]}
-          </span>
+          {(part.original !== undefined || part.changed) && <span className="tag">Edited</span>}
+          {part.status !== "done" && <span className={`tool-state ${failed ? "failed" : ""}`}>{STATES[part.status]}</span>}
+          {part.server && <span className="tag">{part.server}</span>}
+          <Icon name={open ? "down" : "right"} size={13} />
         </button>
         {open && (
-          <div className="fold-body">
-            {part.server && <p className="hint">From {part.server}</p>}
-            <h4>Arguments</h4>
-            <pre tabIndex={0}>{part.raw ?? JSON.stringify(input, null, 2)}</pre>
+          <div className="tool-body">
+            <Detail title="Arguments" preview={part.raw ?? JSON.stringify(input)} more={part.changed && <p className="hint">You changed these. The model had sent {JSON.stringify(part.args)}</p>}>
+              {part.raw ? <pre tabIndex={0}>{part.raw}</pre> : <Arguments input={input} />}
+            </Detail>
             {part.result !== undefined && (
-              <>
-                <h4>
-                  {original ? "Original result" : "Result"}
-                  {part.original !== undefined && <button type="button" className="link" onClick={() => setOriginal(!original)}>{original ? "Show your edit" : "Show the original"}</button>}
-                </h4>
-                <pre tabIndex={0}>{pretty(original ? part.original ?? "" : part.result)}</pre>
-              </>
+              <Detail title={original ? "Original result" : "Result"} preview={result.slice(0, 300)} more={part.original !== undefined && (
+                <button type="button" className="link" onClick={() => setOriginal(!original)}>{original ? "Show your edit" : "Show the original"}</button>
+              )}><Json text={pretty(result)} /></Detail>
             )}
+            {!!part.seconds && <p className="hint">Took {duration(part.seconds)}</p>}
           </div>
         )}
       </section>
       {part.full_length && (
         <p className="hint">The result was cut: it had {part.full_length.toLocaleString()} characters, more than the limit in Settings.</p>
       )}
-      {!!part.images?.length && (
-        <div className={`tool-images ${part.images.length > 1 || part.tool === "view_images" ? "small" : ""}`}>
-          {part.images.map((url, i) => <Picture key={i} src={url} alt={`Result ${i + 1} of ${name}`} />)}
-        </div>
-      )}
+      <ToolImages part={part} />
     </>
   );
 }

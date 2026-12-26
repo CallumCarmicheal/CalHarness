@@ -13,4 +13,10 @@
 - [x] Polish asked for before stage 6 (26 Dec 2026): LM Studio-like look, Appearance page, thinking box, smart titles,
   `view_images`, editing tool results, chat settings beside the chat. Titles and `view_images` also tried on the
   real model. The user plans more polish of their own before stage 6.
-- [ ] Stage 6. Already done early: `start.bat`, `start.sh`, Host/Origin/CSP checks.
+- [x] Second polish round (26 Dec 2026), after the user's OpenChamber picture: sidebar on the right (session, chat settings,
+  tools, plugins, appearance, settings, visual replies), context breakdown, themes with matching code colours, plugins
+  with Forge as the example, quiet tool and thinking lines, new approval prompt. The look, code, chart, approval and
+  `imagegen` blocks were tried on the real model. **Forge itself was only tested against `tests/fake_forge.py`.**
+- [ ] More refining of the interface with the user, until they like it.
+- [ ] Stage 6: users and workspaces. **Only described (WORKSPACES.md). Wait for the user.**
+- [ ] Stage 7. Already done early: `start.bat`, `start.sh`, Host/Origin/CSP checks.

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { ACCENTS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, MESSAGES, MODES, PALETTES, readAppearance, SEND_KEYS, THINKING, type Appearance } from "./appearance";
+import { ACCENTS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, MESSAGES, MODES, readAppearance, SEND_KEYS, STEPS_SHOWN, themeValues, THINKING, type Appearance } from "./appearance";
+import { THEMES, type ThemeId } from "./themes";
 import { Choice, Field, Slider, Switch } from "./ui";
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
@@ -11,14 +12,14 @@ export function AppearancePage({ look, onChange }: { look: Appearance; onChange:
   return (
     <div className="page">
       <Group title="Colour">
-        <Choice label="Theme" options={MODES} value={look.mode} onChange={set("mode")} />
-        <div className="field" role="radiogroup" aria-label="Palette">
-          <span>Palette</span>
+        <Choice label="Light or dark" options={MODES} value={look.mode} onChange={set("mode")} />
+        <div className="field" role="radiogroup" aria-label="Theme">
+          <span>Theme</span>
           <div className="palettes">
-            {Object.entries(PALETTES).map(([id, p]) => (
-              <button key={id} type="button" role="radio" aria-checked={look.palette === id} onClick={() => set("palette")(id as Appearance["palette"])}
-                style={{ "--hue": p.hue, "--tint": p.tint, "--dark": p.dark } as React.CSSProperties}>
-                <i /><span>{p.name}</span>
+            {(Object.keys(THEMES) as ThemeId[]).map((id) => (
+              <button key={id} type="button" role="radio" aria-checked={look.theme === id} onClick={() => onChange({ ...look, theme: id, accent: "" })}
+                style={themeValues({ theme: id, codeTheme: "", accent: "", contrast: "normal" }) as React.CSSProperties}>
+                <i><b /><b /><b /><b /><b /></i><span>{THEMES[id].name}</span>
               </button>
             ))}
           </div>
@@ -26,13 +27,20 @@ export function AppearancePage({ look, onChange }: { look: Appearance; onChange:
         <div className="field" role="radiogroup" aria-label="Accent colour">
           <span>Accent colour</span>
           <div className="swatches">
+            <button type="button" className="own" role="radio" aria-checked={!look.accent} aria-label="The theme's own" title="The theme's own" onClick={() => set("accent")("")} />
             {Object.entries(ACCENTS).map(([name, colour]) => (
               <button key={name} type="button" role="radio" aria-checked={look.accent.toLowerCase() === colour} aria-label={name} title={name}
                 style={{ background: colour }} onClick={() => set("accent")(colour)} />
             ))}
-            <input type="color" aria-label="Another accent colour" title="Another colour" value={look.accent} onChange={(e) => set("accent")(e.target.value)} />
+            <input type="color" aria-label="Another accent colour" title="Another colour" value={look.accent || "#888888"} onChange={(e) => set("accent")(e.target.value)} />
           </div>
         </div>
+        <Field label="Code colours">
+          <select value={look.codeTheme} onChange={(e) => set("codeTheme")(e.target.value as ThemeId | "")}>
+            <option value="">Same as the theme</option>
+            {(Object.keys(THEMES) as ThemeId[]).map((id) => <option key={id} value={id}>{THEMES[id].name}</option>)}
+          </select>
+        </Field>
         <Choice label="Contrast" options={CONTRASTS} value={look.contrast} onChange={set("contrast")} />
       </Group>
       <Group title="Text">
@@ -55,7 +63,8 @@ export function AppearancePage({ look, onChange }: { look: Appearance; onChange:
       <Group title="Messages">
         <Choice label="Your messages" options={MESSAGES} value={look.messages} onChange={set("messages")} />
         <Choice label="While the model thinks" options={THINKING} value={look.thinking} onChange={set("thinking")} />
-        <Switch label="Show the model's name above replies" checked={look.showModel} onChange={set("showModel")} />
+        <Choice label="Tool steps of finished replies" options={STEPS_SHOWN} value={look.steps} onChange={set("steps")} />
+        <Switch label="Show the model's name below replies" checked={look.showModel} onChange={set("showModel")} />
         <Switch label="Show tokens and speed below replies" checked={look.showStats} onChange={set("showStats")} />
         <Choice label="Send with" options={SEND_KEYS} value={look.sendKey} onChange={set("sendKey")} />
         <Switch label="Animations" checked={look.motion} onChange={set("motion")} />

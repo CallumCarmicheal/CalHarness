@@ -2,6 +2,7 @@ import { useState } from "react";
 import { defineComponent, type ComponentRenderProps } from "@openuidev/react-lang";
 import { ScrollableTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@openuidev/react-ui";
 import { openuiChatLibrary } from "@openuidev/react-ui/genui-lib";
+import { Code } from "./Code";
 import { IconButton } from "./ui";
 
 const PAGE = 10;
@@ -48,7 +49,11 @@ function Table({ props, renderNode }: ComponentRenderProps<any>) {
   );
 }
 
-const stock = openuiChatLibrary.components.Table;
+const { Table: stock, CodeBlock: stockCode } = openuiChatLibrary.components;
 export const library = openuiChatLibrary.extend({
-  components: { override: [defineComponent({ name: stock.name, props: stock.props, description: stock.description, component: Table })] },
+  components: { override: [defineComponent({ name: stock.name, props: stock.props, description: stock.description, component: Table }),
+    // The stock one brings its own dark colours.
+    defineComponent({ name: stockCode.name, props: stockCode.props, description: stockCode.description,
+      component: ({ props }: ComponentRenderProps<any>) => <Code code={String(props.codeString ?? "")} label={String(props.language ?? "")} /> }),
+  ] },
 });

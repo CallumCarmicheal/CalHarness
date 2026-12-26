@@ -75,7 +75,7 @@ def test_export_and_import(page, client):
     say(page, "hello export")
     finished(page, "You said: hello export")
     with page.expect_download() as saved:
-        page.get_by_role("button", name="Export this chat").click()
+        page.get_by_role("button", name="Chat menu").click()
         page.screenshot(path=SHOTS / "export-menu.png")
         page.get_by_role("menuitem", name="JSON").click()
     assert saved.value.suggested_filename == "hello export.json"

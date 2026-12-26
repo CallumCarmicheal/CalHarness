@@ -16,7 +16,10 @@ export function Thinking({ text, seconds, live, look }: { text: string; seconds?
   const body = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   useLayoutEffect(() => {
-    if (peek && following.current && body.current) body.current.scrollTop = body.current.scrollHeight;
+    const el = body.current;
+    if (!el) return;
+    if (peek && following.current) el.scrollTop = el.scrollHeight;
+    el.classList.toggle("more", peek && el.scrollTop > 4);
   }, [text, peek]);
   const title = live ? "Thinking" : seconds === undefined ? "Thoughts" : `Thought for ${duration(seconds)}`;
   return (

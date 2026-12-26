@@ -1,12 +1,15 @@
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import type { Appearance } from "./appearance";
 import { Attachments } from "./Attachments";
+import { Icon } from "./icons";
 import { Editor } from "./Editor";
+import { Extras } from "./Extras";
 import { Reply } from "./Reply";
+import { Steps } from "./Steps";
 import { Thinking } from "./Thinking";
 import { plainText } from "./tree";
-import type { Attachment, Message, Model } from "./types";
-import { ToolCard } from "./ToolCard";
+import type { Attachment, Message, Model, Part, Plugin, TextPart, ToolPart } from "./types";
+import { ToolCard, type Answer } from "./ToolCard";
 import { CopyButton, IconButton, Menu } from "./ui";
 
 export type MessageActions = {
@@ -18,8 +21,9 @@ export type MessageActions = {
   branch: (m: Message) => void;
   remove: (m: Message) => void;
   setEditing: (id: string | null) => void;
-  decide: (chatId: string, callId: string, decision: string) => Promise<boolean>;
+  decide: (chatId: string, callId: string, answer: Answer) => Promise<boolean>;
   send: (text: string, context?: string) => Promise<boolean>;
+  plugin: (messageId: string, body: { plugin: string; action: string; label: string; text: string }) => Promise<boolean>;
   openPanel: (block: { message: string; id: string } | null) => void;
   openLink: (url: string) => void;
   notify: (text: string) => void;
@@ -34,7 +38,9 @@ type Props = {
   models: Model[];
   panel: string | null;
   thinking: Appearance["thinking"];
+  steps: Appearance["steps"];
   showModel: boolean;
+  plugins: Plugin[];
   actions: MessageActions;
 };
 
@@ -61,23 +67,47 @@ function Outcome({ message }: { message: Message }) {
   return null;
 }
 
-function Stats({ message }: { message: Message }) {
+function Stats({ message, showModel }: { message: Message; showModel: boolean }) {
   const { usage } = message;
   const bits: string[] = [];
   if (usage?.completion_tokens) bits.push(`${usage.estimated ? "~" : ""}${usage.completion_tokens} tokens`);
   if (usage?.tokens_per_second) bits.push(`${usage.tokens_per_second} tok/s`);
-  return <span className="stats">{bits.join(" · ")}</span>;
+  return (
+    <span className="stats">
+      {showModel && message.model && <><Icon name="box" size={14} /><span className="model-name" title={message.model}>{message.model}</span></>}
+      <span>{bits.join(" · ")}</span>
+    </span>
+  );
 }
 
-export const MessageView = memo(function MessageView({ message, versions, isLast, busy, editing, models, panel, thinking, showModel, actions }: Props) {
+export const MessageView = memo(function MessageView({ message, versions, isLast, busy, editing, models, panel, thinking, steps, showModel, plugins, actions }: Props) {
   const live = message.status === "streaming";
   const mine = message.role === "user";
   const at = versions.indexOf(message.id);
   const lastPart = message.parts.length - 1;
 
+  const show = (part: Part, i: number): ReactNode => {
+    if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} live={live && i === lastPart && part.seconds === undefined} look={thinking} />;
+    if (part.type === "context" && !part.at) return <details key={i} className="aside"><summary>Sent with the button</summary><div>{part.text}</div></details>;
+    if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, answer) => actions.decide(message.chat_id, call, answer)} />;
+    if (part.type !== "text") return null;
+    return mine ? <div key={i} className="plain">{part.text}</div> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} panel={panel} plugins={plugins} />;
+  };
+  const isStep = (p?: Part): p is TextPart | ToolPart => p?.type === "reasoning" || p?.type === "tool";
+  const body: ReactNode[] = [];
+  for (let i = 0; i < message.parts.length;) {
+    let end = i;
+    while (isStep(message.parts[end])) end++;
+    const run = message.parts.slice(i, end) as (TextPart | ToolPart)[];
+    if (!live && steps === "grouped" && run.length > 1 && run.some((p) => p.type === "tool")) {
+      const from = i;
+      body.push(<Steps key={`steps-${i}`} parts={run}>{run.map((p, n) => show(p, from + n))}</Steps>);
+      i = end;
+    } else body.push(show(message.parts[i], i++));
+  }
+
   return (
     <article className={`message ${message.role}`} data-message-id={message.id} aria-label={mine ? "You" : "Assistant"} aria-busy={live}>
-      {!mine && showModel && message.model && <div className="model-name">{message.model}</div>}
       {editing ? <Editor message={message} actions={actions} /> : (
         <div className="content">
           {!!message.usage?.context_changed?.length && (
@@ -85,14 +115,8 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
           )}
           {!!message.usage?.left_out && <div className="hint">The first {message.usage.left_out} messages of this chat no longer fit and were left out of this request.</div>}
           <Attachments files={message.parts.filter((p): p is Attachment => p.type === "image" || p.type === "file")} />
-          {message.parts.map((part, i) => {
-            if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} live={live && i === lastPart && part.seconds === undefined} look={thinking} />;
-            if (part.type === "context" && !part.at)
-              return <details key={i} className="aside"><summary>Sent with the button</summary><div>{part.text}</div></details>;
-            if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, decision) => actions.decide(message.chat_id, call, decision)} />;
-            if (part.type !== "text") return null;
-            return mine ? <div key={i} className="plain">{part.text}</div> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} panel={panel} />;
-          })}
+          {body}
+          {!!message.extras?.length && <Extras extras={message.extras} />}
           {live && (
             <div className="waiting" role="status"><span className="shimmer">{WAITING[message.phase ?? "waiting"]}</span></div>
           )}
@@ -101,6 +125,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
       )}
       {!editing && !live && (
         <div className={`actions ${isLast ? "shown" : ""}`}>
+          {!mine && <Stats message={message} showModel={showModel} />}
           {versions.length > 1 && (
             <span className="versions">
               <IconButton icon="left" label="Previous version" disabled={at === 0} onClick={() => actions.activate(versions[at - 1])} />
@@ -128,7 +153,6 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
             <IconButton icon="branch" label="Branch into a new chat" onClick={() => actions.branch(message)} />
             <IconButton icon="trash" label="Delete" disabled={busy} onClick={() => actions.remove(message)} />
           </span>
-          {!mine && <Stats message={message} />}
         </div>
       )}
     </article>

@@ -56,6 +56,11 @@
   Models that allow it list `off` in `capabilities.reasoning.allowed_options`.
 - Asked for "the one with a house", the model listed 3 meaninglessly named images, viewed them and showed the right one.
 
+## Animated images (26 Dec 2026, Edge)
+
+- The browser already stops a GIF that is scrolled out of view, in the page and in a scrolling box like our chat: 12 frames
+  decoded in 1.5 s on screen, 0 when scrolled away or never shown. So the app does nothing itself. Measured on a 900x600 GIF.
+
 ## Tests
 
 - `.venv-dev` holds pytest and Playwright; `.venv` is the small runtime environment.

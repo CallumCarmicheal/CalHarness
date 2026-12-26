@@ -129,6 +129,7 @@ def test_scrolling_up_is_respected(page):
     page.set_viewport_size({"width": 500, "height": 360})
     expect(last(page)).to_contain_text("170 ", timeout=20000)
     page.get_by_role("button", name="Hide chats").click()
+    page.get_by_role("button", name="Close sidebar").click()
     scroller.hover()
     page.mouse.wheel(0, -2000)
     expect(page.get_by_role("button", name="Jump to latest")).to_be_visible()

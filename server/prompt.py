@@ -46,6 +46,9 @@ def assistant_messages(parts: list[dict], load_image: LoadImage = no_images) -> 
                 "function": {"name": part["name"], "arguments": json.dumps(part.get("args") or {}, ensure_ascii=False)},
             })
             content: str | list[dict] = part.get("result") or "This call did not finish."
+            if part.get("changed"):
+                given = json.dumps(part.get("input") or {}, ensure_ascii=False)
+                content = f"[The user changed the arguments before this call ran. It got: {given}]\n\n{content}"
             seen = [data for url in part.get("images", []) if (data := load_image(url, TOOL_SIDE))]
             if seen:
                 content = [{"type": "text", "text": content}, *({"type": "image_url", "image_url": {"url": data}} for data in seen)]
@@ -85,11 +88,15 @@ def build_messages(
     path: list[dict], system_prompt: str, context: bool = True, load_image: LoadImage = no_images,
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] if system_prompt.strip() else []
+    made: list[dict] = []  # Images from plugins. A reply cannot hold images, so the next question brings them.
     for message in path:
         if message["role"] == "assistant":
             out.extend(assistant_messages(message["parts"], load_image))
+            made += [{"type": "image", "url": url, "name": f"made from the {e['label']} block above"}
+                     for e in message.get("extras") or [] for url in e["images"]]
             continue
-        content = user_content(message["parts"], context, load_image)
+        content = user_content([*made, *message["parts"]], context, load_image)
+        made = []
         if not content:
             continue
         # A failed reply leaves two user turns in a row, which many chat templates reject.

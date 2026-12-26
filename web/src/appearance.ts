@@ -1,5 +1,7 @@
 /** Everything on the Appearance page, and how it reaches the page's styles. */
 
+import { chartColours, colours, LEVELS, OLD, THEMES, type ThemeId } from "./themes";
+
 const pick = <T extends string>(value: unknown, options: Record<T, unknown>, fallback: T): T =>
   (typeof value === "string" && Object.hasOwn(options, value) ? value as T : fallback);
 const number = (value: unknown, min: number, max: number, fallback: number) =>
@@ -7,16 +9,6 @@ const number = (value: unknown, min: number, max: number, fallback: number) =>
 const text = (value: unknown, limit: number) => (typeof value === "string" ? value.slice(0, limit) : "");
 
 export const MODES = { system: "Match system", light: "Light", dark: "Dark" };
-/** Hue and strength of the tint in the greys, and how light the dark background is. */
-export const PALETTES = {
-  graphite: { name: "Graphite", hue: 0, tint: 0, dark: 0.248 },
-  forest: { name: "Forest", hue: 170, tint: 0.01, dark: 0.212 },
-  slate: { name: "Slate", hue: 255, tint: 0.018, dark: 0.24 },
-  midnight: { name: "Midnight", hue: 268, tint: 0.036, dark: 0.19 },
-  mocha: { name: "Mocha", hue: 55, tint: 0.014, dark: 0.236 },
-  plum: { name: "Plum", hue: 330, tint: 0.022, dark: 0.23 },
-  black: { name: "Black", hue: 0, tint: 0, dark: 0 },
-};
 export const ACCENTS = { Teal: "#2fa084", Blue: "#3f86d9", Violet: "#8a6fe0", Pink: "#d45c94", Red: "#d2574f", Orange: "#d9803a", Yellow: "#c9a227", Grey: "#8b8f8d" };
 export const FONTS = {
   system: { name: "System", css: '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif' },
@@ -29,12 +21,13 @@ export const CONTRASTS = { soft: "Soft", normal: "Normal", high: "High" };
 export const DENSITIES = { compact: "Compact", normal: "Normal", roomy: "Roomy" };
 export const MESSAGES = { bubbles: "Bubbles", plain: "Plain" };
 export const THINKING = { box: "Small box", open: "Fully open", title: "Title only" };
+export const STEPS_SHOWN = { grouped: "On one line", shown: "One by one" };
 export const SEND_KEYS = { enter: "Enter", ctrl: "Ctrl+Enter" };
 
 export type Appearance = {
-  mode: keyof typeof MODES; palette: keyof typeof PALETTES; accent: string; contrast: keyof typeof CONTRASTS;
+  mode: keyof typeof MODES; theme: ThemeId; codeTheme: ThemeId | ""; /** Empty uses the theme's own. */ accent: string; contrast: keyof typeof CONTRASTS;
   font: keyof typeof FONTS; fontName: string; codeFont: string; size: number; density: keyof typeof DENSITIES; width: number; radius: number;
-  messages: keyof typeof MESSAGES; thinking: keyof typeof THINKING; showModel: boolean; showStats: boolean; groupChats: boolean;
+  messages: keyof typeof MESSAGES; thinking: keyof typeof THINKING; steps: keyof typeof STEPS_SHOWN; showModel: boolean; showStats: boolean; groupChats: boolean;
   sidebar: number; sendKey: keyof typeof SEND_KEYS; motion: boolean; css: string;
 };
 export const FULL_WIDTH = 1800;
@@ -44,13 +37,13 @@ export function readAppearance(saved: unknown): Appearance {
   const s = (typeof saved === "object" && saved ? saved : {}) as Record<string, unknown>;
   const on = (key: string, fallback = true) => (typeof s[key] === "boolean" ? s[key] as boolean : fallback);
   return {
-    mode: pick(s.mode, MODES, "system"), palette: pick(s.palette, PALETTES, "graphite"),
-    accent: /^#[0-9a-f]{6}$/i.test(String(s.accent)) ? String(s.accent) : ACCENTS.Teal,
-    contrast: pick(s.contrast, CONTRASTS, "normal"),
+    mode: pick(s.mode, MODES, "system"), theme: pick(s.theme ?? OLD[String(s.palette)] ?? s.palette, THEMES, "ember"), codeTheme: s.codeTheme ? pick(s.codeTheme, THEMES, "ember") : "",
+    accent: /^#[0-9a-f]{6}$/i.test(String(s.accent)) && (s.theme || s.accent !== ACCENTS.Teal) ? String(s.accent) : "",
+    contrast: pick<keyof typeof LEVELS>(s.contrast, CONTRASTS, "normal"),
     font: pick(s.font, FONTS, "system"), fontName: text(s.fontName, 100), codeFont: text(s.codeFont, 100),
     size: number(s.size, 12, 22, 15), density: pick(s.density, DENSITIES, "normal"),
     width: number(s.width, 560, FULL_WIDTH, 820), radius: number(s.radius, 0, 24, 10),
-    messages: pick(s.messages, MESSAGES, "bubbles"), thinking: pick(s.thinking, THINKING, "box"),
+    messages: pick(s.messages, MESSAGES, "bubbles"), thinking: pick(s.thinking, THINKING, "box"), steps: pick(s.steps, STEPS_SHOWN, "grouped"),
     showModel: on("showModel"), showStats: on("showStats"), groupChats: on("groupChats"),
     sidebar: number(s.sidebar, 200, 480, 270), sendKey: pick(s.sendKey, SEND_KEYS, "enter"), motion: on("motion"), css: text(s.css, 100_000),
   };
@@ -89,17 +82,16 @@ function sheet(id: string): HTMLStyleElement {
 }
 
 /** Opening the app at ?safe leaves the user's own CSS out, in case it hid everything. */
-const safe = new URLSearchParams(location.search).has("safe");
+const safe = typeof location !== "undefined" && new URLSearchParams(location.search).has("safe");
 
 export function applyAppearance(a: Appearance) {
   const root = document.documentElement;
-  const { hue, tint, dark } = PALETTES[a.palette];
   if (a.mode === "system") delete root.dataset.openuiTheme;
   else root.dataset.openuiTheme = a.mode;
-  Object.assign(root.dataset, { contrast: a.contrast, messages: a.messages, motion: a.motion ? "on" : "off", stats: a.showStats ? "on" : "off" });
+  Object.assign(root.dataset, { messages: a.messages, motion: a.motion ? "on" : "off", stats: a.showStats ? "on" : "off" });
   const font = a.font === "custom" && a.fontName.trim() ? `${quoted(a.fontName)}, ${FONTS.system.css}` : FONTS[a.font].css || FONTS.system.css;
   const values: Record<string, string> = {
-    "--hue": `${hue}`, "--tint": `${tint}`, "--dark": `${dark}`, "--pick": a.accent, "--font": font,
+    ...themeValues(a), "--font": font,
     "--code-font": `${a.codeFont.trim() ? `${quoted(a.codeFont)}, ` : ""}"Cascadia Code", Consolas, monospace`,
     "--size": `${a.size}px`, "--gap": { compact: "0.7", normal: "1", roomy: "1.4" }[a.density],
     "--read": a.width >= FULL_WIDTH ? "100%" : `${a.width}px`, "--radius": `${a.radius}px`, "--sidebar": `${a.sidebar}px`,
@@ -109,6 +101,15 @@ export function applyAppearance(a: Appearance) {
     `:root:root:root{${Object.entries(values).map(([k, v]) => `${k}:${v}`).join(";")};${radii};${openuiText(a.size)}}`;
   sheet("own-css").textContent = safe ? "" : a.css;
 }
+
+/** Both sides of the theme at once, so the page follows the system without any script. */
+export function themeValues(a: Pick<Appearance, "theme" | "codeTheme" | "accent" | "contrast">): Record<string, string> {
+  const [light, dark] = [false, true].map((side) => colours(a.theme, side, a.contrast, a.accent, a.codeTheme || a.theme));
+  return Object.fromEntries(Object.entries(light).map(([k, v]) => [`--${k}`, `light-dark(${v}, ${dark[k as keyof typeof dark]})`]));
+}
+
+export const isDark = (a: Appearance) => (a.mode === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : a.mode === "dark");
+export const charts = (a: Appearance) => chartColours(a.theme, isDark(a), a.accent);
 
 /** The last look is kept in the browser, so the page does not flash while the settings load. */
 export function rememberedAppearance(): Appearance {

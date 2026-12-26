@@ -1,17 +1,12 @@
-import { memo, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import { isValidElement, memo, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { localImageUrl, localPath } from "./localImages";
-import { CopyButton } from "./ui";
+import { Code } from "./Code";
 
-function Pre(props: ComponentPropsWithoutRef<"pre">) {
-  const ref = useRef<HTMLPreElement>(null);
-  return (
-    <div className="code-block">
-      <pre ref={ref} tabIndex={0}>{props.children}</pre>
-      <CopyButton label="Copy code" text={() => ref.current?.textContent ?? ""} />
-    </div>
-  );
+function Pre({ children }: ComponentPropsWithoutRef<"pre">) {
+  const { className = "", children: code } = isValidElement<ComponentPropsWithoutRef<"code">>(children) ? children.props : {};
+  return <Code code={String(code ?? "").replace(/\n$/, "")} label={className.match(/language-(\S+)/)?.[1] ?? ""} />;
 }
 
 function Picture({ src, alt }: ComponentPropsWithoutRef<"img">) {

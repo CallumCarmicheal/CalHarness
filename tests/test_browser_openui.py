@@ -86,8 +86,9 @@ def test_problems_are_explained_and_never_blank(page, client):
     finished(page, "This part is fine.")
     expect(block(page).locator(".block-notice")).to_contain_text("Some of this block could not be shown")
     page.screenshot(path=SHOTS / "openui-partial.png")
-    for word in ("broken", "blank"):
+    for count, word in ((4, "broken"), (6, "blank")):
         say(page, f"show {word}")
+        expect(page.locator("article")).to_have_count(count)
         finished(page, "This block could not be shown")
         expect(block(page).locator("pre")).to_be_visible()
     block(page).get_by_role("button", name="Ask the model to fix it").click()

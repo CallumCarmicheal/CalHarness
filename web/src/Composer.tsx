@@ -1,28 +1,44 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Attachments } from "./Attachments";
+import { ContextBreakdown, short } from "./ContextBreakdown";
 import { upload } from "./upload";
 import type { Attachment, ChatSize } from "./types";
 import { IconButton } from "./ui";
 
 const CHARS_PER_TOKEN = 3.7;
 const IMAGE_TOKENS = 1000;
-const short = (n: number) => (n < 1000 ? `${n}` : `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}k`);
 
-function Meter({ size, draft }: { size: ChatSize | null; draft: number }) {
+function Meter({ size, draft, onDetails }: { size: ChatSize | null; draft: number; onDetails: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
   if (!size?.context_length || !size.room) return null;
-  const used = size.tokens + Math.round(draft * size.scale);
+  const mine = Math.round(draft * size.scale);
+  const used = size.tokens + mine;
   const over = used > size.room;
   const near = used > size.room * 0.85;
   const label = `About ${used.toLocaleString()} of ${size.context_length.toLocaleString()} tokens`;
   return (
-    <div className={`meter ${near ? "near" : ""}`} title={`${label}. Includes the system prompt, tools, visual instructions and this draft.`}>
-      <span role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={size.context_length} aria-valuenow={Math.min(used, size.context_length)} aria-valuetext={label}>
-        <i style={{ width: `${Math.min(100, (used / size.context_length) * 100)}%` }} />
-      </span>
+    <div className={`meter ${near ? "near" : ""}`} ref={ref}
+      onKeyDown={(e) => { if (open && e.key === "Escape") { e.stopPropagation(); setOpen(false); ref.current?.querySelector("button")?.focus(); } }}>
+      <span role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={size.context_length} aria-valuenow={Math.min(used, size.context_length)} aria-valuetext={label}
+        style={{ "--done": `${Math.min(100, (used / size.context_length) * 100)}%` } as React.CSSProperties} />
       <small>
         {size.left_out > 0 ? "The oldest messages are left out. " : over ? "Too long: the oldest messages will be left out. " : near ? "Almost full. " : ""}
         {short(used)} / {short(size.context_length)}
       </small>
+      <button type="button" aria-label="Show what fills the context" title={`${label}. Click to see what fills it.`} aria-expanded={open} onClick={() => setOpen(!open)} />
+      {open && (
+        <section className="popover" role="dialog" aria-label="Context">
+          <h3>Context</h3>
+          <ContextBreakdown size={size} draft={mine} onDetails={() => { setOpen(false); onDetails(); }} />
+        </section>
+      )}
     </div>
   );
 }
@@ -35,9 +51,9 @@ function savedFiles(key: string): Attachment[] {
   }
 }
 
-export function Composer({ chatId, running, blind, size, sendKey, onSend, onStop, onError }: {
+export function Composer({ chatId, running, blind, size, sendKey, children, onSend, onStop, onError, onDetails }: {
   chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
-  sendKey: "enter" | "ctrl"; onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void;
+  sendKey: "enter" | "ctrl"; onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; children: ReactNode;
 }) {
   const key = `draft:${chatId ?? "new"}`;
   const [text, setText] = useState(() => sessionStorage.getItem(key) ?? "");
@@ -143,7 +159,8 @@ export function Composer({ chatId, running, blind, size, sendKey, onSend, onStop
           <input ref={picker} type="file" multiple hidden aria-label="Files to attach"
             onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
           <IconButton icon="clip" label="Attach images or text files" className="attach" onClick={() => picker.current!.click()} />
-          <Meter size={size} draft={Math.round(draft)} />
+          {children}
+          <Meter size={size} draft={Math.round(draft)} onDetails={onDetails} />
           {running
             ? <IconButton icon="stop" label="Stop (Esc)" className="round" onClick={onStop} />
             : <IconButton icon="send" label={sendKey === "enter" ? "Send (Enter)" : "Send (Ctrl+Enter)"} className="round" type="submit" disabled={!ready} size={18} />}

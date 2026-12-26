@@ -1,5 +1,7 @@
-import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Renderer, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/react-lang";
+import { ThemeContext, useTheme } from "@openuidev/react-ui";
+import { LookContext } from "./look";
 import { describeForm, formLabels } from "./formText";
 import { localPath, withLocalImages, withoutHalfAddress } from "./localImages";
 import { library } from "./openuiLibrary";
@@ -67,6 +69,9 @@ export default function OpenUIBlock({ message, id, code, closed, actions, inPane
   const [crash, setCrash] = useState<{ code: string; text: string } | null>(null);
   const [blank, setBlank] = useState(false);
   const [badImages, setBadImages] = useState<string[]>([]);
+  const base = useTheme();
+  const { chartColours, dark } = useContext(LookContext);
+  const themed = useMemo(() => ({ ...base, mode: dark ? "dark" as const : "light" as const, theme: { ...base.theme, defaultChartPalette: chartColours } }), [base, chartColours, dark]);
   const view = useRef<HTMLDivElement>(null);
   const form = useFormState(message, id);
   const response = useMemo(() => withLocalImages(writing ? withoutHalfAddress(code) : code), [code, writing]);
@@ -132,8 +137,10 @@ export default function OpenUIBlock({ message, id, code, closed, actions, inPane
           actions.openLink(link.getAttribute("href")!);
         }}>
         <Boundary code={response} onFail={(text) => setCrash({ code: response, text })}>
+          <ThemeContext.Provider value={themed}>
           <Renderer response={response} library={library} isStreaming={writing} initialState={form.initial} onStateUpdate={form.change}
             onAction={onAction} onError={setErrors} onParseResult={setParsed} />
+          </ThemeContext.Provider>
         </Boundary>
       </div>
       {(failed || partly) && (

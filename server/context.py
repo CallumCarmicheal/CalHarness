@@ -58,6 +58,7 @@ class Source:
     settings: dict[str, Any]
     chat: dict[str, Any]
     toolbox: Toolbox | None = None
+    plugins: str = ""
 
     @property
     def ui_mode(self) -> str:
@@ -112,6 +113,7 @@ SECTIONS: list[tuple[str, str, Callable[[Source], str]]] = [
     ("tools", "Tool rules", _tools),
     ("notes", "Notes from tool servers", _notes),
     ("catalogue", "Tools on demand", _catalogue),
+    ("plugins", "Plugins", lambda source: source.plugins),
     ("user", "Your system prompt", lambda source: source.user_prompt.strip()),
 ]
 
@@ -189,6 +191,40 @@ def request_tokens(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
 
     text = json.dumps([[bare(m) for m in messages], tools], ensure_ascii=False)
     return estimate_tokens(text) + images * IMAGE_TOKENS
+
+
+def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], total: int) -> list[dict[str, Any]]:
+    """What fills a request, largest groups named as the user knows them. The parts add up to the total."""
+    names = {"user": "Your system prompt", "openui": "Visual instructions", "notes": "Notes from tool servers", "catalogue": "Tools", "plugins": "Plugins"}
+    amounts: dict[str, float] = {}
+
+    def add(name: str, tokens: float) -> None:
+        if tokens:
+            amounts[name] = amounts.get(name, 0) + tokens
+
+    for s in sections:
+        add(names.get(s.id, "App instructions"), estimate_tokens(s.text))
+    add("Tools", tools)
+    for message in path:
+        mine = message["role"] == "user"
+        for part in message["parts"]:
+            kind = part["type"]
+            if kind == "text":
+                add("Your messages" if mine else "Replies", estimate_tokens(part["text"]))
+            elif kind == "context":
+                add("Your messages", estimate_tokens(part["text"]))
+            elif kind == "file":
+                add("Files", estimate_tokens(part["text"]))
+            elif kind == "image":
+                add("Images", IMAGE_TOKENS)
+            elif kind == "tool":
+                add("Tool calls and results", estimate_tokens(json.dumps(part.get("args") or {}) + (part.get("result") or "")))
+                add("Images", IMAGE_TOKENS * len(part.get("images", [])))
+        add("Images", IMAGE_TOKENS * sum(len(e["images"]) for e in message.get("extras") or []))
+    order = ["Your system prompt", "App instructions", "Visual instructions", "Plugins", "Tools", "Notes from tool servers",
+             "Your messages", "Replies", "Tool calls and results", "Files", "Images"]
+    factor = total / (sum(amounts.values()) or 1)
+    return [{"name": name, "tokens": round(amounts[name] * factor)} for name in order if name in amounts]
 
 
 def scale(path: list[dict[str, Any]]) -> float:
