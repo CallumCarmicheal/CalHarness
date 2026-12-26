@@ -567,7 +567,10 @@ export function App() {
   const nowAt = placeName(workspace, state ? state.chat : newPlace);
   const removeChat = (c: Chat) => setConfirm({
     title: "Delete this chat?", action: "Delete", text: `“${c.title}” and all its versions are deleted${chats.some((k) => k.parent_id === c.id) ? ", and so are the chats of its agents" : ""}. This cannot be undone.`,
-    run: () => void attempt(api("DELETE", `/chats/${c.id}`).then(() => { if (c.id === chatId) open(null); loadChats(); })),
+    run: () => {
+      if (c.id === chatId) open(null); // First, so that nothing asks for a chat that is gone.
+      void attempt(api("DELETE", `/chats/${c.id}`).then(loadChats));
+    },
   });
   const toggleMonitor = () => { if (monitor) open(chatId); else { location.hash = "/monitor"; setMonitor(true); if (narrow()) setSidebarOpen(false); } };
 

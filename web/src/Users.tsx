@@ -52,7 +52,7 @@ const forget = (login: string) => localStorage.setItem("accounts", JSON.stringif
 export function Avatar({ name, size = 30, place = false }: { name: string; size?: number; /** A workspace, not a person. */ place?: boolean }) {
   const words = name.trim().split(/\s+/), letters = [words[0], words.length > 1 && !place ? words.at(-1)! : ""].map((w) => [...w][0] ?? "").join("").toUpperCase();
   const hue = [...name].reduce((n, c) => (n * 31 + c.codePointAt(0)!) % 360, 7);
-  return <b className={place ? "avatar place" : "avatar"} aria-hidden="true" style={{ width: size, height: size, fontSize: size * (place ? 0.46 : 0.4), "--hue": hue } as React.CSSProperties}>{letters}</b>;
+  return <b className={place ? "avatar square" : "avatar"} aria-hidden="true" style={{ width: size, height: size, fontSize: size * (place ? 0.46 : 0.4), "--hue": hue } as React.CSSProperties}>{letters}</b>;
 }
 
 export function SignIn({ onDone, note }: { onDone: () => void; note?: string }) {
