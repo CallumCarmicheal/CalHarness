@@ -280,7 +280,7 @@ class Api:
         usage = next((m["usage"] for m in reversed(path) if m["usage"]), None) or {}
         return JSONResponse({
             "tokens": round(tokens), "context_length": length, "left_out": left_out, "scale": asked.scale, "compact": asked.settings["compact"],
-            "groups": context.breakdown(sections, size(tools) if tools else 0, [*([{"role": "user", "parts": [asked.note]}] if asked.note else []), *asked.path[left_out:]], round(tokens), asked.settings["send_thoughts"] == "all"),
+            "groups": context.breakdown(sections, size(tools) if tools else 0, [{"role": "user", "parts": asked.lead(left_out)}, *asked.path[left_out:]], round(tokens), asked.settings["send_thoughts"] == "all"),
             "last": {k: usage.get(k) for k in ("prompt_tokens", "completion_tokens", "tokens_per_second", "time_to_first_token")},
             "room": length - context.reply_room(length, asked.body.get("max_tokens")) if length else None,
         })
@@ -526,11 +526,23 @@ class Api:
                 parts = [p for p in parts if not (p["type"] == "context" and p.get("at"))]
                 parts = context.turn_context(store.settings_for(c, chat_id), above) + parts
                 user = store.add_message(c, chat_id, message["parent_id"], "user", parts)
+                if message["pinned"]:
+                    store.update_message(c, user["id"], pinned=True)
                 return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
 
             reply = await self.db.run(work)
             if reply:
                 return await self._begin(reply)
+        await self.agent.publish_state(chat_id)
+        return JSONResponse({"ok": True})
+
+    async def pin(self, request: Request) -> Response:
+        """A pinned message is always sent as it was. This can be changed at any time, also during a reply, which has its messages already."""
+        message_id, pinned = request.path_params["id"], (await body_of(request)).get("pinned")
+        if not isinstance(pinned, bool):
+            raise HTTPException(400, "pinned must be true or false")
+        chat_id = await self._chat_of(message_id)
+        await self.db.run(store.update_message, message_id, pinned=pinned)
         await self.agent.publish_state(chat_id)
         return JSONResponse({"ok": True})
 
@@ -819,6 +831,7 @@ class Api:
             Route("/api/chats/{id}/suggest-title", self.suggest_title, methods=["POST"]),
             Route("/api/chats/{id}/compact", self.compact, methods=["POST"]),
             Route("/api/chats/{id}/compact", self.stop_compact, methods=["DELETE"]),
+            Route("/api/messages/{id}/pin", self.pin, methods=["PUT"]),
             Route("/api/messages/{id}/compact", self.edit_compact, methods=["PATCH", "DELETE"]),
             Route("/api/chats/{id}/stop", self.stop, methods=["POST"]),
             Route("/api/chats/{id}/approve", self.approve, methods=["POST"]),

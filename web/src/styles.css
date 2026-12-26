@@ -1091,3 +1091,31 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
 /* The warning stands on a line of its own, so nothing depends on where the words happen to break. */
 .meter small > span { display: block; overflow: hidden; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .meter small { min-width: 0; }
+
+/* --- pinned messages --- */
+:root { --kept: #c98a12; }
+.message[data-kept] { position: relative; }
+.message.assistant[data-kept] { margin-inline: -14px; padding: 12px 14px 4px; border-radius: var(--radius); background: color-mix(in oklab, var(--kept) 11%, transparent); box-shadow: inset 3px 0 var(--kept); }
+.message.user[data-kept] .content { background: color-mix(in oklab, var(--kept) 20%, var(--bubble)); box-shadow: inset -3px 0 var(--kept); }
+.kept-sign { position: absolute; z-index: 1; top: -9px; right: -6px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid color-mix(in oklab, var(--kept) 60%, var(--line)); border-radius: 50%; background: var(--raised); color: var(--kept); }
+.kept-sign:hover { background: var(--kept); color: var(--bg); }
+.actions .icon-button[aria-pressed="true"] { color: var(--kept); }
+.marks i.kept, .jump li.kept i { background-image: linear-gradient(var(--kept), var(--kept)); }
+.marks i.kept:not(.on) { opacity: 0.95 !important; }
+.jump li.kept i { background-color: var(--kept); }
+.kept-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.kept-list li { display: flex; align-items: center; }
+.kept-list li > button:first-child { flex: 1; min-width: 0; padding: 4px 6px; border: 0; background: none; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kept-list li > button:first-child:hover { background: var(--hover); }
+
+/* --- watching the notes --- */
+.notes-panel { overflow-y: auto; }
+.notes-state { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-weight: 600; }
+.notes-state time { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.notes-panel dl { margin: 0 0 16px; }
+.notes-thought { margin-bottom: 18px; }
+.notes-thought > div { margin-top: 8px; padding-left: 12px; border-left: 2px solid var(--line); color: var(--muted); font-size: 0.93em; }
+.notes-panel footer { margin-top: 18px; }
+.rail .at-work { color: var(--accent); animation: at-work 1.6s ease-in-out infinite; }
+@keyframes at-work { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .rail .at-work { animation: none; } }

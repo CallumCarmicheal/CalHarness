@@ -21,6 +21,7 @@ import { ModelPicker } from "./ModelPicker";
 import { QueueBar, QueuePanel } from "./QueueView";
 import { JumpMarks, titleOf } from "./JumpMarks";
 import { NotesLine, WritingNotes } from "./Notes";
+import { NotesPanel } from "./NotesPanel";
 import { MonitorPage } from "./MonitorPage";
 import { NewLine, SeenContext } from "./NewLine";
 import { liveSize } from "./ContextBreakdown";
@@ -80,6 +81,8 @@ export function App() {
   const [following, setFollowing] = useState(true);
   const [panel, setPanel] = useState<{ message: string; id: string } | null>(null);
   const [target, setTarget] = useState<string | null>(null);
+  /** Notes the user opened in the sidebar. Otherwise it shows the newest. */
+  const [shownNotes, setShownNotes] = useState<string | null>(null);
   const [found, setFound] = useState<string | null>(null);
   const [size, setSize] = useState<ChatSize | null>(null);
   const [askModel, setAskModel] = useState(0);
@@ -195,7 +198,9 @@ export function App() {
   const path = useMemo(() => activePath(messages ?? [], state?.chat.active_leaf_id ?? null), [messages, state?.chat.active_leaf_id]);
   const notesAt = path.findLast((m) => m.compact)?.id;
   /** Only offered when there is something that can be shortened. */
-  const compact = chatId && !state?.running && !state?.compacting && path.length - path.findIndex((m) => m.id === notesAt) > 3 ? () => void attempt(api("POST", `/chats/${chatId}/compact`)) : undefined;
+  const compact = chatId && !state?.running && !state?.compacting && path.length - path.findIndex((m) => m.id === notesAt) > 3 ? () => void attempt(api("POST", `/chats/${chatId}/compact`)).then((ok) => { if (ok) { setShownNotes(null); if (!matchMedia("(max-width: 1100px)").matches) setView("notes"); } }) : undefined;
+  const stopNotes = () => void attempt(api("DELETE", `/chats/${chatId}/compact`));
+  const goTo = (id: string) => { setFollowing(false); setTarget(id); };
   // Versions depend on the shape of the tree, not on text that changes with every token.
   const shape = messages?.map((m) => m.id).join() ?? "";
   const versions = useMemo(() => versionsOf(messages ?? []), [shape]);
@@ -229,6 +234,7 @@ export function App() {
       if (block) setPanel(block);
       setView((now) => (block ? "visual" : now === "visual" ? null : now));
     },
+    pin: (m) => void attempt(api("PUT", `/messages/${m.id}/pin`, { pinned: !m.pinned })),
     summarise: (id) => attempt(api("POST", `/messages/${id}/summarise`)),
     plugin: (id, body) => attempt(api("POST", `/messages/${id}/plugin`, body)),
     share: (id, extra, shared) => void attempt(api("PATCH", `/messages/${id}/extras/${extra}`, { shared })),
@@ -535,11 +541,11 @@ export function App() {
                 {slot(<MessageView news={inside?.inside === m.id ? inside : null} message={m} found={found === m.id} versions={versions.get(m.id) ?? NO_VERSIONS} isLast={i === path.length - 1}
                   busy={running} editing={editing === m.id} models={models} actions={actions} thinking={look.thinking} steps={look.steps} showModel={look.showModel}
                   plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} panel={panelBlock?.message === m.id ? panelBlock.id : null} />)}
-                {m.compact && <NotesLine message={m} current={m.id === notesAt} busy={running} attempt={attempt} onNotice={setNotice} />}
+                {m.compact && <NotesLine message={m} current={m.id === notesAt} busy={running} attempt={attempt} onNotice={setNotice} onSide={() => { setShownNotes(m.id); setView("notes"); }} />}
                 </Fragment>
                 )} />
               </SeenContext.Provider>
-              {!running && state?.compacting && <WritingNotes onStop={() => void attempt(api("DELETE", `/chats/${chatId}/compact`))} />}
+              {state?.compacting && <WritingNotes onWatch={() => { setShownNotes(null); setView("notes"); }} onStop={running ? undefined : stopNotes} />}
               {!running && !!path.at(-1)?.suggestions?.length && editing !== path.at(-1)!.id && (
                 <Suggestions items={path.at(-1)!.suggestions!} onSend={(text) => void send(text, [])} onEdit={composerText} />
               )}
@@ -570,13 +576,14 @@ export function App() {
           <Inspector key={shownView === "settings" ? "settings" : "other"} view={shownView} onClose={() => setView(null)}
             onPopOut={shownView === "settings" ? () => { setAllSettings(place.current); setView(null); } : undefined}>
             {shownView === "session" && (
-              <SessionView chat={state?.chat ?? null} path={path} model={activeModel} size={sizeNow} onDetails={() => setDialog("context")} onCompact={compact} onTools={() => openSettings("Tools")}
+              <SessionView chat={state?.chat ?? null} path={path} model={activeModel} size={sizeNow} onDetails={() => setDialog("context")} onCompact={compact} onTools={() => openSettings("Tools")} onGoTo={goTo} onUnpin={actions.pin}
                 onSave={(changes) => attempt(api("PATCH", `/chats/${chatId}`, changes))} />
             )}
             {shownView === "chat" && (state ? (
               settings && <ChatView key={state.chat.id} models={models} look={look} onLook={changeLook} plugins={chatPlugins} general={plugins} onPlugins={setChatPlugins} onAll={() => openSettings()}
                 level={{ settings, chat: state.chat, here: true, onSave: () => {}, onSaveChat: (changes) => void attempt(api("PATCH", `/chats/${state.chat.id}`, changes)) }} />
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
+            {shownView === "notes" && <NotesPanel live={state?.compacting ?? null} message={path.find((m) => m.id === shownNotes && m.compact) ?? path.findLast((m) => m.compact)} onStop={running ? undefined : stopNotes} onGoTo={goTo} />}
             {shownView === "queue" && (state ? <QueuePanel chat={state.chat} queue={state.queue} running={running} onError={setNotice} /> : <p className="page hint">A queue belongs to one chat.</p>)}
             {shownView === "settings" && allProps && <SettingsDialog docked start={place.current.start} scope={place.current.scope} onClose={() => setView(null)} {...allProps} />}
             {shownView === "appearance" && <AppearancePage look={look} onChange={changeLook} onAll={() => openSettings("Colours and theme")} />}
@@ -584,7 +591,7 @@ export function App() {
         )}
       </main>
       </div>}
-      <Rail queued={state?.queue.length ?? 0} monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
+      <Rail notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {allSettings && allProps && (

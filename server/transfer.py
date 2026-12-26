@@ -73,8 +73,8 @@ def _read_extras(given: Any, folder: Path) -> list[dict] | None:
 def _read_compact(given: Any) -> dict | None:
     if not isinstance(given, dict) or not (text := (_text(given.get("text"), 100_000) or "").strip()):
         return None
-    numbers = {k: given[k] if type(given.get(k)) is int and given[k] >= 0 else 0 for k in ("at", "messages", "before", "after")}
-    return {"text": text, "model": _text(given.get("model")) or "", "auto": given.get("auto") is True, "edited": given.get("edited") is True, **numbers}
+    numbers = {k: given[k] if type(given.get(k)) is int and given[k] >= 0 else 0 for k in ("at", "messages", "before", "after", "seconds")}
+    return {"text": text, "model": _text(given.get("model")) or "", "auto": given.get("auto") is True, "edited": given.get("edited") is True, "thought": _text(given.get("thought"), 200_000) or "", **numbers}
 
 
 def to_json(chat: dict, messages: list[dict], folder: Path, scrub: Scrub) -> str:
@@ -88,6 +88,8 @@ def to_json(chat: dict, messages: list[dict], folder: Path, scrub: Scrub) -> str
             row["extras"] = extras
         if m["compact"]:
             row["compact"] = m["compact"]
+        if m["pinned"]:
+            row["pinned"] = True
         rows.append(row)
     files = {}
     for url in {u for m in rows for u in [*_pictures(m["parts"]), *(u for e in m.get("extras", []) for u in e["images"])]}:
@@ -216,6 +218,7 @@ def read_file(data: dict[str, Any], folder: Path) -> tuple[dict, list[dict], str
             "usage": {k: usage[k] for k, kind in USAGE.items() if isinstance(usage.get(k), kind)} if isinstance(usage, dict) else None,
             "extras": _read_extras(row.get("extras"), folder) if row["role"] == "assistant" else None,
             "compact": _read_compact(row.get("compact")) if row["role"] == "assistant" else None,
+            "pinned": row.get("pinned") is True,
             "form_state": {k: v for k, v in forms.items() if isinstance(v, dict)} if isinstance(forms, dict) else None,
             "selected_child_id": row.get("selected_child_id"),
             "created_at": created if type(created) is int and 0 < created < 10**14 else int(time.time() * 1000),

@@ -30,6 +30,7 @@ export type MessageActions = {
   /** Lets the model see what a plugin made, or hides it again. */
   share: (messageId: string, extra: string, shared: boolean) => void;
   summarise: (messageId: string) => Promise<boolean>;
+  pin: (m: Message) => void;
   openPanel: (block: { message: string; id: string } | null) => void;
   /** Puts text in the message box, to finish by hand. */
   compose: (text: string) => void;
@@ -151,6 +152,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
     if (live || editing) return;
     openMenu(e, [
       { label: "Copy", icon: "copy", onSelect: () => void navigator.clipboard.writeText(plainText(message)).catch(() => {}) },
+      { label: message.pinned ? "Unpin" : "Pin, so the model always gets it as it is", icon: "pin", onSelect: () => actions.pin(message) },
       { label: "Edit", icon: "edit", disabled: busy, onSelect: () => actions.setEditing(message.id) },
       "line",
       ...(!mine || isLast ? [{ label: mine ? "Get a reply" : "Regenerate", icon: "retry" as const, disabled: busy, onSelect: () => actions.regenerate(message) }] : []),
@@ -162,7 +164,8 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
   };
 
   return (
-    <article className={`message ${message.role}${found ? " found" : ""}`} data-message-id={message.id} aria-label={mine ? "You" : "Assistant"} aria-busy={live} onContextMenu={menu}>
+    <article className={`message ${message.role}${found ? " found" : ""}`} data-message-id={message.id} data-kept={message.pinned || undefined} aria-label={mine ? "You" : "Assistant"} aria-busy={live} onContextMenu={menu}>
+      {message.pinned && !editing && <button type="button" className="kept-sign" title="Pinned. The model always gets this message as it is, also after compaction. Click to unpin." aria-label="Pinned. Unpin" onClick={() => actions.pin(message)}><Icon name="pin" size={13} /></button>}
       {editing ? <Editor message={message} actions={actions} /> : (
         <div className="content">
           {!!message.usage?.context_changed?.length && (
@@ -189,6 +192,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
             </span>
           )}
           <span className="tools">
+            <IconButton icon="pin" label={message.pinned ? "Unpin" : "Pin: the model always gets this as it is"} aria-pressed={message.pinned} onClick={() => actions.pin(message)} />
             <CopyButton label="Copy message" text={() => plainText(message)} />
             <IconButton icon="edit" label="Edit" disabled={busy} onClick={() => actions.setEditing(message.id)} />
             {!mine && (

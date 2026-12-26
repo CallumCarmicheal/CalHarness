@@ -14,7 +14,7 @@ from typing import Any
 
 from . import attachments, context, media, store
 from .background import Background
-from .compaction import ROUNDS, Compactor, Earlier, Failed, latest, note
+from .compaction import ROUNDS, Compactor, Earlier, Failed, latest, note, numbered, pin_parts
 from .continuation import instruction, judge
 from .db import Database
 from .llm import LLMError, LMStudio
@@ -69,14 +69,20 @@ class Request:
     toolbox: Toolbox
     settings: dict[str, Any]
     note: dict[str, Any] | None = None  # The notes, if there are any.
+    pins: list[tuple[int, dict[str, Any]]] = field(default_factory=list)  # Pinned messages that the notes stand for, with their place in the chat.
+    covered: int = 0  # How many messages the notes stand for.
     own: dict[str, Source] = field(default_factory=dict)  # Tools that only this chat has.
+
+    def lead(self, start: int) -> list[dict[str, Any]]:
+        """What goes in front of the first message that is sent: pinned ones that are not sent in their own place, then the notes."""
+        return [*pin_parts([*self.pins, *numbered(self.path[:start], self.covered)]), *([self.note] if self.note else [])]
 
     def messages(self, start: int, end: int, load: LoadImage, notes: bool = True) -> list[dict[str, Any]]:
         """These messages of the path as they are sent, behind the notes."""
         path = self.path[start:end]
-        if notes and self.note:
+        if notes and (lead := self.lead(start)):
             first = path[0] if path else {"role": "user", "parts": []}
-            path = [{**first, "parts": [self.note, *first["parts"]]}, *path[1:]]
+            path = [{**first, "parts": [*lead, *first["parts"]]}, *path[1:]]
         return build_messages(path, self.system, self.settings["turn_context"], load, self.settings["send_thoughts"] == "all")
 
     def tokens(self, start: int, end: int, parts: list[dict[str, Any]] = (), notes: bool = True) -> float:
@@ -168,7 +174,7 @@ class Agent:
             for message in messages:
                 if message["id"] == run.message_id:
                     message.update(parts=[dict(p) for p in run.parts], status="streaming", phase=run.phase, **({"reading": run.reading} if run.reading else {}), **({"size": run.size} if run.size else {}))
-        return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None, "queue": queue, "compacting": chat_id in self.compactor.active}
+        return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None, "queue": queue, "compacting": self.compactor.watched(chat_id)}
 
     def publish(self, chat_id: str, event: dict[str, Any]) -> None:
         for queue in self.subscribers.get(chat_id, ()):
@@ -194,7 +200,7 @@ class Agent:
                         snapshot = await self.state(chat_id)
                         waiting = [queue.get_nowait() for _ in range(queue.qsize())]
                         # Queued deltas are already in the snapshot. A queued state may be newer.
-                        if all(e["type"] in ("delta", "size") for e in waiting):
+                        if all(e["type"] in ("delta", "size", "notes") for e in waiting):
                             break
                     yield snapshot
                 event = await queue.get()
@@ -361,7 +367,7 @@ class Agent:
         if tools:
             body["tools"] = tools
         return Request(
-            url=settings["lmstudio_url"], body=body, path=path[covered:], note=note(path), own=own, system=context.system_text(sections), history=[],
+            url=settings["lmstudio_url"], body=body, path=path[covered:], note=note(path), pins=numbered(path[:covered]), covered=covered, own=own, system=context.system_text(sections), history=[],
             context_length=known.get("context_length"), vision=known.get("vision") is not False,
             scale=context.scale(path), toolbox=toolbox, settings=settings,
         ), sections
@@ -421,7 +427,18 @@ class Agent:
                     return await self._context(run, message, rounds - 1)
             except (LLMError, TimeoutError, Failed) as error:
                 log.info("Compaction failed: %s", error)
+        await asyncio.to_thread(self._pins_fit, request, run.left_out)
         return request
+
+    @staticmethod
+    def _pins_fit(request: Request, left_out: int) -> None:
+        """The oldest messages can be left out, but pinned ones never are. So the user has to hear it when they are too much."""
+        length, end = request.context_length, len(request.path)
+        if not length or not (request.pins or numbered(request.path[:left_out])) or request.tokens(left_out, end) < length:
+            return
+        pinned = request.tokens(left_out, end) - request.tokens(left_out, end, notes=False)
+        if pinned > length * 0.2:
+            raise LLMError("context_exceeded", f"The pinned messages take about {round(pinned):,} of {length:,} tokens, so there is no room for your question. Unpin some of them and try again.")
 
     async def _reply(self, run: Run, message: dict[str, Any]) -> dict[str, Any]:
         return await self._steps(run, await self._context(run, message))

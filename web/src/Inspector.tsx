@@ -5,6 +5,7 @@ import { IconButton, Menu, useMedia } from "./ui";
 export const VIEWS = {
   session: { title: "Session", icon: "gauge" },
   chat: { title: "Chat settings", icon: "sliders" },
+  notes: { title: "Compaction", icon: "layers" },
   appearance: { title: "Appearance", icon: "palette" },
   queue: { title: "Queue", icon: "queue" },
   /** The settings window, moved here. The gear opens and closes it. */
@@ -41,12 +42,13 @@ export function Inspector({ view, onClose, onPopOut, children }: { view: View; o
   );
 }
 
-export function Rail({ view, visual, monitor, queued, onView, onVisual, onSettings, onMonitor, onPalette }: {
+export function Rail({ view, visual, monitor, queued, notes, onView, onVisual, onSettings, onMonitor, onPalette }: {
   view: View | "visual" | null; visual: boolean; onView: (view: View | null) => void; onVisual: () => void; onSettings: () => void;
+  /** There are notes, or they are being written. */ notes: "none" | "there" | "writing";
   /** How many messages wait. Without any, the queue has no button. */ queued: number;
   /** The monitor page is open. */ monitor: boolean; onMonitor: () => void; onPalette: () => void;
 }) {
-  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "queue" || queued > 0 || view === "queue"));
+  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue"));
   // On a phone the strip would take width from the chat, so it is one button in the top bar.
   if (useMedia("(max-width: 720px)")) {
     return (
@@ -66,7 +68,7 @@ export function Rail({ view, visual, monitor, queued, onView, onVisual, onSettin
     <div className="rail" role="toolbar" aria-label="Right sidebar" aria-orientation="vertical">
       {visual && <IconButton icon="panel" size={18} label="Visual reply" aria-pressed={view === "visual"} onClick={() => (view === "visual" ? onView(null) : onVisual())} />}
       {views.map((id) => (
-        <IconButton key={id} icon={VIEWS[id].icon} size={18} label={VIEWS[id].title} aria-pressed={!monitor && view === id} onClick={() => onView(view === id ? null : id)} />
+        <IconButton key={id} icon={VIEWS[id].icon} size={18} label={VIEWS[id].title} className={id === "notes" && notes === "writing" ? "at-work" : ""} aria-pressed={!monitor && view === id} onClick={() => onView(view === id ? null : id)} />
       ))}
       <IconButton icon="search" size={18} label="Commands (Ctrl+Shift+P)" className="apart" onClick={onPalette} />
       <IconButton icon="pulse" size={18} label="Monitor" aria-pressed={monitor} onClick={onMonitor} />

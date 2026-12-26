@@ -5,14 +5,8 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-### 1. Pinned messages and watching notes being written
-- Asked for through the user's other chat on 26 Dec 2026 ("Compaction to CalHarness"). Its full message comes separately.
-- Pins: a pinned message is always sent as it was: system, pinned originals, notes, then later messages. Before or after compaction, never sent twice,
-  with a tint and a pin that is always visible. The number of pins is counted from the start.
-- Watching: a panel at the right with the phase, the time, the thoughts and the notes as they are written, also after a reload.
-
 ### 1b. Slash commands, questions on the side and temporary chats
-Asked for on 26 Dec 2026, to be built after long chats and pins.
+Asked for on 26 Dec 2026, next in line.
 - **Commands** typed in the message box: `/compact`, `/fork` (branch into a new chat), `/aside`, `/new`, `/temporary`, `/rename <title>`, `/export`, `/model`,
   `/pin`, `/tools`, `/help`. They use the same list as the command palette, so a plugin adds to both at once.
 - **Pleasant to type**: a list opens at `/` and gets shorter with each letter, each command says what it does, Tab or Enter completes, the command stands in the
@@ -73,9 +67,25 @@ Asked for on 26 Dec 2026 as part of the library. Design in WORKSPACES.md, "Chats
 - The approval prompt says that the folder is not on the list and offers: only this time, for this chat, always (adds it to the list), or deny.
 - **A general API**: a tool or plugin gives, for these arguments, what it needs to know, as controls in the prompt (choices, switches, a text), and gets the
   answers with the call. The model never sees the controls and cannot fill them in.
-- Only when the tool asks each time. With "always allow" or "deny" such a folder is refused, and the model is told that the user has to allow it.
+- The paths are checked before the call runs, for `view_images` and `list_images` alike. Inside the allowed folders nothing changes. For one outside, the
+  user is asked to accept or deny.
+- **Time limit**, one mechanism for everything that waits for the user (approvals, folders, `ask_user`). The general default is "wait until answered", and
+  each tool can have its own limit in its settings. Shipped with 30 seconds for `view_images` and waiting for all others. When the time is over the call
+  ends, access stays denied, and the model is told that the user did not respond in that time.
+  The prompt shows the seconds that are left. The server counts, so a closed tab does not stop it.
+- An answer that comes too late never changes what the call was allowed. For `ask_user` it can still be sent, as a normal message.
+- When it asks: first said "only when the tool asks each time", then for `view_images` whenever the path is outside the list. So "always allow" still asks
+  for such a path, and "deny" refuses without asking.
 - The server checks the folder again when the call runs, with links and short names resolved, against exactly what was allowed.
 - Seen in the user's picture: "Always allow" stands below the bar with the buttons, where it looks like it does not belong to them.
+
+### 4c. The model asks the user, and calls for attention
+- Asked for on 26 Dec 2026. A tool `ask_user`: a question with a free text, one choice or several, and "Other" with a box. The reply waits, and goes on with
+  the answer. It uses the same controls as 4b. The user can also decline. A flag turns the tool on or off, in general and for a chat.
+- **Attention**: a notification of the browser and a sound, for a question and for an approval that waits. Each has a switch. A click opens the chat.
+- **Only one tab does it.** The open tabs agree on one with the Web Locks API, and none does when the chat is in view and has the focus.
+- The browser asks for permission, so that is only requested when the user turns notifications on. Sound needs one click in the page before it can play.
+- A question from a chat in the background also shows in the chat list, as approvals do.
 
 ### 5. Controls for the model in LM Studio
 - Load and unload from the app, with context length, batch size, flash attention, experts and where the KV cache lives

@@ -3,6 +3,8 @@ import { api } from "./api";
 import { ChatServers } from "./ChatServers";
 import { ContextBreakdown, short } from "./ContextBreakdown";
 import { Icon, type IconName } from "./icons";
+import { titleOf } from "./JumpMarks";
+import { IconButton } from "./ui";
 import type { Chat, ChatSize, Message, Model, Server, ServerList } from "./types";
 
 function Row({ name, value }: { name: string; value: string | number | null | undefined }) {
@@ -29,9 +31,9 @@ function Section({ id, icon, title, value, under, children }: { id: string; icon
 }
 
 /** Everything about the open chat at a glance, with its tools within reach. */
-export function SessionView({ chat, path, model, size, onSave, onDetails, onCompact, onTools }: {
+export function SessionView({ chat, path, model, size, onSave, onDetails, onCompact, onTools, onGoTo, onUnpin }: {
   chat: Chat | null; path: Message[]; model?: Model; size: ChatSize | null;
-  onSave: (changes: Partial<Chat>) => Promise<boolean>; onDetails: () => void; onCompact?: () => void; onTools: () => void;
+  onSave: (changes: Partial<Chat>) => Promise<boolean>; onDetails: () => void; onCompact?: () => void; onTools: () => void; onGoTo: (id: string) => void; onUnpin: (m: Message) => void;
 }) {
   const [servers, setServers] = useState<Server[] | null>(null);
   const load = useCallback(() => { api<ServerList>("GET", "/servers").then((l) => setServers(l.servers.filter((s) => s.enabled)), () => {}); }, []);
@@ -44,6 +46,7 @@ export function SessionView({ chat, path, model, size, onSave, onDetails, onComp
   const written = path.reduce((n, m) => n + (m.role === "assistant" ? m.usage?.completion_tokens ?? 0 : 0), 0);
   const calls = path.reduce((n, m) => n + m.parts.filter((p) => p.type === "tool").length, 0);
   const last = size?.last;
+  const pins = path.filter((m) => m.pinned);
   const used = size?.context_length ? (size.tokens / size.context_length) * 100 : null;
   return (
     <div className="page session">
@@ -68,6 +71,15 @@ export function SessionView({ chat, path, model, size, onSave, onDetails, onComp
             <Row name="Read" value={last.prompt_tokens && `${last.prompt_tokens.toLocaleString()} tokens`} />
             <Row name="Written" value={`${last.completion_tokens.toLocaleString()} tokens`} />
           </dl>
+        </Section>
+      )}
+      {pins.length > 0 && (
+        <Section id="pins" icon="pin" title="Pinned" value={pins.length}>
+          <ul className="kept-list">
+            {pins.map((m) => (
+              <li key={m.id}><button type="button" title="Go to this message" onClick={() => onGoTo(m.id)}>{titleOf(m)}</button><IconButton icon="close" size={12} label="Unpin" onClick={() => onUnpin(m)} /></li>
+            ))}
+          </ul>
         </Section>
       )}
       {chat && (

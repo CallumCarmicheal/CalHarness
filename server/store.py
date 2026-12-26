@@ -252,6 +252,7 @@ def _message(row: sqlite3.Row) -> dict[str, Any]:
     message = dict(row)
     for key in JSON_FIELDS:
         message[key] = json.loads(message[key]) if message[key] else None
+    message["pinned"] = bool(message["pinned"])
     return message
 
 
@@ -292,7 +293,7 @@ def insert_message(c: Conn, message: dict[str, Any]) -> None:
 
 
 def update_message(c: Conn, message_id: str, **fields: Any) -> dict[str, Any]:
-    allowed = JSON_FIELDS | {"status", "error", "model", "recap"}
+    allowed = JSON_FIELDS | {"status", "error", "model", "recap", "pinned"}
     for key, value in fields.items():
         if key not in allowed:
             raise Invalid(f"Unknown message field: {key}")
@@ -493,7 +494,7 @@ def branch_chat(c: Conn, message_id: str) -> dict[str, Any]:
     for old in path:
         status = "stopped" if old["status"] == "streaming" else old["status"]
         copy = add_message(c, chat["id"], parent, old["role"], settle(old["parts"]), status=status, model=old["model"])
-        update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"], extras=[e for e in old["extras"] or [] if e["status"] == "done"] or None, compact=old["compact"])
+        update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"], extras=[e for e in old["extras"] or [] if e["status"] == "done"] or None, compact=old["compact"], pinned=old["pinned"])
         parent = copy["id"]
     return get_chat(c, chat["id"])
 

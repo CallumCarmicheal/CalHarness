@@ -237,6 +237,8 @@ async def completions(request: Request):
         }.get(behaviour, rest)
     elif "think field" in prompt:
         reasoning = "First I consider the question."
+    elif "This chat is getting too long" in prompt and "slow notes" in json.dumps(messages):
+        reasoning = "The lamp matters most, and how tall it is."
     elif "long thoughts" in prompt:
         tagged = "<think>" + " ".join(f"Thought {i}. The lamp turned slowly over the water while the keeper wrote." for i in range(1, 13)) + "</think>\n\n"
     elif "think tag" in prompt:

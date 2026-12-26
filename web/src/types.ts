@@ -69,7 +69,8 @@ export type Message = {
   /** What the user could say next. */
   suggestions: string[] | null;
   /** Notes for the model in place of this message and all above it. */
-  compact: { text: string; model: string; at: number; auto: boolean; edited?: boolean; /** How many messages they stand for. */ messages: number; before: number; after: number } | null;
+  compact: { text: string; model: string; at: number; auto: boolean; edited?: boolean; /** How many messages they stand for. */ messages: number; before: number; after: number; /** What the model thought first. */ thought?: string; seconds?: number } | null;
+  /** Always sent as it is. */ pinned: boolean;
   form_state: Record<string, Record<string, unknown>> | null;
   created_at: number;
   phase?: "waiting" | "thinking" | "writing" | "calling" | "approval" | "tool" | "compacting";
@@ -190,12 +191,18 @@ export type ChatSize = { /** Old messages become notes when it gets full. */ com
 
 export type SearchHit = { chat_id: string; title: string; messages: { id: string; role: string; snippet: string }[] };
 
+export type LiveNotes = {
+  phase: "reading" | "thinking" | "writing"; thought: string; text: string; messages: number; before: number; auto: boolean; model: string;
+  /** How long it had taken, and when the page was told. */ seconds: number; at: number;
+};
+
 export type ServerEvent =
-  | { type: "state"; chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; /** Notes are being written. */ compacting: boolean }
+  | { type: "state"; chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; /** The notes that are being written. */ compacting: Omit<LiveNotes, "at"> | null }
   | { type: "delta"; message_id: string; index: number; kind: "text" | "reasoning"; text: string }
   | { type: "part"; message_id: string; index: number; part: Part }
   | { type: "phase"; message_id: string; phase: Message["phase"]; reading?: Reading }
   | { type: "size"; message_id: string; size: LiveSize }
+  | { type: "notes"; kind: "text" | "reasoning" | "retag"; text: string }
   | { type: "notice"; message_id: string; text: string }
   | { type: "deleted" };
 

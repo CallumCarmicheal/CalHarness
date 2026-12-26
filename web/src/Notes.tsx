@@ -9,8 +9,8 @@ import { ago } from "./unread";
 type Attempt = (work: Promise<unknown>) => Promise<boolean>;
 
 /** Where the model stops seeing the messages themselves. Everything above this line is replaced by notes for it. */
-export function NotesLine({ message, current, busy, attempt, onNotice }: {
-  message: Message; /** Newer notes further down have replaced these otherwise. */ current: boolean; busy: boolean; attempt: Attempt; onNotice: (text: string) => void;
+export function NotesLine({ message, current, busy, attempt, onNotice, onSide }: {
+  message: Message; /** Newer notes further down have replaced these otherwise. */ current: boolean; busy: boolean; attempt: Attempt; onNotice: (text: string) => void; /** Opens them in the sidebar, with what the model thought. */ onSide: () => void;
 }) {
   const notes = message.compact!;
   const [open, setOpen] = useState(false);
@@ -37,6 +37,7 @@ export function NotesLine({ message, current, busy, attempt, onNotice }: {
               <>
                 {current && <button type="button" disabled={busy} onClick={() => setDraft(notes.text)}>Edit</button>}
                 <button type="button" disabled={busy} onClick={remove}>{current ? "Send the messages again" : "Remove"}</button>
+                <button type="button" onClick={onSide}>Open at the side</button>
                 <small>{notes.edited ? "Edited by you" : `Written by the model ${ago(notes.at)}`}</small>
               </>
             ) : (
@@ -53,11 +54,12 @@ export function NotesLine({ message, current, busy, attempt, onNotice }: {
 }
 
 /** While the notes are written after a reply. A new message stops it. */
-export function WritingNotes({ onStop }: { onStop: () => void }) {
+export function WritingNotes({ onStop, onWatch }: { /** Not while a reply waits for them. */ onStop?: () => void; onWatch: () => void }) {
   return (
     <div className="writing-notes" role="status">
       <Icon name="layers" size={14} /><span className="shimmer">Compacting: writing notes on the older messages</span>
-      <button type="button" className="link" onClick={onStop}>Cancel</button>
+      <button type="button" className="link" onClick={onWatch}>Watch</button>
+      {onStop && <button type="button" className="link" onClick={onStop}>Cancel</button>}
     </div>
   );
 }

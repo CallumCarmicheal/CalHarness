@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { applyDelta } from "./tree";
-import type { Chat, Message, Queued, ServerEvent } from "./types";
+import type { Chat, LiveNotes, Message, Queued, ServerEvent } from "./types";
 
-export type ChatState = { chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; compacting: boolean };
+export type ChatState = { chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; compacting: LiveNotes | null };
 
 type Handlers = { onNotice: (text: string) => void; onGone: () => void; onChange: () => void };
 
@@ -50,7 +50,7 @@ export function useChat(chatId: string | null, handlers: Handlers) {
             chat: event.chat,
             running: event.running,
             queue: event.queue,
-            compacting: event.compacting,
+            compacting: event.compacting && { ...event.compacting, at: Date.now() },
             // Keep unchanged messages as the same objects, so only real changes re-render.
             messages: event.messages.map((message) => {
               const m = message.reading ? { ...message, reading: { ...message.reading, at: Date.now() } } : message;
@@ -67,7 +67,13 @@ export function useChat(chatId: string | null, handlers: Handlers) {
           patch(event.message_id, (m) => ({ ...m, parts: Object.assign([...m.parts], { [event.index]: event.part }) }));
         else if (event.type === "phase") patch(event.message_id, (m) => ({ ...m, phase: event.phase, reading: event.reading && { ...event.reading, at: Date.now() } }));
         else if (event.type === "size") patch(event.message_id, (m) => ({ ...m, size: event.size }));
-        else if (event.type === "notice") latest.current.onNotice(event.text);
+        else if (event.type === "notes") {
+          const n = current?.compacting;
+          if (!current || !n) return;
+          current = { ...current, compacting: event.kind === "retag" ? { ...n, thought: n.thought + n.text, text: "" }
+            : event.kind === "text" ? { ...n, phase: "writing", text: n.text + event.text } : { ...n, phase: "thinking", thought: n.thought + event.text } };
+          draw();
+        } else if (event.type === "notice") latest.current.onNotice(event.text);
         else if (event.type === "deleted") latest.current.onGone();
       };
       source.onerror = async () => {

@@ -283,3 +283,11 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 ## Files of messages
 - An image is stored once under a name made from its content, so forks and copies share it. `Api.tidy` surrounds everything that takes something away, and
   deletes images that no message, queued message, running reply or unsent draft uses any more. `delete_unused_files` turns that off, also at the start.
+
+## Pinned messages and watching the notes
+- `messages.pinned`. A pinned message is sent in its own place for as long as that is sent. Once notes stand for it, or it is left out, `Request.lead` puts
+  it word for word before the notes, so it is never sent twice. The order is system, pinned, notes, later messages. New notes do not change what is above them.
+- Pinning an old message changes the start of the prompt, so the model reads the chat once more.
+- Pinned messages do not count as room that notes can win. If they leave no room for the question, the reply fails and says to unpin some.
+- While notes are written, `Compactor.live` holds the phase, the thoughts and the text. The state has all of it, and `notes` events bring what is new, so a
+  page that is opened later shows the same. The thoughts are kept with the notes and are never sent to the model.

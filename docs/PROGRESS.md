@@ -46,3 +46,5 @@
   **Not run after the last changes: every test that involves Forge, as the user asked.**
 - [x] Tenth round (26 Dec 2026): chats of a thousand messages stay light and do not move by themselves, the user's messages are markdown and fold when long,
   stored images go when nothing uses them, tidier thumbnails, "Compact" in place of "Make room". Tested against the fake LM Studio in Edge only.
+- [x] Eleventh round (26 Dec 2026): messages can be pinned so that the model always gets them word for word, and the notes can be watched in the sidebar while
+  they are written, with the thoughts. Tested against the fake LM Studio in Edge only.

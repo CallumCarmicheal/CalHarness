@@ -8,13 +8,16 @@ It can also search the old messages, so what the notes missed is not lost.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from . import context, store
 from .attachments import with_id
 from .llm import LLMError
+from .prompt import build_messages
 from .tools import Tool, ToolError, ToolResult
 
 if TYPE_CHECKING:
@@ -29,7 +32,7 @@ LISTED = 40  # Files the model is told about.
 
 ASK = """This chat is getting too long for you, so its messages {upto} will be replaced by notes that you write now. You will carry on from these notes and the messages after them, so write down what you need.
 
-{old}Use these headings and leave out one with nothing under it:
+{old}{pins}Use these headings and leave out one with nothing under it:
 ## What the user wants
 Goals, wishes and instructions that still count, close to the user's own words. Also what they corrected or did not like.
 ## What happened
@@ -45,6 +48,10 @@ OLD = """The chat starts with earlier notes. Bring those up to date:
 - Take over what is still true, in the same words. Do not shorten something only because it is old.
 - Add what is new in the messages after them.
 - Correct what has changed, and leave out only what is done with and will not matter again.
+
+"""
+PINS = """The user pinned some messages. You will keep getting those word for word, so do not copy them into the notes. They start with:
+{starts}
 
 """
 ROUNDS = 4  # A chat that does not fit at once gets its notes in pieces, each from the last notes and the next messages.
@@ -76,6 +83,31 @@ def _listed(covered: list[dict[str, Any]]) -> list[str]:
             if e.get("shared", True) and e["status"] == "done":
                 out += [f"- Image {url}: made with {e['title']}" for url in e["images"]]
     return out[-LISTED:]
+
+
+def numbered(messages: list[dict[str, Any]], after: int = 0) -> list[tuple[int, dict[str, Any]]]:
+    """The pinned ones among these, with their place in the chat."""
+    return [(after + i, m) for i, m in enumerate(messages, 1) if m.get("pinned")]
+
+
+def pin_parts(pins: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]]:
+    """Pinned messages that are not sent in their own place any more. They come before the notes, so that new notes do not change what is above them."""
+    out: list[dict[str, Any]] = []
+    for number, m in pins:
+        said = []
+        for p in m["parts"]:
+            if p["type"] == "text" and p["text"].strip():
+                said.append(p["text"].strip())
+            elif p["type"] == "file":
+                said.append(f"[Attached file {p['name']}]\n{p['text']}")
+            elif p["type"] == "tool":
+                said.append(f"[You called {p['name']} with {json.dumps(p.get('args') or {}, ensure_ascii=False)} and got: {p.get('result') or 'nothing'}]")
+        who = "the user wrote" if m["role"] == "user" else "you wrote"
+        out.append({"type": "context", "pins": True, "text": f"Message {number}, pinned. In it {who}:\n\n" + "\n\n".join(said)})
+        out += [p for p in m["parts"] if p["type"] == "image"]
+    if out:
+        out.insert(0, {"type": "context", "pins": True, "text": "The user pinned the following earlier messages, so you always get them word for word. They are not new, and need no answer now."})
+    return out
 
 
 def note(path: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -177,6 +209,7 @@ class Compactor:
     def __init__(self, agent: Agent):
         self.agent = agent
         self.active: set[str] = set()  # Chats that are being shortened now.
+        self.live: dict[str, dict[str, Any]] = {}  # The notes that are being written, for whoever is watching.
         self.failed: dict[str, int] = {}  # Length of the chat when it did not work, so that it is not tried after every reply.
 
     def full(self, request: Request, tokens: float) -> bool:
@@ -214,15 +247,18 @@ class Compactor:
         if not (plan := await asyncio.to_thread(self._plan, request, auto)):
             return False
         cut, end = plan
+        done, tokens, started = len(path) - len(request.path) + cut, request.tokens, time.monotonic()
+        before = tokens(0, len(request.path))
+        live = self.live[chat_id] = {"phase": "reading", "thought": "", "text": "", "messages": done, "before": round(before), "auto": auto, "model": request.body["model"], "started": started}
         self.active.add(chat_id)
         await self.agent.publish_state(chat_id)
         try:
-            text = await self._ask(request, cut, end)
-            done, tokens = len(path) - len(request.path) + cut, request.tokens
-            before = tokens(0, len(request.path))
+            text = await self._ask(request, cut, end, lambda kind, value: self._tell(chat_id, live, kind, value))
+            pins = context.request_tokens(build_messages([{"role": "user", "parts": pin_parts(numbered(path[:done]))}], ""), []) if any(m.get("pinned") for m in path[:done]) else 0
             compact = {
                 "text": text, "model": request.body["model"], "at": store.now(), "auto": auto, "messages": done, "before": round(before),
-                "after": round(tokens(cut, len(request.path), notes=False) + context.estimate_tokens(text) * request.scale),
+                "after": round(tokens(cut, len(request.path), notes=False) + (pins + context.estimate_tokens(text)) * request.scale),
+                "thought": live["thought"].strip()[:200_000], "seconds": round(time.monotonic() - started),
             }
 
             def save(c):
@@ -237,7 +273,23 @@ class Compactor:
             raise
         finally:
             self.active.discard(chat_id)
+            self.live.pop(chat_id, None)
             await self.agent.publish_state(chat_id)
+
+    def watched(self, chat_id: str) -> dict[str, Any] | None:
+        """What was written so far, for a page that opens now."""
+        live = self.live.get(chat_id)
+        return live and {**{k: v for k, v in live.items() if k != "started"}, "seconds": round(time.monotonic() - live["started"], 1)}
+
+    def _tell(self, chat_id: str, live: dict[str, Any], kind: str, value: str) -> None:
+        if kind == "retag":  # It was a thought all along.
+            live["thought"], live["text"], value = live["thought"] + live["text"], "", ""
+        elif kind in ("text", "reasoning"):
+            live["phase"], key = ("writing", "text") if kind == "text" else ("thinking", "thought")
+            live[key] += value
+        else:
+            return
+        self.agent.publish(chat_id, {"type": "notes", "kind": kind, "text": value})
 
     def _plan(self, request: Request, auto: bool) -> tuple[int, int] | None:
         """Where the notes end, up to where the model reads to write them."""
@@ -256,16 +308,18 @@ class Compactor:
             return None
         end = fitting[-1]
         cut = min(cut, end)
-        if auto and request.tokens(0, cut) - base < length * WORTH:
+        # Pinned messages stay, so they win nothing. Counting them would write new notes after every reply.
+        if auto and request.tokens(0, cut) - request.tokens(cut, cut) < length * WORTH:
             return None
         return cut, end
 
-    async def _ask(self, request: Request, cut: int, end: int) -> str:
+    async def _ask(self, request: Request, cut: int, end: int, tell: Callable[[str, str], None]) -> str:
         length = request.context_length or 10**9
         first = " ".join(" ".join(p["text"] for p in request.path[cut]["parts"] if p["type"] == "text").split())[:80] if cut < end else ""
+        starts = [f'- "{" ".join(" ".join(p["text"] for p in m["parts"] if p["type"] == "text").split())[:80]}"' for _, m in [*request.pins, *numbered(request.path[:cut])]]
         question = ASK.format(
             upto=f'before the user\'s message that starts with "{first}"' if first else "so far",
-            old=OLD if request.note else "", words=max(150, min(2000, length // 45)),
+            old=OLD if request.note else "", pins=PINS.format(starts="\n".join(starts)) if starts else "", words=max(150, min(2000, length // 45)),
         )
         messages = await asyncio.to_thread(request.messages, 0, end, self.agent.loader(request))
         body = {**request.body, "temperature": 0.3, "max_tokens": round(max(500, min(8000, length - request.tokens(0, end) - 300))),
@@ -274,6 +328,7 @@ class Compactor:
         started = time.monotonic()
         async with asyncio.timeout(SECONDS):
             async for kind, value in self.agent.llm.stream(request.url, body, "Compaction"):
+                tell(kind, value)
                 if kind == "text":
                     text += value
                 elif kind == "retag":

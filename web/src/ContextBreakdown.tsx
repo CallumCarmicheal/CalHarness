@@ -2,7 +2,7 @@ import type { ChatSize, LiveSize } from "./types";
 
 const TONES = ["var(--accent)", "var(--f)", "var(--n)", "var(--t)", "var(--s)", "var(--k)"];
 /** Each group keeps its colour, whichever others are there. */
-const NAMES = ["Your messages", "Replies", "Tool calls and results", "Tools", "Files", "Images", "Visual instructions", "Your system prompt", "App instructions", "Plugins", "Notes from tool servers", "Draft", "Notes about earlier messages", "Thoughts"];
+const NAMES = ["Your messages", "Replies", "Tool calls and results", "Tools", "Files", "Images", "Visual instructions", "Your system prompt", "App instructions", "Plugins", "Notes from tool servers", "Draft", "Notes about earlier messages", "Thoughts", "Pinned messages"];
 const NEW = "New in this reply";
 export const tone = (name: string) => {
   if (name === NEW) return "var(--text)";

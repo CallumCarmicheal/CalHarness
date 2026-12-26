@@ -228,3 +228,95 @@ def test_old_messages_can_be_searched(client, requests):
     assert "No earlier message" in look('{"words": "submarine"}') and "from 1 to" in look('{"message": 99}') and "Give words" in look("{}")
     tools = json.dumps(requests[-1]["tools"])
     assert "search_earlier_messages" in tools and "read_attachment" not in tools
+
+
+def test_pinned_messages_stay_word_for_word_in_front_of_the_notes(client, requests):
+    on(client, ui_mode="off", compact=False)
+    chat = client.new_chat()
+    for text in ("the secret colour is teal", "how are you", "a third thing", "a fourth thing"):
+        client.send(chat, text)
+    path = path_of(client.state(chat))
+    pin = lambda m, pinned=True: client.call("PUT", f"/api/messages/{m['id']}/pin", {"pinned": pinned})  # noqa: E731
+    pin(path[0])
+    client.send(chat, "still in its place")
+    assert sent_text(requests[-1]).count("the secret colour is teal") == 2  # The question and the reply that repeats it. Nothing is added.
+    assert client.call("POST", f"/api/chats/{chat}/compact")
+    wait_for(lambda: noted(client, chat))
+    asked = next(r for r in requests if "getting too long" in sent_text(r))
+    assert "do not copy them into the notes" in sent_text(asked) and '- \\"the secret colour is teal' in sent_text(asked)
+    client.send(chat, "after the notes")
+    first = str(requests[-1]["messages"][1]["content"] if requests[-1]["messages"][0]["role"] == "system" else requests[-1]["messages"][0]["content"])
+    assert first.index("Message 1, pinned") < first.index("the secret colour is teal") < first.index("were replaced by notes")
+    assert sent_text(requests[-1]).count("the secret colour is teal") == 1
+    # Pinned afterwards, from behind the notes, also a reply.
+    pin(path[3])
+    client.send(chat, "once more")
+    sent = sent_text(requests[-1])
+    assert "Message 4, pinned. In it you wrote" in sent and sent.index("Message 1, pinned") < sent.index("Message 4, pinned")
+    assert "Pinned messages" in [g["name"] for g in client.call("GET", f"/api/chats/{chat}/size")["groups"]]
+    fork = client.call("POST", f"/api/messages/{path_of(client.state(chat))[-1]['id']}/branch")["id"]
+    assert [m["pinned"] for m in path_of(client.state(fork))][:4] == [True, False, False, True]
+    back = client.http.post("/api/chats/import", json=client.http.get(f"/api/chats/{chat}/export.json").json()).json()["id"]
+    assert [m["pinned"] for m in path_of(client.state(back))][:4] == [True, False, False, True]
+    pin(path[0], False)
+    client.send(chat, "and again")
+    assert "the secret colour is teal" not in sent_text(requests[-1])
+    client.call("PUT", f"/api/messages/{path[0]['id']}/pin", {"pinned": "yes"}, expect=400)
+
+
+def test_a_pinned_message_is_sent_when_the_oldest_are_left_out(client, requests):
+    on(client, ui_mode="off", compact=False)
+    chat = client.new_chat()
+    client.send(chat, "remember the word marzipan")
+    first = path_of(client.state(chat))[0]
+    fill(client, chat, 4)
+    assert "remember the word marzipan" not in sent_text(requests[-1])
+    client.call("PUT", f"/api/messages/{first['id']}/pin", {"pinned": True})
+    client.send(chat, "what was the word")
+    assert "remember the word marzipan" in sent_text(requests[-1])
+
+
+def test_the_notes_can_be_watched_while_they_are_written(client):
+    on(client, ui_mode="off", compact=False)
+    chat = client.new_chat()
+    for text in ("slow notes for the lamp", "how tall is it", "and which colour"):
+        client.send(chat, text)
+    client.call("POST", f"/api/chats/{chat}/compact")
+    live = wait_for(lambda: (now := client.state(chat)["compacting"]) and now["phase"] == "writing" and len(now["text"]) > 10 and now)
+    assert live["thought"].startswith("The lamp matters") and live["messages"] == 4 and live["seconds"] >= 0 and "started" not in live
+    # A page that opens now gets all of it, and then the rest in order.
+    text = ""
+    for event in client.events(chat, lambda e: e["type"] == "state" and not e["compacting"]):
+        if event["type"] == "state" and event["compacting"]:
+            text = event["compacting"]["text"]
+        elif event["type"] == "notes" and event["kind"] == "text":
+            text += event["text"]
+    [holder] = noted(client, chat)
+    assert text.strip() == holder["compact"]["text"] and holder["compact"]["thought"].startswith("The lamp matters")
+
+
+def test_large_pinned_messages_do_not_cause_new_notes_every_time(client, requests):
+    on(client, ui_mode="off")
+    chat = client.new_chat()
+    client.send(chat, f"first {LONG}")
+    settled(client, chat)
+    for m in path_of(client.state(chat)):
+        client.call("PUT", f"/api/messages/{m['id']}/pin", {"pinned": True})
+    fill(client, chat, 3)
+    before = len(noted(client, chat))
+    asked = sum("getting too long" in sent_text(r) for r in requests)
+    for i in range(3):
+        client.send(chat, f"short {i}")
+        settled(client, chat)
+    assert sum("getting too long" in sent_text(r) for r in requests) <= asked + 1 and len(noted(client, chat)) <= before + 1
+
+
+def test_too_much_pinned_is_said_clearly(client):
+    on(client, ui_mode="off", compact=False)
+    chat = client.new_chat()
+    for i in range(5):
+        client.send(chat, f"part {i} {LONG}")
+        for m in path_of(client.state(chat)):
+            client.call("PUT", f"/api/messages/{m['id']}/pin", {"pinned": True})
+    last = path_of(client.state(chat))[-1]
+    assert last["status"] == "error" and "Unpin some of them" in last["error"]

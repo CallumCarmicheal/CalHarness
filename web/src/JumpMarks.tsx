@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Message } from "./types";
 
-type Stop = { id: string; mine: boolean; text: string; /** The model has notes on this one and all before it. */ notes: boolean };
+type Stop = { id: string; mine: boolean; text: string; /** The model has notes on this one and all before it. */ notes: boolean; pinned: boolean };
 const MARK = 7; // Height of one with the space below it, in px. As in styles.css.
 const EDGE = 2; // This many marks at each end move the strip along when the mouse is on them.
 
@@ -34,7 +34,7 @@ function findTitle({ role, parts, status }: Message): string {
 
 /** Marks at the edge of the chat, one for each message. Pointing at them lists the messages by their first line. */
 export function JumpMarks({ path, limit, scroller, onJump }: { /** Marks at once. Never more than fit. */ limit: number; path: Message[]; scroller: RefObject<HTMLDivElement | null>; onJump: (id: string) => void }) {
-  const stops = useMemo<Stop[]>(() => path.map((m) => ({ id: m.id, mine: m.role === "user", text: titleOf(m), notes: !!m.compact })), [path]);
+  const stops = useMemo<Stop[]>(() => path.map((m) => ({ id: m.id, mine: m.role === "user", text: titleOf(m), notes: !!m.compact, pinned: m.pinned })), [path]);
   const [current, setCurrent] = useState(0);
   const [open, setOpen] = useState(false);
   const [fits, setFits] = useState(40);
@@ -133,12 +133,12 @@ export function JumpMarks({ path, limit, scroller, onJump }: { /** Marks at once
           if ((e.nativeEvent as PointerEvent).pointerType === "mouse") { onJump(stops[Math.min(point(e.clientY), stops.length - 1)].id); }
           setOpen(true);
         }}>
-        {stops.slice(first, first + count).map((s, n) => <i key={n} className={`${s.mine ? "mine" : ""} ${first + n <= lastNotes ? "past" : ""} ${first + n === current ? "on" : ""} ${n === at ? "aimed" : ""}`} />)}
+        {stops.slice(first, first + count).map((s, n) => <i key={n} className={`${s.mine ? "mine" : ""} ${first + n <= lastNotes ? "past" : ""} ${first + n === current ? "on" : ""} ${n === at ? "aimed" : ""} ${s.pinned ? "kept" : ""}`} />)}
       </button>
       {open && (
         <ol>
           {stops.map((s, i) => (
-            <li key={s.id} className={`${s.mine ? "mine" : ""} ${s.notes ? "noted" : ""} ${i === aim ? "aimed" : ""}`}>
+            <li key={s.id} className={`${s.mine ? "mine" : ""} ${s.notes ? "noted" : ""} ${s.pinned ? "kept" : ""} ${i === aim ? "aimed" : ""}`}>
               <button type="button" aria-current={i === current ? "true" : undefined} title={s.text} onClick={() => { onJump(s.id); setOpen(false); }}><i /><span>{s.text}</span></button>
             </li>
           ))}
