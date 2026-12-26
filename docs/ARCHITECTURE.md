@@ -65,6 +65,8 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
   To add an option: a field there, a control in `AppearancePage.tsx`, and a variable or `data-` attribute used by `styles.css`.
 - `themes.ts` has ten colours for each side of a theme. `colours()` works out all others and moves text and code colours
   until they can be read on every surface, so an odd accent cannot make text vanish. `themes.test.ts` checks every theme.
+- The theme `own` takes four colours per side from `appearance.own`, and `darkTheme` replaces the theme on the dark side. `ColourPicker.tsx` is the only way to choose a colour: a wheel in a
+  popover, with the colours the user keeps (`appearance.colours`). Patterns behind the chat are CSS on `main`, by `data-backdrop`.
   Code (`Code.tsx`, `highlight.ts`), OpenUI's CodeBlock and its charts (`look.ts`) take their colours from the same place.
 - The right sidebar is `Inspector.tsx`. A new view is a line in `VIEWS`, and what it shows in `App.tsx`. A visual reply opened
   beside the chat uses the same place. Dialogs are for the settings, confirming, large pictures, new titles and "What the model sees".
@@ -133,7 +135,7 @@ No AI attribution in commits, ever. A global hook enforces it; never bypass it.
 - The sidebar's Appearance view reuses `AppearanceGroups` and `StepsSettings`, so both places always match.
 - `ContextMenu.tsx`: call the function from `MenuContext` with the event and the items. The browser's own menu stays for
   links, pictures, fields and selected text, and with Shift held.
-- Every menu, also those of buttons, is a `ContextMenu`. `dataMenu.ts` has the ones for tables and charts. `openuiLibrary.tsx`
+- Every menu, also those of buttons, is a `ContextMenu`. `dataMenu.ts` has the ones for tables, charts and all other parts of a visual reply. Charts are matched by the order in which the library draws them, which for slices is by size. `openuiLibrary.tsx`
   wraps every OpenUI component whose name ends in "Chart", so its data comes from what the model wrote. What is under the pointer
   is found by colour: each mark has the colour of its series, in the order of the data.
 - `ModelPicker.tsx` is the list of models. With no chosen model, page and server use the same rule: the default model, the one that
@@ -414,6 +416,9 @@ that are asked about even when edits are allowed. Codex relies on a sandbox of t
 - **Access** are three flags, any of the letters r, w and x, and none brings another along. Those of the mount (`mounts.access`) are what a new chat in it starts with.
   Each chat then has its own (`chats.access`, by mount), so a later change of the mount does not reach chats that exist. `NEEDS` in `files.py` says what each tool
   needs; an edit needs r and w, because it finds out what is in the file. An agent never has more than its chat.
+- **What a place hands down**: `folders.access`, `folders.system_prompt` and `mounts.system_prompt` are NULL until the user sets them. Then the nearest one counts: folder, the
+  folders around it, mount, workspace, general settings (`workspaces.place_access`, `store.settings_for`; on the page `inherited` in `Access.tsx`). Access counts for new chats only, a prompt
+  from the next message on. A folder that goes to another mount, or whose mount goes, loses its access: it was meant for other files. Changing it takes the same rights as changing the mount.
 - **Asking for a folder**: a chat that lies in no mount starts with no access at all. When a call needs a flag that is missing, `Files.ask` puts that into the question: only this time,
   or for this chat. A full path outside all mounts can be asked for in the same way; the folder of the file is then opened, and kept in `chats.access` by its path. The tools and
   the text about mounts do not change with the flags, so a yes in the middle of a chat does not make the model read everything again. Taken out of a mount, or moved to another

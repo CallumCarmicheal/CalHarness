@@ -56,7 +56,7 @@ open to change; the rest is what the user described.
 users(id, name, password_hash NULL, created_at)
 workspaces(id, name, position, settings, created_at)
 workspace_users(workspace_id, user_id, role)       -- owner or member; one owner at first
-mounts(id, workspace_id, path, name, position, access)   -- access: any of r, w and x
+mounts(id, workspace_id, path, name, position, access, system_prompt)   -- access: any of r, w and x
 folders(id, workspace_id, mount_id NULL, parent_id NULL, name, position)
 chats + workspace_id, mount_id NULL, folder_id NULL, parent_chat_id NULL, started_by_call NULL
 settings: split into app-wide, per user and per workspace

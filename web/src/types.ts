@@ -106,12 +106,12 @@ export type Sampling = Partial<Record<string, number>>;
 /** What the user decided about a tool. */
 export type Policy = "allow" | "ask" | "deny";
 /** A folder of this computer that belongs to a workspace. `access` is any of the letters r, w and x, and what new chats start with. */
-export type Mount = { id: string; name: string; path: string; access: string };
-/** Only sorts chats. */
+export type Mount = { id: string; name: string; path: string; access: string; /** Null: that of the workspace. */ system_prompt: string | null };
 /** What a user may do with something. */
 export type Level = "read" | "interact" | "full" | "own";
 export type Person = { id: string; name: string; /** Runs the app. */ admin: boolean; /** May use its files, programs and tool servers. */ computer: boolean; has_password: boolean };
-export type ChatFolder = { level?: Level; id: string; mount_id: string | null; parent_id: string | null; name: string };
+/** Sorts chats. What is null comes from the folder around it, or else the mount, or else the workspace. */
+export type ChatFolder = { level?: Level; id: string; mount_id: string | null; parent_id: string | null; name: string; access: string | null; system_prompt: string | null };
 export type Workspace = {
   /** Empty when only something in it is shared. */ level: Level | ""; /** Null when it is yours. */ owner: string | null; has_password: boolean; /** Its password was not given yet. */ locked: boolean;
   id: string; name: string; system_prompt: string | null; mounts: Mount[]; folders: ChatFolder[] };

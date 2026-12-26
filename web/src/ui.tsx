@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { MenuContext, type MenuItem } from "./ContextMenu";
 import { Icon, type IconName } from "./icons";
 import { sectionInfo } from "./sections";
@@ -145,4 +145,19 @@ export function Slider({ label, value, min, max, step = 1, show, onChange }: {
 /** An image that opens large: `PictureViewer` takes the click. */
 export function Picture({ src, alt }: { src: string; alt: string }) {
   return <button type="button" className="picture" title="Open large"><img src={src} alt={alt} /></button>;
+}
+
+/** Between a result and its code. The other one can be much shorter, so its start is shown when that was scrolled past. */
+export function useShowCode() {
+  const block = useRef<HTMLElement>(null);
+  const [showCode, setShowCode] = useState(false);
+  const turned = useRef(false);
+  useLayoutEffect(() => {
+    if (!turned.current) return;
+    turned.current = false;
+    let scroller = block.current?.parentElement;
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    if (scroller && block.current!.getBoundingClientRect().top < scroller.getBoundingClientRect().top) block.current!.scrollIntoView({ block: "start", behavior: "instant" });
+  }, [showCode]);
+  return { block, showCode, setShowCode: (next: boolean) => { turned.current = true; setShowCode(next); } };
 }

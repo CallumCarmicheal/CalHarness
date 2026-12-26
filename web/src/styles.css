@@ -511,8 +511,9 @@ dl { display: grid; gap: 7px; margin: 0; }
 .markdown blockquote { padding-left: 16px; border-left: 3px solid var(--line); color: var(--muted); }
 .markdown code { font: 0.9em/1.55 var(--code-font); }
 .markdown :not(pre) > code { padding: 1px 5px; border-radius: 4px; background: var(--hover); }
-.code-block { margin: 0 0 0.9em; border: 1px solid var(--line); border-radius: var(--radius); background: var(--side); overflow: hidden; }
-.code-title { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 3px 5px 0 14px; color: var(--muted); font-size: var(--small); }
+/* With `hidden` its title could not stay in view. */
+.code-block { margin: 0 0 0.9em; border: 1px solid var(--line); border-radius: var(--radius); background: var(--side); overflow: clip; }
+.code-title { position: sticky; top: 0; z-index: 1; background: var(--side); display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 3px 5px 3px 14px; color: var(--muted); font-size: var(--small); }
 .code-title > span { margin-right: auto; }
 .code-title button:not(.icon-button) { padding: 2px 10px; color: var(--text); }
 .code-block pre { margin: 0; padding: 6px 14px 13px; overflow-x: auto; }
@@ -778,12 +779,17 @@ kbd { margin-left: 5px; font: inherit; font-size: 0.82em; opacity: 0.75; }
 .openui-block :is(input[class*="openui-"], textarea, .openui-select-trigger) { border-color: var(--line); background-color: var(--raised); }
 .openui-block .number { font-variant-numeric: tabular-nums; }
 .openui-block { position: relative; margin: 4px 0 14px; }
-/* Above the block, so they never lie on buttons in it. */
-.openui-block > .block-tools { position: absolute; bottom: 100%; right: 0; z-index: 2; display: flex; border-radius: 6px; background: var(--bg); opacity: 0; }
+/* Above the block, so they do not lie on buttons in it. The row has no height, and stays in view while a long block scrolls by. */
+.openui-block > .block-tools { position: sticky; top: 34px; z-index: 2; display: flex; align-items: flex-end; justify-content: flex-end; height: 0; opacity: 0; }
+.openui-block > .block-tools > * { flex: none; background-color: var(--bg); }
+.openui-block > .block-tools:has(> [aria-pressed="true"]) { opacity: 1; }
+.openui-block { scroll-margin-top: 40px; }
+/* Below those buttons, with the room above it filled. */
+.openui-block .code-title { top: 34px; box-shadow: 0 -34px 0 var(--side); }
 .openui-block:hover > .block-tools, .openui-block:focus-within > .block-tools { opacity: 1; }
 /* The frame has 2px around its content, for the ring around what has the focus. */
 .live-view { display: block; width: calc(100% + 4px); margin: 0 -2px; border: 0; background: none; }
-.side-panel .openui-block > .block-tools { opacity: 1; position: static; justify-content: flex-end; background: none; }
+.side-panel .openui-block > .block-tools { top: 0; height: auto; background: var(--bg); opacity: 1; }
 .block-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; padding: 8px 12px; border-radius: var(--radius); background: var(--warn); font-size: 0.93rem; }
 .block-notice details { flex-basis: 100%; }
 .block-notice ul { margin: 4px 0; padding-left: 20px; }
@@ -906,10 +912,7 @@ dialog:not(.sees, .import-dialog, .settings-dialog) > .dialog-body > header { po
 .palettes [aria-checked="true"], .swatches [aria-checked="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
 .swatches .own { background: conic-gradient(var(--k), var(--s), var(--n), var(--f), var(--t), var(--k)); }
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; padding: 3px; }
-.swatches > * { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; }
-.swatches input { overflow: hidden; background: none; cursor: pointer; }
-.swatches input::-webkit-color-swatch-wrapper { padding: 0; }
-.swatches input::-webkit-color-swatch { border: 2px dashed var(--muted); border-radius: 50%; }
+.swatches > button { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; }
 .check { display: flex; gap: 9px; align-items: baseline; }
 .check small { display: block; }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -1343,10 +1346,6 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .access-button b { font-weight: 400; opacity: 0.35; }
 .access-button b.on { opacity: 1; }
 .access .popover { right: auto; left: 0; }
-.access .popover ul { display: grid; gap: 14px; margin: 0 0 14px; padding: 0; list-style: none; }
-.access .popover li { display: grid; gap: 6px; }
-.access .popover strong { font-weight: 500; overflow-wrap: anywhere; }
-.access .popover strong small { margin-left: 9px; font-weight: 400; }
 .access .popover .hint { margin: 6px 0 0; }
 .mount-dialog .dialog-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .mount-dialog .hint { margin: 0; }
@@ -1407,7 +1406,6 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .slide button[aria-checked="true"] { color: var(--text); }
 .closed-to { opacity: 0.45; }
 @media (prefers-reduced-motion: reduce) { .slide::before { transition: none; } }
-.access .popover strong > svg { margin-right: 7px; color: var(--muted); vertical-align: -2px; }
 /* --- users --- */
 .gate { display: grid; place-content: center; gap: 14px; min-height: 100dvh; padding: 24px; text-align: center; }
 .gate h1 { margin: 0; font-size: 1.7rem; font-weight: 600; }
@@ -1521,3 +1519,84 @@ dialog.spotlight[open] { display: grid; grid-template: auto minmax(0, 1fr) auto 
 .library-summary { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--radius); background: var(--raised); }
 .library-summary p { margin: 0; }
 .describing { display: flex; align-items: center; gap: 9px; }
+.access .popover { width: 420px; padding: 6px; }
+.access .popover > header { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 10px; }
+.access .popover h3 { margin: 0; }
+.access .popover > .hint { margin: 6px 10px 8px; }
+.access .popover ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.access .popover li { border: 1px solid transparent; border-radius: var(--radius); }
+.access .popover li.open { border-color: var(--line); background: color-mix(in oklab, var(--raised) 60%, transparent); }
+.access .popover li > code { display: block; padding: 0 12px 6px 38px; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
+.access-row { display: flex; align-items: center; padding-right: 4px; }
+.access-row > button:first-child { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px 8px 12px; border: 0; background: none; text-align: left; }
+.access-row > button:first-child > svg { flex: none; color: var(--accent); }
+.access-row > button:first-child > svg:last-child { color: var(--muted); }
+.access-row span { display: grid; flex: 1; min-width: 0; }
+.access-row :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.access-row b { font-weight: 550; }
+.access-row small { color: var(--muted); }
+.flag-rows { display: grid; }
+.flag-rows button { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; text-align: left; }
+.flag-rows button:hover:not(:disabled) { background: var(--hover); }
+.flag-rows button > svg { flex: none; align-self: start; margin-top: 3px; color: var(--muted); }
+.flag-rows button[aria-pressed="true"] > svg { color: var(--accent); }
+.flag-rows button > span { display: grid; flex: 1; min-width: 0; }
+.flag-rows b { font-weight: 500; }
+.flag-rows small { color: var(--muted); }
+.toggle { flex: none; width: 34px; height: 20px; border-radius: 10px; background: var(--line); }
+.toggle::before { content: ""; display: block; width: 14px; height: 14px; margin: 3px; border-radius: 50%; background: var(--text); transition: translate 0.15s; }
+[aria-pressed="true"] > .toggle { background: var(--accent); }
+[aria-pressed="true"] > .toggle::before { translate: 14px; background: var(--on-accent); }
+:is(.properties, .mount-access) .flag-rows { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); }
+:is(.properties, .mount-access) .flag-rows button:first-child { border-top: 0; }
+.mount-access h3 { margin: 0 0 8px; font-size: 1rem; }
+.properties .dialog-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.properties-head { display: flex; align-items: center; gap: 12px; }
+.properties-head > svg { flex: none; color: var(--accent); }
+.properties-head > input { flex: 1; min-width: 0; font-size: 1.15em; font-weight: 600; }
+.properties dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 18px; margin: 0; font-size: var(--small); }
+.properties dt { color: var(--muted); }
+.properties dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; margin: 0; }
+.properties dd code { overflow-wrap: anywhere; }
+.properties dd button:not(.icon-button) { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; font-size: inherit; }
+.properties .hint { margin: 0; }
+.properties footer .danger { margin-right: auto; }
+/* Behind the chat. Faint, because text stands on it. */
+:root[data-backdrop="glow"] main { background-image: radial-gradient(60% 55% at 12% 0%, color-mix(in oklab, var(--accent) 13%, transparent), transparent), radial-gradient(55% 60% at 95% 100%, color-mix(in oklab, var(--t) 11%, transparent), transparent); }
+:root[data-backdrop="dots"] main { background-image: radial-gradient(color-mix(in oklab, var(--text) 13%, transparent) 1px, transparent 1.4px); background-size: 22px 22px; }
+:root[data-backdrop="grid"] main { --thread: color-mix(in oklab, var(--text) 5%, transparent); background-image: linear-gradient(var(--thread) 1px, transparent 1px), linear-gradient(90deg, var(--thread) 1px, transparent 1px); background-size: 32px 32px; }
+:root[data-backdrop="lines"] main { background-image: repeating-linear-gradient(transparent 0 31px, color-mix(in oklab, var(--text) 6%, transparent) 31px 32px); }
+:root[data-backdrop="weave"] main { --thread: color-mix(in oklab, var(--text) 4%, transparent); background-image: repeating-linear-gradient(45deg, var(--thread) 0 1px, transparent 1px 9px), repeating-linear-gradient(-45deg, var(--thread) 0 1px, transparent 1px 9px); }
+@media (forced-colors: active) { :root main { background-image: none !important; } }
+.own-theme { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 24px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+.own-theme > div { display: grid; align-content: start; gap: 8px; }
+.own-theme b { font-weight: 550; }
+.own-theme > .field { grid-column: 1 / -1; }
+.own-theme > div > div { display: flex; align-items: center; gap: 10px; }
+.own-theme > div code { margin-left: auto; color: var(--muted); font-size: var(--small); }
+.own-theme .colour { flex: none; width: 34px; height: 26px; padding: 0; background: var(--colour); }
+.swatches .other { display: grid; place-items: center; border: 2px dashed var(--muted); background: none; color: var(--muted); }
+.colour-panel { position: fixed; inset: auto; width: 252px; margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.2); background: var(--raised); color: var(--text); box-shadow: 0 12px 40px rgb(0 0 0 / 0.35); }
+.colour-panel:popover-open { display: grid; gap: 14px; }
+.wheel { position: relative; width: 200px; height: 200px; margin: 0 auto; border-radius: 50%; background: radial-gradient(closest-side, #fff, transparent), conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); cursor: crosshair; touch-action: none; }
+.wheel i { position: absolute; inset: 0; border-radius: 50%; background: #000; }
+.wheel b { position: absolute; width: 20px; height: 20px; translate: -50% -50%; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4); }
+input.shade { appearance: none; width: 100%; height: 14px; margin: 0; border: 1px solid var(--line); border-radius: 99px; background: linear-gradient(90deg, #000, var(--full)); cursor: pointer; }
+input.shade::-webkit-slider-runnable-track { height: 12px; background: none; }
+input.shade::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin: -4px 0 0; border: 3px solid #fff; border-radius: 50%; background: transparent; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4); }
+.colour-code { display: flex; align-items: center; gap: 8px; }
+.colour-code > i { flex: none; width: 30px; height: 30px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.6); }
+.colour-code > input { flex: 1; width: 0; }
+.colour-code > input[aria-invalid="true"] { border-color: var(--danger); }
+.colour-code > button { display: flex; align-items: center; gap: 5px; padding: 5px 9px; font-size: var(--small); }
+.colour-saved { display: flex; flex-wrap: wrap; gap: 9px; max-height: 120px; padding: 4px; overflow-y: auto; }
+.colour-saved > span { position: relative; }
+.colour-saved > span > button:first-child { display: block; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 50%; }
+.colour-saved > span > button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.colour-saved .drop { position: absolute; top: -5px; right: -6px; display: grid; place-items: center; width: 17px; height: 17px; padding: 0; border-radius: 50%; background: var(--raised); color: var(--muted); }
+.colour-saved .drop:hover { background: var(--danger); color: var(--bg); }
+.colour-saved small { color: var(--muted); }
+.sections button > span:first-of-type { flex: 1; min-width: 0; }
+.own-count { flex: none; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: 0.78rem; font-weight: 600; line-height: 20px; text-align: center; }
+.differs { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: var(--small); text-align: left; }
+.differs i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }

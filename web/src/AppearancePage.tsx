@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { ACCENTS, COMPOSER_WIDTHS, COMPOSERS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, JUMP_LIMITS, MESSAGES, MODES, PLAIN_LOOKS, PLAIN_SIDES, readAppearance, restored, SEND_KEYS, themeValues, THINKING, WIDTHS, type Appearance, type LookSection } from "./appearance";
+import { ACCENTS, BACKDROPS, COMPOSER_WIDTHS, COMPOSERS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, isDark, JUMP_LIMITS, MESSAGES, MODES, PLAIN_LOOKS, PLAIN_SIDES, readAppearance, restored, SEND_KEYS, themeValues, THINKING, WIDTHS, type Appearance, type LookSection } from "./appearance";
+import { ColourPicker } from "./ColourPicker";
 import { NumberBox } from "./fields";
-import { THEMES, type ThemeId } from "./themes";
+import { Icon } from "./icons";
+import { nameOfTheme, sideOf, THEMES, type AnyTheme, type OwnSide, type ThemeId } from "./themes";
 import { Choice, Confirm, Field, Group, Slider, Switch } from "./ui";
 
 /** How the model's work is shown. Also part of the settings about thinking. */
@@ -27,6 +29,48 @@ export function AppearancePage({ look, onChange, onAll }: { look: Appearance; on
   );
 }
 
+/** Pictures of the themes to pick from. */
+function Themes({ label, value, look, only, onPick }: { label: string; value: AnyTheme; look: Appearance; /** Shown in that light, whatever the page is in. */ only?: "light" | "dark"; onPick: (id: AnyTheme) => void }) {
+  return (
+    <div className="field" role="radiogroup" aria-label={label}>
+      <span>{label}</span>
+      <div className="palettes">
+        {([...Object.keys(THEMES), "own"] as AnyTheme[]).map((id) => (
+          <button key={id} type="button" role="radio" aria-checked={value === id} onClick={() => onPick(id)}
+            style={{ colorScheme: only, ...themeValues({ theme: id, darkTheme: "", own: look.own, codeTheme: "", accent: "", contrast: "normal" }) } as React.CSSProperties}>
+            <i><b /><b /><b /><b /><b /></i><span>{nameOfTheme(id)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const PARTS = ["Background", "Side bars", "Text", "Accent"];
+/** Four colours for each side. The rest is worked out from them, and what cannot be read is moved until it can. */
+function OwnTheme({ look, onChange }: { look: Appearance; onChange: (next: Appearance) => void }) {
+  const start = (id: ThemeId) => onChange({ ...look, own: { light: sideOf(id, false), dark: sideOf(id, true) }, accent: "" });
+  return (
+    <div className="own-theme" role="group" aria-label="Your own theme">
+      {(["light", "dark"] as const).map((side) => (
+        <div key={side}>
+          <b>{side === "light" ? "When it is light" : "When it is dark"}</b>
+          {PARTS.map((part, i) => (
+            <div key={part}><ColourPicker label={`${part}, ${side}`} value={look.own[side][i]} saved={look.colours} onSaved={(colours) => onChange({ ...look, colours })}
+              onChange={(colour) => onChange({ ...look, accent: i === 3 ? "" : look.accent, own: { ...look.own, [side]: look.own[side].map((c, n) => (n === i ? colour : c)) as OwnSide } })} /><span>{part}</span><code>{look.own[side][i]}</code></div>
+          ))}
+        </div>
+      ))}
+      <Field label="Start from" hint="Replaces the colours above. Text is made stronger where it would be hard to read, and code has the colours chosen below.">
+        <select value="" onChange={(e) => start(e.target.value as ThemeId)}>
+          <option value="" disabled>Pick a theme</option>
+          {(Object.keys(THEMES) as ThemeId[]).map((id) => <option key={id} value={id}>{THEMES[id].name}</option>)}
+        </select>
+      </Field>
+    </div>
+  );
+}
+
 export function AppearanceGroups({ look, onChange, children }: { look: Appearance; onChange: (next: Appearance) => void; children?: ReactNode }) {
   const set = <K extends keyof Appearance>(key: K) => (value: Appearance[K]) => onChange({ ...look, [key]: value });
   const [asking, setAsking] = useState<LookSection | "everything" | null>(null);
@@ -36,21 +80,14 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
   return (
     <>
       {asking && <Confirm onClose={() => setAsking(null)} request={asking === "everything"
-        ? { title: "Go back to the original look?", text: "All appearance settings return to their defaults. Your own CSS is kept.", action: "Restore", run: () => onChange({ ...readAppearance(null), css: look.css }) }
+        ? { title: "Go back to the original look?", text: "All appearance settings return to their defaults. Your own CSS, theme and saved colours are kept.", action: "Restore", run: () => onChange({ ...readAppearance(null), css: look.css, colours: look.colours, own: look.own }) }
         : { title: `Restore “${asking}” to its defaults?`, text: asking === "Custom styles" ? "Your own CSS is deleted. This cannot be undone." : "Only this section changes. Your choices in it are lost.", action: "Restore", run: () => onChange(restored(look, asking)) }} />}
       <Group title="Colours and theme" action={restore("Colours and theme")}>
         <Choice label="Light or dark" options={MODES} value={look.mode} onChange={set("mode")} />
-        <div className="field" role="radiogroup" aria-label="Theme">
-          <span>Theme</span>
-          <div className="palettes">
-            {(Object.keys(THEMES) as ThemeId[]).map((id) => (
-              <button key={id} type="button" role="radio" aria-checked={look.theme === id} onClick={() => onChange({ ...look, theme: id, accent: "" })}
-                style={themeValues({ theme: id, codeTheme: "", accent: "", contrast: "normal" }) as React.CSSProperties}>
-                <i><b /><b /><b /><b /><b /></i><span>{THEMES[id].name}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <Themes label={look.darkTheme ? "Theme when it is light" : "Theme"} value={look.theme} look={look} only={look.darkTheme ? "light" : undefined} onPick={(theme) => onChange({ ...look, theme, accent: "" })} />
+        <Switch label="Another theme when it is dark" checked={!!look.darkTheme} onChange={(on) => set("darkTheme")(on ? look.theme : "")} />
+        {look.darkTheme && <Themes label="Theme when it is dark" value={look.darkTheme} look={look} only="dark" onPick={(darkTheme) => onChange({ ...look, darkTheme, accent: "" })} />}
+        {(look.theme === "own" || look.darkTheme === "own") && <OwnTheme look={look} onChange={onChange} />}
         <div className="field" role="radiogroup" aria-label="Accent colour">
           <span>Accent colour</span>
           <div className="swatches">
@@ -59,7 +96,10 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
               <button key={name} type="button" role="radio" aria-checked={look.accent.toLowerCase() === colour} aria-label={name} title={name}
                 style={{ background: colour }} onClick={() => set("accent")(colour)} />
             ))}
-            <input type="color" aria-label="Another accent colour" title="Another colour" value={look.accent || "#888888"} onChange={(e) => set("accent")(e.target.value)} />
+            {look.colours.map((colour) => (
+              <button key={colour} type="button" role="radio" aria-checked={look.accent.toLowerCase() === colour} aria-label={`Your colour ${colour}`} title={`Your colour ${colour}`} style={{ background: colour }} onClick={() => set("accent")(colour)} />
+            ))}
+            <ColourPicker label="Another colour" className="other" value={look.accent || sideOf(look.theme, isDark(look))[3]} saved={look.colours} onSaved={set("colours")} onChange={set("accent")}><Icon name="plus" size={14} /></ColourPicker>
           </div>
         </div>
         <Field label="Code colours">
@@ -69,6 +109,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
           </select>
         </Field>
         <Choice label="Contrast" options={CONTRASTS} value={look.contrast} onChange={set("contrast")} />
+        <Choice label="Behind the chat" options={BACKDROPS} value={look.backdrop} onChange={set("backdrop")} />
       </Group>
       <Group title="Fonts and text" action={restore("Fonts and text")}>
         <Field label="Font">

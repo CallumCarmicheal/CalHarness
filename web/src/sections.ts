@@ -27,7 +27,7 @@ export const SECTIONS: Record<string, SectionInfo[]> = {
     { title: "Plugins", icon: "plugin", words: "extensions", chat: true, about: "Turn plugins on and off. Each one that is on gets a section of its own below." },
   ],
   Appearance: [
-    { title: "Colours and theme", icon: "palette", words: "color palette", all: true, about: "The look of the app, its code blocks and its charts." },
+    { title: "Colours and theme", icon: "palette", words: "color palette dark light own custom background backdrop pattern dots grid glow", all: true, about: "The look of the app, its code blocks and its charts." },
     { title: "Fonts and text", icon: "text", words: "typography", all: true, about: "Typefaces, and how large everything is." },
     { title: "Size and layout", icon: "sidebar", words: "spacing", all: true, about: "How much room the chat and the text box take." },
     { title: "Message display", icon: "eye", all: true, about: "What is shown around each message, and how you send one." },

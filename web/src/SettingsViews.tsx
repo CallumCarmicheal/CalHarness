@@ -7,7 +7,7 @@ import { PromptBox } from "./PromptBox";
 import { ModelPicker } from "./ModelPicker";
 import { Address, Area, Dial, Input, NumberBox, within, type NumberRange } from "./fields";
 import { ChatServers } from "./ChatServers";
-import { PluginGroups } from "./PluginsView";
+import { PluginGroups, pluginSection } from "./PluginsView";
 import type { Chat, Model, PluginList, Sampling, Server, ServerList, Settings } from "./types";
 import { ownCurrency } from "./money";
 import { Field, Group, Switch } from "./ui";
@@ -42,10 +42,28 @@ const chatChange = (key: ChatKey, value: unknown): Partial<Chat> =>
 
 const THOUGHTS = { all: "All", reply: "Within one reply", none: "None" };
 
-/** How many things the open chat does its own way. */
-export const countOwn = (chat: Chat) =>
-  (Object.keys(COLUMNS) as ChatKey[]).filter((k) => ownValue(chat, k) !== undefined).length
-  + Object.keys(chat.overrides).filter((k) => k !== "plugins" && k !== "tool_policy").length + Object.keys(chat.overrides.plugins ?? {}).length + (chat.servers || chat.overrides.tool_policy ? 1 : 0);
+/** In which section each of them is. A new one does not compile without its place. */
+const SECTION_OF: Record<ChatKey, string> = {
+  default_model: "Model and prompt", system_prompt: "Model and prompt", turn_context: "Model and prompt", project_notes: "Model and prompt",
+  sampling: "Sampling", send_thoughts: "Long chats", compact: "Long chats", compact_at: "Long chats", attach_limit: "Long chats",
+  ui_mode: "Visual replies", openui_prompt: "Visual replies", live_html: "Visual replies", suggestions: "After a reply", continue_mode: "After a reply",
+  summaries: "Thinking and tool calls", summary_model: "Thinking and tool calls", summary_min: "Thinking and tool calls", summary_tokens: "Thinking and tool calls",
+  approval: "Approval of tool calls", answer_limit: "When it needs you", undo_files: "Files", max_steps: "Limits", tool_timeout: "Limits", tool_result_limit: "Limits",
+};
+
+/** How many things the open chat does its own way, by the section they are in. */
+export function ownSections(chat: Chat, plugins: PluginList | null): Map<string, number> {
+  const found = new Map<string, number>(), add = (section: string, n = 1) => { if (n) found.set(section, (found.get(section) ?? 0) + n); };
+  for (const key of Object.keys(SECTION_OF) as ChatKey[]) if (ownValue(chat, key) !== undefined) add(SECTION_OF[key]);
+  if (chat.servers || chat.overrides.tool_policy) add("Tools");
+  if (chat.overrides.knowledge_off?.length) add("Tools");
+  // A plugin that is off shows no settings, so they do not count either.
+  for (const p of plugins?.plugins ?? []) {
+    if (p.own.enabled !== undefined) add("Plugins");
+    if (p.enabled) add(pluginSection(p), Object.keys(p.own.settings ?? {}).length);
+  }
+  return found;
+}
 
 const plain = (value: unknown) => (typeof value === "boolean" ? (value ? "On" : "Off") : String(value));
 
@@ -355,6 +373,10 @@ export function ChatTools({ level }: { level: Level }) {
       {(chosen || level.chat!.overrides.tool_policy) && (
         <p className="level">Chosen for this chat. In general: <b>{servers?.filter((s) => s.by_default).map((s) => s.title).join(", ") || "None"}</b>
           <button type="button" className="link" onClick={() => level.onSaveChat({ servers: null, overrides: { tool_policy: null } as unknown as Chat["overrides"] })}>Use general</button></p>
+      )}
+      {!!level.chat!.overrides.knowledge_off?.length && (
+        <p className="level">Knowledge Bases this chat does not use: <b>{level.chat!.overrides.knowledge_off.join(", ")}</b>
+          <button type="button" className="link" onClick={() => level.onSaveChat({ overrides: { knowledge_off: null } as unknown as Chat["overrides"] })}>Use them</button></p>
       )}
     </Group>
   );

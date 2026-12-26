@@ -167,3 +167,41 @@ def test_a_folder_takes_its_chats_to_another_mount(client, tmp_path):
     client.call("PATCH", f"/api/folders/{outer}", {"parent_id": None, "mount_id": mounts[1]})
     assert of(client, chat) == ("default", mounts[1], inner)
     assert client.state(chat)["chat"]["access"] == {mounts[1]: "rw"}  # And none in the one it left.
+
+
+def test_a_folder_says_what_its_chats_start_with(client, requests, tmp_path):
+    """The nearest place that says something counts: folder, folder around it, mount, workspace."""
+    for name in ("One", "Two"):
+        (tmp_path / name).mkdir()
+    one, two = (make(client, "workspaces/default/mounts", {"path": str(tmp_path / n), "access": "r"}) for n in ("One", "Two"))
+    outer = make(client, "workspaces/default/folders", {"name": "Outer", "mount_id": one})
+    inner = make(client, "workspaces/default/folders", {"name": "Inner", "parent_id": outer})
+    client.call("PATCH", "/api/settings", {"ui_mode": "off", "turn_context": False})
+
+    def start(**where):
+        return client.state(client.new_chat(**where))["chat"]["access"].get(where.get("mount_id") or one)
+
+    def prompt(chat):
+        client.send(chat, "hello")
+        first = requests[-1]["messages"][0]
+        return first["content"] if first["role"] == "system" else ""
+
+    before = client.new_chat(folder_id=inner)
+    assert start(folder_id=inner) == "r"
+    client.call("PATCH", f"/api/folders/{outer}", {"access": "rw"})
+    assert start(folder_id=inner) == "rw" and start(mount_id=one) == "r"
+    client.call("PATCH", f"/api/folders/{inner}", {"access": ""})
+    assert not start(folder_id=inner)
+    assert client.state(before)["chat"]["access"] == {one: "r"}  # What is there already keeps what it has.
+    client.call("PATCH", f"/api/folders/{inner}", {"access": "all"}, expect=400)
+    for path, text in (("workspaces/default", "W"), (f"mounts/{one}", "M"), (f"folders/{outer}", "O"), (f"folders/{inner}", "I")):
+        client.call("PATCH", f"/api/{path}", {"system_prompt": f"I am {text}."})
+        assert f"I am {text}." in prompt(before)
+    client.call("PATCH", f"/api/folders/{inner}", {"system_prompt": None})
+    assert "I am O." in prompt(before)
+    # Access was meant for the mount it was in.
+    client.call("PATCH", f"/api/folders/{outer}", {"parent_id": None, "mount_id": two})
+    folders = {f["name"]: f for f in every(client)["My chats"]["folders"]}
+    assert folders["Outer"]["access"] is None and folders["Inner"]["access"] is None and folders["Outer"]["system_prompt"] == "I am O."
+    loose = make(client, "workspaces/default/folders", {"name": "Loose"})
+    client.call("PATCH", f"/api/folders/{loose}", {"access": "rwx"}, expect=400)

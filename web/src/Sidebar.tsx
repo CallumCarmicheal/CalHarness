@@ -38,7 +38,7 @@ export function chatAge(at: number): string {
 export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onKeep, onSettings, onRetitle, onFork, onExport, connection, onMonitor, grouped, models, workspaces, workspace, places }: {
   workspaces: Workspace[]; workspace: Workspace | undefined;
   places: {
-    choose: (workspace: string) => void; make: () => void; settings: () => void; /** To choose a folder of this computer. */ mount: () => void; explore: (mount: Mount) => void; copyPath: (mount: Mount) => void; renameMount: (mount: Mount) => void; unmount: (mount: Mount) => void; share: (kind: "workspace" | "folder" | "chat", id: string, name: string) => void; lock: () => void; /** Takes a chat out of its mount. */ unmountChat: (chat: Chat) => void; move: (chat: Chat, where: Where) => void; moveFolder: (folder: ChatFolder, where: Where) => void; moveFolderTo: (folder: ChatFolder) => void; moveTo: (chat: Chat) => void; newChat: (where: Where) => void;
+    choose: (workspace: string) => void; make: () => void; settings: () => void; /** Of a mount or a folder. */ properties: (id: string) => void; /** To choose a folder of this computer. */ mount: () => void; explore: (mount: Mount) => void; copyPath: (mount: Mount) => void; renameMount: (mount: Mount) => void; unmount: (mount: Mount) => void; share: (kind: "workspace" | "folder" | "chat", id: string, name: string) => void; lock: () => void; /** Takes a chat out of its mount. */ unmountChat: (chat: Chat) => void; move: (chat: Chat, where: Where) => void; moveFolder: (folder: ChatFolder, where: Where) => void; moveFolderTo: (folder: ChatFolder) => void; moveTo: (chat: Chat) => void; newChat: (where: Where) => void;
     addFolder: (where: Where) => void; rename: (folder: ChatFolder) => void; remove: (folder: ChatFolder) => void;
   };
   models: Model[]; chats: Chat[]; current: string | null; onOpen: (id: string, messageId?: string) => void; onNew: () => void;
@@ -171,6 +171,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
     const menu: MenuItem[] = [...(may ? [...adds(where), "line" as const] : []),
       ...(may ? [{ label: "Rename", icon: "edit" as const, onSelect: () => places.rename(f) }, { label: "Move to…", icon: "forward" as const, onSelect: () => places.moveFolderTo(f) }] : []),
       ...(!me.alone && own ? [{ label: "Share…", icon: "user" as const, onSelect: () => places.share("folder", f.id, f.name) }] : []),
+      ...(may ? [{ label: "Properties", icon: "gear" as const, onSelect: () => places.properties(f.id) }] : []),
       ...(may ? ["line" as const, { label: "Remove the folder", icon: "trash" as const, danger: true, onSelect: () => places.remove(f) }] : [])];
     return (
       <li key={f.id} className={`place ${over === f.id ? "over" : ""} ${held && !takes(where) ? "closed-to" : ""}`} style={{ marginLeft: deep * 14 }} draggable={may} {...lift({ folder: f }, f.id)} {...target(f.id, where)} {...cardOf(f)}
@@ -205,7 +206,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
     { label: "Copy its path", icon: "copy", onSelect: () => places.copyPath(m) },
     ...(own && me.computer ? ["line" as const,
       { label: "Rename", icon: "edit" as const, onSelect: () => places.renameMount(m) },
-      { label: "Access and settings", icon: "gear" as const, onSelect: places.settings },
+      { label: "Properties", icon: "gear" as const, onSelect: () => places.properties(m.id) },
       { label: "Take out of the workspace", icon: "trash" as const, danger: true, onSelect: () => places.unmount(m) }] : []),
   ];
   const mounted = (m: Mount) => {

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -376,7 +378,15 @@ def test_settings_of_one_chat(page, client):
     dialog.get_by_label("Tool steps per reply").fill("5")
     page.keyboard.press("Tab")
     expect(dialog.get_by_text("This chat (3)")).to_be_visible()
+    # The list says where they are, and a button goes from one to the next.
+    expect(nav.locator(".own-count")).to_have_text(["1", "1", "1"])
+    expect(nav.get_by_role("button", name="Limits").locator(".own-count")).to_be_visible()
     page.screenshot(path=SHOTS / "settings-chat.png")
+    after = dialog.get_by_role("button", name="Show the next of 3 that differ")
+    for section in ("Model and prompt", "Visual replies", "Limits", "Model and prompt"):
+        after.click()
+        expect(nav.locator("[aria-current]")).to_contain_text(section)
+        expect(dialog.locator(".found-setting").last).to_be_in_viewport()
     chat = client.call("GET", "/api/chats")[0]
     assert (chat["ui_mode"], chat["overrides"]) == ("off", {"max_steps": 5})
     dialog.get_by_role("radio", name="All chats").check()
@@ -387,3 +397,88 @@ def test_settings_of_one_chat(page, client):
     dialog.get_by_label("Search settings").fill("steps")
     expect(dialog.get_by_label("Tool steps per reply")).to_be_visible()
     expect(dialog.get_by_label("System prompt")).to_be_hidden()
+
+
+def test_themes_of_ones_own(page, client):
+    page.set_viewport_size({"width": 1500, "height": 950})
+    open_view(page, "Appearance")
+    box = page.get_by_role("complementary", name="Appearance")
+    box.get_by_role("radiogroup", name="Theme", exact=True).get_by_role("radio", name="Sakura").click()
+    box.get_by_role("switch", name="Another theme when it is dark").click()
+    box.get_by_role("radiogroup", name="Theme when it is dark").get_by_role("radio", name="Your own").click()
+    box.get_by_label("Start from").select_option("ocean")
+    own = box.get_by_role("group", name="Your own theme")
+    expect(own).to_contain_text("#071a24")
+    own.get_by_role("button", name="Accent, dark").click()
+    picker = page.get_by_role("dialog", name="Accent, dark")
+    picker.get_by_label("Colour code").fill("f80")
+    expect(own).to_contain_text("#ff8800")
+    page.keyboard.press("Escape")
+    # The wheel: red is at the right edge, and the middle is white.
+    box.get_by_role("button", name="Another colour").click()
+    picker = page.get_by_role("dialog", name="Another colour")
+    wheel, code = picker.get_by_role("slider", name="Colour"), picker.get_by_label("Colour code")
+    picker.get_by_label("Brightness").fill("100")
+    wheel.click(position={"x": 199, "y": 100})
+    expect(code).to_have_value(re.compile("^#ff0[0-9a-f]0[0-9a-f]$"))
+    wheel.click(position={"x": 100, "y": 100})
+    expect(code).to_have_value("#ffffff")
+    code.fill("#3366cc")
+    page.keyboard.press("Tab")
+    picker.get_by_role("button", name="Save").click()
+    code.fill("#cc3366")
+    picker.get_by_role("button", name="Save").click()
+    assert picker.bounding_box()["height"] > 300 and wheel.bounding_box()["width"] == 200
+    page.screenshot(path=SHOTS / "colour-wheel.png")
+    picker.get_by_role("button", name="Remove #cc3366").click()
+    page.keyboard.press("Escape")
+    expect(picker).to_have_count(0)
+    expect(box.get_by_role("radio", name="Your colour #cc3366")).to_have_count(0)
+    box.get_by_role("radio", name="Your colour #3366cc").click()
+    expect(box.get_by_role("radio", name="Your colour #3366cc")).to_be_checked()
+    box.get_by_role("radiogroup", name="Accent colour").get_by_role("radio", name="The theme's own").click()
+    box.get_by_role("radio", name="Dots").check(force=True)
+    page.emulate_media(color_scheme="dark")
+    expect(page.locator("main")).to_have_css("background-color", "rgb(7, 26, 36)")
+    page.screenshot(path=SHOTS / "themes-dark.png")
+    page.emulate_media(color_scheme="light")
+    expect(page.locator("main")).to_have_css("background-color", "rgb(255, 246, 248)")
+    page.screenshot(path=SHOTS / "themes-light.png")
+    box.get_by_role("group", name="Your own theme").screenshot(path=SHOTS / "themes-own.png")
+
+
+def test_the_wheel_in_the_settings_window(page, client):
+    page.set_viewport_size({"width": 390, "height": 800})
+    dialog = settings(page, "Colours and theme")
+    dialog.get_by_role("button", name="Another colour").click()
+    picker = page.get_by_role("dialog", name="Another colour")
+    wheel = picker.get_by_role("slider", name="Colour")
+    expect(wheel).to_be_in_viewport(ratio=1)
+    wheel.press("ArrowRight")
+    page.screenshot(path=SHOTS / "colour-wheel-390.png")
+    page.keyboard.press("Escape")
+    expect(picker).to_have_count(0)
+    expect(dialog).to_be_visible()  # Only the wheel closes.
+
+
+def test_the_list_of_settings_follows_the_reader(page, client):
+    """In a low window the list is longer than its room."""
+    page.set_viewport_size({"width": 1300, "height": 560})
+    dialog = settings(page)
+    nav, content = dialog.get_by_role("navigation"), dialog.locator(".settings-content")
+    now = nav.locator("[aria-current]")
+    content.hover()
+    seen = set()
+    for _ in range(60):
+        page.mouse.wheel(0, 900)
+        page.wait_for_timeout(60)
+        seen.add(now.inner_text())
+        if content.evaluate("e => e.scrollTop + e.clientHeight >= e.scrollHeight - 4"):
+            break
+    expect(now).to_contain_text("About CalHarness")
+    expect(now).to_be_in_viewport(ratio=0.95)
+    assert nav.locator(".sections").evaluate("e => e.scrollTop") > 0 and len(seen) > 6
+    page.screenshot(path=SHOTS / "settings-follow.png")
+    content.evaluate("e => e.scrollTo(0, 0)")
+    expect(now).to_contain_text("LM Studio connection")
+    expect(now).to_be_in_viewport(ratio=0.95)

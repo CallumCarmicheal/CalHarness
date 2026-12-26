@@ -98,3 +98,10 @@
 - [x] The Library again (26 Dec 2026): the folder is called Attachments, `list_items` works like ls, items and folders can be put in an order (by the model, by dragging or from the
       menu), and the model writes summaries and tags while nothing else is to do. A button writes what a Knowledge Base is about, and a chat can be forked from the list. Tested
       against the fake LM Studio only.
+- [x] Properties of folders and mounts (26 Dec 2026): folders can have access and a system prompt of their own and hand them down, mounts a system prompt. The popup for a chat's access is new.
+- [x] More looks (26 Dec 2026): twelve more themes, a theme of one's own, another theme for the dark, and patterns behind the chat. Colours are chosen on a wheel, and the ones the user
+      keeps stand beside the accent colours.
+- [x] Finding what a chat changes (26 Dec 2026): the list of settings scrolls along with the reader, counts what a chat has of its own beside each section, and a button goes from one to the next.
+- [x] Right-click on everything in a visual reply (26 Dec 2026): pies, rings, radar, stacked bars and areas know what is under the pointer, also with more slices than colours, and every other
+      part can be copied or asked about. Before, a pie or ring chart whose values were not sorted could name the wrong slice.
+- [x] The buttons of long code and long visual replies stay at the top while they scroll by (26 Dec 2026), and going from the code back to the result shows its start.

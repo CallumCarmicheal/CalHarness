@@ -194,6 +194,131 @@ def test_other_charts(page, client, code, mark, expected):
     expect(menu.get_by_role("heading").first).to_have_text(expected)
 
 
+MANY = 'PieChart(["A", "B", "C", "D", "E", "F", "G", "H"], [30, 50, 20, 10, 11, 21, 31, 40])'
+THREE = '(["Lamps", "Chairs", "Tables"], [30, 50, 20])'
+RADAR = 'RadarChart(["Speed", "Power", "Range", "Price"], [Series("North", [12, 18, 9, 4]), Series("South", [7, 11, 15, 9])])'
+
+
+# Slices go from the largest to the smallest, clockwise from the top. Places are from the middle, in parts of half the drawing.
+@pytest.mark.parametrize("code, x, y, expected", [
+    (f"PieChart{THREE}", 0.5, 0, "Chairs: 50"),
+    (f"PieChart{THREE}", -0.5, 0.2, "Lamps: 30"),
+    (f"PieChart{THREE}", -0.3, -0.5, "Tables: 20"),
+    (f'PieChart{THREE[:-1]}, "donut")', 0.8, 0, "Chairs: 50"),
+    (f'PieChart{THREE[:-1]}, "donut")', -0.78, 0.2, "Lamps: 30"),
+    (f'PieChart{THREE[:-1]}, "donut")', 0, 0, None),
+    (MANY, 0.3, -0.4, "B: 50"),  # More slices than colours.
+    (MANY, -0.08, -0.7, "D: 10"),
+    (f"RadialChart{THREE}", 0.05, -0.34, "Chairs: 50"),  # The largest is the inner ring.
+    (f"RadialChart{THREE}", 0.05, -0.8, "Tables: 20"),
+    (RADAR, 0.7, 0, "North, Power: 18"),
+    (RADAR, 0, 0.583, "South, Range: 15"),
+    (RADAR, -0.35, 0, "South, Price: 9"),
+    (RADAR, 0.9, 0.2, "Power"),  # Outside of both.
+])
+def test_round_charts(page, client, code, x, y, expected):
+    show(page, client, f"root = Card([c])\nc = {code}")
+    svg = last(page).locator(".chart-box svg").first
+    svg.scroll_into_view_if_needed()
+    heading = menu_at(page, svg.bounding_box(), 0.5 + x / 2, 0.5 + y / 2).get_by_role("heading")
+    page.screenshot(path=SHOTS / f"round-{code[:5]}.png")
+    if expected:
+        expect(heading).to_have_text(expected)
+    else:
+        expect(heading).to_have_count(0)
+        expect(page.get_by_role("menuitem", name="Ask about this chart")).to_be_visible()
+
+
+def test_stacked_bar_legend_and_area(page, client):
+    show(page, client, """root = Card([s, a, p])
+s = SingleStackedBarChart(["Lamps", "Chairs"], [30, 70])
+a = AreaChart(["Jan", "Feb", "Mar"], [Series("North", [12, 18, 14]), Series("South", [7, 11, 5])])
+p = PieChart(["Chair", "Chairs"], [30, 70])""")
+    charts = last(page).locator(".chart-box")
+    heading = page.get_by_role("menu").get_by_role("heading").first
+    middle_of(page, charts.nth(0).locator(".openui-segmented-bar-segment").nth(1))
+    expect(heading).to_have_text("Chairs: 70")
+    page.keyboard.press("Escape")
+    line = charts.nth(1).locator("path.openui-area-chart-area-line").nth(1)
+    line.scroll_into_view_if_needed()
+    at = line.evaluate("e => { const p = e.getPointAtLength(e.getTotalLength() / 2), m = e.getScreenCTM(); return [m.a * p.x + m.e, m.d * p.y + m.f] }")
+    page.mouse.click(at[0], at[1] + 40, button="right")  # In the area, well below the line.
+    expect(heading).to_have_text("South, Feb: 11")
+    page.keyboard.press("Escape")
+    middle_of(page, charts.nth(2).get_by_text("Chairs", exact=True))
+    expect(heading).to_have_text("Chairs: 70")
+
+
+def test_every_part_of_a_visual_reply_has_a_menu(page, client):
+    show(page, client, """root = Card([h, t, l, e, d, b])
+h = CardHeader("Big title", "Sub title")
+t = TextContent("Some plain words")
+l = ListBlock([l1])
+l1 = ListItem("Option A", "Details about A")
+e = EntityList([{left: "Height", right: "12 m"}, {left: "Width", right: "4 m"}])
+d = EditableTable("e", [{type: "text", key: "n", header: "Name"}, {type: "number", key: "p", header: "Price"}], [{id: "1", values: ["Lamp", 30]}])
+b = Buttons([Button("Press")])""")
+    block, menu = last(page).locator(".openui-block"), page.get_by_role("menu")
+    pick = lambda name: menu.get_by_role("menuitem", name=name).click()  # noqa: E731
+    for text in ("Big title", "Some plain words", "Press"):
+        block.get_by_text(text).click(button="right")
+        expect(menu.get_by_role("menuitem").first).to_have_text(f"Copy “{text}”")
+        page.keyboard.press("Escape")
+    block.get_by_text("4 m").click(button="right")
+    page.screenshot(path=SHOTS / "part-menu.png")
+    pick("Ask about")
+    expect(page.get_by_role("textbox", name="Message")).to_have_value("About “Width 4 m”: ")
+    block.get_by_text("Details about A").click(button="right")
+    pick("Copy this item")
+    assert "Option A" in pasted(page) and "Details about A" in pasted(page)
+    block.get_by_text("Lamp").click(button="right")
+    pick("Copy row")
+    assert pasted(page) == "Lamp\t30"
+    block.get_by_text("Some plain words").click(button="right")
+    pick("Copy all as text")
+    assert "Big title" in pasted(page) and "Press" in pasted(page)
+
+
+def test_buttons_of_long_code_stay_in_view(page, client):
+    rows = "\n".join(f't{i} = TextContent("Row {i} of the plan")' for i in range(80))
+    show(page, client, f"root = Card([{', '.join(f't{i}' for i in range(80))}])\n{rows}")
+    scroller, block = page.locator(".scroller"), last(page).locator(".openui-block")
+    top = scroller.bounding_box()["y"]
+
+    def past(target, by: int):
+        """Scrolls until the start of it is this far above the view."""
+        target.evaluate("(e, by) => { const s = e.closest('.scroller'); s.scrollTop += e.getBoundingClientRect().top - s.getBoundingClientRect().top + by }", by)
+        page.wait_for_timeout(200)
+
+    past(block, 900)
+    block.hover(position={"x": 200, "y": 1100})
+    code = block.get_by_role("button", name="View code")
+    assert 0 <= code.bounding_box()["y"] - top < 12
+    page.screenshot(path=SHOTS / "sticky-visual.png")
+    code.click()
+    expect(block.locator("pre").first).to_be_visible()
+    past(block, 700)
+    back = block.get_by_role("button", name="View result")
+    assert 0 <= back.bounding_box()["y"] - top < 12
+    page.screenshot(path=SHOTS / "sticky-source.png")
+    back.click()
+    page.wait_for_timeout(200)
+    assert 0 <= block.bounding_box()["y"] - top < 60  # The start of the result, not somewhere below it.
+
+    text = "before\n\n```python\n" + "\n".join(f"line_{i} = {i}" for i in range(120)) + "\n```\n\nafter"
+    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": text}})
+    box = last(page).locator(".code-block")
+    expect(box).to_be_visible()
+    past(box, 800)
+    copy = box.get_by_role("button", name="Copy code")
+    assert 0 <= copy.bounding_box()["y"] - top < 12
+    page.screenshot(path=SHOTS / "sticky-code.png")
+    copy.click()
+    assert pasted(page).endswith("line_119 = 119")
+    past(last(page).get_by_text("after", exact=True), -300)
+    assert copy.bounding_box()["y"] < box.bounding_box()["y"] + box.bounding_box()["height"]  # It ends with its block.
+
+
 def test_table_menus(page, client):
     names = ", ".join(f'"item {i}"' for i in range(14))
     show(page, client, f'root = Card([t])\nt = Table([Col("Name", [{names}]), Col("Price", [{", ".join(str(i) for i in range(14))}])])')

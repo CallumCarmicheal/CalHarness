@@ -44,13 +44,24 @@ def get_settings(c: Conn) -> dict[str, Any]:
     return {k: stored.get(k, v) for k, v in DEFAULT_SETTINGS.items()}
 
 
+def folders_above(c: Conn, id: str | None) -> list[dict[str, Any]]:
+    """The folder and those around it, from the inside out. Empty when it is gone, which can happen to a chat in memory."""
+    out: list[dict[str, Any]] = []
+    while id and len(out) < 50 and (row := c.execute("SELECT * FROM folders WHERE id = ?", (id,)).fetchone()):
+        out.append(dict(row))
+        id = row["parent_id"]
+    return out
+
+
 def settings_for(c: Conn, chat_id: str) -> dict[str, Any]:
     """The settings as they count in one chat."""
     chat = get_chat(c, chat_id)
     settings = get_settings(c)
-    place = c.execute("SELECT system_prompt FROM workspaces WHERE id = ?", (chat["workspace_id"],)).fetchone()
-    if place and place["system_prompt"] is not None:
-        settings["system_prompt"] = place["system_prompt"]
+    mount, workspace = (c.execute(f"SELECT system_prompt FROM {table} WHERE id = ?", (id,)).fetchall() for table, id in (("mounts", chat["mount_id"]), ("workspaces", chat["workspace_id"])))
+    for place in (*folders_above(c, chat["folder_id"]), *mount, *workspace):  # The nearest one that has a prompt.
+        if place["system_prompt"] is not None:
+            settings["system_prompt"] = place["system_prompt"]
+            break
     settings = {**settings, **{k: v for k, v in chat["overrides"].items() if k in CHAT_LEVEL}}
     return {**settings, "sampling": {**settings["sampling"], **chat["sampling"]}}
 

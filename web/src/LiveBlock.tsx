@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { LookContext } from "./look";
 import type { MessageActions } from "./MessageView";
 import { shownPicture } from "./localImages";
-import { CopyButton, IconButton } from "./ui";
+import { CopyButton, IconButton, useShowCode } from "./ui";
 
 // HTML and SVG from the model, shown in a frame that has no access to this page, to the server or to the network. See docs/ARCHITECTURE.md, "Live blocks".
 
@@ -104,7 +104,7 @@ export function LiveView({ code, done, label, onSend, onCompose, onLink, onError
 
 /** A live block in a reply, with the same buttons as other visual replies. */
 export function LiveBlock({ code, svg, writing, actions }: { code: string; svg: boolean; writing: boolean; actions: MessageActions }) {
-  const [showCode, setShowCode] = useState(false);
+  const { block: frame, showCode, setShowCode } = useShowCode();
   const [error, setError] = useState("");
   const name = svg ? "Drawing" : "Live view";
   const [turn, setTurn] = useState(0);
@@ -112,7 +112,7 @@ export function LiveBlock({ code, svg, writing, actions }: { code: string; svg: 
     <LiveView key={turn} code={code} done={!writing} label={name} onSend={(text) => void actions.send(text)} onCompose={actions.compose} onLink={actions.openLink} onError={setError} />
   ), [turn, code, writing, name, actions]);
   return (
-    <section className="openui-block live-block" aria-label={name}>
+    <section ref={frame} className="openui-block live-block" aria-label={name}>
       <div className="block-tools">
         <IconButton icon="code" label={showCode ? "View result" : "View code"} aria-pressed={showCode} onClick={() => setShowCode(!showCode)} />
         {!svg && <IconButton icon="retry" label="Start again" onClick={() => { setError(""); setTurn(turn + 1); }} />}

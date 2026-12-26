@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppearanceGroups } from "./AppearancePage";
 import type { Appearance } from "./appearance";
 import { Icon } from "./icons";
@@ -7,7 +7,7 @@ import { PluginGroups, pluginParts, pluginSection } from "./PluginsView";
 import { ServersView } from "./ServersView";
 import { UsersGroup, useMe } from "./Users";
 import { SECTIONS, sectionInfo, type SectionInfo } from "./sections";
-import { ChatTools, countOwn, MonitorSettings, SettingsGroups, type Level } from "./SettingsViews";
+import { ChatTools, ownSections, MonitorSettings, SettingsGroups, type Level } from "./SettingsViews";
 import type { Chat, Model, PluginList, Settings } from "./types";
 import { Choice, Group, IconButton } from "./ui";
 
@@ -81,6 +81,8 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   const content = useRef<HTMLDivElement>(null);
   /** The section that was asked for. It stays the current one until the reader scrolls on their own. */
   const wanted = useRef<string | null>(start);
+  /** The section of the setting that was jumped to. Near the end it cannot come to the top. */
+  const held = useRef<string | null>(null);
   const [current, setCurrent] = useState<string>(start?.split("\n")[0] ?? (first === "chat" ? "Model and prompt" : "LM Studio connection"));
   const [scope, setScope] = useState<Place["scope"]>(first);
   const here = scope === "chat" && !!chat;
@@ -121,7 +123,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   useEffect(() => {
     const root = content.current!;
     const inner = root.firstElementChild!;
-    const release = () => { wanted.current = null; };
+    const release = () => { wanted.current = held.current = null; };
     // Lists that load late push the section that was asked for further down.
     const watch = new ResizeObserver(() => { if (wanted.current) goTo(wanted.current, false); });
     watch.observe(inner);
@@ -146,8 +148,20 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   }, [query, here]);
   useEffect(() => () => { if ("highlights" in CSS) CSS.highlights.delete("found"); }, []);
 
+  /** The list goes along, with a little of what comes before and after. */
+  const side = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = side.current, at = list?.querySelector<HTMLElement>("button[aria-current]");
+    if (!list || !at) return;
+    const box = list.getBoundingClientRect(), it = at.getBoundingClientRect(), room = Math.min(70, list.clientHeight / 4), aside = 30;
+    const down = it.top < box.top + room ? it.top - box.top - room : it.bottom > box.bottom - room ? it.bottom - box.bottom + room : 0;
+    const across = it.left < box.left + aside ? it.left - box.left - aside : it.right > box.right - aside ? it.right - box.right + aside : 0;
+    if (down || across) list.scrollBy({ top: down, left: across, behavior: look.motion ? "smooth" : "instant" });
+  }, [current, here, look.motion]);
+
   const spy = () => {
     if (wanted.current) return setCurrent(wanted.current.split("\n")[0]);
+    if (held.current) return setCurrent(held.current);
     const root = content.current!;
     const shown = [...root.querySelectorAll<HTMLElement>("[data-section]:not([hidden])")];
     const atEnd = root.scrollTop + root.clientHeight >= root.scrollHeight - 4 && root.scrollTop > 0;
@@ -156,9 +170,27 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   };
   const tell = (work: Promise<void>) => void work.then(() => setError(""), (e: Error) => setError(e.message));
   const level: Level = { settings, chat, here, onSave: (changes) => tell(onSave(changes)), onSaveChat: (changes) => tell(onSaveChat(changes)) };
-  const own = chat ? countOwn(chat) : 0;
-  const show = (next: "general" | "chat") => {
+  const own = useMemo(() => (chat ? ownSections(chat, chatPlugins) : new Map<string, number>()), [chat, chatPlugins]);
+  const total = [...own.values()].reduce((a, b) => a + b, 0);
+  /** Goes to the next thing this chat does its own way, and around to the first. */
+  const visited = useRef<Element | null>(null);
+  const nextOwn = () => {
+    const root = content.current!;
+    const marks = [...root.querySelectorAll<HTMLElement>(":is(.own.here.changed, .group > .level)")].filter((el) => !el.closest("[hidden]") && el.offsetParent);
+    if (!marks.length) return;
+    const el = marks[(marks.indexOf(visited.current as HTMLElement) + 1) % marks.length];
+    visited.current?.classList.remove("found-setting");
+    visited.current = el;
     wanted.current = null;
+    root.scrollTo({ top: el.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop - root.clientHeight / 3, behavior: "instant" });
+    setCurrent(held.current = el.closest<HTMLElement>("[data-section]")!.dataset.section!);
+    el.classList.remove("found-setting");
+    void el.offsetWidth; // Starts the glow again.
+    el.classList.add("found-setting");
+    setTimeout(() => el.classList.remove("found-setting"), 2500);
+  };
+  const show = (next: "general" | "chat") => {
+    wanted.current = held.current = null;
     setScope(next);
     setCurrent(next === "chat" ? "Model and prompt" : admin ? "LM Studio connection" : "Colours and theme");
     content.current!.scrollTop = 0;
@@ -174,13 +206,14 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
     }
     return { name, shown: sections.filter((s) => !found || found.has(s.id)) };
   }).filter((g) => g.shown.length);
-  const choose = (id: string) => { wanted.current = id; setCurrent(id); goTo(id, look.motion); };
+  const choose = (id: string) => { held.current = null; wanted.current = id; setCurrent(id); goTo(id, look.motion); };
 
-  const scopes = chat ? <Choice label="Settings for" options={{ general: "All chats", chat: own ? `This chat (${own})` : "This chat" }} value={here ? "chat" : "general"} onChange={show} /> : null;
+  const scopes = chat ? <Choice label="Settings for" options={{ general: "All chats", chat: total ? `This chat (${total})` : "This chat" }} value={here ? "chat" : "general"} onChange={show} /> : null;
+  const differs = here && total > 0 && <button type="button" className="differs" onClick={nextOwn}><i />{total === 1 ? "Show what differs" : `Show the next of ${total} that differ`}</button>;
   const search = (
     <div className="search"><Icon name="search" size={15} />
       <input type="search" aria-label="Search settings" placeholder="Search settings" autoFocus={!docked} value={query}
-        onChange={(e) => { wanted.current = null; setQuery(e.target.value); }}
+        onChange={(e) => { wanted.current = held.current = null; setQuery(e.target.value); }}
         onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
     </div>
   );
@@ -205,9 +238,10 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
           {scopes}
           <select aria-label="Settings section" value={groups.some((g) => g.shown.some((s) => s.id === current)) ? current : ""} onChange={(e) => choose(e.target.value)}>
             {!!found && <option value="">Found in {found.size}</option>}
-            {groups.map(({ name, shown }) => <optgroup key={name} label={name}>{shown.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}</optgroup>)}
+            {groups.map(({ name, shown }) => <optgroup key={name} label={name}>{shown.map((s) => <option key={s.id} value={s.id}>{s.title}{here && own.has(s.id) ? ` (${own.get(s.id)})` : ""}</option>)}</optgroup>)}
           </select>
           {search}
+          {differs}
         </div>
         {page}
       </div>
@@ -222,17 +256,19 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
         <div className="scope">
           {scopes}
           <small>{!chat ? "Open a chat to give it settings of its own." : here ? `Only for “${chat.title}”. What you leave alone follows the general settings.` : "Anything marked “per chat” can differ in a chat."}</small>
+          {differs}
         </div>
         {search}
-        <div className="sections">
+        <div className="sections" ref={side}>
           {groups.map(({ name, shown }) => (
             <div key={name}>
               <h3>{name}</h3>
               {shown.map(({ id, title, icon, parts }) => (
                 <Fragment key={id}>
-                  <button type="button" aria-current={current === id ? "true" : undefined} onClick={() => choose(id)}><Icon name={icon} size={15} /><span>{title}</span></button>
+                  <button type="button" aria-current={current === id ? "true" : undefined} aria-description={here && own.has(id) ? `${own.get(id)} set for this chat` : undefined} onClick={() => choose(id)}><Icon name={icon} size={15} /><span>{title}</span>
+                    {here && own.has(id) && <b className="own-count" aria-hidden="true" title={`${own.get(id)} set for this chat`}>{own.get(id)}</b>}</button>
                   {!found && parts?.map((part) => (
-                    <button key={part} type="button" className="sub" onClick={() => { wanted.current = null; setCurrent(id); goTo(`${id}/${part}`, look.motion); }}>{part}</button>
+                    <button key={part} type="button" className="sub" onClick={() => { wanted.current = held.current = null; setCurrent(id); goTo(`${id}/${part}`, look.motion); }}>{part}</button>
                   ))}
                 </Fragment>
               ))}

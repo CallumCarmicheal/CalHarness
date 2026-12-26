@@ -1,6 +1,6 @@
 /** Everything on the Appearance page, and how it reaches the page's styles. */
 
-import { chartColours, colours, LEVELS, OLD, THEMES, type ThemeId } from "./themes";
+import { chartColours, colours, LEVELS, OLD, sideOf, THEMES, type AnyTheme, type Own, type OwnSide, type ThemeId } from "./themes";
 
 const pick = <T extends string>(value: unknown, options: Record<T, unknown>, fallback: T): T =>
   (typeof value === "string" && Object.hasOwn(options, value) ? value as T : fallback);
@@ -22,6 +22,9 @@ export const FONTS = {
   mono: { name: "Monospace", css: '"Cascadia Code", Consolas, monospace' },
   custom: { name: "Another installed font", css: "" },
 };
+/** Behind the chat. */
+export const BACKDROPS = { none: "Empty", glow: "Glow", dots: "Dots", grid: "Grid", lines: "Lines", weave: "Weave" };
+const ANY = { ...THEMES, own: true };
 export const CONTRASTS = { soft: "Soft", normal: "Normal", high: "High" };
 export const DENSITIES = { compact: "Compact", normal: "Normal", roomy: "Roomy" };
 export const MESSAGES = { bubbles: "Bubbles", plain: "Plain" };
@@ -34,19 +37,23 @@ export const JUMP_LIMITS = { count: "A fixed number", window: "As many as fit" }
 export const SEND_KEYS = { enter: "Enter", ctrl: "Ctrl+Enter" };
 
 export type Appearance = {
-  mode: keyof typeof MODES; theme: ThemeId; codeTheme: ThemeId | ""; /** Empty uses the theme's own. */ accent: string; contrast: keyof typeof CONTRASTS;
+  mode: keyof typeof MODES; theme: AnyTheme; /** Used when it is dark. Empty: the same one. */ darkTheme: AnyTheme | ""; own: Own; /** Colours the user keeps to choose from. */ colours: string[]; backdrop: keyof typeof BACKDROPS; codeTheme: ThemeId | ""; /** Empty uses the theme's own. */ accent: string; contrast: keyof typeof CONTRASTS;
   font: keyof typeof FONTS; fontName: string; codeFont: string; size: number; density: keyof typeof DENSITIES; width: number; radius: number;
   messages: keyof typeof MESSAGES; plainSide: keyof typeof PLAIN_SIDES; plainLook: keyof typeof PLAIN_LOOKS; /** Room above and below, in px. */ plainSpace: number; plainName: boolean; thinking: keyof typeof THINKING; steps: keyof typeof STEPS_SHOWN; showModel: boolean; wrapCode: boolean; showStats: boolean; groupChats: boolean;
   composer: keyof typeof COMPOSERS; composerWidth: string; sidebar: number; sendKey: keyof typeof SEND_KEYS; /** Longer pasted text becomes a file. 0 turns that off. */ pasteLimit: number; motion: boolean; /** Marks beside the chat to jump between messages. */ jumpMarks: boolean; jumpLimit: keyof typeof JUMP_LIMITS; jumpCount: number; css: string;
 };
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const readSide = (value: unknown, dark: boolean): OwnSide => sideOf("ember", dark).map((c, i) => (Array.isArray(value) && HEX.test(String(value[i])) ? String(value[i]) : c)) as OwnSide;
 
 /** The saved settings can be from another version, so each value is checked. */
 export function readAppearance(saved: unknown): Appearance {
   const s = (typeof saved === "object" && saved ? saved : {}) as Record<string, unknown>;
   const on = (key: string, fallback = true) => (typeof s[key] === "boolean" ? s[key] as boolean : fallback);
   return {
-    mode: pick(s.mode, MODES, "system"), theme: pick(s.theme ?? OLD[String(s.palette)] ?? s.palette, THEMES, "ember"), codeTheme: s.codeTheme ? pick(s.codeTheme, THEMES, "ember") : "",
-    accent: /^#[0-9a-f]{6}$/i.test(String(s.accent)) && (s.theme || s.accent !== ACCENTS.Teal) ? String(s.accent) : "",
+    mode: pick(s.mode, MODES, "system"), theme: pick(s.theme ?? OLD[String(s.palette)] ?? s.palette, ANY, "ember") as AnyTheme, darkTheme: s.darkTheme ? pick(s.darkTheme, ANY, "ember") as AnyTheme : "",
+    own: { light: readSide((s.own as Own | undefined)?.light, false), dark: readSide((s.own as Own | undefined)?.dark, true) }, colours: [...new Set(Array.isArray(s.colours) ? s.colours.filter((c) => HEX.test(String(c))).map((c) => String(c).toLowerCase()) : [])].slice(0, 40), backdrop: pick(s.backdrop, BACKDROPS, "none"), codeTheme: s.codeTheme ? pick(s.codeTheme, THEMES, "ember") : "",
+    accent: HEX.test(String(s.accent)) && (s.theme || s.accent !== ACCENTS.Teal) ? String(s.accent) : "",
     contrast: pick<keyof typeof LEVELS>(s.contrast, CONTRASTS, "normal"),
     font: pick(s.font, FONTS, "system"), fontName: text(s.fontName, 100), codeFont: text(s.codeFont, 100),
     size: number(s.size, 12, 22, 15), density: pick(s.density, DENSITIES, "normal"),
@@ -63,7 +70,7 @@ export const layoutOf = (a: Appearance) =>
 
 /** What belongs to each section of the settings, for "Restore defaults". */
 export const SECTION_KEYS = {
-  "Colours and theme": ["mode", "theme", "accent", "codeTheme", "contrast"],
+  "Colours and theme": ["mode", "theme", "darkTheme", "own", "accent", "codeTheme", "contrast", "backdrop"],
   "Fonts and text": ["font", "fontName", "codeFont", "size"],
   "Size and layout": ["width", "composerWidth", "composer", "sidebar", "radius", "density", "groupChats"],
   "Message display": ["messages", "plainLook", "plainSide", "plainSpace", "plainName", "showModel", "showStats", "wrapCode", "sendKey", "pasteLimit", "motion", "jumpMarks", "jumpLimit", "jumpCount"],
@@ -115,7 +122,7 @@ export function applyAppearance(a: Appearance) {
   const root = document.documentElement;
   if (a.mode === "system") delete root.dataset.openuiTheme;
   else root.dataset.openuiTheme = a.mode;
-  Object.assign(root.dataset, { messages: a.messages, plainSide: a.plainSide, plainLook: a.plainLook, plainName: a.plainName ? "on" : "off", composer: a.composer, motion: a.motion ? "on" : "off", stats: a.showStats ? "on" : "off" });
+  Object.assign(root.dataset, { messages: a.messages, backdrop: a.backdrop, plainSide: a.plainSide, plainLook: a.plainLook, plainName: a.plainName ? "on" : "off", composer: a.composer, motion: a.motion ? "on" : "off", stats: a.showStats ? "on" : "off" });
   const font = a.font === "custom" && a.fontName.trim() ? `${quoted(a.fontName)}, ${FONTS.system.css}` : FONTS[a.font].css || FONTS.system.css;
   const wide = (width: number) => (width >= FULL_WIDTH ? "100%" : `${width}px`);
   const values: Record<string, string> = {
@@ -130,14 +137,16 @@ export function applyAppearance(a: Appearance) {
   sheet("own-css").textContent = safe ? "" : a.css;
 }
 
+const themeOn = (a: Pick<Appearance, "theme" | "darkTheme">, dark: boolean) => (dark && a.darkTheme) || a.theme;
+
 /** Both sides of the theme at once, so the page follows the system without any script. */
-export function themeValues(a: Pick<Appearance, "theme" | "codeTheme" | "accent" | "contrast">): Record<string, string> {
-  const [light, dark] = [false, true].map((side) => colours(a.theme, side, a.contrast, a.accent, a.codeTheme || a.theme));
+export function themeValues(a: Pick<Appearance, "theme" | "darkTheme" | "own" | "codeTheme" | "accent" | "contrast">): Record<string, string> {
+  const [light, dark] = [false, true].map((side) => { const id = themeOn(a, side); return colours(id, side, a.contrast, a.accent, a.codeTheme || id, a.own); });
   return Object.fromEntries(Object.entries(light).map(([k, v]) => [`--${k}`, `light-dark(${v}, ${dark[k as keyof typeof dark]})`]));
 }
 
 export const isDark = (a: Appearance) => (a.mode === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : a.mode === "dark");
-export const charts = (a: Appearance) => chartColours(a.theme, isDark(a), a.accent);
+export const charts = (a: Appearance) => chartColours(themeOn(a, isDark(a)), isDark(a), a.accent, a.own);
 
 /** The last look is kept in the browser, so the page does not flash while the settings load. */
 export function rememberedAppearance(): Appearance {

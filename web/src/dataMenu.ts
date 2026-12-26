@@ -26,7 +26,8 @@ const wholeGrid = (grid: Grid): MenuItem[] => [
 // --- tables ---
 
 export function tableMenu(target: Element, ask: Ask, whole?: Grid): MenuItem[] {
-  const text = (e: Element) => (e as HTMLElement).innerText.trim();
+  // An editable table holds its text in fields.
+  const text = (e: Element) => (e as HTMLElement).innerText.trim() || e.querySelector<HTMLInputElement>("input, textarea, select")?.value || "";
   const table = target.closest("table")!;
   const [head, ...body] = [...table.rows].map((r) => [...r.cells].map(text));
   const grid = whole ?? { columns: head ?? [], rows: body };
@@ -89,24 +90,88 @@ function colourAt(box: Element, x: number, y: number): { colour: string; order: 
   return best && { colour: best.colour, order };
 }
 
+type Spot = { x: number; y: number };
+const inside = (mark: SVGGeometryElement, p: Spot) => mark.isPointInFill(new DOMPoint(p.x, p.y).matrixTransform(mark.getScreenCTM()!.inverse()));
+/** How far a point on the screen is from the line of a mark. */
+function farFrom(mark: SVGGeometryElement, { x, y }: Spot): number {
+  const matrix = mark.getScreenCTM()!, length = mark.getTotalLength();
+  let far = Infinity;
+  for (let i = 0; i <= 200; i++) { const p = mark.getPointAtLength((length * i) / 200).matrixTransform(matrix); far = Math.min(far, Math.hypot(p.x - x, p.y - y)); }
+  return far;
+}
+const nearest = (far: number[], limit = Infinity) => { const least = Math.min(...far); return least < limit ? far.indexOf(least) : -1; };
+
+/** Which slice of a pie, ring or stacked bar. Colours repeat when there are many, so the place among the marks tells. */
+function sliceAt(box: Element, target: Element, at: Spot, data: ChartData): number {
+  const segment = target.closest<HTMLElement>("[class*=segmented-bar-segment][data-index]") ?? [...box.querySelectorAll<HTMLElement>("[class*=segmented-bar-segment][data-index]")].find((e) => { const b = e.getBoundingClientRect(); return at.x >= b.left && at.x <= b.right && at.y >= b.top - 6 && at.y <= b.bottom + 6; });
+  if (segment) return Number(segment.dataset.index);
+  // A pie has an unseen area for the pointer over each slice.
+  const areas = [...box.querySelectorAll<SVGPathElement>("svg path[fill=transparent]")];
+  const marks = areas.length ? areas : [...box.querySelectorAll<SVGPathElement>("[class*=radial-chart] svg path")];
+  // The library draws them from the largest to the smallest, and leaves out what was turned off in the legend.
+  const value = (i: number) => Number(data.series[0]?.values[i]) || 0;
+  let drawn = data.labels.map((_, i) => i).sort((a, b) => value(b) - value(a));
+  if (marks.length !== drawn.length) {
+    const off = [...box.querySelectorAll<HTMLElement>("[class*=legend-item], [class*=legend__item]")].filter((e) => e.style.opacity && Number(e.style.opacity) < 1).map((e) => e.innerText.split("\n")[0].trim());
+    drawn = drawn.filter((i) => !off.includes(data.labels[i]));
+    if (marks.length !== drawn.length) return -1;
+  }
+  let hit = marks.findIndex((m) => inside(m, at));
+  if (hit < 0 && !areas.length) hit = nearest(marks.map((m) => farFrom(m, at)), 14);
+  return drawn[hit] ?? -1;
+}
+
+/** A corner of one of the shapes, else the shape itself with the nearest direction. */
+function radarAt(box: Element, at: Spot, data: ChartData): { series: number; label: number } {
+  const shapes = [...box.querySelectorAll<SVGPolygonElement>("polygon[class*=polygon-stroke]")];
+  const spokes = [...box.querySelectorAll<SVGLineElement>("line[class*=grid-spoke]")];
+  const matrix = shapes[0]?.getScreenCTM();
+  if (!matrix) return { series: -1, label: -1 };
+  const p = new DOMPoint(at.x, at.y).matrixTransform(matrix.inverse());
+  const turn = (x: number, y: number) => { const a = Math.abs(Math.atan2(y, x) - Math.atan2(p.y, p.x)); return Math.min(a, 2 * Math.PI - a); };
+  const known = shapes.length === data.series.length;
+  const corners = shapes.map((s) => [...s.points].map((c) => Math.hypot(c.x - p.x, c.y - p.y)));
+  const [series, far] = corners.reduce<[number, number]>((best, c, i) => (Math.min(...c) < best[1] ? [i, Math.min(...c)] : best), [-1, 14]);
+  if (known && series >= 0 && corners[series].length === data.labels.length) return { series, label: corners[series].indexOf(far) };
+  const label = spokes.length === data.labels.length ? nearest(spokes.map((s) => turn(s.x2.baseVal.value, s.y2.baseVal.value))) : -1;
+  if (!known) return { series: -1, label };
+  const lines = shapes.map((s) => farFrom(s, at));
+  const line = nearest(lines, 12);
+  // Inside several shapes, the one with the nearest outline is meant.
+  return { series: line >= 0 ? line : nearest(shapes.map((s, i) => (inside(s, at) ? lines[i] : Infinity)), 1e6), label };
+}
+
+/** The line, or the filled area below one, by its place among them. */
+function lineAt(box: Element, at: Spot, count: number): number {
+  const lines = [...box.querySelectorAll<SVGPathElement>("path[class*=area-line], path[class*=line-chart-line]")];
+  if (lines.length !== count) return -1;
+  const areas = [...box.querySelectorAll<SVGPathElement>("path[class*=area-path]")];
+  const far = lines.map((l) => farFrom(l, at));
+  const line = nearest(far, 18);
+  return line >= 0 || areas.length !== count ? line : nearest(areas.map((a, i) => (inside(a, at) ? far[i] : Infinity)), 1e6);
+}
+
 /** Which series and which label are under the pointer. Either can be unknown. */
 export function chartHit(box: Element, target: Element, x: number, y: number, data: ChartData): { series: number; label: number } {
   const names = data.slices ? data.labels : data.series.map((s) => s.name);
   const legend = target.closest("[class*=legend-item], [class*=legend__item]");
-  let mark = legend ? names.findIndex((n) => n && legend.textContent!.startsWith(n)) : -1;
+  // The longest name that fits, so "Chairs" is not taken for "Chair".
+  let mark = legend ? names.reduce((best, n, i) => (n && legend.textContent!.startsWith(n) && n.length > (names[best]?.length ?? 0) ? i : best), -1) : -1;
+  if (data.slices) return { series: 0, label: legend ? mark : sliceAt(box, target, { x, y }, data) };
+  if (!legend && box.querySelector("[class*=radar-chart]")) return radarAt(box, { x, y }, data);
+  if (!legend) mark = lineAt(box, { x, y }, names.length);
   if (mark < 0 && !legend) {
     const hit = colourAt(box, x, y);
     // Without the full set of colours the order says nothing.
     if (hit && hit.order.length === names.length) mark = hit.order.indexOf(hit.colour);
   }
-  if (data.slices) return { series: 0, label: mark };
   const series = mark < 0 && names.length === 1 ? 0 : mark;
   if (legend || !data.labels.length || !target.closest("svg")) return { series, label: -1 };
 
   const rows = [...box.querySelectorAll("[class*=chart-row]")];
   const ticks = rows.length ? rows : [...box.querySelectorAll("text[class*=x-tick], text[class*=axis-label]")];
   if (ticks.length !== data.labels.length) return { series, label: -1 }; // Some are left out when there are many.
-  const far = ticks.map((t) => { const m = middle(t); return rows.length ? Math.abs(m.y - y) : box.querySelector("[class*=radar]") ? Math.hypot(m.x - x, m.y - y) : Math.abs(m.x - x); });
+  const far = ticks.map((t) => { const m = middle(t); return rows.length ? Math.abs(m.y - y) : Math.abs(m.x - x); });
   return { series, label: far.indexOf(Math.min(...far)) };
 }
 
@@ -169,4 +234,30 @@ export function chartMenu(box: HTMLElement, target: Element, x: number, y: numbe
     { label: "Copy as picture", icon: "copy", onSelect: () => void navigator.clipboard.write([new ClipboardItem({ "image/png": picture(box) })]).catch(() => {}) },
     { label: "Save as picture", icon: "save", onSelect: () => void picture(box).then((b) => save(b, "chart.png"), () => {}) });
   return items;
+}
+
+// --- everything else in a visual reply ---
+
+/** One thing of several, or a part that stands by itself. */
+const PART = /^openui-(?!card-card$)(?:[\w-]+-(?:item|card)|entity-list__row|tag|callout|header|text-callout|inline-header|chip|button|icon-text)$/;
+
+/** For whatever a visual reply shows that is no chart or table. `rest` is what can be done with all of it. */
+export function partMenu(root: HTMLElement, target: Element, ask: Ask, rest: MenuItem[]): MenuItem[] {
+  const text = (e: Element) => (e.closest("pre")?.textContent ?? (e as HTMLElement).innerText ?? "").trim();
+  const within = (e: Element | null): e is Element => !!e && e !== root && root.contains(e);
+  let piece: Element | null = target;
+  while (within(piece) && !text(piece)) piece = piece.parentElement;
+  let whole: Element | null = piece;
+  while (within(whole) && !(whole.matches("li, pre") || [...whole.classList].some((c) => PART.test(c)))) whole = whole.parentElement;
+  const said = within(piece) ? text(piece) : "", all = within(whole) ? text(whole) : "";
+  const line = (t: string) => t.replace(/\s+/g, " ");
+  const items: MenuItem[] = [];
+  // The empty room between parts holds much, so that is not one thing.
+  const one = said && (said.length <= 400 || said === all) ? said : "";
+  if (one) items.push({ label: `Copy “${short(line(one))}”`, icon: "copy", onSelect: () => copy(one) });
+  if (all && all !== one) items.push({ label: "Copy this item", icon: "copy", onSelect: () => copy(all) });
+  // "Width 4 m" says more than "4 m".
+  const about = all && all.length <= 200 ? all : one || all;
+  if (about) items.push("line", { label: `Ask about “${short(line(about))}”`, icon: "chats", onSelect: () => ask(`About “${line(about).slice(0, 200)}”: `) }, "line");
+  return [...items, { label: "Copy all as text", icon: "copy", onSelect: () => copy(root.innerText.trim()) }, ...rest];
 }

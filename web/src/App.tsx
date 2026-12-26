@@ -25,6 +25,7 @@ import { ChatView, MonitorSettings, SettingsGroups } from "./SettingsViews";
 import { THEMES } from "./themes";
 import { setSystemCurrency } from "./money";
 import { AccessButton, ApprovalButton } from "./Access";
+import { PropertiesDialog } from "./Properties";
 import { atLeast, ShareDialog, Unlock, useMe } from "./Users";
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
@@ -93,7 +94,7 @@ export function App() {
   /** What the next new chat may do in the mounts, where that differs from them. */
   const [newApproval, setNewApproval] = useState<"ask" | "auto" | null>(null);
   const [newAccess, setNewAccess] = useState<Record<string, string>>({});
-  const [placing, setPlacing] = useState<{ title: string; start?: string; action: string; save: (name: string) => void } | "settings" | "mount" | { what: Moved; move: (where: Where) => void } | { share: "workspace" | "folder" | "chat"; id: string; name: string } | null>(null);
+  const [placing, setPlacing] = useState<{ title: string; start?: string; action: string; save: (name: string) => void } | "settings" | "mount" | { properties: string } | { what: Moved; move: (where: Where) => void } | { share: "workspace" | "folder" | "chat"; id: string; name: string } | null>(null);
   const me = useMe();
   const [status, setStatus] = useState<Status | null>(null);
   const [newModel, setNewModel] = useState("");
@@ -536,7 +537,7 @@ export function App() {
     share: (share: "workspace" | "folder" | "chat", id: string, name: string) => setPlacing({ share, id, name }),
     lock: () => void attempt(api("POST", `/workspaces/${workspace!.id}/lock`).then(() => { open(null); loadWorkspaces(); loadChats(); })),
     choose: chooseWorkspace, move: moveChat, unmountChat: (c: Chat) => moveChat(c, { workspace_id: c.workspace_id, mount_id: null, folder_id: null }), moveTo: (c: Chat) => setPlacing({ what: c, move: (where) => moveChat(c, where) }),
-    moveFolder, moveFolderTo: (f: ChatFolder) => setPlacing({ what: { title: f.name, workspace_id: workspace!.id, mount_id: f.mount_id, folder_id: f.parent_id, folder: f.id }, move: (where) => moveFolder(f, where) }), settings: () => setPlacing("settings"), mount: () => setPlacing("mount"),
+    moveFolder, moveFolderTo: (f: ChatFolder) => setPlacing({ what: { title: f.name, workspace_id: workspace!.id, mount_id: f.mount_id, folder_id: f.parent_id, folder: f.id }, move: (where) => moveFolder(f, where) }), settings: () => setPlacing("settings"), properties: (id: string) => setPlacing({ properties: id }), mount: () => setPlacing("mount"),
     explore: (m: Mount) => void attempt(api("POST", `/mounts/${m.id}/open`)),
     copyPath: (m: Mount) => void navigator.clipboard.writeText(m.path).then(() => setNotice("Copied"), () => setNotice(m.path)),
     renameMount: (m: Mount) => setPlacing({ title: "Rename the mount", start: m.name, action: "Rename", save: (name) => void attempt(placed("PATCH", `/mounts/${m.id}`, { name })) }),
@@ -598,7 +599,7 @@ export function App() {
         id: m.id, group: "Models", title: m.name, words: m.id, hint: m.loaded ? "Loaded" : "", on: m.id === (activeModel?.id ?? wantedModel) || undefined,
         run: () => (chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model: m.id })) : setNewModel(m.id)),
       })) },
-      { id: "theme", slash: ["theme"], group, title: "Change the theme…", icon: "palette", words: "colours colors appearance", list: () => Object.entries(THEMES).map(([id, t]) => ({ id, group: "Themes", title: t.name, on: id === look.theme || undefined, run: () => put({ theme: id as Appearance["theme"], accent: "" }) })) },
+      { id: "theme", slash: ["theme"], group, title: "Change the theme…", icon: "palette", words: "colours colors appearance", list: () => Object.entries(THEMES).map(([id, t]) => ({ id, group: "Themes", title: t.name, on: id === ((isDark(look) && look.darkTheme) || look.theme) || undefined, run: () => put({ [isDark(look) && look.darkTheme ? "darkTheme" : "theme"]: id, accent: "" }) })) },
       { id: "dark", slash: ["dark", "light"], group, title: isDark(look) ? "Light mode" : "Dark mode", icon: "eye", words: "dark light mode theme", run: () => put({ mode: isDark(look) ? "light" : "dark" }) },
       { id: "wrap", slash: ["wrap"], group, title: "Wrap long lines in code", icon: "wrap", on: look.wrapCode, words: "word code lines", quiet: true, run: () => put({ wrapCode: !look.wrapCode }) },
       { id: "monitor", slash: ["monitor"], group, title: monitor ? "Close the monitor" : "Open the monitor", icon: "pulse", words: "gpu speed power cost", run: bare(toggleMonitor) },
@@ -735,7 +736,7 @@ export function App() {
               sendKey={look.sendKey} size={sizeNow} blind={activeModel?.vision === false}>
               {mayChange && <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus} onManage={() => setManaging(true)}
                 onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />}
-              {mayChange && me.computer && <AccessButton workspace={workspace} chat={state?.chat ?? null} home={(state ? state.chat.mount_id : newPlace?.mount_id) ?? null} chosen={newAccess} onSettings={() => setPlacing("settings")}
+              {mayChange && me.computer && <AccessButton workspace={workspace} chat={state?.chat ?? null} place={state ? state.chat : newPlace} home={(state ? state.chat.mount_id : newPlace?.mount_id) ?? null} chosen={newAccess} onSettings={() => { const at = state ? state.chat : newPlace, id = at?.folder_id ?? at?.mount_id; setPlacing(id ? { properties: id } : "settings"); }}
                 onChange={(mount, access) => (chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { access: { [mount]: access } })) : setNewAccess((old) => ({ ...old, [mount]: access })))} />}
               {settings && mayChange && me.computer && <ApprovalButton value={state ? state.chat.overrides.approval ?? settings.approval : newApproval ?? settings.approval} onSettings={() => openSettings("Approval of tool calls")}
                 onChange={(approval) => (chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { overrides: { approval } })) : setNewApproval(approval))} />}
@@ -801,6 +802,9 @@ export function App() {
       {!!importing.length && <ImportDialog files={importing} onImport={(chats, post) => void runImport(chats, post)} onClose={() => setImporting([])} />}
       {placing === "settings" ? workspace && <WorkspaceDialog key={workspace.id} workspace={workspace} general={settings?.system_prompt ?? ""} onWorkspaces={(all) => { setWorkspaces(all); loadChats(); }} onConfirm={setConfirm} onRemoved={() => { setPlacing(null); setWorkspaceId(FIRST); loadChats(); }} onClose={() => setPlacing(null)} />
         : placing === "mount" ? workspace && <MountDialog workspace={workspace} onDone={setWorkspaces} onClose={() => setPlacing(null)} />
+        : placing && "properties" in placing ? workspace && <PropertiesDialog key={placing.properties} workspace={workspace} id={placing.properties} chats={chats} general={settings?.system_prompt ?? ""} onWorkspaces={setWorkspaces}
+          onExplore={(id) => places.explore(workspace.mounts.find((m) => m.id === id)!)} onClose={() => setPlacing(null)}
+          onRemove={() => { const m = workspace.mounts.find((x) => x.id === placing.properties); setPlacing(null); if (m) places.unmount(m); else places.remove(workspace.folders.find((f) => f.id === placing.properties)!); }} />
         : placing && "share" in placing ? <ShareDialog kind={placing.share} id={placing.id} name={placing.name} onClose={() => setPlacing(null)} />
         : placing && "what" in placing ? <MoveDialog what={placing.what} workspaces={workspaces} onMove={placing.move} onClose={() => setPlacing(null)} />
         : placing && <NameDialog key={placing.title} title={placing.title} start={placing.start} action={placing.action} onSave={placing.save} onClose={() => setPlacing((now) => (now === placing ? null : now))} />}

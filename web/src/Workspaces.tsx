@@ -71,7 +71,7 @@ export function WorkspaceDialog({ workspace, general, onWorkspaces, onConfirm, o
         )}
         {workspace.mounts.length > 0 ? <p className="hint">Each chat keeps the access it started with. Change it for one chat below its message box.</p> : <p className="hint">None yet.</p>}
         <button type="button" onClick={() => setAdding(true)}><Icon name="plus" size={14} />Add a mount</button>
-        {workspace.mounts.some((m) => m.access.includes("x")) && <p className="hint">You are asked about every command. A command can reach everything on this computer that you can, not only this folder.</p>}
+        {workspace.mounts.some((m) => m.access.includes("x")) && <p className="hint">With Execute, commands run without asking, except risky ones. A command can reach everything on this computer that you can, not only this folder.</p>}
       </Group>}
       <Group title="System prompt" icon="text" about="For all chats of this workspace, in place of the general one.">
         {workspace.system_prompt === null ? <button type="button" onClick={() => now("PATCH", `/workspaces/${workspace.id}`, { system_prompt: general })}>Give it its own</button> : <>

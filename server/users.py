@@ -196,6 +196,9 @@ class Access:
                 row["mounts"] = [dict(m) for m in self.c.execute("SELECT * FROM mounts WHERE workspace_id = ? ORDER BY position", (w["id"],))] if level else []
                 if level < FULL:
                     row["system_prompt"] = None
+                for place in (*row["mounts"], *row["folders"]):
+                    if LEVELS.get(place.get("level"), level) < FULL:
+                        place["system_prompt"] = None
             out.append(row)
         return out
 

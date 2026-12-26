@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { Flags } from "./Access";
+import { FlagRows } from "./Access";
 import { Icon } from "./icons";
 import type { Workspace } from "./types";
-import { Dialog, Field, IconButton } from "./ui";
+import { Dialog, IconButton } from "./ui";
 
 type Folder = { name: string; path: string; /** One of the usual folders of the user. */ home?: boolean };
 type Listing = { /** Empty at the start, where the drives are. */ path: string; above: Folder[]; folders: Folder[]; more: boolean };
@@ -83,7 +83,7 @@ export function MountDialog({ workspace, onDone, onClose }: { workspace: Workspa
         {at?.more && <li className="hint">Not all are shown. Paste the path of the one you want.</li>}
       </ul>
       {error && <p className="outcome error" role="alert">{error}</p>}
-      <Field label="New chats may"><Flags label="New chats may" value={access} onChange={setAccess} /></Field>
+      <section className="mount-access"><h3>New chats here may</h3><FlagRows label="New chats may" value={access} onChange={setAccess} /></section>
       <footer>
         <button type="button" onClick={onClose}>Cancel</button>
         <button type="button" className="primary" disabled={busy || !typed.trim() || mounted} onClick={() => void mount()}>{mounted ? "Mounted already" : typed.trim() ? `Mount ${name}` : "Mount"}</button>

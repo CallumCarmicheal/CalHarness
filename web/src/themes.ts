@@ -27,10 +27,29 @@ export const THEMES = {
   rosepine: theme("Rosé Pine", "faf4ed f2e9e1 575279 b4637a 907aa9 ea9d34 d7827e 286983 56949f 9893a5", "191724 14121e e0def4 ebbcba c4a7e7 f6c177 ebbcba 9ccfd8 31748f 6e6a86"),
   everforest: theme("Everforest", "fdf6e3 f4f0d9 5c6a72 8da101 f85552 8da101 df69ba 35a77c dfa000 939f91", "2d353b 232a2e d3c6aa a7c080 e67e80 a7c080 d699b6 83c092 dbbc7f 859289"),
   monokai: theme("Monokai", "fafaf5 f0f0e8 2c2c26 5f8a00 c2185b 8a7a12 7044c4 4f7d00 13788c 80806e", "272822 1e1f1c f8f8f2 a6e22e f92672 e6db74 ae81ff a6e22e 66d9ef 88846f"),
+  kanagawa: theme("Kanagawa", "f2ecbc e7dba0 545464 4d699b 624c83 6f894e b35b79 4d699b 597b75 8a8980", "1f1f28 16161d dcd7ba 7e9cd8 957fb8 98bb6c d27e99 7e9cd8 7aa89f 727169"),
+  nightowl: theme("Night Owl", "fbfbfb f0f0f0 403f53 2aa298 994cc3 c96765 aa0982 4876d6 0c969b 989fb1", "011627 01111d d6deeb 7fdbca c792ea ecc48d f78c6c 82aaff ffcb8b 637777"),
+  material: theme("Material", "fafafa eeeeee 455a64 6182b8 7c4dff 6f9a3c f76d47 6182b8 39adb5 90a4ae", "292d3e 242837 d0d4e8 c792ea c792ea c3e88d f78c6c 82aaff ffcb6b 676e95"),
+  synthwave: theme("Synthwave", "fdf4ff f5e6fa 3a2450 c2259c b0209a 8f6400 c04a10 0a7f94 7a3fd0 8a7a9c", "262335 1e1a2b f4eefc ff7edb fede5d ff8b39 f97e72 36f9f6 fe4450 848bbd"),
+  flexoki: theme("Flexoki", "fffcf0 f2f0e5 100f0f 24837b 66800b 24837b 5e409d bc5215 205ea6 878580", "100f0f 1c1b1a cecdc3 3aa99f 879a39 3aa99f 8b7ec8 da702c 4385be 878580"),
+  carbon: theme("Carbon", "ffffff f4f4f4 161616 0f62fe a2191f 198038 8a3ffc 0f62fe 007d79 6f6f6f", "161616 0f0f0f f2f4f8 78a9ff ee5396 42be65 be95ff 82cfff 3ddbd9 6f6f6f"),
+  vesper: theme("Vesper", "fdfaf5 f4efe6 211d18 b4621a b4621a 2c7d68 a5471c 9a6a1c 3a6f8a 8b857b", "101010 0a0a0a ececec ffc799 c8c8c8 99ffe4 ffc799 ffc799 a0c8e0 8b8b8b"),
+  ocean: theme("Ocean", "f3f9fc e4f0f6 12303f 0b7fa5 0b6f9a 1f7f5c b3591c 2563b0 6a4fae 6f8894", "071a24 05131b d3e6ee 38bdd8 5cc3f0 7fd8a8 f3b27a 86b5ff c3a8f5 64808d"),
+  forest: theme("Forest", "f5f8f1 e7eee0 1f2d20 3b7a3f 2f6f4a 6f7a16 a5601a 1f7470 7a5a2a 7c8a78", "0f1711 0b110d d6e2d2 7cc47f 8fcf9b d3d27a e6a96b 7ccabf d9b98a 72826f"),
+  sakura: theme("Sakura", "fff6f8 fce8ee 40252e c8456f b8325f 5f7d2a b35a18 7a4bb0 26788a 9a7d87", "1d1418 160f12 f2dfe5 f58bab f58bab b7d08a f2b683 c9a6f2 86cfdc 8d717b"),
+  lavender: theme("Lavender", "f9f7ff eeeafb 2b2544 6d4fd0 6d4fd0 2f7f5f b0541f 2b68c4 a03c8c 8a83a3", "16131f 110e18 e3def4 a994ff b79cff 9fd8ae f0b27c 8cbcff f09bd2 7a738f"),
+  coffee: theme("Coffee", "f7f1e8 ebe1d2 35271c 8b5a2b 8b4a24 5f7328 a0601a 2f6d72 7c4a6a 8f7f6c", "1c1612 15100d e8dccb d2a06d d99a66 b0bf78 e2b56c 86bdb6 cfa0ba 87786a"),
 };
 export type ThemeId = keyof typeof THEMES;
+/** Colours the user picked: background, side background, text and accent. */
+export type OwnSide = [bg: string, side: string, text: string, accent: string];
+export type Own = { light: OwnSide; dark: OwnSide };
+/** A theme's name, or "own" for the user's. */
+export type AnyTheme = ThemeId | "own";
+export const nameOfTheme = (id: AnyTheme) => (id === "own" ? "Your own" : THEMES[id].name);
+export const sideOf = (id: AnyTheme, dark: boolean): OwnSide => (id === "own" ? sideOf("ember", dark) : THEMES[id][dark ? "dark" : "light"].slice(0, 4) as OwnSide);
 /** Palettes of the version before this one. */
-export const OLD: Record<string, ThemeId> = { forest: "everforest", slate: "nord", midnight: "tokyo", mocha: "claude", plum: "rosepine" };
+export const OLD: Record<string, ThemeId> = { slate: "nord", midnight: "tokyo", mocha: "claude", plum: "rosepine" };
 
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 export function mix(a: string, b: string, share: number): string {
@@ -56,8 +75,10 @@ function readable(colour: string, on: string, wanted: number): string {
 export const LEVELS = { soft: { line: 0.09, muted: 0.42, text: 0.1 }, normal: { line: 0.14, muted: 0.34, text: 0 }, high: { line: 0.28, muted: 0.2, text: 0 } };
 
 /** Every colour the page uses, for one side of a theme. */
-export function colours(id: ThemeId, dark: boolean, level: keyof typeof LEVELS, accent = "", code: ThemeId = id) {
-  const [bg, sideBg, ink, own] = THEMES[id][dark ? "dark" : "light"];
+export function colours(id: AnyTheme, asked: boolean, level: keyof typeof LEVELS, accent = "", code: AnyTheme = id, mine?: Own) {
+  const [bg, sideBg, ink, own] = id === "own" && mine ? mine[asked ? "dark" : "light"] : sideOf(id, asked);
+  // The user can also pick a bright background for the dark side.
+  const dark = id === "own" ? luminance(bg) < 0.18 : asked;
   const { line, muted, text } = LEVELS[level];
   const picked = accent || own;
   const hover = mix(bg, ink, dark ? 0.09 : 0.07);
@@ -67,7 +88,7 @@ export function colours(id: ThemeId, dark: boolean, level: keyof typeof LEVELS, 
   const worst = surfaces[dark ? 2 : 0];
   const main = readable(level === "high" ? mix(ink, dark ? "#ffffff" : "#000000", 0.6) : mix(ink, bg, text), worst, 7);
   const strong = readable(picked, worst, 4.5);
-  const syntax = THEMES[code][dark ? "dark" : "light"].slice(4).map((c) => readable(c, sideBg, 4.5));
+  const syntax = THEMES[code === "own" ? "ember" : code][dark ? "dark" : "light"].slice(4).map((c) => readable(c, sideBg, 4.5));
   return {
     bg, side: sideBg, raised: dark ? mix(bg, ink, 0.05) : mix(bg, "#ffffff", 0.7), hover, bubble, line: mix(bg, ink, line),
     text: main, muted: readable(mix(main, bg, muted), worst, 4.5), accent: strong,
@@ -78,7 +99,7 @@ export function colours(id: ThemeId, dark: boolean, level: keyof typeof LEVELS, 
 }
 
 /** For charts. OpenUI starts from the middle of the list, so the two that differ most are there. */
-export function chartColours(id: ThemeId, dark: boolean, accent = ""): string[] {
-  const c = colours(id, dark, "normal", accent);
+export function chartColours(id: AnyTheme, dark: boolean, accent = "", mine?: Own): string[] {
+  const c = colours(id, dark, "normal", accent, id, mine);
   return [...new Set([c.n, c.t, c.accent, c.s, c.f, c.k])];
 }

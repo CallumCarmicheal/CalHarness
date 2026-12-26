@@ -69,7 +69,7 @@ def of_chat(c: Conn, chat: dict[str, Any]) -> str:
 
 def mounts_of(c: Conn, chat: dict[str, Any]) -> list[dict[str, Any]]:
     """The mounts it can work in or ask for, and other folders that were opened to it. The one it is sorted under comes first."""
-    found = [{**dict(r), "access": chat["access"].get(r["id"], r["access"] if r["id"] == chat["mount_id"] else "")} for r in c.execute("SELECT * FROM mounts WHERE workspace_id = ? ORDER BY position", (of_chat(c, chat),))]
+    found = [{**dict(r), "access": chat["access"].get(r["id"], place_access(c, chat) if r["id"] == chat["mount_id"] else "")} for r in c.execute("SELECT * FROM mounts WHERE workspace_id = ? ORDER BY position", (of_chat(c, chat),))]
     for path, access in chat["access"].items():
         if os.path.isabs(path):
             found.append(own_folder(found, path, access))
@@ -98,10 +98,7 @@ def change(c: Conn, id: str, body: dict[str, Any]) -> None:
     if "name" in body:
         c.execute("UPDATE workspaces SET name = ? WHERE id = ?", (_name(body["name"]), id))
     if "system_prompt" in body:
-        prompt = body["system_prompt"]
-        if prompt is not None and not isinstance(prompt, str):
-            raise Invalid("system_prompt must be text")
-        c.execute("UPDATE workspaces SET system_prompt = ? WHERE id = ?", (prompt, id))
+        c.execute("UPDATE workspaces SET system_prompt = ? WHERE id = ?", (_prompt(body["system_prompt"]), id))
 
 
 def remove(c: Conn, id: str) -> None:
@@ -123,11 +120,25 @@ def flags(value: Any) -> str:
     return "".join(f for f in "rwx" if f in value)
 
 
+def place_access(c: Conn, chat: dict[str, Any]) -> str:
+    """What a new chat may do in the mount it is in: as its folder says, or the nearest one around it that does, or else the mount."""
+    for folder in store.folders_above(c, chat["folder_id"]):
+        if folder["access"] is not None:
+            return folder["access"]
+    return _get(c, "mounts", chat["mount_id"])["access"]
+
+
+def _prompt(value: Any) -> str | None:
+    if value is not None and not isinstance(value, str):
+        raise Invalid("system_prompt must be text")
+    return value
+
+
 def start_access(c: Conn, chat_id: str) -> None:
-    """Gives a chat the flags of the mount it is in, if it has none there yet. Changing the mount later only counts for new chats."""
+    """Gives a chat the flags of the place it is in, if it has none there yet. Changing the place later only counts for new chats."""
     chat = store.get_chat(c, chat_id)
     if chat["mount_id"] and not chat["access"].get(chat["mount_id"]):
-        c.execute("UPDATE chats SET access = ? WHERE id = ?", (json.dumps({**chat["access"], chat["mount_id"]: _get(c, "mounts", chat["mount_id"])["access"]}), chat_id))
+        c.execute("UPDATE chats SET access = ? WHERE id = ?", (json.dumps({**chat["access"], chat["mount_id"]: place_access(c, chat)}), chat_id))
 
 
 def _moved(c: Conn, chat_id: str, mount_id: str | None) -> None:
@@ -197,12 +208,16 @@ def change_mount(c: Conn, id: str, body: dict[str, Any]) -> None:
         c.execute("UPDATE mounts SET name = ? WHERE id = ?", (_free(c, now["workspace_id"], body["name"], id), id))
     if "access" in body:
         c.execute("UPDATE mounts SET access = ? WHERE id = ?", (flags(body["access"]), id))
+    if "system_prompt" in body:
+        c.execute("UPDATE mounts SET system_prompt = ? WHERE id = ?", (_prompt(body["system_prompt"]), id))
 
 
 def unmount(c: Conn, id: str) -> None:
     """Its chats and their folders go to the ordinary ones."""
     _get(c, "mounts", id)
     for table in ("chats", "folders"):
+        if table == "folders":  # What they gave was meant for this mount.
+            c.execute("UPDATE folders SET access = NULL WHERE mount_id = ?", (id,))
         c.execute(f"UPDATE {table} SET mount_id = NULL WHERE mount_id = ?", (id,))
     c.execute("DELETE FROM mounts WHERE id = ?", (id,))
 
@@ -240,6 +255,12 @@ def change_folder(c: Conn, id: str, body: dict[str, Any]) -> None:
     now = _get(c, "folders", id)
     if "name" in body:
         c.execute("UPDATE folders SET name = ? WHERE id = ?", (_name(body["name"]), id))
+    if "system_prompt" in body:
+        c.execute("UPDATE folders SET system_prompt = ? WHERE id = ?", (_prompt(body["system_prompt"]), id))
+    if "access" in body:
+        if body["access"] is not None and not now["mount_id"]:
+            raise Invalid("Only a folder in a mount can give access to it")
+        c.execute("UPDATE folders SET access = ? WHERE id = ?", (None if body["access"] is None else flags(body["access"]), id))
     if "parent_id" in body or "mount_id" in body:
         inside, parent = _within(c, id), body.get("parent_id")
         if parent in inside:
@@ -249,6 +270,8 @@ def change_folder(c: Conn, id: str, body: dict[str, Any]) -> None:
             raise Invalid("That folder belongs to another workspace")
         c.execute("UPDATE folders SET parent_id = ? WHERE id = ?", (parent, id))
         marks = ", ".join("?" * len(inside))
+        if place["mount_id"] != now["mount_id"]:  # What they gave was meant for the mount they leave.
+            c.execute(f"UPDATE folders SET access = NULL WHERE id IN ({marks})", inside)
         c.execute(f"UPDATE folders SET mount_id = ? WHERE id IN ({marks})", (place["mount_id"], *inside))
         chats = c.execute(f"SELECT id, mount_id FROM chats WHERE folder_id IN ({marks})", inside).fetchall()
         c.execute(f"UPDATE chats SET mount_id = ? WHERE folder_id IN ({marks})", (place["mount_id"], *inside))
@@ -397,6 +420,10 @@ class WorkspacesApi:
         body, id, who = await self.body_of(request), request.path_params["id"], users.current()
 
         def work(c):
+            if "access" in body:  # The same right as for changing the mount itself: this opens files of the computer.
+                if not who.computer:
+                    raise users.Forbidden("You may not use the files and programs of this computer.")
+                users.Access(c, who).need("workspace", _get(c, "folders", id)["workspace_id"], users.OWN)
             if "parent_id" in body or "mount_id" in body:
                 may_put(c, who, {"workspace_id": _get(c, "folders", id)["workspace_id"], "mount_id": body.get("mount_id"), "folder_id": body.get("parent_id")})
             change_folder(c, id, body)

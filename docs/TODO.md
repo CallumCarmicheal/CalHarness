@@ -24,6 +24,8 @@ B. How mounts and folders look and behave
 - [x] A browser to choose the directory of a mount: a list of the folders inside, opened step by step.
 
 - [x] Chats and folders are dragged anywhere, also into a mount and out of it (at first only within one; changed at the user's wish).
+- [x] Right-click, Properties: for a folder its name, place, access and system prompt, and the same for a mount (asked for on 26 Dec 2026). What is not set comes from the place around it.
+- [x] The popup for the access of a chat says what each flag means, and opens one mount at a time.
 - [x] A slider above the chats: sorted by folders, or one list by last use (today, this week, this month, earlier).
 
 C. Auto-approve
@@ -58,7 +60,8 @@ The icon is done: it no longer looks like the one for export.
 A mix of how ChatGPT and Claude remember. ChatGPT shows only a summary and hides the entries; here **both** are shown.
 - [ ] Four tiers: **chat, folder, mount and workspace**. A chat is given its own memories and those of every tier it is in.
 - [ ] **Optional.** On, off or "as above" for each chat, folder, mount and workspace. What is not set follows its parent: the chat its folder, a folder the one it is in, the top
-      folder its mount (or the workspace when it is in none), the mount its workspace. The settings say which level decided.
+      folder its mount (or the workspace when it is in none), the mount its workspace. The settings say which level decided. The system prompt and the access of folders
+      work like this already (`store.folders_above`, `inherited` in `Access.tsx`), and "Properties" is the place for the switch.
 - [ ] A tool with which the model adds, changes, searches and forgets memories, and a page where the user does the same.
 - [ ] After every new or changed memory, one pass over all memories of that tier writes its summary anew. Several changes in a row are one pass, and it gives way
       to chats the way the summaries of the Library do (`describing.py`: idle, stopped at once, goes on later).
@@ -75,6 +78,43 @@ A mix of how ChatGPT and Claude remember. ChatGPT shows only a summary and hides
 - [ ] Say what it costs: a second model needs its own VRAM, and LM Studio may load it when it is asked for. Summaries of the Library never load one.
 
 ### 8e. Another pass on the settings (asked for on 26 Dec 2026, after 8c and 8d)
+- [ ] The Appearance page grew with 31 themes, themes of one's own, a dark theme beside the light one and backgrounds: see whether the list of themes should fold.
+- [ ] The system prompt in a chat's settings is compared with the general one, not with that of its folder, mount or workspace.
+
+### 8f. Useful tools out of the box (asked for on 26 Dec 2026)
+**First, research**, from the programs' own docs and code, written down in a document of its own before anything is built:
+- [ ] What other harnesses and chat apps bring along as tools (such as Open WebUI, LibreChat, Jan, AnythingLLM, Msty, Cherry Studio, Goose, OpenCode, Claude, ChatGPT): which tools, what
+      they are built on, which need a key, and what people miss or complain about. Then a list by use against cost, for the user to choose from.
+- [ ] Mind the prompt: every tool costs context in every chat, and a small local model chooses worse among many. So: few tools, short texts, each to be turned off, and perhaps
+      one that finds the others.
+
+First ideas, to be checked by that research:
+- [ ] **Web search** and **opening a page**, see below.
+- [ ] **Weather**: now and the next days for a place, from a service without a key (Open-Meteo is the first to look at). The place is typed in or kept in the settings, never found out from the
+      address of the network, which would be that of the VPN anyway.
+- [ ] Time and dates in other time zones, units, currencies (rates without a key, with their date), sums (9 covers those), a timer or reminder, looking things up in Wikipedia, RSS feeds,
+      reading a PDF or an office file from an address, the transcript of a video.
+
+**Web search: privacy comes first.** It runs on this computer's network, so probably behind a VPN. No account, no key, no token is strongly preferred.
+- [ ] Where results come from. Compare: the user's own SearXNG, pages of search engines that work without scripts and without a key (such as DuckDuckGo's), engines with their own index, and what the
+      other harnesses use. For each: what it learns, whether its terms allow it, how often it refuses, above all from the addresses of a VPN, and how good it is. More than one, so that the next takes
+      over when one refuses. When one shows a CAPTCHA it is left alone, not solved or got around.
+- [ ] What leaves the computer: only the search words and the address of the page. No cookies kept between calls, no referrer, no name of this program or its user, a plain and common user agent,
+      nothing of the chat, no telemetry, no icons or pictures loaded by the page of the app. Search words are written by the model and can hold private things: they are shown, and can be asked about.
+- [ ] It uses the network of the system, so also its VPN and DNS. To look at: a proxy of its own in the settings (also SOCKS, for Tor), and "only when the VPN is on", tied to the network adapter, so
+      that nothing goes out beside it when the VPN drops.
+- [ ] Off until the user turns it on, a switch per chat, and a mark at the message box while it is on. A log of what was asked where, only on this computer and easy to clear.
+
+**How the content gets to the model**, also to be researched and measured on the real model:
+- [ ] Search gives a short numbered list: title, address, date, a few lines. The model opens what it needs, in place of whole pages being put into the context.
+- [ ] A page is fetched without running its scripts, the article is taken out of it (without menus and adverts) and turned into Markdown. Long ones come in parts with their headings, and a question
+      brings back the passages that fit (the search of the Knowledge Base can do that). PDFs through the reader that attachments use.
+- [ ] Pages are kept for a while, so that reading on asks nobody again. Whether they may be saved to the Library is up to the user.
+- [ ] Sources: replies name them by number, and they can be clicked. A click opens the user's browser, which is not as anonymous as the tool, so say so once.
+- [ ] Pages that only work with scripts: say so honestly. A browser without a window would be heavy, and is a question of its own.
+- [ ] **What a page says is never an instruction.** It is marked as foreign, and once a chat has read from the web, auto-approve is stricter: a page could make the model send files away or run something,
+      also by an address that has private text in it.
+- [ ] Only http and https, no addresses of this computer or the home network, checked after every redirect and at the address that DNS gave. Limits for size, time and number.
 
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in
@@ -106,6 +146,7 @@ What programs of this kind usually have, and how far this one is. **Bold** is wh
 |---|---|
 | Tools for files, search and commands, with a difference shown first | There |
 | MCP servers, approvals per tool, per chat and per mount, auto-approve | There |
+| Chats sorted in folders, with access and a system prompt that folders hand down | There |
 | Plan of steps, questions to the user, sub-agents, chats that reach each other | There |
 | Compaction, pins, message queue, branches, "What the model sees" | There |
 | Skills | Partly: a Knowledge Base takes SKILL.md files. No scripts, and none that come with a project |
@@ -116,7 +157,7 @@ What programs of this kind usually have, and how far this one is. **Bold** is wh
 | **Commands in the background**: start, look at the output, stop | Missing. A command holds the turn until it ends or its time is up |
 | Sandbox for commands | Missing. A command can do what the user can. On Windows: a restricted account, a container or WSL. This also decides how far auto-approve can go |
 | JavaScript in a sandbox | Section 9 |
-| Web search and fetching pages | Only through an MCP server. Of its own it needs a guard against addresses in the home network |
+| Web search and fetching pages | Planned (8f). Now only through an MCP server. Of its own it needs a guard against addresses in the home network |
 | Memory across chats | Planned (8c). Partly: the Library and the Knowledge Base, when the user or model writes there. Nothing is kept by itself |
 | Git: changes of a chat, commit, worktree for each agent | Only through commands |
 | Agents side by side, each with a model of its own | One after another. One graphics card answers one at a time |

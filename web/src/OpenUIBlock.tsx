@@ -1,13 +1,15 @@
 import { Component, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Renderer, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/react-lang";
 import { ThemeContext, useTheme } from "@openuidev/react-ui";
+import { MenuContext } from "./ContextMenu";
+import { partMenu, tableMenu } from "./dataMenu";
 import { AskContext, LookContext } from "./look";
 import { describeForm, formLabels } from "./formText";
 import { localPath, withLocalImages, withoutHalfAddress, withPlainStrings } from "./localImages";
 import { BlockContext, sleeping, useLibrary, type Block } from "./pluginUi";
 import type { MessageActions } from "./MessageView";
 import type { Message, Plugin } from "./types";
-import { CopyButton, IconButton } from "./ui";
+import { CopyButton, IconButton, useShowCode } from "./ui";
 
 type Props = { message: Message; id: string; code: string; closed: boolean; actions: MessageActions; plugins: Plugin[]; inPanel?: boolean };
 type FormState = Record<string, unknown>;
@@ -62,6 +64,7 @@ function useFormState(message: Message, id: string) {
 }
 
 export default function OpenUIBlock({ message, id, code, closed, actions, plugins, inPanel }: Props) {
+  const openMenu = useContext(MenuContext);
   const { library, waiting, problems: broken } = useLibrary(plugins);
   const block = useMemo<Block>(() => ({
     message, plugins, live: message.status === "streaming", history: actions.history, send: actions.send, compose: actions.compose, notify: actions.notify,
@@ -69,7 +72,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
   }), [message, plugins, actions]);
   const off = useMemo(() => sleeping(code, plugins), [code, plugins]);
   const writing = message.status === "streaming" && !closed;
-  const [showCode, setShowCode] = useState(false);
+  const { block: frame, showCode, setShowCode } = useShowCode();
   const [errors, setErrors] = useState<OpenUIError[]>([]);
   const [parsed, setParsed] = useState<ParseResult | null>(null);
   const [crash, setCrash] = useState<{ code: string; text: string } | null>(null);
@@ -131,8 +134,18 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
     setBadImages((old) => (old.includes(text) ? old : [...old, text]));
   };
 
+  /** Charts and our own tables have their own menus, which stop the event. */
+  const menu = (e: React.MouseEvent) => {
+    const target = e.target as Element;
+    openMenu(e, target.closest("table") ? tableMenu(target, actions.compose) : partMenu(view.current!, target, actions.compose, [
+      { label: "Copy OpenUI code", icon: "code", onSelect: () => void navigator.clipboard.writeText(code).catch(() => {}) },
+      { label: "View code", icon: "code", onSelect: () => setShowCode(true) },
+      ...(inPanel ? [] : [{ label: "Open in side panel", icon: "panel" as const, onSelect: () => { form.flush(); actions.openPanel({ message: message.id, id }); } }]),
+    ]));
+  };
+
   return (
-    <section className={`openui-block ${writing ? "writing" : ""}`} aria-label="Visual reply">
+    <section ref={frame} className={`openui-block ${writing ? "writing" : ""}`} aria-label="Visual reply">
       <div className="block-tools">
         <IconButton icon="code" label={showCode ? "View result" : "View code"} aria-pressed={showCode} onClick={() => setShowCode(!showCode)} />
         {!inPanel && <IconButton icon="panel" label="Open in side panel" onClick={() => { form.flush(); actions.openPanel({ message: message.id, id }); }} />}
@@ -140,7 +153,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
       </div>
       {(showCode || failed) && <div className="code-block"><pre tabIndex={0}><code>{code}</code></pre></div>}
       {/* Kept mounted behind the code, so nothing typed into a form is lost. */}
-      <div ref={view} hidden={showCode || failed} onErrorCapture={(e) => void onImageError(e)}
+      <div ref={view} hidden={showCode || failed} onContextMenu={menu} onErrorCapture={(e) => void onImageError(e)}
         onClickCapture={(e) => {
           const link = (e.target as HTMLElement).closest("a[href]");
           if (!link) return;
