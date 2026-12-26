@@ -17,7 +17,7 @@ from .background import Background
 from .asking import BadAnswer, Call, checked, lasted, limit_for
 from .compaction import ROUNDS, Compactor, Earlier, Failed, latest, note, numbered, pin_parts
 from .continuation import instruction, judge
-from .db import Database
+from .db import Database, look_in_memory
 from .llm import LLMError, LMStudio
 from .prompt import LoadImage, assistant_messages, build_messages, no_images, sampling_params
 from .sources import Sources
@@ -153,7 +153,7 @@ class Stats:
 class Agent:
     def __init__(self, db: Database, llm: LMStudio, sources: Sources, media_dir: Path):
         self.db, self.llm, self.sources, self.media_dir = db, llm, sources, media_dir
-        self.plugin_prompts = lambda chat: ""  # Set by the app.
+        self.plugin_prompts = lambda chat, visual: ""  # Set by the app.
         self.queue_of: Callable[..., list[dict[str, Any]]] = lambda c, chat_id: []  # Also set by the app, as is the next one.
         self.after_reply: Callable[[str, str], Awaitable[bool]] | None = None
         self.models: dict[str, dict[str, Any]] = {}  # Last known, by id.
@@ -199,6 +199,7 @@ class Agent:
             resync = True
             while True:
                 if resync:
+                    look_in_memory(await self.db.is_unsaved(chat_id))  # It can have been kept meanwhile.
                     while True:
                         snapshot = await self.state(chat_id)
                         waiting = [queue.get_nowait() for _ in range(queue.qsize())]
@@ -366,7 +367,7 @@ class Agent:
         covered = latest(path)
         own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"])} if covered else {}
         toolbox, known = await self.toolbox(settings, chat, model, own), await self.model(settings, model)
-        sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat))), toolbox.definitions()
+        sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"))), toolbox.definitions()
         body = {"model": model, **sampling_params(settings["sampling"])}
         if tools:
             body["tools"] = tools

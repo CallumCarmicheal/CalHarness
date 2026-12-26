@@ -18,7 +18,8 @@ def joined(*texts: str) -> str:
 
 def request_body(job: Job) -> dict:
     s = job.settings
-    negative = next((b.text for b in job.after if b.label.lower().endswith(".negative")), "")
+    sent = job.data.get("negative")  # From the plugin's own components, see ui.js.
+    negative = sent if isinstance(sent, str) else next((b.text for b in job.after if b.label.lower().endswith(".negative")), "")
     body = {
         "prompt": joined(s["prefix"], job.block.text), "negative_prompt": joined(negative, s["negative"]),
         "width": int(s["width"]), "height": int(s["height"]), "steps": int(s["steps"]), "cfg_scale": s["cfg"], "seed": -1,
@@ -70,4 +71,4 @@ async def run(job: Job) -> Result:
     images = [base64.b64decode(i.split(",", 1)[-1]) for i in found.get("images") or []]
     if not images:
         raise PluginError("Forge returned no image.")
-    return Result(images=[(data, "image/png") for data in images], data=facts(found.get("info")))
+    return Result(images=[(data, "image/png") for data in images], data={**facts(found.get("info")), **({"Prompt": job.block.text} if job.data.get("edited") is True else {})})

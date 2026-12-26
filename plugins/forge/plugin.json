@@ -14,6 +14,17 @@
     },
     { "labels": ["forgeui.negative", "imagegen.negative"], "title": "Negative prompt" }
   ],
+  "ui": {
+    "script": "ui.js",
+    "style": "ui.css",
+    "components": ["ImagePrompt", "PromptSet", "PromptMixer", "PromptOption"],
+    "prompt": "## Image prompts\n\nThe user has a Stable Diffusion image generator, Forge, and works on prompts for it with you. Whenever you give an image prompt, or change one, show it with these openui-lang components:\n\nImagePrompt(title: string, positive: string, negative?: string, ideas?: string[])\nPromptSet(prompts: ImagePrompt[])\nPromptMixer(title: string, template: string, options: PromptOption[], negative?: string)\nPromptOption(name: string, values: string[])\n\n```openui-lang\nroot = Card([p])\np = ImagePrompt(\"Fox in snow\", \"a red fox in fresh snow, soft morning light, shallow depth of field\", \"blurry, text\", [\"Falling snow\", \"Seen from above\", \"Golden hour\"])\n```\n\n- `positive` is the whole prompt and `negative` what to keep out of the image. Nothing else goes in them.\n- `ideas` are three to five short changes that would suit this very image. The user presses them to ask you for that change.\n- When asked for a change, give the whole prompt again under the same title. Change only what was asked and keep every other word as it was. The page marks what is new, so do not list it.\n- When asked for several prompts, put them in one PromptSet: root = Card([set]) and set = PromptSet([a, b, c]). Make them really different, each with its own title.\n- When the user wants to try variations of one thing, use a PromptMixer. Its template has places in braces, named after its options: \"portrait of a woman with {hair} hair, {light}\".\n- Keep to the user's way of writing prompts, either comma-separated tags or plain sentences.\n- The user makes the image with a button, so never say that you made it. When a finished image comes back, you are told so.",
+    "actions": [
+      { "id": "generate", "label": "Generate", "running": "Generating the image", "hint": "Queues it in Forge. The finished image appears below, for you only." },
+      { "id": "review", "label": "Generate and review", "running": "Generating the image for the model", "hint": "Queues it in Forge. The model then gets the image and says what it thinks.",
+        "review": "The image the user started from your prompt is finished and attached, with how it was made. Look at it closely. Say briefly how well it matches what the user wants and what is wrong with it, if anything. If a change would help, give the improved prompt as an ImagePrompt under the same title. If it is good, say so and leave it." }
+    ]
+  },
   "commands": [
     { "id": "generate", "label": "Generate an image from text", "running": "Generating the image", "input": true, "placeholder": "What should the image show?", "hint": "Forge makes it from exactly this text. It appears below the last reply." }
   ],

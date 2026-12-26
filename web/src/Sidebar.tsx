@@ -8,6 +8,7 @@ import { IconButton } from "./ui";
 
 /** The list is already in this order: pinned first, then by last use. */
 function groupOf(chat: Chat): string {
+  if (chat.temporary) return "Not saved";
   if (chat.pinned) return "Pinned";
   const midnight = new Date().setHours(0, 0, 0, 0);
   const days = Math.ceil((midnight - chat.updated_at) / 86_400_000);
@@ -19,10 +20,10 @@ export function chatAge(at: number): string {
   return minutes < 1 ? "now" : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : minutes < 525_600 ? `${Math.floor(minutes / 1440)}d` : `${Math.floor(minutes / 525_600)}y`;
 }
 
-export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onSettings, onRetitle, onExport, connection, onMonitor, grouped, models }: {
+export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onKeep, onSettings, onRetitle, onExport, connection, onMonitor, grouped, models }: {
   models: Model[]; chats: Chat[]; current: string | null; onOpen: (id: string, messageId?: string) => void; onNew: () => void;
   onRename: (chat: Chat, title: string) => void; onPin: (chat: Chat) => void; onDelete: (chat: Chat) => void; onImport: (file: File) => void; grouped: boolean;
-  onHide: () => void; onSettings: () => void; onRetitle: (chat: Chat) => void; onExport: (chat: Chat, kind: "md" | "json") => void; connection: { ok: boolean; text: string } | null; onMonitor: () => void;
+  /** Saves a temporary chat. */ onKeep: (chat: Chat) => void; onHide: () => void; onSettings: () => void; onRetitle: (chat: Chat) => void; onExport: (chat: Chat, kind: "md" | "json") => void; connection: { ok: boolean; text: string } | null; onMonitor: () => void;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -59,7 +60,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
           {grouped && groupOf(chat) !== (i ? groupOf(chats[i - 1]) : null) && <li className="group-name">{groupOf(chat)}</li>}
           <li className={chat.id === current ? "current" : ""} {...cardOf(chat)} onContextMenu={(e) => { hideCard(); openMenu(e, [
             { label: "Open", icon: "chats", onSelect: () => onOpen(chat.id) },
-            { label: chat.pinned ? "Unpin" : "Pin", icon: "pin", onSelect: () => onPin(chat) },
+            chat.temporary ? { label: "Keep this chat", icon: "save", onSelect: () => onKeep(chat) } : { label: chat.pinned ? "Unpin" : "Pin", icon: "pin", onSelect: () => onPin(chat) },
             "line",
             { label: "Rename", icon: "edit", onSelect: () => setRenaming(chat.id) },
             { label: "Regenerate smart title", icon: "retry", onSelect: () => onRetitle(chat) },
@@ -85,10 +86,11 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
                   <span>{chat.title}</span>
                 </button>
                 <time dateTime={new Date(chat.updated_at).toISOString()}>{chatAge(chat.updated_at)}</time>
+                {chat.temporary && <span className="pin-mark"><Icon name="ghost" size={14} /></span>}
                 {chat.pinned && <span className="pin-mark"><Icon name="pin" size={13} /></span>}
                 <span className="chat-tools">
-                  <IconButton icon="pin" size={14} className={chat.pinned ? "pinned" : ""} aria-pressed={chat.pinned}
-                    label={`${chat.pinned ? "Unpin" : "Pin"} ${chat.title}`} onClick={() => onPin(chat)} />
+                  {chat.temporary ? <IconButton icon="save" size={14} label={`Keep ${chat.title}`} onClick={() => onKeep(chat)} /> : <IconButton icon="pin" size={14} className={chat.pinned ? "pinned" : ""} aria-pressed={chat.pinned}
+                    label={`${chat.pinned ? "Unpin" : "Pin"} ${chat.title}`} onClick={() => onPin(chat)} />}
                   <IconButton icon="edit" size={14} label={`Rename ${chat.title}`} onClick={() => setRenaming(chat.id)} />
                   <IconButton icon="trash" size={14} label={`Delete ${chat.title}`} onClick={() => onDelete(chat)} />
                 </span>

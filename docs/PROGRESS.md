@@ -56,3 +56,8 @@
 - [x] LM Studio's own marks around thoughts are taken out of replies and imported chats, and part the thoughts into blocks.
 - [x] What the model does in the background (title, suggestions, recap, summaries) is shown beside the model picker, and can be stopped there.
 - [x] Long lines of code wrap. A button on each block, a setting and `/wrap` turn that off for all blocks.
+- [x] `/aside` (or `/btw`): a question on the side that knows the chat but does not become part of it. Shown at the right, only in memory, can be kept as a chat.
+- [x] Temporary chats: only in memory, gone when CalHarness closes, marked in the list, can be kept.
+- [x] Plugins can add components to the OpenUI toolkit, with their own instructions, buttons and saved values.
+- [x] Forge: `ImagePrompt` (tags and phrases to click, weights, ideas, asking for changes, what changed since the last version), `PromptSet` and `PromptMixer`.
+      Tested without Forge. The user tests it with Forge.

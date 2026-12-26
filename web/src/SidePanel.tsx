@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import type { MessageActions } from "./MessageView";
 import { splitReply } from "./segments";
-import type { Message } from "./types";
+import type { Message, Plugin } from "./types";
 import { IconButton } from "./ui";
 
 const OpenUIBlock = lazy(() => import("./OpenUIBlock"));
@@ -16,7 +16,7 @@ export function findBlock(message: Message | undefined, id: string) {
   return found?.kind === "openui" ? found : null;
 }
 
-export function SidePanel({ message, id, actions, onClose }: { message: Message; id: string; actions: MessageActions; onClose: () => void }) {
+export function SidePanel({ message, id, actions, plugins, onClose }: { plugins: Plugin[]; message: Message; id: string; actions: MessageActions; onClose: () => void }) {
   const [width, setWidth] = useState(() => Number(localStorage.getItem("panel")) || 50);
   const resize = (percent: number) => {
     const next = Math.round(Math.min(MAX, Math.max(MIN, percent)));
@@ -41,7 +41,7 @@ export function SidePanel({ message, id, actions, onClose }: { message: Message;
       <header><h2>Side panel</h2><IconButton icon="close" label="Close side panel" onClick={onClose} /></header>
       <div className="panel-body">
         <Suspense fallback={null}>
-          <OpenUIBlock key={`${message.id}/${id}`} message={message} id={id} code={block.text} closed={block.closed} actions={actions} inPanel />
+          <OpenUIBlock key={`${message.id}/${id}`} message={message} id={id} code={block.text} closed={block.closed} actions={actions} plugins={plugins} inPanel />
         </Suspense>
       </div>
     </aside>

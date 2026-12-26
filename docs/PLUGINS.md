@@ -38,6 +38,49 @@ turn the plugin on, and the app never downloads plugins.
 - A `number` can have `min`, `max`, `step` and `"whole": true`. With `min`, `max` and `"bar": true` it also gets a bar to drag. Values outside
   the range are refused, so `run` never sees one.
 
+### Components for visual replies
+
+`ui` adds components to the OpenUI toolkit, which the model then uses like `Table` or `Card`. `plugins/forge/ui.js` is the example.
+
+```json
+"ui": {
+  "script": "ui.js", "style": "ui.css",
+  "components": ["Draft"],
+  "prompt": "## Drafts\n\nShow drafts with this openui-lang component:\n\nDraft(name: string, text: string)",
+  "actions": [{ "id": "count", "label": "Count words" }]
+}
+```
+
+- `prompt` takes the place of the plugin's ordinary `prompt` in chats where visual replies are on. Write each component as a signature, since arguments go by
+  position, and give one short example. The order is the one in `props`.
+- `components` lists every name the script defines. A name OpenUI has already is refused. While the plugin is off, a reply that uses one says so.
+- `actions` are buttons for your components to offer. They work like those of blocks, also with `review`.
+
+The script is a plain JavaScript module the page loads without a build, so there is no JSX. It gets a kit and gives back its components:
+
+```js
+export default ({ React, h, z, define, Icon, IconButton, CopyButton, useBlock, useSaved }) => [define({
+  name: "Draft", description: "A draft",
+  props: z.object({ name: z.string(), text: z.string() }),
+  component: function Draft({ props, renderNode }) {
+    const block = useBlock("wordcount");            // The id of your plugin.
+    const [text, setText] = useSaved(props.name, props.text);
+    return h("div", { className: "wordcount-draft" }, h("textarea", { value: text, onChange: (e) => setText(e.target.value) }),
+      h("button", { disabled: block.live, onClick: () => block.run("count", { text, title: props.name, source: props.name, data: {} }) }, "Count"));
+  },
+})];
+```
+
+- `useSaved(name, initial)` is `useState` that is kept with the message. The name must be one of a kind in the block.
+- `block.live` is true while the reply is written. Arguments can be missing or cut off then, so expect that.
+- `block.run(action, { text, title, source, data })` calls `run(job)` with `job.block.text`, `job.block.label` as the title, and `job.data`. The user can have
+  changed the text, so it need not be in the reply. `block.results(source)` are the jobs that this component started, with their `status`.
+- `block.send(text, context)` sends a message as the user, `block.compose(text)` only puts it in the message box, `block.settings` are the plugin's settings.
+- `block.earlier("Draft")` gives the same component in earlier replies, newest first, each with `props` and what the user `saved`. Forge marks changes with it.
+- A child is drawn with `renderNode(child)`. Refer to its type with `Child.ref` in `props`.
+- Class names are shared by the whole page, so start yours with the plugin's id. Use the app's colours: `--text`, `--muted`, `--line`, `--accent`, `--raised`, `--hover`.
+- This code runs in the page with all it can do, like plugin.py on the server. Nothing from outside this computer can be loaded.
+
 ### Commands
 
 `commands` adds entries to the command palette (Ctrl+Shift+P). Like a button, a command runs only when the user picks it.
@@ -63,7 +106,7 @@ async def run(job: Job) -> Result:
     return Result(f"{words} words.")
 ```
 
-- `job.action` is the button's id, `job.block` has `label` and `text`, `job.settings` has every setting.
+- `job.action` is the button's id, `job.block` has `label` and `text`, `job.settings` has every setting. `job.data` is what one of your components sent along; check it, since it comes from the page.
 - `job.after` holds the plugin's other blocks that follow in the same reply, up to the next one with the same label.
 - `Result(note, images, data)`: the note is shown to the user, images are `(bytes, media type)`, and `data` holds facts such as
   `{"Seed": 42}`. Facts and the time taken are shown below the images. The model gets all of it once the result is shared with it.
@@ -88,4 +131,4 @@ def monitor(look: Look) -> Reading:
 - Let users choose folders in a setting. Never write a path of your own computer into a plugin.
 
 The result is stored in the message's `extras`, so it survives a restart, a branch and an export.
-Buttons only appear on finished replies, and only the user can press them. The model cannot start a plugin, also not in a review.
+Buttons only work on finished replies, and only the user can press them. The model cannot start a plugin, also not in a review.

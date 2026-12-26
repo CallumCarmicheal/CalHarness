@@ -88,6 +88,13 @@ def allow_folders(c: Conn, chat_id: str, folders: list[str]) -> None:
         put_value(c, "image_folders", list(dict.fromkeys([*get_settings(c)["image_folders"], *folders])))
 
 
+def forget_folders(c: Conn) -> None:
+    """Of chats that are gone. One in memory cannot clean up after itself when the app is ended by force."""
+    own = get_value(c, "chat_folders", {})
+    if left := own.keys() - {r["id"] for r in c.execute("SELECT id FROM chats")}:
+        put_value(c, "chat_folders", {k: v for k, v in own.items() if k not in left})
+
+
 # --- tool sources ---------------------------------------------------------
 
 def server_options(c: Conn) -> dict[str, dict[str, Any]]:
@@ -134,6 +141,7 @@ def _chat(row: sqlite3.Row) -> dict[str, Any]:
     chat["pinned"] = bool(chat["pinned"])
     chat["title_auto"] = bool(chat["title_auto"])
     chat["servers"] = json.loads(chat["servers"]) if chat["servers"] else None
+    chat.setdefault("temporary", "")  # Only chats in memory have this column, see db.py.
     del chat["baseline"]
     return chat
 
@@ -247,11 +255,13 @@ def touch_chat(c: Conn, chat_id: str) -> None:
     c.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now(), chat_id))
 
 
-def auto_title(c: Conn, chat_id: str, text: str) -> None:
+def short_title(text: str) -> str:
     title = " ".join(text.split())
-    if len(title) > 60:
-        title = title[:60].rsplit(" ", 1)[0] + "…"
-    if title:
+    return title if len(title) <= 60 else title[:60].rsplit(" ", 1)[0] + "…"
+
+
+def auto_title(c: Conn, chat_id: str, text: str) -> None:
+    if title := short_title(text):
         c.execute("UPDATE chats SET title = ?, title_auto = 2 WHERE id = ? AND title_auto = 1", (title, chat_id))
 
 
@@ -507,7 +517,10 @@ def branch_chat(c: Conn, message_id: str) -> dict[str, Any]:
     if not path:
         raise NotFound("Message not found")
     source = get_chat(c, path[0]["chat_id"])
-    title = source["title"] if source["title"].endswith("(branch)") else f"{source['title']} (branch)"
+    return copy_chat(c, source, path, source["title"] if source["title"].endswith("(branch)") else f"{source['title']} (branch)")
+
+
+def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title: str) -> dict[str, Any]:
     chat = create_chat(c, title=title, **{k: source[k] for k in ("system_prompt", "model", "ui_mode", "sampling", "servers", "overrides")})
     parent = None
     for old in path:

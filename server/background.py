@@ -146,7 +146,10 @@ class Background:
             return store.settings_for(c, chat_id), store.get_chat(c, chat_id), store.path_to(c, message_id)
 
         settings, chat, path = await self.db.run(read)
-        follow_ups, recap = settings["suggestions"] and suggestions.wanted(path[-1]), settings["recaps"] and suggestions.answered(path[-1])
+        if chat["temporary"] == "aside":
+            return  # One quick question.
+        follow_ups = settings["suggestions"] and suggestions.wanted(path[-1])
+        recap = settings["recaps"] and not chat["temporary"] and suggestions.answered(path[-1])  # That is for the chat list.
         if not follow_ups and not recap:
             return
         self._show(chat_id, "Thinking of what you could say next" if follow_ups else "Writing a recap")

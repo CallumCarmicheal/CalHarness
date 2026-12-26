@@ -26,7 +26,9 @@ export type MessageActions = {
   setEditing: (id: string | null) => void;
   decide: (chatId: string, callId: string, answer: Answer) => Promise<boolean>;
   send: (text: string, context?: string) => Promise<boolean>;
-  plugin: (messageId: string, body: { plugin: string; action: string; label: string; text: string }) => Promise<boolean>;
+  plugin: (messageId: string, body: { plugin: string; action: string; text: string } & ({ label: string } | { title: string; source: string; data?: Record<string, unknown> })) => Promise<boolean>;
+  /** The messages of the open path, for components that look back. */
+  history: () => Message[];
   /** Lets the model see what a plugin made, or hides it again. */
   share: (messageId: string, extra: string, shared: boolean) => void;
   summarise: (messageId: string) => Promise<boolean>;
@@ -118,7 +120,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
 
   const show = (part: Part, i: number): ReactNode => {
     if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} summary={part.summary} live={live && i === lastPart && part.seconds === undefined} look={thinking} />;
-    if (part.type === "context" && !part.at) return <details key={i} className="aside"><summary>Sent with the button</summary><div>{part.text}</div></details>;
+    if (part.type === "context" && !part.at && !part.quiet) return <details key={i} className="aside"><summary>Sent with the button</summary><div>{part.text}</div></details>;
     if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, answer) => actions.decide(message.chat_id, call, answer)} onCompose={actions.compose} />;
     if (part.type !== "text") return null;
     return mine ? <Asked key={i} text={part.text} /> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} panel={panel} plugins={plugins} newAt={news?.part === i && news.chars ? news.chars : undefined} />;

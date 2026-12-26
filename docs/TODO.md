@@ -5,12 +5,12 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-### 1b. Questions on the side and temporary chats
-Asked for on 26 Dec 2026, next in line.
-- **`/aside`** (also `/btw`, the user's first name for it): a small chat at the right that knows the open chat as it was when asked. For throwaway questions:
-  nothing of it is saved, and nothing goes into the chat. It should reuse LM Studio's cache, as the start of the request is the same.
-- **Temporary chats** that are not saved. Kept in memory and gone when CalHarness closes; only what needs a real file goes to a folder in `%TEMP%`, which is
-  emptied at start and end. No title, recap or search entry, and a sign that shows the chat is temporary. "Keep this chat" turns it into a normal one.
+### 1d. HTML and SVG the model makes up on the spot
+Asked for on 26 Dec 2026, right after the plugin components.
+- A block with HTML or SVG is shown live in the chat, in a sandboxed frame: scripts may run in it, but it has no access to the chats, the files or the network.
+- It must look seamless, as if it were part of the page: no border, no scrollbars, a clear background, as high as its content, and the colours and fonts of the
+  user's look, also when that changes. Buttons in it can send a message.
+- Tell the compact instructions about more of the toolkit: horizontal bars, areas, radar and scatter charts, tags, entity lists, metric and overview cards.
 
 ### 2. Library
 - A **virtual file system** that the model writes to and reads from, like the Library of ChatGPT or the artifacts of Claude (26 Dec 2026). It lives in
@@ -64,29 +64,27 @@ Asked for on 26 Dec 2026 as part of the library. Design in WORKSPACES.md, "Chats
   When it starts with context, the beginning of its request is the same as the chat's, so LM Studio's cache can be used again.
 - Such an agent may compact when it gets long. **Its question is pinned** (`messages.pinned`), so it never forgets what it has to answer.
 
-### 4. Tools for files and commands
-- Read a file, write or edit a file, search, run a command. Part of the app, beside the MCP servers.
-- They work in the real folders that are mounted in a workspace (WORKSPACES.md, "Mounts"), not in the visual folders that only sort chats. Until
-  workspaces exist, a list of allowed folders in the settings takes that place, and becomes the mounts later.
-- First look at how OpenCode, Codex, Claude Code and LM Studio keep this safe. At least: only allowed folders, checked on the server; writing and
-  commands ask first; a difference to look at before a file is changed; a time limit and a stop for commands.
-
-### 5. Controls for the model in LM Studio
+### 4. Controls for the model in LM Studio
 - Load and unload from the app, with context length, batch size, flash attention, experts and where the KV cache lives
   (`POST /api/v1/models/load` and `/unload`). Show what a loaded model was given.
 - Loading changes the user's VRAM, so only ever on a click.
 
-### 6. Variables in the system prompt
+### 5. Variables in the system prompt
 - `{{date}}` and the like, with a list of them next to the box and a look at the result.
 - The start of the prompt must stay the same, or everything is read again. So a value is filled in when a chat starts and then stays. The time of day is
   already sent with each message.
 
-### 7. More kinds of files
+### 6. More kinds of files
 - Upload files and large .txt files as attachments, beyond what fits in a request.
 
-### 8. Users, workspaces, folders and nested chats
-- Described in WORKSPACES.md, with a folder tree as in LM Studio. To be started without asking once the items before it are done
-  (the user, 26 Dec 2026).
+### 7. Workspaces, folders and the tools that work in them
+One part, because the tools need the folders and the folders are of little use without the tools (the user, 26 Dec 2026). To be started without asking once
+the parts before it are done. Described in WORKSPACES.md.
+- Users and workspaces, and a folder tree for chats as in LM Studio, with nested chats. These folders only sort chats.
+- Folders of the drive that are mounted in a workspace (WORKSPACES.md, "Mounts").
+- Tools that work in the mounted folders: read a file, write or edit a file, search, run a command. Part of the app, beside the MCP servers.
+- First look at how OpenCode, Codex, Claude Code and LM Studio keep this safe. At least: only mounted folders, checked on the server; writing and
+  commands ask first; a difference to look at before a file is changed; a time limit and a stop for commands.
 
 ## Not tried yet
 

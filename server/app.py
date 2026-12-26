@@ -26,11 +26,12 @@ from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
+from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, context, lmstudio_chat, mcp_config, media, outbox, store, transfer
+from . import attachments, context, lmstudio_chat, mcp_config, media, outbox, store, temporary, transfer
 from .agent import Agent, Busy
 from .config import Config
-from .db import Database
+from .db import Database, unsaved
 from .images import Refused, find_image
 from .hardware import currency
 from .llm import SAMPLING_KEYS, LLMError, LMStudio
@@ -127,16 +128,17 @@ class Api:
     # --- files nothing uses any more --------------------------------------
 
     @asynccontextmanager
-    async def tidy(self, chat_id: str | None = None, names: set[str] = frozenset()):
+    async def tidy(self, chat_id: str | None = None, names: set[str] = frozenset(), leaves_nothing: bool = False):
         """Whatever is taken out of this chat meanwhile, its images are deleted too, unless something else uses them.
         The name of a file comes from its content, so a fork or a second message with the same image shares it."""
         before = await self.db.run(media.names_of_chat, chat_id) if chat_id else set()
         yield
         started = time.time()
         names = before | names
-        if not names or not (await self.db.run(store.get_settings))["delete_unused_files"]:
+        # Nothing of a chat that is not saved may stay behind.
+        if not names or not (leaves_nothing or (await self.db.run(store.get_settings))["delete_unused_files"]):
             return
-        used = await self.db.run(media.names_in_use)
+        used = set().union(*await self.db.run_both(media.names_in_use))
         used |= media.names_in(json.dumps([run.parts for run in self.agent.runs.values()]))
         used |= {name for name, count in self.drafts.items() if count > 0}
         await asyncio.to_thread(media.remove, self.config.media_dir, names - used, started)
@@ -209,13 +211,51 @@ class Api:
     # --- chats ------------------------------------------------------------
 
     async def list_chats(self, request: Request) -> Response:
-        chats = await self.db.run(store.list_chats)
+        saved, in_memory = await self.db.run_both(store.list_chats)
+        chats = [*(c for c in in_memory if c["temporary"] == "chat"), *saved]
         return JSONResponse([
             {**c, "running": c["id"] in self.agent.runs, "needs_answer": bool(waits := self.agent.waits_for(c["id"])), "waits_for": waits} for c in chats
         ])
 
     async def create_chat(self, request: Request) -> Response:
-        return JSONResponse(await self.db.run(store.create_chat, **check_chat(await body_of(request))), status_code=201)
+        body = await body_of(request)
+        if body.pop("temporary", False) is True:
+            with unsaved():
+                return JSONResponse(await self.db.run(temporary.create, check_chat(body)), status_code=201)
+        return JSONResponse(await self.db.run(store.create_chat, **check_chat(body)), status_code=201)
+
+    async def ask_aside(self, request: Request) -> Response:
+        """A question on the side: a copy of the chat as it is now, in memory. The chat itself is not touched, also while a reply is written."""
+        source, body = await self.agent.state(request.path_params["id"]), await body_of(request)
+        text, files = self._written(body)
+        chat = source["chat"]
+        path = [next(m for m in source["messages"] if m["id"] == p["id"]) for p in await self.db.run(store.path_to, chat["active_leaf_id"])]
+        if not path:
+            raise store.Invalid("This chat has no messages yet. Ask in the chat itself.")
+        with unsaved():
+            aside = await self.db.run(temporary.aside, chat, path)
+            old = (await self.db.run(temporary.asides))[:-temporary.ASIDES]
+            for id in old:
+                if id not in self.agent.runs:
+                    await self._end_chat(id)
+            async with self.agent.locks[aside["id"]]:
+                await self._begin(await self.db.run(self._compose, aside["id"], text, files, aside["active_leaf_id"]))
+            return JSONResponse(aside, status_code=201)
+
+    async def keep_chat(self, request: Request) -> Response:
+        """Saves a chat that was only in memory."""
+        chat_id = request.path_params["id"]
+        async with self.agent.locks[chat_id]:
+            self.agent.ensure_idle(chat_id)
+            if not await self.db.is_unsaved(chat_id):
+                raise store.Invalid("This chat is saved already")
+            await self.agent.background.give_up(chat_id)
+            self.agent.background.stop(chat_id)
+            with unsaved():
+                await self.db.run(temporary.keep, chat_id)
+        with unsaved(False):
+            await self.agent.publish_state(chat_id)
+            return JSONResponse(await self.db.run(store.get_chat, chat_id))
 
     async def get_chat(self, request: Request) -> Response:
         return JSONResponse(await self.agent.state(request.path_params["id"]))
@@ -228,13 +268,20 @@ class Api:
 
     async def delete_chat(self, request: Request) -> Response:
         chat_id = request.path_params["id"]
+        await self._end_chat(chat_id)
+        with unsaved():
+            for aside in await self.db.run(temporary.asides, chat_id):
+                await self._end_chat(aside)
+        return JSONResponse({"ok": True})
+
+    async def _end_chat(self, chat_id: str) -> None:
+        gone = await self.db.is_unsaved(chat_id)
         async with self.agent.locks[chat_id]:
             await self.agent.stop(chat_id)
             await self.agent.background.give_up(chat_id)
-            async with self.tidy(chat_id):
+            async with self.tidy(chat_id, leaves_nothing=gone):
                 await self.db.run(store.delete_chat, chat_id)
         self.agent.publish(chat_id, {"type": "deleted"})
-        return JSONResponse({"ok": True})
 
     async def _next_request(self, chat_id: str):
         def read(c):
@@ -475,6 +522,9 @@ class Api:
         parts = context.turn_context(store.settings_for(c, chat_id), store.path_to(c, parent))
         if extra.strip():
             parts.append({"type": "context", "text": extra.strip()})
+        chat = store.get_chat(c, chat_id)
+        if chat["temporary"] == "aside" and parent == chat["starts_after"]:
+            parts.append({"type": "context", "text": temporary.NOTE, "quiet": True})
         user = store.add_message(c, chat_id, parent, "user", [*parts, *files, *([{"type": "text", "text": text}] if text.strip() else [])])
         store.auto_title(c, chat_id, text if text.strip() else files[0]["name"] or "Image")
         return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
@@ -811,8 +861,24 @@ class Api:
 
     async def run_plugin(self, request: Request) -> Response:
         body = await body_of(request)
+        if "source" in body:
+            data = body.get("data") or {}
+            text = text_of(body, "text")
+            if not isinstance(data, dict) or len(text) + len(json.dumps(data)) > attachments.TEXT_LIMIT:
+                raise HTTPException(400, "That is too much, or not of the right kind")
+            await self.plugins.component(request.path_params["id"], text_of(body, "plugin"), text_of(body, "action"), text,
+                                         text_of(body, "title")[:200], text_of(body, "source")[:200], data)
+            return JSONResponse({"ok": True}, status_code=202)
         await self.plugins.start(request.path_params["id"], *(text_of(body, k) for k in ("plugin", "action", "label", "text")))
         return JSONResponse({"ok": True}, status_code=202)
+
+    async def plugin_file(self, request: Request) -> Response:
+        plugin = self.plugins.all.get(request.path_params["id"])
+        path = plugin.ui_file(request.path_params["file"]) if plugin else None
+        if not path:
+            raise HTTPException(404, "Not found")
+        kind = "text/javascript" if path.suffix == ".js" else "text/css"
+        return FileResponse(path, media_type=kind, headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
     async def media_file(self, request: Request) -> Response:
         found = media.find(self.config.media_dir, request.path_params["name"])
@@ -862,6 +928,8 @@ class Api:
             Route("/api/chats/{id}", self.patch_chat, methods=["PATCH"]),
             Route("/api/chats/{id}", self.delete_chat, methods=["DELETE"]),
             Route("/api/chats/{id}/events", self.events),
+            Route("/api/chats/{id}/aside", self.ask_aside, methods=["POST"]),
+            Route("/api/chats/{id}/keep", self.keep_chat, methods=["POST"]),
             Route("/api/chats/{id}/context", self.chat_context),
             Route("/api/chats/{id}/card", self.chat_card),
             Route("/api/chats/{id}/size", self.chat_size),
@@ -897,6 +965,7 @@ class Api:
             Route("/api/plugins", self._plugins),
             Route("/api/plugins/reload", self.reload_plugins, methods=["POST"]),
             Route("/api/plugins/{id}", self.change_plugin, methods=["PATCH"]),
+            Route("/api/plugins/{id}/ui/{file}", self.plugin_file),
             Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}", self.share_extra, methods=["PATCH"]),
             Route("/api/media/{name}", self.media_file),
@@ -914,6 +983,23 @@ class Api:
         ]
 
 
+class WhereItLives:
+    """Lets the work of a request see the chats in memory, when it is about one of them."""
+
+    ID = re.compile(r"/api/(?:chats|messages|queue)/([0-9a-f]{32})(?:/|$)")
+
+    def __init__(self, app: ASGIApp, db: Database):
+        self.app, self.db = app, db
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        found = self.ID.match(scope["path"])
+        id = found[1] if found else Request(scope).query_params.get("chat", "")
+        with unsaved(bool(id) and await self.db.is_unsaved(id)):
+            await self.app(scope, receive, send)
+
+
 def create_app(config: Config) -> Starlette:
     api = Api(config)
 
@@ -921,6 +1007,7 @@ def create_app(config: Config) -> Starlette:
     async def lifespan(app: Starlette):
         await api.db.open()
         await api.db.run(store.mark_interrupted)
+        await api.db.run(store.forget_folders)
         api.monitor.settings = await api.db.run(store.get_settings)
         api.monitor.rows.extend(await api.db.run(store.saved_requests))
         api.monitor.energy = {d.pop("day"): d for d in await api.db.run(store.energy)}
@@ -936,6 +1023,9 @@ def create_app(config: Config) -> Starlette:
         finally:
             await api.outbox.close()
             await api.agent.shutdown()
+            with unsaved():  # The rest goes with the memory. This takes their images away.
+                for chat_id in await api.db.run(temporary.all_ids):
+                    await api._end_chat(chat_id)
             await api.monitor.close()
             await api.plugins.close()
             await api.sources.host.close()
@@ -952,7 +1042,7 @@ def create_app(config: Config) -> Starlette:
 
     app = Starlette(
         routes=api.routes(),
-        middleware=[Middleware(LocalOnly, port=config.port)],
+        middleware=[Middleware(LocalOnly, port=config.port), Middleware(WhereItLives, db=api.db)],
         exception_handlers={
             store.NotFound: failure(404), store.Invalid: failure(400), ConfigError: failure(400), PluginError: failure(400),
             attachments.Rejected: failure(400), transfer.BadFile: failure(400), Busy: failure(409), HTTPException: http_error,

@@ -4,12 +4,12 @@ import { ThemeContext, useTheme } from "@openuidev/react-ui";
 import { AskContext, LookContext } from "./look";
 import { describeForm, formLabels } from "./formText";
 import { localPath, withLocalImages, withoutHalfAddress, withPlainStrings } from "./localImages";
-import { library } from "./openuiLibrary";
+import { BlockContext, sleeping, useLibrary, type Block } from "./pluginUi";
 import type { MessageActions } from "./MessageView";
-import type { Message } from "./types";
+import type { Message, Plugin } from "./types";
 import { CopyButton, IconButton } from "./ui";
 
-type Props = { message: Message; id: string; code: string; closed: boolean; actions: MessageActions; inPanel?: boolean };
+type Props = { message: Message; id: string; code: string; closed: boolean; actions: MessageActions; plugins: Plugin[]; inPanel?: boolean };
 type FormState = Record<string, unknown>;
 
 /** Form values typed in this tab. The message in memory only has what the server sent earlier. */
@@ -61,7 +61,13 @@ function useFormState(message: Message, id: string) {
   return { initial, change, flush: () => save.current() };
 }
 
-export default function OpenUIBlock({ message, id, code, closed, actions, inPanel }: Props) {
+export default function OpenUIBlock({ message, id, code, closed, actions, plugins, inPanel }: Props) {
+  const { library, waiting, problems: broken } = useLibrary(plugins);
+  const block = useMemo<Block>(() => ({
+    message, plugins, live: message.status === "streaming", history: actions.history, send: actions.send, compose: actions.compose, notify: actions.notify,
+    start: (plugin, body) => actions.plugin(message.id, { plugin, ...body }),
+  }), [message, plugins, actions]);
+  const off = useMemo(() => sleeping(code, plugins), [code, plugins]);
   const writing = message.status === "streaming" && !closed;
   const [showCode, setShowCode] = useState(false);
   const [errors, setErrors] = useState<OpenUIError[]>([]);
@@ -78,22 +84,23 @@ export default function OpenUIBlock({ message, id, code, closed, actions, inPane
 
   // A block can parse and still show nothing, for example a card whose parts were all dropped.
   useEffect(() => {
-    if (writing) return setBlank(false);
+    if (writing || waiting) return setBlank(false);
     const timer = setTimeout(() => {
       const el = view.current;
       setBlank(!!el && !el.innerText.trim() && !el.querySelector("img, svg, canvas, input, textarea, button, hr"));
     }, 300);
     return () => clearTimeout(timer);
-  }, [response, writing, showCode]);
+  }, [response, writing, waiting, showCode]);
 
   const crashed = crash?.code === response ? crash.text : null;
   const problems = [
+    ...broken,
     ...(crashed ? [crashed] : []),
     ...errors.filter((e) => e.severity !== "warning").map((e) => [e.statementId && `${e.statementId}:`, e.message, e.hint].filter(Boolean).join(" ")),
     ...(parsed?.meta.unresolved ?? []).map((name) => `"${name}" is used but never defined.`),
   ];
-  const failed = !writing && (!!crashed || !parsed?.root || blank);
-  const partly = !writing && !failed && problems.length > 0;
+  const failed = !writing && !waiting && (!!crashed || !parsed?.root || blank);
+  const partly = !writing && !waiting && !failed && problems.length > 0;
 
   const fix = () => void actions.send(
     `Your OpenUI block ${failed ? "could not be shown" : "was only partly shown"}. ${problems.length ? `The renderer reported:\n${problems.map((p) => `- ${p}`).join("\n")}` : "It produced nothing visible."}`
@@ -139,16 +146,18 @@ export default function OpenUIBlock({ message, id, code, closed, actions, inPane
         <Boundary code={response} onFail={(text) => setCrash({ code: response, text })}>
           <AskContext.Provider value={actions.compose}>
           <ThemeContext.Provider value={themed}>
-          <Renderer response={response} library={library} isStreaming={writing} initialState={form.initial} onStateUpdate={form.change}
-            onAction={onAction} onError={setErrors} onParseResult={setParsed} />
+          <BlockContext.Provider value={block}>
+          {!waiting && <Renderer response={response} library={library} isStreaming={writing} initialState={form.initial} onStateUpdate={form.change}
+            onAction={onAction} onError={setErrors} onParseResult={setParsed} />}
+          </BlockContext.Provider>
           </ThemeContext.Provider>
           </AskContext.Provider>
         </Boundary>
       </div>
       {(failed || partly) && (
         <div className="block-notice" role="status">
-          <span>{failed ? "This block could not be shown." : "Some of this block could not be shown."}</span>
-          <button type="button" onClick={fix}>Ask the model to fix it</button>
+          {off.length ? <span>This uses the plugin {off.map((p) => p.name).join(" and ")}, which is off in this chat.</span> : <><span>{failed ? "This block could not be shown." : "Some of this block could not be shown."}</span>
+          <button type="button" onClick={fix}>Ask the model to fix it</button></>}
           {problems.length > 0 && <details><summary>Details</summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul></details>}
         </div>
       )}

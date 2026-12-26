@@ -328,3 +328,19 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 ## Marks of LM Studio
 - `server/marks.py`: LM Studio puts `__LM_STUDIO_INTERNAL_…_REASONING_END_…__` between thought and answer for itself. A copy of it can reach us in a reply or a
   file. `Marks` removes it from a stream, however it is cut, and says where a new block starts (`break`) or that all before it was a thought (`retag`).
+
+## Chats that are not saved
+
+`server/db.py` has a second connection to a database in memory, with the same tables from the same migrations. The shared ones (`SHARED`: settings, permissions,
+requests, energy) are removed there and found in the file, which is attached as `disk`. So the code for chats works for both without knowing.
+- Which one is used is a context variable, `unsaved`. `WhereItLives` in app.py sets it from the id in the address of a request, and tasks inherit it. Code that has
+  to see both uses `db.run_both`.
+- `chats` has three more columns there: `temporary` ("chat" or "aside"), `origin` and `starts_after`.
+- An aside is a copy of the open path, so that the model has it in its cache. The page shows only what follows `starts_after`.
+- Images are files. They are deleted with such a chat, also when the user keeps unused files, and when the app closes.
+- A new table must be put on one side. `test_every_table_is_shared_or_in_memory` fails until that is done.
+
+## Components of plugins
+
+`web/src/pluginUi.ts` loads the script of each plugin that is on from `/api/plugins/{id}/ui/{file}`, hands it the kit and extends the OpenUI library with what it gives
+back. The server only hands out the two files named in plugin.json, and only while the plugin runs. How to write one is in PLUGINS.md.

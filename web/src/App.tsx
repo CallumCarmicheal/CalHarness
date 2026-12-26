@@ -4,9 +4,11 @@ import { AppearanceGroups, AppearancePage } from "./AppearancePage";
 import { applyAppearance, charts, isDark, layoutOf, readAppearance, rememberedAppearance, type Appearance, COMPOSER_WIDTHS, COMPOSERS, WIDTHS } from "./appearance";
 import type { Command, Mode } from "./commands";
 import type { FileChat } from "./chatFile";
+import { AsideView } from "./AsideView";
 import { Composer } from "./Composer";
 import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
+import { Icon } from "./icons";
 import { ImportDialog, readChatFile, type ChatFile } from "./ImportDialog";
 import { Inspector, Rail, VIEWS, type View } from "./Inspector";
 import { useAttention } from "./attention";
@@ -69,6 +71,12 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [newModel, setNewModel] = useState("");
+  /** The next new chat is not saved. */
+  const [temporary, setTemporary] = useState(false);
+  /** The question on the side of each chat, for as long as this tab is open. */
+  const [asides, setAsides] = useState<Record<string, string>>(() => { try { return JSON.parse(sessionStorage.getItem("asides") ?? "{}"); } catch { return {}; } });
+  useEffect(() => sessionStorage.setItem("asides", JSON.stringify(asides)), [asides]);
+  const aside = chatId ? asides[chatId] : undefined;
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [allSettings, setAllSettings] = useState<Place | null>(null);
@@ -102,6 +110,7 @@ export function App() {
   const open = useCallback((id: string | null) => {
     location.hash = id ? `/chat/${id}` : "/";
     setChatId(id);
+    setTemporary(false);
     setMonitor(false);
     setPanel(null);
     setEditing(null);
@@ -224,7 +233,10 @@ export function App() {
   const loading = !!chatId && !state;
   const noneLoaded = status?.connected && models.length > 0 && models.every((m) => m.loaded === false);
 
+  const pathRef = useRef(path);
+  pathRef.current = path;
   const actions = useMemo<MessageActions>(() => ({
+    history: () => pathRef.current,
     edit: (m, texts, regenerate) => attempt(api("PATCH", `/messages/${m.id}`, { texts, regenerate })),
     regenerate: (m, model) => { setFollowing(true); void attempt(api("POST", `/messages/${m.id}/regenerate`, { model })); },
     resume: (m) => { setFollowing(true); void attempt(api("POST", `/messages/${m.id}/continue`)); },
@@ -264,7 +276,7 @@ export function App() {
     setMark(null);
     try {
       let id = chatId;
-      if (!id) id = (await api<Chat>("POST", "/chats", newModel ? { model: newModel } : {})).id;
+      if (!id) id = (await api<Chat>("POST", "/chats", { ...(newModel ? { model: newModel } : {}), ...(temporary ? { temporary } : {}) })).id;
       await api("POST", `/chats/${id}/send`, { text, context, attachments, queue });
       if (!chatId) open(id);
       return true;
@@ -276,6 +288,25 @@ export function App() {
   sendRef.current = send;
   const stop = useCallback(() => { if (chatId) void attempt(api("POST", `/chats/${chatId}/stop`)); }, [chatId, attempt]);
   const newChat = useCallback(() => { open(null); requestAnimationFrame(() => document.getElementById("composer")?.focus()); }, [open]);
+
+  const newTemporary = useCallback(() => { newChat(); setTemporary(true); }, [newChat]);
+  const keepChat = (id: string) => attempt(api("POST", `/chats/${id}/keep`).then(loadChats));
+
+  // --- questions on the side ---
+
+  const forgetAside = (chat: string) => { setAsides(({ [chat]: _, ...rest }) => rest); setView((now) => (now === "aside" ? null : now)); };
+  const askAside = (question: string, files: Attachment[] = []) => {
+    const chat = chatId!, before = asides[chat];
+    void attempt(api<Chat>("POST", `/chats/${chat}/aside`, { text: question, attachments: files }).then((made) => {
+      setAsides((old) => ({ ...old, [chat]: made.id }));
+      setView("aside");
+      if (before) void api("DELETE", `/chats/${before}`).catch(() => {}); // One at a time. The older one can be gone already.
+    }));
+  };
+  const endAside = (keep: boolean) => {
+    const chat = chatId!, id = asides[chat];
+    void attempt(api(keep ? "POST" : "DELETE", `/chats/${id}${keep ? "/keep" : ""}`).then(() => { forgetAside(chat); if (keep) { open(id); loadChats(); } }));
+  };
 
   // --- size, search and files ---
 
@@ -460,6 +491,7 @@ export function App() {
     const group = "Actions";
     return [
       { id: "new", slash: ["new", "clear"], group, title: "New chat", icon: "compose", keys: "Alt+N", run: bare(newChat) },
+      { id: "new-temporary", slash: ["temporary", "temp"], group, title: "New temporary chat", icon: "ghost", hint: "Not saved", words: "private incognito secret unsaved", run: bare(newTemporary) },
       ...(running ? [{ id: "stop", slash: ["stop"], group, title: "Stop this reply", icon: "stop" as const, keys: "Esc", run: stop }] : []),
       ...(chat && last && !running ? [
         { id: "regenerate", slash: ["retry", "regenerate"], group, title: "Regenerate the last reply", icon: "retry" as const, keys: "Alt+R", words: "again retry", run: inChat(() => actions.regenerate(last)) },
@@ -488,6 +520,9 @@ export function App() {
       { id: "help", slash: ["help", "commands"], group, title: "All commands", icon: "search", quiet: true, run: () => openPalette(">") },
       ...(chat ? [
         { id: "context", slash: ["context"], group: "This chat", title: "What the model sees", icon: "eye" as const, words: "context tokens", run: inChat(() => setDialog("context")) },
+        { id: "aside", slash: ["aside", "btw"], group: "This chat", title: "Ask something on the side", icon: "aside" as const, hint: "Not part of the chat", words: "question btw throwaway quick", off: path.length ? undefined : "It is still empty",
+          ask: { placeholder: "Your question", files: true, run: (text: string, files?: Attachment[]) => inChat(() => askAside(text, files))() } },
+        ...(chat.temporary ? [{ id: "keep", slash: ["keep"], group: "This chat", title: "Keep this chat", icon: "save" as const, hint: "Saves it", off: running ? "Wait for the reply" : undefined, run: () => void keepChat(chat.id) }] : []),
         { id: "compact", slash: ["compact"], group: "This chat", title: "Compact this chat", icon: "layers" as const, words: "make room context compaction shorten summarise notes", hint: "Notes in place of older messages", quiet: !compact,
           off: compact ? undefined : running ? "Wait for the reply" : state.compacting ? "It is being done" : "Nothing to shorten yet", run: compact && inChat(compact) },
         { id: "fork", slash: ["fork", "branch"], group: "This chat", title: "Fork this chat", icon: "branch" as const, words: "branch copy duplicate", hint: "A copy to go on with", quiet: true, off: !last ? "It is still empty" : running ? "Wait for the reply" : undefined, run: () => last && actions.branch(last) },
@@ -498,7 +533,7 @@ export function App() {
         ...(!running && !state.working ? [{ id: "post-process", slash: ["summarise", "summarize"], group: "This chat", title: "Post process this chat", icon: "bulb" as const, words: "summaries summarise thoughts recap", hint: "Recap and summaries of all replies", quiet: true, run: inChat(() => void attempt(api("POST", `/chats/${chat.id}/post-process`))) }] : []),
         { id: "session", group: "This chat", title: "Session", icon: "gauge" as const, words: "context tokens tools", quiet: true, run: show("session") },
         { id: "retitle", group: "This chat", title: "Regenerate smart title", icon: "retry" as const, words: "rename name", quiet: true, run: () => setRetitling(chat) },
-        { id: "pin", slash: ["pin"], group: "This chat", title: chat.pinned ? "Unpin this chat" : "Pin this chat", icon: "pin" as const, quiet: true, run: () => void attempt(api("PATCH", `/chats/${chat.id}`, { pinned: !chat.pinned }).then(loadChats)) },
+        ...(chat.temporary ? [] : [{ id: "pin", slash: ["pin"], group: "This chat", title: chat.pinned ? "Unpin this chat" : "Pin this chat", icon: "pin" as const, quiet: true, run: () => void attempt(api("PATCH", `/chats/${chat.id}`, { pinned: !chat.pinned }).then(loadChats)) }]),
         { id: "md", group: "This chat", title: "Export as Markdown", icon: "save" as const, words: "save download", quiet: true, run: () => exportChat(chat.id, "md") },
         { id: "json", group: "This chat", title: "Export as JSON", icon: "save" as const, words: "save download backup", quiet: true, run: () => exportChat(chat.id, "json") },
         { id: "delete", slash: ["delete"], group: "This chat", title: "Delete this chat…", icon: "trash" as const, words: "remove", quiet: true, run: () => removeChat(chat) },
@@ -524,7 +559,7 @@ export function App() {
           onNew={() => { if (narrow()) setSidebarOpen(false); newChat(); }}
           onRename={rename}
           onPin={(c) => void attempt(api("PATCH", `/chats/${c.id}`, { pinned: !c.pinned }).then(loadChats))}
-          onDelete={removeChat} />
+          onKeep={(c) => void keepChat(c.id)} onDelete={removeChat} />
       )}
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
       {monitor ? <div className="stage"><MonitorPage settings={settings} onPrice={() => openSettings("Monitor\nElectricity price per kWh")} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
@@ -535,7 +570,9 @@ export function App() {
                 <IconButton icon="compose" size={18} label="New chat (Alt+N)" onClick={newChat} />
               </>
             )}
-            <h1>{state?.chat.title ?? (loading ? "" : "New chat")}</h1>
+            <h1>{state?.chat.title ?? (loading ? "" : temporary ? "New temporary chat" : "New chat")}</h1>
+            {state?.chat.temporary && <span className="unsaved" title="This chat is gone when CalHarness closes"><Icon name="ghost" size={14} />Not saved<button type="button" disabled={running} onClick={() => void keepChat(state.chat.id)}>Keep</button></span>}
+            {!chatId && <IconButton icon="ghost" size={17} label="Temporary chat, not saved" className="ghost" aria-pressed={temporary} onClick={() => { setTemporary(!temporary); document.getElementById("composer")?.focus(); }} />}
             {state && <Menu icon="more" label="Chat menu" size={18} items={[
               { label: "What the model sees", icon: "eye", onSelect: () => setDialog("context") },
               { label: "Regenerate smart title", icon: "retry", onSelect: () => setRetitling(state.chat) },
@@ -575,7 +612,7 @@ export function App() {
                 <Suggestions items={path.at(-1)!.suggestions!} onSend={(text) => void send(text, [])} onEdit={composerText} />
               )}
               {!path.length && !loading && (
-                <Welcome chats={chats} model={status?.connected ? activeModel : undefined} onPick={composerText} onOpen={(id) => void openHit(id)} />
+                <Welcome temporary={temporary} chats={chats} model={status?.connected ? activeModel : undefined} onPick={composerText} onOpen={(id) => void openHit(id)} />
               )}
             </div>
           </div>
@@ -603,7 +640,7 @@ export function App() {
 
         </AskContext.Provider>
 
-        {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} actions={actions} onClose={() => setView(null)} />}
+        {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={() => setView(null)} />}
         {shownView && (
           <Inspector key={shownView === "settings" ? "settings" : "other"} view={shownView} onClose={() => setView(null)}
             onPopOut={shownView === "settings" ? () => { setAllSettings(place.current); setView(null); } : undefined}>
@@ -617,13 +654,17 @@ export function App() {
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
             {shownView === "notes" && <NotesPanel live={state?.compacting ?? null} message={path.find((m) => m.id === shownNotes && m.compact) ?? path.findLast((m) => m.compact)} onStop={running ? undefined : stopNotes} onGoTo={goTo} />}
             {shownView === "queue" && (state ? <QueuePanel chat={state.chat} queue={state.queue} running={running} onError={setNotice} /> : <p className="page hint">A queue belongs to one chat.</p>)}
+            {shownView === "aside" && (aside ? (
+              <AsideView key={aside} id={aside} base={actions} look={look} models={models} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} onNotice={setNotice} onGone={() => forgetAside(chatId!)}
+                onSend={(text, context) => attempt(api("POST", `/chats/${aside}/send`, { text, context }))} onStop={() => void attempt(api("POST", `/chats/${aside}/stop`))} onKeep={() => endAside(true)} onEnd={() => endAside(false)} />
+            ) : <p className="page hint">Type /aside and a question to ask something without adding it to the chat.</p>)}
             {shownView === "settings" && allProps && <SettingsDialog docked start={place.current.start} scope={place.current.scope} onClose={() => setView(null)} {...allProps} />}
             {shownView === "appearance" && <AppearancePage look={look} onChange={changeLook} onAll={() => openSettings("Colours and theme")} />}
           </Inspector>
         )}
       </main>
       </div>}
-      <Rail notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
+      <Rail aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {allSettings && allProps && (

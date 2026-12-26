@@ -24,6 +24,7 @@ from .config import ROOT, Config
 from .db import Database
 
 log = logging.getLogger("calharness")
+UI_FILE = re.compile(r"[A-Za-z0-9_-]+\.(js|css)")
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}")
 TYPES = {"text": str, "long": str, "url": str, "number": (int, float), "switch": bool, "choice": str}
 JOB_LIMIT = 60 * 60  # Seconds. A queue can be long.
@@ -48,6 +49,7 @@ class Job:
     block: Block  # For a command, its text is what the user typed and it has no label.
     after: list[Block]  # The plugin's other blocks that follow, up to the next one with the same label.
     settings: dict[str, Any]
+    data: dict[str, Any] = field(default_factory=dict)  # What a component of the plugin sent along. Check it, since it comes from the page.
 
 
 @dataclass
@@ -105,11 +107,15 @@ class Plugin:
         for b in manifest.get("blocks", []):
             if not b["labels"] or not all(isinstance(x, str) for x in b["labels"]):
                 raise PluginError("each block needs labels")
-            for a in b.get("actions", []):
-                if not isinstance(a["id"], str) or not isinstance(a["label"], str):
-                    raise PluginError("each action needs an id and a label")
-                if not isinstance(a.get("review", ""), str):
-                    raise PluginError("the review of an action is what to ask the model, as text")
+            Plugin._check_actions(b.get("actions", []))
+        if (ui := manifest.get("ui")) is not None:
+            if not UI_FILE.fullmatch(ui["script"]) or not ui["script"].endswith(".js") or not UI_FILE.fullmatch(ui.get("style", "a.css")):
+                raise PluginError("ui needs a script, the name of a .js file in the plugin's folder")
+            if not ui["components"] or not all(isinstance(n, str) and re.fullmatch(r"[A-Z]\w*", n) for n in ui["components"]):
+                raise PluginError("ui needs the names of its components")
+            if not isinstance(ui.get("prompt", ""), str):
+                raise PluginError("the prompt of ui must be text")
+            Plugin._check_actions(ui.get("actions", []))
 
         seen = set()
         for cmd in manifest.get("commands", []):
@@ -118,6 +124,31 @@ class Plugin:
             if not all(isinstance(cmd.get(k, ""), str) for k in ("hint", "running", "placeholder", "review")) or not isinstance(cmd.get("input", False), bool):
                 raise PluginError(f"the command {cmd['id']} has a value of the wrong kind")
             seen.add(cmd["id"])
+
+    @staticmethod
+    def _check_actions(actions: list[dict[str, Any]]) -> None:
+        for a in actions:
+            if not isinstance(a["id"], str) or not isinstance(a["label"], str):
+                raise PluginError("each action needs an id and a label")
+            if not isinstance(a.get("review", ""), str):
+                raise PluginError("the review of an action is what to ask the model, as text")
+
+    def ui_file(self, name: str) -> Path | None:
+        """One of the two files the page may load, once the plugin runs."""
+        ui = self.manifest.get("ui") or {}
+        path = self.folder / name
+        return path if self.module and name in (ui.get("script"), ui.get("style")) and path.is_file() else None
+
+    def ui(self) -> dict[str, Any] | None:
+        ui = self.manifest.get("ui")
+        if not ui:
+            return None
+
+        def address(name: str | None) -> str | None:  # A changed file has another address.
+            path = self.ui_file(name) if name else None
+            return f"/api/plugins/{self.id}/ui/{name}?v={path.stat().st_mtime_ns}" if path else None
+
+        return {"script": address(ui["script"]), "style": address(ui.get("style")), "components": ui["components"], "actions": ui.get("actions", [])}
 
     @property
     def name(self) -> str:
@@ -131,7 +162,7 @@ class Plugin:
             module = importlib.util.module_from_spec(spec)
             sys.modules[name] = module
             spec.loader.exec_module(module)
-            if not callable(getattr(module, "run", None)) and not callable(getattr(module, "monitor", None)):
+            if not callable(getattr(module, "run", None)) and not callable(getattr(module, "monitor", None)) and not self.manifest.get("ui"):
                 raise PluginError("plugin.py has no run or monitor function")
             self.module = module
         except Exception as error:  # Any code can be in there.
@@ -193,8 +224,8 @@ class Plugins:
         def read(c):
             return store.get_value(c, "plugins", {}), {id for chat in store.list_chats(c) for id, own in self._own(chat).items() if own.get("enabled")}
 
-        self.saved, in_chats = await self.db.run(read)
-        await asyncio.to_thread(self._scan, in_chats)
+        (self.saved, in_chats), (_, in_memory) = await self.db.run_both(read)
+        await asyncio.to_thread(self._scan, in_chats | in_memory)
 
     def _scan(self, in_chats: set[str]) -> None:
         found: dict[str, Plugin] = {}
@@ -221,10 +252,13 @@ class Plugins:
     def values(self, plugin: Plugin, chat: dict[str, Any] | None = None) -> dict[str, Any]:
         return plugin.values({**self.saved.get(plugin.id, {}).get("settings", {}), **self._own(chat).get(plugin.id, {}).get("settings", {})})
 
-    def prompts(self, chat: dict[str, Any] | None = None) -> str:
-        """For the fixed start of the prompt."""
+    def prompts(self, chat: dict[str, Any] | None = None, visual: bool = False) -> str:
+        """For the fixed start of the prompt. A plugin with components has another text for chats that can show them."""
+        def text(p: Plugin) -> Any:
+            return visual and (p.manifest.get("ui") or {}).get("prompt") or p.manifest.get("prompt")
+
         ready = [p for _, p in sorted(self.all.items()) if self.ready(p, chat)]
-        return "\n\n".join(p.manifest["prompt"].strip() for p in ready if isinstance(p.manifest.get("prompt"), str))
+        return "\n\n".join(text(p).strip() for p in ready if isinstance(text(p), str))
 
     def monitors(self) -> list[tuple[str, str, Callable[[Look], Reading | None], dict[str, Any]]]:
         """(id, name, function, settings) of the plugins that measure something. Settings of single chats do not count here."""
@@ -239,7 +273,7 @@ class Plugins:
                 "id": p.id, "name": p.name, "description": str(p.manifest.get("description", "")), "bundled": p.bundled,
                 "enabled": self.enabled(p.id, chat), "ready": self.ready(p, chat), "error": p.error,
                 "settings": p.manifest.get("settings", []), "values": self.values(p, chat), "own": self._own(chat).get(p.id, {}),
-                "blocks": p.manifest.get("blocks", []), "commands": p.manifest.get("commands", []),
+                "blocks": p.manifest.get("blocks", []), "commands": p.manifest.get("commands", []), "ui": p.ui(),
             } for p in self.all.values()],
         }
 
@@ -301,6 +335,22 @@ class Plugins:
         block, after = find_blocks(plugin, message, label, text)
         await self._begin(plugin, action, Job(action_id, block, after, self.values(plugin, chat)), message)
 
+    async def component(self, message_id: str, plugin_id: str, action_id: str, text: str, title: str, source: str, data: dict[str, Any]) -> None:
+        """A button in one of the plugin's own components. The user may have changed the text there, so it need not stand in the message."""
+        plugin = self.all.get(plugin_id)
+        action = next((a for a in ((plugin.manifest.get("ui") or {}).get("actions", []) if plugin else []) if a["id"] == action_id), None)
+
+        def read(c):
+            message = store.get_message(c, message_id)
+            return message, store.get_chat(c, message["chat_id"])
+
+        message, chat = await self.db.run(read)
+        if not action or not self.ready(plugin, chat):
+            raise PluginError("This plugin is not ready.")
+        if message["role"] != "assistant" or message["status"] == "streaming":
+            raise PluginError("This works when the reply is finished.")
+        await self._begin(plugin, action, Job(action_id, Block(title, text), [], self.values(plugin, chat), data), message, source)
+
     async def command(self, chat_id: str, plugin_id: str, command_id: str, text: str) -> None:
         """Like a button, but picked in the command palette. What it makes goes below the last reply."""
         plugin = self.all.get(plugin_id)
@@ -319,10 +369,11 @@ class Plugins:
             raise PluginError("The result goes below a finished reply, and this chat does not end with one.")
         await self._begin(plugin, command, Job(command_id, Block("", text), [], self.values(plugin, chat)), message)
 
-    async def _begin(self, plugin: Plugin, action: dict[str, Any], job: Job, message: dict[str, Any]) -> None:
+    async def _begin(self, plugin: Plugin, action: dict[str, Any], job: Job, message: dict[str, Any], source: str = "") -> None:
         extra = {
             "id": store.new_id(), "plugin": plugin.id, "title": action.get("running") or plugin.name, "label": job.block.label or action["label"],
             "status": "running", "note": "", "images": [], "data": {}, "shared": bool(action.get("review")), "started": store.now(),
+            **({"source": source} if source else {}),  # The component that asked for it.
         }
         await self._save(message, extra)
         task = asyncio.create_task(self._work(plugin, job, message, extra, action.get("review", "")))

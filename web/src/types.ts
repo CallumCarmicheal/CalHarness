@@ -34,11 +34,11 @@ export type AskControl = { id: string; kind: "choice" | "choices" | "text" | "sw
 /** A message that waits for the reply before it. */
 export type Queued = { id: string; text: string; attachments: Attachment[]; created_at: number };
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
-export type ContextPart = { type: "context"; text: string; at?: number };
+export type ContextPart = { type: "context"; text: string; at?: number; /** Only for the model. */ quiet?: boolean };
 export type Part = TextPart | ToolPart | Attachment | ContextPart;
 
 /** Something a plugin made from a reply. */
-export type Extra = { id: string; plugin: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[];
+export type Extra = { id: string; plugin: string; /** The component of a plugin that asked for it. */ source?: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[];
   /** How it was made. */ data?: Record<string, string | number>; seconds?: number | null; /** The model gets it too. */ shared?: boolean };
 
 export type PluginSetting = { key: string; /** A heading above it. */ group?: string; label: string; type: "text" | "long" | "url" | "number" | "switch" | "choice"; default: unknown; /** These are for numbers. */ min?: number; max?: number; step?: number; whole?: boolean; /** A bar to drag. */ bar?: boolean; hint?: string; options?: string[] };
@@ -46,6 +46,8 @@ export type Plugin = {
   id: string; name: string; description: string; bundled: boolean; enabled: boolean; ready: boolean; error: string;
   settings: PluginSetting[]; values: Record<string, unknown>; /** What the asked chat changes. */ own: { enabled?: boolean; settings?: Record<string, unknown> };
   blocks: { labels: string[]; title?: string; actions?: { id: string; label: string; hint?: string }[] }[];
+  /** Components for visual replies. Without a script the plugin is off. */
+  ui: { script: string | null; style: string | null; components: string[]; actions: { id: string; label: string; hint?: string }[] } | null;
   commands: { id: string; label: string; hint?: string; /** It works on a text. */ input?: boolean; placeholder?: string }[];
 };
 export type PluginList = { folder: string; plugins: Plugin[] };
@@ -97,6 +99,9 @@ export type Sampling = Partial<Record<string, number>>;
 
 export type Chat = {
   id: string;
+  /** Only in memory: a chat of its own, or a question on the side of another one. */
+  temporary: "" | "chat" | "aside";
+  /** Of an aside: the last message it took from the other chat. */ starts_after?: string;
   /** Why the queue waits. Empty when it does not. */
   queue_paused: "" | "user" | "stopped" | "error" | "restart";
   title: string;

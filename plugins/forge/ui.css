@@ -1,0 +1,40 @@
+.forge-prompt { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.forge-prompt > header { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.forge-prompt h4 { flex: 1; min-width: 0; margin: 0; font-size: 1rem; font-weight: 600; }
+.forge-prompt > header .link { font-size: var(--small); }
+.forge-prompt > .forge-text, .forge-negative > .forge-text { margin: 0; }
+.forge-text { line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.forge-text.tags { font: 0.9em/1.85 var(--code-font); }
+.forge-text > * { border-radius: 4px; }
+.forge-text > [role="button"] { cursor: pointer; }
+.forge-text > [role="button"]:hover, .forge-text > [role="button"][aria-pressed="true"] { background: var(--hover); box-shadow: 0 0 0 3px var(--hover); }
+.forge-text > [role="button"][aria-pressed="true"] { color: var(--accent); }
+.forge-text > .gap { color: var(--muted); }
+.forge-text > .weighted { color: color-mix(in oklab, #3b82f6 70%, var(--text)); }
+.forge-text > .extra { color: color-mix(in oklab, #a855f7 65%, var(--text)); }
+.forge-text > .added { text-decoration: underline 2px color-mix(in oklab, var(--accent) 60%, transparent); text-underline-offset: 4px; }
+.forge-gone, .forge-negative { margin: 0; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
+.forge-negative { display: flex; gap: 10px; }
+.forge-prompt > .forge-gone { margin: 0; }
+.forge-negative > span { flex: none; line-height: 1.75; }
+.forge-negative .forge-text { font-size: inherit; }
+.forge-negative .forge-text > * { color: var(--muted); }
+.forge-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.forge-tools button { padding: 2px 10px; }
+.forge-write, .forge-write label { display: flex; flex-direction: column; gap: 8px; }
+.forge-write label { gap: 4px; color: var(--muted); font-size: var(--small); }
+.forge-write textarea { width: 100%; min-height: 60px; font: 0.95rem/1.6 var(--code-font); resize: vertical; }
+.forge-refine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.forge-chip { padding: 2px 11px; border-radius: 99px; font-size: var(--small); }
+.forge-chip:is([aria-pressed="true"], [aria-checked="true"]) { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--text); }
+.forge-wish { display: flex; flex: 1 1 170px; gap: 6px; min-width: 0; }
+.forge-wish input { flex: 1; min-width: 0; padding: 3px 10px; font-size: var(--small); }
+.forge-wish button { padding: 2px 12px; }
+.forge-prompt > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; }
+.forge-state { color: var(--muted); font-size: var(--small); }
+.forge-set { display: grid; gap: 10px; }
+.forge-set > .link { justify-self: start; }
+.forge-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 12px; }
+.forge-option { display: flex; align-items: baseline; gap: 10px; }
+.forge-option > span { flex: none; width: 84px; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
+.forge-option > div { display: flex; flex-wrap: wrap; gap: 6px; }

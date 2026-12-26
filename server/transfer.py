@@ -167,7 +167,7 @@ def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
     if role == "assistant" and kind == "tool":
         return _tool(p, folder)
     if role == "user" and kind == "context" and isinstance(p.get("text"), str):
-        return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {})}
+        return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}), **({"quiet": True} if p.get("quiet") is True else {})}
     if role == "user" and kind == "image":
         try:
             return attachments.clean(folder, p)

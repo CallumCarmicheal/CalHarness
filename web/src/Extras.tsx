@@ -11,6 +11,7 @@ export function Extras({ extras, onShare }: { extras: Extra[]; onShare: (extra: 
       <section key={e.id} className="extra" aria-label={e.title}>
         {e.status === "running" ? <p role="status"><span className="shimmer">{e.title}…</span></p>
           : (e.note || !e.images.length) && <p className={e.status === "error" ? "failed" : "hint"} role={e.status === "error" ? "alert" : undefined}>{e.note || "Finished."}</p>}
+        {e.source && e.status === "done" && <p className="hint">{e.label}</p>}
         {e.images.length > 0 && <div className="tool-images">{e.images.map((url) => <Picture key={url} src={url} alt={`Made from ${e.label}`} />)}</div>}
         {e.status === "done" && (facts.length > 0 || e.images.length > 0) && (
           <div className="made">

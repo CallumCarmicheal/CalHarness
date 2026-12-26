@@ -6,11 +6,31 @@ import asyncio
 import sqlite3
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TypeVar
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 T = TypeVar("T")
+# Settings and the like. Chats that are not saved use the same ones as all others.
+SHARED = ("settings", "tool_permissions", "requests", "energy")
+# Whether the work at hand is about a chat that is only in memory. Tasks inherit it from the request that started them.
+_unsaved: ContextVar[bool] = ContextVar("unsaved", default=False)
+
+
+def look_in_memory(on: bool) -> None:
+    """For the rest of the task at hand."""
+    _unsaved.set(on)
+
+
+@contextmanager
+def unsaved(on: bool = True):
+    before = _unsaved.set(on)
+    try:
+        yield
+    finally:
+        _unsaved.reset(before)
 
 
 def load_migrations(folder: Path = MIGRATIONS) -> list[tuple[int, str]]:
@@ -53,6 +73,7 @@ class Database:
         self.path = path
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sqlite")
         self._conn: sqlite3.Connection | None = None
+        self._memory: sqlite3.Connection | None = None  # Chats that are gone when the app closes.
 
     def _open(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -67,15 +88,34 @@ class Database:
             conn.close()
             raise
         self._conn = conn
+        self._memory = self._open_memory()
+
+    def _open_memory(self) -> sqlite3.Connection:
+        """The same tables in memory, so that all the code for chats works there too. Names that are not in it, such as
+        `settings`, are found in the file, which is attached as `disk`."""
+        conn = sqlite3.connect(":memory:", isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA temp_store = MEMORY")
+        migrate(conn, self.path)
+        for table in SHARED:
+            conn.execute(f"DROP TABLE {table}")
+        # What only these chats have: "chat" or "aside", the chat an aside belongs to, and its last copied message.
+        for column in ("temporary TEXT NOT NULL DEFAULT 'chat'", "origin TEXT", "starts_after TEXT"):
+            conn.execute(f"ALTER TABLE chats ADD COLUMN {column}")
+        conn.execute("ATTACH DATABASE ? AS disk", (str(self.path),))
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA disk.synchronous = NORMAL")
+        return conn
 
     async def open(self) -> None:
         await asyncio.get_running_loop().run_in_executor(self._pool, self._open)
 
     async def run(self, fn: Callable[..., T], *args, **kwargs) -> T:
-        """Run fn(conn, ...) in one transaction on the database thread."""
+        """Run fn(conn, ...) in one transaction on the database thread. Which chats it sees is said by `unsaved`."""
+        in_memory = _unsaved.get()
 
         def work() -> T:
-            conn = self._conn
+            conn = self._memory if in_memory else self._conn
             assert conn is not None
             conn.execute("BEGIN IMMEDIATE")
             try:
@@ -89,8 +129,21 @@ class Database:
 
         return await asyncio.get_running_loop().run_in_executor(self._pool, work)
 
+    async def run_both(self, fn: Callable[..., T], *args) -> tuple[T, T]:
+        """For the saved chats, and for those in memory."""
+        with unsaved(False):
+            saved = await self.run(fn, *args)
+        with unsaved():
+            return saved, await self.run(fn, *args)
+
+    async def is_unsaved(self, id: str) -> bool:
+        """Whether this chat, message or queued message is only in memory."""
+        with unsaved():
+            return await self.run(lambda c: any(c.execute(f"SELECT 1 FROM main.{table} WHERE id = ?", (id,)).fetchone() for table in ("chats", "messages", "queue")))
+
     async def close(self) -> None:
         if self._conn is not None:
-            await asyncio.get_running_loop().run_in_executor(self._pool, self._conn.close)
+            for conn in (self._memory, self._conn):
+                await asyncio.get_running_loop().run_in_executor(self._pool, conn.close)
             self._conn = None
         self._pool.shutdown()

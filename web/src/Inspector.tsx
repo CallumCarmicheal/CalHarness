@@ -8,6 +8,7 @@ export const VIEWS = {
   notes: { title: "Compaction", icon: "layers" },
   appearance: { title: "Appearance", icon: "palette" },
   queue: { title: "Queue", icon: "queue" },
+  aside: { title: "On the side", icon: "aside" },
   /** The settings window, moved here. The gear opens and closes it. */
   settings: { title: "Settings", icon: "gear" },
 } satisfies Record<string, { title: string; icon: IconName }>;
@@ -42,13 +43,14 @@ export function Inspector({ view, onClose, onPopOut, children }: { view: View; o
   );
 }
 
-export function Rail({ view, visual, monitor, queued, notes, onView, onVisual, onSettings, onMonitor, onPalette }: {
+export function Rail({ view, visual, monitor, queued, aside, notes, onView, onVisual, onSettings, onMonitor, onPalette }: {
   view: View | "visual" | null; visual: boolean; onView: (view: View | null) => void; onVisual: () => void; onSettings: () => void;
   /** There are notes, or they are being written. */ notes: "none" | "there" | "writing";
   /** How many messages wait. Without any, the queue has no button. */ queued: number;
+  /** A question on the side is open. */ aside: boolean;
   /** The monitor page is open. */ monitor: boolean; onMonitor: () => void; onPalette: () => void;
 }) {
-  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue"));
+  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue") && (id !== "aside" || aside));
   // On a phone the strip would take width from the chat, so it is one button in the top bar.
   if (useMedia("(max-width: 720px)")) {
     return (

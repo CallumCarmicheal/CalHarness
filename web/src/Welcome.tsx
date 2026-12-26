@@ -13,7 +13,7 @@ const STARTERS: Starter[] = [
 ];
 
 /** The first page: what to start with, and what was open last. */
-export function Welcome({ chats, model, onPick, onOpen }: { chats: Chat[]; model?: Model; onPick: (text: string) => void; onOpen: (id: string) => void }) {
+export function Welcome({ chats, model, temporary, onPick, onOpen }: { temporary: boolean; chats: Chat[]; model?: Model; onPick: (text: string) => void; onOpen: (id: string) => void }) {
   const [hello] = useState(() => greeting()); // One for as long as the page is open.
   const recent = [...chats].sort((a, b) => b.updated_at - a.updated_at).slice(0, 3);
   return (
@@ -21,6 +21,7 @@ export function Welcome({ chats, model, onPick, onOpen }: { chats: Chat[]; model
       <div className="glow" aria-hidden="true"><i /><i /><i /></div>
       <p className="greeting">{hello}</p>
       <h2>What would you like to do?</h2>
+      {temporary && <p className="unsaved"><Icon name="ghost" size={15} />This chat is not saved. It is gone when CalHarness closes.</p>}
       {model && <p className="ready"><i />{model.name} is ready</p>}
       <div className="starters">
         {STARTERS.map((s) => (
@@ -31,7 +32,7 @@ export function Welcome({ chats, model, onPick, onOpen }: { chats: Chat[]; model
           </button>
         ))}
       </div>
-      {!!recent.length && (
+      {!temporary && !!recent.length && (
         <section className="recent">
           <h3>Pick up where you left off</h3>
           {recent.map((c) => (

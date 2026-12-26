@@ -37,7 +37,7 @@ export const Reply = memo(function Reply({ message, index, text, actions, panel,
     ) : (
       <Suspense key={i} fallback={<div className="waiting">Loading the view…</div>}>
         {news?.at === i && <NewLine />}
-        <OpenUIBlock message={message} id={`${index}.${i}`} code={s.text} closed={s.closed} actions={actions} />
+        <OpenUIBlock message={message} id={`${index}.${i}`} code={s.text} closed={s.closed} actions={actions} plugins={plugins} />
       </Suspense>
     ))}</PlaceContext.Provider>;
 });
