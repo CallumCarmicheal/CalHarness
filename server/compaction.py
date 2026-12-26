@@ -115,7 +115,8 @@ def note(path: list[dict[str, Any]]) -> dict[str, Any] | None:
     if not (count := latest(path)):
         return None
     covered = path[:count]
-    text = f"The first {count} messages of this chat were replaced by notes you wrote about them. The user can still see those messages.\n\n{covered[-1]['compact']['text']}"
+    kept = " Those the user pinned stand above in full." if numbered(covered) else ""
+    text = f"The first {count} messages of this chat were replaced by notes you wrote about them. The user can still see those messages.{kept}\n\n{covered[-1]['compact']['text']}"
     if listed := _listed(covered):
         text += "\n\nResources from those messages:\n" + "\n".join(listed)
         if files(covered):
@@ -281,7 +282,18 @@ class Compactor:
         live = self.live.get(chat_id)
         return live and {**{k: v for k, v in live.items() if k != "started"}, "seconds": round(time.monotonic() - live["started"], 1)}
 
-    def _tell(self, chat_id: str, live: dict[str, Any], kind: str, value: str) -> None:
+    def _tell(self, chat_id: str, live: dict[str, Any], kind: str, value: Any) -> None:
+        """Only for watching, so nothing that goes wrong here may cost the notes."""
+        try:
+            self._watch(chat_id, live, kind, value)
+        except Exception:
+            log.exception("Could not show the notes being written")
+
+    def _watch(self, chat_id: str, live: dict[str, Any], kind: str, value: Any) -> None:
+        if kind == "reading":
+            live["reading"] = value
+            self.agent.publish(chat_id, {"type": "notes", "kind": kind, "text": "", "reading": value})
+            return
         if kind == "retag":  # It was a thought all along.
             live["thought"], live["text"], value = live["thought"] + live["text"], "", ""
         elif kind in ("text", "reasoning"):
@@ -313,7 +325,7 @@ class Compactor:
             return None
         return cut, end
 
-    async def _ask(self, request: Request, cut: int, end: int, tell: Callable[[str, str], None]) -> str:
+    async def _ask(self, request: Request, cut: int, end: int, tell: Callable[[str, Any], None]) -> str:
         length = request.context_length or 10**9
         first = " ".join(" ".join(p["text"] for p in request.path[cut]["parts"] if p["type"] == "text").split())[:80] if cut < end else ""
         starts = [f'- "{" ".join(" ".join(p["text"] for p in m["parts"] if p["type"] == "text").split())[:80]}"' for _, m in [*request.pins, *numbered(request.path[:cut])]]
@@ -327,7 +339,7 @@ class Compactor:
         text, finish = "", None
         started = time.monotonic()
         async with asyncio.timeout(SECONDS):
-            async for kind, value in self.agent.llm.stream(request.url, body, "Compaction"):
+            async for kind, value in self.agent.llm.stream(request.url, body, "Compaction", on_reading=lambda state: tell("reading", state)):
                 tell(kind, value)
                 if kind == "text":
                     text += value

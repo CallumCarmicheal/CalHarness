@@ -57,7 +57,7 @@ export function NotesLine({ message, current, busy, attempt, onNotice, onSide }:
 export function WritingNotes({ onStop, onWatch }: { /** Not while a reply waits for them. */ onStop?: () => void; onWatch: () => void }) {
   return (
     <div className="writing-notes" role="status">
-      <Icon name="layers" size={14} /><span className="shimmer">Compacting: writing notes on the older messages</span>
+      <button type="button" className="watch" title="Watch the notes being written" onClick={onWatch}><Icon name="layers" size={14} /><span className="shimmer">Compacting: writing notes on the older messages</span></button>
       <button type="button" className="link" onClick={onWatch}>Watch</button>
       {onStop && <button type="button" className="link" onClick={onStop}>Cancel</button>}
     </div>

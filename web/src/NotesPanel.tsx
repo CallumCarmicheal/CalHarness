@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { short } from "./ContextBreakdown";
 import { Icon } from "./icons";
 import { Markdown } from "./Markdown";
+import { ReadingPrompt } from "./MessageView";
 import type { LiveNotes, Message } from "./types";
 import { ago } from "./unread";
 
@@ -47,6 +48,7 @@ export function NotesPanel({ live, message, onStop, onGoTo }: { live: LiveNotes 
         {!live && <div className="fact"><dt>After</dt><dd>{short(message!.compact!.after)} tokens</dd></div>}
         {!live && message!.compact!.model && <div className="fact"><dt>Model</dt><dd>{message!.compact!.model}</dd></div>}
       </dl>
+      {live?.phase === "reading" && live.reading && <ReadingPrompt reading={live.reading} />}
       {thought && (
         <section className="notes-thought">
           <button type="button" className="link" aria-expanded={showThought} onClick={() => setOpen(!showThought)}><Icon name={showThought ? "down" : "right"} size={12} />What it thought</button>

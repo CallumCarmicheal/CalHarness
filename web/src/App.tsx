@@ -198,7 +198,7 @@ export function App() {
   const path = useMemo(() => activePath(messages ?? [], state?.chat.active_leaf_id ?? null), [messages, state?.chat.active_leaf_id]);
   const notesAt = path.findLast((m) => m.compact)?.id;
   /** Only offered when there is something that can be shortened. */
-  const compact = chatId && !state?.running && !state?.compacting && path.length - path.findIndex((m) => m.id === notesAt) > 3 ? () => void attempt(api("POST", `/chats/${chatId}/compact`)).then((ok) => { if (ok) { setShownNotes(null); if (!matchMedia("(max-width: 1100px)").matches) setView("notes"); } }) : undefined;
+  const compact = chatId && !state?.running && !state?.compacting && path.length - path.findIndex((m) => m.id === notesAt) > 3 ? () => void attempt(api("POST", `/chats/${chatId}/compact`)).then((ok) => { if (ok) { setShownNotes(null); if (!matchMedia("(max-width: 1100px)").matches) setView((now) => now ?? "notes"); } }) : undefined;
   const stopNotes = () => void attempt(api("DELETE", `/chats/${chatId}/compact`));
   const goTo = (id: string) => { setFollowing(false); setTarget(id); };
   // Versions depend on the shape of the tree, not on text that changes with every token.

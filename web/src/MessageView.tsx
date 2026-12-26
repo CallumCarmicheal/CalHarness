@@ -60,7 +60,7 @@ const WAITING: Record<NonNullable<Message["phase"]>, string> = {
 };
 
 /** How far the model is with the prompt. Between two reports it goes on at the speed measured in this request. */
-function ReadingPrompt({ reading: r }: { reading: NonNullable<Message["reading"]> }) {
+export function ReadingPrompt({ reading: r }: { reading: NonNullable<Message["reading"]> }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 250); return () => clearInterval(timer); }, []);
   const passed = Math.max(0, now - r.at) / 1000;

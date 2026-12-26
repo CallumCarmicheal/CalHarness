@@ -43,7 +43,7 @@ def test_shorten_read_edit_and_take_back(page, client):
     page.screenshot(path=SHOTS / "notes-390.png")
     page.set_viewport_size({"width": 1600, "height": 900})
     expect(page.get_by_role("button", name="Hide chats")).to_be_visible()
-    expect(page.get_by_role("complementary", name="Compaction")).to_be_visible()
+    expect(page.get_by_role("complementary", name="Session")).to_be_visible()
     line.get_by_role("button", name="Send the messages again").click()
     expect(line).to_have_count(0)
 
@@ -73,6 +73,8 @@ def test_pin_and_watch_the_notes_being_written(page, client):
     expect(session.locator(".kept-list li")).to_have_count(2)
     page.screenshot(path=SHOTS / "pinned.png")
     session.get_by_role("button", name="Compact", exact=True).click()
+    expect(session).to_be_visible()  # What the user has open stays.
+    page.get_by_role("button", name="Compacting: writing notes").click()
     panel = page.get_by_role("complementary", name="Compaction")
     expect(panel).to_contain_text("Writing the notes")
     panel.get_by_role("button", name="What it thought").click()

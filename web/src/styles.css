@@ -1119,3 +1119,4 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
 .rail .at-work { color: var(--accent); animation: at-work 1.6s ease-in-out infinite; }
 @keyframes at-work { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .rail .at-work { animation: none; } }
+.writing-notes .watch { display: flex; align-items: center; gap: 9px; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; }

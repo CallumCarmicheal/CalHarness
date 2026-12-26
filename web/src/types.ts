@@ -193,6 +193,7 @@ export type SearchHit = { chat_id: string; title: string; messages: { id: string
 
 export type LiveNotes = {
   phase: "reading" | "thinking" | "writing"; thought: string; text: string; messages: number; before: number; auto: boolean; model: string;
+  /** How far the model is with the chat, when that is known. */ reading?: Reading & { at: number };
   /** How long it had taken, and when the page was told. */ seconds: number; at: number;
 };
 
@@ -202,7 +203,7 @@ export type ServerEvent =
   | { type: "part"; message_id: string; index: number; part: Part }
   | { type: "phase"; message_id: string; phase: Message["phase"]; reading?: Reading }
   | { type: "size"; message_id: string; size: LiveSize }
-  | { type: "notes"; kind: "text" | "reasoning" | "retag"; text: string }
+  | { type: "notes"; kind: "text" | "reasoning" | "retag" | "reading"; text: string; reading?: Reading }
   | { type: "notice"; message_id: string; text: string }
   | { type: "deleted" };
 

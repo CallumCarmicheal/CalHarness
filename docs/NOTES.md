@@ -154,3 +154,8 @@ words of an old message, the model used `search_earlier_messages` and quoted the
 - Part of the time to open was the server: it measured the whole chat once for each place where it could be cut (1.2 s). It now halves the range.
 - How others do it: [Devin](https://devin.ai/blog/rebuilding-devins-chat-renderer) reserves the height with placeholders and holds one row as the anchor,
   [TanStack](https://tanstack.com/blog/tanstack-virtual-chat) anchors to the end, and OpenCode keeps a cache of rendered markdown and loads messages in pieces.
+
+## Pinned messages on the real model, 26 Dec 2026
+- A short chat with its first message pinned was compacted in 37 s: 1 s reading, 25 s thinking, 11 s writing. A reply was pinned afterwards.
+- The model then repeated the pinned poem exactly, without searching the old messages. It wrote in its notes that the poem is pinned and did not copy it.
+- Pinned messages, the notes and the next question go into one user message, so the chat template never sees two of the same role in a row.

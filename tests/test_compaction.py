@@ -320,3 +320,43 @@ def test_too_much_pinned_is_said_clearly(client):
             client.call("PUT", f"/api/messages/{m['id']}/pin", {"pinned": True})
     last = path_of(client.state(chat))[-1]
     assert last["status"] == "error" and "Unpin some of them" in last["error"]
+
+
+def test_pins_from_two_rounds_of_notes_and_the_same_start_each_time(client, requests):
+    on(client, ui_mode="off", compact=False)
+    chat = client.new_chat()
+    pin = lambda n: client.call("PUT", f"/api/messages/{path_of(client.state(chat))[n]['id']}/pin", {"pinned": True})  # noqa: E731
+    for text in ("alpha one", "alpha two", "alpha three"):
+        client.send(chat, text)
+    pin(0)
+    client.call("POST", f"/api/chats/{chat}/compact")
+    wait_for(lambda: len(noted(client, chat)) == 1)
+    for text in ("beta one", "beta two", "beta three"):
+        client.send(chat, text)
+    pin(6)
+    client.call("POST", f"/api/chats/{chat}/compact")
+    wait_for(lambda: len(noted(client, chat)) == 2)
+    client.send(chat, "gamma one")
+    first = requests[-1]["messages"]
+    said = sent_text(requests[-1])
+    assert said.index("alpha one") < said.index("beta one") < said.index("were replaced by notes") and "Those the user pinned stand above in full" in said
+    client.send(chat, "gamma two")
+    assert requests[-1]["messages"][: len(first)] == first
+
+
+def test_a_pinned_reply_keeps_its_tool_calls(client, requests, fake_server):  # noqa: F811
+    from server.compaction import pin_parts
+
+    parts = [{"type": "tool", "name": "echo", "args": {"text": "hi"}, "result": "echo: hi"}, {"type": "text", "text": "Done."}]
+    text = pin_parts([(4, {"role": "assistant", "parts": parts})])[1]["text"]
+    assert text.index('echo with {"text": "hi"}') < text.index("echo: hi") < text.index("Done.")
+
+
+def test_an_error_while_showing_the_notes_does_not_stop_them(client, monkeypatch):
+    on(client, ui_mode="off", compact=False)
+    chat = client.new_chat()
+    for text in ("one", "two", "three"):
+        client.send(chat, text)
+    monkeypatch.setattr(client.served.app.state.api.agent.compactor, "_watch", lambda *_: 1 / 0)
+    client.call("POST", f"/api/chats/{chat}/compact")
+    assert wait_for(lambda: noted(client, chat))
