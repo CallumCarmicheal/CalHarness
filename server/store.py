@@ -415,7 +415,8 @@ def drop_pictures(c: Conn, message_id: str, extra_id: str, name: str = "") -> se
         raise NotFound("This picture is not there any more")
     numbers = extra.get("numbers") or list(range(1, len(extra["images"]) + 1))
     left = [(u, n) for u, n in zip(extra["images"], numbers, strict=True) if u not in gone]
-    new = {**extra, "images": [u for u, _ in left], "numbers": [n for _, n in left]}
+    new = {**{k: v for k, v in extra.items() if k != "sheet"}, "images": [u for u, _ in left], "numbers": [n for _, n in left]}
+    gone |= {extra["sheet"]} if extra.get("sheet") else set()  # It shows the deleted one as well.
     update_message(c, message_id, extras=[new if e["id"] == extra_id else e for e in message["extras"] if left or e["id"] != extra_id] or None)
     for row in c.execute("SELECT id, parts, undo FROM messages WHERE chat_id = ?", (message["chat_id"],)).fetchall():
         for key in ("parts", "undo"):

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { ATTACH } from "./LibraryView";
 import { localPath } from "./localImages";
+import { picturesOf } from "./tips";
 import type { Attachment } from "./types";
 import { IconButton } from "./ui";
 import { upload } from "./upload";
@@ -33,8 +34,8 @@ export function PictureViewer({ onAsk, blind, onError }: { /** Missing where the
       e.preventDefault();
       e.stopPropagation(); // The gallery of the visual replies has a window of its own.
       const around = el.closest("article.message, .made-all, .openui-block, .attachments") ?? el.parentElement!;
-      const all: Shown[] = [];
-      for (const img of around.querySelectorAll<HTMLImageElement>(WHERE)) {
+      const all: Shown[] = picturesOf(el).map((src) => ({ src: new URL(src, location.href).href, alt: el.alt })); // Of a reference, all it stands for.
+      if (!all.length) for (const img of around.querySelectorAll<HTMLImageElement>(WHERE)) {
         if ((pictureAt(img) || (!img.complete && img.loading === "lazy")) && !all.some((s) => s.src === img.src)) all.push({ src: img.src, alt: img.alt });
       }
       setOpen({ all, at: Math.max(0, all.findIndex((s) => s.src === el.src)), mine: !!el.closest(".composer") });

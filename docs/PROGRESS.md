@@ -125,3 +125,6 @@
 - [x] Open pages load themselves anew after a restart (26 Dec 2026), also after Ctrl+R in the terminal, but not while something in them is not saved (`web/src/restarts.ts`).
 - [x] Prompts in ordinary words have colours by what they are about, pictures fold with their card, presets read from a picture bring its negative prompt, and every tooltip in the app is drawn by CalHarness (26 Dec 2026).
 - [x] A size such as 960x1680, pasted into the width or height of a plugin's settings, fills both (26 Dec 2026).
+- [x] At an image prompt: a size from a list, a quality and a quick hires fix over those of the preset, with their lists in the settings (26 Dec 2026).
+- [x] Several pictures from one start have numbers. `#` below them names them all, `#` on one only that, and Forge's grid stands beside them (26 Dec 2026).
+- [x] Resting on `#forge:…` shows the picture. A click on its small picture opens it large, one on its words goes to where it was made (26 Dec 2026).

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 // @ts-ignore
-import { aboutRuns, changesBetween, filled, isTags, kindOf, newWords, parse, piecesOf, summary, view, weigh, without } from "../../plugins/forge/ui.js";
+import { aboutRuns, changesBetween, filled, hiresOver, isTags, kindOf, newWords, parse, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without } from "../../plugins/forge/ui.js";
 
 const TAGS = "1girl, (red hair, long hair:1.2), <lora:ink:0.8>, night sky,\nmasterpiece";
 const PROSE = "A woman in a red coat, seen from behind. She waits at a tram stop at 2.5 degrees.";
@@ -69,4 +69,16 @@ test("words of a prompt say what they are about", () => {
   expect(about("neon signs reflecting on wet pavement")).toEqual(["neon signs: light", "reflecting: light", "wet pavement: place"]);
   expect(about("something else entirely")).toEqual([]);
   for (const text of ["a rain-soaked cyberpunk alley at night", "", "x"]) expect((aboutRuns(text) as { text: string }[]).map((r) => r.text).join("")).toBe(text);
+});
+
+test("sizes and their qualities", () => {
+  const list = { kind: "SDXL", step: 64, qualities: [{ label: "Draft", megapixels: 0.59 }, { label: "Recommended", megapixels: 1.05, base: true }, { label: "High", megapixels: 1.64 }] };
+  const [draft, usual, high] = list.qualities;
+  expect([sized([1024, 1024], draft, list, true), sized([832, 1216], usual, list, true), sized([1024, 1024], high, list, true), sized([832, 1216], undefined, list, false)])
+    .toEqual([[768, 768], [832, 1216], [1280, 1280], [832, 1216]]);
+  expect(sized([1536, 1536], usual, list, false)).toEqual([1024, 1024]); // One of a preset goes by its area.
+  expect([typedSize("960x1680"), typedSize("961 × 20"), typedSize("960")]).toEqual([[960, 1680], [960, 64], null]);
+  const anima = { kind: "Anima" }, any = { name: "Any" };
+  expect([sizesFor("Anima", [list, anima]), sizesFor("Flux.1", [list, anima]), sizesFor("Flux.1", [list, any]), sizesFor("", [])]).toEqual([anima, list, any, undefined]);
+  expect([hiresOver("", []), hiresOver("off", []), hiresOver("a", [{ id: "a", name: "A", hires_scale: 1.5 }])]).toEqual([{}, { hires: false }, { hires: true, hires_scale: 1.5, hires_width: 0, hires_height: 0 }]);
 });

@@ -582,9 +582,11 @@ dl { display: grid; gap: 7px; margin: 0; }
 .made > .link { margin-right: auto; padding: 2px 0; color: inherit; font-size: inherit; text-align: left; }
 .made > .hint { margin: 0 0 0 10px; }
 .one-of { position: relative; display: inline-flex; max-width: 100%; }
-.one-of > .icon-button { position: absolute; top: 6px; right: 6px; border: 1px solid var(--line); background: var(--raised); opacity: 0; transition: opacity 0.12s; }
-.one-of:is(:hover, :focus-within) > .icon-button { opacity: 1; }
-@media (hover: none) { .one-of > .icon-button { opacity: 1; } }
+.one-of > span { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity 0.12s; }
+.one-of > span .icon-button { border: 1px solid var(--line); background: var(--raised); }
+.one-of > small { position: absolute; bottom: 6px; left: 6px; min-width: 2ch; padding: 1px 6px; border-radius: calc(var(--radius) * 0.6); background: color-mix(in oklab, var(--raised) 85%, transparent); color: var(--text); text-align: center; font-variant-numeric: tabular-nums; }
+.one-of:is(:hover, :focus-within) > span { opacity: 1; }
+@media (hover: none) { .one-of > span { opacity: 1; } }
 .table-scroll { margin: 0 0 0.9em; overflow-x: auto; }
 .markdown table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .markdown :is(th, td) { padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); text-align: left; }
@@ -1399,9 +1401,13 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .slash-list.tag-list [role="option"] { align-items: center; padding-block: 4px; }
 .tag-list img { flex: none; width: 34px; height: 34px; border-radius: 5px; object-fit: cover; }
 .tag-list [role="option"] > svg { width: 34px; }
-.tag-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 1px 7px 1px 3px; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--accent) 14%, transparent); color: inherit; font-size: 0.93em; line-height: 1.4; vertical-align: middle; translate: 0 -1px; }
-.tag-chip:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 26%, transparent); }
-.markdown .tag-chip img { flex: none; width: 1.35em; height: 1.35em; margin: 0; border-radius: 4px; object-fit: cover; cursor: inherit; }
+.tag-chip { display: inline-flex; align-items: stretch; max-width: 100%; overflow: hidden; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--accent) 14%, transparent); color: inherit; font-size: 0.93em; line-height: 1.4; vertical-align: middle; translate: 0 -1px; }
+.tag-chip > svg { align-self: center; margin-left: 5px; }
+.tag-chip button { padding: 1px 3px; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; }
+.tag-chip .picture { flex: none; display: grid; place-items: center; }
+.tag-chip .go { min-width: 0; padding: 1px 7px 1px 3px; overflow-wrap: anywhere; text-align: left; }
+.tag-chip button:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 26%, transparent); }
+.markdown .tag-chip img { flex: none; width: 1.35em; height: 1.35em; margin: 0; border-radius: 4px; object-fit: cover; cursor: zoom-in; }
 .named-only { padding-right: 10px; display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: var(--small); }
 .slash-chip { flex: none; margin: 4px 0 0 7px; padding: 1px 8px; border-radius: calc(var(--radius) * 0.6); background: color-mix(in oklab, var(--accent) 15%, transparent); color: var(--accent); font-weight: 600; }
 .slash-list { position: absolute; right: 0; bottom: calc(100% + 6px); left: 0; z-index: 6; max-height: min(420px, 50dvh); padding: 5px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.2); background: var(--raised); box-shadow: 0 8px 28px rgb(0 0 0 / 0.16); }
@@ -1617,6 +1623,9 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .confirm-check small { display: block; margin-top: 2px; }
 /* Tips above the controls of the message box. The first line is the name. */
 .hover-tip { position: fixed; inset: auto; width: max-content; max-width: min(320px, 90vw); margin: 0; padding: 5px 10px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.7); background: var(--raised); color: var(--text); box-shadow: 0 4px 16px rgb(0 0 0 / 0.22); font-size: var(--small); line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; }
+.hover-tip.shows { max-width: 96vw; padding: 6px; }
+.hover-tip > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: min(640px, calc(100vw - 32px)); margin: 0 auto 5px; }
+.hover-tip img { display: block; width: auto; height: auto; border-radius: calc(var(--radius) * 0.5); object-fit: contain; }
 .composer-row [data-tip] { position: relative; }
 .composer-row [data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 9px); left: 0; z-index: 25; width: max-content; max-width: min(300px, 70vw); padding: 7px 11px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.8); background: var(--raised); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / 0.28); font: 400 0.82rem/1.45 var(--font, inherit); text-align: left; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; opacity: 0; visibility: hidden; }
 .composer-row .meter[data-tip]::after { right: 0; left: auto; }

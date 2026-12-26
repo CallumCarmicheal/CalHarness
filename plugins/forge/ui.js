@@ -78,6 +78,32 @@ export function settled(preset, spec) {
   return Object.fromEntries(Object.entries({ ...spec.usual?.kind?.[kind], ...preset }).filter(([key]) => !other.has(key)));
 }
 
+/** The list of sizes for a type of model, or else the first one. */
+export const sizesFor = (kind, lists) => (lists ?? []).find((l) => l.kind && l.kind === kind) ?? (lists ?? []).find((l) => !l.kind) ?? lists?.[0];
+
+/** A size for a quality. A listed one is made for the quality marked as `base`, so the others go from there and keep its shape. Any other size goes by its area. */
+export function sized([w, h], quality, list, listed) {
+  if (!quality?.megapixels || (listed && quality.base)) return [w, h];
+  const base = listed && list?.qualities?.find((q) => q.base)?.megapixels, step = list?.step ?? 64;
+  const by = Math.sqrt(quality.megapixels / (base || (w * h) / 1e6));
+  return [w, h].map((side) => Math.min(4096, Math.max(64, Math.round((side * by) / step) * step)));
+}
+
+/** "960x1680", as somebody types it. */
+export function typedSize(text) {
+  const m = String(text ?? "").match(/^\s*(\d{2,4})\s*[x×*, ]\s*(\d{2,4})\s*$/i);
+  return m && [m[1], m[2]].map((n) => Math.min(4096, Math.max(64, Math.round(Number(n) / 8) * 8)));
+}
+
+/** What a quick hires fix changes in a preset. plugin.py does the same. */
+export function hiresOver(pick, list) {
+  if (pick === "off") return { hires: false };
+  const own = (list ?? []).find((h) => h.id === pick);
+  if (!own) return {};
+  const { id, name, ...rest } = own;
+  return { ...rest, hires: true, hires_width: 0, hires_height: 0 };
+}
+
 /** What a preset comes to, each with the part of the preset it belongs to. */
 export function facts(preset, general) {
   const get = (key) => preset?.[key] ?? general[key], w = get("width"), h = get("height"), out = [];
@@ -227,6 +253,18 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const used = block.results(title).at(-1)?.data?.Preset, own = presets.find((p) => p.name === used)?.id ?? null;
     const pick = [saved, wanted || null, own, lastPick()].find((id) => id !== null && known(id)) ?? presets[0]?.id ?? "";
     const preset = settled(presets.find((p) => p.id === pick), block.fields.find((f) => f.key === "presets"));
+    // By their names, so that they stay when a preset for another type of model is picked.
+    const [size, setSize] = useSaved(`${title}: size`, ""), [quality, setQuality] = useSaved(`${title}: quality`, "");
+    const [ownSize, setOwnSize] = useSaved(`${title}: own size`, ""), [hires, setHires] = useSaved(`${title}: hires`, "");
+    const list = sizesFor(preset?.kind, block.settings.sizes), sizes = (list?.sizes ?? []).filter((s) => s.label && s.width && s.height);
+    const qualities = (list?.qualities ?? []).filter((q) => q.label && q.megapixels);
+    const listed = sizes.find((s) => s.label === size), usualSize = [preset?.width ?? block.settings.width, preset?.height ?? block.settings.height];
+    const start = listed ? [listed.width, listed.height] : (size === "own" && typedSize(ownSize)) || usualSize;
+    const better = qualities.find((q) => q.label === quality) ?? (listed && qualities.find((q) => q.base));
+    const [width, height] = sized(start, better, list, !!listed);
+    const over = { ...(width !== usualSize[0] || height !== usualSize[1] ? { width, height } : {}), ...hiresOver(hires, block.settings.quick_hires) };
+    const shapes = [...new Set(sizes.map((s) => s.label.split(/\s[—–-]\s/)[0]))];
+    const choose = (label, value, set, about, options) => h("label", { title: about }, label, h("select", { "aria-label": `${label} for ${title}`, value, disabled: block.live, onChange: (e) => set(e.target.value) }, options));
     const deaf = negative && (preset?.cfg ?? block.settings.cfg) <= 1;
     const [seed, setSeed] = useSaved(`${title}: seed`, firstSeed ?? "");
     const [count, setCount] = useSaved(`${title}: batches`, ""), [batch, setBatch] = useSaved(`${title}: batch size`, "");
@@ -239,12 +277,25 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const [sent, setSent] = useState(false);
     const go = async (action) => {
       setSent(true);
-      await block.run(action, { text, title, source: title, data: { ...(id ? { id } : {}), negative, type: type ?? "append", edited, preset: pick, ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies } });
+      await block.run(action, { text, title, source: title, data: { ...(id ? { id } : {}), negative, type: type ?? "append", edited, preset: pick, ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies, ...(over.width ? { width, height } : {}), ...("hires" in over ? { hires } : {}) } });
       setSent(false);
     };
     const made = h(Made, { key: "made", plugin: "forge", source: title, folded });
     if (folded) return h(React.Fragment, null, made); // The same one as below, so that it notices.
     return h(React.Fragment, null,
+      h("div", { className: "forge-fields" },
+        sizes.length > 0 && choose("Size", listed || size === "own" ? size : "", (to) => { setSize(to); if (!to) setQuality(""); }, // Then all is as in the preset again.
+          "In place of the size of the preset, before the hires fix. The list is in the settings.", [
+          h("option", { key: "", value: "" }, `As the preset, ${usualSize.join(" × ")}`),
+          shapes.map((shape) => { const of = sizes.filter((s) => s.label.split(/\s[—–-]\s/)[0] === shape).map((s) => h("option", { key: s.id, value: s.label }, `${s.label}, ${sized([s.width, s.height], better, list, true).join(" × ")}`)); return of.length > 1 ? h("optgroup", { key: shape, label: shape }, of) : of; }),
+          h("option", { key: "own", value: "own" }, "Another size…")]),
+        size === "own" && h("input", { type: "text", className: "forge-size", "aria-label": `Width and height for ${title}`, placeholder: "960x1680", value: ownSize, disabled: block.live, onChange: (e) => setOwnSize(e.target.value.slice(0, 14)) }),
+        qualities.length > 0 && choose("Quality", better?.label ?? "", setQuality, "Makes the size larger or smaller and keeps its shape.", [
+          !(listed && qualities.some((q) => q.base)) && h("option", { key: "", value: "" }, "As it is"),
+          qualities.map((q) => h("option", { key: q.id, value: q.label }, `${q.label}, ${q.megapixels} MP`))]),
+        choose("Hires", "hires" in over ? hires : "", setHires, "Makes the picture larger in a second pass. In place of what the preset says.", [
+          h("option", { key: "", value: "" }, `As the preset, ${preset?.hires ? "on" : "off"}`), h("option", { key: "off", value: "off" }, "Off"),
+          (block.settings.quick_hires ?? []).map((q) => h("option", { key: q.id, value: q.id }, q.name))])),
       h("div", { className: "forge-fields" },
         h("span", { className: "forge-seed" },
           h("label", { title: "The same seed gives the same picture again, so you see what a change does." }, "Seed",
@@ -262,7 +313,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         presets.length > 0 && h("select", { "aria-label": `Preset for ${title}`, title: "Preset", value: pick, disabled: block.live, onChange: (e) => { setSaved(e.target.value); try { localStorage.setItem(LAST, e.target.value); } catch { /* Then only here. */ } } },
           presets.map((p) => h("option", { key: p.id, value: p.id }, p.name)), h("option", { value: "" }, "No preset")),
         h("span", { className: "forge-go" }, [...block.actions.slice(1), ...block.actions.slice(0, 1)].map((a) => a.attach === "reference" ? h(IconButton, { key: a.id, icon: "hash", size: 15, label: `${a.label}\n${a.hint}`, "aria-label": a.label, className: "forge-refer", disabled: block.live || sent || !text.trim(), onClick: () => void go(a.id) }) : h("button", { key: a.id, type: "button", className: a === block.actions[0] ? "primary" : "", title: a.hint, disabled: block.live || sent || !text.trim(), onClick: () => void go(a.id) }, a.label)))),
-      h("p", { className: "forge-state" }, facts({ ...preset, ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies }, block.settings).map(([of, text]) => h("span", { key: text, className: of }, text)), deaf && h("em", null, "At CFG 1, what to keep out does nothing")),
+      h("p", { className: "forge-state" }, facts({ ...preset, ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies, ...over }, block.settings).map(([of, text]) => h("span", { key: text, className: of }, text)), deaf && h("em", null, "At CFG 1, what to keep out does nothing")),
       made);
   }
 

@@ -84,7 +84,22 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
             <section key={e.id} className={`extra ${e.status}`} aria-label={e.title}>
               {e.status === "running" ? <Running message={message} extra={e} />
                 : (e.note || !e.images.length) && <div className="told"><p className={e.status === "error" && !e.stopped ? "failed" : "hint"} role={e.status === "error" ? (e.stopped ? "status" : "alert") : undefined}>{e.note || "Finished."}</p>{e.status === "error" && onShare && <Dismiss message={message} extra={e} />}</div>}
-              {e.images.length > 0 && <div className="tool-images">{e.images.map((url, i) => e.images.length > 1 && onShare && may ? <span key={url} className="one-of"><Picture src={url} alt={`Made from ${e.label}`} /><DeletePicture message={message} extra={e} url={url} label={`Delete picture ${i + 1}`} /></span> : <Picture key={url} src={url} alt={`Made from ${e.label}`} />)}</div>}
+              {e.images.length > 0 && <div className="tool-images">
+                {e.images.map((url, i) => {
+                  const picture = <Picture key={url} src={url} alt={`Made from ${e.label}`} />, n = e.numbers?.[i] ?? i + 1, tag = `${e.tag}.${n}`;
+                  if ((e.images.length === 1 && !e.numbers) || !onShare) return picture;
+                  const seed = String(e.data?.Seeds ?? "").split(", ")[n - 1];
+                  return (
+                    <span key={url} className="one-of">{picture}<small title={seed ? `Seed ${seed}` : undefined}>{n}</small>
+                      <span>
+                        {write && e.tag && <IconButton icon="hash" size={15} label={`Name only this picture in your message\n#${tag}${seed ? `, seed ${seed}` : ""}`} aria-label={`Name picture ${n} in your message`} onClick={() => write({ message, extra: e.id, tag, as: "reference" })} />}
+                        {may && <DeletePicture message={message} extra={e} url={url} label={`Delete picture ${n}`} />}
+                      </span>
+                    </span>
+                  );
+                })}
+                {e.sheet && <span className="one-of sheet"><Picture src={e.sheet} alt={`All pictures of ${e.label} in one`} /><small>Grid</small></span>}
+              </div>}
               {e.status === "error" && e.again && onShare && <Again message={message} extra={e} />}
               {titled && e.source && e.status === "done" && <p className="hint">{e.label}</p>}
               {e.status === "done" && (
@@ -94,7 +109,7 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
                     : <IconButton icon="eye" size={15} aria-pressed={shared} label={shared ? "Hide from the model" : "Show to the model"} onClick={() => onShare(e.id, !shared)} />)}
                   {onShare && write && e.tag && e.images.length > 0 && <>
                     <IconButton icon="clip" size={15} label="Attach to your message" onClick={() => write({ message, extra: e.id, tag: e.tag!, as: "image" })} />
-                    <IconButton icon="hash" size={15} label={`Name it in your message: #${e.tag}`} onClick={() => write({ message, extra: e.id, tag: e.tag!, as: "reference" })} />
+                    <IconButton icon="hash" size={15} label={e.images.length > 1 ? `Name these ${e.images.length} pictures together in your message\n#${e.tag}` : `Name it in your message\n#${e.tag}`} aria-label={e.images.length > 1 ? "Name all in your message" : "Name it in your message"} onClick={() => write({ message, extra: e.id, tag: e.tag!, as: "reference" })} />
                   </>}
                   {onShare && may && e.images.length > 0 && <DeletePicture message={message} extra={e} />}
                 </div>
@@ -149,7 +164,7 @@ export function Again({ message, extra }: { message: string; extra: Extra }) {
 
 /** Something a waiting message goes with, as it looks right now. */
 export function MadePreview({ part }: { part: MadePart }) {
-  return part.status === "running" ? <Growing part={part} /> : part.images?.length ? <span className="made-preview">{part.images.slice(0, 4).map((url) => <Picture key={url} src={url} alt={part.name || "Picture"} />)}</span>
+  return part.status === "running" ? <Growing part={part} /> : part.images?.length ? <span className="made-preview" data-hint={part.name || "Picture"} data-pictures={JSON.stringify(part.images)}>{part.images.slice(0, 4).map((url) => <Picture key={url} src={url} alt={part.name || "Picture"} />)}</span>
     : <span className="made-preview failed">No picture</span>;
 }
 

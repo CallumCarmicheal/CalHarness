@@ -138,6 +138,46 @@
         ]}
       ]
     },
+    {
+      "key": "sizes", "group": "Sizes", "label": "Sizes", "item": "size list", "type": "list",
+      "hint": "To pick at each image prompt, in place of the size of its preset. A preset gets the list for its type of model, or else the first one. These are the sizes before the hires fix.",
+      "summary": ["{kind}"], "colours": {"List": "#a855f7", "Sizes": "#3b82f6", "Qualities": "#22c55e"},
+      "default": [
+        {"id": "sdxl", "name": "SDXL", "kind": "SDXL", "step": 64, "sizes": [{"id": "s0", "label": "Square — 1:1", "width": 1024, "height": 1024}, {"id": "s1", "label": "Portrait — 4:5", "width": 896, "height": 1152}, {"id": "s2", "label": "Portrait — 2:3", "width": 832, "height": 1216}, {"id": "s3", "label": "Portrait — 9:16", "width": 768, "height": 1344}, {"id": "s4", "label": "Portrait — 1:2", "width": 704, "height": 1408}, {"id": "s5", "label": "Portrait — 9:21", "width": 640, "height": 1536}, {"id": "s6", "label": "Landscape — 5:4", "width": 1152, "height": 896}, {"id": "s7", "label": "Landscape — 3:2", "width": 1216, "height": 832}, {"id": "s8", "label": "Landscape — 16:9", "width": 1344, "height": 768}, {"id": "s9", "label": "Landscape — 2:1", "width": 1408, "height": 704}, {"id": "s10", "label": "Ultrawide — 21:9", "width": 1536, "height": 640}, {"id": "s11", "label": "Super Ultrawide — 32:9", "width": 1792, "height": 512}], "qualities": [{"id": "q0", "label": "Draft", "megapixels": 0.59}, {"id": "q1", "label": "Fast", "megapixels": 0.79}, {"id": "q2", "label": "Recommended", "megapixels": 1.05, "base": true}, {"id": "q3", "label": "High", "megapixels": 1.64}, {"id": "q4", "label": "Ultra", "megapixels": 2.36}]},
+        {"id": "anima", "name": "Anima", "kind": "Anima", "step": 16, "sizes": [{"id": "s0", "label": "Square — 1:1", "width": 1280, "height": 1280}, {"id": "s1", "label": "Portrait — 4:5", "width": 1120, "height": 1440}, {"id": "s2", "label": "Portrait — 2:3", "width": 1040, "height": 1520}, {"id": "s3", "label": "Portrait — 9:16", "width": 960, "height": 1680}, {"id": "s4", "label": "Portrait — 1:2", "width": 880, "height": 1760}, {"id": "s5", "label": "Portrait — 9:21", "width": 800, "height": 1920}, {"id": "s6", "label": "Landscape — 5:4", "width": 1440, "height": 1120}, {"id": "s7", "label": "Landscape — 3:2", "width": 1520, "height": 1040}, {"id": "s8", "label": "Landscape — 16:9", "width": 1680, "height": 960}, {"id": "s9", "label": "Landscape — 2:1", "width": 1760, "height": 880}, {"id": "s10", "label": "Ultrawide — 21:9", "width": 1920, "height": 800}, {"id": "s11", "label": "Super Ultrawide — 32:9", "width": 2400, "height": 672}], "qualities": [{"id": "q0", "label": "Draft", "megapixels": 0.59}, {"id": "q1", "label": "Fast", "megapixels": 1.05}, {"id": "q2", "label": "Recommended", "megapixels": 1.61, "base": true}, {"id": "q3", "label": "High", "megapixels": 1.98}, {"id": "q4", "label": "Ultra", "megapixels": 2.36}]}
+      ],
+      "fields": [
+        {"key": "kind", "group": "List", "label": "Type of model", "type": "choice", "options": ["SD 1.5", "SDXL", "Anima", "Flux.1", "Flux.2 Klein", "Qwen-Image", "Qwen-Image 2.1", "Z-Image Turbo", "Lumina 2", "Wan 2.2", "Ernie-Image", "Krea 2", "MOSS-Image"], "empty": "Any other"},
+        {"key": "step", "group": "List", "label": "Round to", "type": "number", "min": 8, "max": 128, "step": 8, "whole": true, "default": 64, "hint": "For the sizes a quality makes. A size you wrote is used as it is."},
+        {"key": "sizes", "group": "Sizes", "label": "Sizes", "type": "list", "item": "size", "by": "label", "summary": ["{width} × {height}"], "fields": [
+          {"key": "label", "group": "Size", "label": "Name", "type": "text", "hint": "Those with the same words before the dash stand together."},
+          {"key": "width", "group": "Size", "label": "Width", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true},
+          {"key": "height", "group": "Size", "label": "Height", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true}
+        ]},
+        {"key": "qualities", "group": "Qualities", "label": "Qualities", "type": "list", "item": "quality", "by": "label", "summary": ["{megapixels} MP", "{base}"], "fields": [
+          {"key": "label", "group": "Quality", "label": "Name", "type": "text"},
+          {"key": "megapixels", "group": "Quality", "label": "Megapixels", "type": "number", "min": 0.05, "max": 16, "step": 0.05},
+          {"key": "base", "group": "Quality", "label": "The sizes above are made for this one", "type": "switch", "hint": "They are then used exactly as you wrote them. The others make them larger or smaller from there."}
+        ]}
+      ]
+    },
+    {
+      "key": "quick_hires", "group": "Quick hires", "label": "Quick hires", "item": "hires preset", "type": "list",
+      "hint": "To pick at each image prompt, on top of its preset and its size. An empty field uses what the preset has.",
+      "summary": ["× {hires_scale}", "Denoising {denoising}", "{upscaler}"],
+      "default": [
+        {"id": "h1", "name": "Small, 1.25×", "hires_scale": 1.25},
+        {"id": "h2", "name": "Medium, 1.5×", "hires_scale": 1.5},
+        {"id": "h3", "name": "Large, 2×", "hires_scale": 2}
+      ],
+      "fields": [
+        {"key": "hires_scale", "group": "Hires", "label": "Upscale by", "type": "number", "min": 1, "max": 4, "step": 0.05, "empty": "As the preset"},
+        {"key": "denoising", "group": "Hires", "label": "Denoising", "type": "number", "min": 0, "max": 1, "step": 0.05, "empty": "As the preset"},
+        {"key": "upscaler", "group": "Hires", "label": "Upscaler", "type": "text", "from": "upscalers", "empty": "As the preset"},
+        {"key": "hires_steps", "group": "Hires", "label": "Hires steps", "type": "number", "min": 0, "max": 150, "step": 1, "whole": true, "empty": "As the preset"},
+        {"key": "hires_cfg", "group": "Hires", "label": "Hires CFG scale", "type": "number", "min": 1, "max": 30, "step": 0.5, "empty": "As the preset"}
+      ]
+    },
     {"key": "width", "group": "Without a preset", "label": "Width", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true, "default": 1024},
     {"key": "height", "group": "Without a preset", "label": "Height", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true, "default": 1024},
     {"key": "steps", "group": "Without a preset", "label": "Steps", "type": "number", "min": 1, "max": 150, "step": 1, "whole": true, "bar": true, "default": 25},

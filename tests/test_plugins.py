@@ -396,6 +396,29 @@ def test_batches(forged, forge):
     assert len(extra["images"]) == 6 and extra["data"]["Seeds"] == "10, 11, 12, 13, 14, 15"  # Without the sheet of all.
 
 
+def test_a_size_and_hires_over_the_preset(forged, forge):
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [{"id": "a", "name": "A", "width": 1024, "height": 1024, "hires": True, "hires_width": 3000, "upscaler": "Sharp", "denoising": 0.3}]}})
+    values = next(p for p in forged.call("GET", "/api/plugins")["plugins"] if p["id"] == "forge")["values"]
+    assert [(s["name"], len(s["sizes"]), len(s["qualities"])) for s in values["sizes"]] == [("SDXL", 12, 5), ("Anima", 12, 5)]
+    chat, message = reply_with(forged, "Here")
+
+    def sent(**data):
+        before = len(forge.app.state.requests)
+        start(forged, message, "a tower", "generate", preset="a", **data)
+        deadline = time.time() + 8
+        while (len(forge.app.state.requests) == before or forged.message(chat, message)["extras"][-1]["status"] == "running") and time.time() < deadline:
+            time.sleep(0.03)
+        return forge.app.state.requests[-1]
+
+    size = lambda r: (r["width"], r["height"])  # noqa: E731
+    plain = sent()
+    assert size(plain) == (1024, 1024) and plain["hr_resize_x"] == 3000  # Without a choice, all as in the preset.
+    picked = sent(width=832, height=1216, hires="h2")
+    assert size(picked) == (832, 1216) and (picked["hr_scale"], picked["hr_resize_x"], picked["hr_upscaler"], picked["denoising_strength"]) == (1.5, 0, "Sharp", 0.3)
+    assert "enable_hr" not in sent(hires="off")
+    assert size(sent(width=9, height=1216)) == size(sent(width="832", height=True)) == (1024, 1024)
+
+
 def test_a_tool_for_the_model(forged, forge, requests):
     chat = forged.new_chat()
     call = lambda **args: "call plugin_forge__generate_image " + json.dumps({"title": "Tower", "positive": "a tower", **args})  # noqa: E731
@@ -573,10 +596,12 @@ def test_one_picture_of_a_batch_can_be_deleted(forged):
     chat, message = reply_with(forged, "Here")
     begun = start(forged, message, "a tower", "generate", batch=3)
     extra = wait_for(forged, chat, message)
-    assert len(set(extra["images"])) == 3
+    assert len(set(extra["images"])) == 3 and extra["sheet"] not in extra["images"]
+    assert forged.http.get(extra["sheet"]).status_code == 200
     forged.call("DELETE", f"/api/messages/{message}/extras/{begun['extra']}/pictures/{extra['images'][1].split('/')[-1]}")
     left = forged.message(chat, message)["extras"][0]
     assert left["images"] == [extra["images"][0], extra["images"][2]] and left["numbers"] == [1, 3]
+    assert "sheet" not in left and forged.http.get(extra["sheet"]).status_code == 404  # It showed the deleted one too.
     forged.send(chat, f"#{begun['tag']}.3 and #{begun['tag']}.2")
     named = [p for p in path_of(forged.state(chat))[2]["parts"] if p.get("tag")]
     assert [p["images"] for p in named] == [[extra["images"][2]]]

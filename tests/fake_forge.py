@@ -31,7 +31,7 @@ def create_forge() -> Starlette:
         state.over.append(task)
         if "refuse" in body["prompt"]:
             return JSONResponse({"detail": "Sampler not found"}, status_code=404 if "missing" in body["prompt"] else 422)
-        picture = base64.b64encode(png((60, 120, 200), (320, 200))).decode()
+        picture = base64.b64encode(png((60, 120, 210), (320, 200))).decode()
         count = body.get("n_iter", 1) * body.get("batch_size", 1)
         first = 4242 if body["seed"] < 0 else body["seed"]
         grid = int(count > 1)  # The sheet with all of them comes first.

@@ -86,11 +86,24 @@ def moving(frames: list[bytes]) -> bytes:
 # --- what is sent ---------------------------------------------------------
 
 def preset_of(job: Job) -> dict:
-    """The one picked at the block, or else the first. An empty text means none."""
+    """The one picked at the block, or else the first. An empty text means none. The size and the hires fix picked at the block go over it."""
     presets, asked = job.settings.get("presets") or [], job.data.get("preset")
-    if asked == "":
-        return {}
-    return settled(next((p for p in presets if p["id"] == asked), presets[0] if presets else {}))
+    preset = {} if asked == "" else settled(next((p for p in presets if p["id"] == asked), presets[0] if presets else {}))
+    return {**preset, **picked_size(job), **picked_hires(job)}
+
+
+def picked_size(job: Job) -> dict:
+    """ui.js works it out from the lists of sizes, because it shows it as well."""
+    size = {k: job.data.get(k) for k in ("width", "height")}
+    return size if all(isinstance(v, int) and not isinstance(v, bool) and 64 <= v <= 4096 for v in size.values()) else {}
+
+
+def picked_hires(job: Job) -> dict:
+    """"off", or one of the user's own by its id. Its scale counts, not a fixed size of the preset."""
+    if (asked := job.data.get("hires")) == "off":
+        return {"hires": False}
+    own = next((h for h in job.settings.get("quick_hires") or [] if h["id"] == asked), None)
+    return {**{k: v for k, v in own.items() if k not in ("id", "name")}, "hires": True, "hires_width": 0, "hires_height": 0} if own else {}
 
 
 def rounded(value: float) -> int:
@@ -376,15 +389,15 @@ def facts(info: str | None) -> dict[str, str | int | float]:
     return {**out, "Size": f"{used['width']} × {used['height']}"} if used.get("width") and used.get("height") else out
 
 
-def picked(found: dict) -> tuple[list[str], list[int]]:
-    """The pictures without the sheet that shows all of them, which Forge may put before them, and the seed of each."""
+def picked(found: dict) -> tuple[list[str], list[int], str | None]:
+    """The pictures, the seed of each, and the grid that shows all of them, which Forge puts before them if its settings say so."""
     images = found.get("images") or []
     try:
         info = json.loads(found.get("info") or "{}")
         first, seeds = int(info.get("index_of_first_image") or 0), [int(s) for s in info.get("all_seeds") or []]
     except (ValueError, TypeError):
-        return images, []
-    return (images[first:] if 0 < first < len(images) else images), seeds
+        return images, [], None
+    return (images[first:], seeds, images[0]) if 0 < first < len(images) else (images, seeds, None)
 
 
 def size_of(body: dict) -> str:
@@ -430,7 +443,7 @@ async def run(job: Job) -> Result:
     if answer.status_code != 200:
         raise PluginError(f"Forge refused this: {answer.text[:300]}")
     found = answer.json()
-    sent, seeds = picked(found)
+    sent, seeds, grid = picked(found)
     images = [base64.b64decode(i.split(",", 1)[-1]) for i in sent]
     if job.stopping.is_set():
         images = images[:-body.get("batch_size", 1)]  # The last one is not finished.
@@ -459,7 +472,8 @@ async def run(job: Job) -> Result:
         data["ADetailer"] = ", ".join(bare(p["ad_model"]) for p in body["alwayson_scripts"]["ADetailer"]["args"][2:])
     if job.data.get("edited") is True:
         data["Prompt"] = parse(job.block.text)[0]
-    return Result(note, images=[(image, "image/png") for image in images], data=data)
+    sheet = (base64.b64decode(grid.split(",", 1)[-1]), "image/png") if grid and len(images) > 1 and not frames and not job.stopping.is_set() else None
+    return Result(note, images=[(image, "image/png") for image in images], data=data, sheet=sheet)
 
 
 # --- a tool for the model ---------------------------------------------------

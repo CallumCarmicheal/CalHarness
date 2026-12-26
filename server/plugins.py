@@ -68,6 +68,7 @@ class Result:
     note: str = ""  # Shown to the user.
     images: list[tuple[bytes, str]] = field(default_factory=list)  # (data, media type).
     data: dict[str, str | int | float] = field(default_factory=dict)  # Facts about it, by the name to show.
+    sheet: tuple[bytes, str] | None = None  # One picture with all of them on it. Only the user sees it, and it is not counted.
 
 
 @dataclass
@@ -633,7 +634,8 @@ class Plugins:
                     raise PluginError("This plugin has no run function.")
                 result = await plugin.module.run(job)
             images = [await asyncio.to_thread(media.save, self.config.media_dir, data, media.sniff(data) or kind) for data, kind in result.images]
-            extra = {**extra, "status": "done", "title": plugin.name, "note": result.note, "images": [url for url in images if url],
+            sheet = result.sheet and await asyncio.to_thread(media.save, self.config.media_dir, result.sheet[0], media.sniff(result.sheet[0]) or result.sheet[1])
+            extra = {**extra, "status": "done", "title": plugin.name, "note": result.note, "images": [url for url in images if url], **({"sheet": sheet} if sheet else {}),
                      "data": dict(result.data), "again": None, "seconds": round(time.monotonic() - started, 1)}
         except asyncio.CancelledError:
             stopped = job.stopping.is_set()

@@ -144,7 +144,7 @@ async def run(job: Job) -> Result:
 
 - `job.action` is the button's id, `job.block` has `label` and `text`, `job.settings` has every setting. `job.data` is what one of your components sent along; check it, since it comes from the page.
 - `job.after` holds the plugin's other blocks that follow in the same reply, up to the next one with the same label.
-- `Result(note, images, data)`: the note is shown to the user, images are `(bytes, media type)`, and `data` holds facts such as
+- `Result(note, images, data, sheet)`: `sheet` is optional, one picture with all of them on it, which only the user sees. The note is shown to the user, images are `(bytes, media type)`, and `data` holds facts such as
   `{"Seed": 42}`. Facts and the time taken are shown below the images. The model gets all of it once the result is shared with it.
 - `"overview": true` in plugin.json gives what plugins made a view on the right: all of a chat or of the workspace, with how far the running ones are.
 - What runs has a "Stop". It cuts `run` off. If there is something to tell the program first, write `"stop": true` in plugin.json: then only `job.stopping` is set, an `asyncio.Event`, and `run` ends itself, by
