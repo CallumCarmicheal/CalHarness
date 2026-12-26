@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { Again, Running } from "./Extras";
+import { Again, DeletePicture, Running } from "./Extras";
 import { Icon } from "./icons";
 import type { Extra, Message } from "./types";
 import { IconButton, Picture } from "./ui";
@@ -42,6 +42,7 @@ export function MadeView({ chat, workspace, path, onGoTo }: { chat: string | nul
   const pick = (to: "chat" | "all") => { setWanted(to); setLimit(60); localStorage.setItem("made-of", to); };
   const items = page?.items ?? [], running = items.filter((e) => e.status === "running").reverse(), done = items.filter((e) => e.status !== "running");
   const pictures = done.reduce((n, e) => n + e.images.length, 0);
+  const gone = (id: string) => setGot((g) => g && { ...g, items: g.items.filter((e) => e.id !== id) });
   const times = done.flatMap((e) => (e.seconds && e.images.length ? [e.seconds] : []));
   const where = (e: Made) => <button type="button" className="link" title={`Go to the reply in ${e.chat_title || "this chat"}`} onClick={() => onGoTo(e.chat_id, e.message)}>{here ? "Go to the reply" : e.chat_title || "New chat"}</button>;
   return (
@@ -68,6 +69,7 @@ export function MadeView({ chat, workspace, path, onGoTo }: { chat: string | nul
               <b>{e.label}</b>
               <small>{[e.data?.Preset, e.seconds && `${e.seconds} s`, e.started && ago(e.started)].filter(Boolean).join(" · ")}</small>
               {here ? <IconButton icon="right" size={14} label={`Go to the reply with ${e.label}`} onClick={() => onGoTo(e.chat_id, e.message)} /> : where(e)}
+              {e.images.length > 0 && <DeletePicture message={e.message} extra={e} onGone={() => gone(e.id)} />}
             </figcaption>
           </figure>
         ))}

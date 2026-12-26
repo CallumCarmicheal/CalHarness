@@ -1133,6 +1133,24 @@ class Api:
         await self.agent.publish_state(await self._chat_of(message_id))
         return JSONResponse({"ok": True})
 
+    async def drop_pictures(self, request: Request) -> Response:
+        """Deletes one picture that a plugin made, or all from one start, wherever this chat and the Library have it."""
+        message_id, name, who = request.path_params["id"], request.path_params["name"], users.current()
+        chat_id = await self._chat_of(message_id)
+
+        def work(c):
+            gone = store.drop_pictures(c, message_id, request.path_params["extra"], "" if name == "all" else name)
+            return gone, [] if store.get_chat(c, chat_id)["temporary"] else library.remove_pictures(c, chat_id, gone, who.id if who else "")
+
+        async with self.agent.locks[chat_id]:
+            self.agent.ensure_idle(chat_id)
+            gone, versions = await self.db.run(work)
+            await asyncio.to_thread(library.clean_up, self.config.library_dir, versions)
+            async with self.tidy(names={u.removeprefix("/api/media/") for u in gone}, leaves_nothing=True):
+                pass
+        await self.agent.publish_state(chat_id)
+        return JSONResponse({"ok": True})
+
     async def stop_extra(self, request: Request) -> Response:
         self.plugins.stop(request.path_params["id"], request.path_params["extra"])
         return JSONResponse({"ok": True}, status_code=202)
@@ -1348,6 +1366,7 @@ class Api:
             Route("/api/messages/{id}/extras/{extra}/stop", self.stop_extra, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}", self.share_extra, methods=["PATCH"]),
             Route("/api/messages/{id}/extras/{extra}", self.drop_extra, methods=["DELETE"]),
+            Route("/api/messages/{id}/extras/{extra}/pictures/{name}", self.drop_pictures, methods=["DELETE"]),
             Route("/api/media/{name}", self.media_file),
             Route("/api/messages/{id}", self.edit, methods=["PATCH"]),
             Route("/api/messages/{id}", self.delete_message, methods=["DELETE"]),
@@ -1391,6 +1410,9 @@ def first_library(c, config: Config) -> None:
     if not store.get_value(c, "library_filled"):
         library.adopt_chat(c, config.library_dir, config.media_dir)
         store.put_value(c, "library_filled", True)
+    if not store.get_value(c, "library_made"):  # The same for pictures from before they were filed.
+        library.file_all_made(c, config.library_dir, config.media_dir)
+        store.put_value(c, "library_made", True)
 
 
 def create_app(config: Config) -> Starlette:

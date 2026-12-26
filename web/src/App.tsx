@@ -51,7 +51,7 @@ import { LibraryContext, LibraryView } from "./LibraryView";
 import { PlanBar, planOf } from "./PlanBar";
 import { MadeView } from "./MadeView";
 import { PictureViewer } from "./PictureViewer";
-import { WriteContext } from "./Extras";
+import { DeleteContext, WriteContext } from "./Extras";
 import { MadeContext, madeIn, usePicture } from "./tags";
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
@@ -277,7 +277,7 @@ export function App() {
   // Versions depend on the shape of the tree, not on text that changes with every token.
   const shape = messages?.map((m) => m.id).join() ?? "";
   pathNow.current = path;
-  const libraryStamp = useMemo(() => `${chatId} ${path.length} ${path.reduce((n, m) => n + m.parts.filter((p) => p.type === "tool" && p.server === "library" && p.status === "done").length, 0)}`, [path, chatId]);
+  const libraryStamp = useMemo(() => `${chatId} ${path.length} ${path.reduce((n, m) => n + m.parts.filter((p) => p.type === "tool" && p.server === "library" && p.status === "done").length + (m.extras ?? []).reduce((all, e) => all + e.images.length, 0), 0)}`, [path, chatId]);
   const plan = useMemo(() => planOf(path), [path]);
   const versions = useMemo(() => versionsOf(messages ?? []), [shape]);
   const running = !!state?.running;
@@ -717,7 +717,7 @@ export function App() {
           </header>
       <main>
         {look.follow && look.backdrop !== "none" && !still(look) && <Follow glow={look.backdrop === "glow"} />}
-        <WriteContext.Provider value={mayWrite ? usePicture : null}><MadeContext.Provider value={madeHere}><ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
+        <DeleteContext.Provider value={mayChange}><WriteContext.Provider value={mayWrite ? usePicture : null}><MadeContext.Provider value={madeHere}><ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
         <div className={`conversation ${mayWrite ? "" : "only-read"} ${mayChange ? "" : "no-change"}`}>
           {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}
           {online && status && !status.connected && (
@@ -778,7 +778,7 @@ export function App() {
           </div>
         </div>
 
-        </LibraryContext.Provider></AskContext.Provider></ChatsContext.Provider></MadeContext.Provider></WriteContext.Provider>
+        </LibraryContext.Provider></AskContext.Provider></ChatsContext.Provider></MadeContext.Provider></WriteContext.Provider></DeleteContext.Provider>
 
         {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={() => setView(null)} />}
         {shownView && (

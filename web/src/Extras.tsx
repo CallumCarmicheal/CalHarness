@@ -3,7 +3,7 @@ import { api } from "./api";
 import { Icon } from "./icons";
 import type { Use } from "./tags";
 import type { Extra, MadePart, Message } from "./types";
-import { IconButton, Picture } from "./ui";
+import { Confirm, IconButton, Picture } from "./ui";
 
 type Share = (extra: string, shared: boolean) => void;
 type Progress = { /** From 0 to 1. */ share?: number; note?: string; picture?: string };
@@ -55,7 +55,7 @@ const foldedNow = (): string[] => { try { return JSON.parse(localStorage.getItem
 
 /** What plugins made from this reply, side by side. */
 export function Extras({ message, extras, titled = true, onShare }: { message: string; extras: Extra[]; /** Say what each belongs to. */ titled?: boolean; /** Missing in a copy. */ onShare?: Share }) {
-  const write = useContext(WriteContext);
+  const write = useContext(WriteContext), may = useContext(DeleteContext);
   const place = `${message} ${extras[0]?.source ?? ""}`;
   const [folded, setFolded] = useState(() => foldedNow().includes(place));
   const [about, setAbout] = useState<string | null>(null);
@@ -81,7 +81,7 @@ export function Extras({ message, extras, titled = true, onShare }: { message: s
             <section key={e.id} className={`extra ${e.status}`} aria-label={e.title}>
               {e.status === "running" ? <Running message={message} extra={e} />
                 : (e.note || !e.images.length) && <div className="told"><p className={e.status === "error" && !e.stopped ? "failed" : "hint"} role={e.status === "error" ? (e.stopped ? "status" : "alert") : undefined}>{e.note || "Finished."}</p>{e.status === "error" && onShare && <Dismiss message={message} extra={e} />}</div>}
-              {e.images.length > 0 && <div className="tool-images">{e.images.map((url) => <Picture key={url} src={url} alt={`Made from ${e.label}`} />)}</div>}
+              {e.images.length > 0 && <div className="tool-images">{e.images.map((url, i) => e.images.length > 1 && onShare && may ? <span key={url} className="one-of"><Picture src={url} alt={`Made from ${e.label}`} /><DeletePicture message={message} extra={e} url={url} label={`Delete picture ${i + 1}`} /></span> : <Picture key={url} src={url} alt={`Made from ${e.label}`} />)}</div>}
               {e.status === "error" && e.again && onShare && <Again message={message} extra={e} />}
               {titled && e.source && e.status === "done" && <p className="hint">{e.label}</p>}
               {e.status === "done" && (
@@ -93,6 +93,7 @@ export function Extras({ message, extras, titled = true, onShare }: { message: s
                     <IconButton icon="clip" size={15} label="Attach to your message" onClick={() => write({ message, extra: e.id, tag: e.tag!, as: "image" })} />
                     <IconButton icon="hash" size={15} label={`Name it in your message: #${e.tag}`} onClick={() => write({ message, extra: e.id, tag: e.tag!, as: "reference" })} />
                   </>}
+                  {onShare && may && e.images.length > 0 && <DeletePicture message={message} extra={e} />}
                 </div>
               )}
             </section>
@@ -101,6 +102,26 @@ export function Extras({ message, extras, titled = true, onShare }: { message: s
       </div>}
       {!folded && told && <dl className="made-facts" aria-label="How it was made">{factsOf(told).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
     </div>
+  );
+}
+
+/** Whether the user may delete pictures here. */
+export const DeleteContext = createContext(false);
+
+/** Deletes one picture, or all from one start, here and in the Library. */
+export function DeletePicture({ message, extra, url, label, onGone }: { message: string; extra: Extra; url?: string; label?: string; onGone?: () => void }) {
+  const [asking, setAsking] = useState(false), [problem, setProblem] = useState("");
+  const many = !url && extra.images.length > 1;
+  const drop = () => { api("DELETE", `/messages/${message}/extras/${extra.id}/pictures/${url ? url.split("/").pop() : "all"}`).then(onGone, (e: Error) => setProblem(e.message)); };
+  return (
+    <>
+      <IconButton icon="trash" size={15} label={label ?? (many ? `Delete these ${extra.images.length} pictures` : "Delete the picture")} onClick={() => setAsking(true)} />
+      {problem && <span className="failed" role="alert">{problem}</span>}
+      {asking && <Confirm onClose={() => setAsking(false)} request={{
+        title: many ? `Delete these ${extra.images.length} pictures?` : "Delete this picture?", action: "Delete", run: drop,
+        text: `${many ? "They are" : "It is"} removed from this chat and from the Library. This cannot be undone. What Forge or another program saved in its own folder stays there.`,
+      }} />}
+    </>
   );
 }
 

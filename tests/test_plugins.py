@@ -527,3 +527,58 @@ def test_a_failed_result_can_be_taken_away(forged):
         time.sleep(0.03)
     forged.call("DELETE", address)
     assert not forged.message(chat, message)["extras"]
+
+
+def shelf(client):
+    return {i["path"]: i for i in client.call("GET", "/api/library")["items"]}
+
+
+def wait_for(client, chat, message):
+    deadline = time.time() + 8
+    while (extra := client.message(chat, message)["extras"][-1])["status"] == "running":
+        assert time.time() < deadline
+        time.sleep(0.02)
+    return extra
+
+
+def test_pictures_are_in_the_library_and_can_be_deleted(forged, requests):
+    chat, message = reply_with(forged, "Here")
+    begun = start(forged, message, "a tower")
+    extra = wait_for(forged, chat, message)
+    time.sleep(0.2)
+    item = shelf(forged)["Forge/Tower.png"]
+    assert item["url"] == extra["images"][0] and item["about"] == "a tower" and item["summary_of"] == item["version"]
+
+    # Attached, it is still only one item. The message, the quote of its id and the Library all lose it.
+    forged.call("POST", f"/api/chats/{chat}/send", {"text": f"#{begun['tag']} is nice", "attachments": about(message, begun["extra"])})
+    path = finished(forged, chat)
+    assert len(shelf(forged)) == 1 and any(p["type"] == "image" for p in path[2]["parts"])
+    address = f"/api/messages/{message}/extras/{begun['extra']}/pictures"
+    forged.call("DELETE", f"{address}/none.png", expect=404)
+    forged.call("DELETE", f"{address}/{item['url'].split('/')[-1]}")
+    after = path_of(forged.state(chat))
+    assert not after[1]["extras"] and item["url"] not in str(after)
+    assert any(p.get("gone") for p in after[2]["parts"]) and after[2]["parts"][-1]["text"] == f"#{begun['tag']} is nice"
+    library = forged.call("GET", "/api/library")
+    assert library["items"] == library["deleted"] == []
+    assert forged.http.get(item["url"]).status_code == 404  # The file too.
+    forged.send(chat, "and now?")
+    assert "deleted a picture" in str(requests[-1]["messages"]) and "image_url" not in str(requests[-1]["messages"])
+
+    # Its id is not given to another picture, as the text still says it.
+    assert start(forged, message, "a tower", "generate")["tag"] != begun["tag"]
+
+
+def test_one_picture_of_a_batch_can_be_deleted(forged):
+    chat, message = reply_with(forged, "Here")
+    begun = start(forged, message, "a tower", "generate", batch=3)
+    extra = wait_for(forged, chat, message)
+    assert len(set(extra["images"])) == 3
+    forged.call("DELETE", f"/api/messages/{message}/extras/{begun['extra']}/pictures/{extra['images'][1].split('/')[-1]}")
+    left = forged.message(chat, message)["extras"][0]
+    assert left["images"] == [extra["images"][0], extra["images"][2]] and left["numbers"] == [1, 3]
+    forged.send(chat, f"#{begun['tag']}.3 and #{begun['tag']}.2")
+    named = [p for p in path_of(forged.state(chat))[2]["parts"] if p.get("tag")]
+    assert [p["images"] for p in named] == [[extra["images"][2]]]
+    forged.call("DELETE", f"/api/messages/{message}/extras/{begun['extra']}/pictures/all")
+    assert not forged.message(chat, message)["extras"] and not shelf(forged)

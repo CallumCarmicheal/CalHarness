@@ -405,6 +405,37 @@ def drop_extra(c: Conn, message_id: str, extra_id: str) -> None:
     update_message(c, message_id, extras=[e for e in extras if e["id"] != extra_id] or None)
 
 
+def drop_pictures(c: Conn, message_id: str, extra_id: str, name: str = "") -> set[str]:
+    """Deletes a picture that a plugin made, or all from one start: from its reply, and from every message of this chat it went with.
+    Returns the addresses, for the Library and the files."""
+    message = get_message(c, message_id)
+    extra = next((e for e in message["extras"] or [] if e["id"] == extra_id and e["status"] == "done"), None)
+    gone = {u for u in extra["images"] if not name or u == f"/api/media/{name}"} if extra else set()
+    if not gone:
+        raise NotFound("This picture is not there any more")
+    numbers = extra.get("numbers") or list(range(1, len(extra["images"]) + 1))
+    left = [(u, n) for u, n in zip(extra["images"], numbers, strict=True) if u not in gone]
+    new = {**extra, "images": [u for u, _ in left], "numbers": [n for _, n in left]}
+    update_message(c, message_id, extras=[new if e["id"] == extra_id else e for e in message["extras"] if left or e["id"] != extra_id] or None)
+    for row in c.execute("SELECT id, parts, undo FROM messages WHERE chat_id = ?", (message["chat_id"],)).fetchall():
+        for key in ("parts", "undo"):
+            if not row[key] or not any(u in row[key] for u in gone):
+                continue
+            was = json.loads(row[key])
+            now_ = prompt.without_pictures(was, gone) if key == "parts" else {**was, "parts": prompt.without_pictures(was["parts"], gone)}
+            if now_ != was:
+                update_message(c, row["id"], **{key: now_})
+    for row in c.execute("SELECT id, text, attachments FROM queue WHERE chat_id = ?", (message["chat_id"],)).fetchall():
+        was = json.loads(row["attachments"])
+        kept = [p for p in was if p.get("url") not in gone and (left or p.get("extra") != extra_id)]
+        if kept != was:
+            if row["text"].strip() or any(p["type"] != "context" for p in kept):
+                c.execute("UPDATE queue SET attachments = ? WHERE id = ?", (_dump(kept), row["id"]))
+            else:
+                c.execute("DELETE FROM queue WHERE id = ?", (row["id"],))
+    return gone
+
+
 def put_summary(c: Conn, message_id: str, index: int, seen: dict[str, Any], found: dict[str, Any]) -> bool:
     """Adds a summary to one step, unless the reply changed while the summary was made."""
     message = get_message(c, message_id)

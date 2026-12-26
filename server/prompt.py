@@ -95,6 +95,26 @@ def _as_list(content: str | list[dict]) -> list[dict]:
     return content if isinstance(content, list) else [{"type": "text", "text": content}]
 
 
+def without_pictures(parts: list[dict], gone: set[str]) -> list[dict]:
+    """The parts of a message after the user deleted these pictures. The model is told, as what was said about them stays."""
+    out: list[dict] = []
+    for part in parts:
+        if part["type"] == "image" and part.get("url") in gone:
+            if not any(p.get("gone") for p in out):
+                out.append({"type": "context", "text": "The user deleted a picture that came with this message.", "quiet": True, "gone": True})
+            continue
+        if isinstance(part.get("about"), dict) and part["about"].get("image") in gone:
+            part = {**part, "about": {k: v for k, v in part["about"].items() if k != "image"}}
+        if gone.intersection(part.get("images") or []):
+            left = [i for i, url in enumerate(part["images"]) if url not in gone]
+            if part.get("tag") and not left:
+                out.append({"type": "context", "text": f"#{part['tag']} was a picture that the user has deleted.", "quiet": True})
+                continue
+            part = {**part, "images": [part["images"][i] for i in left], **({"ids": [part["ids"][i] for i in left]} if part.get("ids") else {})}
+        out.append(part)
+    return out
+
+
 def about(extra: dict) -> str:
     """How something was made, or nothing if that is not known."""
     source = f"made from the {extra['label']} block above"

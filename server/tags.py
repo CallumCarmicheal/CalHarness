@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from itertools import count
 from typing import Any
 
 TAG = re.compile(r"(?<![\w/#&])#([a-z][\w-]*):([^\W_][\w-]*)(?:\.(\d{1,3})(?!\w))?")
@@ -27,7 +28,9 @@ def new(c: sqlite3.Connection, chat_id: str, extra: dict[str, Any]) -> str:
     """The next free id for the name of its prompt."""
     base = f"{extra['plugin']}:{_slug(str(extra.get('named') or extra.get('label') or ''))}"
     taken = {e.get("tag") for _, e in _all(c, chat_id)}
-    return next(tag for n in range(1, len(taken) + 2) if (tag := f"{base}-{n}") not in taken)
+    # One that a message still names stays taken after its picture was deleted, or the text would mean another one.
+    named = lambda tag: c.execute("SELECT 1 FROM messages WHERE chat_id = ? AND instr(parts, ?) LIMIT 1", (chat_id, f"#{tag}")).fetchone()  # noqa: E731
+    return next(tag for n in count(1) if (tag := f"{base}-{n}") not in taken and not named(tag))
 
 
 def give(c: sqlite3.Connection, chat_id: str, messages: list[dict[str, Any]]) -> None:
@@ -41,8 +44,10 @@ def give(c: sqlite3.Connection, chat_id: str, messages: list[dict[str, Any]]) ->
 
 
 def of_images(extra: dict[str, Any]) -> list[str]:
-    """The id of each picture. Several from one start are numbered."""
+    """The id of each picture. Several from one start are numbered, and keep their number when others are deleted."""
     tag, images = extra.get("tag"), extra["images"]
+    if numbers := extra.get("numbers"):
+        return [f"{tag}.{n}" if tag else "" for n in numbers]
     return [""] * len(images) if not tag else [tag] if len(images) == 1 else [f"{tag}.{i}" for i in range(1, len(images) + 1)]
 
 

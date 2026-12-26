@@ -581,6 +581,10 @@ dl { display: grid; gap: 7px; margin: 0; }
 .made { display: flex; align-items: center; gap: 2px; color: var(--muted); font-size: var(--small); }
 .made > .link { margin-right: auto; padding: 2px 0; color: inherit; font-size: inherit; text-align: left; }
 .made > .hint { margin: 0 0 0 10px; }
+.one-of { position: relative; display: inline-flex; max-width: 100%; }
+.one-of > .icon-button { position: absolute; top: 6px; right: 6px; border: 1px solid var(--line); background: var(--raised); opacity: 0; transition: opacity 0.12s; }
+.one-of:is(:hover, :focus-within) > .icon-button { opacity: 1; }
+@media (hover: none) { .one-of > .icon-button { opacity: 1; } }
 .table-scroll { margin: 0 0 0.9em; overflow-x: auto; }
 .markdown table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .markdown :is(th, td) { padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); text-align: left; }
@@ -1098,7 +1102,8 @@ dialog.sees { width: min(1400px, calc(100vw - 40px)); height: min(920px, 92dvh);
 .made-all .picture img { max-height: 320px; object-fit: cover; border-radius: var(--radius); }
 .made-all figcaption { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 6px; font-size: var(--small); }
 .made-all figcaption small { grid-row: 2; color: var(--muted); }
-.made-all figcaption .icon-button { grid-area: 1 / 2 / span 2; }
+.made-all figcaption { grid-template-columns: minmax(0, 1fr) auto auto; }
+.made-all figcaption .icon-button { grid-row: 1 / span 2; }
 .made-all figcaption .link { grid-row: 3; justify-self: start; }
 .made-server { display: grid; gap: 6px; }
 .line-row { display: flex; align-items: center; gap: 8px; min-height: 32px; }

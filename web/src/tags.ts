@@ -5,10 +5,10 @@ import type { Extra, MadePart, Message } from "./types";
 export const TAG = /(?<![\w/#&])#([a-z][\w-]*):([\p{L}\p{N}][\p{L}\p{N}_-]*)(?:\.(\d{1,3})(?!\w))?/gu;
 
 /** Something a plugin made in this chat, or still makes. */
-export type Made = { message: string; extra: string; tag: string; label: string; status: Extra["status"]; images: string[] };
+export type Made = { message: string; extra: string; tag: string; label: string; status: Extra["status"]; images: string[]; numbers?: number[] };
 
 export const madeIn = (messages: Message[]): Made[] =>
-  messages.flatMap((m) => (m.extras ?? []).flatMap((e) => (e.tag && (e.images.length || e.status === "running") ? [{ message: m.id, extra: e.id, tag: e.tag, label: e.label, status: e.status, images: e.images }] : [])));
+  messages.flatMap((m) => (m.extras ?? []).flatMap((e) => (e.tag && (e.images.length || e.status === "running") ? [{ message: m.id, extra: e.id, tag: e.tag, label: e.label, status: e.status, images: e.images, numbers: e.numbers }] : [])));
 
 export const MadeContext = createContext<{ all: Made[]; go: (made: Made) => void }>({ all: [], go: () => {} });
 
@@ -17,7 +17,7 @@ export function findMade(all: Made[], id: string): Made | undefined {
   const [, whole, number] = id.toLowerCase().match(/^(.*?)(?:\.(\d+))?$/)!;
   const made = all.find((m) => m.tag === whole);
   if (!made || !number || made.status === "running") return made;
-  const one = made.images.length > 1 ? made.images[Number(number) - 1] : undefined;
+  const one = made.numbers ? made.images[made.numbers.indexOf(Number(number))] : made.images.length > 1 ? made.images[Number(number) - 1] : undefined;
   return one ? { ...made, images: [one] } : undefined;
 }
 

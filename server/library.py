@@ -414,14 +414,54 @@ def adopt(c: Conn, folder: Path, media_dir: Path, parts: list[dict[str, Any]], c
         _adopt(c, folder, media_dir, parts, chat_id)
 
 
+def _name(text: Any) -> str:
+    """A name is any text. In the Library, a slash would make folders of it."""
+    return " ".join(re.sub(r"[/\\\x00-\x1f]", " ", str(text or "")).split()).strip(".")[:200]
+
+
+def file_made(c: Conn, folder: Path, media_dir: Path, chat_id: str, extra: dict[str, Any], about: str = "") -> None:
+    """Pictures that a plugin made go in a folder of the Library with the name of the plugin. Its prompt says what they are, so no model has to."""
+    if store.get_chat(c, chat_id)["temporary"]:
+        return
+    with on(c, place_of(c, chat_id)):
+        for url in extra["images"]:
+            path = media_dir / url.removeprefix("/api/media/")
+            if path.is_file() and not _with_picture(c, path.name):
+                name = _name(extra.get("label")) or "Picture"
+                item = add(c, folder, f"{(extra.get('plugin') or 'generated').capitalize()}/{name}{path.suffix}", media=path.name, size=path.stat().st_size, about=about or name, chat_id=chat_id)
+                c.execute("UPDATE library_items SET summary_of = ? WHERE id = ?", (item["version"], item["id"]))
+
+
+def file_all_made(c: Conn, folder: Path, media_dir: Path, chat_id: str | None = None) -> None:
+    for row in c.execute("SELECT chat_id, extras FROM messages WHERE extras IS NOT NULL AND (?1 IS NULL OR chat_id = ?1) ORDER BY seq", (chat_id,)).fetchall():
+        for extra in json.loads(row["extras"]) or []:
+            if extra["status"] == "done" and extra["images"]:
+                file_made(c, folder, media_dir, row["chat_id"], extra)
+
+
+def _with_picture(c: Conn, name: str) -> list[dict[str, Any]]:
+    return [dict(r) for r in c.execute("SELECT i.id, i.chat_id FROM library_items i WHERE i.workspace_id = here() AND i.deleted_at IS NULL AND EXISTS (SELECT 1 FROM library_versions v WHERE v.item_id = i.id AND v.media = ?)", (name,))]
+
+
+def remove_pictures(c: Conn, chat_id: str, urls: set[str], user: str) -> list[str]:
+    """For good. Someone who is not the owner of the Library only reaches what came from this chat."""
+    place = place_of(c, chat_id)
+    ids = [r["id"] for url in urls for r in c.execute(
+        "SELECT DISTINCT i.id FROM library_items i JOIN library_versions v ON v.item_id = i.id WHERE i.workspace_id = ? AND v.media = ? AND (i.chat_id = ? OR ?)",
+        (place, url.removeprefix("/api/media/"), chat_id, owner_of(c, place) == user))]
+    return remove(c, ids)
+
+
 def _adopt(c: Conn, folder: Path, media_dir: Path, parts: list[dict[str, Any]], chat_id: str) -> None:
     for part in _files_in(parts):
         if _known(c, part["id"], chat_id):
             continue
         if c.execute("SELECT 1 FROM library_items WHERE id = ?", (part["id"],)).fetchone():
             part["id"] = uuid.uuid4().hex[:12]  # That one is someone else's.
-        # A name is any text. In the Library, a slash would make folders of it.
-        name = " ".join(re.sub(r"[/\\\x00-\x1f]", " ", part.get("name") or "").split()).strip(".")[:200]
+        if part.get("made") and (there := _with_picture(c, str(part.get("url")).removeprefix("/api/media/"))):
+            part["id"] = there[0]["id"]  # It was filed when it was made.
+            continue
+        name = _name(part.get("name"))
         if part["type"] == "file":
             add(c, folder, f"{ATTACHED}/{name or 'Text.txt'}", text=part["text"][:TEXT_LIMIT], origin="attached", chat_id=chat_id, id=part["id"])
         elif isinstance(part.get("url"), str) and (path := media_dir / part["url"].removeprefix("/api/media/")).is_file():
@@ -461,6 +501,8 @@ def adopt_chat(c: Conn, folder: Path, media_dir: Path, chat_id: str | None = Non
         adopt(c, folder, media_dir, parts, row["chat_id"])
         if (less := shortened(c, parts, row["chat_id"])) != parts:
             c.execute("UPDATE messages SET parts = ? WHERE id = ?", (json.dumps(less, ensure_ascii=False), row["id"]))
+    if chat_id:
+        file_all_made(c, folder, media_dir, chat_id)
 
 
 def ids_of_chat(c: Conn, chat_id: str) -> set[str]:

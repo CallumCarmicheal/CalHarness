@@ -53,7 +53,7 @@ def _pictures(parts: list[dict]) -> list[str]:
 
 
 def _extras(m: dict) -> list[dict]:
-    return [{k: e[k] for k in ("title", "label", "note", "images", "data", "seconds", "shared", "tag") if k in e} for e in m["extras"] or [] if e["status"] == "done"]
+    return [{k: e[k] for k in ("title", "label", "note", "images", "data", "seconds", "shared", "tag", "numbers") if k in e} for e in m["extras"] or [] if e["status"] == "done"]
 
 
 def _read_extras(given: Any, folder: Path) -> list[dict] | None:
@@ -66,7 +66,8 @@ def _read_extras(given: Any, folder: Path) -> list[dict] | None:
                 "data": {k[:60]: v for k, v in list(e["data"].items())[:30] if type(v) in (int, float) or isinstance(v, str) and len(v) <= 500} if isinstance(e.get("data"), dict) else {},
                 **({"tag": e["tag"]} if isinstance(e.get("tag"), str) and tags.TAG.fullmatch(f"#{e['tag']}") else {}),
                 "seconds": e["seconds"] if type(e.get("seconds")) in (int, float) else None,
-                "images": [u for u in e["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))],
+                "images": (images := [u for u in e["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))]),
+                **({"numbers": e["numbers"]} if isinstance(e.get("numbers"), list) and len(e["numbers"]) == len(images) and all(type(n) is int and 0 < n < 1000 for n in e["numbers"]) else {}),
             })
     return out or None
 
@@ -191,7 +192,7 @@ def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
     if role == "assistant" and kind == "tool":
         return _tool(p, folder)
     if role == "user" and kind == "context" and isinstance(p.get("text"), str):
-        return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}), **({"quiet": True} if p.get("quiet") is True else {}), **_about(p.get("about")), **_named(p, folder)}
+        return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}), **{k: True for k in ("quiet", "gone") if p.get(k) is True}, **_about(p.get("about")), **_named(p, folder)}
     if role == "user" and kind == "image":
         try:
             return attachments.clean(folder, p)

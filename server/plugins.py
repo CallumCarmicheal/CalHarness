@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import media, programs, store, users
+from . import library, media, programs, store, users
 from .asking import Ask, Call
 from .config import ROOT, Config
 from .db import Database
@@ -650,7 +650,11 @@ class Plugins:
             extra = {**extra, "status": "error", "title": plugin.name, "note": f"The plugin failed: {type(error).__name__}"}
         finally:
             self.running.pop(extra["id"], None)
-        await self._save(message, extra)
+        if await self._save(message, extra) and extra["status"] == "done" and extra["images"]:
+            try:
+                await self.db.run(library.file_made, self.config.library_dir, self.config.media_dir, message["chat_id"], extra, job.block.text)
+            except Exception:  # The picture is with its reply all the same.
+                log.exception("Could not put a picture in the Library")
         if action.get("review") and extra["status"] == "done" and self.review and not job.stopping.is_set():
             await self.review(message["chat_id"], message["id"], extra["id"], action["label"], action["review"])
         if self.finished and not closing:
