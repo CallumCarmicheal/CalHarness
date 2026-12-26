@@ -32,7 +32,7 @@ export type ToolPart = {
   seconds?: number;
 } & Worked;
 export type ImagePart = { type: "image"; url: string; name?: string };
-export type FilePart = { type: "file"; name: string; text: string };
+export type FilePart = { type: "file"; name: string; text: string; /** Characters of the whole text, when this is only its start. The rest is in the Library. */ size?: number };
 export type Attachment = (ImagePart | FilePart) & { /** Stays the same for good. Older files have none. */ id?: string };
 export type AskControl = { id: string; kind: "choice" | "choices" | "text" | "switch"; label: string; options: { value: string; label: string; hint?: string }[]; other: boolean; default: unknown; required: boolean };
 /** A message that waits for the reply before it. */
@@ -165,6 +165,7 @@ export type Settings = {
   max_steps: number;
   tool_timeout: number;
   tool_result_limit: number;
+  attach_limit: number;
   /** Seconds a tool waits for the user. 0 waits for as long as it takes. */ answer_limit: number;
   attention_sound: boolean;
   monitor_log: boolean;

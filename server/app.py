@@ -60,7 +60,7 @@ SAMPLING_RANGES = {
 }
 WHOLE = {"top_k", "max_tokens", "seed"}
 SAMPLING_TYPES = {"stop": (str, list)}  # The others are numbers.
-RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95), "answer_limit": (0, 86_400)}
+RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "attach_limit": (attachments.START, attachments.TEXT_LIMIT), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95), "answer_limit": (0, 86_400)}
 
 
 async def body_of(request: Request) -> dict[str, Any]:
@@ -394,6 +394,7 @@ class Api:
 
     async def export_chat(self, request: Request) -> Response:
         chat, messages, path = await self.db.run(transfer.load, request.path_params["id"])
+        await self.db.run(library.whole, self.config.library_dir, [p for m in [*messages, *path] for p in m["parts"]])
         token = (await self.db.run(store.get_settings))["lmstudio_token"]
         # A tool may have printed a server's secret.
         configs = [c for name, c in self.sources.host.config.items() if not self.sources.host.invalid(name)]
@@ -556,9 +557,10 @@ class Api:
         chat = store.get_chat(c, chat_id)
         if chat["temporary"] == "aside" and parent == chat["starts_after"]:
             parts.append({"type": "context", "text": temporary.NOTE, "quiet": True})
-        user = store.add_message(c, chat_id, parent, "user", [*parts, *files, *([{"type": "text", "text": text}] if text.strip() else [])])
         if not chat["temporary"]:
             library.adopt(c, self.config.library_dir, self.config.media_dir, files, chat_id)
+            files = library.shortened(c, files, chat_id)
+        user = store.add_message(c, chat_id, parent, "user", [*parts, *files, *([{"type": "text", "text": text}] if text.strip() else [])])
         store.auto_title(c, chat_id, text if text.strip() else files[0]["name"] or "Image")
         return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
 

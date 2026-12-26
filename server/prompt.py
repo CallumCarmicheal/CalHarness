@@ -68,7 +68,9 @@ def _user_part(part: dict, load_image: LoadImage) -> list[dict]:
         return [{"type": "text", "text": f"<context>\n{part['text']}\n</context>"}]
     if part["type"] == "file":
         name = part["name"].replace('"', "'")
-        return [{"type": "text", "text": f'<file name="{name}">\n{part["text"]}\n</file>'}]
+        rest = "" if not part.get("size") else (
+            f"\n\n[Only the start. The whole text has {part['size']:,} characters and the id {part['id']}. Read the parts you need by that id, with search_items and view_item, or with read_attachment.]")
+        return [{"type": "text", "text": f'<file name="{name}">\n{part["text"]}{rest}\n</file>'}]
     if part["type"] == "image":
         data = load_image(part["url"], ATTACHED_SIDE)
         # The address lets the model show the image again in its reply.

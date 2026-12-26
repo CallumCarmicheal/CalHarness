@@ -5,9 +5,6 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-### 6. More kinds of files
-- Upload files and large .txt files as attachments, beyond what fits in a request.
-
 ### 7. Workspaces, folders and the tools that work in them
 One part, because the tools need the folders and the folders are of little use without the tools (the user, 26 Dec 2026). To be started without asking once
 the parts before it are done. Described in WORKSPACES.md.

@@ -105,7 +105,7 @@ def test_only_files_and_models_without_vision(client, requests, monkeypatch):
 
 
 @pytest.mark.parametrize("data, reason", [
-    (b"", "empty"), (b"%PDF-1.7\0\0\xff", "not a text file"), (b"GIF89a\0\0", "not a text file"),
+    (b"", "empty"), (b"%PDF-1.7\0\0\xff", "damaged"), (b"GIF89a\0\0", "not a text file"),
     (b"x" * (TEXT_LIMIT + 1), "characters"),
 ])
 def test_refused_files(client, data, reason):

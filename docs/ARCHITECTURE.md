@@ -354,6 +354,14 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
   title, recap or suggestions, and is deleted with its chat.
 - `with_context` copies the chat up to the call. All that is above the task is then sent byte for byte as before, tools too, so LM Studio's cache is used again.
 
+## Documents and long texts
+
+- `server/documents.py` takes the text out of PDF (pypdf), Word, Excel and PowerPoint files (their XML, without a library). It is a text file from then on: the
+  original is not kept, and its name gets `.txt` or `.md`. A scan has no text and is refused with that reason.
+- A text longer than `attach_limit` (60,000 characters) is whole only in the Library. The message keeps the start and `size`, and the model is told the id. It reads
+  on with the Library's tools, or with `read_attachment` when the Library is off for the chat. An export puts the whole text back.
+- A chat that is not saved has no Library, so it always sends the whole text. It is shortened when the chat is kept.
+
 ## Models in LM Studio, and variables
 
 - `server/models.py` loads and unloads through LM Studio's own API (`POST /api/v1/models/load` and `/unload`). Only a click of the user does this, never the

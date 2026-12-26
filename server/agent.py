@@ -12,10 +12,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import attachments, context, media, store
+from . import attachments, context, library, media, store
 from .background import Background
 from .asking import BadAnswer, Call, checked, lasted, limit_for
-from .compaction import ROUNDS, Compactor, Earlier, Failed, latest, note, numbered, pin_parts
+from .compaction import ROUNDS, Compactor, Earlier, Failed, files, latest, note, numbered, pin_parts
 from .continuation import instruction, judge
 from .db import Database, look_in_memory
 from .library_tools import ID as LIBRARY
@@ -377,8 +377,11 @@ class Agent:
         """The request for a reply below this path, and the sections of its system message."""
         covered = latest(path)
         # Files of a chat that is saved are in the Library. Where the model cannot look there, this chat gives them itself.
-        in_library = bool(covered) and not chat["temporary"] and await self.sources.offers(chat, LIBRARY, "view_item")
-        own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"], not in_library)} if covered else {}
+        long = [p for p in files(path) if p.get("size")]  # Too long for their message, so there is only the start in it.
+        offered = bool(covered or long) and await self.sources.offers(chat, LIBRARY, "view_item")
+        in_library = offered and not chat["temporary"]
+        gives = [*({} if in_library else {p["id"]: p for p in files(path[:covered])}).values(), *([] if offered else long)]
+        own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"], gives, self._whole_text)} if covered or gives else {}
         toolbox, known = await self.toolbox(settings, chat, model, own), await self.model(settings, model)
         sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"), model)), toolbox.definitions()
         body = {"model": model, **sampling_params(settings["sampling"])}
@@ -389,6 +392,9 @@ class Agent:
             context_length=known.get("context_length"), vision=known.get("vision") is not False,
             scale=context.scale(path), toolbox=toolbox, settings=settings,
         ), sections
+
+    async def _whole_text(self, id: str) -> str | None:
+        return await self.db.run(library.text_of, self.sources.builtin[LIBRARY].folder, id)
 
     def loader(self, request: Request) -> LoadImage:
         return (lambda url, side: attachments.data_url(self.media_dir, url, side)) if request.vision else no_images

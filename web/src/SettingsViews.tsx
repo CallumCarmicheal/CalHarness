@@ -27,7 +27,7 @@ export type Level = {
 
 /** These are older than the other settings of a chat, and have their own place in it. */
 const COLUMNS = { system_prompt: "system_prompt", ui_mode: "ui_mode", default_model: "model", sampling: "sampling" } as const;
-type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "live_html" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit" | "answer_limit";
+type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "live_html" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit" | "attach_limit" | "answer_limit";
 const isColumn = (key: ChatKey): key is keyof typeof COLUMNS => key in COLUMNS;
 
 /** What a chat sets for itself, or undefined where it follows the general setting. */
@@ -90,7 +90,7 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
   const set = <K extends keyof Settings>(key: K) => (value: Settings[K]) => onSave({ [key]: value });
   const [notices, setNotices] = useState(wantsNotice);
   const [noticeRefused, setNoticeRefused] = useState(false);
-  const number = (key: "max_steps" | "tool_timeout" | "tool_result_limit" | "summary_tokens" | "summary_min", label: string, min: number, max: number, hint?: string) => (
+  const number = (key: "max_steps" | "tool_timeout" | "tool_result_limit" | "attach_limit" | "summary_tokens" | "summary_min", label: string, min: number, max: number, hint?: string) => (
     <PerChat of={key} level={level} show={(v) => v.toLocaleString()}>
       {(value, save) => <Field label={label} hint={hint}><NumberBox min={min} max={max} whole value={value} onSave={(v) => save(v!)} /></Field>}
     </PerChat>
@@ -234,6 +234,7 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
         )}
         {number("max_steps", "Tool steps per reply", 1, 200)}
         {number("tool_timeout", "Seconds per tool call", 1, 3600)}
+        {number("attach_limit", "Characters of an attached text", 4000, 5_000_000, "Of a longer one the model gets the start, and reads the parts it needs in the Library.")}
         {number("tool_result_limit", "Characters per tool result", 1000, 1000000, "Longer results are cut before the model gets them.")}
       </Group>
     </>

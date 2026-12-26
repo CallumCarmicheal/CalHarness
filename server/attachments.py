@@ -9,9 +9,10 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import media, pictures
+from . import documents, media, pictures
 
-TEXT_LIMIT = 500_000
+TEXT_LIMIT = 5_000_000
+START = 4000  # Characters of a long text that go into the message.
 COUNT_LIMIT = 20
 ID = re.compile(r"[0-9a-f]{12}")
 MODEL_TYPES = {"image/png", "image/jpeg", "image/webp"}  # What LM Studio reads. The page converts the rest.
@@ -54,7 +55,14 @@ def receive(folder: Path, name: str, encoded: str) -> dict[str, Any]:
         if not url:
             raise Rejected(f"{name} is too large.")
         return with_id({"type": "image", "url": url, "name": name})
-    text = decode(data)
+    try:
+        text = documents.read(data)
+    except documents.Unreadable as error:
+        raise Rejected(f"{name} {error}.") from None
+    if text is None:
+        text = decode(data)
+    else:
+        name += ".txt" if data[:1024].lstrip().startswith(b"%PDF-") else ".md"  # It is only its text from now on.
     if text is None:
         raise Rejected(f"{name} is not a text file or an image this app can read.")
     if not text.strip():
@@ -62,6 +70,15 @@ def receive(folder: Path, name: str, encoded: str) -> dict[str, Any]:
     if len(text) > TEXT_LIMIT:
         raise Rejected(f"{name} has {len(text):,} characters. The most that can be attached is {TEXT_LIMIT:,}.")
     return with_id({"type": "file", "name": name, "text": text})
+
+
+def shorten(part: dict[str, Any], limit: int) -> dict[str, Any]:
+    """Only the start of a long text, for one that is kept whole in the Library. `size` says how long it is there."""
+    if part.get("type") != "file" or part.get("size") or len(part["text"]) <= max(limit, START):
+        return part
+    start = part["text"][:START]
+    end = max(start.rfind("\n", START // 2), start.rfind(". ", START // 2) + 1)
+    return {**part, "text": start[:end] if end > 0 else start, "size": len(part["text"])}
 
 
 def clean(folder: Path, part: Any) -> dict[str, Any]:

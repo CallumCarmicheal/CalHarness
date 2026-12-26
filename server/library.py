@@ -20,7 +20,8 @@ from typing import Any
 
 import regex
 
-from .attachments import TEXT_LIMIT
+from . import store
+from .attachments import TEXT_LIMIT, shorten
 from .store import Invalid, NotFound, now
 
 Conn = sqlite3.Connection
@@ -300,11 +301,37 @@ def adopt(c: Conn, folder: Path, media_dir: Path, parts: list[dict[str, Any]], c
             add(c, folder, f"{ATTACHED}/{name or 'Image' + path.suffix}", media=path.name, size=path.stat().st_size, origin="attached", chat_id=chat_id, id=part["id"])
 
 
+def shortened(c: Conn, parts: list[dict[str, Any]], chat_id: str) -> list[dict[str, Any]]:
+    """What is too long for a message is only in the Library from now on."""
+    limit = store.settings_for(c, chat_id)["attach_limit"]
+    return [shorten(p, limit) if p.get("id") and c.execute("SELECT 1 FROM library_items WHERE id = ?", (p["id"],)).fetchone() else p for p in parts]
+
+
+def whole(c: Conn, folder: Path, parts: list[dict[str, Any]]) -> None:
+    """Puts the texts back that were shortened, for a file that has to stand alone."""
+    for part in parts:
+        if part.get("type") == "file" and part.get("size") and (text := text_of(c, folder, part["id"])) is not None:
+            part["text"] = text
+            del part["size"]
+
+
+def text_of(c: Conn, folder: Path, id: str) -> str | None:
+    """Also of an item that was deleted: a message still has it."""
+    row = c.execute("SELECT id FROM library_versions WHERE item_id = ? ORDER BY seq DESC LIMIT 1", (id,)).fetchone()
+    try:
+        return read(folder, row["id"]) if row else None
+    except NotFound:
+        return None
+
+
 def adopt_chat(c: Conn, folder: Path, media_dir: Path, chat_id: str | None = None) -> None:
     """The files of a chat that came as a whole, or of every chat there is."""
-    rows = c.execute("SELECT chat_id, parts FROM messages WHERE role = 'user' AND (?1 IS NULL OR chat_id = ?1) AND parts LIKE '%\"id\"%' ORDER BY seq", (chat_id,)).fetchall()
+    rows = c.execute("SELECT id, chat_id, parts FROM messages WHERE role = 'user' AND (?1 IS NULL OR chat_id = ?1) AND parts LIKE '%\"id\"%' ORDER BY seq", (chat_id,)).fetchall()
     for row in rows:
-        adopt(c, folder, media_dir, json.loads(row["parts"]), row["chat_id"])
+        parts = json.loads(row["parts"])
+        adopt(c, folder, media_dir, parts, row["chat_id"])
+        if (less := shortened(c, parts, row["chat_id"])) != parts:
+            c.execute("UPDATE messages SET parts = ? WHERE id = ?", (json.dumps(less, ensure_ascii=False), row["id"]))
 
 
 def ids_of_chat(c: Conn, chat_id: str) -> set[str]:

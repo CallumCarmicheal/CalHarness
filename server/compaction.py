@@ -11,7 +11,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from . import context, plan, store
@@ -76,7 +76,7 @@ def _listed(covered: list[dict[str, Any]], ids: bool) -> list[str]:
         for p in m["parts"]:
             if p["type"] == "file" and p.get("id"):
                 start = " ".join(p["text"][:400].split())[:100]
-                out.append(f"- Attached text {p['id']}: {p['name']}, {len(p['text']):,} characters. It starts with: {start}")
+                out.append(f"- Attached text {p['id']}: {p['name']}, {p.get('size') or len(p['text']):,} characters. It starts with: {start}")
             elif p["type"] == "image":
                 out.append(f"- Image {p['id'] + ', address ' if ids and p.get('id') else ''}{p['url']}: {p.get('name') or 'unnamed'}, sent by the user")
         for e in m.get("extras") or []:
@@ -134,8 +134,9 @@ class Earlier:
 
     id, title = "chat_files", "Earlier in this chat"
 
-    def __init__(self, covered: list[dict[str, Any]], page: int, attached: bool = True):
-        self.parts, self.page = {p["id"]: p for p in files(covered) if attached}, max(500, min(20_000, page - 300))
+    def __init__(self, covered: list[dict[str, Any]], page: int, attached: list[dict[str, Any]], whole: Callable[[str], Awaitable[str | None]]):
+        self.whole = whole  # Of a text that is too long for its message.
+        self.parts, self.page = {p["id"]: p for p in attached}, max(500, min(20_000, page - 300))
         self.messages = [(m["role"], "\n".join(p["text"] for p in m["parts"] if p["type"] == "text").strip()) for m in covered]
 
     def tools(self) -> list[Tool]:
@@ -152,7 +153,7 @@ class Earlier:
             "start": {"type": "integer", "description": "Character to start at, for the next piece. Default 0."},
             "find": {"type": "string", "description": "Start shortly before the first place with these words, instead of at `start`."},
         }})
-        return [search, read] if self.parts else [search]
+        return [*([search] if self.messages else []), *([read] if self.parts else [])]
 
     def _search(self, args: dict[str, Any]) -> ToolResult:
         who = {"user": "The user", "assistant": "You"}
@@ -187,7 +188,10 @@ class Earlier:
         part = self.parts.get(str(args.get("id") or "").strip())
         if not part:
             raise ToolError(f"There is no attached text with this id. There are: {', '.join(self.parts)}")
-        text, words = part["text"], str(args.get("find") or "").strip()
+        text = await self.whole(part["id"]) if part.get("size") else part["text"]
+        if text is None:
+            raise ToolError("This text is not there any more.")
+        words = str(args.get("find") or "").strip()
         try:
             start = max(0, int(args.get("start") or 0))
         except (TypeError, ValueError):

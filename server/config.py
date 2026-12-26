@@ -93,6 +93,7 @@ DEFAULT_SETTINGS = {
     "max_steps": 20,
     "tool_timeout": 120,
     "tool_result_limit": 30000,
+    "attach_limit": 60_000,  # Characters. Of a longer text only the start is sent, and the model reads the rest in the Library.
     "answer_limit": 0,  # Seconds a tool waits for the user. 0 waits for as long as it takes.
     "answer_limits": {"images/view_images": 30},  # Its own for a tool, by server and name.
     "attention_sound": True,  # When something waits for the user. Notifications are a choice of each browser.
@@ -107,5 +108,5 @@ DEFAULT_SETTINGS = {
 CHAT_LEVEL = {
     "openui_prompt", "live_html", "turn_context", "send_thoughts", "continue_mode", "suggestions", "summaries", "summary_model", "summary_tokens", "summary_min",
     "compact", "compact_at",
-    "max_steps", "tool_timeout", "tool_result_limit", "answer_limit",
+    "max_steps", "tool_timeout", "tool_result_limit", "attach_limit", "answer_limit",
 }
