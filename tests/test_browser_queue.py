@@ -142,5 +142,6 @@ def test_phone(page, client, width):
     for text in ("the first one that waits, with quite a lot of text in it so that it has to be cut", "second"):
         say(page, text)
     expect(page.get_by_role("region", name="Queue").get_by_role("listitem")).to_have_count(2)
+    page.wait_for_timeout(400)
     page.screenshot(path=SHOTS / "phone-queue.png")
     assert too_wide(page, ".conversation") == []
