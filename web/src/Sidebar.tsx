@@ -1,8 +1,10 @@
-import { Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { nested } from "./ChatLinks";
-import { MenuContext } from "./ContextMenu";
+import { MenuContext, type MenuItem } from "./ContextMenu";
 import { SearchResults } from "./SearchResults";
-import type { Chat, Model } from "./types";
+import type { Chat, ChatFolder, Model, Mount, Workspace } from "./types";
+import type { Where } from "./Workspaces";
 import { ChatCard, useChatCard } from "./ChatCard";
 import { Icon } from "./icons";
 import { IconButton } from "./ui";
@@ -21,7 +23,12 @@ export function chatAge(at: number): string {
   return minutes < 1 ? "now" : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : minutes < 525_600 ? `${Math.floor(minutes / 1440)}d` : `${Math.floor(minutes / 525_600)}y`;
 }
 
-export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onKeep, onSettings, onRetitle, onExport, connection, onMonitor, grouped, models }: {
+export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onKeep, onSettings, onRetitle, onExport, connection, onMonitor, grouped, models, workspaces, workspace, places }: {
+  workspaces: Workspace[]; workspace: Workspace | undefined;
+  places: {
+    choose: (workspace: string) => void; make: () => void; settings: () => void; move: (chat: Chat, where: Where) => void; moveTo: (chat: Chat) => void; newChat: (where: Where) => void;
+    addFolder: (where: Where) => void; rename: (folder: ChatFolder) => void; remove: (folder: ChatFolder) => void;
+  };
   models: Model[]; chats: Chat[]; current: string | null; onOpen: (id: string, messageId?: string) => void; onNew: () => void;
   onRename: (chat: Chat, title: string) => void; onPin: (chat: Chat) => void; onDelete: (chat: Chat) => void; onImport: (file: File) => void; grouped: boolean;
   /** Saves a temporary chat. */ onKeep: (chat: Chat) => void; onHide: () => void; onSettings: () => void; onRetitle: (chat: Chat) => void; onExport: (chat: Chat, kind: "md" | "json") => void; connection: { ok: boolean; text: string } | null; onMonitor: () => void;
@@ -36,36 +43,35 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
     return () => clearInterval(timer);
   }, []);
   const picker = useRef<HTMLInputElement>(null);
-  const rows = useMemo(() => nested(chats, current), [chats, current]);
+  const [closed, setClosed] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("closed-places") ?? "[]"); } catch { return []; } });
+  useEffect(() => localStorage.setItem("closed-places", JSON.stringify(closed)), [closed]);
+  /** The place a chat is held over. */
+  const [over, setOver] = useState("");
+  const here = useMemo(() => chats.filter((c) => c.workspace_id === workspace?.id || !workspaces.some((w) => w.id === c.workspace_id)), [chats, workspace?.id, workspaces]);
+  const rows = useMemo(() => nested(here, current), [here, current]);
+  /** The rows of a place: chats that name one that is gone are loose. */
+  const at = useMemo(() => {
+    const places = new Map<string, typeof rows>();
+    let key = "";
+    for (const row of rows) {
+      if (!row.inner) key = [row.chat.folder_id, row.chat.mount_id].find((id) => workspace?.folders.some((f) => f.id === id) || workspace?.mounts.some((m) => m.id === id)) ?? "";
+      places.set(key, [...(places.get(key) ?? []), row]);
+    }
+    return places;
+  }, [rows, workspace]);
   const finish = (chat: Chat, value: string) => {
     setRenaming(null);
     if (value.trim() && value.trim() !== chat.title) onRename(chat, value.trim());
   };
-  return (
-    <nav className="sidebar" aria-label="Chats" onContextMenu={(e) => openMenu(e, [
-      { label: "New chat", icon: "compose", onSelect: onNew },
-      { label: "Import a chat", icon: "upload", onSelect: () => picker.current!.click() },
-      { label: "Hide chats", icon: "sidebar", onSelect: onHide },
-    ])}>
-      <header>
-        <IconButton icon="sidebar" size={18} label="Hide chats" onClick={onHide} />
-        <IconButton icon="compose" size={18} label="New chat (Alt+N)" onClick={onNew} />
-        <span />
-        <IconButton icon="upload" label="Import a chat" onClick={() => picker.current!.click()} />
-      </header>
-      <div className="search"><Icon name="search" size={15} />
-      <input type="search" aria-label="Search chats" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); } }} /></div>
-      {query.trim() ? <SearchResults query={query.trim()} onOpen={onOpen} /> : <ul>
-        {rows.map(({ chat, inner }, i) => (
-          <Fragment key={chat.id}>
-          {grouped && !inner && groupOf(chat) !== (i ? groupOf(rows.slice(0, i).findLast((r) => !r.inner)!.chat) : null) && <li className="group-name">{groupOf(chat)}</li>}
-          <li className={`${chat.id === current ? "current" : ""} ${inner ? "agent" : ""}`} {...cardOf(chat)} onContextMenu={(e) => { hideCard(); openMenu(e, [
+  const row = ({ chat, inner }: { chat: Chat; inner: boolean }, deep = 0) => (
+          <li key={chat.id} className={`${chat.id === current ? "current" : ""} ${inner ? "agent" : ""}`} style={deep ? { marginLeft: deep * 14 + (inner ? 16 : 0) } : undefined} {...cardOf(chat)}
+            draggable={!inner && renaming !== chat.id} onDragStart={(e) => { hideCard(); e.dataTransfer.setData("application/x-chat", chat.id); e.dataTransfer.effectAllowed = "move"; }} onContextMenu={(e) => { hideCard(); openMenu(e, [
             { label: "Open", icon: "chats", onSelect: () => onOpen(chat.id) },
             chat.temporary ? { label: "Keep this chat", icon: "save", onSelect: () => onKeep(chat) } : { label: chat.pinned ? "Unpin" : "Pin", icon: "pin", onSelect: () => onPin(chat) },
             "line",
             { label: "Rename", icon: "edit", onSelect: () => setRenaming(chat.id) },
             { label: "Regenerate smart title", icon: "retry", onSelect: () => onRetitle(chat) },
+            { label: "Move to…", icon: "folder", disabled: inner, onSelect: () => places.moveTo(chat) },
             "line",
             { label: "Export as Markdown", icon: "save", onSelect: () => onExport(chat, "md") },
             { label: "Export as JSON", icon: "save", onSelect: () => onExport(chat, "json") },
@@ -100,8 +106,72 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
               </>
             )}
           </li>
-          </Fragment>
-        ))}
+  );
+  /** Chats can be dropped here. */
+  const target = (key: string, where: Where) => ({
+    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("application/x-chat")) { e.preventDefault(); if (over !== key) setOver(key); } },
+    onDragLeave: () => setOver(""),
+    onDrop: (e: React.DragEvent) => {
+      setOver("");
+      const chat = chats.find((c) => c.id === e.dataTransfer.getData("application/x-chat"));
+      if (chat) { e.preventDefault(); places.move(chat, { workspace_id: workspace?.id, ...where }); }
+    },
+  });
+  const heading = (id: string, name: string, icon: "folder" | "disk", deep: number, where: Where, menu: MenuItem[], hint?: string) => {
+    const open = !closed.includes(id);
+    return (
+      <li key={id} className={`place ${over === id ? "over" : ""}`} style={{ marginLeft: deep * 14 }} {...target(id, where)} onContextMenu={(e) => openMenu(e, [{ label: "New chat here", icon: "compose", onSelect: () => places.newChat(where) }, { label: "New folder in it", icon: "folder", onSelect: () => places.addFolder(where) }, "line", ...menu])}>
+        <button type="button" className="chat-link" aria-expanded={open} title={hint} onClick={() => setClosed(open ? [...closed, id] : closed.filter((c) => c !== id))}>
+          <Icon name={open ? "down" : "right"} size={12} /><Icon name={icon} size={15} /><span>{name}</span></button>
+        <span className="chat-tools"><IconButton icon="plus" size={14} label={`New chat in ${name}`} onClick={() => places.newChat(where)} /></span>
+      </li>
+    );
+  };
+  const folders = (mount: string | null, parent: string | null, deep: number): ReactNode[] => (workspace?.folders ?? []).filter((f) => f.mount_id === mount && f.parent_id === parent).sort((a, b) => a.name.localeCompare(b.name)).flatMap((f) => [
+    heading(f.id, f.name, "folder", deep, { mount_id: mount, folder_id: f.id }, [
+      { label: "Rename", icon: "edit", onSelect: () => places.rename(f) }, { label: "Remove the folder", icon: "trash", danger: true, onSelect: () => places.remove(f) }]),
+    ...(closed.includes(f.id) ? [] : [...folders(mount, f.id, deep + 1), ...(at.get(f.id) ?? []).map((r) => row(r, deep + 1))]),
+  ]);
+  const mounted = (m: Mount) => [
+    heading(m.id, m.name, "disk", 0, { mount_id: m.id }, [{ label: "Settings of the workspace", icon: "gear", onSelect: places.settings }], m.path),
+    ...(closed.includes(m.id) ? [] : [...folders(m.id, null, 1), ...(at.get(m.id) ?? []).map((r) => row(r, 1))]),
+  ];
+  const loose = at.get("") ?? [], sorted = !!workspace && workspace.mounts.length + workspace.folders.length > 0;
+  const looseName = (name: string, key: string) => <li key={key} className={`group-name ${over === key ? "over" : ""}`} {...(sorted ? target(key, {}) : {})}>{name}</li>;
+  return (
+    <nav className="sidebar" aria-label="Chats" onContextMenu={(e) => openMenu(e, [
+      { label: "New chat", icon: "compose", onSelect: onNew },
+      { label: "New folder for chats", icon: "folder", onSelect: () => places.addFolder({}) },
+      { label: "Import a chat", icon: "upload", onSelect: () => picker.current!.click() },
+      { label: "Hide chats", icon: "sidebar", onSelect: onHide },
+    ])}>
+      <header>
+        <IconButton icon="sidebar" size={18} label="Hide chats" onClick={onHide} />
+        <IconButton icon="compose" size={18} label="New chat (Alt+N)" onClick={onNew} />
+        <span />
+        <IconButton icon="upload" label="Import a chat" onClick={() => picker.current!.click()} />
+      </header>
+      {workspaces.length > 0 && (
+        <button type="button" className="workspace-button" aria-haspopup="menu" title="Workspace" onClick={(e) => openMenu(e, [
+          { heading: "Workspaces" },
+          ...workspaces.map((w) => ({ label: w.name, checked: w.id === workspace?.id, onSelect: () => places.choose(w.id) })),
+          "line",
+          { label: "New folder for chats", icon: "folder", onSelect: () => places.addFolder({}) },
+          { label: "Folders and settings", icon: "gear", onSelect: places.settings },
+          { label: "New workspace", icon: "plus", onSelect: places.make },
+        ], "Workspaces")}><Icon name="layers" size={15} /><span>{workspace?.name}</span><Icon name="down" size={12} /></button>
+      )}
+      <div className="search"><Icon name="search" size={15} />
+      <input type="search" aria-label="Search chats" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); } }} /></div>
+      {query.trim() ? <SearchResults query={query.trim()} workspace={workspace?.id ?? ""} onOpen={onOpen} /> : <ul>
+        {workspace?.mounts.map(mounted)}
+        {folders(null, null, 0)}
+        {sorted && (!grouped || !loose.length) && looseName("Other chats", "other")}
+        {loose.map((r, i) => {
+          const name = groupOf(r.chat);
+          return [grouped && !r.inner && name !== (i ? groupOf(loose.slice(0, i).findLast((x) => !x.inner)!.chat) : null) && looseName(name, name), row(r)];
+        })}
       </ul>}
       {card && !renaming && chats.some((c) => c.id === card.id) && <ChatCard key={card.id} place={card} chat={chats.find((c) => c.id === card.id)!} models={models} />}
       <footer>

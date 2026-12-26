@@ -29,7 +29,7 @@ def folders(client, tmp_path):
     return tmp_path
 
 
-def call(name: str, **args) -> str:
+def call(name: str, /, **args) -> str:
     return f"call {name} {json.dumps(args)}"
 
 

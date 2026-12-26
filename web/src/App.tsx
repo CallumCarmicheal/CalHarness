@@ -36,7 +36,7 @@ import { Thread } from "./Thread";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
-import type { Message, Attachment, Chat, ChatSize, Settings, Status, Plugin, PluginList } from "./types";
+import type { Message, Attachment, Chat, ChatSize, Settings, Status, Plugin, PluginList, Workspace } from "./types";
 import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
 import { ChatsContext } from "./ChatLinks";
 import { LibraryContext, LibraryView } from "./LibraryView";
@@ -44,6 +44,7 @@ import { PlanBar, planOf } from "./PlanBar";
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
 import { Welcome } from "./Welcome";
+import { FIRST, MoveDialog, NameDialog, placeName, WorkspaceDialog, type Where } from "./Workspaces";
 
 const monitorInUrl = () => location.hash === "#/monitor";
 const chatInUrl = () => location.hash.match(/^#\/chat\/(\w+)$/)?.[1] ?? null;
@@ -73,6 +74,13 @@ export function App() {
   const [chatId, setChatId] = useState(chatInUrl);
   const [chats, setChats] = useState<Chat[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaceId, setWorkspaceId] = useState(() => localStorage.getItem("workspace") ?? FIRST);
+  const workspace = workspaces.find((w) => w.id === workspaceId) ?? workspaces[0];
+  useEffect(() => localStorage.setItem("workspace", workspaceId), [workspaceId]);
+  /** Where the next new chat goes. */
+  const [newPlace, setNewPlace] = useState<Where | null>(null);
+  const [placing, setPlacing] = useState<{ title: string; start?: string; action: string; save: (name: string) => void } | "settings" | { chat: Chat } | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [newModel, setNewModel] = useState("");
   /** The next new chat is not saved. */
@@ -119,6 +127,7 @@ export function App() {
     location.hash = id ? `/chat/${id}` : "/";
     setChatId(id);
     setTemporary(false);
+    setNewPlace(null);
     setMonitor(false);
     setPanel(null);
     setEditing(null);
@@ -145,6 +154,9 @@ export function App() {
 
   const { state, online, visible } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); } });
 
+  // The list shows the workspace of the chat that is open.
+  const inWorkspace = state?.chat.workspace_id;
+  useEffect(() => { if (inWorkspace) setWorkspaceId(inWorkspace); }, [inWorkspace, state?.chat.id]);
   const chatsForLinks = useMemo(() => ({ chats, open: (id: string) => open(id), reload: loadChats }), [chats, loadChats]);
   // Only the reply that is being written can have a question.
   const asks = state?.running ? state.messages.find((m) => m.id === state.running)?.parts.find((p) => p.type === "tool" && p.status === "approval") : undefined;
@@ -162,7 +174,7 @@ export function App() {
     const timer = setInterval(() => !document.hidden && loadStatus(), status?.connected ? 15000 : 5000);
     return () => clearInterval(timer);
   }, [loadStatus, status?.connected]);
-  useEffect(() => { api<PluginList>("GET", "/plugins").then(setPlugins, () => {}); }, []);
+  useEffect(() => { api<PluginList>("GET", "/plugins").then(setPlugins, () => {}); api<{ workspaces: Workspace[] }>("GET", "/workspaces").then((r) => setWorkspaces(r.workspaces), () => {}); }, []);
   // A window made narrow puts away what would lie over the chat, and a wider one brings it back.
   const putAway = useRef({ sidebar: false, view: null as View | "visual" | null });
   const isOpen = useRef({ sidebarOpen, view });
@@ -290,7 +302,7 @@ export function App() {
     setMark(null);
     try {
       let id = chatId;
-      if (!id) id = (await api<Chat>("POST", "/chats", { ...(newModel ? { model: newModel } : {}), ...(temporary ? { temporary } : {}) })).id;
+      if (!id) id = (await api<Chat>("POST", "/chats", { ...(newModel ? { model: newModel } : {}), ...(temporary ? { temporary } : {}), ...(workspace ? { workspace_id: workspace.id } : {}), ...newPlace })).id;
       await api("POST", `/chats/${id}/send`, { text, context, attachments, queue });
       if (!chatId) open(id);
       return true;
@@ -477,6 +489,18 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [running, path, actions, stop, newChat, monitor, palette]);
 
+  const placed = (method: string, path: string, body?: unknown) => api<{ workspaces: Workspace[]; id?: string }>(method, path, body).then((r) => { setWorkspaces(r.workspaces); return r.id; });
+  const chooseWorkspace = (id: string) => { if (id !== workspace?.id) { open(null); setWorkspaceId(id); } };
+  const moveChat = (c: Chat, where: Where) => void attempt(api("PATCH", `/chats/${c.id}`, where).then(loadChats));
+  const places = {
+    choose: chooseWorkspace, move: moveChat, moveTo: (chat: Chat) => setPlacing({ chat }), settings: () => setPlacing("settings"),
+    make: () => setPlacing({ title: "New workspace", action: "Create", save: (name) => void attempt(placed("POST", "/workspaces", { name }).then((id) => { chooseWorkspace(id!); setPlacing("settings"); })) }),
+    newChat: (where: Where) => { if (narrow()) setSidebarOpen(false); newChat(); setNewPlace(where); },
+    addFolder: (where: Where) => setPlacing({ title: "New folder for chats", action: "Create", save: (name) => void attempt(placed("POST", `/workspaces/${workspace!.id}/folders`, { name, mount_id: where.mount_id, parent_id: where.folder_id })) }),
+    rename: (f: Workspace["folders"][number]) => setPlacing({ title: "Rename the folder", start: f.name, action: "Rename", save: (name) => void attempt(placed("PATCH", `/folders/${f.id}`, { name })) }),
+    remove: (f: Workspace["folders"][number]) => setConfirm({ title: `Remove ${f.name}?`, action: "Remove", text: "Only the folder goes. The chats in it move one level up.", run: () => void attempt(placed("DELETE", `/folders/${f.id}`).then(loadChats)) }),
+  };
+  const nowAt = placeName(workspace, state ? state.chat : newPlace);
   const removeChat = (c: Chat) => setConfirm({
     title: "Delete this chat?", action: "Delete", text: `“${c.title}” and all its versions are deleted${chats.some((k) => k.parent_id === c.id) ? ", and so are the chats of its agents" : ""}. This cannot be undone.`,
     run: () => void attempt(api("DELETE", `/chats/${c.id}`).then(() => { if (c.id === chatId) open(null); loadChats(); })),
@@ -523,6 +547,8 @@ export function App() {
       { id: "wrap", slash: ["wrap"], group, title: "Wrap long lines in code", icon: "wrap", on: look.wrapCode, words: "word code lines", quiet: true, run: () => put({ wrapCode: !look.wrapCode }) },
       { id: "monitor", slash: ["monitor"], group, title: monitor ? "Close the monitor" : "Open the monitor", icon: "pulse", words: "gpu speed power cost", run: bare(toggleMonitor) },
       { id: "library", slash: ["library", "files"], group, title: "Open the Library", icon: "library", words: "files documents attachments notes", run: show("library") },
+      { id: "workspace", slash: ["workspace"], group, title: "Change the workspace…", icon: "layers", hint: workspace?.name, words: "project folder switch", list: () => workspaces.map((w) => ({ id: w.id, group: "Workspaces", title: w.name, on: w.id === workspace?.id || undefined, run: bare(() => chooseWorkspace(w.id)) })) },
+      { id: "workspace-settings", slash: ["folders"], group, title: "Folders and settings of the workspace", icon: "folder", words: "mount project directory files access", quiet: true, run: bare(() => setPlacing("settings")) },
       { id: "models", slash: ["load", "unload"], group, title: "Load or unload models", icon: "box", words: "lm studio vram context length", run: () => setManaging(true) },
       { id: "settings", slash: ["settings", "config"], group, title: "Settings", icon: "gear", run: () => openSettings() },
       { id: "settings-side", group, title: "Settings beside the chat", icon: "panel", words: "dock sidebar", quiet: true, run: show("settings") },
@@ -543,6 +569,7 @@ export function App() {
           off: compact ? undefined : running ? "Wait for the reply" : state.compacting ? "It is being done" : "Nothing to shorten yet", run: compact && inChat(compact) },
         { id: "fork", slash: ["fork", "branch"], group: "This chat", title: "Fork this chat", icon: "branch" as const, words: "branch copy duplicate", hint: "A copy to go on with", quiet: true, off: !last ? "It is still empty" : running ? "Wait for the reply" : undefined, run: () => last && actions.branch(last) },
         { id: "rename", slash: ["rename", "title"], group: "This chat", title: "Rename this chat", icon: "edit" as const, words: "title name", quiet: true, ask: { placeholder: "New title", run: (text: string) => rename(chat, text) } },
+        { id: "move", slash: ["move"], group: "This chat", title: "Move this chat…", icon: "folder" as const, words: "folder workspace project", quiet: true, off: mother ? "It moves with the chat it works for" : undefined, run: bare(() => setPlacing({ chat })) },
         { id: "export", slash: ["export"], group: "This chat", title: "Export this chat…", icon: "save" as const, quiet: true, list: () => [
           { id: "export-md", group: "", title: "Markdown", hint: "To read", icon: "save" as const, run: () => exportChat(chat.id, "md") }, { id: "export-json", group: "", title: "JSON", hint: "To import again", icon: "save" as const, run: () => exportChat(chat.id, "json") }] },
         { id: "chat-settings", slash: ["chat"], group: "This chat", title: "Settings for this chat", icon: "sliders" as const, words: "prompt sampling", run: show("chat") },
@@ -569,7 +596,7 @@ export function App() {
     <ContextMenus>
     <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
       {sidebarOpen && (
-        <Sidebar models={models} chats={chats} current={monitor ? null : chatId} onMonitor={toggleMonitor} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
+        <Sidebar workspaces={workspaces} workspace={workspace} places={places} models={models} chats={chats} current={monitor ? null : chatId} onMonitor={toggleMonitor} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
           onSettings={() => openSettings()} onRetitle={setRetitling} onExport={(c, kind) => exportChat(c.id, kind)} connection={status && { ok: status.connected, text: status.connected ? "LM Studio" : "LM Studio is not connected" }}
           onOpen={(id, message) => { if (narrow()) setSidebarOpen(false); void openHit(id, message); }}
           onNew={() => { if (narrow()) setSidebarOpen(false); newChat(); }}
@@ -587,12 +614,14 @@ export function App() {
               </>
             )}
             <h1>{state?.chat.title ?? (loading ? "" : temporary ? "New temporary chat" : "New chat")}</h1>
+            {nowAt && !mother && <button type="button" className="from-chat" title={state ? "Move this chat" : "Where the new chat goes. Click to sort it nowhere."} onClick={() => (state ? setPlacing({ chat: state.chat }) : setNewPlace(null))}><Icon name="folder" size={14} />{nowAt}</button>}
             {mother && <button type="button" className="from-chat" title="An agent that works for this chat" onClick={() => open(mother.id)}><Icon name="robot" size={14} />Agent of {mother.title}</button>}
             {state?.chat.temporary && <span className="unsaved" title="This chat is gone when CalHarness closes"><Icon name="ghost" size={14} />Not saved<button type="button" disabled={running} onClick={() => void keepChat(state.chat.id)}>Keep</button></span>}
             {!chatId && <IconButton icon="ghost" size={17} label="Temporary chat, not saved" className="ghost" aria-pressed={temporary} onClick={() => { setTemporary(!temporary); document.getElementById("composer")?.focus(); }} />}
             {state && <Menu icon="more" label="Chat menu" size={18} items={[
               { label: "What the model sees", icon: "eye", onSelect: () => setDialog("context") },
               { label: "Regenerate smart title", icon: "retry", onSelect: () => setRetitling(state.chat) },
+              { label: "Move to…", icon: "folder", disabled: !!mother, onSelect: () => setPlacing({ chat: state.chat }) },
               "line",
               { label: "Export as Markdown, to read", icon: "save", onSelect: () => exportChat(state.chat.id, "md") },
               { label: "Export as JSON, to import again", icon: "save", onSelect: () => exportChat(state.chat.id, "json") },
@@ -704,6 +733,9 @@ export function App() {
         onChanged={() => { loadStatus(); api<Settings>("GET", "/settings").then(setSettings, () => {}); }} />}
       {retitling && <TitleDialog chat={retitling} onRename={(title) => rename(retitling, title)} onClose={() => setRetitling(null)} />}
       {!!importing.length && <ImportDialog files={importing} onImport={(chats, post) => void runImport(chats, post)} onClose={() => setImporting([])} />}
+      {placing === "settings" ? workspace && <WorkspaceDialog key={workspace.id} workspace={workspace} general={settings?.system_prompt ?? ""} onWorkspaces={(all) => { setWorkspaces(all); loadChats(); }} onConfirm={setConfirm} onRemoved={() => { setPlacing(null); setWorkspaceId(FIRST); loadChats(); }} onClose={() => setPlacing(null)} />
+        : placing && "chat" in placing ? <MoveDialog chat={placing.chat} workspaces={workspaces} onMove={(where) => moveChat(placing.chat, where)} onClose={() => setPlacing(null)} />
+        : placing && <NameDialog key={placing.title} title={placing.title} start={placing.start} action={placing.action} onSave={placing.save} onClose={() => setPlacing((now) => (now === placing ? null : now))} />}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}
       {dialog === "context" && state && (
         <ContextDialog chatId={state.chat.id} onClose={() => setDialog(null)}

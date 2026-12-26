@@ -28,7 +28,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, chat_tools, context, library, lmstudio_chat, mcp_config, media, models, outbox, store, temporary, transfer, variables
+from . import attachments, chat_tools, context, library, lmstudio_chat, mcp_config, media, models, outbox, store, temporary, transfer, variables, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -126,6 +126,7 @@ class Api:
         self.agent.plugin_prompts = self.plugins.prompts
         self.plugins.review = self._review
         self.library = LibraryApi(self.db, config, body_of, self.tidy)
+        self.workspaces = workspaces.WorkspacesApi(self.db, body_of)
         self.models = models.Models(self.agent, body_of)
         self.drafts: Counter[str] = Counter()  # Images that were added to a message which is not sent yet.
 
@@ -238,10 +239,16 @@ class Api:
 
     async def create_chat(self, request: Request) -> Response:
         body = await body_of(request)
-        if body.pop("temporary", False) is True:
-            with unsaved():
-                return JSONResponse(await self.db.run(temporary.create, check_chat(body)), status_code=201)
-        return JSONResponse(await self.db.run(store.create_chat, **check_chat(body)), status_code=201)
+        ghost, place = body.pop("temporary", False) is True, workspaces.take(body)
+
+        def work(c):
+            chat = temporary.create(c, body) if ghost else store.create_chat(c, **body)
+            workspaces.put(c, chat["id"], place)
+            return store.get_chat(c, chat["id"])
+
+        check_chat(body)
+        with unsaved(ghost):
+            return JSONResponse(await self.db.run(work), status_code=201)
 
     async def ask_aside(self, request: Request) -> Response:
         """A question on the side: a copy of the chat as it is now, in memory. The chat itself is not touched, also while a reply is written."""
@@ -285,8 +292,16 @@ class Api:
         return JSONResponse(await self.agent.state(request.path_params["id"]))
 
     async def patch_chat(self, request: Request) -> Response:
-        chat_id, body = request.path_params["id"], check_chat(await body_of(request))
-        chat = await self.db.run(store.update_chat, chat_id, body)
+        chat_id, body = request.path_params["id"], await body_of(request)
+        place = workspaces.take(body)
+        check_chat(body)
+
+        def work(c):
+            store.update_chat(c, chat_id, body)
+            workspaces.put(c, chat_id, place)
+            return store.get_chat(c, chat_id)
+
+        chat = await self.db.run(work)
         await self.agent.publish_state(chat_id)
         return JSONResponse(chat)
 
@@ -369,7 +384,7 @@ class Api:
     # --- search, files in and out -----------------------------------------
 
     async def search(self, request: Request) -> Response:
-        return JSONResponse(await self.db.run(search, request.query_params.get("q", "")[:200]))
+        return JSONResponse(await self.db.run(search, request.query_params.get("q", "")[:200], request.query_params.get("workspace", "")))
 
     async def attach(self, request: Request) -> Response:
         body = await body_of(request)
@@ -962,6 +977,7 @@ class Api:
             Route("/api/status", self.status),
             Route("/api/variables", self.list_variables),
             *self.models.routes(),
+            *self.workspaces.routes(),
             Route("/api/settings", self.get_settings),
             Route("/api/settings", self.patch_settings, methods=["PATCH"]),
             Route("/api/chats", self.list_chats),

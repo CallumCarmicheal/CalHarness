@@ -24,9 +24,11 @@ def snippet(text: str, words: list[str]) -> str:
     return ("…" if start else "") + piece + ("…" if at + AFTER < len(text) else "")
 
 
-def search(c: sqlite3.Connection, query: str) -> list[dict[str, Any]]:
+def search(c: sqlite3.Connection, query: str, workspace: str = "") -> list[dict[str, Any]]:
     """Chats holding all the words, newest first, each with its latest matching messages."""
     words = query.split()[:10]
+    here = "" if not workspace else " AND workspace_id = ?"
+    where_id = [workspace] if workspace else []
     if not words:
         return []
     # The index needs three letters. Shorter words are looked for in what the longer ones found.
@@ -42,13 +44,13 @@ def search(c: sqlite3.Connection, query: str) -> list[dict[str, Any]]:
         f"""SELECT * FROM (
                 SELECT m.id, m.role, m.chat_id, s.text, m.seq,
                        row_number() OVER (PARTITION BY m.chat_id ORDER BY m.seq DESC) AS place
-                FROM message_search s JOIN messages m ON m.seq = s.rowid WHERE {' AND '.join(where)}
+                FROM message_search s JOIN messages m ON m.seq = s.rowid WHERE {' AND '.join(where)}{' AND m.chat_id IN (SELECT id FROM chats WHERE workspace_id = ?)' if workspace else ''}
             ) WHERE place <= ? ORDER BY seq DESC LIMIT ?""",
-        (*values, PER_CHAT, LIMIT),
+        (*values, *where_id, PER_CHAT, LIMIT),
     ).fetchall()
     titles = c.execute(
-        f"SELECT id FROM chats WHERE {' AND '.join(['title LIKE ? ESCAPE ?'] * len(words))} ORDER BY updated_at DESC LIMIT ?",
-        [v for w in words for v in (_like(w), "\\")] + [LIMIT],
+        f"SELECT id FROM chats WHERE {' AND '.join(['title LIKE ? ESCAPE ?'] * len(words))}{here} ORDER BY updated_at DESC LIMIT ?",
+        [v for w in words for v in (_like(w), "\\")] + where_id + [LIMIT],
     ).fetchall()
     hits: dict[str, list[dict[str, Any]]] = {r["id"]: [] for r in titles}
     for r in rows:

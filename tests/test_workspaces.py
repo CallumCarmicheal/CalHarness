@@ -1,0 +1,108 @@
+"""Workspaces, mounted folders and folders for chats."""
+
+from __future__ import annotations
+
+import os
+
+
+
+def every(client):
+    return {w["name"]: w for w in client.call("GET", "/api/workspaces")["workspaces"]}
+
+
+def make(client, path, body):
+    return client.call("POST", f"/api/{path}", body)["id"]
+
+
+def of(client, chat):
+    c = client.state(chat)["chat"]
+    return c["workspace_id"], c["mount_id"], c["folder_id"]
+
+
+def test_everything_starts_in_one_workspace(client):
+    chat = client.new_chat()
+    assert list(every(client)) == ["My chats"] and of(client, chat) == ("default", None, None)
+    client.call("DELETE", "/api/workspaces/default", expect=400)
+    client.call("PATCH", "/api/workspaces/default", {"name": "  Home  base "})
+    assert list(every(client)) == ["Home base"]
+    client.call("POST", "/api/workspaces", {"name": " "}, expect=400)
+
+
+def test_mounts(client, tmp_path):
+    (tmp_path / "a").mkdir()
+    work = make(client, "workspaces", {"name": "Work"})
+    mount = make(client, f"workspaces/{work}/mounts", {"path": f'"{tmp_path / "a"}"'})
+    row = every(client)["Work"]["mounts"][0]
+    assert row["name"] == "a" and row["path"] == os.path.realpath(tmp_path / "a") and row["access"] == "read"
+    for bad in (str(tmp_path / "a"), str(tmp_path / "none"), "a", "", "\\\\server\\share", "//server/share", None):
+        client.call("POST", f"/api/workspaces/{work}/mounts", {"path": bad}, expect=400)
+    client.call("PATCH", f"/api/mounts/{mount}", {"access": "all"}, expect=400)
+    client.call("PATCH", f"/api/mounts/{mount}", {"access": "write", "name": "My: a/b"})
+    assert (every(client)["Work"]["mounts"][0]["name"], every(client)["Work"]["mounts"][0]["access"]) == ("My a b", "write")
+    # Two of the same name can be told apart.
+    (tmp_path / "x" / "My a b").mkdir(parents=True)
+    make(client, f"workspaces/{work}/mounts", {"path": str(tmp_path / "x" / "My a b")})
+    assert every(client)["Work"]["mounts"][1]["name"] == "My a b 2"
+
+
+def test_where_a_chat_is(client, tmp_path):
+    work = make(client, "workspaces", {"name": "Work"})
+    mount = make(client, f"workspaces/{work}/mounts", {"path": str(tmp_path)})
+    outer = make(client, f"workspaces/{work}/folders", {"name": "Outer", "mount_id": mount})
+    inner = make(client, f"workspaces/{work}/folders", {"name": "Inner", "parent_id": outer})
+    chat = client.call("POST", "/api/chats", {"folder_id": inner}, expect=201)["id"]
+    assert of(client, chat) == (work, mount, inner)
+    other = client.new_chat()
+    client.call("PATCH", f"/api/chats/{other}", {"mount_id": mount})
+    assert of(client, other) == (work, mount, None)
+    client.call("PATCH", f"/api/chats/{other}", {"workspace_id": "nowhere"}, expect=404)
+    client.call("PATCH", f"/api/chats/{other}", {"workspace_id": 5}, expect=400)
+    # A branch stays beside its chat, and one that is not saved has a place too.
+    client.send(chat, "hello")
+    assert client.call("POST", f"/api/messages/{client.state(chat)['chat']['active_leaf_id']}/branch")["folder_id"] == inner
+    ghost = client.call("POST", "/api/chats", {"temporary": True, "mount_id": mount}, expect=201)
+    assert ghost["workspace_id"] == work and ghost["temporary"] == "chat"
+    # Moving and removing.
+    client.call("PATCH", f"/api/folders/{outer}", {"parent_id": inner}, expect=400)
+    client.call("PATCH", f"/api/folders/{inner}", {"parent_id": None, "mount_id": None})
+    assert of(client, chat) == (work, None, inner)
+    client.call("PATCH", f"/api/folders/{inner}", {"parent_id": outer})
+    assert of(client, chat) == (work, mount, inner)
+    client.call("DELETE", f"/api/folders/{inner}")
+    assert of(client, chat) == (work, mount, outer)
+    client.call("DELETE", f"/api/mounts/{mount}")
+    assert of(client, chat) == (work, None, outer) and every(client)["Work"]["folders"][0]["mount_id"] is None and tmp_path.is_dir()
+    client.call("DELETE", f"/api/workspaces/{work}")
+    assert of(client, chat) == ("default", None, None) and list(every(client)) == ["My chats"]
+
+
+def test_folders_are_not_endless(client):
+    parent = None
+    for i in range(8):
+        parent = make(client, "workspaces/default/folders", {"name": str(i), "parent_id": parent})
+    client.call("POST", "/api/workspaces/default/folders", {"name": "9", "parent_id": parent}, expect=400)
+
+
+def test_a_prompt_of_its_own(client, requests):
+    client.call("PATCH", "/api/settings", {"system_prompt": "General", "ui_mode": "off"})
+    work = make(client, "workspaces", {"name": "Work"})
+    client.call("PATCH", f"/api/workspaces/{work}", {"system_prompt": "You are at work"})
+    for place, own, said in ({}, None, "General"), ({"workspace_id": work}, None, "You are at work"), ({"workspace_id": work}, "Mine", "Mine"):
+        chat = client.call("POST", "/api/chats", {**place, **({"system_prompt": own} if own else {})}, expect=201)["id"]
+        client.send(chat, "x")
+        assert requests[-1]["messages"][0]["content"].endswith(said)
+
+
+def test_a_workspace_is_the_border_between_chats(client):
+    from .test_asking import call
+    from .conftest import path_of
+    client.call("PATCH", "/api/servers/chats", {"enabled": True})
+    for tool in ("find", "ask", "send"):
+        client.call("PUT", "/api/permissions", {"server": "chats", "tool": tool, "policy": "allow"})
+    here, there = client.new_chat(), client.new_chat()
+    client.send(there, "a submarine")
+    client.call("PATCH", f"/api/chats/{there}", {"workspace_id": make(client, "workspaces", {"name": "Work"})})
+    for name, args in (("find", {"query": "submarine"}), ("ask", {"chat": there, "question": "x"}), ("send", {"chat": there, "message": "x"})):
+        client.send(here, call(f"chats__{name}", **args))
+        result = path_of(client.state(here))[-1]["parts"][0]["result"]
+        assert "No other chat" in result or "There is no chat" in result

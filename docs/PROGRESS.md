@@ -31,6 +31,7 @@
 - [x] Chats that work together (27 Dec 2026): find, ask and send to other chats, and agents that are seen below their chat.
 - [x] Loading and unloading models from the app, and variables in the system prompt (27 Dec 2026).
 - [x] PDF, Word, Excel and PowerPoint as attachments, and texts of up to 5 million characters (27 Dec 2026).
+- [x] Workspaces, folders for chats, folders of this computer, and tools that read, change and run things in them (27 Dec 2026).
 - [ ] More refining of the interface with the user, until they like it.
 - [ ] Stage 6: users and workspaces. **Only described (WORKSPACES.md). Wait for the user.**
 - [ ] Stage 7. Already done early: `start.bat`, `start.sh`, Host/Origin/CSP checks.

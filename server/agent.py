@@ -557,10 +557,10 @@ class Agent:
         policies = await self.db.run(store.permissions)
         run.tools = [(t.source, t.name) for t in request.toolbox.all.values()]
         for part in parts:
-            if part["status"] == "waiting" and (ask := await self._ask(run, request, part)):
-                part["ask"] = ask
             # Only the user's own choice counts here, whatever the server says about its tools.
             allowed = part.get("server") in request.own or (policies.get((part.get("server"), part.get("tool"))) or self.sources.default(part.get("server"), part.get("tool"))) == "allow"
+            if part["status"] == "waiting" and (ask := await self._ask(run, request, part)) and (ask["needed"] or not allowed):
+                part["ask"] = ask
             if part["status"] == "waiting" and (part.get("ask") or not allowed):
                 part.update(status="approval", **({"allowed": True} if allowed else {}))
                 run.approvals[part["call_id"]] = asyncio.get_running_loop().create_future()
@@ -586,13 +586,16 @@ class Agent:
             run.timers.clear()
 
     async def _ask(self, run: Run, request: Request, part: dict[str, Any]) -> dict[str, Any] | None:
-        """What the tool itself wants to know from the user before it runs."""
+        """What the tool itself wants to know from the user before it runs. A call that cannot work ends here, so nobody is asked for nothing."""
         source = request.own.get(part["server"]) or self.sources.get(part["server"])
         if not hasattr(source, "ask"):
             return None
         try:
             async with asyncio.timeout(10):  # It may look at a drive that sleeps or is gone.
                 ask = await source.ask(Call(part["tool"], part["input"], run.chat_id))
+        except ToolError as error:
+            part.update(status="error", result=f"Error: {error}")
+            return None
         except Exception:
             log.exception("A tool could not say what it wants to ask")
             return None
@@ -624,6 +627,8 @@ class Agent:
                 return True
             # The user changed what is sent, so what they allowed may be something else now.
             ask = await self._ask(run, request, part)
+            if part["status"] == "error":
+                return False
             if ask == part.get("ask") or not ask:
                 part.pop("ask", None) if not ask else None
                 return True

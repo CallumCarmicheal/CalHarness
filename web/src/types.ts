@@ -18,11 +18,11 @@ export type ToolPart = {
   tool?: string;
   status: "waiting" | "approval" | "running" | "done" | "error" | "denied" | "cancelled";
   /** What the tool wants to know first, see server/asking.py. */
-  ask?: { text: string; kind: "access" | "question"; details: string[]; controls: AskControl[]; /** Never offers to stop asking. */ always?: boolean };
+  ask?: { text: string; kind: "access" | "question" | "change" | "command"; /** The command. */ code?: string; /** What changes in a file. */ diff?: string; details: string[]; controls: AskControl[]; /** Never offers to stop asking. */ always?: boolean };
   answers?: Record<string, string | string[] | boolean>;
   /** When the time to answer is over, and how many seconds there were. */ until?: number; limit?: number;
   /** Nobody answered in time. */ late?: boolean;
-  /** What the tool keeps for the page. */ data?: { steps?: PlanStep[]; /** A file in the Library. */ item?: { id: string; path: string }; /** The other chat this is about. */ chat?: { id: string; title: string; agent?: boolean } };
+  /** What the tool keeps for the page. */ data?: { steps?: PlanStep[]; /** What changed in a file. */ diff?: string; /** A file in the Library. */ item?: { id: string; path: string }; /** The other chat this is about. */ chat?: { id: string; title: string; agent?: boolean } };
   /** The user always allows this tool, and is only asked because of `ask`. */ allowed?: boolean;
   result?: string;
   /** The real result, when the user has edited it. */
@@ -101,11 +101,18 @@ export type Reading = { read: number; total: number; reused: number; speed: numb
 
 export type Sampling = Partial<Record<string, number>>;
 
+/** A folder of this computer that belongs to a workspace. */
+export type Mount = { id: string; name: string; path: string; access: "read" | "write" | "run" };
+/** Only sorts chats. */
+export type ChatFolder = { id: string; mount_id: string | null; parent_id: string | null; name: string };
+export type Workspace = { id: string; name: string; system_prompt: string | null; mounts: Mount[]; folders: ChatFolder[] };
+
 export type Chat = {
   id: string;
   /** Only in memory: a chat of its own, or a question on the side of another one. */
   temporary: "" | "chat" | "aside";
   /** Of an agent: the chat it works for. */ parent_id: string | null;
+  workspace_id: string; mount_id: string | null; folder_id: string | null;
   created_at: number;
   /** Of an aside: the last message it took from the other chat. */ starts_after?: string;
   /** Why the queue waits. Empty when it does not. */

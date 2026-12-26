@@ -2,10 +2,10 @@
 
 A source of tools that wants this has two methods in place of `call`:
 
-    async def ask(self, call: Call) -> Ask | None    # Before the call. None: nothing to ask.
+    async def ask(self, call: Call) -> Ask | None    # Before the call. None: nothing to ask. A ToolError ends the call.
     async def run(self, call: Call) -> ToolResult    # `call.answers` holds what the user chose, by the id of the control.
 
-The user is then asked even when the tool is always allowed. The model never sees the controls and cannot fill them in.
+The user is then asked even when the tool is always allowed, unless `Ask.needed` is False. The model never sees the controls and cannot fill them in.
 `Ask.keep` stays on the server's side of the answer: what exactly was asked about, to compare with when the call runs.
 """
 
@@ -33,9 +33,12 @@ class Control:
 class Ask:
     text: str
     controls: list[Control] = field(default_factory=list)
-    kind: str = "access"  # Or "question": the answer is all there is, so the page shows no arguments.
+    kind: str = "access"  # "question": the answer is all there is, so the page shows no arguments. "change" and "command" show `diff` or `code`.
     details: list[str] = field(default_factory=list)  # Such as the folders it is about.
     keep: dict[str, Any] = field(default_factory=dict)
+    code: str = ""  # The command it is about.
+    diff: str = ""  # What would change.
+    needed: bool = True  # False: only shown when the user is asked about this tool anyway.
     always: bool = True  # Offers to allow the tool from now on.
 
     def shown(self) -> dict[str, Any]:

@@ -45,7 +45,11 @@ def get_settings(c: Conn) -> dict[str, Any]:
 def settings_for(c: Conn, chat_id: str) -> dict[str, Any]:
     """The settings as they count in one chat."""
     chat = get_chat(c, chat_id)
-    settings = {**get_settings(c), **{k: v for k, v in chat["overrides"].items() if k in CHAT_LEVEL}}
+    settings = get_settings(c)
+    place = c.execute("SELECT system_prompt FROM workspaces WHERE id = ?", (chat["workspace_id"],)).fetchone()
+    if place and place["system_prompt"] is not None:
+        settings["system_prompt"] = place["system_prompt"]
+    settings = {**settings, **{k: v for k, v in chat["overrides"].items() if k in CHAT_LEVEL}}
     return {**settings, "sampling": {**settings["sampling"], **chat["sampling"]}}
 
 
@@ -76,7 +80,9 @@ def put_value(c: Conn, key: str, value: Any) -> None:
 def image_folders(c: Conn, chat_id: str | None = None) -> list[str]:
     """Those allowed in general and those the user allowed in this chat, or in any chat."""
     own = get_value(c, "chat_folders", {})
-    return list(dict.fromkeys([*get_settings(c)["image_folders"], *(own.get(chat_id, []) if chat_id is not None else [f for some in own.values() for f in some])]))
+    # Those of a workspace are allowed to its chats.
+    mine = c.execute("SELECT path FROM mounts WHERE ?1 IS NULL OR workspace_id = (SELECT workspace_id FROM chats WHERE id = ?1)", (chat_id or None,))
+    return list(dict.fromkeys([*get_settings(c)["image_folders"], *(r["path"] for r in mine), *(own.get(chat_id, []) if chat_id is not None else [f for some in own.values() for f in some])]))
 
 
 def allow_folders(c: Conn, chat_id: str, folders: list[str]) -> None:
@@ -525,7 +531,7 @@ def branch_chat(c: Conn, message_id: str) -> dict[str, Any]:
 def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title: str) -> dict[str, Any]:
     chat = create_chat(c, title=title, **{k: source[k] for k in ("system_prompt", "model", "ui_mode", "sampling", "servers", "overrides")})
     # It goes on where that one was, and the start of its prompt may hold the day it began.
-    c.execute("UPDATE chats SET created_at = ? WHERE id = ?", (source["created_at"], chat["id"]))
+    c.execute("UPDATE chats SET created_at = ?, workspace_id = ?, mount_id = ?, folder_id = ? WHERE id = ?", (*(source[k] for k in ("created_at", "workspace_id", "mount_id", "folder_id")), chat["id"]))
     parent = None
     for old in path:
         status = "stopped" if old["status"] == "streaming" else old["status"]

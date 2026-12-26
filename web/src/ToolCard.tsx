@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from
 import { complete, Controls, Settled, startOf, TimeLeft, type Answers } from "./Asking";
 import { LinkedChats } from "./ChatLinks";
 import { draw } from "./Code";
+import { Diff } from "./Diff";
 import { useHighlight } from "./highlight";
 import { Icon } from "./icons";
 import { LibraryContext, WroteItem } from "./LibraryView";
@@ -89,7 +90,7 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
   const [always, setAlways] = useState<"" | "always" | "always_server">("");
   const [problem, setProblem] = useState("");
   const card = useRef<HTMLElement>(null);
-  const controls = part.ask?.controls ?? [], question = part.ask?.kind === "question";
+  const controls = part.ask?.controls ?? [], question = part.ask?.kind === "question", plain = part.ask?.kind === "change" || part.ask?.kind === "command";
   const [answers, setAnswers] = useState(() => startOf(controls));
   const ready = complete(controls, answers);
 
@@ -139,17 +140,19 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
         {part.ask && (
           <div className={`ask-tool ${part.ask.kind}`}>
             <p>{part.ask.text}</p>
+            {part.ask.kind === "command" && <pre className="ask-command" tabIndex={0} aria-label="Command">{part.ask.code}</pre>}
+            {part.ask.kind === "change" && <Diff text={part.ask.diff ?? ""} />}
             {part.ask.details.length > 0 && <ul>{part.ask.details.map((d) => <li key={d}><code>{d}</code></li>)}</ul>}
             <Controls controls={controls} answers={answers} onChange={(next) => { setProblem(""); setAnswers(next); }} />
           </div>
         )}
         {!question && <><div className="ask-title">
-          <strong>Arguments</strong>
+          {(!plain || edited !== null) && <strong>Arguments</strong>}
           <button type="button" className="link" onClick={() => { setProblem(""); setEdited(edited === null ? JSON.stringify(input, null, 2) : null); }}>
-            {edited === null ? "Edit" : "Undo edits"}
+            {edited !== null ? "Undo edits" : plain ? "Edit it" : "Edit"}
           </button>
         </div>
-        {edited === null ? <Arguments input={input} />
+        {edited === null ? !plain && <Arguments input={input} />
           : <textarea className="code" aria-label="Arguments" autoFocus spellCheck={false} value={edited} onChange={(e) => { setProblem(""); setEdited(e.target.value); }} />}</>}
         {reason === null && !question && !part.allowed && part.ask?.always !== false && (
           <div className="ask-always">
@@ -213,6 +216,7 @@ export function ToolCard({ part, onDecide, onCompose }: { part: ToolPart; onDeci
         {open && (
           <div className="tool-body">
             {part.data?.steps && <PlanList steps={part.data.steps} />}
+            {part.data?.diff !== undefined && <Diff text={part.data.diff} />}
             <Detail title="Arguments" preview={part.raw ?? JSON.stringify(input)} more={part.changed && <p className="hint">You changed these. The model had sent {JSON.stringify(part.args)}</p>}>
               {part.raw ? <pre tabIndex={0}>{part.raw}</pre> : <Arguments input={input} />}
             </Detail>

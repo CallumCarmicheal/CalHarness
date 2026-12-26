@@ -7,19 +7,19 @@ function Marked({ text, words }: { text: string; words: string[] }) {
   return text.split(pattern).map((piece, i) => (i % 2 ? <mark key={i}>{piece}</mark> : piece));
 }
 
-export function SearchResults({ query, onOpen }: { query: string; onOpen: (chatId: string, messageId?: string) => void }) {
+export function SearchResults({ query, workspace, onOpen }: { query: string; /** Only its chats. */ workspace: string; onOpen: (chatId: string, messageId?: string) => void }) {
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     let current = true;
     const timer = setTimeout(() => {
-      api<SearchHit[]>("GET", `/search?q=${encodeURIComponent(query)}`).then(
+      api<SearchHit[]>("GET", `/search?q=${encodeURIComponent(query)}&workspace=${workspace}`).then(
         (found) => { if (current) { setHits(found); setError(""); } },
         (e: Error) => { if (current) setError(e.message); },
       );
     }, 150);
     return () => { current = false; clearTimeout(timer); };
-  }, [query]);
+  }, [query, workspace]);
   const words = query.split(/\s+/).filter(Boolean);
   if (error) return <p className="hint search-empty">{error}</p>;
   if (!hits) return <ul />;

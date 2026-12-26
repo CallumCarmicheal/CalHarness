@@ -354,6 +354,38 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
   title, recap or suggestions, and is deleted with its chat.
 - `with_context` copies the chat up to the call. All that is above the task is then sent byte for byte as before, tools too, so LM Studio's cache is used again.
 
+## Workspaces
+
+`server/workspaces.py`, migration 018, `web/src/Workspaces.tsx` and `Sidebar.tsx`.
+
+- A workspace has chats, mounts (real folders) and folders (names that only sort chats). All chats started in the workspace `default`, which cannot be removed:
+  it takes the chats of a workspace that is.
+- A chat has `workspace_id`, `mount_id` and `folder_id`. `_place` makes them agree: the most exact one counts. Agents follow their chat when it moves.
+- A chat only knows of others in its workspace: `find`, `ask` and `send` go through `chat_tools.reachable`. The search beside the list does the same. The command
+  palette finds chats everywhere. The Library is shared by all workspaces.
+- System prompt: that of the chat, else of the workspace, else the general one (`store.settings_for`).
+- Pictures in a mount can be shown and looked at in chats of that workspace. `image_folders` in the settings still counts for all.
+- These tables are on the shared side of the database, so a chat that is not saved is in a workspace as well.
+
+## Files and commands
+
+`server/files.py`, source `files`. A chat whose workspace has no mounts gets no tools from it.
+
+How others do it (read on 27 Dec 2026: the pages on permissions and security of Claude Code and Codex, and that on MCP of LM Studio; the page of OpenCode was not
+found): Claude Code reads inside its folders without asking, asks for changes and commands, checks both the path and where a link leads, and has protected paths
+that are asked about even when edits are allowed. Codex relies on a sandbox of the operating system. We have no sandbox, so commands follow the strict way.
+
+- **Paths** start with the name of the mount. `resolve` refuses `..`, network paths, streams and device names, follows all links and then checks that the end is
+  inside the mount. A mount whose own path has become a link is left out. Walking through folders follows no links or junctions.
+- **Access per mount**: read, write, run. Read is the start. Only the tools that some mount allows are offered.
+- **Secrets**: `.env`, keys and the like are left out of a search, and reading one asks each time.
+- **Changes** show a difference first (`Ask.diff`). `keep.seen` has the hash of the file, and it is not written when the file is another one by then. The user can
+  always allow them (`Ask.needed=False`), but not in `.git`, `.vscode`, `.github` and others that programs run things from. A file keeps its encoding and line ends,
+  and is replaced in one step.
+- **Commands** are asked about every time, word for word, whatever the policy is. **They are not kept in the folder**: the page says so. They run in PowerShell or
+  bash without input or a window, with a time limit, and end with all they started when the time is over or the reply is stopped. Something that a command
+  deliberately leaves running is reported, not stopped.
+
 ## Documents and long texts
 
 - `server/documents.py` takes the text out of PDF (pypdf), Word, Excel and PowerPoint files (their XML, without a library). It is a text file from then on: the

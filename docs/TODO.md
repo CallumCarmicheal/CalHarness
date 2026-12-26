@@ -5,14 +5,9 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-### 7. Workspaces, folders and the tools that work in them
-One part, because the tools need the folders and the folders are of little use without the tools (the user, 26 Dec 2026). To be started without asking once
-the parts before it are done. Described in WORKSPACES.md.
-- Users and workspaces, and a folder tree for chats as in LM Studio, with nested chats. These folders only sort chats.
-- Folders of the drive that are mounted in a workspace (WORKSPACES.md, "Mounts").
-- Tools that work in the mounted folders: read a file, write or edit a file, search, run a command. Part of the app, beside the MCP servers.
-- First look at how OpenCode, Codex, Claude Code and LM Studio keep this safe. At least: only mounted folders, checked on the server; writing and
-  commands ask first; a difference to look at before a file is changed; a time limit and a stop for commands.
+### 7. Users (needs answers first)
+Workspaces, their folders and the tools for files and commands are built (27 Dec 2026, see ARCHITECTURE.md). What is left are users and signing in.
+WORKSPACES.md has the questions for the user under "Questions for the user". Without a second person it brings nothing, so it waits for those answers.
 
 ### 8. Other programs than LM Studio (stretch goal, the last part)
 Asked for on 26 Dec 2026, not needed soon.

@@ -11,7 +11,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any
 
-from . import store, temporary
+from . import store, temporary, workspaces
 from .agent import Agent
 from .asking import Call
 from .db import unsaved
@@ -36,8 +36,8 @@ QUESTION = (
 
 
 def reachable(c: sqlite3.Connection, chat: dict[str, Any]) -> set[str]:
-    """The saved chats this chat may know of. The one place for this limit, so that workspaces can narrow it."""
-    return {r["id"] for r in c.execute("SELECT id FROM chats")} - {chat["id"]}
+    """The saved chats this chat may know of. A workspace is the border, and this is the one place for it."""
+    return {r["id"] for r in c.execute("SELECT id FROM chats WHERE workspace_id = ?", (workspaces.of_chat(c, chat),))} - {chat["id"]}
 
 
 def _find(c: sqlite3.Connection, caller: dict[str, Any], id: Any) -> dict[str, Any]:
@@ -116,7 +116,7 @@ class ChatTools:
         def read(c):
             family = {r["id"] for r in c.execute("SELECT id FROM chats WHERE parent_id IN (?, ?) OR id = ?", (chat["id"], chat["parent_id"], chat["parent_id"]))}
             allowed = reachable(c, chat) - family  # They hold these words because of this very search.
-            return [hit for hit in search(c, query[:200]) if hit["chat_id"] in allowed][:FOUND]
+            return [hit for hit in search(c, query[:200], workspaces.of_chat(c, chat)) if hit["chat_id"] in allowed][:FOUND]
 
         found = await self.db.run(read)
         if not found:
@@ -189,7 +189,7 @@ class ChatTools:
                 fields = {k: chat[k] for k in ("system_prompt", "sampling", "servers", "overrides")}
                 fields = {**fields, "overrides": {**fields["overrides"], "live_html": False}, "ui_mode": "off", "title": title}
                 child = temporary.create(c, fields) if chat["temporary"] else store.create_chat(c, **fields)
-            c.execute("UPDATE chats SET parent_id = ? WHERE id = ?", (chat["id"], child["id"]))
+            c.execute("UPDATE chats SET parent_id = ?, workspace_id = ?, mount_id = ?, folder_id = ? WHERE id = ?", (chat["id"], *(chat[k] for k in workspaces.KEYS), child["id"]))
             store.update_chat(c, child["id"], {"model": run.message["model"]})
             reply = self.outbox.compose(c, child["id"], task, [note])
             # Its task is never forgotten, however long it works.
