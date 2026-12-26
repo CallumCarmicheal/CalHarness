@@ -148,7 +148,7 @@ Only the `workspace_id` column has to be right from step 1.
 
 ## Chats that reach each other
 
-Asked for on 26 Dec 2026, and can be built before the rest of this page. How it is done is a suggestion.
+Built on 27 Dec 2026, see ARCHITECTURE.md. What is left is the border: `reachable` in `server/chat_tools.py` has to look at the workspace.
 
 | Tool | Takes | Gives |
 |---|---|---|

@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { complete, Controls, Settled, startOf, TimeLeft, type Answers } from "./Asking";
+import { LinkedChats } from "./ChatLinks";
 import { draw } from "./Code";
 import { useHighlight } from "./highlight";
 import { Icon } from "./icons";
@@ -229,6 +230,7 @@ export function ToolCard({ part, onDecide, onCompose }: { part: ToolPart; onDeci
       )}
       <ToolImages part={part} />
       <WroteItems parts={[part]} />
+      <LinkedChats parts={[part]} />
     </>
   );
 }

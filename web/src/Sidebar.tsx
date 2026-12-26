@@ -1,4 +1,5 @@
-import { Fragment, useContext, useEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { nested } from "./ChatLinks";
 import { MenuContext } from "./ContextMenu";
 import { SearchResults } from "./SearchResults";
 import type { Chat, Model } from "./types";
@@ -35,6 +36,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
     return () => clearInterval(timer);
   }, []);
   const picker = useRef<HTMLInputElement>(null);
+  const rows = useMemo(() => nested(chats, current), [chats, current]);
   const finish = (chat: Chat, value: string) => {
     setRenaming(null);
     if (value.trim() && value.trim() !== chat.title) onRename(chat, value.trim());
@@ -55,10 +57,10 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
       <input type="search" aria-label="Search chats" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); } }} /></div>
       {query.trim() ? <SearchResults query={query.trim()} onOpen={onOpen} /> : <ul>
-        {chats.map((chat, i) => (
+        {rows.map(({ chat, inner }, i) => (
           <Fragment key={chat.id}>
-          {grouped && groupOf(chat) !== (i ? groupOf(chats[i - 1]) : null) && <li className="group-name">{groupOf(chat)}</li>}
-          <li className={chat.id === current ? "current" : ""} {...cardOf(chat)} onContextMenu={(e) => { hideCard(); openMenu(e, [
+          {grouped && !inner && groupOf(chat) !== (i ? groupOf(rows.slice(0, i).findLast((r) => !r.inner)!.chat) : null) && <li className="group-name">{groupOf(chat)}</li>}
+          <li className={`${chat.id === current ? "current" : ""} ${inner ? "agent" : ""}`} {...cardOf(chat)} onContextMenu={(e) => { hideCard(); openMenu(e, [
             { label: "Open", icon: "chats", onSelect: () => onOpen(chat.id) },
             chat.temporary ? { label: "Keep this chat", icon: "save", onSelect: () => onKeep(chat) } : { label: chat.pinned ? "Unpin" : "Pin", icon: "pin", onSelect: () => onPin(chat) },
             "line",
@@ -83,6 +85,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
                   aria-describedby={card?.id === chat.id ? "chat-card" : undefined} onClick={() => onOpen(chat.id)} onDoubleClick={() => setRenaming(chat.id)}>
                   {chat.running && <span className={chat.needs_answer ? "running-dot asks" : "spinner"} role="img"
                     aria-label={chat.needs_answer ? "Needs your answer" : "Replying"} />}
+                  {inner && !chat.running && <Icon name="robot" size={14} />}
                   <span>{chat.title}</span>
                 </button>
                 <time dateTime={new Date(chat.updated_at).toISOString()}>{chatAge(chat.updated_at)}</time>

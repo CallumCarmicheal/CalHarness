@@ -22,7 +22,7 @@ export type ToolPart = {
   answers?: Record<string, string | string[] | boolean>;
   /** When the time to answer is over, and how many seconds there were. */ until?: number; limit?: number;
   /** Nobody answered in time. */ late?: boolean;
-  /** What the tool keeps for the page. */ data?: { steps?: PlanStep[]; /** A file in the Library. */ item?: { id: string; path: string } };
+  /** What the tool keeps for the page. */ data?: { steps?: PlanStep[]; /** A file in the Library. */ item?: { id: string; path: string }; /** The other chat this is about. */ chat?: { id: string; title: string; agent?: boolean } };
   /** The user always allows this tool, and is only asked because of `ask`. */ allowed?: boolean;
   result?: string;
   /** The real result, when the user has edited it. */
@@ -36,9 +36,9 @@ export type FilePart = { type: "file"; name: string; text: string };
 export type Attachment = (ImagePart | FilePart) & { /** Stays the same for good. Older files have none. */ id?: string };
 export type AskControl = { id: string; kind: "choice" | "choices" | "text" | "switch"; label: string; options: { value: string; label: string; hint?: string }[]; other: boolean; default: unknown; required: boolean };
 /** A message that waits for the reply before it. */
-export type Queued = { id: string; text: string; attachments: Attachment[]; created_at: number };
+export type Queued = { id: string; text: string; attachments: Attachment[]; created_at: number; /** The chat whose model wrote it. */ from?: ContextPart["from"] | null };
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
-export type ContextPart = { type: "context"; text: string; at?: number; /** Only for the model. */ quiet?: boolean };
+export type ContextPart = { type: "context"; text: string; at?: number; /** Only for the model. */ quiet?: boolean; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat" } };
 export type Part = TextPart | ToolPart | Attachment | ContextPart;
 
 /** Something a plugin made from a reply. */
@@ -105,6 +105,8 @@ export type Chat = {
   id: string;
   /** Only in memory: a chat of its own, or a question on the side of another one. */
   temporary: "" | "chat" | "aside";
+  /** Of an agent: the chat it works for. */ parent_id: string | null;
+  created_at: number;
   /** Of an aside: the last message it took from the other chat. */ starts_after?: string;
   /** Why the queue waits. Empty when it does not. */
   queue_paused: "" | "user" | "stopped" | "error" | "restart";

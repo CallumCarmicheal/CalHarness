@@ -87,6 +87,7 @@ export function QueueList({ queue, running, onError }: Omit<Props, "chat">) {
                 onDragEnd={() => { setDragged(null); setOver(null); }}>{i + 1}</span>
               <div className="queued" title={item.text}>
                 {item.text.trim() && <p>{item.text}</p>}
+                {item.from && <small><Icon name="chats" size={12} /> From {item.from.title}</small>}
                 {!!item.attachments.length && <small><Icon name="clip" size={12} /> {item.attachments.map((f) => f.name || "Image").join(", ")}</small>}
               </div>
               <span className="queue-tools">

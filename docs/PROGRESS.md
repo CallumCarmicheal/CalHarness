@@ -28,6 +28,7 @@
 - [x] Library (27 Dec 2026): a file system of the app's own for the user and the model, with versions, search, attached files, deleting that can be undone. Also a
   plan the model keeps above the message box, and the "New" line goes with a click. Both were tried on the real model.
 - [x] Knowledge Base (27 Dec 2026): marked folders of the Library that the model searches by sections and opens in parts, also usable for skills.
+- [x] Chats that work together (27 Dec 2026): find, ask and send to other chats, and agents that are seen below their chat.
 - [ ] More refining of the interface with the user, until they like it.
 - [ ] Stage 6: users and workspaces. **Only described (WORKSPACES.md). Wait for the user.**
 - [ ] Stage 7. Already done early: `start.bat`, `start.sh`, Host/Origin/CSP checks.

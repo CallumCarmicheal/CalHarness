@@ -1,0 +1,161 @@
+"""Chats that reach each other, and agents."""
+
+from __future__ import annotations
+
+import json
+import time
+
+import pytest
+
+from .conftest import path_of, text_of
+from .test_asking import answer, asked, call, end, waiting
+
+
+@pytest.fixture
+def chats(client):
+    client.call("PATCH", "/api/servers/chats", {"enabled": True})
+    client.call("PATCH", "/api/settings", {"ui_mode": "off"})
+    for tool in ("find", "ask", "send"):
+        client.call("PUT", "/api/permissions", {"server": "chats", "tool": tool, "policy": "allow"})
+    return client
+
+
+def tool_of(client, where, name, **args):
+    client.send(where, call(f"chats__{name}", **args))
+    return next(p for p in path_of(client.state(where))[-1]["parts"] if p["type"] == "tool")
+
+
+def agents(client, chat):
+    return [c for c in client.call("GET", "/api/chats") if c["parent_id"] == chat]
+
+
+def said(request):
+    return json.dumps(request["messages"], ensure_ascii=False)
+
+
+def test_find_and_ask(chats, requests):
+    old, chat = chats.new_chat(), chats.new_chat()
+    chats.send(old, "the submarine is yellow")
+    before = chats.state(old)
+    found = tool_of(chats, chat, "find", query="submarine")["result"]
+    assert f"(id {old[:8]}, last used 20" in found and "User: the submarine is yellow" in found
+    assert "No other chat" in tool_of(chats, chat, "find", query="zeppelin")["result"]
+    part = tool_of(chats, chat, "ask", chat=old[:8], question="what colour?")
+    assert part["result"].endswith("You said: what colour?") and part["data"]["chat"]["id"] == old
+    asked_with = next(r for r in requests if "what colour?" in said(r) and "submarine" in said(r) and "has a question about this chat" in said(r))
+    assert "tools" not in asked_with
+    assert chats.state(old)["messages"] == before["messages"]
+    for wrong in (chat, "ffffffff", old[:4], ""):
+        assert "There is no chat" in tool_of(chats, chat, "ask", chat=wrong, question="x")["result"]
+    assert "Nothing was said" in tool_of(chats, chat, "ask", chat=chats.new_chat(), question="x")["result"]
+
+
+def test_other_chats_are_only_read_when_the_user_allows_it(client):
+    client.call("PATCH", "/api/servers/chats", {"enabled": True})
+    chat = client.new_chat()
+    part = asked(client, chat, call("chats__find", query="x"))
+    answer(client, chat, part, "deny")
+    end(client, chat)
+
+
+def test_sending(chats, requests):
+    there, chat = chats.new_chat(), chats.new_chat()
+    chats.send(there, "hello")
+    part = tool_of(chats, chat, "send", chat=there, message="news for you")
+    assert part["result"].startswith("Sent to")
+    chats.wait(there)
+    question, reply = path_of(chats.state(there))[-2:]
+    came = next(p["from"] for p in question["parts"] if p.get("from"))
+    assert came["chat"] == chat and came["kind"] == "chat" and came["hops"] == 1 and text_of(reply) == "You said: news for you"
+    assert "not by the user" in said(requests[-1])
+    # While it writes, the message waits, and says where it is from.
+    chats.send(there, "slow " + "word " * 60, wait=False)
+    assert "waits for its turn" in tool_of(chats, chat, "send", chat=there, message="later")["result"]
+    queued = chats.state(there)["queue"][0]
+    assert queued["from"]["chat"] == chat and queued["attachments"] == []
+    chats.call("PATCH", f"/api/queue/{queued['id']}", {"text": "changed", "attachments": []})
+    chats.call("POST", f"/api/chats/{there}/stop")
+    chats.call("POST", f"/api/queue/{queued['id']}/send")
+    chats.wait(there)
+    assert next(p["from"]["chat"] for p in path_of(chats.state(there))[-2]["parts"] if p.get("from")) == chat
+
+
+def test_chats_cannot_keep_each_other_busy(chats):
+    ids = [chats.new_chat() for _ in range(2)]
+    # Each is told to send on what it gets: the message is itself a call.
+    text = "stop here"
+    for i in range(5):
+        text = call("chats__send", chat=ids[i % 2], message=text)
+    chats.send(ids[1], text)
+    deadline = time.time() + 20
+    while time.time() < deadline and not any("without the user" in json.dumps(chats.state(i)["messages"]) for i in ids):
+        time.sleep(0.2)
+    assert sum(m["role"] == "user" for i in ids for m in chats.state(i)["messages"]) == 4
+
+
+def test_an_agent_does_a_task(chats, requests):
+    chat = chats.new_chat()
+    chats.send(chat, "secret 42")
+    chats.call("PATCH", "/api/settings", {"tool_timeout": 1})  # That is not for agents.
+    part = tool_of(chats, chat, "run_agent", task="slow work")
+    assert part["status"] == "done" and part["result"].startswith("You said: slow work")
+    mine = agents(chats, chat)[0]
+    assert part["data"]["chat"] == {"id": mine["id"], "title": "slow work", "agent": True}
+    asked_with = next(r for r in requests if "You are an agent" in said(r))
+    assert "secret 42" not in json.dumps(asked_with["messages"][1:]).split("</context>")[-1] and len(asked_with["messages"]) == 2
+    task = path_of(chats.state(mine["id"]))[0]
+    assert task["pinned"] and mine["ui_mode"] == "off"
+    # It cannot start others, and goes with its chat.
+    chats.call("PATCH", "/api/settings", {"tool_timeout": 60})
+    nested = tool_of(chats, chat, "run_agent", task=call("chats__run_agent", task="more"))
+    assert "cannot start another one" in nested["result"] and len(agents(chats, chat)) == 2
+    chats.call("DELETE", f"/api/chats/{chat}")
+    chats.call("GET", f"/api/chats/{mine['id']}", expect=404)
+
+
+def test_an_agent_with_the_whole_chat(chats, requests):
+    chat = chats.new_chat()
+    chats.send(chat, "secret 42")
+    chats.send(chat, f"{call('chats__find', query='nothing')} >> {call('chats__run_agent', task='sum up', with_context=True).removeprefix('call ')}")
+    child = next(r for r in requests if "You are an agent" in said(r))
+    mother = next(r for r in requests if r is not child and "You are an agent" not in said(r) and len(r["messages"]) > 5)
+    # The same beginning, so the model does not read it again.
+    n = len(child["messages"]) - 1
+    assert "secret 42" in said(child) and child["tools"] == mother["tools"] and n >= 5
+    assert child["messages"][:n] == mother["messages"][:n]
+    assert "sum up" in path_of(chats.state(chat))[-1]["parts"][1]["result"]
+
+
+def test_stopping_and_asking(chats):
+    chat = chats.new_chat()
+    chats.send(chat, call("chats__run_agent", task="slow work"), wait=False)
+    from .test_compaction import wait_for
+    mine = wait_for(lambda: next((c for c in agents(chats, chat) if c["running"]), None), "the agent")
+    # The page can already show it.
+    assert path_of(chats.state(chat))[-1]["parts"][0]["data"]["chat"]["id"] == mine["id"]
+    chats.call("POST", f"/api/chats/{chat}/stop")
+    assert not chats.state(mine["id"])["running"]
+    # When the user stops only the agent, its chat goes on.
+    chats.send(chat, call("chats__run_agent", task="slow work"), wait=False)
+    other = wait_for(lambda: next((c for c in agents(chats, chat) if c["running"]), None), "the agent")
+    chats.call("POST", f"/api/chats/{other['id']}/stop")
+    assert "The user stopped the agent" in end(chats, chat)
+    # What it wants to do is asked about in its own chat.
+    chats.call("PUT", "/api/permissions", {"server": "chats", "tool": "find", "policy": "ask"})
+    chats.send(chat, call("chats__run_agent", task=call("chats__find", query="x")), wait=False)
+    third = wait_for(lambda: next((c for c in agents(chats, chat) if c["needs_answer"]), None), "the question")
+    answer(chats, third["id"], waiting(chats, third["id"]))
+    assert "No other chat" in end(chats, chat)
+
+
+def test_in_a_chat_that_is_not_saved(chats):
+    saved = chats.new_chat()
+    chats.send(saved, "the submarine")
+    chat = chats.call("POST", "/api/chats", {"temporary": True})["id"]
+    assert "cannot send" in tool_of(chats, chat, "send", chat=saved, message="x")["result"]
+    assert saved[:8] in tool_of(chats, chat, "find", query="submarine")["result"]
+    assert tool_of(chats, chat, "run_agent", task="work")["result"] == "You said: work"
+    mine = agents(chats, chat)[0]
+    assert mine["temporary"] == "chat"
+    chats.call("POST", f"/api/chats/{chat}/keep")
+    assert agents(chats, chat)[0]["temporary"] == "" and len(chats.state(mine["id"])["messages"]) == 2

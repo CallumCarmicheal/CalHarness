@@ -58,3 +58,5 @@ def keep(c: sqlite3.Connection, chat_id: str) -> None:
         title = " ".join(text.split())
         c.execute("UPDATE disk.chats SET title = ?, title_auto = ? WHERE id = ?", (store.short_title(title) or "New chat", 2 if title else 1, chat_id))
     c.execute("DELETE FROM main.chats WHERE id = ?", (chat_id,))
+    for agent in c.execute("SELECT id FROM main.chats WHERE parent_id = ?", (chat_id,)).fetchall():
+        keep(c, agent["id"])

@@ -1,4 +1,5 @@
 import { memo, useContext, useEffect, useState, type ReactNode } from "react";
+import { FromChat } from "./ChatLinks";
 import { MenuContext } from "./ContextMenu";
 import type { Appearance } from "./appearance";
 import { Asked } from "./Asked";
@@ -120,6 +121,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
 
   const show = (part: Part, i: number): ReactNode => {
     if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} summary={part.summary} live={live && i === lastPart && part.seconds === undefined} look={thinking} />;
+    if (part.type === "context" && part.from) return <FromChat key={i} from={part.from} />;
     if (part.type === "context" && !part.at && !part.quiet) return <details key={i} className="aside"><summary>Sent with the button</summary><div>{part.text}</div></details>;
     if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, answer) => actions.decide(message.chat_id, call, answer)} onCompose={actions.compose} />;
     if (part.type !== "text") return null;

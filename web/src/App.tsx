@@ -37,6 +37,7 @@ import { activePath, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
 import type { Message, Attachment, Chat, ChatSize, Settings, Status, Plugin, PluginList } from "./types";
 import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
+import { ChatsContext } from "./ChatLinks";
 import { LibraryContext, LibraryView } from "./LibraryView";
 import { PlanBar, planOf } from "./PlanBar";
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
@@ -142,6 +143,7 @@ export function App() {
 
   const { state, online, visible } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); } });
 
+  const chatsForLinks = useMemo(() => ({ chats, open: (id: string) => open(id), reload: loadChats }), [chats, loadChats]);
   // Only the reply that is being written can have a question.
   const asks = state?.running ? state.messages.find((m) => m.id === state.running)?.parts.find((p) => p.type === "tool" && p.status === "approval") : undefined;
   useAttention(chats, chatId, asks?.type === "tool" ? asks.call_id : null, settings?.attention_sound ?? false, (id) => void openHit(id));
@@ -189,6 +191,7 @@ export function App() {
   const seenLine = useMemo(() => ({ at: seenAt, onDismiss: () => { setMark(null); if (chatId) saveSeen(chatId, seenIn(pathNow.current)); } }), [seenAt, chatId]);
   const lookForScripts = useMemo(() => ({ chartColours: charts(look), dark: isDark(look), wrapCode: look.wrapCode, setWrapCode: (on: boolean) => wrapRef.current(on) }), [look, systemDark]);
   // A reply in another chat finishes without an event here.
+  const mother = chats.find((c) => c.id === state?.chat.parent_id);
   const othersRunning = chats.some((c) => c.running && c.id !== chatId);
   useEffect(() => {
     if (!othersRunning) return;
@@ -473,7 +476,7 @@ export function App() {
   }, [running, path, actions, stop, newChat, monitor, palette]);
 
   const removeChat = (c: Chat) => setConfirm({
-    title: "Delete this chat?", action: "Delete", text: `“${c.title}” and all its versions are deleted. This cannot be undone.`,
+    title: "Delete this chat?", action: "Delete", text: `“${c.title}” and all its versions are deleted${chats.some((k) => k.parent_id === c.id) ? ", and so are the chats of its agents" : ""}. This cannot be undone.`,
     run: () => void attempt(api("DELETE", `/chats/${c.id}`).then(() => { if (c.id === chatId) open(null); loadChats(); })),
   });
   const toggleMonitor = () => { if (monitor) open(chatId); else { location.hash = "/monitor"; setMonitor(true); if (narrow()) setSidebarOpen(false); } };
@@ -581,6 +584,7 @@ export function App() {
               </>
             )}
             <h1>{state?.chat.title ?? (loading ? "" : temporary ? "New temporary chat" : "New chat")}</h1>
+            {mother && <button type="button" className="from-chat" title="An agent that works for this chat" onClick={() => open(mother.id)}><Icon name="robot" size={14} />Agent of {mother.title}</button>}
             {state?.chat.temporary && <span className="unsaved" title="This chat is gone when CalHarness closes"><Icon name="ghost" size={14} />Not saved<button type="button" disabled={running} onClick={() => void keepChat(state.chat.id)}>Keep</button></span>}
             {!chatId && <IconButton icon="ghost" size={17} label="Temporary chat, not saved" className="ghost" aria-pressed={temporary} onClick={() => { setTemporary(!temporary); document.getElementById("composer")?.focus(); }} />}
             {state && <Menu icon="more" label="Chat menu" size={18} items={[
@@ -592,7 +596,7 @@ export function App() {
             ]} />}
           </header>
       <main>
-        <AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
+        <ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
         <div className="conversation">
           {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}
           {online && status && !status.connected && (
@@ -649,7 +653,7 @@ export function App() {
           </div>
         </div>
 
-        </LibraryContext.Provider></AskContext.Provider>
+        </LibraryContext.Provider></AskContext.Provider></ChatsContext.Provider>
 
         {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={() => setView(null)} />}
         {shownView && (

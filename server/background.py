@@ -57,6 +57,8 @@ class Background:
             self.agent.publish(chat_id, {"type": "working", "working": self.work_of(chat_id)})
 
     async def _work(self, chat_id: str, message_id: str) -> None:
+        if (await self.db.run(store.get_chat, chat_id))["parent_id"]:
+            return  # An agent. The chat it works for needs the model now.
         for job in (self._title, self._suggest, self._compact, self._summaries):  # Those that need the chat in the model's cache come first.
             try:
                 await job(chat_id, message_id)

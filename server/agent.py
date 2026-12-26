@@ -635,14 +635,18 @@ class Agent:
     async def _run_call(self, run: Run, request: Request, part: dict[str, Any]) -> None:
         part["status"] = "running"
         await self._show(run, part)
+        async def tell(data: Any) -> None:
+            part["data"] = data
+            await self._show(run, part)
+
         started, seconds, whole = time.monotonic(), request.settings["tool_timeout"], False
         try:
             source = request.own.get(part["server"]) or self.sources.get(part["server"])
             if not source:
                 raise ToolError(f"The server {part['server']} was turned off.")
-            async with asyncio.timeout(seconds):
+            async with asyncio.timeout(None if getattr(source, "patient", False) else seconds):
                 if hasattr(source, "run"):
-                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}, lambda: self._room(run, request), last_data(run.parts, part["server"]) or request.data.get(part["server"])))
+                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}, lambda: self._room(run, request), tell, last_data(run.parts, part["server"]) or request.data.get(part["server"])))
                 else:
                     result = await source.call(part["tool"], part["input"])
             whole = result.whole

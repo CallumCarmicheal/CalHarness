@@ -342,6 +342,18 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
   at the top of the file, so a SKILL.md works as it is. A change to them makes the model read the chat again.
 - The model is asked about before it writes to one, every time: other chats rely on it.
 
+## Chats that reach each other, and agents
+
+- `server/chat_tools.py`, four tools: `find`, `ask`, `send` and `run_agent`. The first three touch other chats of the user, so they ask first as all tools do.
+- `reachable` is the one place that says which chats a chat may know of. Workspaces will narrow it there. Any other id gets the answer of one that does not exist.
+- **ask** sends one request with the other chat's history and one question at its end, with the model of the caller, so that none is loaded for it. Nothing is saved.
+- **send** goes through the queue of the other chat. The message has a `context` part with `from`: the model there reads that the user did not write it, and the page
+  shows where it came from. `from.hops` counts turns that chats started in each other. After three, only the user can go on.
+- **An agent** is a chat with `parent_id`, with the settings and tools of its chat, and its task pinned. It is started as any reply, and the call waits for it
+  (`patient`: no limit for tools there). Stopping the caller stops it. What it asks the user is asked in its own chat. It starts no agents itself, gets no
+  title, recap or suggestions, and is deleted with its chat.
+- `with_context` copies the chat up to the call. All that is above the task is then sent byte for byte as before, tools too, so LM Studio's cache is used again.
+
 ## Settings before the start, and releases
 - `.env` in the main folder: `CALHARNESS_PORT` and `CALHARNESS_DATA`. What the start itself sets counts more. `.env.example` is the version for others.
 - `publish.bat` builds the page and runs `scripts/publish.py`, which packs a fixed list of files into `release/CalHarness-<version>-<commit>.zip`, with its files at

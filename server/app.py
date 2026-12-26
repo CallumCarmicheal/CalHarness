@@ -28,7 +28,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, context, library, lmstudio_chat, mcp_config, media, outbox, store, temporary, transfer
+from . import attachments, chat_tools, context, library, lmstudio_chat, mcp_config, media, outbox, store, temporary, transfer
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -117,7 +117,8 @@ class Api:
         self.sources = Sources(self.db, config)
         self.agent = Agent(self.db, self.llm, self.sources, config.media_dir)
         self.outbox = outbox.Outbox(self.agent, lambda c, chat_id, text, files: self._compose(c, chat_id, text, files, store.get_chat(c, chat_id)["active_leaf_id"]))
-        self.agent.queue_of, self.agent.after_reply = outbox.listed, self.outbox.after_reply
+        self.sources.builtin[chat_tools.ID] = chat_tools.ChatTools(self.agent, self.outbox)
+        self.agent.queue_of, self.agent.after_reply = outbox.shown, self.outbox.after_reply
         home, lms = config.lm_home, "lms.exe" if sys.platform == "win32" else "lms"
         self.monitor = self.llm.monitor = Monitor(home and home / "server-logs", home and home / "bin" / lms, self._loaded_models)
         self.plugins = Plugins(self.db, config, self.agent.publish_state)
@@ -262,9 +263,13 @@ class Api:
             await self.agent.background.give_up(chat_id)
             self.agent.background.stop(chat_id)
             with unsaved():
+                agents = await self.db.run(chat_tools.children, chat_id)
+                for id in agents:
+                    self.agent.ensure_idle(id)
                 await self.db.run(temporary.keep, chat_id)
         with unsaved(False):
-            await self.db.run(library.adopt_chat, self.config.library_dir, self.config.media_dir, chat_id)
+            for id in (chat_id, *agents):
+                await self.db.run(library.adopt_chat, self.config.library_dir, self.config.media_dir, id)
             await self.agent.publish_state(chat_id)
             return JSONResponse(await self.db.run(store.get_chat, chat_id))
 
@@ -279,6 +284,9 @@ class Api:
 
     async def delete_chat(self, request: Request) -> Response:
         chat_id = request.path_params["id"]
+        await self.agent.stop(chat_id)  # So that it starts no new agent.
+        for agent in await self.db.run(chat_tools.children, chat_id):
+            await self._end_chat(agent)
         await self._end_chat(chat_id)
         with unsaved():
             for aside in await self.db.run(temporary.asides, chat_id):

@@ -31,6 +31,11 @@ def listed(c: sqlite3.Connection, chat_id: str) -> list[dict[str, Any]]:
     return [_row(r) for r in c.execute("SELECT id, text, attachments, created_at FROM queue WHERE chat_id = ? ORDER BY position", (chat_id,))]
 
 
+def shown(c: sqlite3.Connection, chat_id: str) -> list[dict[str, Any]]:
+    """For the page. What the app itself added to a message is not a file, and says at most where it came from."""
+    return [{**r, "attachments": [p for p in r["attachments"] if p["type"] != "context"], "from": next((p["from"] for p in r["attachments"] if p.get("from")), None)} for r in listed(c, chat_id)]
+
+
 def _get(c: sqlite3.Connection, item: str) -> dict[str, Any]:
     row = c.execute("SELECT * FROM queue WHERE id = ?", (item,)).fetchone()
     if not row:
@@ -72,7 +77,7 @@ class Outbox:
     async def change(self, item: str, text: str | None, files: list[dict[str, Any]] | None, before: str | None, move: bool, editing: bool | None) -> None:
         def work(c):
             row = _get(c, item)
-            new_text, new_files = row["text"] if text is None else text, row["attachments"] if files is None else files
+            new_text, new_files = row["text"] if text is None else text, row["attachments"] if files is None else [*(p for p in row["attachments"] if p["type"] == "context"), *files]
             if not new_text.strip() and not new_files:
                 raise store.Invalid("A queued message needs text or a file")
             c.execute("UPDATE queue SET text = ?, attachments = ? WHERE id = ?", (new_text, json.dumps(new_files, ensure_ascii=False), item))

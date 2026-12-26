@@ -123,6 +123,8 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 .sidebar li.group-name { padding: 18px 9px 5px; color: var(--muted); font-size: 0.8rem; }
 .sidebar li.group-name:first-child { padding-top: 2px; }
 .sidebar li:not(.group-name, .hit):is(:hover, :focus-within, .current) { background: var(--hover); }
+.sidebar li.agent { margin-left: 16px; color: var(--muted); }
+.sidebar li.agent svg { flex: none; }
 .sidebar li input { flex: 1; margin: 1px; padding: 3px 8px; }
 .chat-link { flex: 1; display: flex; align-items: center; gap: 7px; min-width: 0; padding: calc(5px * var(--gap)) 9px; border: 0; background: none; text-align: left; }
 .chat-link:hover:not(:disabled) { background: none; }
@@ -440,6 +442,10 @@ dl { display: grid; gap: 7px; margin: 0; }
 .library-edit { display: grid; }
 .library-edit textarea { min-height: min(60dvh, 700px); resize: vertical; }
 .library-edit .editor-buttons { margin: 0; padding: 10px 0; border: 0; border-radius: 0; background: none; }
+.wrote-item .running-dot, .wrote-item .spinner { flex: none; }
+.from-chat { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 0; border: 0; background: none; color: var(--muted); font-size: var(--small); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.from-chat:hover:not(:disabled) { background: none; color: var(--accent); }
+.from-chat svg { flex: none; }
 .wrote-items { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .wrote-item { display: inline-flex; align-items: center; gap: 11px; max-width: 100%; padding: 8px 14px 8px 11px; border-color: var(--line); background: var(--raised); text-align: left; }
 .wrote-item svg { flex: none; color: var(--accent); }
@@ -1169,7 +1175,7 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
 .marks i.kept, .jump li.kept i { background-image: linear-gradient(var(--kept), var(--kept)); }
 .marks i.kept:not(.on) { opacity: 0.95 !important; }
 .jump li.kept i { background-color: var(--kept); }
-.kept-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.kept-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; list-style: none; }
 .kept-list li { display: flex; align-items: center; }
 .kept-list li > button:first-child { flex: 1; min-width: 0; padding: 4px 6px; border: 0; background: none; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kept-list li > button:first-child:hover { background: var(--hover); }

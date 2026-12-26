@@ -137,7 +137,7 @@ def test_servers_can_be_managed(page, client):
     expect(dialog.locator(".made-server")).to_contain_text("no-such-program")
     page.screenshot(path=SHOTS / "server-command.png")
     dialog.get_by_role("button", name="Add", exact=True).click()
-    expect(dialog.locator("[data-server]")).to_have_count(6)
+    expect(dialog.locator("[data-server]")).to_have_count(7)
 
 
 def test_tools_for_one_chat(tools, client, requests):

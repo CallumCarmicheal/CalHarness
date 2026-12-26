@@ -5,20 +5,6 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-### 3. Chats that work together, and sub-agents
-Asked for on 26 Dec 2026 as part of the library. Design in WORKSPACES.md, "Chats that reach each other".
-- **Find a chat**: search by words, get ids and titles back.
-- **Ask a chat**: like asking a sub-agent. It gets that chat's context and one question, and one answer comes back. The asked chat itself is not changed.
-- **Send to a chat**: starts one turn there, as if the user had sent it. The message shows which chat it came from.
-- **Sub-agents**: the model starts a chat of its own for a task and gets the result.
-- **See them**: under their parent in the chat list, and as a card in the parent with the state, that opens the chat.
-- **Never beyond the current workspace.** Workspaces do not exist yet, so all chats count as one; each function takes the limit from one place on the
-  server, so that it holds when they come. A workspace will belong to a user.
-- **A one-off question agent** (26 Dec 2026): the model gives a small agent one question, for example to search the Knowledge Base, and gets only its answer.
-  A flag `with_context` lets it start from the whole chat as it stands: the notes of the last compaction and the messages after them. Without it, it starts empty.
-  When it starts with context, the beginning of its request is the same as the chat's, so LM Studio's cache can be used again.
-- Such an agent may compact when it gets long. **Its question is pinned** (`messages.pinned`), so it never forgets what it has to answer.
-
 ### 4. Controls for the model in LM Studio
 - Load and unload from the app, with context length, batch size, flash attention, experts and where the KV cache lives
   (`POST /api/v1/models/load` and `/unload`). Show what a loaded model was given.
