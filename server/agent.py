@@ -7,7 +7,7 @@ import logging
 import time
 import uuid
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -114,6 +114,8 @@ class Agent:
     def __init__(self, db: Database, llm: LMStudio, sources: Sources, media_dir: Path):
         self.db, self.llm, self.sources, self.media_dir = db, llm, sources, media_dir
         self.plugin_prompts = lambda chat: ""  # Set by the app.
+        self.queue_of: Callable[..., list[dict[str, Any]]] = lambda c, chat_id: []  # Also set by the app, as is the next one.
+        self.after_reply: Callable[[str, str], Awaitable[bool]] | None = None
         self.models: dict[str, dict[str, Any]] = {}  # Last known, by id.
         self.runs: dict[str, Run] = {}
         self.background = Background(self)
@@ -126,15 +128,15 @@ class Agent:
         """The whole chat, with the live reply laid over the last saved one."""
 
         def read(c):
-            return store.get_chat(c, chat_id), store.list_messages(c, chat_id)
+            return store.get_chat(c, chat_id), store.list_messages(c, chat_id), self.queue_of(c, chat_id)
 
-        chat, messages = await self.db.run(read)
+        chat, messages, queue = await self.db.run(read)
         run = self.runs.get(chat_id)
         if run:
             for message in messages:
                 if message["id"] == run.message_id:
                     message.update(parts=[dict(p) for p in run.parts], status="streaming", phase=run.phase, **({"reading": run.reading} if run.reading else {}))
-        return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None}
+        return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None, "queue": queue}
 
     def publish(self, chat_id: str, event: dict[str, Any]) -> None:
         for queue in self.subscribers.get(chat_id, ()):
@@ -233,13 +235,19 @@ class Agent:
             log.exception("Could not save the reply")
         finally:
             self.runs.pop(run.chat_id, None)
+        went_on = False
         try:
-            await self.publish_state(run.chat_id)
+            try:
+                went_on = bool(self.after_reply) and await self.after_reply(run.chat_id, outcome["status"])
+            except (Busy, asyncio.CancelledError):
+                pass  # Someone else was faster, or the server closes.
+            if not went_on:
+                await self.publish_state(run.chat_id)
         except store.NotFound:
             return
         if run.notice:
             self.publish(run.chat_id, {"type": "notice", "message_id": run.message_id, "text": run.notice})
-        if outcome["status"] == "done" and run.chat_id not in self.runs:
+        if outcome["status"] == "done" and not went_on and run.chat_id not in self.runs:
             self.background.start(run.chat_id, run.message_id)
 
     # --- writing ----------------------------------------------------------

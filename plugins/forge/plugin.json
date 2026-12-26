@@ -15,11 +15,11 @@
     { "labels": ["forgeui.negative", "imagegen.negative"], "title": "Negative prompt" }
   ],
   "settings": [
-    { "key": "url", "group": "Connection", "label": "Forge address", "type": "text", "default": "http://127.0.0.1:7860" },
-    { "key": "width", "group": "Image", "label": "Width", "type": "number", "default": 1024 },
-    { "key": "height", "group": "Image", "label": "Height", "type": "number", "default": 1024 },
-    { "key": "steps", "group": "Image", "label": "Steps", "type": "number", "default": 25 },
-    { "key": "cfg", "group": "Image", "label": "CFG scale", "type": "number", "default": 6 },
+    { "key": "url", "group": "Connection", "label": "Forge address", "type": "url", "default": "http://127.0.0.1:7860" },
+    { "key": "width", "group": "Image", "label": "Width", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true, "default": 1024 },
+    { "key": "height", "group": "Image", "label": "Height", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true, "default": 1024 },
+    { "key": "steps", "group": "Image", "label": "Steps", "type": "number", "min": 1, "max": 150, "step": 1, "whole": true, "bar": true, "default": 25 },
+    { "key": "cfg", "group": "Image", "label": "CFG scale", "type": "number", "min": 1, "max": 30, "step": 0.5, "bar": true, "default": 6 },
     { "key": "sampler", "group": "Image", "label": "Sampler", "type": "text", "default": "", "hint": "As Forge names it, such as Euler a. Empty uses Forge's own." },
     { "key": "scheduler", "group": "Image", "label": "Scheduler", "type": "text", "default": "", "hint": "Empty uses Forge's own." },
     { "key": "prefix", "group": "Prompts", "label": "Add before every prompt", "type": "long", "default": "" },

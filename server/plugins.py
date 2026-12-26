@@ -25,7 +25,7 @@ from .db import Database
 
 log = logging.getLogger("calharness")
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}")
-TYPES = {"text": str, "long": str, "number": (int, float), "switch": bool, "choice": str}
+TYPES = {"text": str, "long": str, "url": str, "number": (int, float), "switch": bool, "choice": str}
 JOB_LIMIT = 60 * 60  # Seconds. A queue can be long.
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`\n]*\n(.*?)^ {0,3}\1[`~]*[ \t]*$", re.M | re.S)
 
@@ -79,6 +79,8 @@ class Plugin:
                 raise PluginError("the group of a setting must be text")
             if not isinstance(s["default"], TYPES[s["type"]]):
                 raise PluginError(f"the default of {s['key']} has the wrong type")
+            if any(isinstance(s.get(k, 0), bool) or not isinstance(s.get(k, 0), (int, float)) for k in ("min", "max", "step")):
+                raise PluginError(f"min, max and step of {s['key']} must be numbers")
         for b in manifest.get("blocks", []):
             if not b["labels"] or not all(isinstance(x, str) for x in b["labels"]):
                 raise PluginError("each block needs labels")
@@ -114,6 +116,10 @@ class Plugin:
             ok = isinstance(value, TYPES[s["type"]]) and (s["type"] == "switch" or not isinstance(value, bool))
             if s["type"] == "choice":
                 ok = ok and value in s["options"]
+            elif s["type"] == "url":
+                ok = ok and value.startswith(("http://", "https://"))
+            elif s["type"] == "number":
+                ok = ok and s.get("min", value) <= value <= s.get("max", value) and (not s.get("whole") or value == int(value))
             out[s["key"]] = value if ok else s["default"]
         return out
 

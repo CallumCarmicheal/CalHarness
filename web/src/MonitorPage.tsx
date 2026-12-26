@@ -16,8 +16,8 @@ const sum = (values: (number | null | undefined)[]) => { const known = values.fi
 const mean = (values: (number | null | undefined)[]) => { const s = sum(values); return s === null ? null : s / values.filter((v) => v != null).length; };
 const most = (values: (number | null | undefined)[]) => { const known = values.filter((v) => v != null); return known.length ? Math.max(...known) : null; };
 
-/** Small questions in the background say nothing about the chat they belong to. */
-const isMain = (r: RequestRow) => !["Title", "Suggestions", "Summary"].includes(r.what ?? "");
+/** Our own replies. Small questions in the background say nothing about the chat they belong to. */
+const isMain = (r: RequestRow) => r.what !== null && !["Title", "Suggestions", "Summary"].includes(r.what);
 
 type Live = MonitorState & { points: MonitorPoint[]; rows: RequestRow[] };
 
@@ -179,20 +179,26 @@ function ContextCard({ live }: { live: Live }) {
 const STATUS: Record<RequestRow["status"], string> = { done: "Done", stopped: "Stopped", error: "Failed" };
 const or = <T,>(value: T | null, show: (v: T) => ReactNode) => (value === null ? <span className="none">–</span> : show(value));
 
-function Requests({ rows, detailed, log }: { rows: RequestRow[]; detailed: boolean; log: boolean }) {
+function Requests({ rows: every, detailed, log }: { rows: RequestRow[]; detailed: boolean; log: boolean }) {
   const [all, setAll] = useState(false);
+  const [others, setOthers] = useState(() => localStorage.getItem("monitor-others") === "yes");
+  const mine = every.filter((r) => r.what !== null);
+  const rows = others ? every : mine;
   const shown = all ? rows : rows.slice(0, detailed ? 2 * SHORT : SHORT);
   return (
     <section className="card requests">
-      <header><h3>Recent requests</h3>{rows.length > shown.length || all ? <button type="button" className="link" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all (${rows.length})`}</button> : null}</header>
+      <header><h3>Recent requests</h3>
+        {every.length > mine.length && (
+          <label className="others"><input type="checkbox" checked={others} onChange={(e) => { setOthers(e.target.checked); localStorage.setItem("monitor-others", e.target.checked ? "yes" : ""); }} />Also from other apps ({every.length - mine.length})</label>
+        )}
+        <span className="space" />{rows.length > shown.length || all ? <button type="button" className="link" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all (${rows.length})`}</button> : null}</header>
       {!rows.length ? <p className="calm">None yet.</p> : (
         <div className="table-scroll" tabIndex={0}><table>
           <thead><tr><th>Time</th><th>From</th><th>Status</th><th>Prompt</th><th>Reused</th><th>Output</th><th>Tok/s</th>{detailed && <><th>Reading tok/s</th><th>Drafts accepted</th></>}<th>Duration</th>{detailed && <th className="model">Model</th>}</tr></thead>
           <tbody>{shown.map((r) => (
             <tr key={r.id}>
               <td>{new Date(r.ended * 1000).toLocaleTimeString()}</td>
-              {/* What ended before this server started may have been its own. */}
-              <td>{r.what ?? (r.earlier ? <span className="none">Earlier</span> : "Another app")}</td>
+              <td>{r.what ?? <span className="none" title="LM Studio's log has this request, but this CalHarness did not send it. It can also be from before CalHarness kept this list.">Another app</span>}</td>
               <td><span className={`status ${r.status}`}><i />{STATUS[r.status]}</span></td>
               <td>{or(r.prompt, (v) => n(v))}</td>
               <td>{or(r.reused, (v) => <>{n(v)}{!!r.prompt && <small> {n((v / r.prompt) * 100)}%</small>}</>)}</td>

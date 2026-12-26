@@ -34,7 +34,9 @@ turn the plugin on, and the app never downloads plugins.
   "Show to the model".
 - A plugin that is on has its own section in the settings. `"group": "Prompts"` on a setting puts it under that heading.
 - A chat can turn a plugin on or off and change its settings for itself. `run` gets the values that count in that chat.
-- Setting types: `text`, `long`, `number`, `switch`, and `choice` with `options`. The Plugins view builds the form.
+- Setting types: `text`, `long`, `url`, `number`, `switch`, and `choice` with `options`. The Plugins view builds the form.
+- A `number` can have `min`, `max`, `step` and `"whole": true`. With `min`, `max` and `"bar": true` it also gets a bar to drag. Values outside
+  the range are refused, so `run` never sees one.
 
 ## plugin.py
 

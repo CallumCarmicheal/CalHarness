@@ -433,10 +433,22 @@ def branch_chat(c: Conn, message_id: str) -> dict[str, Any]:
     return get_chat(c, chat["id"])
 
 
+def save_request(c: Conn, row: dict[str, Any], keep: int) -> None:
+    """Numbers of one request, for the monitor. Only the newest are kept."""
+    c.execute("INSERT OR REPLACE INTO requests(id, ended, data) VALUES (?, ?, ?)", (row["id"], row["ended"], _dump(row)))
+    c.execute("DELETE FROM requests WHERE id NOT IN (SELECT id FROM requests ORDER BY ended DESC LIMIT ?)", (keep,))
+
+
+def saved_requests(c: Conn) -> list[dict[str, Any]]:
+    return [json.loads(r["data"]) for r in c.execute("SELECT data FROM requests ORDER BY ended")]
+
+
 def mark_interrupted(c: Conn) -> int:
     """After a restart nothing can still be streaming. The saved text is kept."""
     for row in c.execute("SELECT id, parts FROM messages WHERE status = 'streaming'").fetchall():
         c.execute("UPDATE messages SET parts = ? WHERE id = ?", (_dump(settle(json.loads(row["parts"]))), row["id"]))
     for row in c.execute("SELECT id, extras FROM messages WHERE extras LIKE '%\"running\"%'").fetchall():
         c.execute("UPDATE messages SET extras = ? WHERE id = ?", (_dump(settle_extras(json.loads(row["extras"]))), row["id"]))
+    # The user decides whether a queue goes on after a restart.
+    c.execute("UPDATE chats SET queue_paused = 'restart' WHERE queue_paused = '' AND id IN (SELECT chat_id FROM queue)")
     return c.execute("UPDATE messages SET status = 'interrupted' WHERE status = 'streaming'").rowcount

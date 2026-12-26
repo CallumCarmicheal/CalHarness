@@ -63,8 +63,10 @@ def test_approval_shortcuts(tools, requests):
     page.keyboard.press("Control+Enter")  # Meant for the message, so it must not approve anything.
     page.wait_for_timeout(300)
     expect(ask).to_be_visible()
+    expect(ask).to_contain_text("a")
     assert len(requests) == 1
-    composer.fill("")
+    page.get_by_role("button", name="Remove: my next message").click()  # It was queued instead.
+    composer.focus()
     page.keyboard.press("Control+Enter")
     expect(ask.locator("dd")).to_have_text("b")
     page.keyboard.press("Control+.")

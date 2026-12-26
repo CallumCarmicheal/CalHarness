@@ -24,14 +24,14 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import attachments, context, mcp_config, media, store, transfer
+from . import attachments, context, mcp_config, media, outbox, store, transfer
 from .agent import Agent, Busy
 from .config import Config
 from .db import Database
 from .images import Refused, find_image
 from .llm import SAMPLING_KEYS, LLMError, LMStudio
 from .mcp_config import ConfigError
-from .monitor import Monitor
+from .monitor import KEPT_ROWS, Monitor
 from .plugins import PluginError, Plugins
 from .prompt import build_messages, no_images
 from .search import search
@@ -46,8 +46,13 @@ CHOICES = {
     "openui_prompt": ("compact", "full"),
     "continue_mode": ("auto", "prefill", "instruction"),
 }
+SAMPLING_RANGES = {
+    "temperature": (0, 2), "top_p": (0, 1), "repeat_penalty": (0, 2), "presence_penalty": (-2, 2), "frequency_penalty": (-2, 2),
+    "top_k": (0, 1000), "max_tokens": (1, 1_000_000), "seed": (0, 2**31 - 1),
+}
+WHOLE = {"top_k", "max_tokens", "seed"}
 SAMPLING_TYPES = {"stop": (str, list)}  # The others are numbers.
-RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "summary_tokens": (500, 32_000), "monitor_seconds": (1, 10)}
+RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10)}
 
 
 async def body_of(request: Request) -> dict[str, Any]:
@@ -71,9 +76,17 @@ def check_settings(values: dict[str, Any]) -> None:
             raise HTTPException(400, f"{key} must be a whole number from {low} to {high}")
 
 
+def check_sampling(values: Any) -> None:
+    for key, (low, high) in SAMPLING_RANGES.items() if isinstance(values, dict) else ():
+        value = values.get(key, low)
+        if type(value) not in ((int,) if key in WHOLE else (int, float)) or not low <= value <= high:
+            raise HTTPException(400, f"{key} must be a {'whole ' if key in WHOLE else ''}number from {low} to {high}")
+
+
 def check_chat(body: dict[str, Any]) -> dict[str, Any]:
     if body.get("ui_mode") not in (None, *CHOICES["ui_mode"]):
         raise HTTPException(400, "Unknown UI mode")
+    check_sampling(body.get("sampling"))
     if isinstance(own := body.get("overrides"), dict):
         if "plugins" in own:
             raise HTTPException(400, "Plugins are changed on their own")
@@ -95,6 +108,8 @@ class Api:
         self.llm = LMStudio()
         self.sources = Sources(self.db, config)
         self.agent = Agent(self.db, self.llm, self.sources, config.media_dir)
+        self.outbox = outbox.Outbox(self.agent, lambda c, chat_id, text, files: self._compose(c, chat_id, text, files, store.get_chat(c, chat_id)["active_leaf_id"]))
+        self.agent.queue_of, self.agent.after_reply = outbox.listed, self.outbox.after_reply
         home, lms = config.lm_home, "lms.exe" if sys.platform == "win32" else "lms"
         self.monitor = self.llm.monitor = Monitor(home and home / "server-logs", home and home / "bin" / lms, self._loaded_models)
         self.plugins = Plugins(self.db, config, self.agent.publish_state)
@@ -142,6 +157,7 @@ class Api:
         for key, value in (body.get("sampling") or {}).items() if isinstance(body.get("sampling"), dict) else ():
             if key not in SAMPLING_KEYS or isinstance(value, bool) or not isinstance(value, SAMPLING_TYPES.get(key, (int, float))):
                 raise HTTPException(400, f"Not a value for sampling: {key}")
+        check_sampling(body.get("sampling"))
         if isinstance(folders := body.get("image_folders"), list):
             for folder in folders:
                 if not isinstance(folder, str) or not os.path.isabs(folder):
@@ -300,28 +316,68 @@ class Api:
         return JSONResponse({"stopped": await self.agent.stop(request.path_params["id"])})
 
     async def send(self, request: Request) -> Response:
-        """Add a user message below parent_id (default: the current end) and start a reply."""
+        """Add a user message below parent_id (default: the current end) and start a reply. With `queue` it may wait for its turn."""
         chat_id, body = request.path_params["id"], await body_of(request)
+        text, files = self._written(body)
+        extra = body.get("context")  # Set when a button in a reply was pressed.
+        async with self.agent.locks[chat_id]:
+            if body.get("queue") is True:
+                def waits(c):
+                    return not store.get_chat(c, chat_id)["queue_paused"] and bool(outbox.listed(c, chat_id))
+
+                if chat_id in self.agent.runs or await self.db.run(waits):
+                    await self.outbox.add(chat_id, text, files)
+                    return JSONResponse({"chat_id": chat_id, "queued": True}, status_code=202)
+            self.agent.ensure_idle(chat_id)
+
+            def work(c):
+                parent = body["parent_id"] if "parent_id" in body else store.get_chat(c, chat_id)["active_leaf_id"]
+                return self._compose(c, chat_id, text, files, parent, extra if isinstance(extra, str) else "")
+
+            return await self._begin(await self.db.run(work))
+
+    def _written(self, body: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+        """The text and files of a message, checked."""
         given = body.get("attachments") or []
         text = str(body.get("text") or "") if given else text_of(body, "text")
         if not isinstance(given, list) or len(given) > attachments.COUNT_LIMIT:
             raise HTTPException(400, f"A message can hold at most {attachments.COUNT_LIMIT} files")
-        files = [attachments.clean(self.config.media_dir, part) for part in given]
-        extra = body.get("context")  # Set when a button in a reply was pressed.
-        async with self.agent.locks[chat_id]:
-            self.agent.ensure_idle(chat_id)
+        return text, [attachments.clean(self.config.media_dir, part) for part in given]
 
-            def work(c):
-                chat = store.get_chat(c, chat_id)
-                parent = body["parent_id"] if "parent_id" in body else chat["active_leaf_id"]
-                parts = context.turn_context(store.settings_for(c, chat_id), store.path_to(c, parent))
-                if isinstance(extra, str) and extra.strip():
-                    parts.append({"type": "context", "text": extra.strip()})
-                user = store.add_message(c, chat_id, parent, "user", [*parts, *files, *([{"type": "text", "text": text}] if text.strip() else [])])
-                store.auto_title(c, chat_id, text if text.strip() else files[0]["name"] or "Image")
-                return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
+    @staticmethod
+    def _compose(c, chat_id: str, text: str, files: list[dict[str, Any]], parent: str | None, extra: str = "") -> dict[str, Any]:
+        """Saves a message of the user and the empty reply to it."""
+        parts = context.turn_context(store.settings_for(c, chat_id), store.path_to(c, parent))
+        if extra.strip():
+            parts.append({"type": "context", "text": extra.strip()})
+        user = store.add_message(c, chat_id, parent, "user", [*parts, *files, *([{"type": "text", "text": text}] if text.strip() else [])])
+        store.auto_title(c, chat_id, text if text.strip() else files[0]["name"] or "Image")
+        return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
 
-            return await self._begin(await self.db.run(work))
+    # --- the queue --------------------------------------------------------
+
+    async def pause_queue(self, request: Request) -> Response:
+        await self.outbox.pause(request.path_params["id"], (await body_of(request)).get("paused") is True)
+        return JSONResponse({"ok": True})
+
+    async def change_queued(self, request: Request) -> Response:
+        body = await body_of(request)
+        text = files = None
+        if "text" in body or "attachments" in body:
+            text, files = self._written(body)
+        before, editing = body.get("before"), body.get("editing")
+        if not (before is None or isinstance(before, str)) or not (editing is None or isinstance(editing, bool)):
+            raise HTTPException(400, "Invalid value")
+        await self.outbox.change(request.path_params["id"], text, files, before, "before" in body, editing)
+        return JSONResponse({"ok": True})
+
+    async def remove_queued(self, request: Request) -> Response:
+        await self.outbox.remove(request.path_params["id"])
+        return JSONResponse({"ok": True})
+
+    async def send_queued(self, request: Request) -> Response:
+        await self.outbox.send_now(request.path_params["id"])
+        return JSONResponse({"ok": True}, status_code=202)
 
     async def _begin(self, message: dict[str, Any], resume: bool = False) -> Response:
         self.agent.start(message, resume=resume)
@@ -651,6 +707,10 @@ class Api:
             Route("/api/servers/{name}", self.delete_server, methods=["DELETE"]),
             Route("/api/servers/{name}/restart", self.restart_server, methods=["POST"]),
             Route("/api/permissions", self.set_permission, methods=["PUT"]),
+            Route("/api/chats/{id}/queue", self.pause_queue, methods=["PATCH"]),
+            Route("/api/queue/{id}", self.change_queued, methods=["PATCH"]),
+            Route("/api/queue/{id}", self.remove_queued, methods=["DELETE"]),
+            Route("/api/queue/{id}/send", self.send_queued, methods=["POST"]),
             Route("/api/monitor/events", self.monitor_events),
             Route("/api/plugins", self._plugins),
             Route("/api/plugins/reload", self.reload_plugins, methods=["POST"]),
@@ -680,6 +740,8 @@ def create_app(config: Config) -> Starlette:
         await api.db.open()
         await api.db.run(store.mark_interrupted)
         api.monitor.settings = await api.db.run(store.get_settings)
+        api.monitor.rows.extend(await api.db.run(store.saved_requests))
+        api.monitor.save = lambda row: api.db.run(store.save_request, row, KEPT_ROWS)
         api.llm.token = api.monitor.settings["lmstudio_token"]
         await asyncio.to_thread(media.remove_unused, config.media_dir, await api.db.run(media.names_in_use))
         await api.sources.host.sync()
@@ -687,6 +749,7 @@ def create_app(config: Config) -> Starlette:
         try:
             yield
         finally:
+            await api.outbox.close()
             await api.agent.shutdown()
             await api.monitor.close()
             await api.plugins.close()

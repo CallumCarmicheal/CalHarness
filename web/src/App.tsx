@@ -13,8 +13,9 @@ import { ContextMenus, type MenuItem } from "./ContextMenu";
 import { TitleDialog } from "./TitleDialog";
 import { ChatView } from "./SettingsViews";
 import { ModelPicker } from "./ModelPicker";
+import { QueueBar, QueuePanel } from "./QueueView";
 import { MonitorPage } from "./MonitorPage";
-import { NewLine } from "./Reply";
+import { NewLine, SeenContext } from "./NewLine";
 import { Suggestions } from "./Suggestions";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
@@ -75,6 +76,7 @@ export function App() {
   /** The monitor covers the chat, which stays open behind it. */
   const [monitor, setMonitor] = useState(monitorInUrl);
   const [mark, setMark] = useState<Mark | null>(null);
+  const [seenAt, setSeenAt] = useState<number | undefined>();
   const scroller = useRef<HTMLDivElement>(null);
 
   // --- navigation and data ---
@@ -208,14 +210,14 @@ export function App() {
     notify: setNotice,
   }), [attempt, open]);
 
-  const send = async (text: string, attachments: Attachment[], context?: string) => {
+  const send = async (text: string, attachments: Attachment[], context?: string, queue = false) => {
     if (mustChoose) { setAskModel((n) => n + 1); return fail(new Error("Several models are loaded. Choose the one that should answer.")); }
     setFollowing(true);
     setMark(null);
     try {
       let id = chatId;
       if (!id) id = (await api<Chat>("POST", "/chats", newModel ? { model: newModel } : {})).id;
-      await api("POST", `/chats/${id}/send`, { text, context, attachments });
+      await api("POST", `/chats/${id}/send`, { text, context, attachments, queue });
       if (!chatId) open(id);
       return true;
     } catch (error) {
@@ -249,7 +251,7 @@ export function App() {
   const openHit = async (chat: string, message?: string) => {
     // The match can be in a version that is not in view.
     if (message && !(await attempt(api("POST", `/messages/${message}/activate`)))) return;
-    if (chat !== chatId) open(chat);
+    if (chat !== chatId || monitor) open(chat);
     if (message) setFollowing(false);
     setTarget(message ?? null);
   };
@@ -310,10 +312,23 @@ export function App() {
   const reading = useRef<string | null>(null);
   useLayoutEffect(() => {
     const id = visible && !monitor ? state?.chat.id ?? null : null;
-    if (id && id !== reading.current) setMark(markFor(path, readSeen(id)));
+    if (id && id !== reading.current) {
+      const seen = readSeen(id);
+      setMark(markFor(path, seen));
+      setSeenAt(seen?.at);
+    }
     reading.current = id;
-    if (id && following) saveSeen(id, seenIn(path));
+    if (id) saveSeen(id, following ? seenIn(path) : null);
   }, [visible, monitor, state?.chat.id, path, following]);
+  // Notes the time for as long as the chat is in view, and once more when it goes out of view.
+  const inView = visible && !monitor ? state?.chat.id : undefined;
+  useEffect(() => {
+    if (!inView) return;
+    const note = () => saveSeen(inView);
+    const timer = setInterval(note, 20_000);
+    window.addEventListener("pagehide", note);
+    return () => { clearInterval(timer); window.removeEventListener("pagehide", note); note(); };
+  }, [inView]);
   useLayoutEffect(() => {
     const el = scroller.current;
     const line = mark && el?.querySelector(".new-line");
@@ -372,6 +387,7 @@ export function App() {
             run: () => void attempt(api("DELETE", `/chats/${c.id}`).then(() => { if (c.id === chatId) open(null); loadChats(); })),
           })} />
       )}
+      {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
       {monitor ? <div className="stage"><MonitorPage onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
           <header className="topbar">
             {!sidebarOpen && (
@@ -401,6 +417,7 @@ export function App() {
 
           <div className="scroller" ref={scroller} onScroll={onScroll}>
             <div className="thread">
+              <SeenContext.Provider value={seenAt}>
               {path.map((m, i) => (
                 <Fragment key={m.id}>
                 {mark && "before" in mark && mark.before === m.id && <NewLine />}
@@ -409,6 +426,7 @@ export function App() {
                   plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} panel={panelBlock?.message === m.id ? panelBlock.id : null} />
                 </Fragment>
               ))}
+              </SeenContext.Provider>
               {!running && !!path.at(-1)?.suggestions?.length && editing !== path.at(-1)!.id && (
                 <Suggestions items={path.at(-1)!.suggestions!} onSend={(text) => void send(text, [])} onEdit={composerText} />
               )}
@@ -422,7 +440,8 @@ export function App() {
             {!following && path.length > 0 && (
               <IconButton icon="toEnd" size={18} label="Jump to latest" className="to-end" onClick={() => setFollowing(true)} />
             )}
-            <Composer onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} onSend={send} onStop={stop} onError={setNotice} onDetails={() => setDialog("context")}
+            {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
+            <Composer pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onDetails={() => setDialog("context")}
               sendKey={look.sendKey} size={chatId ? size : null} blind={activeModel?.vision === false}>
               <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus}
                 onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />
@@ -444,13 +463,14 @@ export function App() {
               settings && <ChatView key={state.chat.id} models={models} look={look} onLook={changeLook} plugins={chatPlugins} general={plugins} onPlugins={setChatPlugins} onAll={() => openSettings()}
                 level={{ settings, chat: state.chat, here: true, onSave: () => {}, onSaveChat: (changes) => void attempt(api("PATCH", `/chats/${state.chat.id}`, changes)) }} />
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
+            {shownView === "queue" && (state ? <QueuePanel chat={state.chat} queue={state.queue} running={running} onError={setNotice} /> : <p className="page hint">A queue belongs to one chat.</p>)}
             {shownView === "settings" && allProps && <SettingsDialog docked start={place.current.start} scope={place.current.scope} onClose={() => setView(null)} {...allProps} />}
             {shownView === "appearance" && <AppearancePage look={look} onChange={changeLook} onAll={() => openSettings("Colours and theme")} />}
           </Inspector>
         )}
       </main>
       </div>}
-      <Rail monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} />
+      <Rail queued={state?.queue.length ?? 0} monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} />
 
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {allSettings && allProps && (

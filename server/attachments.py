@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import re
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +13,13 @@ from . import media, pictures
 
 TEXT_LIMIT = 500_000
 COUNT_LIMIT = 20
+ID = re.compile(r"[0-9a-f]{12}")
 MODEL_TYPES = {"image/png", "image/jpeg", "image/webp"}  # What LM Studio reads. The page converts the rest.
+
+
+def _with_id(part: dict[str, Any], id: Any = None) -> dict[str, Any]:
+    """The id stays with a file for good, so that it can be referred to."""
+    return {**part, "id": id if isinstance(id, str) and ID.fullmatch(id) else uuid.uuid4().hex[:12]}
 
 
 class Rejected(Exception):
@@ -45,7 +53,7 @@ def receive(folder: Path, name: str, encoded: str) -> dict[str, Any]:
         url = media.save(folder, data, kind)
         if not url:
             raise Rejected(f"{name} is too large.")
-        return {"type": "image", "url": url, "name": name}
+        return _with_id({"type": "image", "url": url, "name": name})
     text = decode(data)
     if text is None:
         raise Rejected(f"{name} is not a text file or an image this app can read.")
@@ -53,7 +61,7 @@ def receive(folder: Path, name: str, encoded: str) -> dict[str, Any]:
         raise Rejected(f"{name} is empty.")
     if len(text) > TEXT_LIMIT:
         raise Rejected(f"{name} has {len(text):,} characters. The most that can be attached is {TEXT_LIMIT:,}.")
-    return {"type": "file", "name": name, "text": text}
+    return _with_id({"type": "file", "name": name, "text": text})
 
 
 def clean(folder: Path, part: Any) -> dict[str, Any]:
@@ -61,10 +69,10 @@ def clean(folder: Path, part: Any) -> dict[str, Any]:
     if isinstance(part, dict) and isinstance(part.get("name", ""), str):
         name = part.get("name", "")[:200]
         if part.get("type") == "file" and isinstance(part.get("text"), str) and len(part["text"]) <= TEXT_LIMIT:
-            return {"type": "file", "name": name or "file", "text": part["text"]}
+            return _with_id({"type": "file", "name": name or "file", "text": part["text"]}, part.get("id"))
         if part.get("type") == "image" and isinstance(part.get("url"), str):
             if media.find(folder, part["url"].removeprefix("/api/media/")):
-                return {"type": "image", "url": part["url"], "name": name}
+                return _with_id({"type": "image", "url": part["url"], "name": name}, part.get("id"))
     raise Rejected("An attachment is damaged. Remove it and add it again.")
 
 

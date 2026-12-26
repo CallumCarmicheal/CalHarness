@@ -31,3 +31,7 @@
 - [x] Sixth round (26 Dec 2026): monitor page, how far the model is with the prompt and the time left, "New" line where the reader stopped,
   spinner for running chats, new first page, a section of settings for each plugin, settings that can move to the sidebar, looks for
   plain messages. What is next is in TODO.md. **Not tried: more than one graphics card, a card that is not from NVIDIA, LM Studio on another computer.**
+- [x] Seventh round (26 Dec 2026): message queue on the server, long pastes as files, "Restore defaults" for each part of the appearance
+  settings, layout for phones, "New · Seen 3 days ago", the monitor shows only our own requests unless asked,
+  a setting for how long a thought must be to get a summary, and number settings that stay in their range, with a bar to drag. Tested against the fake
+  LM Studio. **Not tried: a real phone (only a small window), and the queue on the real model.**

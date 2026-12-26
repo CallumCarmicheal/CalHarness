@@ -68,10 +68,17 @@ def test_short_thoughts_and_turned_off(summing, requests):
     summing.send(summing.new_chat(), "think field")
     time.sleep(0.2)
     assert len(requests) == 1
+    # The limit is a setting.
+    chat = summing.new_chat()
+    summing.call("PATCH", "/api/settings", {"summary_min": 0})
+    summing.send(chat, "think field")
+    parts_when(summing, chat, lambda p: p[0].get("summary"))
+    summing.call("PATCH", "/api/settings", {"summary_min": -1}, expect=400)
+    requests.clear()
     summing.call("PATCH", "/api/settings", {"summaries": False})
     summing.send(summing.new_chat(), WORK)
     time.sleep(0.2)
-    assert len(requests) == 4
+    assert len(requests) == 3
 
 
 def suggest(client, chat, **body):

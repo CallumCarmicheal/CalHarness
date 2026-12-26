@@ -14,6 +14,7 @@ import math
 import subprocess
 import sys
 import time
+import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
@@ -79,7 +80,9 @@ class Monitor:
         self.rows: deque[dict[str, Any]] = deque(maxlen=KEPT_ROWS)
         self.points: deque[dict[str, Any]] = deque(maxlen=KEPT_POINTS)
         self.viewers: set[asyncio.Queue] = set()
-        self.started, self.version = time.time(), 0
+        self.version = 0
+        self.save: Callable[[dict[str, Any]], Awaitable[None]] | None = None  # Set by the app.
+        self._saving: set[asyncio.Task] = set()
         self.queued, self.models, self._last_error = 0, [], 0.0
         self._watch_until = 0.0
         self._tasks: dict[str, asyncio.Task] = {}
@@ -99,7 +102,7 @@ class Monitor:
         if status == "error":
             self._last_error = now
         row = {
-            "id": f"own-{call.id}", "ended": now, "what": call.what, "model": call.model, "status": status, "prompt": usage.get("prompt_tokens"),
+            "id": f"own-{uuid.uuid4().hex[:12]}", "ended": now, "what": call.what, "model": call.model, "status": status, "prompt": usage.get("prompt_tokens"),
             "output": usage.get("completion_tokens") or call.tokens, "reused": None, "read_speed": None, "seconds": round(time.monotonic() - call.since, 1),
             "speed": round((call.tokens - 1) / (time.monotonic() - call.first), 1) if call.first and call.tokens > 2 and time.monotonic() > call.first + 0.05 else None,
             "accepted": None, "drafted": None, "size": call.size, "logged": False,
@@ -109,7 +112,14 @@ class Monitor:
             self.rows.remove(seen)
             row = self._joined(row, seen)
         self.rows.append(row)
+        self._keep_row(row)
         self.version += 1
+
+    def _keep_row(self, row: dict[str, Any]) -> None:
+        if self.save:
+            task = asyncio.create_task(self.save(row))
+            self._saving.add(task)
+            task.add_done_callback(self._saving.discard)
 
     @staticmethod
     def _same(own: dict[str, Any], other: dict[str, Any]) -> bool:
@@ -122,7 +132,7 @@ class Monitor:
     @staticmethod
     def _joined(own: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
         found = {k: other[k] for k in ("prompt", "output", "reused", "read_speed", "speed", "accepted", "drafted") if other[k] is not None}
-        return {**own, **found, "logged": True}
+        return {**own, **found, "logged": True, "log_id": other["id"]}
 
     # --- LM Studio's log --------------------------------------------------
 
@@ -173,9 +183,13 @@ class Monitor:
             "output": task.output, "reused": task.reused, "read_speed": task.read_speed, "seconds": round(task.seconds, 1) if task.seconds else None,
             "speed": round(task.speed, 1) if task.speed else None, "accepted": task.accepted, "drafted": task.drafted, "size": 0, "logged": True,
         }
+        if any(row["id"] in (r["id"], r.get("log_id")) for r in self.rows):
+            return  # Known from before the restart.
         own = next((r for r in reversed(self.rows) if r["what"] and not r["logged"] and self._same(r, row)), None)
         if own:
-            self.rows[self.rows.index(own)] = self._joined(own, row)
+            joined = self._joined(own, row)
+            self.rows[self.rows.index(own)] = joined
+            self._keep_row(joined)
         else:
             self.rows.append(row)
         self.version += 1
@@ -199,7 +213,7 @@ class Monitor:
 
     def _shown_rows(self) -> list[dict[str, Any]]:
         rows = sorted(self.rows, key=lambda r: -r["ended"])
-        return [{k: v for k, v in r.items() if k not in ("size", "logged")} | {"earlier": r["ended"] < self.started} for r in rows]
+        return [{k: v for k, v in r.items() if k not in ("size", "logged", "log_id")} for r in rows]
 
     async def _sample_loop(self) -> None:
         turn, sent = 0, -1
@@ -281,6 +295,8 @@ class Monitor:
                 "cache": self.log.cache if self._reads_log() else None, "log": self._reads_log(), "point": point}
 
     async def close(self) -> None:
+        if self._saving:
+            await asyncio.wait(self._saving)
         for task in self._tasks.values():
             task.cancel()
         if self._tasks:

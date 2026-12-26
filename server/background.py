@@ -164,7 +164,7 @@ class Background:
 
         left = summaries.SECTIONS
         for index, part in enumerate(parts):
-            if part["type"] != "reasoning" or part.get("summary") or len(part["text"].strip()) <= summaries.SHORT:
+            if part["type"] != "reasoning" or part.get("summary") or len(part["text"].strip()) <= settings["summary_min"]:
                 continue
             if not left:
                 break

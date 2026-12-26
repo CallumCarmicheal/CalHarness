@@ -117,7 +117,7 @@ No AI attribution in commits, ever. A global hook enforces it; never bypass it.
 - `_ask_about()` picks how titles and `suggestions.py` ask about a chat. A chat without thinking gets one more question at its end,
   which reuses the cache. A chat with thinking is asked apart: a small request with a few messages and thinking off. NOTES.md
   has the measurements behind this. Suggestions are saved in `messages.suggestions` and shown below the last reply only.
-- `summaries.py` holds the prompts. Each thought longer than 240 characters gets `summary` on its part. A run of steps
+- `summaries.py` holds the prompts. Each thought longer than `summary_min` (240 characters) gets `summary` on its part. A run of steps
   with a tool in it gets `worked: {text, steps}` on its first part, which only counts while the run has that many steps.
 - Only thoughts, tool names and arguments are read, never tool results. Summaries are never sent back with the chat.
 - `summary_model` empty means the model that wrote the reply. `summary_tokens` is how much of a thought is read: three
@@ -163,7 +163,8 @@ what was sent last. `ContextDialog.tsx` draws the parts in the order they are se
   programs. It keeps numbers only, never text. The format is not documented, so an unknown line is skipped and everything works without it.
   It is off when LM Studio runs on another computer, or with the setting `monitor_log`.
 - The log does not say which request is whose. While it runs, one of ours is matched by the size of its prompt, and at the end by the exact
-  count of tokens. One that cannot be matched shows as "Another app".
+  count of tokens. One that cannot be matched shows as "Another app" and is hidden until
+  "Also from other apps" is ticked. The numbers of our own requests (no text) are kept in the table `requests`, so they are still known after a restart.
 - `hardware.py` uses psutil, and NVIDIA's library for the card. What cannot be measured is `None` and shows as unavailable.
 - The computer is only measured while a monitor page is open. The log is also read while one of our requests runs.
 - Progress goes to the chat as a `phase` event with `reading`. The time left uses the speed of that one request, never older ones.
@@ -177,3 +178,18 @@ into view, and `Reply.tsx` cuts the text at the start of a paragraph for the lin
 
 `SettingsDialog` has a `docked` form with the same groups, for the right sidebar. `App.tsx` carries the section and "This chat" over between the two.
 Each plugin that is on gets its own section; `group` on a setting in `plugin.json` makes the headings in it.
+
+## Queued messages
+
+- `server/outbox.py` owns the table `queue`. The page sends with `queue: true`; the message waits if a reply runs or others wait already.
+- When a reply ends well, `Agent._run` calls `after_reply`, which sends the next one under the chat's lock. No page is needed for this.
+- `chats.queue_paused` holds the reason of a pause: `user`, `stopped`, `error` or `restart`. Only `user` is chosen by hand. The others come
+  from a stopped or failed reply and from a restart, so nothing is sent on top of a chat that went wrong. An empty queue has no pause.
+- While a message is edited the page renews a lease every 10 s. If the page is closed, it runs out after 25 s and the message is sent as it was.
+- The queue is part of the chat's `state` event. It is not exported and not copied to branches. Its pictures count as in use.
+- Pasted text above `pasteLimit` (appearance settings) goes through the normal upload and becomes a `file` part. New file and image parts have
+  an `id` that never changes. It is not sent to the model yet.
+
+## Narrow windows
+
+At 720 px and less, the strip on the right becomes one menu in the top bar (`Rail`), and the chat list lies over the chat.

@@ -55,6 +55,7 @@ DEFAULT_SETTINGS = {
     "summaries": True,
     "summary_model": "",  # Empty: the model that wrote the reply.
     "summary_tokens": 4000,
+    "summary_min": 240,  # Characters. A shorter thought is its own summary.
     "appearance": {},  # Belongs to the page, which checks it when reading.
     "max_steps": 20,
     "tool_timeout": 120,
@@ -66,6 +67,6 @@ DEFAULT_SETTINGS = {
 # What a chat may set for itself, in `chats.overrides`. The system prompt, the model, visual replies and sampling
 # can differ too, but have columns of their own.
 CHAT_LEVEL = {
-    "openui_prompt", "turn_context", "continue_mode", "suggestions", "summaries", "summary_model", "summary_tokens",
+    "openui_prompt", "turn_context", "continue_mode", "suggestions", "summaries", "summary_model", "summary_tokens", "summary_min",
     "max_steps", "tool_timeout", "tool_result_limit",
 }

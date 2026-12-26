@@ -73,7 +73,7 @@ def test_search_keeps_up_with_old_databases(tmp_path):
 def test_image_and_text_reach_the_model(client, requests):
     chat = client.new_chat()
     picture, notes = attach(client, r"C:\fakepath\cat.png", PNG), attach(client, "notes.txt", "line one\r\nüber".encode())
-    assert picture["name"] == "cat.png" and notes == {"type": "file", "name": "notes.txt", "text": "line one\nüber"}
+    assert picture["name"] == "cat.png" and {**notes, "id": ""} == {"type": "file", "id": "", "name": "notes.txt", "text": "line one\nüber"}
     client.send(chat, "what do you see", attachments=[picture, notes])
     content = requests[-1]["messages"][-1]["content"]
     images = [p["image_url"]["url"] for p in content if p["type"] == "image_url"]

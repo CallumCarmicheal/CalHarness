@@ -1,0 +1,185 @@
+"""Queued messages. Each one is sent when the reply before it is done, whether or not a page is open.
+
+A reply that was stopped or that failed pauses the queue, so nothing is sent on top of a chat that went wrong.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import sqlite3
+import time
+from collections.abc import Callable
+from typing import Any
+
+from . import store
+from .agent import Agent, Busy
+
+log = logging.getLogger("calharness")
+EDIT_SECONDS = 25  # The page says again and again that a message is being edited. A closed page stops doing so.
+
+# (c, chat_id, text, files) -> the reply to start.
+Compose = Callable[[sqlite3.Connection, str, str, list[dict[str, Any]]], dict[str, Any]]
+
+
+def _row(row: sqlite3.Row) -> dict[str, Any]:
+    return {**dict(row), "attachments": json.loads(row["attachments"])}
+
+
+def listed(c: sqlite3.Connection, chat_id: str) -> list[dict[str, Any]]:
+    return [_row(r) for r in c.execute("SELECT id, text, attachments, created_at FROM queue WHERE chat_id = ? ORDER BY position", (chat_id,))]
+
+
+def _get(c: sqlite3.Connection, item: str) -> dict[str, Any]:
+    row = c.execute("SELECT * FROM queue WHERE id = ?", (item,)).fetchone()
+    if not row:
+        raise store.NotFound("This message was already sent or removed")
+    return _row(row)
+
+
+def _order(c: sqlite3.Connection, ids: list[str]) -> None:
+    c.executemany("UPDATE queue SET position = ? WHERE id = ?", list(enumerate(ids)))
+
+
+def _pause(c: sqlite3.Connection, chat_id: str, why: str) -> None:
+    c.execute("UPDATE chats SET queue_paused = ? WHERE id = ?", (why, chat_id))
+
+
+def _remove(c: sqlite3.Connection, chat_id: str, item: str) -> None:
+    c.execute("DELETE FROM queue WHERE id = ?", (item,))
+    if not c.execute("SELECT 1 FROM queue WHERE chat_id = ?", (chat_id,)).fetchone():
+        _pause(c, chat_id, "")  # The next queue starts fresh.
+
+
+class Outbox:
+    def __init__(self, agent: Agent, compose: Compose):
+        self.agent, self.db, self.compose = agent, agent.db, compose
+        self.editing: dict[str, float] = {}  # Until when, by message.
+        self._timers: dict[str, asyncio.Task] = {}
+
+    async def add(self, chat_id: str, text: str, files: list[dict[str, Any]]) -> None:
+        """The caller holds the chat's lock."""
+        def work(c):
+            store.get_chat(c, chat_id)
+            last = c.execute("SELECT coalesce(max(position), -1) FROM queue WHERE chat_id = ?", (chat_id,)).fetchone()[0]
+            c.execute("INSERT INTO queue(id, chat_id, position, text, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                      (store.new_id(), chat_id, last + 1, text, json.dumps(files, ensure_ascii=False), store.now()))
+
+        await self.db.run(work)
+        await self.agent.publish_state(chat_id)
+
+    async def change(self, item: str, text: str | None, files: list[dict[str, Any]] | None, before: str | None, move: bool, editing: bool | None) -> None:
+        def work(c):
+            row = _get(c, item)
+            new_text, new_files = row["text"] if text is None else text, row["attachments"] if files is None else files
+            if not new_text.strip() and not new_files:
+                raise store.Invalid("A queued message needs text or a file")
+            c.execute("UPDATE queue SET text = ?, attachments = ? WHERE id = ?", (new_text, json.dumps(new_files, ensure_ascii=False), item))
+            if move:
+                ids = [r["id"] for r in listed(c, row["chat_id"]) if r["id"] != item]
+                if before is not None and before not in ids:
+                    raise store.NotFound("The queue has changed")
+                ids.insert(ids.index(before) if before is not None else len(ids), item)
+                _order(c, ids)
+            return row["chat_id"]
+
+        chat_id = await self.db.run(work)
+        if editing is not None:
+            if editing:
+                self.editing[item] = time.monotonic() + EDIT_SECONDS
+            else:
+                self.editing.pop(item, None)
+        if editing is not True or move or text is not None or files is not None:
+            await self.agent.publish_state(chat_id)
+        await self.go_on(chat_id)
+
+    async def remove(self, item: str) -> None:
+        def work(c):
+            chat_id = _get(c, item)["chat_id"]
+            _remove(c, chat_id, item)
+            return chat_id
+
+        chat_id = await self.db.run(work)
+        self.editing.pop(item, None)
+        await self.agent.publish_state(chat_id)
+        await self.go_on(chat_id)
+
+    async def pause(self, chat_id: str, paused: bool) -> None:
+        def work(c):
+            store.get_chat(c, chat_id)
+            _pause(c, chat_id, "user" if paused and listed(c, chat_id) else "")
+
+        await self.db.run(work)
+        await self.agent.publish_state(chat_id)
+        await self.go_on(chat_id)
+
+    async def send_now(self, item: str) -> None:
+        """This one next, also from a paused queue, which stays paused."""
+        chat_id = (await self.db.run(_get, item))["chat_id"]
+        async with self.agent.locks[chat_id]:
+            self.agent.ensure_idle(chat_id)
+            await self._send(chat_id, item)
+
+    async def after_reply(self, chat_id: str, status: str) -> bool:
+        """True when the next message is on its way."""
+        if status != "done":
+            if status in ("stopped", "error"):  # A closing server notes it itself when it starts again.
+                def work(c):
+                    if listed(c, chat_id) and not store.get_chat(c, chat_id)["queue_paused"]:
+                        _pause(c, chat_id, status)
+
+                await self.db.run(work)
+            return False
+        return await self.go_on(chat_id)
+
+    async def go_on(self, chat_id: str) -> bool:
+        """Sends the first message, if nothing speaks against it."""
+        async with self.agent.locks[chat_id]:
+            if chat_id in self.agent.runs:
+                return False
+
+            def work(c):
+                paused = store.get_chat(c, chat_id)["queue_paused"]
+                return None if paused else next(iter(listed(c, chat_id)), None)
+
+            first = await self.db.run(work)
+            if not first:
+                return False
+            left = self.editing.get(first["id"], 0) - time.monotonic()
+            if left > 0:
+                self._later(chat_id, left)
+                return False
+            await self._send(chat_id, first["id"])
+            return True
+
+    async def _send(self, chat_id: str, item: str) -> None:
+        def work(c):
+            row = _get(c, item)
+            _remove(c, chat_id, item)
+            return self.compose(c, chat_id, row["text"], row["attachments"])
+
+        reply = await self.db.run(work)
+        self.editing.pop(item, None)
+        self.agent.start(reply)
+        await self.agent.publish_state(chat_id)
+
+    def _later(self, chat_id: str, seconds: float) -> None:
+        async def wait():
+            await asyncio.sleep(seconds + 0.1)
+            self._timers.pop(chat_id, None)
+            try:
+                await self.go_on(chat_id)
+            except (store.NotFound, Busy):
+                pass
+            except Exception:
+                log.exception("Could not send a queued message")
+
+        if chat_id not in self._timers:
+            self._timers[chat_id] = asyncio.create_task(wait())
+
+    async def close(self) -> None:
+        for task in (timers := list(self._timers.values())):
+            task.cancel()
+        if timers:
+            await asyncio.wait(timers)

@@ -21,12 +21,20 @@ def too_wide(page, inside: str) -> list[str]:
 
 
 def view(page, name: str):
-    page.get_by_role("toolbar", name="Right sidebar").get_by_role("button", name=name, exact=True).click()
+    open_view(page, name)
     return page.get_by_role("complementary", name=name)
 
 
+def open_view(page, name: str):
+    if page.viewport_size["width"] <= 720:  # There it is one button in the top bar.
+        page.get_by_role("button", name="Views and settings").click()
+        page.get_by_role("menuitem", name=name, exact=True).click()
+    else:
+        page.get_by_role("toolbar", name="Right sidebar").get_by_role("button", name=name, exact=True).click()
+
+
 def settings(page, section: str | None = None):
-    page.get_by_role("toolbar", name="Right sidebar").get_by_role("button", name="Settings", exact=True).click()
+    open_view(page, "Settings")
     dialog = page.get_by_role("dialog", name="Settings")
     if section:
         dialog.get_by_role("navigation").get_by_role("button", name=section, exact=True).click()
@@ -43,7 +51,7 @@ def test_appearance_applies_and_is_kept(page, client):
     panel.get_by_role("radio", name="Orange").click()
     panel.get_by_role("slider", name="Text size").fill("18")
     panel.get_by_role("slider", name="Rounded corners").fill("0")
-    panel.get_by_label("Font", exact=False).first.select_option("serif")
+    panel.get_by_role("combobox", name="Font", exact=True).select_option("serif")
     panel.get_by_label("Plain", exact=True).check()
     panel.get_by_label("Your own CSS").fill(".topbar h1 { letter-spacing: 3px }")
     page.screenshot(path=SHOTS / "appearance-dark.png")
@@ -62,6 +70,8 @@ def test_appearance_applies_and_is_kept(page, client):
     expect(page.locator("html")).to_have_attribute("data-messages", "plain")
     assert page.evaluate("getComputedStyle(document.querySelector('.topbar h1')).letterSpacing") == "normal"
     view(page, "Appearance").get_by_role("button", name="Back to the original look").click()
+    page.get_by_role("dialog", name="Go back to the original look?").get_by_role("button", name="Restore").click()
+    expect(page.get_by_role("dialog", name="Go back to the original look?")).to_have_count(0)
     assert var(page, "--size") == "15px"
 
 

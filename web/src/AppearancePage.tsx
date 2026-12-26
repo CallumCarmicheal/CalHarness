@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
-import { ACCENTS, COMPOSER_WIDTHS, COMPOSERS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, MESSAGES, MODES, PLAIN_LOOKS, PLAIN_SIDES, readAppearance, SEND_KEYS, themeValues, THINKING, WIDTHS, type Appearance } from "./appearance";
+import { useState, type ReactNode } from "react";
+import { ACCENTS, COMPOSER_WIDTHS, COMPOSERS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, MESSAGES, MODES, PLAIN_LOOKS, PLAIN_SIDES, readAppearance, restored, SEND_KEYS, themeValues, THINKING, WIDTHS, type Appearance, type LookSection } from "./appearance";
+import { NumberBox } from "./fields";
 import { THEMES, type ThemeId } from "./themes";
-import { Choice, Field, Group, Slider, Switch } from "./ui";
+import { Choice, Confirm, Field, Group, Slider, Switch } from "./ui";
 
 /** How the model's work is shown. Also part of the settings about thinking. */
 export function StepsSettings({ look, onChange }: { look: Appearance; onChange: (next: Appearance) => void }) {
@@ -28,9 +29,16 @@ export function AppearancePage({ look, onChange, onAll }: { look: Appearance; on
 
 export function AppearanceGroups({ look, onChange, children }: { look: Appearance; onChange: (next: Appearance) => void; children?: ReactNode }) {
   const set = <K extends keyof Appearance>(key: K) => (value: Appearance[K]) => onChange({ ...look, [key]: value });
+  const [asking, setAsking] = useState<LookSection | "everything" | null>(null);
+  const restore = (section: LookSection) => (
+    <button type="button" className="restore" aria-label={`Restore defaults: ${section}`} disabled={JSON.stringify(restored(look, section)) === JSON.stringify(look)} onClick={() => setAsking(section)}>Restore defaults</button>
+  );
   return (
     <>
-      <Group title="Colours and theme">
+      {asking && <Confirm onClose={() => setAsking(null)} request={asking === "everything"
+        ? { title: "Go back to the original look?", text: "All appearance settings return to their defaults. Your own CSS is kept.", action: "Restore", run: () => onChange({ ...readAppearance(null), css: look.css }) }
+        : { title: `Restore “${asking}” to its defaults?`, text: asking === "Custom styles" ? "Your own CSS is deleted. This cannot be undone." : "Only this section changes. Your choices in it are lost.", action: "Restore", run: () => onChange(restored(look, asking)) }} />}
+      <Group title="Colours and theme" action={restore("Colours and theme")}>
         <Choice label="Light or dark" options={MODES} value={look.mode} onChange={set("mode")} />
         <div className="field" role="radiogroup" aria-label="Theme">
           <span>Theme</span>
@@ -62,7 +70,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
         </Field>
         <Choice label="Contrast" options={CONTRASTS} value={look.contrast} onChange={set("contrast")} />
       </Group>
-      <Group title="Fonts and text">
+      <Group title="Fonts and text" action={restore("Fonts and text")}>
         <Field label="Font">
           <select value={look.font} onChange={(e) => set("font")(e.target.value as Appearance["font"])}>
             {Object.entries(FONTS).map(([id, f]) => <option key={id} value={id}>{f.name}</option>)}
@@ -72,7 +80,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
         <Field label="Code font"><input value={look.codeFont} placeholder="Cascadia Code" spellCheck={false} onChange={(e) => set("codeFont")(e.target.value)} /></Field>
         <Slider label="Text size" value={look.size} min={12} max={22} show={(v) => `${v} px`} onChange={set("size")} />
       </Group>
-      <Group title="Size and layout">
+      <Group title="Size and layout" action={restore("Size and layout")}>
         <Choice label="Chat size" options={WIDTHS} value={String(look.width)} onChange={(v) => set("width")(Number(v))} />
         <Field label="Text box size">
           <select value={look.composerWidth} onChange={(e) => set("composerWidth")(e.target.value)}>
@@ -86,7 +94,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
         <Choice label="Spacing" options={DENSITIES} value={look.density} onChange={set("density")} />
         <Switch label="Group chats by date" checked={look.groupChats} onChange={set("groupChats")} />
       </Group>
-      <Group title="Message display">
+      <Group title="Message display" action={restore("Message display")}>
         <Choice label="Your messages" options={MESSAGES} value={look.messages} onChange={set("messages")} />
         {look.messages === "plain" && (
           <>
@@ -99,14 +107,17 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
         <Switch label="Show the model's name below replies" checked={look.showModel} onChange={set("showModel")} />
         <Switch label="Show tokens and speed below replies" checked={look.showStats} onChange={set("showStats")} />
         <Choice label="Send with" options={SEND_KEYS} value={look.sendKey} onChange={set("sendKey")} />
+        <Field label="Attach pasted text longer than" hint="In characters. It then becomes a file with the message, which keeps the text box short. 0 always pastes into the box.">
+          <NumberBox min={0} max={400000} whole value={look.pasteLimit} onSave={(v) => set("pasteLimit")(v!)} />
+        </Field>
         <Switch label="Animations" checked={look.motion} onChange={set("motion")} />
       </Group>
       {children}
-      <Group title="Custom styles">
+      <Group title="Custom styles" action={restore("Custom styles")}>
         <Field label="Your own CSS, added after the app's styles" hint={<>If it hides something you need, open the app at <code>/?safe</code>, which leaves it out.</>}>
           <textarea rows={5} className="code" value={look.css} spellCheck={false} placeholder=".message { … }" onChange={(e) => set("css")(e.target.value)} />
         </Field>
-        <div><button type="button" onClick={() => onChange({ ...readAppearance(null), css: look.css })}>Back to the original look</button></div>
+        <div><button type="button" onClick={() => setAsking("everything")}>Back to the original look</button></div>
       </Group>
     </>
   );

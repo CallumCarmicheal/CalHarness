@@ -51,6 +51,19 @@ export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose
   );
 }
 
+/** Follows a media query. */
+export function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const media = matchMedia(query);
+    const change = () => setOn(media.matches);
+    change();
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, [query]);
+  return on;
+}
+
 /** A button that opens the same kind of menu as a right-click. */
 export function Menu({ icon, label, items, size = 12 }: { icon: IconName; label: string; size?: number; items: MenuItem[] }) {
   const openMenu = useContext(MenuContext);
@@ -71,11 +84,11 @@ export function CopyButton({ text, label = "Copy" }: { text: () => string; label
 }
 
 /** A titled set of settings. The settings dialog finds it by its title. */
-export function Group({ title, id = title, about, icon, children }: { title: string; /** Where titles may repeat. */ id?: string; about?: string; icon?: IconName; children: ReactNode }) {
+export function Group({ title, id = title, about, icon, action, children }: { title: string; /** Where titles may repeat. */ id?: string; about?: string; icon?: IconName; /** A button beside the title. */ action?: ReactNode; children: ReactNode }) {
   const info = about !== undefined && icon ? { about, icon } : sectionInfo(title);
   return (
     <section className="group" data-section={id}>
-      <header>{info && <Icon name={info.icon} size={18} />}<h3>{title}</h3>{info && <p>{info.about}</p>}</header>
+      <header>{info && <Icon name={info.icon} size={18} />}<h3>{title}</h3>{info && <p>{info.about}</p>}{action}</header>
       {children}
     </section>
   );

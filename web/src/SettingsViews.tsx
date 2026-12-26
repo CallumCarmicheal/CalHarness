@@ -3,7 +3,7 @@ import { api } from "./api";
 import type { Appearance } from "./appearance";
 import { StepsSettings } from "./AppearancePage";
 import { ModelPicker } from "./ModelPicker";
-import { Area, Input } from "./fields";
+import { Address, Area, Dial, Input, NumberBox, within, type NumberRange } from "./fields";
 import { PluginGroups } from "./PluginsView";
 import type { Chat, Model, PluginList, Sampling, Server, ServerList, Settings } from "./types";
 import { Field, Group, Switch } from "./ui";
@@ -23,7 +23,7 @@ export type Level = {
 
 /** These are older than the other settings of a chat, and have their own place in it. */
 const COLUMNS = { system_prompt: "system_prompt", ui_mode: "ui_mode", default_model: "model", sampling: "sampling" } as const;
-type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "turn_context" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "max_steps" | "tool_timeout" | "tool_result_limit";
+type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "turn_context" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "max_steps" | "tool_timeout" | "tool_result_limit";
 const isColumn = (key: ChatKey): key is keyof typeof COLUMNS => key in COLUMNS;
 
 /** What a chat sets for itself, or undefined where it follows the general setting. */
@@ -66,24 +66,25 @@ function PerChat<K extends ChatKey>({ of: key, level, show = plain, children }: 
 
 const CONTINUE: Record<string, string> = { auto: "Auto", prefill: "Prefill only", instruction: "Instruction only" };
 const SIZES: Record<string, string> = { compact: "Compact", full: "Full" };
-const SAMPLING: [key: string, label: string, step: string, min: number][] = [
-  ["temperature", "Temperature", "0.1", 0],
-  ["top_p", "Top P", "0.05", 0],
-  ["top_k", "Top K", "1", 0],
-  ["max_tokens", "Max tokens", "1", 1],
-  ["repeat_penalty", "Repeat penalty", "0.05", 0],
-  ["seed", "Seed", "1", 0],
+/** The server checks the same ranges. `rest` is where the bar stands while nothing is set. */
+const SAMPLING: { key: string; label: string; range: NumberRange; bar?: boolean; rest?: number }[] = [
+  { key: "temperature", label: "Temperature", range: { min: 0, max: 2, step: 0.05 }, bar: true, rest: 0.8 },
+  { key: "top_p", label: "Top P", range: { min: 0, max: 1, step: 0.01 }, bar: true, rest: 0.95 },
+  { key: "repeat_penalty", label: "Repeat penalty", range: { min: 0, max: 2, step: 0.01 }, bar: true, rest: 1 },
+  { key: "top_k", label: "Top K", range: { min: 0, max: 1000, whole: true } },
+  { key: "max_tokens", label: "Max tokens", range: { min: 1, max: 1_000_000, whole: true } },
+  { key: "seed", label: "Seed", range: { min: 0, max: 2_147_483_647, whole: true } },
 ];
-const samplingText = (s: Sampling) => SAMPLING.filter(([key]) => s[key] !== undefined).map(([key, label]) => `${label} ${s[key]}`).join(", ") || "LM Studio's values";
+const samplingText = (s: Sampling) => SAMPLING.filter(({ key }) => s[key] !== undefined).map(({ key, label }) => `${label} ${s[key]}`).join(", ") || "LM Studio's values";
 const Options = ({ of }: { of: Record<string, string> }) => Object.entries(of).map(([id, name]) => <option key={id} value={id}>{name}</option>);
 
 /** All settings but looks, tools and plugins. For one chat, only those it can change. */
 export function SettingsGroups({ level, models, look, onLook }: { level: Level; models: Model[]; look: Appearance; onLook: (next: Appearance) => void }) {
   const { settings, here, onSave } = level;
   const set = <K extends keyof Settings>(key: K) => (value: Settings[K]) => onSave({ [key]: value });
-  const number = (key: "max_steps" | "tool_timeout" | "tool_result_limit" | "summary_tokens", label: string, min: number, max: number, hint?: string) => (
+  const number = (key: "max_steps" | "tool_timeout" | "tool_result_limit" | "summary_tokens" | "summary_min", label: string, min: number, max: number, hint?: string) => (
     <PerChat of={key} level={level} show={(v) => v.toLocaleString()}>
-      {(value, save) => <Field label={label} hint={hint}><Input type="number" min={min} max={max} required value={value} onSave={(v) => save(Number(v))} /></Field>}
+      {(value, save) => <Field label={label} hint={hint}><NumberBox min={min} max={max} whole value={value} onSave={(v) => save(v!)} /></Field>}
     </PerChat>
   );
   const modelName = (empty: string) => (id: string) => models.find((m) => m.id === id)?.name ?? (id || empty);
@@ -91,7 +92,7 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
     <>
       {!here && (
         <Group title="LM Studio connection">
-          <Field label="LM Studio address"><Input spellCheck={false} value={settings.lmstudio_url} onSave={set("lmstudio_url")} /></Field>
+          <Field label="LM Studio address"><Address value={settings.lmstudio_url} onSave={set("lmstudio_url")} /></Field>
           <Field label="LM Studio API token" hint="Only needed if LM Studio asks for one. It is never shown again.">
             <Input type="password" autoComplete="off" value={settings.lmstudio_token} onSave={set("lmstudio_token")} />
           </Field>
@@ -112,14 +113,17 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
         <PerChat of="sampling" level={level} show={samplingText}>
           {(_, save) => {
             const mine = here ? level.chat!.sampling : settings.sampling;
+            const change = (key: string, value: number | undefined) => {
+              const next = { ...mine, [key]: value };
+              // Older values may be outside the range.
+              save(Object.fromEntries(SAMPLING.flatMap(({ key, range }) => (next[key] === undefined ? [] : [[key, within(next[key], range)]]))));
+            };
             return (
-              <div className="grid">
-                {SAMPLING.map(([key, label, step, min]) => (
-                  <Field key={key} label={label}>
-                    <Input type="number" step={step} min={min} placeholder={here && settings.sampling[key] !== undefined ? `${settings.sampling[key]} (general)` : "LM Studio's"} value={mine[key] ?? ""}
-                      onSave={(v) => { const next = { ...mine }; if (v.trim()) next[key] = Number(v); else delete next[key]; save(next); }} />
-                  </Field>
-                ))}
+              <div className="dials">
+                {SAMPLING.map(({ key, label, range, bar, rest }) => {
+                  const general = here ? settings.sampling[key] : undefined;
+                  return <Dial key={key} label={label} {...range} bar={bar} optional value={mine[key]} rest={general ?? rest} placeholder={general !== undefined ? `${general} (general)` : "LM Studio's"} onSave={(v) => change(key, v)} />;
+                })}
               </div>
             );
           }}
@@ -137,6 +141,7 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
             </Field>
           )}
         </PerChat>
+        {number("summary_min", "Summarise thoughts longer than", 0, 100000, "In characters. A shorter thought is shown as it is. 0 summarises every thought.")}
         {number("summary_tokens", "Tokens read per summary", 500, 32000, "A longer thought is cut in the middle, so its beginning and its conclusion are read. More is slower.")}
       </Group>
       <Group title="Replies">
@@ -193,9 +198,7 @@ export function MonitorSettings({ settings, onSave }: { settings: Settings; onSa
     <Group title="Monitor">
       <Switch label="Read timings from LM Studio's log" hint="LM Studio only writes there how far it is with reading a prompt and how much it could reuse. This also shows the time left in a chat. Only timings are read, never what was written. It works when LM Studio runs on this computer."
         checked={settings.monitor_log} onChange={(monitor_log) => onSave({ monitor_log })} />
-      <Field label="Seconds between measurements" hint="Nothing is measured while the monitor is closed.">
-        <Input type="number" min={1} max={10} required value={settings.monitor_seconds} onSave={(v) => onSave({ monitor_seconds: Number(v) })} />
-      </Field>
+      <Dial label="Seconds between measurements" hint="Nothing is measured while the monitor is closed." min={1} max={10} whole bar value={settings.monitor_seconds} onSave={(v) => onSave({ monitor_seconds: v! })} />
     </Group>
   );
 }

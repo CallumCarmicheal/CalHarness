@@ -12,7 +12,6 @@ from typing import Any
 
 from .context import CHARS_PER_TOKEN
 
-SHORT = 240  # Characters. A thought this short is its own summary.
 SECTIONS = 12  # Thoughts per reply. The rest keep showing how they start.
 MESSAGES = 3  # Replies looked at after each new one, for those that were interrupted.
 

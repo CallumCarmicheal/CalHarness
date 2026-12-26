@@ -52,9 +52,9 @@ function savedFiles(key: string): Attachment[] {
   }
 }
 
-export function Composer({ chatId, running, blind, size, sendKey, children, onSend, onStop, onError, onDetails, onLook }: {
+export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onLook }: {
   chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
-  sendKey: "enter" | "ctrl"; onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
+  sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
 }) {
   const openMenu = useContext(MenuContext);
   const key = `draft:${chatId ?? "new"}`;
@@ -124,9 +124,30 @@ export function Composer({ chatId, running, blind, size, sendKey, children, onSe
     };
   }, []);
 
+  const paste = async (pasted: string) => {
+    const at = box.current!.selectionStart, end = box.current!.selectionEnd;
+    setUploading((n) => n + 1);
+    try {
+      const used = files.filter((f) => /^Pasted text/.test(f.name ?? "")).length;
+      const part = await upload(new File([pasted], `Pasted text${used ? ` ${used + 1}` : ""}.txt`, { type: "text/plain" }));
+      setFiles((old) => [...old, part]);
+    } catch (error) {
+      onError((error as Error).message);
+      setText((now) => now.slice(0, at) + pasted + now.slice(end)); // Never lose it.
+    }
+    setUploading((n) => n - 1);
+  };
+  const putBack = (index: number) => {
+    const file = files[index];
+    if (file.type !== "file") return;
+    const at = box.current!.selectionEnd;
+    change(text.slice(0, at) + file.text + text.slice(at));
+    setFiles(files.filter((_, i) => i !== index));
+    box.current!.focus();
+  };
   const ready = (!!text.trim() || files.length > 0) && !uploading;
   const send = async () => {
-    if (!ready || running) return;
+    if (!ready) return;
     const [oldText, oldFiles] = [text, files];
     change("");
     setFiles([]);
@@ -140,13 +161,15 @@ export function Composer({ chatId, running, blind, size, sendKey, children, onSe
 
   return (
       <form className={`composer ${dragging ? "dragging" : ""}`} onContextMenu={(e) => openMenu(e, onLook)} onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <Attachments files={files} onRemove={(at) => setFiles(files.filter((_, i) => i !== at))} />
+        <Attachments files={files} onRemove={(at) => setFiles(files.filter((_, i) => i !== at))} onPutBack={putBack} />
         {blind && files.some((f) => f.type === "image") && <p className="hint">This model cannot see images. It is only told their names.</p>}
         {uploading > 0 && <p className="hint" role="status">Adding {uploading === 1 ? "a file" : `${uploading} files`}…</p>}
-        <textarea ref={box} id="composer" rows={1} value={text} autoFocus aria-label="Message" placeholder={dragging ? "Drop to attach" : "Write a message"}
+        <textarea ref={box} id="composer" rows={1} value={text} autoFocus aria-label="Message" placeholder={dragging ? "Drop to attach" : running ? "Write the next message. It is sent when this reply is done." : "Write a message"}
           onChange={(e) => change(e.target.value)}
           onPaste={(e) => {
             // Copied cells and pages come with a picture of themselves; their text is what is wanted.
+            const pasted = e.clipboardData.getData("text/plain");
+            if (pasteLimit && pasted.length > pasteLimit) { e.preventDefault(); return void paste(pasted); }
             if (!e.clipboardData.files.length || e.clipboardData.types.includes("text/plain")) return;
             e.preventDefault();
             void add([...e.clipboardData.files]);
@@ -154,6 +177,7 @@ export function Composer({ chatId, running, blind, size, sendKey, children, onSe
           onKeyDown={(e) => {
             if (e.key === "Enter" && (sendKey === "enter" ? !e.shiftKey : e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
               e.preventDefault();
+              if (ready) e.stopPropagation(); // Ctrl+Enter is for this message then, not for a tool that asks.
               void send();
             }
           }} />
@@ -163,8 +187,9 @@ export function Composer({ chatId, running, blind, size, sendKey, children, onSe
           <IconButton icon="clip" label="Attach images or text files" className="attach" onClick={() => picker.current!.click()} />
           {children}
           <Meter size={size} draft={Math.round(draft)} onDetails={onDetails} />
+          {running && <IconButton icon="stop" label="Stop (Esc)" className="round" onClick={onStop} />}
           {running
-            ? <IconButton icon="stop" label="Stop (Esc)" className="round" onClick={onStop} />
+            ? ready && <IconButton icon="queue" label={sendKey === "enter" ? "Add to the queue (Enter)" : "Add to the queue (Ctrl+Enter)"} className="round" type="submit" size={18} />
             : <IconButton icon="send" label={sendKey === "enter" ? "Send (Enter)" : "Send (Ctrl+Enter)"} className="round" type="submit" disabled={!ready} size={18} />}
         </div>
       </form>

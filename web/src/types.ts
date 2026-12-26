@@ -23,7 +23,9 @@ export type ToolPart = {
 } & Worked;
 export type ImagePart = { type: "image"; url: string; name?: string };
 export type FilePart = { type: "file"; name: string; text: string };
-export type Attachment = ImagePart | FilePart;
+export type Attachment = (ImagePart | FilePart) & { /** Stays the same for good. Older files have none. */ id?: string };
+/** A message that waits for the reply before it. */
+export type Queued = { id: string; text: string; attachments: Attachment[]; created_at: number };
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
 export type ContextPart = { type: "context"; text: string; at?: number };
 export type Part = TextPart | ToolPart | Attachment | ContextPart;
@@ -32,7 +34,7 @@ export type Part = TextPart | ToolPart | Attachment | ContextPart;
 export type Extra = { id: string; plugin: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[];
   /** How it was made. */ data?: Record<string, string | number>; seconds?: number | null; /** The model gets it too. */ shared?: boolean };
 
-export type PluginSetting = { key: string; /** A heading above it. */ group?: string; label: string; type: "text" | "long" | "number" | "switch" | "choice"; default: unknown; hint?: string; options?: string[] };
+export type PluginSetting = { key: string; /** A heading above it. */ group?: string; label: string; type: "text" | "long" | "url" | "number" | "switch" | "choice"; default: unknown; /** These are for numbers. */ min?: number; max?: number; step?: number; whole?: boolean; /** A bar to drag. */ bar?: boolean; hint?: string; options?: string[] };
 export type Plugin = {
   id: string; name: string; description: string; bundled: boolean; enabled: boolean; ready: boolean; error: string;
   settings: PluginSetting[]; values: Record<string, unknown>; /** What the asked chat changes. */ own: { enabled?: boolean; settings?: Record<string, unknown> };
@@ -79,6 +81,8 @@ export type Sampling = Partial<Record<string, number>>;
 
 export type Chat = {
   id: string;
+  /** Why the queue waits. Empty when it does not. */
+  queue_paused: "" | "user" | "stopped" | "error" | "restart";
   title: string;
   system_prompt: string | null;
   model: string | null;
@@ -115,6 +119,7 @@ export type Settings = {
   summaries: boolean;
   summary_model: string;
   summary_tokens: number;
+  summary_min: number;
   appearance: object;
   max_steps: number;
   tool_timeout: number;
@@ -170,7 +175,7 @@ export type ChatSize = { tokens: number; context_length: number | null; room: nu
 export type SearchHit = { chat_id: string; title: string; messages: { id: string; role: string; snippet: string }[] };
 
 export type ServerEvent =
-  | { type: "state"; chat: Chat; messages: Message[]; running: string | null }
+  | { type: "state"; chat: Chat; messages: Message[]; running: string | null; queue: Queued[] }
   | { type: "delta"; message_id: string; index: number; kind: "text" | "reasoning"; text: string }
   | { type: "part"; message_id: string; index: number; part: Part }
   | { type: "phase"; message_id: string; phase: Message["phase"]; reading?: Reading }
@@ -193,7 +198,7 @@ export type MonitorPoint = {
 /** `what` is null for a request that did not come from CalHarness. */
 export type RunningCall = { what: string | null; phase: string; tokens: number | null; speed: number | null; seconds: number; reading: Reading | null };
 export type RequestRow = {
-  id: string; ended: number; what: string | null; earlier: boolean; model: string; status: "done" | "stopped" | "error"; prompt: number | null; reused: number | null;
+  id: string; ended: number; what: string | null; model: string; status: "done" | "stopped" | "error"; prompt: number | null; reused: number | null;
   output: number | null; speed: number | null; read_speed: number | null; seconds: number | null; accepted: number | null; drafted: number | null;
 };
 export type MonitorState = {

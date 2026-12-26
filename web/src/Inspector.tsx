@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from "react";
 import type { IconName } from "./icons";
-import { IconButton } from "./ui";
+import { IconButton, Menu, useMedia } from "./ui";
 
 export const VIEWS = {
   session: { title: "Session", icon: "gauge" },
   chat: { title: "Chat settings", icon: "sliders" },
   appearance: { title: "Appearance", icon: "palette" },
+  queue: { title: "Queue", icon: "queue" },
   /** The settings window, moved here. The gear opens and closes it. */
   settings: { title: "Settings", icon: "gear" },
 } satisfies Record<string, { title: string; icon: IconName }>;
@@ -40,14 +41,30 @@ export function Inspector({ view, onClose, onPopOut, children }: { view: View; o
   );
 }
 
-export function Rail({ view, visual, monitor, onView, onVisual, onSettings, onMonitor }: {
+export function Rail({ view, visual, monitor, queued, onView, onVisual, onSettings, onMonitor }: {
   view: View | "visual" | null; visual: boolean; onView: (view: View | null) => void; onVisual: () => void; onSettings: () => void;
+  /** How many messages wait. Without any, the queue has no button. */ queued: number;
   /** The monitor page is open. */ monitor: boolean; onMonitor: () => void;
 }) {
+  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "queue" || queued > 0 || view === "queue"));
+  // On a phone the strip would take width from the chat, so it is one button in the top bar.
+  if (useMedia("(max-width: 720px)")) {
+    return (
+      <div className="rail-menu">
+        <Menu icon="panel" size={18} label="Views and settings" items={[
+          ...(visual ? [{ label: "Visual reply", icon: "panel" as const, onSelect: () => (view === "visual" ? onView(null) : onVisual()) }] : []),
+          ...views.map((id) => ({ label: id === "queue" ? `Queue (${queued})` : VIEWS[id].title, icon: VIEWS[id].icon, onSelect: () => onView(!monitor && view === id ? null : id) })),
+          "line",
+          { label: monitor ? "Close the monitor" : "Monitor", icon: "pulse", onSelect: onMonitor },
+          { label: "Settings", icon: "gear", onSelect: onSettings },
+        ]} />
+      </div>
+    );
+  }
   return (
     <div className="rail" role="toolbar" aria-label="Right sidebar" aria-orientation="vertical">
       {visual && <IconButton icon="panel" size={18} label="Visual reply" aria-pressed={view === "visual"} onClick={() => (view === "visual" ? onView(null) : onVisual())} />}
-      {(Object.keys(VIEWS) as View[]).filter((id) => id !== "settings").map((id) => (
+      {views.map((id) => (
         <IconButton key={id} icon={VIEWS[id].icon} size={18} label={VIEWS[id].title} aria-pressed={!monitor && view === id} onClick={() => onView(view === id ? null : id)} />
       ))}
       <IconButton icon="pulse" size={18} label="Monitor" className="apart" aria-pressed={monitor} onClick={onMonitor} />

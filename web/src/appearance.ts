@@ -36,7 +36,7 @@ export type Appearance = {
   mode: keyof typeof MODES; theme: ThemeId; codeTheme: ThemeId | ""; /** Empty uses the theme's own. */ accent: string; contrast: keyof typeof CONTRASTS;
   font: keyof typeof FONTS; fontName: string; codeFont: string; size: number; density: keyof typeof DENSITIES; width: number; radius: number;
   messages: keyof typeof MESSAGES; plainSide: keyof typeof PLAIN_SIDES; plainLook: keyof typeof PLAIN_LOOKS; /** Room above and below, in px. */ plainSpace: number; plainName: boolean; thinking: keyof typeof THINKING; steps: keyof typeof STEPS_SHOWN; showModel: boolean; showStats: boolean; groupChats: boolean;
-  composer: keyof typeof COMPOSERS; composerWidth: string; sidebar: number; sendKey: keyof typeof SEND_KEYS; motion: boolean; css: string;
+  composer: keyof typeof COMPOSERS; composerWidth: string; sidebar: number; sendKey: keyof typeof SEND_KEYS; /** Longer pasted text becomes a file. 0 turns that off. */ pasteLimit: number; motion: boolean; css: string;
 };
 
 /** The saved settings can be from another version, so each value is checked. */
@@ -52,8 +52,23 @@ export function readAppearance(saved: unknown): Appearance {
     width: number(s.width, 560, FULL_WIDTH, 820), radius: number(s.radius, 0, 24, 10),
     messages: pick(s.messages, MESSAGES, "bubbles"), plainSide: pick(s.plainSide, PLAIN_SIDES, "left"), plainLook: pick(s.plainLook, PLAIN_LOOKS, "tint"), plainSpace: number(s.plainSpace, 0, 60, 16), plainName: on("plainName", false), thinking: pick(s.thinking, THINKING, "box"), steps: pick(s.steps, STEPS_SHOWN, "grouped"),
     showModel: on("showModel"), showStats: on("showStats"), groupChats: on("groupChats"),
-    composer: pick(s.composer, COMPOSERS, "box"), composerWidth: pick(s.composerWidth, COMPOSER_WIDTHS, "chat"), sidebar: number(s.sidebar, 200, 480, 270), sendKey: pick(s.sendKey, SEND_KEYS, "enter"), motion: on("motion"), css: text(s.css, 100_000),
+    composer: pick(s.composer, COMPOSERS, "box"), composerWidth: pick(s.composerWidth, COMPOSER_WIDTHS, "chat"), sidebar: number(s.sidebar, 200, 480, 270), sendKey: pick(s.sendKey, SEND_KEYS, "enter"), pasteLimit: number(s.pasteLimit, 0, 400_000, 4000), motion: on("motion"), css: text(s.css, 100_000),
   };
+}
+
+/** What belongs to each section of the settings, for "Restore defaults". */
+export const SECTION_KEYS = {
+  "Colours and theme": ["mode", "theme", "accent", "codeTheme", "contrast"],
+  "Fonts and text": ["font", "fontName", "codeFont", "size"],
+  "Size and layout": ["width", "composerWidth", "composer", "sidebar", "radius", "density", "groupChats"],
+  "Message display": ["messages", "plainLook", "plainSide", "plainSpace", "plainName", "showModel", "showStats", "sendKey", "pasteLimit", "motion"],
+  "Custom styles": ["css"],
+} satisfies Record<string, (keyof Appearance)[]>;
+export type LookSection = keyof typeof SECTION_KEYS;
+
+export function restored(look: Appearance, section: LookSection): Appearance {
+  const original = readAppearance(null);
+  return { ...look, ...Object.fromEntries(SECTION_KEYS[section].map((key) => [key, original[key]])) };
 }
 
 const quoted = (name: string) => `"${name.replace(/["\\\n;{}]/g, "")}"`;

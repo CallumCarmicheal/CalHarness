@@ -2,7 +2,7 @@
 import type { Message } from "./types";
 
 /** The end of what was in view: a message, its number of parts, and the length of the last one. */
-export type Seen = { message: string; parts: number; chars: number };
+export type Seen = { message: string; parts: number; chars: number; /** When the chat was last in view. */ at?: number };
 /** Where the line goes: before a message, or inside one, after `chars` of part `part`. */
 export type Mark = { before: string } | { inside: string; part: number; chars: number };
 
@@ -12,6 +12,14 @@ export const seenIn = (path: Message[]): Seen | null => {
   const last = path.at(-1);
   return last ? { message: last.id, parts: last.parts.length, chars: length(last) } : null;
 };
+
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [["year", 525_600], ["month", 43_200], ["week", 10_080], ["day", 1440], ["hour", 60], ["minute", 1]];
+/** Such as "5 minutes ago". */
+export function ago(at: number, now = Date.now()): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  const [unit, size] = UNITS.find(([, size]) => minutes >= size) ?? [];
+  return unit ? new Intl.RelativeTimeFormat("en", { numeric: "always" }).format(-Math.floor(minutes / size!), unit) : "just now";
+}
 
 export function markFor(path: Message[], seen: Seen | null | undefined): Mark | null {
   const at = seen ? path.findIndex((m) => m.id === seen.message) : -1;
@@ -46,9 +54,11 @@ function all(): Record<string, Seen> {
   try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; }
 }
 export const readSeen = (chat: string): Seen | undefined => all()[chat];
-export function saveSeen(chat: string, seen: Seen | null) {
-  if (!seen) return;
-  const { [chat]: _, ...others } = all();
+/** Without `seen` only the time changes: the chat is in view, but not its end. */
+export function saveSeen(chat: string, seen?: Seen | null) {
+  const { [chat]: old, ...others } = all();
+  const now = seen ?? old;
+  if (!now) return;
   // The newest is last, so the chats that were not opened for longest go first.
-  localStorage.setItem(KEY, JSON.stringify(Object.fromEntries([...Object.entries(others).slice(1 - KEPT), [chat, seen]])));
+  localStorage.setItem(KEY, JSON.stringify(Object.fromEntries([...Object.entries(others).slice(1 - KEPT), [chat, { ...now, at: Date.now() }]])));
 }

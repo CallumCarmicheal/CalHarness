@@ -30,7 +30,7 @@ def test_only_what_makes_sense_in_a_chat(client):
     for own in ({"lmstudio_url": "http://x"}, {"image_folders": ["C:/"]}, {"max_steps": 0}, {"max_steps": True}, {"summaries": 1},
                 {"continue_mode": "x"}, {"plugins": {"forge": {"enabled": True}}}, []):
         assert patch(client, f"/api/chats/{chat}", {"overrides": own}) == 400, own
-    for sampling in ({"temperature": "hot"}, {"model": 1}, {"top_k": True}):
+    for sampling in ({"temperature": "hot"}, {"model": 1}, {"top_k": True}, {"top_k": 1.5}, {"top_p": 1.2}, {"max_tokens": 0}):
         assert patch(client, "/api/settings", {"sampling": sampling}) == 400, sampling
     assert client.call("GET", f"/api/chats/{chat}")["chat"]["overrides"] == {}
 

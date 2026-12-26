@@ -2,15 +2,13 @@ import { Fragment, lazy, memo, Suspense, useMemo } from "react";
 import { PlaceContext } from "./Code";
 import { Markdown } from "./Markdown";
 import type { MessageActions } from "./MessageView";
+import { NewLine } from "./NewLine";
 import { splitReply } from "./segments";
 import type { Message, Plugin } from "./types";
 import { cutAt } from "./unread";
 
 // OpenUI is most of the app's code, so it is loaded when the first block appears.
 const OpenUIBlock = lazy(() => import("./OpenUIBlock"));
-
-/** What stands below this came while the reader was away. */
-export const NewLine = () => <div className="new-line" role="separator" aria-label="New since you were last here"><i /><span>New</span></div>;
 
 /** One text part of a reply: markdown with OpenUI blocks in between. */
 export const Reply = memo(function Reply({ message, index, text, actions, panel, plugins, newAt }: {

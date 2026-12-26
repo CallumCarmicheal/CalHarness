@@ -109,6 +109,22 @@ def test_progress_reaches_the_chat_and_the_table(client, tmp_path):
     assert "lighthouse" not in json.dumps(event)  # Numbers only, never what was written.
 
 
+def test_own_requests_are_known_after_a_restart(client, start_app, tmp_path):
+    log = EngineLog(tmp_path / "lm-studio")
+    chat = client.new_chat()
+    client.send(chat, "hello")
+    prompt = client.state(chat)["messages"][-1]["usage"]["prompt_tokens"]
+    log.start(7)
+    log.end(7, prompt, prompt, 3)
+    log.start(8)
+    log.end(8, 5000, 5000, 3)
+    ready = lambda e: len(e.get("rows", [])) == 2 and any(r["what"] and r["reused"] is not None for r in e["rows"])  # noqa: E731
+    before = watch(client, ready)["rows"]
+    client.served.stop()
+    after = watch(start_app(), ready)["rows"]  # The log is read again, and nothing is there twice.
+    assert sorted((r["what"] or "", r["id"]) for r in after) == sorted((r["what"] or "", r["id"]) for r in before)
+
+
 def test_without_the_log(client, tmp_path):
     log = EngineLog(tmp_path / "lm-studio")
     client.call("PATCH", "/api/settings", {"monitor_log": False})

@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { api } from "./api";
-import { Area, Input } from "./fields";
+import { Address, Area, Dial, Input, NumberBox } from "./fields";
 import type { Plugin, PluginList, PluginSetting } from "./types";
 import { Field, Group, Switch } from "./ui";
 
@@ -16,11 +16,14 @@ export const pluginParts = (p: Plugin) => [...new Set(p.settings.map((s) => s.gr
 
 function Control({ setting: s, value, onSave }: { setting: PluginSetting; value: unknown; onSave: (value: unknown) => void }) {
   if (s.type === "switch") return <Switch label={s.label} hint={s.hint} checked={value === true} onChange={onSave} />;
+  const range = { min: s.min ?? -1e9, max: s.max ?? 1e9, step: s.step, whole: s.whole };
+  if (s.type === "number" && s.min !== undefined && s.max !== undefined && s.bar) return <Dial label={s.label} hint={s.hint} {...range} bar value={Number(value)} onSave={onSave} />;
   return (
     <Field label={s.label} hint={s.hint}>
       {s.type === "choice" ? <select value={String(value)} onChange={(e) => onSave(e.target.value)}>{s.options?.map((o) => <option key={o}>{o}</option>)}</select>
         : s.type === "long" ? <Area rows={2} value={String(value)} onSave={onSave} />
-          : s.type === "number" ? <Input type="number" step="any" required value={Number(value)} onSave={(v) => onSave(Number(v))} />
+          : s.type === "number" ? <NumberBox {...range} value={Number(value)} onSave={onSave} />
+          : s.type === "url" ? <Address value={String(value)} onSave={onSave} />
             : <Input value={String(value)} spellCheck={false} onSave={onSave} />}
     </Field>
   );

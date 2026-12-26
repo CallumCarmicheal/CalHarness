@@ -175,11 +175,43 @@ def test_errors_and_settings(page, client):
     say(page, "too long")
     expect(last(page).get_by_role("alert")).to_contain_text("no longer fits")
     page.get_by_role("button", name="Chat settings").click()
-    page.get_by_label("Temperature").fill("0.3")
+    page.get_by_role("spinbutton", name="Temperature").fill("0.3")
     page.screenshot(path=SHOTS / "chat-settings.png")
     page.keyboard.press("Tab")  # Saved when the field is left.
     expect(page.locator("[data-section=Sampling] .level")).to_contain_text("In general: LM Studio's values")
+    # Boxes for numbers take nothing else, and stay in their range. The bar does the same by dragging.
+    chat = page.url.rsplit("/", 1)[1]
+    sampling = lambda: client.state(chat)["chat"]["sampling"]  # noqa: E731
+    box, bar = page.get_by_role("spinbutton", name="Top P"), page.get_by_role("slider", name="Drag to set: Top P")
+    box.press_sequentially("abe7-")
+    expect(box).to_have_value("7")
+    page.keyboard.press("Tab")
+    expect(box).to_have_value("1")
+    expect(bar).to_have_value("1")
+    at = bar.bounding_box()
+    page.mouse.move(at["x"] + at["width"] - 8, at["y"] + at["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2, steps=5)
+    assert sampling()["top_p"] == 1  # Saved when it is let go.
+    page.mouse.up()
+    expect(box).not_to_have_value("1")
+    page.wait_for_timeout(300)
+    assert 0.45 <= sampling()["top_p"] <= 0.55
+    page.get_by_role("spinbutton", name="Top K").fill("12.7")
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("spinbutton", name="Top K")).to_have_value("13")
+    page.screenshot(path=SHOTS / "sampling.png")
+    page.get_by_role("button", name="Clear Top P").click()
+    expect(box).to_have_value("")
+    page.wait_for_timeout(300)
+    assert sampling() == {"temperature": 0.3, "top_k": 13}
     page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_label("LM Studio address").press_sequentially(" nowhere")
+    page.get_by_label("LM Studio address").fill("nowhere")
+    page.keyboard.press("Tab")
+    expect(page.get_by_text("This must start with http://")).to_be_visible()
+    page.get_by_role("dialog", name="Settings").get_by_role("spinbutton", name="Temperature").scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "sampling-window.png")
     page.get_by_label("LM Studio address").fill("http://127.0.0.1:9/v1")
     page.keyboard.press("Escape")  # Closing saves what was typed.
     expect(page.locator(".banner")).to_contain_text("not reachable")
