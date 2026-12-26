@@ -8,7 +8,7 @@ import time
 from collections import defaultdict
 from typing import Any
 
-from . import store
+from . import context, store
 from .continuation import instruction, judge
 from .db import Database
 from .llm import LLMError, LMStudio
@@ -30,6 +30,7 @@ class Run:
         self.parts: list[dict] = [dict(p) for p in message["parts"]]
         self.usage: dict[str, Any] = dict(message["usage"] or {})
         self.notice: str | None = None
+        self.context_changed: list[str] = []
         self.phase = "waiting"
         self.task: asyncio.Task | None = None
         self.stopping = False
@@ -171,6 +172,8 @@ class Agent:
                 run.notice = outcome["error"].split(": ", 1)[1]
             outcome = {"status": message["status"], "error": message["error"], "usage": message["usage"]}
         try:
+            if run.context_changed:
+                run.usage["context_changed"] = run.context_changed
             fields = {"parts": run.parts, "usage": run.usage or None, **outcome}
             await self.db.run(store.update_message, run.message_id, **fields)
         except store.NotFound:
@@ -206,14 +209,17 @@ class Agent:
             run.saved_at = time.monotonic()
             await self.db.run(store.update_message, run.message_id, parts=run.parts)
 
-    async def _context(self, message: dict[str, Any]) -> tuple[str, dict[str, Any], list[dict]]:
+    async def _context(self, run: Run, message: dict[str, Any]) -> tuple[str, dict[str, Any], list[dict]]:
         """Server URL, request settings and the messages before this reply."""
 
         def read(c):
             return store.get_settings(c), store.get_chat(c, message["chat_id"]), store.path_to(c, message["parent_id"])
 
         settings, chat, path = await self.db.run(read)
-        system = chat["system_prompt"] if chat["system_prompt"] is not None else settings["system_prompt"]
+        sections = context.baseline(context.Source(settings, chat))
+        sent = await self.db.run(store.swap_baseline, chat["id"], context.fingerprint(sections))
+        if sent is not None and any(m["role"] == "assistant" for m in path):
+            run.context_changed = context.changed_sections(sent, sections) or run.context_changed
         model = message["model"] or chat["model"] or settings["default_model"]
         if not model:
             loaded = [m for m in await self.llm.models(settings["lmstudio_url"]) if m["loaded"] is not False]
@@ -224,10 +230,10 @@ class Agent:
             message["model"] = model
             await self.db.run(store.update_message, message["id"], model=model)
         body = {"model": model, **sampling_params(chat["sampling"])}
-        return settings["lmstudio_url"], body, build_messages(path, system)
+        return settings["lmstudio_url"], body, build_messages(path, context.system_text(sections), settings["turn_context"])
 
     async def _reply(self, run: Run, message: dict[str, Any]) -> dict[str, Any]:
-        url, body, history = await self._context(message)
+        url, body, history = await self._context(run, message)
         stats, finish = Stats(), None
         try:
             async for kind, value in self.llm.stream(url, {**body, "messages": history}):
@@ -260,7 +266,7 @@ class Agent:
             await self.publish_state(run.chat_id)
             return await self._reply(run, message)
 
-        await self._context(message)  # Settles which model is used.
+        await self._context(run, message)  # Settles which model is used.
 
         def read(c):
             return store.get_settings(c)["continue_mode"], store.get_value(c, f"continue_method:{message['model']}")
@@ -280,7 +286,7 @@ class Agent:
 
     async def _try_continue(self, run: Run, message: dict, method: str, undo: dict) -> dict[str, Any] | None:
         """Returns the outcome, or None when this method did not produce a continuation."""
-        url, body, history = await self._context(message)
+        url, body, history = await self._context(run, message)
         history += build_messages([message], "")
         if method == "instruction":
             history.append({"role": "user", "content": instruction(message["parts"][-1]["text"])})

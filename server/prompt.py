@@ -40,7 +40,13 @@ def assistant_messages(parts: list[dict]) -> list[dict[str, Any]]:
     return out
 
 
-def user_content(parts: list[dict]) -> str | list[dict]:
+def user_content(parts: list[dict], context: bool = True) -> str | list[dict]:
+    """Timed facts are left out when the user has turned them off. Context from a pressed button stays."""
+    parts = [
+        {"type": "text", "text": f"<context>\n{p['text']}\n</context>"} if p["type"] == "context" else p
+        for p in parts
+        if context or not (p["type"] == "context" and p.get("at"))
+    ]
     if all(p["type"] == "text" for p in parts):
         return "\n\n".join(p["text"] for p in parts)
     return [
@@ -54,13 +60,13 @@ def _as_list(content: str | list[dict]) -> list[dict]:
     return content if isinstance(content, list) else [{"type": "text", "text": content}]
 
 
-def build_messages(path: list[dict], system_prompt: str) -> list[dict[str, Any]]:
+def build_messages(path: list[dict], system_prompt: str, context: bool = True) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] if system_prompt.strip() else []
     for message in path:
         if message["role"] == "assistant":
             out.extend(assistant_messages(message["parts"]))
             continue
-        content = user_content(message["parts"])
+        content = user_content(message["parts"], context)
         if not content:
             continue
         # A failed reply leaves two user turns in a row, which many chat templates reject.

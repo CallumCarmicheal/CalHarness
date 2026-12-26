@@ -1,7 +1,9 @@
 export type TextPart = { type: "text" | "reasoning"; text: string };
 export type ToolPart = { type: "tool"; call_id: string; name: string; status: string };
 export type ImagePart = { type: "image"; url: string };
-export type Part = TextPart | ToolPart | ImagePart;
+/** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
+export type ContextPart = { type: "context"; text: string; at?: number };
+export type Part = TextPart | ToolPart | ImagePart | ContextPart;
 
 export type Usage = {
   prompt_tokens: number | null;
@@ -9,6 +11,7 @@ export type Usage = {
   estimated: boolean;
   tokens_per_second: number | null;
   finish_reason: string | null;
+  context_changed?: string[];
 };
 
 export type Message = {
@@ -22,6 +25,7 @@ export type Message = {
   error: string | null;
   usage: Usage | null;
   undo: object | null;
+  form_state: Record<string, Record<string, unknown>> | null;
   created_at: number;
   phase?: "waiting" | "thinking" | "writing";
 };
@@ -51,6 +55,16 @@ export type Settings = {
   ui_mode: string;
   continue_mode: string;
   load_remote_images: boolean;
+  openui_prompt: string;
+  turn_context: boolean;
+  image_folders: string[];
+};
+
+export type ChatContext = {
+  sections: { id: string; title: string; text: string; tokens: number }[];
+  messages: { role: string; content: unknown; tool_calls?: unknown }[];
+  message_tokens: number;
+  last_prompt_tokens: number | null;
 };
 
 export type ServerEvent =

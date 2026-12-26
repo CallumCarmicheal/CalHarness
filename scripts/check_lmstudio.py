@@ -22,6 +22,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from scripts.openui_lint import extract, lint  # noqa: E402
+from server.config import DEFAULT_SETTINGS  # noqa: E402
+from server.context import Source, baseline, system_text  # noqa: E402
 from server.continuation import instruction, judge  # noqa: E402
 from server.llm import LLMError, LMStudio  # noqa: E402
 
@@ -241,9 +243,8 @@ class Checker:
 
     async def run(self, wanted: str | None) -> int:
         self.say(f"LM Studio at {self.url}, up to {self.parallel} prompts at a time\n")
-        system = (ROOT / "server" / "prompts" / "openui-compact.txt").read_text(encoding="utf-8").replace(
-            "{{MODE}}", "Write normal markdown for ordinary answers. Use an openui-lang block when a table, chart, "
-            "image, form or other visual answer helps, and you may write markdown around it.")
+        settings = {**DEFAULT_SETTINGS, "ui_mode": "auto"}
+        system = system_text(baseline(Source(settings, {})))
         try:
             if not await self.models(wanted):
                 return 1

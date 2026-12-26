@@ -19,9 +19,21 @@ gets them.
 - The model needs real file names, so a built-in `list_images` tool lists a folder.
 - The server exposes images through a same-origin endpoint, only from folders the user has
   allowed. Resolve the real path before checking it (blocks `..`, symlinks, junctions).
-- Raster formats only, checked by content. No SVG, no UNC paths.
+- Raster formats only, by extension, sent with `nosniff`. No SVG. Paths outside the allowed folders are refused
+  as text, before anything opens them: opening a network path can already send Windows credentials.
+- Allowed folders are a setting. The default is the real Pictures folder, read from the registry on Windows.
 - Reject cross-site requests to that endpoint, since it is a GET.
 - The OpenUI renderer rewrites local paths to that endpoint; the model never builds URLs.
+
+## OpenUI in the browser
+
+- `segments.ts` splits a reply into markdown and blocks. `OpenUIBlock.tsx` renders one block and owns its errors,
+  form values, links and images. It loads on demand, being most of the app's code.
+- `openuiLibrary.tsx` overrides the stock Table, which ignores a column's `number` type.
+- Local paths are rewritten in the code text, so every component that takes an image works.
+- While a reply streams, a half-written address is blanked, or the browser would request it.
+- Form values are saved per message under `"<part>.<segment>"`. Buttons send the form's labels, not field names.
+- The app's base CSS excludes `[class*="openui-"]`, because OpenUI relies on browser defaults for some properties.
 
 ## Security rules
 

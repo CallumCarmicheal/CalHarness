@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { Markdown } from "./Markdown";
+import { Reply } from "./Reply";
 import { plainText } from "./tree";
 import type { Message, Model, TextPart } from "./types";
 import { CopyButton, IconButton, Menu } from "./ui";
@@ -13,6 +13,9 @@ export type MessageActions = {
   branch: (m: Message) => void;
   remove: (m: Message) => void;
   setEditing: (id: string | null) => void;
+  send: (text: string, context?: string) => Promise<boolean>;
+  openLink: (url: string) => void;
+  notify: (text: string) => void;
 };
 
 type Props = {
@@ -112,10 +115,15 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
     <article className={`message ${message.role}`} data-message-id={message.id} aria-label={mine ? "You" : "Assistant"} aria-busy={live}>
       {editing ? <Editor message={message} actions={actions} /> : (
         <div className="content">
+          {!!message.usage?.context_changed?.length && (
+            <div className="hint">Changed since the last reply: {message.usage.context_changed.join(", ")}. The model had to reread the chat.</div>
+          )}
           {message.parts.map((part, i) => {
             if (part.type === "reasoning") return <Reasoning key={i} text={part.text} live={live && i === lastPart} />;
+            if (part.type === "context" && !part.at)
+              return <details key={i} className="reasoning"><summary>Sent with the button</summary><div>{part.text}</div></details>;
             if (part.type !== "text") return null;
-            return mine ? <div key={i} className="plain">{part.text}</div> : <Markdown key={i} text={part.text} />;
+            return mine ? <div key={i} className="plain">{part.text}</div> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} />;
           })}
           {live && message.phase !== "writing" && (
             <div className="waiting" role="status">{message.phase === "thinking" ? "Thinking…" : "Waiting for the model…"}</div>

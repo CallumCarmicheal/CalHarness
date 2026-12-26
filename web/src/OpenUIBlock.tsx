@@ -1,0 +1,148 @@
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Renderer, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/react-lang";
+import { describeForm, formLabels } from "./formText";
+import { localPath, withLocalImages, withoutHalfAddress } from "./localImages";
+import { library } from "./openuiLibrary";
+import type { MessageActions } from "./MessageView";
+import type { Message } from "./types";
+import { CopyButton, IconButton } from "./ui";
+
+type Props = { message: Message; id: string; code: string; closed: boolean; actions: MessageActions };
+type FormState = Record<string, unknown>;
+
+/** Form values typed in this tab. The message in memory only has what the server sent earlier. */
+const typed = new Map<string, FormState>();
+const SAVE_DELAY = 400;
+
+class Boundary extends Component<{ code: string; onFail: (message: string) => void; children: ReactNode }, { failed: string | null }> {
+  state = { failed: null as string | null };
+  static getDerivedStateFromError() {
+    return {};
+  }
+  componentDidCatch(error: Error) {
+    this.setState({ failed: this.props.code });
+    this.props.onFail(error.message);
+  }
+  render() {
+    // New code gets a new chance, which matters while a reply is still streaming.
+    return this.state.failed === this.props.code ? null : this.props.children;
+  }
+}
+
+function useFormState(message: Message, id: string) {
+  const key = `${message.id}/${id}`;
+  const [initial] = useState(() => typed.get(key) ?? message.form_state?.[id]);
+  const pending = useRef<number | undefined>(undefined);
+  const save = useRef(() => {});
+  save.current = () => {
+    if (!pending.current) return;
+    clearTimeout(pending.current);
+    pending.current = undefined;
+    void fetch(`/api/messages/${message.id}/form-state`, {
+      method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ block: id, state: typed.get(key) }),
+    }).catch(() => {});
+  };
+  useEffect(() => {
+    const flush = () => save.current();
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
+  const change = (state: FormState) => {
+    typed.set(key, state);
+    clearTimeout(pending.current);
+    pending.current = window.setTimeout(() => save.current(), SAVE_DELAY);
+  };
+  return { initial, change, flush: () => save.current() };
+}
+
+export default function OpenUIBlock({ message, id, code, closed, actions }: Props) {
+  const writing = message.status === "streaming" && !closed;
+  const [showCode, setShowCode] = useState(false);
+  const [errors, setErrors] = useState<OpenUIError[]>([]);
+  const [parsed, setParsed] = useState<ParseResult | null>(null);
+  const [crash, setCrash] = useState<{ code: string; text: string } | null>(null);
+  const [blank, setBlank] = useState(false);
+  const [badImages, setBadImages] = useState<string[]>([]);
+  const view = useRef<HTMLDivElement>(null);
+  const form = useFormState(message, id);
+  const response = useMemo(() => withLocalImages(writing ? withoutHalfAddress(code) : code), [code, writing]);
+
+  // A block can parse and still show nothing, for example a card whose parts were all dropped.
+  useEffect(() => {
+    if (writing) return setBlank(false);
+    const timer = setTimeout(() => {
+      const el = view.current;
+      setBlank(!!el && !el.innerText.trim() && !el.querySelector("img, svg, canvas, input, textarea, button, hr"));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [response, writing, showCode]);
+
+  const crashed = crash?.code === response ? crash.text : null;
+  const problems = [
+    ...(crashed ? [crashed] : []),
+    ...errors.filter((e) => e.severity !== "warning").map((e) => [e.statementId && `${e.statementId}:`, e.message, e.hint].filter(Boolean).join(" ")),
+    ...(parsed?.meta.unresolved ?? []).map((name) => `"${name}" is used but never defined.`),
+  ];
+  const failed = !writing && (!!crashed || !parsed?.root || blank);
+  const partly = !writing && !failed && problems.length > 0;
+
+  const fix = () => void actions.send(
+    `Your OpenUI block ${failed ? "could not be shown" : "was only partly shown"}. ${problems.length ? `The renderer reported:\n${problems.map((p) => `- ${p}`).join("\n")}` : "It produced nothing visible."}`
+    + "\n\nWrite the whole block again with this corrected.",
+    `The block in question:\n${code}`,
+  );
+
+  const onAction = (event: ActionEvent) => {
+    if (event.type === "open_url") return actions.openLink(String(event.params.url ?? ""));
+    if (event.type !== "continue_conversation") return actions.notify(`This block asked for an unknown action: ${event.type}`);
+    form.flush();
+    const values = event.formName ? describeForm(event.formState?.[event.formName], formLabels(parsed?.root)) : "";
+    const text = [event.humanFriendlyMessage.trim(), values].filter(Boolean).join("\n\n");
+    const extra = event.params.context;
+    if (text) void actions.send(text, extra == null ? undefined : typeof extra === "string" ? extra : JSON.stringify(extra));
+  };
+
+  const onImageError = async (e: React.SyntheticEvent) => {
+    if (!(e.target instanceof HTMLImageElement) || !e.target.getAttribute("src")) return;
+    const { src } = e.target;
+    let text = `An image could not be loaded: ${src}`;
+    if (localPath(src)) text = await fetch(src).then((r) => r.json()).then((r) => r.error, () => text);
+    setBadImages((old) => (old.includes(text) ? old : [...old, text]));
+  };
+
+  return (
+    <section className={`openui-block ${writing ? "writing" : ""}`} aria-label="Visual reply">
+      <div className="block-tools">
+        <IconButton icon="code" label={showCode ? "View result" : "View code"} aria-pressed={showCode} onClick={() => setShowCode(!showCode)} />
+        <CopyButton label="Copy OpenUI code" text={() => code} />
+      </div>
+      {(showCode || failed) && <div className="code-block"><pre tabIndex={0}><code>{code}</code></pre></div>}
+      {/* Kept mounted behind the code, so nothing typed into a form is lost. */}
+      <div ref={view} hidden={showCode || failed} onErrorCapture={(e) => void onImageError(e)}
+        onClickCapture={(e) => {
+          const link = (e.target as HTMLElement).closest("a[href]");
+          if (!link) return;
+          e.preventDefault();
+          e.stopPropagation();
+          actions.openLink(link.getAttribute("href")!);
+        }}>
+        <Boundary code={response} onFail={(text) => setCrash({ code: response, text })}>
+          <Renderer response={response} library={library} isStreaming={writing} initialState={form.initial} onStateUpdate={form.change}
+            onAction={onAction} onError={setErrors} onParseResult={setParsed} />
+        </Boundary>
+      </div>
+      {(failed || partly) && (
+        <div className="block-notice" role="status">
+          <span>{failed ? "This block could not be shown." : "Some of this block could not be shown."}</span>
+          <button type="button" onClick={fix}>Ask the model to fix it</button>
+          {problems.length > 0 && <details><summary>Details</summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul></details>}
+        </div>
+      )}
+      {!writing && badImages.length > 0 && <div className="block-notice" role="status"><ul>{badImages.map((t) => <li key={t}>{t}</li>)}</ul></div>}
+    </section>
+  );
+}

@@ -1,0 +1,44 @@
+export type Segment = { kind: "markdown" | "openui"; text: string; closed: boolean };
+
+const LABEL = /^openui(-?lang)?$/i;
+const ROOT = /^\s*root\s*=\s*[A-Z]\w*\s*\(/;
+
+/**
+ * Splits a reply into markdown and OpenUI blocks. Models forget or mislabel the fence, so a block
+ * that starts with a root statement counts whatever its label is, and so does a whole bare reply.
+ */
+export function splitReply(text: string): Segment[] {
+  if (ROOT.test(text)) {
+    const end = text.search(/^\s*(`{3,}|~{3,})\s*$/m);
+    return [{ kind: "openui", text: (end < 0 ? text : text.slice(0, end)).trim(), closed: end >= 0 }];
+  }
+  const segments: Segment[] = [];
+  const lines = text.split("\n");
+  let plain: string[] = [];
+  const flush = () => {
+    if (plain.some((l) => l.trim())) segments.push({ kind: "markdown", text: plain.join("\n"), closed: true });
+    plain = [];
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const open = lines[i].match(/^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/);
+    if (!open) {
+      plain.push(lines[i]);
+      continue;
+    }
+    const [, fence, label] = open;
+    const isEnd = (line: string) => {
+      const t = line.trim();
+      return t.length >= fence.length && t === fence[0].repeat(t.length);
+    };
+    let end = i + 1;
+    while (end < lines.length && !isEnd(lines[end])) end++;
+    const body = lines.slice(i + 1, end).join("\n");
+    if (LABEL.test(label) || ROOT.test(body)) {
+      flush();
+      segments.push({ kind: "openui", text: body.trim(), closed: end < lines.length });
+    } else plain.push(...lines.slice(i, end + 1));
+    i = end;
+  }
+  flush();
+  return segments;
+}

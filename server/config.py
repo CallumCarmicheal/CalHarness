@@ -4,6 +4,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .images import pictures_folder
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -25,6 +27,9 @@ DEFAULT_SETTINGS = {
     "default_model": "",
     "system_prompt": "",
     "ui_mode": "auto",
+    "openui_prompt": "compact",
+    "turn_context": True,
     "continue_mode": "auto",
     "load_remote_images": True,
+    "image_folders": [pictures_folder()],
 }

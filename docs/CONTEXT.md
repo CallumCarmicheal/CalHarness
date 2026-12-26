@@ -1,6 +1,7 @@
 # What the model is told, and when
 
-Status: proposed 26 Dec 2026, not built yet. Covers the system prompt, tool definitions, MCP
+Status: agreed 26 Dec 2026. Built: the baseline, turn context and the panel. Tools, MCP notes, per-chat
+servers and On demand come in stage 4. Covers the system prompt, tool definitions, MCP
 knowledge and changing facts such as the date.
 
 ## Why order and stability matter here
@@ -46,8 +47,8 @@ the end.** For Codex only the tool deferral code was read.
 
 ### 1. Two layers
 
-**Baseline**: the system message plus the tool list. Built once per chat, stored with the chat, and
-sent byte for byte the same every time. Sections in this order, each skipped when empty:
+**Baseline**: the system message plus the tool list. Sent byte for
+byte the same every time. Sections in this order, each skipped when empty:
 
 1. Harness basics: what this app is, and how to treat tool results and context blocks. Under 200 tokens.
 2. OpenUI instructions, compact or full, by UI mode.
@@ -106,11 +107,17 @@ returns.
 
 ## Shape in code
 
-`server/context.py`: a list of sources, each with an id, an order, a layer (`baseline` or `turn`) and
-`render(chat) -> str | None`. OpenUI, tools and MCP each add their own. Later features (project files
-such as AGENTS.md, skills, memory, file tools) are new sources and need no change to the agent loop.
+`server/context.py`: `SECTIONS` is the ordered list for the baseline, each with an id, a title and a
+function from settings and chat to text. Later features (project files such as AGENTS.md, skills, memory,
+file tools) are new lines there and need no change to the agent loop.
 
-Storage: a migration adds `chats.baseline` (sections, tools and a hash). Turn context is a message part.
+The baseline is rendered again for each request instead of being stored. The same settings give the same
+bytes, so the effect is the same with less to keep in step. **A section must never contain anything that
+changes by itself.** `chats.baseline` holds only a hash per section, used to tell the user what changed.
+In stage 4 the last known tool list of a disconnected server must be kept, so that an outage changes nothing.
+
+Turn context is a message part, `{"type": "context", "at": seconds, "text": ...}`. The time is repeated after an
+hour or on a new day. A context part without `at` came with a pressed OpenUI button and is always sent.
 
 ## Build order
 

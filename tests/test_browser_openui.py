@@ -1,0 +1,151 @@
+"""OpenUI blocks, forms, links, local images and the context panel in a real browser."""
+
+from __future__ import annotations
+
+import struct
+import zlib
+
+import pytest
+from playwright.sync_api import expect
+
+from .conftest import path_of
+from .test_browser import SHOTS, browser, finished, last, page, say  # noqa: F401  (fixtures)
+
+
+@pytest.fixture(autouse=True)
+def visual(client):
+    client.call("PATCH", "/api/settings", {"ui_mode": "auto", "turn_context": True})
+
+
+def png(path, rgb, size=(300, 200)):
+    rows = (b"\0" + bytes(rgb) * size[0]) * size[1]
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))  # noqa: E731
+    header = struct.pack(">IIBBBBB", *size, 8, 2, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def block(page):
+    return last(page).locator(".openui-block")
+
+
+def test_table_and_carousel_render_live(page):
+    say(page, "slow show laptops")
+    expect(block(page)).to_contain_text("Three laptops")  # Before the reply is finished.
+    expect(last(page)).to_have_attribute("aria-busy", "true")
+    expect(last(page)).to_contain_text("Ask if you want more detail.", timeout=20000)
+    finished(page, "Ask if you want more detail.")
+    price = block(page).locator("td", has_text="$1,249")
+    assert price.evaluate("e => getComputedStyle(e).textAlign") == "right"
+    assert block(page).locator("td", has_text="Beta").evaluate("e => getComputedStyle(e).textAlign") != "right"
+    page.screenshot(path=SHOTS / "openui-light.png")
+    page.emulate_media(color_scheme="dark")
+    page.screenshot(path=SHOTS / "openui-dark.png")
+    block(page).hover()
+    block(page).get_by_role("button", name="View code").click()
+    expect(block(page).locator("pre")).to_contain_text("root = Card(")
+    block(page).get_by_role("button", name="View result").click()
+    block(page).get_by_text("Which one is best for travel?").click()
+    finished(page, "You said: Which one is best for travel?")
+
+
+def test_form_is_sent_and_survives_a_reload(page, client):
+    say(page, "show trip")
+    finished(page, "Plan a trip")
+    block(page).get_by_role("button", name="Plan it").click()
+    expect(page.locator("article")).to_have_count(2)  # A required field is empty.
+    block(page).get_by_placeholder("City or country").fill("Rome")
+    block(page).get_by_text("Relaxed").click()
+    block(page).get_by_text("Museums").click()
+    page.screenshot(path=SHOTS / "openui-form.png")
+    expect(page.locator(".running-dot")).to_have_count(0)
+    page.emulate_media(color_scheme="dark")
+    page.screenshot(path=SHOTS / "openui-form-dark.png")
+    page.reload()
+    expect(block(page).get_by_placeholder("City or country")).to_have_value("Rome")
+    block(page).get_by_role("button", name="Plan it").click()
+    finished(page, "You said: Plan my trip")
+    sent = path_of(client.state(page.url.split("/")[-1]))[2]["parts"][-1]["text"]
+    assert sent == "Plan my trip\n\n- Where to? Rome\n- Pace: Relaxed\n- Extras: Museums"
+    page.screenshot(path=SHOTS / "openui-form-sent.png")
+
+
+def test_links_show_where_they_go(page):
+    say(page, "show trip")
+    finished(page, "Plan a trip")
+    block(page).get_by_role("button", name="Travel advice").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("https://example.com/advice")
+    dialog.get_by_role("button", name="Cancel").click()
+    block(page).get_by_role("button", name="Odd link").click()
+    expect(page.locator(".toast")).to_contain_text("Only web addresses are allowed")
+
+
+def test_problems_are_explained_and_never_blank(page, client):
+    say(page, "show partial")
+    finished(page, "This part is fine.")
+    expect(block(page).locator(".block-notice")).to_contain_text("Some of this block could not be shown")
+    page.screenshot(path=SHOTS / "openui-partial.png")
+    for word in ("broken", "blank"):
+        say(page, f"show {word}")
+        finished(page, "This block could not be shown")
+        expect(block(page).locator("pre")).to_be_visible()
+    block(page).get_by_role("button", name="Ask the model to fix it").click()
+    expect(page.locator("article")).to_have_count(8)
+    request = path_of(client.wait(page.url.split("/")[-1]))[6]["parts"]
+    assert "gone" in request[-1]["text"] and "root = Card([gone])" in request[-2]["text"]
+
+
+def test_missing_and_wrong_fences(page):
+    say(page, "show bare")
+    finished(page, "No fence at all.")
+    expect(block(page)).to_have_count(1)
+    expect(block(page).locator("pre")).to_have_count(0)
+    say(page, "show mislabelled")
+    finished(page, "Wrong label.")
+    expect(block(page)).to_have_count(1)
+
+
+def test_charts_in_tabs(page):
+    say(page, "show charts")
+    finished(page, "Sales")
+    for tab in ("Bars", "Line", "Pie"):
+        block(page).get_by_role("tab", name=tab).click()
+        chart = block(page).get_by_role("tabpanel").locator("svg").first
+        expect(chart).to_be_visible()
+        assert chart.bounding_box()["width"] > 100
+        page.wait_for_timeout(700)  # The drawing animation.
+        page.screenshot(path=SHOTS / f"openui-chart-{tab.lower()}.png")
+
+
+def test_images_from_disk(page, client, tmp_path):
+    folder = tmp_path / "My Pictures"
+    folder.mkdir()
+    for i, colour in enumerate([(200, 80, 60), (60, 120, 200), (70, 160, 90)], 1):
+        png(folder / f"photo ({i}).png", colour)
+    client.call("PATCH", "/api/settings", {"image_folders": [str(folder)]})
+    paths = "|".join((folder / f"photo ({i}).png").as_posix() for i in (1, 2, 3))
+    say(page, f"show pictures {paths}")
+    expect(last(page)).to_have_attribute("aria-busy", "false")
+    expect(block(page).locator("img")).to_have_count(3)
+    page.wait_for_function("[...document.querySelectorAll('.openui-block img')].every(i => i.naturalWidth === 300)")
+    page.screenshot(path=SHOTS / "openui-local-images.png")
+
+
+def test_context_panel(page, client):
+    client.call("PATCH", "/api/settings", {"system_prompt": "Be brief."})
+    say(page, "one")
+    finished(page, "You said: one")
+    page.get_by_role("button", name="What the model sees").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_text("Your system prompt").click()
+    expect(dialog).to_contain_text("Be brief.")
+    dialog.get_by_text("2 messages").click()
+    expect(dialog).to_contain_text("Date and time:")
+    page.screenshot(path=SHOTS / "context-panel.png")
+    dialog.get_by_role("button", name="Close").click()
+    page.get_by_role("button", name="Chat settings").click()
+    page.get_by_label("Visual replies").select_option("off")
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    say(page, "two")
+    finished(page, "Changed since the last reply: OpenUI instructions")

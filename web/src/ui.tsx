@@ -35,15 +35,15 @@ export function Dialog({ title, onClose, children, wide }: {
   );
 }
 
-export type ConfirmRequest = { title: string; text: string; action: string; run: () => void };
+export type ConfirmRequest = { title: string; text: string; action: string; safe?: boolean; run: () => void };
 
 export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose: () => void }) {
   return (
     <Dialog title={request.title} onClose={onClose}>
-      <p>{request.text}</p>
+      <p className="confirm-text">{request.text}</p>
       <footer>
         <button type="button" autoFocus onClick={onClose}>Cancel</button>
-        <button type="button" className="danger" onClick={() => { onClose(); request.run(); }}>{request.action}</button>
+        <button type="button" className={request.safe ? "primary" : "danger"} onClick={() => { onClose(); request.run(); }}>{request.action}</button>
       </footer>
     </Dialog>
   );

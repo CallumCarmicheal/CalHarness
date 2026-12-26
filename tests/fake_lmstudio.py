@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sys
 
 import uvicorn
@@ -33,6 +34,60 @@ MARKDOWN = (
     "| Model | Price |\n|---|---:|\n| Alpha | 999 |\n| Beta | 1249 |\n\n"
     "```python\ndef total(prices):\n    return sum(prices)\n```\n\n- First point\n- Second point\n"
 )
+OPENUI = {
+    "laptops": """Here are three laptops.
+
+```openui-lang
+root = Card([title, table, slides, next])
+title = CardHeader("Three laptops", "Sample data")
+table = Table([Col("Model", ["Alpha", "Beta", "Gamma"]), Col("Price", ["$999", "$1,249", "$899"], "number"), Col("Weight", ["1.2 kg", "1.4 kg", "1.9 kg"])])
+slides = Carousel([[t1, d1], [t2, d2], [t3, d3]], "card")
+t1 = TextContent("Alpha", "large-heavy")
+d1 = TextContent("Light, with a long battery life.")
+t2 = TextContent("Beta", "large-heavy")
+d2 = TextContent("The fastest of the three.")
+t3 = TextContent("Gamma", "large-heavy")
+d3 = TextContent("The cheapest, and the heaviest.")
+next = FollowUpBlock([FollowUpItem("Which one is best for travel?")])
+```
+
+Ask if you want more detail.""",
+    "trip": """```openui-lang
+root = Card([title, form, links])
+title = CardHeader("Plan a trip")
+form = Form("trip", buttons, [where, pace, extras])
+buttons = Buttons([Button("Plan it", @ToAssistant("Plan my trip"), "primary")])
+where = FormControl("Where to?", Input("destination", "City or country", "text", {required: true}))
+pace = FormControl("Pace", RadioGroup("pace", [RadioItem("Relaxed", "Few stops", "relaxed"), RadioItem("Full", "See a lot", "full")]))
+extras = FormControl("Extras", CheckBoxGroup("extras", [CheckBoxItem("Museums", "Indoor days", "museums"), CheckBoxItem("Food", "Markets and tours", "food")]))
+links = Buttons([Button("Travel advice", @OpenUrl("https://example.com/advice")), Button("Odd link", @OpenUrl("javascript:alert(1)"))])
+```""",
+    "charts": """```openui-lang
+root = Card([title, tabs])
+title = CardHeader("Sales", "Sample data")
+tabs = Tabs([TabItem("bar", "Bars", [bars]), TabItem("line", "Line", [line]), TabItem("pie", "Pie", [pie])])
+bars = BarChart(["Jan", "Feb", "Mar"], [Series("North", [12, 18, 9]), Series("South", [7, 11, 15])], "grouped", "Month", "Units")
+line = LineChart(["Jan", "Feb", "Mar"], [Series("North", [12, 18, 9])])
+pie = PieChart(["North", "South"], [39, 33], "donut")
+```""",
+    "partial": """```openui-lang
+root = Card([good, bad, gone])
+good = TextContent("This part is fine.")
+bad = Bogus("nothing")
+```""",
+    "broken": """```openui-lang
+rooot = Card([
+```""",
+    "blank": """```openui-lang
+root = Card([gone])
+```""",
+    "bare": """root = Card([body])
+body = TextContent("No fence at all.")""",
+    "mislabelled": """```jsx
+root = Card([body])
+body = TextContent("Wrong label.")
+```""",
+}
 MODELS = ["fake-good", "fake-restart", "fake-empty", "fake-overlap", "fake-hopeless"]
 CUT_MARK = "It ended with exactly these characters:"
 
@@ -42,6 +97,13 @@ def text_of(content) -> str:
 
 
 def script_for(prompt: str) -> str:
+    for word, reply in OPENUI.items():
+        if f"show {word}" in prompt:
+            return reply
+    if prompt.startswith("show pictures "):  # Followed by paths, separated by |.
+        paths = prompt.removeprefix("show pictures ").split("|")
+        slides = ", ".join(f'[Image("Picture {i}", "{p}")]' for i, p in enumerate(paths, 1))
+        return f"```openui-lang\nroot = Card([Carousel([{slides}])])\n```"
     if "markdown" in prompt:
         return MARKDOWN
     if "count" in prompt:
@@ -54,6 +116,7 @@ def script_for(prompt: str) -> str:
 def full_reply(messages: list[dict]) -> tuple[str, str]:
     user = [m for m in messages if m["role"] == "user" and CUT_MARK not in text_of(m["content"])]
     prompt = text_of(user[-1]["content"]) if user else ""
+    prompt = re.sub(r"<context>.*?</context>\s*", "", prompt, flags=re.S)
     return prompt, script_for(prompt)
 
 

@@ -17,6 +17,8 @@ const paths = {
   sliders: "M6 4v9M6 17v3M12 4v3M12 11v9M18 4v9M18 17v3M4 15h4M10 9h4M16 15h4",
   menu: "M4 7h16M4 12h16M4 17h16",
   pin: "M9 4h6l-1 6 3 3H7l3-3zM12 13v7",
+  code: "M9 8l-5 4 5 4M15 8l5 4-5 4",
+  eye: "M3 12c3-5 6-7 9-7s6 2 9 7c-3 5-6 7-9 7s-6-2-9-7zM12 9.500a2.500 2.500 0 1 0 .01 0",
   close: "M6 6l12 12M18 6L6 18",
 } as const;
 

@@ -1,0 +1,39 @@
+const TYPES = "png|jpe?g|gif|webp|avif|bmp";
+const LOCAL = /^(?:file:|[a-z]:[\\/])/i;
+const QUOTED = ["\"", "'"].map((q) =>
+  new RegExp(`${q}((?:file:/{2,3}|[a-z]:(?:/|\\\\))[^${q}\\n]*\\.(?:${TYPES}))${q}`, "gi"));
+
+/** The address the server shows a file from disk at. It checks that the folder is allowed. */
+export function localImageUrl(path: string): string | null {
+  if (!LOCAL.test(path)) return null;
+  let file = path;
+  if (/^file:/i.test(path)) {
+    file = path.replace(/^file:\/\/(?:localhost)?/i, "").replace(/^\/([a-z]:)/i, "$1");
+    try {
+      file = decodeURIComponent(file);
+    } catch {
+      // A plain file name with a % in it.
+    }
+  }
+  return `/api/local-image?path=${encodeURIComponent(file)}`;
+}
+
+/** The path behind such an address, for messages about it. */
+export function localPath(url: string): string | null {
+  const { pathname, searchParams } = new URL(url, location.href);
+  return pathname === "/api/local-image" ? searchParams.get("path") : null;
+}
+
+/** Points quoted file paths in OpenUI code at the server, whichever component they are in. */
+export function withLocalImages(code: string): string {
+  return QUOTED.reduce((out, pattern) => out.replace(pattern, (whole, path: string) =>
+    `${whole[0]}${localImageUrl(path.replace(/\\\\/g, "\\"))}${whole[0]}`), code);
+}
+
+/** While text streams in, a half-written address would be requested from the wrong place. */
+export function withoutHalfAddress(code: string): string {
+  const line = code.slice(code.lastIndexOf("\n") + 1);
+  // The first letters count as well: "ht" or "C:" would be requested just the same.
+  const half = line.match(/(?:^|[(,[{:\s])(["'])(?:(?:https?|file|data):(?:(?!\1).)*|[a-z]:(?:[\\/](?:(?!\1).)*)?|h|ht|https?|htt|f|fi|fil|file|d|da|dat|data|[a-z])$/i);
+  return half ? `${code.slice(0, code.length - half[0].length + half[0].indexOf(half[1]))}${half[1]}${half[1]}` : code;
+}

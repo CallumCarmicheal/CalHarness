@@ -1,5 +1,7 @@
 # Build plan
 
+The full original brief is in BRIEF.md.
+
 The stages come from the original brief. Test and commit each stage before the next.
 
 1. Server, database, streaming chat with the fake LM Studio, basic UI

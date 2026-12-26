@@ -21,24 +21,25 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; }
-button, input, select, textarea { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Base styles leave OpenUI's own components alone, including its popups outside the message. */
+:where(button, input, select, textarea):where(:not([class*="openui-"])) { font: inherit; color: inherit; }
+:where(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-button {
+:where(button:not([class*="openui-"])) {
   padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); cursor: pointer;
 }
-button:hover:not(:disabled) { background: var(--hover); }
-button:disabled { opacity: 0.4; cursor: default; }
+:where(button:not([class*="openui-"]):hover:not(:disabled)) { background: var(--hover); }
+:where(button:not([class*="openui-"]):disabled) { opacity: 0.4; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
 button.danger { background: var(--danger); border-color: var(--danger); color: var(--bg); }
 button.danger:hover { background: var(--danger); filter: brightness(1.08); }
 .icon-button { display: inline-grid; place-items: center; padding: 5px; border-color: transparent; background: none; color: var(--muted); }
 .icon-button:hover:not(:disabled) { color: var(--text); }
-input:not([type="checkbox"]), select, textarea {
+:where(input:not([type="checkbox"]), select, textarea):where(:not([class*="openui-"])) {
   padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); min-width: 0;
 }
-textarea { resize: vertical; }
+:where(textarea) { resize: vertical; }
 
 .app { display: grid; grid-template-columns: 270px minmax(0, 1fr); height: 100dvh; }
 .app.no-sidebar { grid-template-columns: minmax(0, 1fr); }
@@ -76,22 +77,51 @@ main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .message.user .editor { width: 100%; }
 .plain { white-space: pre-wrap; overflow-wrap: anywhere; }
 .content { overflow-wrap: anywhere; }
-.content > :first-child { margin-top: 0; }
-.content :is(p, ul, ol, blockquote) { margin: 0 0 0.8em; }
-.content :is(h1, h2, h3, h4) { margin: 1.2em 0 0.4em; line-height: 1.3; }
-.content h1 { font-size: 1.45em; } .content h2 { font-size: 1.25em; } .content :is(h3, h4) { font-size: 1.08em; }
-.content a { color: var(--accent); }
-.content img { max-width: 100%; border-radius: 6px; }
-.content blockquote { padding-left: 14px; border-left: 1px solid var(--muted); color: var(--muted); }
-.content code { font: 0.9em/1.55 "Cascadia Code", Consolas, monospace; }
-.content :not(pre) > code { padding: 1px 5px; border-radius: 4px; background: var(--hover); }
+.markdown > :first-child { margin-top: 0; }
+.markdown :is(p, ul, ol, blockquote) { margin: 0 0 0.8em; }
+.markdown :is(h1, h2, h3, h4) { margin: 1.2em 0 0.4em; line-height: 1.3; }
+.markdown h1 { font-size: 1.45em; } .markdown h2 { font-size: 1.25em; } .markdown :is(h3, h4) { font-size: 1.08em; }
+.markdown a { color: var(--accent); }
+.markdown img { max-width: 100%; border-radius: 6px; }
+.markdown blockquote { padding-left: 14px; border-left: 1px solid var(--muted); color: var(--muted); }
+.markdown code { font: 0.9em/1.55 "Cascadia Code", Consolas, monospace; }
+.markdown :not(pre) > code { padding: 1px 5px; border-radius: 4px; background: var(--hover); }
 .code-block { position: relative; margin: 0 0 0.9em; }
 .code-block pre { margin: 0; padding: 12px 40px 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--side); overflow-x: auto; }
 .code-block > .icon-button { position: absolute; top: 6px; right: 6px; }
 .table-scroll { margin: 0 0 0.9em; overflow-x: auto; }
-.content table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.content :is(th, td) { padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); text-align: left; }
-.content :is(th, td)[style*="right"] { padding: 5px 0 5px 14px; }
+.markdown table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.markdown :is(th, td) { padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); text-align: left; }
+.markdown :is(th, td)[style*="right"] { padding: 5px 0 5px 14px; }
+
+/* --- OpenUI blocks --- */
+/* OpenUI asks for Inter by name. This gives it the font the app uses, with nothing to download. */
+@font-face { font-family: "Inter"; font-weight: 100 500; src: local("Segoe UI"); }
+@font-face { font-family: "Inter"; font-weight: 501 900; src: local("Segoe UI Semibold"); }
+:root:root:root {
+  --openui-interactive-accent-default: var(--accent);
+  --openui-interactive-accent-pressed: var(--accent);
+  --openui-interactive-accent-hover: color-mix(in oklab, var(--accent) 85%, var(--bg));
+  --openui-interactive-accent-disabled: color-mix(in oklab, var(--accent) 40%, transparent);
+  --openui-text-accent-primary: var(--on-accent);
+  --openui-border-accent-emphasis: var(--accent);
+}
+.openui-block :is(input[class*="openui-"], textarea, .openui-select-trigger) { border-color: var(--line); background-color: var(--raised); }
+.openui-block .number { font-variant-numeric: tabular-nums; }
+.openui-block { position: relative; margin: 4px 0 14px; }
+.openui-block > .block-tools { position: absolute; top: 4px; right: 4px; z-index: 2; display: flex; border-radius: 6px; background: var(--raised); opacity: 0; }
+.openui-block:hover > .block-tools, .openui-block:focus-within > .block-tools { opacity: 1; }
+.openui-block > .code-block pre { white-space: pre-wrap; padding-right: 76px; }
+/* Tables, charts and slides may use more room than text, which stays at a readable width. */
+.scroller { container-type: inline-size; }
+.openui-block:has(.openui-table, .openui-carousel, [class*="chart"], .openui-image-gallery) {
+  /* From the text's left edge towards the right edge of the window. */
+  width: max(100%, min(1040px, (100cqw + var(--read) - 40px) / 2 - 20px));
+}
+.block-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; padding: 8px 12px; border-radius: 8px; background: var(--warn); font-size: 14px; }
+.block-notice details { flex-basis: 100%; }
+.block-notice ul { margin: 4px 0; padding-left: 20px; }
+.pager { display: flex; justify-content: flex-end; align-items: center; gap: 4px; font-size: 13px; }
 
 .reasoning { margin-bottom: 0.8em; color: var(--muted); font-size: 14px; }
 .reasoning summary { cursor: pointer; width: fit-content; }
@@ -125,6 +155,14 @@ main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .icon-button.round:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); filter: brightness(1.08); }
 
 dialog { width: min(560px, calc(100vw - 32px)); max-height: 86vh; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); }
+dialog.wide { width: min(900px, calc(100vw - 32px)); }
+.confirm-text { overflow-wrap: anywhere; }
+.context h3 { margin: 18px 0 2px; font-size: 15px; }
+.context p { margin: 0 0 8px; }
+.context details { border-bottom: 1px solid var(--line); }
+.context summary { padding: 7px 2px; cursor: pointer; }
+.context summary span { float: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.context pre { margin: 0 0 10px; padding: 10px 12px; max-height: 45vh; overflow: auto; border-radius: 8px; background: var(--side); font: 13px/1.5 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 dialog::backdrop { background: rgb(0 0 0 / 0.4); }
 .dialog-body { padding: 16px 20px 20px; }
 .dialog-body > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }

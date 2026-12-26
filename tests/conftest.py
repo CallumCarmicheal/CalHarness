@@ -127,7 +127,11 @@ def start_app(tmp_path, fake):
         client = Client(port)
         client.served = served
         client.fake_url = f"http://127.0.0.1:{fake.port}/v1"
-        client.call("PATCH", "/api/settings", {"lmstudio_url": client.fake_url})
+        client.call("PATCH", "/api/settings", {
+            "lmstudio_url": client.fake_url,
+            # Most tests check the bare chat. Tests about OpenUI or context turn these on.
+            **({"ui_mode": "off", "turn_context": False} if not running[:-1] else {}),
+        })
         return client
 
     yield start

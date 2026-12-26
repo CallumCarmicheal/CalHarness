@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import os
 import socket
 import sys
 import webbrowser
@@ -22,14 +24,22 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import store
+from . import context, store
 from .agent import Agent, Busy
 from .config import Config
 from .db import Database
+from .images import Refused, find_image
 from .llm import LLMError, LMStudio
+from .prompt import build_messages
 from .security import LocalOnly, content_security_policy
 
 MAX_BODY = 64 * 1024 * 1024
+MAX_FORM_STATE = 256 * 1024
+CHOICES = {
+    "ui_mode": ("auto", "always", "off"),
+    "openui_prompt": ("compact", "full"),
+    "continue_mode": ("auto", "prefill", "instruction"),
+}
 
 
 async def body_of(request: Request) -> dict[str, Any]:
@@ -77,10 +87,13 @@ class Api:
             if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).hostname:
                 raise HTTPException(400, "The LM Studio address must start with http:// or https://")
             body["lmstudio_url"] = url
-        if body.get("ui_mode", "auto") not in ("auto", "always", "off"):
-            raise HTTPException(400, "Unknown UI mode")
-        if body.get("continue_mode", "auto") not in ("auto", "prefill", "instruction"):
-            raise HTTPException(400, "Unknown Continue mode")
+        for key, allowed in CHOICES.items():
+            if key in body and body[key] not in allowed:
+                raise HTTPException(400, f"{key} must be one of: {', '.join(allowed)}")
+        if isinstance(folders := body.get("image_folders"), list):
+            for folder in folders:
+                if not isinstance(folder, str) or not os.path.isabs(folder):
+                    raise HTTPException(400, f"An image folder must be a full path: {folder}")
         return JSONResponse(await self.db.run(store.set_settings, body))
 
     # --- chats ------------------------------------------------------------
@@ -96,8 +109,10 @@ class Api:
         return JSONResponse(await self.agent.state(request.path_params["id"]))
 
     async def patch_chat(self, request: Request) -> Response:
-        chat_id = request.path_params["id"]
-        chat = await self.db.run(store.update_chat, chat_id, await body_of(request))
+        chat_id, body = request.path_params["id"], await body_of(request)
+        if body.get("ui_mode") not in (None, *CHOICES["ui_mode"]):
+            raise HTTPException(400, "Unknown UI mode")
+        chat = await self.db.run(store.update_chat, chat_id, body)
         await self.agent.publish_state(chat_id)
         return JSONResponse(chat)
 
@@ -108,6 +123,31 @@ class Api:
             await self.db.run(store.delete_chat, chat_id)
         self.agent.publish(chat_id, {"type": "deleted"})
         return JSONResponse({"ok": True})
+
+    async def chat_context(self, request: Request) -> Response:
+        """What the next request would contain, for the "What the model sees" panel."""
+        def read(c):
+            chat = store.get_chat(c, request.path_params["id"])
+            return store.get_settings(c), chat, store.path_to(c, chat["active_leaf_id"])
+
+        settings, chat, path = await self.db.run(read)
+        sections = context.baseline(context.Source(settings, chat))
+        messages = build_messages(path, "", settings["turn_context"])
+        for message in messages:
+            if isinstance(message.get("content"), list):
+                for part in message["content"]:
+                    if part["type"] == "image_url" and part["image_url"]["url"].startswith("data:"):
+                        part["image_url"] = {"url": "(image data)"}
+        last = next((m for m in reversed(path) if m["role"] == "assistant" and (m["usage"] or {}).get("prompt_tokens")), None)
+        return JSONResponse({
+            "sections": [
+                {"id": s.id, "title": s.title, "text": s.text, "tokens": context.estimate_tokens(s.text)} for s in sections
+            ],
+            "tools": [],
+            "messages": messages,
+            "message_tokens": context.estimate_tokens(json.dumps(messages, ensure_ascii=False)) if messages else 0,
+            "last_prompt_tokens": last["usage"]["prompt_tokens"] if last else None,
+        })
 
     async def events(self, request: Request) -> Response:
         chat_id = request.path_params["id"]
@@ -126,13 +166,17 @@ class Api:
         """Add a user message below parent_id (default: the current end) and start a reply."""
         chat_id, body = request.path_params["id"], await body_of(request)
         text = text_of(body, "text")
+        extra = body.get("context")  # Set when a button in a reply was pressed.
         async with self.agent.locks[chat_id]:
             self.agent.ensure_idle(chat_id)
 
             def work(c):
                 chat = store.get_chat(c, chat_id)
                 parent = body["parent_id"] if "parent_id" in body else chat["active_leaf_id"]
-                user = store.add_message(c, chat_id, parent, "user", [{"type": "text", "text": text}])
+                parts = context.turn_context(store.get_settings(c), store.path_to(c, parent))
+                if isinstance(extra, str) and extra.strip():
+                    parts.append({"type": "context", "text": extra.strip()})
+                user = store.add_message(c, chat_id, parent, "user", [*parts, {"type": "text", "text": text}])
                 store.auto_title(c, chat_id, text)
                 return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
 
@@ -180,6 +224,10 @@ class Api:
                     return None
                 if message["role"] != "user":
                     raise store.Invalid("Only your own messages can be saved and regenerated")
+                # The new version is written now, so it gets the facts as they are now.
+                above = store.path_to(c, message["parent_id"])
+                parts = [p for p in parts if not (p["type"] == "context" and p.get("at"))]
+                parts = context.turn_context(store.get_settings(c), above) + parts
                 user = store.add_message(c, chat_id, message["parent_id"], "user", parts)
                 return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
 
@@ -187,6 +235,17 @@ class Api:
             if reply:
                 return await self._begin(reply)
         await self.agent.publish_state(chat_id)
+        return JSONResponse({"ok": True})
+
+    async def form_state(self, request: Request) -> Response:
+        """What was typed into a reply's form. Too frequent and too minor to announce to other tabs."""
+        body = await body_of(request)
+        block, state = body.get("block"), body.get("state")
+        if not isinstance(block, str) or not isinstance(state, dict):
+            raise HTTPException(400, "block and state are required")
+        if len(json.dumps(state)) > MAX_FORM_STATE:
+            raise HTTPException(413, "This form holds too much to save")
+        await self.db.run(store.save_form_state, request.path_params["id"], block, state)
         return JSONResponse({"ok": True})
 
     async def resume(self, request: Request) -> Response:
@@ -241,6 +300,16 @@ class Api:
         await self.agent.publish_state(chat_id)
         return JSONResponse({"ok": True})
 
+    # --- files ------------------------------------------------------------
+
+    async def local_image(self, request: Request) -> Response:
+        folders = (await self.db.run(store.get_settings))["image_folders"]
+        try:
+            path, kind = await asyncio.to_thread(find_image, request.query_params.get("path", ""), folders)
+        except Refused as error:
+            raise HTTPException(404, str(error))
+        return FileResponse(path, media_type=kind, headers={"Cache-Control": "private, no-cache"})
+
     # --- static files -----------------------------------------------------
 
     async def index(self, request: Request) -> Response:
@@ -273,15 +342,18 @@ class Api:
             Route("/api/chats/{id}", self.patch_chat, methods=["PATCH"]),
             Route("/api/chats/{id}", self.delete_chat, methods=["DELETE"]),
             Route("/api/chats/{id}/events", self.events),
+            Route("/api/chats/{id}/context", self.chat_context),
             Route("/api/chats/{id}/send", self.send, methods=["POST"]),
             Route("/api/chats/{id}/stop", self.stop, methods=["POST"]),
             Route("/api/messages/{id}", self.edit, methods=["PATCH"]),
             Route("/api/messages/{id}", self.delete_message, methods=["DELETE"]),
+            Route("/api/messages/{id}/form-state", self.form_state, methods=["PUT"]),
             Route("/api/messages/{id}/regenerate", self.regenerate, methods=["POST"]),
             Route("/api/messages/{id}/continue", self.resume, methods=["POST"]),
             Route("/api/messages/{id}/undo-continue", self.undo_continue, methods=["POST"]),
             Route("/api/messages/{id}/activate", self.activate, methods=["POST"]),
             Route("/api/messages/{id}/branch", self.branch, methods=["POST"]),
+            Route("/api/local-image", self.local_image),
             Route("/{path:path}", self.asset),
         ]
 

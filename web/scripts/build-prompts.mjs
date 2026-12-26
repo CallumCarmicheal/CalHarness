@@ -35,7 +35,8 @@ Every block is complete and stands alone. Never refer to an earlier block or wri
 
 ### Honest content
 - Use only facts you know, facts from the user, or facts from a tool result. Do not make up data to fill a table or chart. If the user asks for sample data, label it as sample data.
-- Use an image address only if the user, a tool result or a source gave it to you, exactly as it was given. Never invent one. With no address, leave the image out.`;
+- Use an image address only if the user, a tool result or a source gave it to you, exactly as it was given. Never invent one. With no address, leave the image out.
+- Image files on the user's computer work the same way. Write the full path with forward slashes: "C:/Users/me/Pictures/cat.jpg".`;
 
 const ACTIONS = `### Actions
 The action argument of a Button or ListItem is one of:

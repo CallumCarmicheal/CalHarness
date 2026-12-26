@@ -71,6 +71,7 @@ def _chat(row: sqlite3.Row) -> dict[str, Any]:
     chat["sampling"] = json.loads(chat["sampling"])
     chat["pinned"] = bool(chat["pinned"])
     chat["title_auto"] = bool(chat["title_auto"])
+    del chat["baseline"]
     return chat
 
 
@@ -111,6 +112,17 @@ def update_chat(c: Conn, chat_id: str, fields: dict[str, Any]) -> dict[str, Any]
             raise Invalid(f"{key} must be text")
         c.execute(f"UPDATE chats SET {key} = ? WHERE id = ?", (value, chat_id))
     return get_chat(c, chat_id)
+
+
+def swap_baseline(c: Conn, chat_id: str, new: dict[str, str]) -> dict[str, str] | None:
+    """Remember which prompt sections are being sent. Returns the ones sent last time."""
+    row = c.execute("SELECT baseline FROM chats WHERE id = ?", (chat_id,)).fetchone()
+    if not row:
+        raise NotFound("Chat not found")
+    old = json.loads(row["baseline"]) if row["baseline"] else None
+    if old != new:
+        c.execute("UPDATE chats SET baseline = ? WHERE id = ?", (_dump(new), chat_id))
+    return old
 
 
 def delete_chat(c: Conn, chat_id: str) -> None:
@@ -178,6 +190,11 @@ def update_message(c: Conn, message_id: str, **fields: Any) -> dict[str, Any]:
         c.execute(f"UPDATE messages SET {key} = ? WHERE id = ?", (value, message_id))
     c.execute("UPDATE messages SET updated_at = ? WHERE id = ?", (now(), message_id))
     return get_message(c, message_id)
+
+
+def save_form_state(c: Conn, message_id: str, block: str, state: dict[str, Any]) -> None:
+    saved = get_message(c, message_id)["form_state"] or {}
+    c.execute("UPDATE messages SET form_state = ? WHERE id = ?", (_dump({**saved, block: state}), message_id))
 
 
 def path_to(c: Conn, message_id: str | None) -> list[dict[str, Any]]:

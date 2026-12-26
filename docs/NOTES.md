@@ -43,6 +43,10 @@
 - Theme: set `data-openui-theme="light|dark"` on `<html>`; without it, it follows the system.
   The app's own CSS uses the same attribute.
 - `pnpm prompts` regenerates `server/prompts/`. `{{MODE}}` in them is replaced per UI mode.
+- 26 Dec 2026, real model through the real app: table with carousel, carousel of three local files given as
+  Windows paths, and a form were all right the first time. Three cold chats at once took 280 s in all, with
+  about 34 s to the first token and 6 to 10 tokens per second each.
+- The model cannot find file names by itself until `list_images` exists (stage 4).
 - `scripts/openui_lint.py` is a structural check only. The browser uses the real parser.
 
 ## Tests

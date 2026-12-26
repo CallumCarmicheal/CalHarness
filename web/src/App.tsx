@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { Composer } from "./Composer";
+import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
 import { ChatDialog, ModelSelect, SettingsDialog, type Theme } from "./SettingsDialogs";
 import { Sidebar } from "./Sidebar";
@@ -20,7 +21,7 @@ export function App() {
   const [newModel, setNewModel] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const [dialog, setDialog] = useState<"settings" | "chat" | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "chat" | "context" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("sidebar") !== "closed");
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("theme") as Theme) ?? "system");
@@ -43,7 +44,12 @@ export function App() {
 
   const fail = useCallback((error: unknown) => { setNotice(error instanceof Error ? error.message : String(error)); return false; }, []);
   const attempt = useCallback((work: Promise<unknown>) => work.then(() => true, fail), [fail]);
-  const loadChats = useCallback(() => { api<Chat[]>("GET", "/chats").then(setChats, () => {}); }, []);
+  const newest = useRef(0);
+  const loadChats = useCallback(() => {
+    // Answers can arrive out of order, and an old one would bring back a finished state.
+    const mine = ++newest.current;
+    api<Chat[]>("GET", "/chats").then((list) => { if (mine === newest.current) setChats(list); }, () => {});
+  }, []);
   const loadStatus = useCallback(() => { api<Status>("GET", "/status").then(setStatus, () => {}); }, []);
 
   const { state, online } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); } });
@@ -100,20 +106,31 @@ export function App() {
       run: () => void attempt(api("DELETE", `/messages/${m.id}`)),
     }),
     setEditing,
+    send: (text, context) => sendRef.current(text, context),
+    openLink: (url) => {
+      let target: URL | null = null;
+      try { target = new URL(url); } catch { /* handled below */ }
+      if (!target || !["http:", "https:"].includes(target.protocol)) return setNotice(`This link was not opened. Only web addresses are allowed: ${url || "(empty)"}`);
+      const { href, host } = target;
+      setConfirm({ title: `Open ${host}?`, text: href, action: "Open", safe: true, run: () => void window.open(href, "_blank", "noopener,noreferrer") });
+    },
+    notify: setNotice,
   }), [attempt, open]);
 
-  const send = async (text: string) => {
+  const send = async (text: string, context?: string) => {
     setFollowing(true);
     try {
       let id = chatId;
       if (!id) id = (await api<Chat>("POST", "/chats", newModel ? { model: newModel } : {})).id;
-      await api("POST", `/chats/${id}/send`, { text });
+      await api("POST", `/chats/${id}/send`, { text, context });
       if (!chatId) open(id);
       return true;
     } catch (error) {
       return fail(error);
     }
   };
+  const sendRef = useRef(send);
+  sendRef.current = send;
   const stop = useCallback(() => { if (chatId) void attempt(api("POST", `/chats/${chatId}/stop`)); }, [chatId, attempt]);
   const newChat = useCallback(() => { open(null); requestAnimationFrame(() => document.getElementById("composer")?.focus()); }, [open]);
 
@@ -167,6 +184,7 @@ export function App() {
           <h1>{state?.chat.title ?? (loading ? "" : "New chat")}</h1>
           <ModelSelect label="Model" models={models} empty="Loaded model" value={state ? state.chat.model ?? "" : newModel}
             onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model: model || null })) : setNewModel(model)} />
+          <IconButton icon="eye" label="What the model sees" disabled={!state} onClick={() => setDialog("context")} />
           <IconButton icon="sliders" label="Chat settings" disabled={!state} onClick={() => setDialog("chat")} />
         </header>
 
@@ -206,8 +224,12 @@ export function App() {
             loadStatus();
           }))} />
       )}
+      {dialog === "context" && state && (
+        <ContextDialog chatId={state.chat.id} onClose={() => setDialog(null)}
+          model={models.find((m) => m.id === (path.findLast((p) => p.model)?.model ?? state.chat.model))} />
+      )}
       {dialog === "chat" && state && (
-        <ChatDialog chat={state.chat} defaultPrompt={settings?.system_prompt ?? ""} onClose={() => setDialog(null)}
+        <ChatDialog chat={state.chat} defaultPrompt={settings?.system_prompt ?? ""} defaultMode={settings?.ui_mode ?? "auto"} onClose={() => setDialog(null)}
           onSave={(changes) => attempt(api("PATCH", `/chats/${state.chat.id}`, changes))} />
       )}
     </div>
