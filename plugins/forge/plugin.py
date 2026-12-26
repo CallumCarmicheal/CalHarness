@@ -106,10 +106,19 @@ def picked_size(job: Job) -> dict:
     return size if all(isinstance(v, int) and not isinstance(v, bool) and 64 <= v <= 4096 for v in size.values()) else {}
 
 
+HIRES = {"hires_scale": (1, 4), "denoising": (0, 1), "hires_steps": (0, 150), "hires_cfg": (1, 30)}  # As in ui.js.
+
+
 def picked_hires(job: Job) -> dict:
-    """"off", or one of the user's own by its id. Its scale counts, not a fixed size of the preset."""
+    """"off", one of the user's own by its id, or what was typed at the block. A scale goes before a fixed size of the preset."""
     if (asked := job.data.get("hires")) == "off":
         return {"hires": False}
+    if isinstance(asked, dict):
+        typed = {k: min(most, max(least, round(v) if k == "hires_steps" else v)) for k, (least, most) in HIRES.items()
+                 if isinstance(v := asked.get(k), int | float) and not isinstance(v, bool) and math.isfinite(v)}
+        if isinstance(name := asked.get("upscaler"), str) and name.strip():
+            typed["upscaler"] = name.strip()[:200]
+        return {**typed, "hires": True, **({"hires_width": 0, "hires_height": 0} if "hires_scale" in typed else {})}
     own = next((h for h in job.settings.get("quick_hires") or [] if h["id"] == asked), None)
     return {**{k: v for k, v in own.items() if k not in ("id", "name")}, "hires": True, "hires_width": 0, "hires_height": 0} if own else {}
 

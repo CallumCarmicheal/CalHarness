@@ -132,3 +132,4 @@
 - [x] Image prompts written half in the format of a tool call are read as well (26 Dec 2026).
 - [x] An image prompt that becomes another scene gets a new id and title, so the Library names its pictures after it (26 Dec 2026).
 - [x] The Library's buttons stay above the list, its search opens from an icon, and it can be refreshed (26 Dec 2026).
+- [x] A custom hires fix at an image prompt, and qualities that show the size they make (26 Dec 2026).

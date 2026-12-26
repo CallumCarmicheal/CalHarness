@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 // @ts-ignore
-import { aboutRuns, changesBetween, filled, hiresOver, isTags, kindOf, newWords, parse, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without } from "../../plugins/forge/ui.js";
+import { aboutRuns, changesBetween, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without } from "../../plugins/forge/ui.js";
 
 const TAGS = "1girl, (red hair, long hair:1.2), <lora:ink:0.8>, night sky,\nmasterpiece";
 const PROSE = "A woman in a red coat, seen from behind. She waits at a tram stop at 2.5 degrees.";
@@ -81,6 +81,11 @@ test("sizes and their qualities", () => {
   const anima = { kind: "Anima" }, any = { name: "Any" };
   expect([sizesFor("Anima", [list, anima]), sizesFor("Flux.1", [list, anima]), sizesFor("Flux.1", [list, any]), sizesFor("", [])]).toEqual([anima, list, any, undefined]);
   expect([hiresOver("", []), hiresOver("off", []), hiresOver("a", [{ id: "a", name: "A", hires_scale: 1.5 }])]).toEqual([{}, { hires: false }, { hires: true, hires_scale: 1.5, hires_width: 0, hires_height: 0 }]);
+});
+
+test("a hires fix typed at the prompt", () => {
+  expect(ownHires({ hires_scale: "1,5", denoising: "3", hires_steps: "10.4", hires_cfg: "", upscaler: "Sharp" })).toEqual({ hires_scale: 1.5, denoising: 1, hires_steps: 10, upscaler: "Sharp" });
+  expect([hiresOver("own", [], {}), hiresOver("own", [], { hires_scale: "2" })]).toEqual([{ hires: true }, { hires: true, hires_scale: 2, hires_width: 0, hires_height: 0 }]);
 });
 
 test("a block that slipped into the format of a tool call", () => {

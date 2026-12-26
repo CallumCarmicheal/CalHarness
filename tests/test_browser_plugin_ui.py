@@ -781,14 +781,15 @@ def test_phrases_have_colours(page, client, forge_on):
 
 def test_pick_a_size_and_hires(page, client, forge_on):
     client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [
-        {"id": "x", "name": "Mine", "kind": "SDXL", "width": 896, "height": 896}, {"id": "a", "name": "Other", "kind": "Anima", "width": 1024, "height": 1024}]}})
+        {"id": "x", "name": "Mine", "kind": "SDXL", "width": 896, "height": 896, "upscaler": "Mine 4x"}, {"id": "a", "name": "Other", "kind": "Anima", "width": 1024, "height": 1024}]}})
     visual(page, client, 'root = Card([p])\np = ImagePrompt("Tower", "a tower by the sea")')
-    size, quality, hires, state = page.get_by_label("Size for Tower", exact=True), page.get_by_label("Quality for Tower"), page.get_by_label("Hires for Tower"), page.locator(".forge-state")
+    size, quality, hires, state = page.get_by_label("Size for Tower", exact=True), page.get_by_label("Quality for Tower"), page.get_by_label("Hires for Tower", exact=True), page.locator(".forge-state")
     expect(size.locator("option:checked")).to_have_text("As the preset, 896 × 896")
     expect(state).to_contain_text("896 × 896")
     size.select_option("Portrait — 2:3")
     expect(state).to_contain_text("832 × 1216")
-    expect(quality.locator("option:checked")).to_have_text("Recommended, 1.05 MP")
+    expect(quality.locator("option:checked")).to_have_text("Recommended, 832 × 1216")
+    expect(quality.locator("option").first).to_have_text("Draft, 0.77×, 640 × 896")
     page.get_by_label("Preset for Tower").select_option("a")  # The same shape, by the list for its type of model.
     expect(state).to_contain_text("1040 × 1520")
     quality.select_option("Draft")
@@ -802,6 +803,23 @@ def test_pick_a_size_and_hires(page, client, forge_on):
     data = asked.value.post_data_json["data"]
     assert (data["width"], data["height"], data["hires"]) == (1040, 1520, "h2")
     expect(page.locator(".collage, .extra img").first).to_be_visible()
+    with page.expect_response("**/api/plugins/forge/choices"):
+        hires.select_option("own")
+    expect(page.get_by_label("Upscaler for Tower").locator("option")).to_have_text(["As the preset, Latent", "Mine 4x"])  # Forge is off: the names in the settings.
+    hires.select_option("off")
+    page.route("**/api/plugins/forge/choices", lambda r: r.fulfill(json={"lists": {"upscalers": ["Latent", "ESRGAN"]}, "note": ""}))
+    hires.select_option("own")
+    page.get_by_label("Upscale by for Tower").fill("1,25")
+    page.get_by_label("Denoising for Tower").fill("0.35")
+    page.get_by_label("Upscaler for Tower").select_option("ESRGAN")
+    expect(state).to_contain_text("1040 × 1520 → 1280 × 1920")
+    page.wait_for_timeout(700)
+    page.reload()
+    expect(page.get_by_label("Denoising for Tower")).to_have_value("0.35")
+    page.screenshot(path=SHOTS / "forge-hires-own.png")
+    with page.expect_request(lambda r: r.method == "POST" and "generate" in (r.post_data or "")) as asked:
+        page.get_by_role("button", name="Generate", exact=True).click()
+    assert asked.value.post_data_json["data"]["hires"] == {"hires_scale": 1.25, "denoising": 0.35, "upscaler": "ESRGAN"}
     size.select_option("own")
     page.get_by_label("Width and height for Tower").fill("960x1680")
     expect(state).to_contain_text("960 × 1680")

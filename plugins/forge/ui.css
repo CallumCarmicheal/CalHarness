@@ -24,6 +24,7 @@
 .forge-fields select:hover:not(:disabled) { background-color: var(--hover); }
 .forge-fields > label { min-width: 0; }
 .forge-fields .forge-size { width: 11ch; }
+.forge-fields[role="group"] input { width: 7ch; }
 .forge-seed { display: inline-flex; align-items: center; gap: 4px; }
 .forge-fields .forge-seed input { width: auto; min-width: 5ch; max-width: 13ch; field-sizing: content; }
 .forge-seed .link { font-size: var(--small); }

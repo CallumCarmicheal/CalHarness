@@ -1,6 +1,7 @@
 import * as React from "react";
 import { createParser, defineComponent, useGetFieldValue, useIsStreaming, useSetFieldValue, type DefinedComponent } from "@openuidev/react-lang";
 import { z } from "zod/v4";
+import { api } from "./api";
 import { Results } from "./Extras";
 import { Icon } from "./icons";
 import { withPlainStrings } from "./localImages";
@@ -22,6 +23,17 @@ export type Block = {
 };
 export const BlockContext = React.createContext<Block | null>(null);
 
+/** Asked for once for all blocks on the page, and again after a minute. */
+const lists = new Map<string, { at: number; found: Promise<Record<string, string[]>> }>();
+function choicesOf(plugin: string) {
+  const known = lists.get(plugin);
+  if (known && Date.now() - known.at < 60_000) return known.found;
+  const found = api<{ lists: Record<string, string[]> }>("GET", `/plugins/${plugin}/choices`).then((r) => r.lists, () => ({}));
+  lists.set(plugin, { at: Date.now(), found });
+  void found.then((names) => { if (!Object.keys(names).length) lists.delete(plugin); }); // The program may be started any moment.
+  return found;
+}
+
 /** Everything a component can do, for the plugin it belongs to. */
 function useBlock(plugin: string) {
   const block = React.useContext(BlockContext)!;
@@ -38,6 +50,8 @@ function useBlock(plugin: string) {
      *  as a quote that leads back to the element with `data-card` set to its title. */ send: block.send,
     /** Puts a text in the message box. */ compose: block.compose,
     notify: block.notify,
+    /** The names `choices` in plugin.py gives, by the name of the list. Empty for users who may not see the settings, or when there are none. */
+    choices: () => choicesOf(plugin),
     /** The same component in earlier replies of this chat, newest first. */
     earlier: (component: string): Earlier[] => earlier(component, block.message.id, block.history(), block.plugins),
   };

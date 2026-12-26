@@ -99,9 +99,27 @@ export function typedSize(text) {
   return m && [m[1], m[2]].map((n) => Math.min(4096, Math.max(64, Math.round(Number(n) / 8) * 8)));
 }
 
+/** What can be typed for a hires fix at a prompt: its key, name, limits, and whether it is a whole number. plugin.py has the same limits. */
+export const HIRES = [["hires_scale", "Upscale by", 1, 4], ["denoising", "Denoising", 0, 1], ["hires_steps", "Hires steps", 0, 150, true], ["hires_cfg", "Hires CFG", 1, 30]];
+
+/** The typed texts as numbers within their limits. What is empty stays as in the preset. */
+export function ownHires(typed) {
+  const out = {};
+  for (const [key, , least, most, whole] of HIRES) {
+    const text = String(typed?.[key] ?? "").trim().replace(",", "."), n = Number(text);
+    if (text && !Number.isNaN(n)) out[key] = Math.min(most, Math.max(least, whole ? Math.round(n) : n));
+  }
+  if (typed?.upscaler) out.upscaler = typed.upscaler;
+  return out;
+}
+
 /** What a quick hires fix changes in a preset. plugin.py does the same. */
-export function hiresOver(pick, list) {
+export function hiresOver(pick, list, typed) {
   if (pick === "off") return { hires: false };
+  if (pick === "own") {
+    const own = ownHires(typed);
+    return { ...own, hires: true, ...(own.hires_scale ? { hires_width: 0, hires_height: 0 } : {}) };
+  }
   const own = (list ?? []).find((h) => h.id === pick);
   if (!own) return {};
   const { id, name, ...rest } = own;
@@ -247,6 +265,13 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
   const LAST = "forge.preset"; // The one picked last in this browser goes on for the next prompts.
   const lastPick = () => { try { return localStorage.getItem(LAST); } catch { return null; } };
 
+  /** The names Forge has, asked for once they are needed. Without them, those in the settings. */
+  function useUpscalers(block, wanted) {
+    const [found, setFound] = useState([]);
+    useEffect(() => { let here = true; if (wanted) void block.choices().then((lists) => here && setFound(lists.upscalers ?? [])); return () => { here = false; }; }, [wanted]);
+    return found.length ? found : [...(block.settings.presets ?? []), ...(block.settings.quick_hires ?? [])].flatMap((p) => p.upscaler || []);
+  }
+
   /** The presets, the buttons that start Forge, and what came of it. */
   function Start({ id, text, negative, type, title, edited, folded, wanted, firstSeed }) {
     const block = useBlock("forge");
@@ -260,13 +285,14 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     // By their names, so that they stay when a preset for another type of model is picked.
     const [size, setSize] = useSaved(`${title}: size`, ""), [quality, setQuality] = useSaved(`${title}: quality`, "");
     const [ownSize, setOwnSize] = useSaved(`${title}: own size`, ""), [hires, setHires] = useSaved(`${title}: hires`, "");
+    const [typedHires, setTypedHires] = useSaved(`${title}: own hires`, {}), upscalers = useUpscalers(block, hires === "own");
     const list = sizesFor(preset?.kind, block.settings.sizes), sizes = (list?.sizes ?? []).filter((s) => s.label && s.width && s.height);
     const qualities = (list?.qualities ?? []).filter((q) => q.label && q.megapixels);
     const listed = sizes.find((s) => s.label === size), usualSize = [preset?.width ?? block.settings.width, preset?.height ?? block.settings.height];
     const start = listed ? [listed.width, listed.height] : (size === "own" && typedSize(ownSize)) || usualSize;
     const better = qualities.find((q) => q.label === quality) ?? (listed && qualities.find((q) => q.base));
     const [width, height] = sized(start, better, list, !!listed);
-    const over = { ...(width !== usualSize[0] || height !== usualSize[1] ? { width, height } : {}), ...hiresOver(hires, block.settings.quick_hires) };
+    const over = { ...(width !== usualSize[0] || height !== usualSize[1] ? { width, height } : {}), ...hiresOver(hires, block.settings.quick_hires, typedHires) };
     const shapes = [...new Set(sizes.map((s) => s.label.split(/\s[—–-]\s/)[0]))];
     const choose = (label, value, set, about, options) => h("label", { title: about }, label, h("select", { "aria-label": `${label} for ${title}`, value, disabled: block.live, onChange: (e) => set(e.target.value) }, options));
     const deaf = negative && (preset?.cfg ?? block.settings.cfg) <= 1;
@@ -281,7 +307,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const [sent, setSent] = useState(false);
     const go = async (action) => {
       setSent(true);
-      await block.run(action, { text, title, source: title, data: { ...(id ? { id } : {}), negative, type: type ?? "append", edited, preset: pick, ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies, ...(over.width ? { width, height } : {}), ...("hires" in over ? { hires } : {}) } });
+      await block.run(action, { text, title, source: title, data: { ...(id ? { id } : {}), negative, type: type ?? "append", edited, preset: pick, ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies, ...(over.width ? { width, height } : {}), ...("hires" in over ? { hires: hires === "own" ? ownHires(typedHires) : hires } : {}) } });
       setSent(false);
     };
     const made = h(Made, { key: "made", plugin: "forge", source: title, folded });
@@ -294,12 +320,21 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
           shapes.map((shape) => { const of = sizes.filter((s) => s.label.split(/\s[—–-]\s/)[0] === shape).map((s) => h("option", { key: s.id, value: s.label }, `${s.label}, ${sized([s.width, s.height], better, list, true).join(" × ")}`)); return of.length > 1 ? h("optgroup", { key: shape, label: shape }, of) : of; }),
           h("option", { key: "own", value: "own" }, "Another size…")]),
         size === "own" && h("input", { type: "text", className: "forge-size", "aria-label": `Width and height for ${title}`, placeholder: "960x1680", value: ownSize, disabled: block.live, onChange: (e) => setOwnSize(e.target.value.slice(0, 14)) }),
-        qualities.length > 0 && choose("Quality", better?.label ?? "", setQuality, "Makes the size larger or smaller and keeps its shape.", [
+        qualities.length > 0 && choose("Quality", better?.label ?? "", setQuality, "Multiplies the size and keeps its shape. More pixels take longer and need more memory.", [
           !(listed && qualities.some((q) => q.base)) && h("option", { key: "", value: "" }, "As it is"),
-          qualities.map((q) => h("option", { key: q.id, value: q.label }, `${q.label}, ${q.megapixels} MP`))]),
+          qualities.map((q) => { const to = sized(start, q, list, !!listed), by = Math.round((to[0] / start[0]) * 100) / 100; return h("option", { key: q.id, value: q.label }, `${q.label}, ${by === 1 ? "" : `${by}×, `}${to.join(" × ")}`); })]),
         choose("Hires", "hires" in over ? hires : "", setHires, "Makes the picture larger in a second pass. In place of what the preset says.", [
           h("option", { key: "", value: "" }, `As the preset, ${preset?.hires ? "on" : "off"}`), h("option", { key: "off", value: "off" }, "Off"),
-          (block.settings.quick_hires ?? []).map((q) => h("option", { key: q.id, value: q.id }, q.name))])),
+          (block.settings.quick_hires ?? []).map((q) => h("option", { key: q.id, value: q.id }, q.name)), h("option", { key: "own", value: "own" }, "Custom…")])),
+      hires === "own" && h("div", { className: "forge-fields", role: "group", "aria-label": `Custom hires for ${title}` },
+        HIRES.map(([key, name]) => h("label", { key, title: "Empty is as in the preset" }, name, h("input", {
+          type: "text", inputMode: "decimal", "aria-label": `${name} for ${title}`, value: typedHires[key] ?? "", disabled: block.live,
+          placeholder: String(preset?.[key] ?? { hires_scale: preset?.hires && (preset.hires_width || preset.hires_height) ? "fixed" : 2, denoising: 0.6, hires_steps: "same", hires_cfg: "same" }[key]),
+          onChange: (e) => setTypedHires({ ...typedHires, [key]: e.target.value.replace(",", ".").replace(/[^\d.]/g, "").slice(0, 5) }),
+        }))),
+        choose("Upscaler", typedHires.upscaler ?? "", (upscaler) => setTypedHires({ ...typedHires, upscaler }), "Empty is as in the preset", [
+          h("option", { key: "", value: "" }, `As the preset, ${preset?.upscaler || "Latent"}`),
+          [...new Set([...upscalers, ...(typedHires.upscaler ? [typedHires.upscaler] : [])])].map((u) => h("option", { key: u, value: u }, u))])),
       h("div", { className: "forge-fields" },
         h("span", { className: "forge-seed" },
           h("label", { title: "The same seed gives the same picture again, so you see what a change does." }, "Seed",

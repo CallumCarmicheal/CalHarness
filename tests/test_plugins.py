@@ -416,6 +416,10 @@ def test_a_size_and_hires_over_the_preset(forged, forge):
     picked = sent(width=832, height=1216, hires="h2")
     assert size(picked) == (832, 1216) and (picked["hr_scale"], picked["hr_resize_x"], picked["hr_upscaler"], picked["denoising_strength"]) == (1.5, 0, "Sharp", 0.3)
     assert "enable_hr" not in sent(hires="off")
+    typed = sent(hires={"hires_scale": 9, "denoising": 0.5, "hires_steps": 12, "upscaler": "ESRGAN", "hires_cfg": "7", "checkpoint": "other"})
+    assert (typed["hr_scale"], typed["hr_resize_x"], typed["denoising_strength"], typed["hr_second_pass_steps"], typed["hr_upscaler"]) == (4, 0, 0.5, 12, "ESRGAN")
+    kept = sent(hires={"denoising": 0.5})  # Without a scale of its own, the preset's fixed size stays.
+    assert (kept["hr_resize_x"], kept["denoising_strength"], kept["hr_upscaler"]) == (3000, 0.5, "Sharp")
     assert size(sent(width=9, height=1216)) == size(sent(width="832", height=True)) == (1024, 1024)
 
 

@@ -473,6 +473,7 @@ def test_the_accent_goes_round_as_a_rainbow(page, client):
     page.wait_for_timeout(700)
     page.reload()
     expect(page.locator("html")).to_have_attribute("style", re.compile("--accent"))  # It is kept.
+    expect(page.get_by_role("complementary").first).to_be_visible()  # Some panel is open again.
     box = page.get_by_role("complementary", name="Appearance")
     if not box.is_visible():
         view(page, "Appearance")
