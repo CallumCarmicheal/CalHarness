@@ -15,7 +15,7 @@ import { ToolCard, type Answer } from "./ToolCard";
 import { CopyButton, IconButton, Menu } from "./ui";
 
 export type MessageActions = {
-  edit: (m: Message, texts: Record<string, string>, regenerate: boolean) => Promise<boolean>;
+  edit: (m: Message, texts: Record<string, string | null>, regenerate: boolean) => Promise<boolean>;
   regenerate: (m: Message, model?: string) => void;
   resume: (m: Message) => void;
   undoContinue: (m: Message) => void;
@@ -53,7 +53,7 @@ type Props = {
 };
 
 const WAITING: Record<NonNullable<Message["phase"]>, string> = {
-  waiting: "Waiting for the model…", thinking: "", calling: "Preparing a tool call…", writing: "", approval: "", tool: "",
+  waiting: "Waiting for the model…", thinking: "", calling: "Preparing a tool call…", writing: "", approval: "", tool: "", compacting: "Writing notes on older messages to make room…",
 };
 
 /** How far the model is with the prompt. Between two reports it goes on at the speed measured in this request. */
@@ -166,7 +166,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
           {!!message.usage?.context_changed?.length && (
             <div className="hint">Changed since the last reply: {message.usage.context_changed.join(", ")}. The model had to reread the chat.</div>
           )}
-          {!!message.usage?.left_out && <div className="hint">The first {message.usage.left_out} messages of this chat no longer fit and were left out of this request.</div>}
+          {!!message.usage?.left_out && <div className="hint">The {message.usage.left_out} oldest messages no longer fit and were left out of this request.</div>}
           <Attachments files={message.parts.filter((p): p is Attachment => p.type === "image" || p.type === "file")} />
           {body}
           {!!message.extras?.length && <Extras extras={message.extras} onShare={(extra, shared) => actions.share(message.id, extra, shared)} />}

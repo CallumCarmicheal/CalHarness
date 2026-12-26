@@ -68,9 +68,11 @@ export type Message = {
   extras: Extra[] | null;
   /** What the user could say next. */
   suggestions: string[] | null;
+  /** Notes for the model in place of this message and all above it. */
+  compact: { text: string; model: string; at: number; auto: boolean; edited?: boolean; /** How many messages they stand for. */ messages: number; before: number; after: number } | null;
   form_state: Record<string, Record<string, unknown>> | null;
   created_at: number;
-  phase?: "waiting" | "thinking" | "writing" | "calling" | "approval" | "tool";
+  phase?: "waiting" | "thinking" | "writing" | "calling" | "approval" | "tool" | "compacting";
   /** While waiting: how far the model is with the prompt, and when that was. */
   reading?: Reading & { at: number };
   /** How full the context is, while the reply is written. */
@@ -118,6 +120,7 @@ export type Settings = {
   load_remote_images: boolean;
   openui_prompt: string;
   turn_context: boolean;
+  /** Which thoughts the model gets again. */ send_thoughts: "all" | "reply" | "none";
   image_folders: string[];
   lmstudio_token: string;
   smart_titles: boolean;
@@ -127,6 +130,9 @@ export type Settings = {
   summary_tokens: number;
   summary_min: number;
   recaps: boolean;
+  /** Notes in place of old messages before the context is full. */
+  compact: boolean;
+  compact_at: number;
   energy_price: number;
   energy_currency: string;
   appearance: object;
@@ -156,7 +162,7 @@ export type Server = {
 export type ServerList = { servers: Server[]; problem: string; file: string };
 
 export type SentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
-export type SentMessage = {
+export type SentMessage = { reasoning_content?: string;
   role: string; content: string | SentPart[]; tokens: number; tool_call_id?: string;
   tool_calls?: { id: string; function: { name: string; arguments: string } }[];
 };
@@ -176,7 +182,7 @@ export type ChatContext = {
   options: Record<string, unknown>;
 };
 
-export type ChatSize = { /** A reply is being written, so this moves. */ live?: boolean; tokens: number; context_length: number | null; room: number | null; left_out: number; scale: number;
+export type ChatSize = { /** Old messages become notes when it gets full. */ compact?: boolean; /** A reply is being written, so this moves. */ live?: boolean; tokens: number; context_length: number | null; room: number | null; left_out: number; scale: number;
   groups: { name: string; tokens: number }[];
   last: { prompt_tokens: number | null; completion_tokens: number | null; tokens_per_second: number | null; time_to_first_token: number | null };
 };
@@ -184,7 +190,7 @@ export type ChatSize = { /** A reply is being written, so this moves. */ live?: 
 export type SearchHit = { chat_id: string; title: string; messages: { id: string; role: string; snippet: string }[] };
 
 export type ServerEvent =
-  | { type: "state"; chat: Chat; messages: Message[]; running: string | null; queue: Queued[] }
+  | { type: "state"; chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; /** Notes are being written. */ compacting: boolean }
   | { type: "delta"; message_id: string; index: number; kind: "text" | "reasoning"; text: string }
   | { type: "part"; message_id: string; index: number; part: Part }
   | { type: "phase"; message_id: string; phase: Message["phase"]; reading?: Reading }
@@ -204,6 +210,12 @@ export type Hardware = {
 export type MonitorPoint = {
   at: number; speed: number | null; /** Of reading prompts. */ read?: number | null; load: (number | null)[]; memory: (number | null)[]; temperature: (number | null)[];
   power: number | null; pcie: number | null; cpu: number | null; ram: number | null; disk: number | null;
+  /** VRAM and RAM of the programs that have a name here, such as LM Studio. */ programs?: Record<string, [number | null, number]>;
+};
+/** `known` ones are LM Studio, CalHarness and what plugins look for. The others just use graphics memory. */
+export type ProgramUse = {
+  name: string; known: boolean; vram: number | null; ram: number; /** Of processes. 0 when it does not run. */ count: number;
+  processes: { pid: number; name: string; path: string; vram: number | null; ram: number }[]; data?: Record<string, string | number>; note?: string;
 };
 /** `what` is null for a request that did not come from CalHarness. */
 export type RunningCall = { what: string | null; phase: string; tokens: number | null; speed: number | null; seconds: number; reading: Reading | null };
@@ -215,6 +227,6 @@ export type RequestRow = {
 export type Energy = Record<string, { wh: number; requests: number; tokens: number }>;
 export type MonitorState = {
   state: "idle" | "reading" | "generating" | "queued" | "error"; running: RunningCall[]; queued: number; hardware: Hardware | null; models: Model[];
-  cache: { prompts: number; used: number; limit: number } | null; /** LM Studio's log is being read. */ log: boolean; point: MonitorPoint;
+  cache: { prompts: number; used: number; limit: number } | null; /** LM Studio's log is being read. */ log: boolean; point: MonitorPoint; programs?: ProgramUse[] | null;
   history?: MonitorPoint[]; rows?: RequestRow[]; energy?: Energy;
 };

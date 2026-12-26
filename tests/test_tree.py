@@ -161,3 +161,8 @@ def test_request_building_from_parts():
     assert messages[4] == {"role": "tool", "tool_call_id": "c2", "content": "[1]"}
     assert messages[6]["content"] == "more\n\nagain"
     assert "secret" not in str(messages)
+    # With its thoughts, each goes in front of what the model did after it.
+    path[1]["parts"][4:] = [{"type": "reasoning", "text": " so far so good\n"}, text("Done.")]
+    messages = build_messages(path, "Sys", thoughts=True)
+    assert [m.get("reasoning_content") for m in messages if m["role"] == "assistant"] == ["secret", "so far so good"]
+    assert messages[2]["content"] == "Checking." and messages[5]["content"] == "Done."

@@ -98,10 +98,13 @@ def test_meter_warns_and_shows_what_was_left_out(page):
     before = int(meter.get_attribute("aria-valuenow"))
     page.get_by_label("Message", exact=True).fill("lorem ipsum " * 2100)
     expect(page.locator(".meter")).to_contain_text("oldest messages will be left out")
+    warning, numbers = (page.locator(".meter small > span").nth(i).bounding_box() for i in (0, 1))
+    assert warning["y"] + warning["height"] <= numbers["y"] + 1 and warning["height"] < 24 and numbers["height"] < 24
+    page.locator(".composer").screenshot(path=SHOTS / "meter-warning.png")
     assert int(meter.get_attribute("aria-valuenow")) > before + 5000
     page.keyboard.press("Enter")
     expect(last(page)).to_have_attribute("aria-busy", "false")
-    expect(last(page)).to_contain_text("The first 2 messages of this chat no longer fit")
+    expect(last(page)).to_contain_text("The 2 oldest messages no longer fit")
     page.get_by_label("Message", exact=True).fill("short")
     expect(page.locator(".meter")).not_to_contain_text("Too long")
     page.screenshot(path=SHOTS / "meter.png")

@@ -193,7 +193,7 @@ def request_tokens(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
     return estimate_tokens(text) + images * IMAGE_TOKENS
 
 
-def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], total: int) -> list[dict[str, Any]]:
+def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], total: int, thoughts: bool = False) -> list[dict[str, Any]]:
     """What fills a request, largest groups named as the user knows them. The parts add up to the total."""
     names = {"user": "Your system prompt", "openui": "Visual instructions", "notes": "Notes from tool servers", "catalogue": "Tools", "plugins": "Plugins"}
     amounts: dict[str, float] = {}
@@ -211,8 +211,10 @@ def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], t
             kind = part["type"]
             if kind == "text":
                 add("Your messages" if mine else "Replies", estimate_tokens(part["text"]))
+            elif kind == "reasoning" and thoughts:
+                add("Thoughts", estimate_tokens(part["text"]))
             elif kind == "context":
-                add("Your messages", estimate_tokens(part["text"]))
+                add("Notes about earlier messages" if part.get("notes") else "Your messages", estimate_tokens(part["text"]))
             elif kind == "file":
                 add("Files", estimate_tokens(part["text"]))
             elif kind == "image":
@@ -222,7 +224,7 @@ def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], t
                 add("Images", IMAGE_TOKENS * len(part.get("images", [])))
         add("Images", IMAGE_TOKENS * sum(len(e["images"]) for e in message.get("extras") or [] if e.get("shared", True)))
     order = ["Your system prompt", "App instructions", "Visual instructions", "Plugins", "Tools", "Notes from tool servers",
-             "Your messages", "Replies", "Tool calls and results", "Files", "Images"]
+             "Notes about earlier messages", "Your messages", "Replies", "Thoughts", "Tool calls and results", "Files", "Images"]
     factor = total / (sum(amounts.values()) or 1)
     return [{"name": name, "tokens": round(amounts[name] * factor)} for name in order if name in amounts]
 

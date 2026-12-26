@@ -70,5 +70,22 @@ async def run(job: Job) -> Result:
 - Raise `PluginError` for problems worth reading. Other errors are logged and shown as a general failure.
 - `run` must be async. Use `asyncio.to_thread` for slow blocking work, or the whole server waits. A job may take an hour.
 
+### Numbers in the monitor
+
+A plugin can have a `monitor` function, with or without `run`. It is called about every two seconds while the monitor is open and the plugin is on.
+
+```python
+from server.plugins import Look, Reading
+
+def monitor(look: Look) -> Reading:
+    return Reading([look.program("Forge", folder=look.settings["folder"])], data={"Waiting": 3}, note="")
+```
+
+- `look.program(name, folder=, names=, port=)` finds a program by the folder its files are in, by file names such as `("forge.exe",)`, or by the port of
+  this computer it answers at, with everything it started. It gets a line with its VRAM and RAM, and a button that filters for it.
+- `data` holds other numbers to show beside it and `note` a remark. Both show also when the program does not run.
+- It is an ordinary function on a thread of its own. After 1.5 seconds the monitor goes on without it. It gets the general settings, not those of a chat.
+- Let users choose folders in a setting. Never write a path of your own computer into a plugin.
+
 The result is stored in the message's `extras`, so it survives a restart, a branch and an export.
 Buttons only appear on finished replies, and only the user can press them. The model cannot start a plugin, also not in a review.

@@ -24,6 +24,14 @@ export function localPath(url: string): string | null {
   return pathname === "/api/local-image" ? searchParams.get("path") : null;
 }
 
+/** Models put code between three quotes, as in Python. OpenUI only knows strings on one line, so they become that. */
+export function withPlainStrings(code: string): string {
+  if (!/'''|"""/.test(code)) return code;
+  // Ordinary strings are matched too, so that what is inside them stays as it is.
+  return code.replace(/"(?:[^"\\\n]|\\.)*"(?!")|('''|""")([\s\S]*?)(?:\1|$)/g, (whole, quotes?: string, text?: string) =>
+    (quotes ? JSON.stringify(text!.replace(/^\n|\n$/g, "")) : whole));
+}
+
 /** Points quoted file paths in OpenUI code at the server, whichever component they are in. */
 export function withLocalImages(code: string): string {
   return QUOTED.reduce((out, pattern) => out.replace(pattern, (whole, path: string) =>

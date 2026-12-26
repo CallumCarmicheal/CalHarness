@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ACCENTS, COMPOSER_WIDTHS, COMPOSERS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, MESSAGES, MODES, PLAIN_LOOKS, PLAIN_SIDES, readAppearance, restored, SEND_KEYS, themeValues, THINKING, WIDTHS, type Appearance, type LookSection } from "./appearance";
+import { ACCENTS, COMPOSER_WIDTHS, COMPOSERS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, JUMP_LIMITS, MESSAGES, MODES, PLAIN_LOOKS, PLAIN_SIDES, readAppearance, restored, SEND_KEYS, themeValues, THINKING, WIDTHS, type Appearance, type LookSection } from "./appearance";
 import { NumberBox } from "./fields";
 import { THEMES, type ThemeId } from "./themes";
 import { Choice, Confirm, Field, Group, Slider, Switch } from "./ui";
@@ -105,6 +105,12 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
           </>
         )}
         <Switch label="Marks to jump between messages" hint="They stand at the left edge of the chat. Point at them to see all messages of a long chat, and pick one to go there." checked={look.jumpMarks} onChange={set("jumpMarks")} />
+        {look.jumpMarks && (
+          <>
+            <Choice label="Marks shown at once" options={JUMP_LIMITS} value={look.jumpLimit} onChange={set("jumpLimit")} />
+            {look.jumpLimit === "count" && <Slider label="Number of marks" value={look.jumpCount} min={6} max={100} show={(v) => `${v}`} onChange={set("jumpCount")} />}
+          </>
+        )}
         <Switch label="Show the model's name below replies" checked={look.showModel} onChange={set("showModel")} />
         <Switch label="Show tokens and speed below replies" checked={look.showStats} onChange={set("showStats")} />
         <Choice label="Send with" options={SEND_KEYS} value={look.sendKey} onChange={set("sendKey")} />

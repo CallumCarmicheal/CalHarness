@@ -163,3 +163,34 @@ def test_context_panel(page, client):
     expect(page.get_by_text("Only in this chat")).to_be_visible()
     say(page, "two")
     finished(page, "Changed since the last reply: OpenUI instructions")
+
+
+def test_code_between_three_quotes_is_shown(page):
+    say(page, "show two languages")
+    box = block(page)
+    expect(box.locator(".code-block")).to_have_count(2)
+    expect(box.locator(".code-block").first).to_contain_text('return f"{name} is {age} years old"')
+    expect(box).to_contain_text("Show an async example in both")
+    expect(page.locator(".block-notice")).to_have_count(0)
+    page.screenshot(path=SHOTS / "openui-code.png")
+
+
+def test_grids_hold_anything(page):
+    say(page, "show nested grid")
+    box = block(page)
+    expect(box.locator(".ui-grid")).to_have_count(3)
+    expect(page.locator(".block-notice")).to_have_count(0)
+    first, second = box.get_by_text("North", exact=True).first, box.get_by_text("South", exact=True).first
+    page.wait_for_timeout(600)
+    assert abs(first.bounding_box()["y"] - second.bounding_box()["y"]) < 3 and first.bounding_box()["x"] < second.bounding_box()["x"]
+    codes = box.locator(".code-block")
+    assert abs(codes.nth(0).bounding_box()["y"] - codes.nth(1).bounding_box()["y"]) < 3
+    expect(codes.nth(1)).to_contain_text("`Hello, ${name}!`")
+    page.screenshot(path=SHOTS / "openui-grid.png")
+    codes.nth(1).scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "openui-grid-2.png")
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.wait_for_timeout(500)
+    assert first.bounding_box()["y"] < second.bounding_box()["y"] - 50  # Below each other when there is no room.
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.screenshot(path=SHOTS / "openui-grid-390.png")

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import base64
 import json
+from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx2
 
-from server.plugins import Job, PluginError, Result
+from server.plugins import Job, Look, PluginError, Reading, Result
 
 
 def joined(*texts: str) -> str:
@@ -37,6 +39,17 @@ def facts(info: str | None) -> dict[str, str | int | float]:
     names = {"sd_model_name": "Model", "seed": "Seed", "steps": "Steps", "cfg_scale": "CFG scale", "sampler_name": "Sampler"}
     out = {name: used[key] for key, name in names.items() if isinstance(used.get(key), (str, int, float))}
     return {**out, "Size": f"{used['width']} × {used['height']}"} if used.get("width") and used.get("height") else out
+
+
+def monitor(look: Look) -> Reading:
+    """How much memory Forge uses. Only looks at the list of programs and never asks Forge itself."""
+    folder = look.settings["folder"].strip().strip('"')
+    if folder:
+        note = "" if Path(folder).is_dir() else "The Forge folder in the settings does not exist."
+        return Reading([look.program("Forge", folder=folder)], note=note)
+    address = urlsplit(look.settings["url"])
+    here = address.hostname in ("127.0.0.1", "localhost", "::1")
+    return Reading([look.program("Forge", port=address.port or 80 if here else None)])
 
 
 async def run(job: Job) -> Result:

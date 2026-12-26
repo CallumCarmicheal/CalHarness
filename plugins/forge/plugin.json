@@ -19,6 +19,7 @@
   ],
   "settings": [
     { "key": "url", "group": "Connection", "label": "Forge address", "type": "url", "default": "http://127.0.0.1:7860" },
+    { "key": "folder", "group": "Connection", "label": "Forge folder", "type": "text", "default": "", "hint": "Where Forge is installed. The monitor uses it to find Forge's own Python and show its memory. Empty finds it by the address above, while Forge is running." },
     { "key": "width", "group": "Image", "label": "Width", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true, "default": 1024 },
     { "key": "height", "group": "Image", "label": "Height", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true, "default": 1024 },
     { "key": "steps", "group": "Image", "label": "Steps", "type": "number", "min": 1, "max": 150, "step": 1, "whole": true, "bar": true, "default": 25 },

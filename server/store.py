@@ -12,7 +12,7 @@ from .config import CHAT_LEVEL, DEFAULT_SETTINGS
 
 Conn = sqlite3.Connection
 CHAT_FIELDS = {"title", "system_prompt", "model", "ui_mode", "sampling", "pinned", "servers", "overrides"}
-JSON_FIELDS = {"parts", "usage", "form_state", "undo", "extras", "suggestions"}
+JSON_FIELDS = {"parts", "usage", "form_state", "undo", "extras", "suggestions", "compact"}
 
 
 class NotFound(Exception):
@@ -398,15 +398,32 @@ def settle(parts: list[dict]) -> list[dict]:
     ]
 
 
-def edit_texts(message: dict[str, Any], texts: dict[str, str]) -> list[dict]:
-    parts = [dict(p) for p in message["parts"]]
+def edit_texts(message: dict[str, Any], texts: dict[str, str | None]) -> list[dict]:
+    """New texts by number of the part. "3:args" is what tool call 3 was called with. None takes a thought or tool call away."""
+    parts, gone = [dict(p) for p in message["parts"]], set()
     for index, text in texts.items():
-        if not isinstance(text, str) or not str(index).isdigit():
+        number, _, what = str(index).partition(":")
+        if not isinstance(text, str | None) or not number.isdigit() or what not in ("", "args"):
             raise Invalid("Edits must map a part number to text")
-        i = int(index)
+        i = int(number)
+        if text is None:
+            if i >= len(parts) or parts[i]["type"] not in ("reasoning", "tool") or what:
+                raise Invalid("Only thoughts and tool calls can be taken away")
+            gone.add(i)
+        elif what:
+            if i >= len(parts) or parts[i]["type"] != "tool":
+                raise Invalid("This part has no arguments")
+            _edit_args(parts[i], text)
+            continue
+        if text is None:
+            continue
         if i == len(parts):
             parts.append({"type": "text", "text": text})
         elif i < len(parts) and parts[i]["type"] == "text":
+            parts[i]["text"] = text
+        elif i < len(parts) and parts[i]["type"] == "reasoning":
+            if text != parts[i]["text"]:
+                parts[i].pop("summary", None)
             parts[i]["text"] = text
         elif i < len(parts) and parts[i]["type"] == "tool" and "result" in parts[i]:
             part = parts[i]
@@ -418,8 +435,28 @@ def edit_texts(message: dict[str, Any], texts: dict[str, str]) -> list[dict]:
             if text != original:
                 part["original"] = original
         else:
-            raise Invalid("Only text and tool results can be edited")
-    return parts
+            raise Invalid("Only text, thoughts and tool calls can be edited")
+    return [p for i, p in enumerate(parts) if i not in gone]
+
+
+def _edit_args(part: dict[str, Any], text: str) -> None:
+    """The call as the model will remember it. Nothing runs again."""
+    try:
+        args = json.loads(text)
+    except ValueError:
+        args = None
+    if not isinstance(args, dict):
+        raise Invalid(f"What {part.get('tool') or part['name']} was called with must be a JSON object, such as {{\"name\": \"value\"}}")
+    if args == part.get("input", part.get("args")):
+        return
+    if part["name"] == "use_tool" and "input" in part:
+        part["args"] = {**part["args"], "arguments": args}
+    else:
+        part["args"] = args
+    if "input" in part:
+        part["input"] = args
+    part.pop("changed", None)
+    part.pop("raw", None)
 
 
 def delete_message(c: Conn, message_id: str) -> str:
@@ -456,7 +493,7 @@ def branch_chat(c: Conn, message_id: str) -> dict[str, Any]:
     for old in path:
         status = "stopped" if old["status"] == "streaming" else old["status"]
         copy = add_message(c, chat["id"], parent, old["role"], settle(old["parts"]), status=status, model=old["model"])
-        update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"], extras=[e for e in old["extras"] or [] if e["status"] == "done"] or None)
+        update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"], extras=[e for e in old["extras"] or [] if e["status"] == "done"] or None, compact=old["compact"])
         parent = copy["id"]
     return get_chat(c, chat["id"])
 

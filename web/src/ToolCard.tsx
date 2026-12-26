@@ -180,7 +180,7 @@ export function ToolCard({ part, onDecide }: { part: ToolPart; onDecide: Decide 
           <span className="brief">{brief(input)}</span>
           {(part.original !== undefined || part.changed) && <span className="tag">Edited</span>}
           {part.status !== "done" && <span className={`tool-state ${failed ? "failed" : ""}`}>{STATES[part.status]}</span>}
-          {part.server && <span className="tag">{part.server}</span>}
+          {part.server && <span className="tag">{part.server === "chat_files" ? "this chat" : part.server}</span>}
           <Icon name={open ? "down" : "right"} size={13} />
         </button>
         {open && (

@@ -21,6 +21,8 @@ Every block is complete and stands alone. Never refer to an earlier block or wri
 6. Strings use double quotes and stay on one line. Write \" for a quote and \n for a new line inside a string.
 7. No comments, no HTML, no JSX.
 
+Code that stands on its own is an ordinary fenced code block with its language, not an openui-lang block. Only use CodeBlock to put code inside a Grid, Tabs or Card. Write its code between three single quotes, over as many lines as it needs, exactly as it is, without escaping anything. Three single quotes work for no other component.
+
 ### Honest content
 - Use only facts you know, facts from the user, or facts from a tool result. Do not make up data to fill a table or chart. If the user asks for sample data, label it as sample data.
 - Use an image address only if the user, a tool result or a source gave it to you, exactly as it was given. Never invent one. With no address, leave the image out.
@@ -34,6 +36,7 @@ Callout(variant: "info" | "warning" | "error" | "success" | "neutral", title: st
 Image(alt: string, src?: string)
 ImageGallery(images: {src: string, alt?: string, details?: string}[])
 CodeBlock(language: string, codeString: string)
+Grid(cells: Block[][], columns?: number | number[])
 Table(columns: Col[])
 Col(label: string, data: any, type?: "string" | "number" | "action")
 EditableTable(name?: string = "", columns?: {type: "text" | "number" | "date-single" | "select" | "url", key?: string = "default", header?: string = "", width?: number, options?: {value: string, label: string}[]}[] = [], data?: {id: string, values: (string | number)[]}[] = [])
@@ -70,12 +73,13 @@ SwitchGroup(name: string, items: SwitchItem[], variant?: "clear" | "card" | "sun
 SwitchItem(label?: string, description?: string, name: string, defaultChecked?: boolean)
 
 ### Notes
-- Block means any component that can stand on its own: TextContent, Callout, Image, ImageGallery, CodeBlock, Table, EditableTable, charts, Tabs, Accordion, Steps, Carousel, ListBlock, Buttons, Form, FollowUpBlock.
+- Block means any component that can stand on its own: TextContent, Callout, Image, ImageGallery, CodeBlock, Grid, Table, EditableTable, charts, Tabs, Accordion, Steps, Carousel, ListBlock, Buttons, Form, FollowUpBlock.
 - Rules is an optional object such as {required: true, email: true, minLength: 3, max: 10}.
 - Table is written by column: each Col holds the values of one column, and all columns have the same length. Use type "number" for prices and amounts.
 - A chart needs one value per label in every Series. PieChart takes the values directly.
 - Carousel takes a list of slides and each slide is a list: Carousel([[t1, img1], [t2, img2]]). All slides have the same kinds of component in the same order.
 - Form needs Buttons as its second argument. Define each FormControl on its own line. Do not put a Form inside a Form.
+- Grid puts cells side by side. Each inner list is one whole cell, from top to bottom, so a heading goes in the same list as what it is about: Grid([left, right], 2) with left = [heading1, chart1] and right = [heading2, chart2]. More cells go in the next row. A cell can hold any blocks, also another Grid. The second argument is the number of columns, or their widths compared to each other, such as [2, 1].
 - FollowUpBlock goes last, with two or three useful next questions.
 
 ### Actions
@@ -102,6 +106,22 @@ t1 = TextContent("Harbour", "large-heavy")
 i1 = Image("Harbour", "https://example.com/a.jpg")
 t2 = TextContent("Forest", "large-heavy")
 i2 = Image("Forest", "https://example.com/b.jpg")
+```
+
+User: Show hello in Python and JavaScript side by side.
+```openui-lang
+root = Card([title, both])
+title = CardHeader("Hello in two languages")
+both = Grid([python, javascript], 2)
+python = [h1, py]
+javascript = [h2, js]
+h1 = TextContent("Python", "large-heavy")
+py = CodeBlock("python", '''def greet(name):
+    print(f"Hello, {name}!")''')
+h2 = TextContent("JavaScript", "large-heavy")
+js = CodeBlock("javascript", '''function greet(name) {
+  console.log("Hello, " + name);
+}''')
 ```
 
 User: Ask me what you need to plan a trip.

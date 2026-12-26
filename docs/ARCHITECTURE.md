@@ -230,3 +230,41 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 
 - `Agent._tell_size` sends `size` events about once a second: the estimate of the prompt, corrected by LM Studio's last count, and what was written since.
   At the end of each step it is LM Studio's own count. The next step of the same reply is estimated with that correction, so old turns are left out in time.
+
+## Compaction
+- `server/compaction.py`. Notes take the place of old messages for the model only. They are kept with the last message they cover (`messages.compact`),
+  so another version of the chat has its own. The newest on the path counts. No message is changed or deleted.
+- The model writes them at the end of the chat itself, so what it has read is reused. About a fifth of the context stays as it is.
+- It starts at `compact_at` percent after a reply, or during one when messages would be left out otherwise. If it fails, old turns are left out as before,
+  and it is not tried again for 8 messages. Taking automatic notes away turns it off for that chat.
+- Attached texts are not in the notes. The model gets their names and reads them with `chat_files__read_attachment`.
+- **Rolling.** Later notes are made from the last notes and the messages after them, never from everything again. The model is told to take the old ones over
+  in the same words. A chat that is already too long for one request gets its notes in pieces that way, at most four before a reply.
+- Notes on notes lose detail with every round, in every harness. Ours keeps the messages, so the model can search them with `chat_files__search_earlier_messages`.
+- Compared on 26 Dec 2026 with Pi, OpenCode, Codex CLI, Gemini CLI and SillyTavern. Pi and OpenCode also update the last summary, and keep the newest
+  15,000 to 20,000 tokens as they are. OpenCode's fixed limit of 4,096 tokens is said to drop details, so ours grows with the context (1,800 words at 82k).
+
+## Thoughts sent back
+- `send_thoughts`: all, only between the tool calls of one reply, or none. They go as `reasoning_content`, and the model's template decides what it shows.
+- The template of the user's Qwen3.8 keeps old thoughts. Without them it writes an empty `<think></think>` in front of each old reply. Measurements are in NOTES.md.
+
+## Grid and code in visual replies
+- `web/src/grid.ts` holds `Grid`, for the page and for `build-prompts.mjs`. A cell is a list of any blocks. The columns fold by the width of the grid itself.
+- The real model once wrote a row of headings and then a row of blocks. `cellsOf` turns only that shape round.
+- `CodeBlock` takes raw code between three single quotes, which OpenUI does not know: `withPlainStrings` makes a normal string of it before parsing.
+  Code on its own stays a markdown fence.
+
+## Editing a reply
+- `PATCH /api/messages/{id}` takes `texts` by the number of the part. `"3:args"` is what call 3 was called with, and null takes a thought or a call away.
+  Nothing runs again.
+
+## Memory of each program
+- `server/programs.py`. NVIDIA's library gives no numbers per program on Windows, so they come from Windows' counter "GPU Process Memory", "Local Usage".
+  Task Manager's "Dedicated Usage" counts too much: together it gave 24.9 GB while the card held 16.4 GB.
+- A program is found by folder, file name or port, with everything it started: LM Studio's model runs in `llama-server.exe`, and Forge's `python.exe` starts another one.
+- A process counts once, for the first program that has it. Measured every two seconds, and only while the monitor is open.
+- Plugins add their own with `monitor(look)` (PLUGINS.md). Each runs on its own thread, and one that hangs holds up nothing.
+
+## Marks beside the chat
+- One for each message, in a window of `jumpCount` marks or as many as fit. The two at each end move the window along while the mouse is on them.
+  Each mark has 7 px for itself (`MARK`), and `styles.css` must agree with that.

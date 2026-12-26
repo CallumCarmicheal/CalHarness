@@ -17,23 +17,29 @@ def no_images(url: str, side: int) -> None:
     return None
 
 
-def assistant_messages(parts: list[dict], load_image: LoadImage = no_images) -> list[dict[str, Any]]:
-    """One stored reply can hold several model turns. Reasoning is never sent back."""
+def assistant_messages(parts: list[dict], load_image: LoadImage = no_images, thoughts: bool = False) -> list[dict[str, Any]]:
+    """One stored reply can hold several model turns. With thoughts, the template of the model decides which of them it sees."""
     out: list[dict[str, Any]] = []
-    text, calls, results, step = "", [], [], None
+    text, thought, calls, results, step = "", "", [], [], None
 
     def flush() -> None:
-        nonlocal text, calls, results
+        nonlocal text, thought, calls, results
         if text or calls:
             message: dict[str, Any] = {"role": "assistant", "content": text}
+            if thought.strip():
+                message["reasoning_content"] = thought.strip()
             if calls:
                 message["tool_calls"] = calls
             out.append(message)
             out.extend(results)
-        text, calls, results = "", [], []
+        text, thought, calls, results = "", "", [], []
 
     for part in parts:
-        if part["type"] == "text":
+        if part["type"] == "reasoning" and thoughts:
+            if calls:
+                flush()
+            thought += ("\n\n" if thought else "") + part["text"]
+        elif part["type"] == "text":
             if calls:
                 flush()
             text += part["text"]
@@ -95,13 +101,13 @@ def _made(extra: dict) -> list[dict]:
 
 
 def build_messages(
-    path: list[dict], system_prompt: str, context: bool = True, load_image: LoadImage = no_images,
+    path: list[dict], system_prompt: str, context: bool = True, load_image: LoadImage = no_images, thoughts: bool = False,
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] if system_prompt.strip() else []
     made: list[dict] = []  # Images from plugins. A reply cannot hold images, so the next question brings them.
     for message in path:
         if message["role"] == "assistant":
-            out.extend(assistant_messages(message["parts"], load_image))
+            out.extend(assistant_messages(message["parts"], load_image, thoughts))
             for extra in message.get("extras") or []:
                 if extra.get("shared", True) and extra["status"] == "done":
                     made += _made(extra)

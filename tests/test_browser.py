@@ -36,6 +36,7 @@ def page(browser, client):
     page.goto(client.base)
     choose_model(page, "fake-good")
     yield page
+    page.unroute_all(behavior="ignoreErrors")  # A request may still be on its way.
     context.close()
     assert outside == [], "the app contacted another host"
     assert problems == []
@@ -44,6 +45,7 @@ def page(browser, client):
 def choose_model(page, name: str):
     page.get_by_role("button", name="Model: ").click()
     page.get_by_role("combobox", name="Search models").fill(name)
+    expect(page.get_by_role("option").filter(has_text=name).first).to_be_visible()  # The models may still be on their way.
     page.keyboard.press("Enter")
 
 
@@ -134,8 +136,9 @@ def test_scrolling_up_is_respected(page):
     scroller = page.locator(".scroller")
     page.set_viewport_size({"width": 500, "height": 360})
     expect(last(page)).to_contain_text("170 ", timeout=20000)
-    page.get_by_role("button", name="Hide chats").click()
-    page.get_by_role("button", name="Close sidebar").click()
+    expect(page.get_by_role("button", name="Hide chats")).to_have_count(0)  # Both would lie over the chat.
+    if page.get_by_role("button", name="Close sidebar").count():
+        page.get_by_role("button", name="Close sidebar").click()
     scroller.hover()
     page.mouse.wheel(0, -2000)
     expect(page.get_by_role("button", name="Jump to latest")).to_be_visible()

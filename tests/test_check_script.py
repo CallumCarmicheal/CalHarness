@@ -41,7 +41,7 @@ def test_extract():
 def test_prompt_examples_are_valid(name):
     text = (ROOT / "server/prompts" / f"openui-{name}.txt").read_text(encoding="utf-8")
     blocks, _ = extract(text)
-    assert len(blocks) == 4 and [lint(b) for b in blocks] == [[]] * 4
+    assert len(blocks) == 5 and [lint(b) for b in blocks] == [[]] * 5
     assert "picsum" not in text and not re.search("plausible|realistic data", text)
 
 

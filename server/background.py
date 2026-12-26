@@ -11,7 +11,7 @@ import logging
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
-from . import store, suggestions, summaries, titles
+from . import compaction, store, suggestions, summaries, titles
 from .llm import LLMError
 
 if TYPE_CHECKING:
@@ -36,13 +36,39 @@ class Background:
             task.cancel()
 
     async def _work(self, chat_id: str, message_id: str) -> None:
-        for job in (self._title, self._suggest, self._summaries):  # Those that need the chat in the model's cache come first.
+        for job in (self._title, self._suggest, self._compact, self._summaries):  # Those that need the chat in the model's cache come first.
             try:
                 await job(chat_id, message_id)
-            except (LLMError, TimeoutError, store.NotFound) as error:
+            except (LLMError, TimeoutError, store.NotFound, compaction.Failed) as error:
                 log.info("%s stopped: %s", job.__name__, error)
             except Exception:
                 log.exception("%s failed", job.__name__)
+
+    async def _compact(self, chat_id: str, message_id: str) -> None:
+        await self.agent.compactor.after_reply(chat_id, message_id)
+
+    async def compact_now(self, chat_id: str) -> bool:
+        """When the user asks for it. False when there is nothing to shorten."""
+        _, path, request = await self.agent.compactor.request_for(chat_id)
+        if not self.agent.compactor.possible(request):
+            return False
+
+        async def work() -> None:
+            text = "There is nothing worth shortening in this chat yet."
+            try:
+                if await self.agent.compactor.run(chat_id, path, request, auto=False):
+                    return
+            except (LLMError, TimeoutError, store.NotFound, compaction.Failed) as error:
+                text = f"The chat was not shortened. {error or 'The model took too long.'}"
+            except Exception:
+                log.exception("Could not shorten a chat")
+                text = "The chat was not shortened. See the server window."
+            self.agent.publish(chat_id, {"type": "notice", "message_id": path[-1]["id"], "text": text})
+
+        self.stop(chat_id)
+        self.tasks[chat_id] = task = asyncio.create_task(work())
+        task.add_done_callback(lambda t: self.tasks.pop(chat_id) if self.tasks.get(chat_id) is t else None)
+        return True
 
     # --- asking -----------------------------------------------------------
 

@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import math
+import os
 import subprocess
 import sys
 import time
@@ -24,11 +25,14 @@ from urllib.parse import urlsplit
 from .context import CHARS_PER_TOKEN, request_tokens
 from .hardware import Hardware
 from .lmlog import LogReader, Task
+from .programs import Program, Reader, grouped
 
 log = logging.getLogger("calharness")
 KEPT_POINTS, KEPT_ROWS = 180, 500
 LOG_EVERY = 0.2
 POWER_EVERY = 0.5
+PROGRAMS_EVERY = 2
+PLUGIN_LIMIT = 1.5  # Seconds to wait for what a plugin measures.
 ALIKE = 2.5  # How far an estimated size may be off and still be the same request.
 
 
@@ -90,6 +94,11 @@ class Monitor:
         self._watts: float | None = None
         self._charged = 0.0  # Until when the power was counted.
         self.queued, self.models, self._last_error = 0, [], 0.0
+        self.home: Path | None = None  # LM Studio's own folder. Set by the app, as is the next one.
+        self.plugins: Callable[[], list[tuple]] = list
+        self.programs: list[dict[str, Any]] | None = None
+        self._reader = Reader()
+        self._plugin_work: dict[str, asyncio.Task] = {}
         self._just_read: float | None = None  # Speed of a prompt that was read since the last point.
         self._watch_until = 0.0
         self._tasks: dict[str, asyncio.Task] = {}
@@ -257,9 +266,11 @@ class Monitor:
             # After a pause the old points would stand right beside the new ones.
             if self.points and time.time() - self.points[-1]["at"] > 15:
                 self.points.clear()
+                self.programs = None
             yield {"history": list(self.points), "rows": self._shown_rows(), "energy": self.energy, **self._now(None)}
             self._read_log(1)
             self._keep("sample", self._sample_loop)
+            self._keep("programs", self._programs_loop)
             while True:
                 yield await queue.get()
         finally:
@@ -293,6 +304,51 @@ class Monitor:
                 queue.put_nowait(event)
             turn += 1
             await asyncio.sleep(max(0.1, self.settings.get("monitor_seconds", 1) - (time.monotonic() - began)))
+
+    # --- memory of each program -------------------------------------------
+
+    async def _programs_loop(self) -> None:
+        while self.viewers:
+            began = time.monotonic()
+            try:
+                table = await asyncio.to_thread(self._reader.table)
+                own = [Program("LM Studio", table.find(names=("LM Studio.exe", "LM Studio", "llmster.exe", "llmster"), folder=str(self.home or "")))]
+                extras: dict[str, dict[str, Any]] = {}
+                for name, reading in await asyncio.gather(*(self._ask_plugin(table, *p) for p in self.plugins())):
+                    own += reading["programs"]
+                    extras[reading["programs"][0].name if reading["programs"] else name] = {"data": reading["data"], "note": reading["note"]}
+                me = table.by_id.get(os.getpid())
+                own.append(Program("CalHarness", table.with_children([me] if me else [])))
+                shown = await asyncio.to_thread(grouped, table, own)
+                for name in extras.keys() - {p["name"] for p in shown if p["known"]}:  # Has numbers, but no program.
+                    shown.insert(1, {**Program(name).shown(), "known": True})
+                self.programs = [{**p, **extras.get(p["name"], {})} if p["known"] else p for p in shown]
+            except Exception:
+                log.exception("Could not measure the programs")
+                self.programs = None
+                return
+            await asyncio.sleep(max(0.2, PROGRAMS_EVERY - (time.monotonic() - began)))
+
+    async def _ask_plugin(self, table: Any, id: str, name: str, measure: Callable, settings: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        """Its code can be anything, so it gets a thread of its own, and nothing waits long for it."""
+        from .plugins import Look  # The plugins know nothing of the monitor, and the other way round.
+
+        nothing: dict[str, Any] = {"programs": [], "data": {}, "note": ""}
+        work = self._plugin_work.get(id)
+        if work is None:
+            work = self._plugin_work[id] = asyncio.create_task(asyncio.to_thread(measure, Look(settings, table)))
+        await asyncio.wait({work}, timeout=PLUGIN_LIMIT)
+        if not work.done():
+            return name, {**nothing, "note": "This plugin takes long to measure."}
+        del self._plugin_work[id]
+        try:
+            found = work.result()
+            return name, nothing if found is None else {
+                "programs": [p for p in found.programs if isinstance(p, Program)],
+                "data": {str(k): v for k, v in found.data.items() if isinstance(v, (str, int, float))}, "note": str(found.note)}
+        except Exception as error:
+            log.warning("Plugin %s could not measure: %r", id, error)
+            return name, {**nothing, "note": f"The plugin could not measure: {type(error).__name__}"}
 
     async def _ask_lms(self) -> None:
         """LM Studio's own tool knows the length of the queue. The API does not."""
@@ -348,9 +404,10 @@ class Monitor:
             "power": total("power"), "pcie": sum((g["pcie"]["into"] or 0) for g in gpus) if gpus else None,
             "cpu": hardware["cpu"]["load"] if hardware else None, "ram": hardware["ram"]["used"] if hardware else None,
             "disk": hardware["disk"]["read"] if hardware and hardware["disk"] else None,
+            "programs": {p["name"]: [p["vram"], p["ram"]] for p in self.programs or [] if p["known"]},
         }
         return {"state": state, "running": running, "queued": self.queued, "hardware": hardware, "models": self.models,
-                "cache": self.log.cache if self._reads_log() else None, "log": self._reads_log(), "point": point}
+                "cache": self.log.cache if self._reads_log() else None, "log": self._reads_log(), "programs": self.programs, "point": point}
 
     async def close(self) -> None:
         if self._saving:

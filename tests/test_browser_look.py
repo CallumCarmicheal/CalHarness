@@ -167,6 +167,7 @@ def test_tool_results_can_be_edited(page, client):
     say(page, 'call fake__echo {"text": "wrong"}')
     finished(page, "Tool said: echo: wrong")
     last(page).get_by_role("button", name="Edit").click()
+    page.locator(".editor").get_by_role("button", name="echo", exact=False).first.click()
     page.get_by_label("Result of echo").fill("right")
     page.screenshot(path=SHOTS / "edit-tool.png")
     page.get_by_role("button", name="Save", exact=True).click()
@@ -177,6 +178,40 @@ def test_tool_results_can_be_edited(page, client):
     card.get_by_role("button", name="Result").click()
     card.get_by_role("button", name="Show the original").click()
     expect(card).to_contain_text("echo: wrong")
+
+
+
+def test_thoughts_and_calls_can_be_edited(page, client):
+    add(client, fake=config())
+    client.wait_server("fake")
+    allow(client, "echo")
+    say(page, 'call pondering fake__echo {"text": "wrong"}')
+    finished(page, "Tool said: echo: wrong")
+    last(page).get_by_role("button", name="Edit").click()
+    editor = page.locator(".editor")
+    expect(editor.locator("textarea")).to_have_count(1)  # The steps start closed.
+    editor.get_by_role("button", name="Open all steps").click()
+    editor.get_by_label("Thought", exact=True).last.fill("I will echo it.")
+    args = editor.get_by_label("Arguments of echo")
+    args.fill("{oops")
+    expect(editor.get_by_role("alert")).to_contain_text("Not valid JSON")
+    expect(editor.get_by_role("button", name="Save")).to_be_disabled()
+    args.fill('{"text": "right"}')
+    page.screenshot(path=SHOTS / "editor.png")
+    editor.get_by_role("button", name="Save 2 changes").click()
+    expect(editor).to_have_count(0)
+    chat = page.url.rsplit("/", 1)[1]
+    parts = client.state(chat)["messages"][-1]["parts"]
+    assert parts[0]["text"] == "I will echo it." and parts[1]["args"] == parts[1]["input"] == {"text": "right"}
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.reload()
+    last(page).get_by_role("button", name="Edit").click()
+    editor.get_by_role("button", name="Remove Thought").click()
+    expect(editor.locator(".edit-part.gone")).to_have_count(1)
+    page.screenshot(path=SHOTS / "editor-390.png")
+    editor.get_by_role("button", name="Save", exact=True).click()
+    expect(editor).to_have_count(0)
+    assert [p["type"] for p in client.state(chat)["messages"][-1]["parts"]] == ["tool", "text"]
 
 
 @pytest.mark.parametrize("width", [1600, 700])

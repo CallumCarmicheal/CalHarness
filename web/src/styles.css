@@ -235,7 +235,7 @@ dl { display: grid; gap: 7px; margin: 0; }
 .recent time { color: var(--muted); font-size: var(--small); }
 
 /* --- monitor --- */
-.monitor { flex: 1; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius); margin-top: 8px; background: var(--bg); container-type: inline-size; }
+.monitor { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overflow-anchor: none; border: 1px solid var(--line); border-radius: var(--radius); margin-top: 8px; background: var(--bg); container-type: inline-size; }
 .monitor > .calm { padding: 40px; }
 .monitor > .inner { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 1900px; margin: 0 auto; padding: 22px 26px 34px; }
 .monitor-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
@@ -323,7 +323,25 @@ dl { display: grid; gap: 7px; margin: 0; }
 .loaded dt { color: var(--muted); }
 .loaded dt::first-letter { text-transform: uppercase; }
 .loaded dd { margin: 0; font-variant-numeric: tabular-nums; }
+.programs .filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.programs .filter button { padding: 3px 13px; border-radius: 99px; color: var(--muted); font-size: var(--small); }
+.programs .filter [aria-pressed="true"] { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 16%, transparent); color: var(--text); }
+.vram-bar { display: flex; gap: 2px; height: 12px; margin-top: 14px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.vram-bar i { flex: 0 1 auto; min-width: 2px; transition: width 0.3s linear, opacity 0.2s; }
+.programs .table-scroll { margin-top: 8px; overflow-x: auto; }
+.programs table { width: 100%; border-collapse: collapse; font-size: 0.93rem; font-variant-numeric: tabular-nums; }
+.programs :is(th, td) { width: 110px; padding: 7px 0 7px 14px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.programs :is(th, td):first-child { width: auto; padding-left: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.programs th { color: var(--muted); font-size: var(--small); font-weight: 400; }
+.programs tr:last-child td { border-bottom: 0; }
+.programs td b { font-weight: 500; }
+.programs td small { margin-left: 10px; color: var(--muted); }
+.programs td > i { display: inline-block; width: 10px; height: 10px; margin-right: 10px; border-radius: 3px; }
+.programs .process td { color: var(--muted); font-size: var(--small); }
+.programs .process td:first-child { padding-left: 20px; }
+.programs > .link { margin-top: 8px; }
 @container (max-width: 760px) {
+  .programs :is(th, td) { width: 76px; }
   .monitor > .inner { padding: 16px 14px 24px; }
   .monitor-grid { grid-template-columns: minmax(0, 1fr); }
   .states { width: 100%; }
@@ -525,12 +543,28 @@ img.large { display: block; max-width: 100%; max-height: 76vh; margin: 0 auto; }
 [data-stats="off"] .model-name::after { content: none !important; }
 .split .icon-button[aria-haspopup] { padding: 7px 2px; margin-left: -4px; }
 
-.editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.2); background: var(--raised); }
 .editor textarea { display: block; width: 100%; min-height: 70px; field-sizing: content; max-height: 50vh; background: var(--bg); }
-.editor-tool { overflow: hidden; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.8); }
-.editor-tool textarea { border: 0; border-top: 1px solid var(--line); border-radius: 0; max-height: 30vh; outline-offset: -2px; }
-.editor-label { display: flex; align-items: center; gap: 10px; padding: 6px 12px; }
-.editor-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.editor > header { display: flex; align-items: center; gap: 10px; padding: 0 2px; }
+.editor > header .space { flex: 1; }
+.edit-part { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); overflow: hidden; }
+.edit-part:focus-within { border-color: color-mix(in oklab, var(--accent) 60%, var(--line)); }
+.edit-part.gone { border-style: dashed; opacity: 0.65; }
+.edit-part.gone .fold-part b { text-decoration: line-through; }
+.edit-part > header { display: flex; align-items: center; min-height: 40px; padding-right: 6px; }
+.fold-part { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; padding: 7px 12px; border: 0; background: none; font-size: 0.93rem; text-align: left; }
+.fold-part:hover:not(:disabled) { background: none; }
+.fold-part:disabled { opacity: 1; cursor: default; }
+.fold-part svg { flex: none; color: var(--muted); }
+.fold-part b { flex: none; font-weight: 500; }
+.fold-part span { overflow: hidden; color: var(--muted); font-size: var(--small); text-overflow: ellipsis; white-space: nowrap; }
+.edit-part .tag { flex: none; margin-right: 6px; color: var(--accent); }
+.edit-part label { display: block; padding: 6px 13px 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--small); }
+.edit-part textarea { border: 0; border-radius: 0; background: none; max-height: 45vh; outline: none; }
+.edit-part header + textarea { border-top: 1px solid var(--line); }
+.edit-part textarea.args { min-height: 0; }
+.edit-part .failed { margin: 0; padding: 4px 13px 9px; font-size: var(--small); }
+.editor-buttons { position: sticky; bottom: 0; margin: 0 -14px -14px; padding: 10px 14px; border-top: 1px solid var(--line); border-radius: 0 0 calc(var(--radius) * 1.2) calc(var(--radius) * 1.2); background: var(--raised); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* --- composer --- */
 .dock { position: relative; width: 100%; max-width: var(--write); margin: 0 auto; padding: 0 20px 14px; }
@@ -863,7 +897,7 @@ dialog.sees { width: min(1400px, calc(100vw - 40px)); height: min(920px, 92dvh);
 /* Marks beside the chat: long for your messages, short for replies. */
 .chat-view { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .jump { position: absolute; top: 50%; left: 0; z-index: 3; translate: 0 -50%; }
-.marks { display: grid; gap: 1px; max-height: 70vh; padding: 8px 5px; border: 0; background: none; opacity: 0.65; transition: opacity 0.15s; }
+.marks { display: grid; gap: 1px; cursor: pointer; padding: 8px 5px; border: 0; background: none; opacity: 0.65; transition: opacity 0.15s, padding 0.15s; }
 .marks:is(:hover, :focus-visible, [aria-expanded="true"]) { background: none; opacity: 1; }
 .marks i { display: block; width: 5px; padding: 3px 0; box-sizing: content-box; background: linear-gradient(var(--muted), var(--muted)) center / 100% 2px no-repeat; opacity: 0.55; transition: width 0.15s; }
 .marks i.mine { width: 10px; }
@@ -983,3 +1017,60 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
   .meter small { display: none; }
   .composer-row { gap: 4px; }
 }
+
+/* --- notes in place of old messages --- */
+.notes-line { margin: 20px 0; }
+.fold-notes { display: flex; align-items: center; gap: 12px; width: 100%; padding: 4px 0; border: 0; background: none; color: var(--muted); font-size: var(--small); }
+.fold-notes:hover:not(:disabled) { background: none; color: var(--text); }
+.fold-notes > i { flex: 1; min-width: 16px; border-top: 1px dashed color-mix(in oklab, var(--accent) 55%, var(--line)); }
+.fold-notes span { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 9px; }
+.fold-notes b { font-weight: 500; }
+.fold-notes small { font-variant-numeric: tabular-nums; }
+.fold-notes svg:first-child { color: var(--accent); }
+.notes-line.old .fold-notes > i { border-color: var(--line); }
+.notes-line.old .fold-notes svg:first-child { color: inherit; }
+.notes { margin-top: 8px; padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.notes > .hint { margin: 0 0 12px; }
+.notes textarea { width: 100%; }
+.notes footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 14px; }
+.notes footer small { margin-left: auto; color: var(--muted); }
+.writing-notes { display: flex; align-items: center; gap: 9px; margin: 14px 0; color: var(--muted); font-size: var(--small); }
+.writing-notes svg { color: var(--accent); }
+.jump li.noted { padding-bottom: 5px; border-bottom: 1px dashed color-mix(in oklab, var(--accent) 55%, var(--line)); margin-bottom: 5px; }
+.jump .marks i.past:not(.on) { opacity: 0.5; }
+
+/* --- grid in visual replies --- */
+.ui-grid { container-type: inline-size; width: 100%; }
+.ui-grid > div { display: grid; gap: 18px; align-items: start; }
+.ui-cell { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ui-cell > * { min-width: 0; max-width: 100%; }
+.ui-cell .code-block { margin: 0; }
+/* Each column keeps about 200 px. The query looks at the grid's own width, so a grid in a cell folds sooner. */
+@container (max-width: 420px) { .ui-grid[data-columns="2"] > div { grid-template-columns: minmax(0, 1fr) !important; } }
+@container (max-width: 640px) { .ui-grid[data-columns="3"] > div { grid-template-columns: minmax(0, 1fr) !important; } }
+@container (max-width: 760px) { .ui-grid:is([data-columns="4"], [data-columns="5"], [data-columns="6"]) > div { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+@container (max-width: 420px) { .ui-grid:is([data-columns="4"], [data-columns="5"], [data-columns="6"]) > div { grid-template-columns: minmax(0, 1fr) !important; } }
+.openui-block td.lines { min-width: 220px; white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; }
+
+/* --- follow-up questions in visual replies, made like the suggested messages --- */
+.openui-block .openui-follow-up-block { display: flex; flex-flow: row wrap; gap: 8px; margin-top: 4px; }
+.openui-block .openui-follow-up-block__header { display: none; }
+.openui-block .openui-follow-up-item { width: auto; max-width: 100%; padding: 7px 14px 7px 12px; border: 1px solid color-mix(in oklab, var(--accent) 38%, var(--line)); border-radius: 99px; background: color-mix(in oklab, var(--accent) 9%, transparent); color: var(--text); text-align: left; cursor: pointer; transition: background-color 0.15s, border-color 0.15s; }
+.openui-block .openui-follow-up-item::before { content: "↳"; margin-right: 9px; color: var(--accent); }
+.openui-block .openui-follow-up-item:hover { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 20%, transparent); }
+.openui-block .openui-follow-up-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Pointing at the strip widens it, and the mark under the mouse stands out. Its height stays, so nothing moves away from the mouse. */
+@media (hover: hover) {
+  .jump:hover .marks { padding-right: 9px; }
+  .jump:hover .marks i { width: 13px; }
+  .jump:hover .marks i.mine { width: 21px; }
+  .jump .marks i.aimed.aimed { width: 28px; background: linear-gradient(var(--text), var(--text)) center / 100% 3px no-repeat; opacity: 1; }
+}
+.jump li.aimed button { background: var(--hover); color: var(--text); }
+/* There are more in this direction. */
+.marks { --above: 0px; --below: 0px; mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent); }
+.marks.above { --above: 30px; }
+.marks.below { --below: 30px; }
+/* The warning stands on a line of its own, so nothing depends on where the words happen to break. */
+.meter small > span { display: block; overflow: hidden; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.meter small { min-width: 0; }

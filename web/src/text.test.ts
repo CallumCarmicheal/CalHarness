@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { describeForm, formLabels } from "./formText";
-import { localImageUrl, withLocalImages, withoutHalfAddress } from "./localImages";
+import { localImageUrl, withLocalImages, withoutHalfAddress, withPlainStrings } from "./localImages";
 import { splitReply } from "./segments";
 
 const F = "```";
@@ -73,4 +73,11 @@ it("describes a form in its own words", () => {
 it("addresses inside the app wait until they are complete", () => {
   expect(withoutHalfAddress('i = Image("a", "/api/media/12')).toBe('i = Image("a", ""');
   expect(withoutHalfAddress('i = Image("a", "/api/media/1.png")')).toBe('i = Image("a", "/api/media/1.png")');
+});
+
+it("reads code between three quotes as one string", () => {
+  const code = `py = CodeBlock("python", '''def greet(name):\n    return f"{name} \\n"''')\nend = TextContent("it is '''fine''' and \\"quoted\\"")`;
+  expect(withPlainStrings(code)).toBe(`py = CodeBlock("python", ${JSON.stringify('def greet(name):\n    return f"{name} \\n"')})\nend = TextContent("it is '''fine''' and \\"quoted\\"")`);
+  expect(withPlainStrings('a = CodeBlock("js", """let x = "";\nx')).toBe(`a = CodeBlock("js", ${JSON.stringify('let x = "";\nx')}`); // Still being written.
+  expect(withPlainStrings('a = Input("x", "", "")')).toBe('a = Input("x", "", "")');
 });

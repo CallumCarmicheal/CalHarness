@@ -10,7 +10,7 @@ import { IconButton } from "./ui";
 const CHARS_PER_TOKEN = 3.7;
 const IMAGE_TOKENS = 1000;
 
-function Meter({ size, draft, onDetails }: { size: ChatSize | null; draft: number; onDetails: () => void }) {
+function Meter({ size, draft, onDetails, onCompact }: { size: ChatSize | null; draft: number; onDetails: () => void; onCompact?: () => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -24,6 +24,9 @@ function Meter({ size, draft, onDetails }: { size: ChatSize | null; draft: numbe
   const used = size.tokens + mine;
   const over = used > size.room;
   const near = used > size.room * 0.85;
+  const warning = size.compact && !size.live && (size.left_out > 0 || over) ? "The oldest messages will become notes"
+    : size.left_out > 0 ? "The oldest messages are left out" : over && !size.live ? "Too long: the oldest messages will be left out"
+    : near ? (size.live ? `${short(Math.max(0, size.context_length - used))} left` : "Almost full") : "";
   const label = `${size.live ? "Now about" : "About"} ${used.toLocaleString()} of ${size.context_length.toLocaleString()} tokens`;
   return (
     <div className={`meter ${near ? "near" : ""}`} ref={ref}
@@ -31,14 +34,14 @@ function Meter({ size, draft, onDetails }: { size: ChatSize | null; draft: numbe
       <span role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={size.context_length} aria-valuenow={Math.min(used, size.context_length)} aria-valuetext={label}
         style={{ "--done": `${Math.min(100, (used / size.context_length) * 100)}%` } as React.CSSProperties} />
       <small>
-        {size.left_out > 0 ? "The oldest messages are left out. " : over && !size.live ? "Too long: the oldest messages will be left out. " : near ? (size.live ? `${short(Math.max(0, size.context_length - used))} left. ` : "Almost full. ") : ""}
-        {short(used)} / {short(size.context_length)}
+        {warning && <span>{warning}</span>}
+        <span>{short(used)} / {short(size.context_length)}</span>
       </small>
       <button type="button" aria-label="Show what fills the context" title={`${label}. Click to see what fills it.`} aria-expanded={open} onClick={() => setOpen(!open)} />
       {open && (
         <section className="popover" role="dialog" aria-label="Context">
           <h3>Context</h3>
-          <ContextBreakdown size={size} draft={mine} onDetails={() => { setOpen(false); onDetails(); }} />
+          <ContextBreakdown size={size} draft={mine} onDetails={() => { setOpen(false); onDetails(); }} onCompact={onCompact && (() => { setOpen(false); onCompact(); })} />
         </section>
       )}
     </div>
@@ -53,9 +56,9 @@ function savedFiles(key: string): Attachment[] {
   }
 }
 
-export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onLook }: {
+export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onCompact, onLook }: {
   chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
-  sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
+  sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; onCompact?: () => void; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
 }) {
   const openMenu = useContext(MenuContext);
   const key = `draft:${chatId ?? "new"}`;
@@ -189,7 +192,7 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
             onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
           <IconButton icon="clip" label="Attach images or text files" className="attach" onClick={() => picker.current!.click()} />
           {children}
-          <Meter size={size} draft={Math.round(draft)} onDetails={onDetails} />
+          <Meter size={size} draft={Math.round(draft)} onDetails={onDetails} onCompact={onCompact} />
           {/* Both stay on the page, so that they can glide in and out. */}
           <IconButton icon="stop" label="Stop (Esc)" className={`round ${running ? "" : "away"}`} disabled={!running} onClick={onStop} />
           <button type="submit" className={`icon-button round submit ${running ? "to-queue" : ""} ${running && !ready ? "away" : ""}`} disabled={!ready}

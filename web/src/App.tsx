@@ -20,6 +20,7 @@ import { setSystemCurrency } from "./money";
 import { ModelPicker } from "./ModelPicker";
 import { QueueBar, QueuePanel } from "./QueueView";
 import { JumpMarks, titleOf } from "./JumpMarks";
+import { NotesLine, WritingNotes } from "./Notes";
 import { MonitorPage } from "./MonitorPage";
 import { NewLine, SeenContext } from "./NewLine";
 import { liveSize } from "./ContextBreakdown";
@@ -45,8 +46,8 @@ function savedView(): View | null {
   return innerWidth >= 1400 ? "session" : null;
 }
 
-/** Here the chat list lies over the chat, so it closes once a chat is chosen. */
 const NO_MODELS: Status["models"] = [];
+/** Here the chat list lies over the chat, so it closes once a chat is chosen. */
 const narrow = () => innerWidth <= 720;
 
 /** Goes through the box's own input event, so its state and saved draft follow. */
@@ -132,7 +133,25 @@ export function App() {
     return () => clearInterval(timer);
   }, [loadStatus, status?.connected]);
   useEffect(() => { api<PluginList>("GET", "/plugins").then(setPlugins, () => {}); }, []);
-  useEffect(() => { if (view !== "visual") localStorage.setItem("view", view ?? ""); }, [view]);
+  // A window made narrow puts away what would lie over the chat, and a wider one brings it back.
+  const putAway = useRef({ sidebar: false, view: null as View | "visual" | null });
+  const isOpen = useRef({ sidebarOpen, view });
+  isOpen.current = { sidebarOpen, view };
+  useEffect(() => {
+    const [list, side] = [matchMedia("(max-width: 720px)"), matchMedia("(max-width: 1100px)")];
+    const onList = () => {
+      if (list.matches) { putAway.current.sidebar = isOpen.current.sidebarOpen; setSidebarOpen(false); }
+      else if (putAway.current.sidebar) { putAway.current.sidebar = false; setSidebarOpen(true); }
+    };
+    const onSide = () => {
+      if (side.matches) { putAway.current.view = isOpen.current.view; setView(null); }
+      else if (putAway.current.view) { const before = putAway.current.view; putAway.current.view = null; setView((now) => now ?? before); }
+    };
+    list.addEventListener("change", onList);
+    side.addEventListener("change", onSide);
+    return () => { list.removeEventListener("change", onList); side.removeEventListener("change", onSide); };
+  }, []);
+  useEffect(() => { if (view !== "visual" && !putAway.current.view) localStorage.setItem("view", view ?? ""); }, [view]);
   useEffect(() => {
     const system = matchMedia("(prefers-color-scheme: dark)");
     const onChange = () => setSystemDark(system.matches);
@@ -158,7 +177,7 @@ export function App() {
     clearTimeout(saving.current);
     saving.current = window.setTimeout(() => void attempt(api("PATCH", "/settings", { appearance: next })), 400);
   };
-  useEffect(() => localStorage.setItem("sidebar", sidebarOpen ? "open" : "closed"), [sidebarOpen]);
+  useEffect(() => { if (!putAway.current.sidebar) localStorage.setItem("sidebar", sidebarOpen ? "open" : "closed"); }, [sidebarOpen]);
   useEffect(() => { document.title = monitor ? "Monitor · CalHarness" : state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null, monitor]);
   useEffect(() => {
     if (!notice) return;
@@ -172,6 +191,9 @@ export function App() {
 
   const messages = state?.messages;
   const path = useMemo(() => activePath(messages ?? [], state?.chat.active_leaf_id ?? null), [messages, state?.chat.active_leaf_id]);
+  const notesAt = path.findLast((m) => m.compact)?.id;
+  /** Only offered when there is something that can be shortened. */
+  const compact = chatId && !state?.running && !state?.compacting && path.length - path.findIndex((m) => m.id === notesAt) > 3 ? () => void attempt(api("POST", `/chats/${chatId}/compact`)) : undefined;
   // Versions depend on the shape of the tree, not on text that changes with every token.
   const shape = messages?.map((m) => m.id).join() ?? "";
   const versions = useMemo(() => versionsOf(messages ?? []), [shape]);
@@ -437,6 +459,7 @@ export function App() {
       } },
       ...(chat ? [
         { id: "context", group: "This chat", title: "What the model sees", icon: "eye" as const, words: "context tokens", run: inChat(() => setDialog("context")) },
+        ...(compact ? [{ id: "compact", group: "This chat", title: "Make room in the context", icon: "layers" as const, words: "compact compaction shorten summarise notes", hint: "Notes in place of older messages", run: inChat(compact) }] : []),
         { id: "chat-settings", group: "This chat", title: "Settings for this chat", icon: "sliders" as const, words: "prompt sampling", run: show("chat") },
         { id: "session", group: "This chat", title: "Session", icon: "gauge" as const, words: "context tokens tools", quiet: true, run: show("session") },
         { id: "retitle", group: "This chat", title: "Regenerate smart title", icon: "retry" as const, words: "rename name", quiet: true, run: () => setRetitling(chat) },
@@ -497,7 +520,7 @@ export function App() {
           {online && noneLoaded && <div className="banner" role="status">No model is loaded in LM Studio. Load one there, or pick one below to load it on first use.</div>}
 
           <div className="chat-view">
-          {look.jumpMarks && <JumpMarks key={chatId} path={path} scroller={scroller} onJump={(id) => { setFollowing(false); setTarget(id); }} />}
+          {look.jumpMarks && <JumpMarks key={chatId} limit={look.jumpLimit === "count" ? look.jumpCount : Infinity} path={path} scroller={scroller} onJump={(id) => { setFollowing(false); setTarget(id); }} />}
           <div className="scroller" ref={scroller} onScroll={onScroll}>
             <div className="thread">
               <SeenContext.Provider value={seenAt}>
@@ -507,9 +530,11 @@ export function App() {
                 <MessageView news={mark && "inside" in mark && mark.inside === m.id ? mark : null} message={m} versions={versions.get(m.id) ?? NO_VERSIONS} isLast={i === path.length - 1}
                   busy={running} editing={editing === m.id} models={models} actions={actions} thinking={look.thinking} steps={look.steps} showModel={look.showModel}
                   plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} panel={panelBlock?.message === m.id ? panelBlock.id : null} />
+                {m.compact && <NotesLine message={m} current={m.id === notesAt} busy={running} attempt={attempt} onNotice={setNotice} />}
                 </Fragment>
               ))}
               </SeenContext.Provider>
+              {!running && state?.compacting && <WritingNotes onStop={() => void attempt(api("DELETE", `/chats/${chatId}/compact`))} />}
               {!running && !!path.at(-1)?.suggestions?.length && editing !== path.at(-1)!.id && (
                 <Suggestions items={path.at(-1)!.suggestions!} onSend={(text) => void send(text, [])} onEdit={composerText} />
               )}
@@ -525,7 +550,7 @@ export function App() {
               <IconButton icon="toEnd" size={18} label="Jump to latest" className="to-end" onClick={() => setFollowing(true)} />
             )}
             {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
-            <Composer pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onDetails={() => setDialog("context")}
+            <Composer pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
               sendKey={look.sendKey} size={sizeNow} blind={activeModel?.vision === false}>
               <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus}
                 onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />
@@ -540,7 +565,7 @@ export function App() {
           <Inspector key={shownView === "settings" ? "settings" : "other"} view={shownView} onClose={() => setView(null)}
             onPopOut={shownView === "settings" ? () => { setAllSettings(place.current); setView(null); } : undefined}>
             {shownView === "session" && (
-              <SessionView chat={state?.chat ?? null} path={path} model={activeModel} size={sizeNow} onDetails={() => setDialog("context")} onTools={() => openSettings("Tools")}
+              <SessionView chat={state?.chat ?? null} path={path} model={activeModel} size={sizeNow} onDetails={() => setDialog("context")} onCompact={compact} onTools={() => openSettings("Tools")}
                 onSave={(changes) => attempt(api("PATCH", `/chats/${chatId}`, changes))} />
             )}
             {shownView === "chat" && (state ? (

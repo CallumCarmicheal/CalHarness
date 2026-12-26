@@ -120,3 +120,23 @@ without the backticks). Too few to tell them apart, so the name was chosen for b
 - The SDK finds `.cmd` launchers and ends whole process trees on Windows by itself.
 - Servers built on this SDK hide the text of ordinary exceptions ("Error executing tool x"). The model sees no more.
 - LM Studio keeps its own list in `~/.lmstudio/mcp.json`.
+
+## Thoughts sent back, measured on 26 Dec 2026
+Qwen3.8 27B in LM Studio, the same chat of five questions, two of them with two tool calls after each other, temperature 0.
+
+| `send_thoughts` | Read again per request, after the first | Prompt at question 5 |
+|---|---|---|
+| all | 19 to 41 tokens | 2,860 |
+| none | 30 to 65 tokens | 2,621 |
+| reply (another run, not at temperature 0) | 19 between tool calls, 72 to 122 at the next question | |
+
+- So thoughts do not cost the cache. The prompt then equals what the model wrote; without them the template puts an empty `<think></think>` there.
+- They cost room: here about 240 tokens over five short answers. Long thoughts cost more, and compaction takes them away with the rest.
+- A number that only stood in the thought of reply 1 was asked for in message 4. With `all` it was known, with `reply` and `none` the model said it was not.
+- The template is the user's own copy, which keeps old thoughts (`preserve_thinking`). Another model's template may drop them; then `all` equals `reply`.
+- In one run at normal temperature the model called the echo tool again and again at the first question, with `all`. It did not come back at temperature 0,
+  and no thoughts of an earlier reply were in play yet, so it was put down to chance. Look here first if it is seen again.
+
+## Notes on the real model
+Two rounds, 34 to 60 seconds each. The second kept every fact of the first and took over what had changed (Thursday became Friday). Asked for the exact
+words of an old message, the model used `search_earlier_messages` and quoted them rightly.

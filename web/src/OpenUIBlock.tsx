@@ -3,7 +3,7 @@ import { Renderer, type ActionEvent, type OpenUIError, type ParseResult } from "
 import { ThemeContext, useTheme } from "@openuidev/react-ui";
 import { AskContext, LookContext } from "./look";
 import { describeForm, formLabels } from "./formText";
-import { localPath, withLocalImages, withoutHalfAddress } from "./localImages";
+import { localPath, withLocalImages, withoutHalfAddress, withPlainStrings } from "./localImages";
 import { library } from "./openuiLibrary";
 import type { MessageActions } from "./MessageView";
 import type { Message } from "./types";
@@ -74,7 +74,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, inPane
   const themed = useMemo(() => ({ ...base, mode: dark ? "dark" as const : "light" as const, theme: { ...base.theme, defaultChartPalette: chartColours } }), [base, chartColours, dark]);
   const view = useRef<HTMLDivElement>(null);
   const form = useFormState(message, id);
-  const response = useMemo(() => withLocalImages(writing ? withoutHalfAddress(code) : code), [code, writing]);
+  const response = useMemo(() => withLocalImages(writing ? withoutHalfAddress(withPlainStrings(code)) : withPlainStrings(code)), [code, writing]);
 
   // A block can parse and still show nothing, for example a card whose parts were all dropped.
   useEffect(() => {

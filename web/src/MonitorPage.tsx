@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { save } from "./dataMenu";
 import { Icon, type IconName } from "./icons";
 import { kwh, money, ownCurrency, usedIn } from "./money";
-import type { Energy, Gpu, MonitorPoint, MonitorState, RequestRow, RunningCall } from "./types";
+import type { Energy, Gpu, MonitorPoint, MonitorState, ProgramUse, RequestRow, RunningCall } from "./types";
 import type { Settings } from "./types";
 import { Choice, IconButton } from "./ui";
 
@@ -36,7 +36,7 @@ function useMonitor() {
     source.onmessage = ({ data }) => {
       const next = JSON.parse(data) as MonitorState;
       setLive((old) => ({
-        ...next, hardware: next.hardware ?? old?.hardware ?? null, rows: next.rows ?? old?.rows ?? [], energy: next.energy ?? old?.energy ?? null,
+        ...next, hardware: next.hardware ?? old?.hardware ?? null, rows: next.rows ?? old?.rows ?? [], energy: next.energy ?? old?.energy ?? null, programs: next.programs ?? old?.programs,
         points: next.history ?? [...(old?.points ?? []), next.point].slice(-POINTS),
       }));
     };
@@ -96,7 +96,7 @@ function TileCard({ tall, ...t }: Tile & { tall: boolean }) {
   );
 }
 
-function tiles(live: Live, card: number | null): Tile[] {
+function tiles(live: Live, card: number | null, only: ProgramUse | undefined): Tile[] {
   const { points, hardware, running, rows } = live;
   const gpus = (hardware?.gpus ?? []).filter((_, i) => card === null || i === card);
   const pick = (values: (number | null)[]) => (card === null ? values : [values[card] ?? null]);
@@ -113,18 +113,24 @@ function tiles(live: Live, card: number | null): Tile[] {
   const tokens = (v: number) => `${speed(v)} tokens/s`;
   const readSub = reads.length ? `${k(sum(reads.map((r) => r.read))!)} of ${k(sum(reads.map((r) => r.total))!)} tokens`
     : lastRead ? `${n(fresh(lastRead))} new tokens${lastRead.reused ? `, ${n(lastRead.reused)} reused` : ""}` : "";
+  const vramTile: Tile = only && only.vram !== null
+    ? { id: "vram", icon: "layers", title: `VRAM · ${only.name}`, points, of: (p) => p.programs?.[only.name]?.[0] ?? null, show: (v) => `${gb(v)} GB`, max: memory ?? undefined, value: only.vram, big: gb, unit: memory ? `/ ${gb(memory)} GB` : "GB", sub: memory ? `${n((only.vram / memory) * 100)}% of the card` : "" }
+    : { id: "vram", icon: "layers", title: "VRAM", points, of: (p) => sum(pick(p.memory)), show: (v) => `${gb(v)} GB`, max: memory ?? undefined, value: sum(gpus.map((g) => g.memory?.used)), big: gb, unit: memory ? `/ ${gb(memory)} GB` : "GB", none: noGpu, sub: memory ? `${gb(memory - sum(gpus.map((g) => g.memory?.used))!)} GB free` : "" };
+  const ramTile: Tile = only
+    ? { id: "ram", icon: "table", title: `Memory · ${only.name}`, points, of: (p) => p.programs?.[only.name]?.[1] ?? null, show: (v) => `${gb(v)} GB`, max: hardware?.ram.total, value: only.ram, big: gb, unit: hardware ? `/ ${gb(hardware.ram.total)} GB` : "GB", sub: `${only.count} ${only.count === 1 ? "process" : "processes"}` }
+    : { id: "ram", icon: "table", title: "Memory", points, of: (p) => p.ram, show: (v) => `${gb(v)} GB`, max: hardware?.ram.total, value: hardware?.ram.used ?? null, big: gb, unit: hardware ? `/ ${gb(hardware.ram.total)} GB` : "", none: "…", sub: hardware && `${gb(hardware.ram.total - hardware.ram.used)} GB free` };
   return [
     { id: "speed", icon: "bolt", title: "Writing speed", points, of: (p) => p.speed, show: tokens, value: now ?? last?.speed ?? null, big: speed, unit: now === null ? "tok/s, last reply" : "tok/s", none: "No reply yet", sub: last?.output ? `${n(last.output)} tokens in the last reply` : "" },
     { id: "read", icon: "text", title: "Reading speed", points, of: (p) => p.read ?? null, show: tokens, value: sum(reads.map((r) => r.speed)) ?? lastRead?.read_speed ?? null, big: n, unit: reads.length ? "tok/s" : "tok/s, last prompt",
       none: live.log ? "No prompt yet" : "Needs LM Studio's log", sub: readSub },
     { id: "gpu", icon: "gauge", title: "GPU load", points, of: (p) => mean(pick(p.load)), show: (v) => `${n(v)}%`, max: 100, value: mean(gpus.map((g) => g.load)), unit: "%", none: noGpu, sub: gpus.length ? names : "" },
-    { id: "vram", icon: "layers", title: "VRAM", points, of: (p) => sum(pick(p.memory)), show: (v) => `${gb(v)} GB`, max: memory ?? undefined, value: sum(gpus.map((g) => g.memory?.used)), big: gb, unit: memory ? `/ ${gb(memory)} GB` : "GB", none: noGpu, sub: memory ? `${gb(memory - sum(gpus.map((g) => g.memory?.used))!)} GB free` : "" },
+    vramTile,
     { id: "heat", icon: "heat", title: "GPU temperature", points, of: (p) => most(pick(p.temperature)), show: (v) => `${n(v)} °C`, max: 100, value: most(gpus.map((g) => g.temperature)), unit: "°C", none: noGpu, sub: first?.fan != null ? `Fan at ${n(most(gpus.map((g) => g.fan))!)}%` : "" },
     { id: "power", icon: "plug", title: "Power", points, of: (p) => (card === null ? p.power : null), show: (v) => `${n(v)} W`, max: limit ?? undefined, value: power, unit: "W", none: noGpu, sub: limit && power !== null ? `${n((power / limit) * 100)}% of the ${n(limit)} W limit` : "" },
     { id: "pcie", icon: "link", title: "PCIe", points, of: (p) => (card === null ? p.pcie : null), show: (v) => `${mb(v)} MB/s`, value: sum(gpus.map((g) => g.pcie.into)), big: mb, unit: "MB/s in", none: noGpu,
       sub: first?.pcie.gen ? <>Gen {first.pcie.gen} ×{first.pcie.lanes}{first.pcie.out != null && ` · ${mb(sum(gpus.map((g) => g.pcie.out))!)} MB/s out`}</> : "" },
     { id: "cpu", icon: "chip", title: "CPU", points, of: (p) => p.cpu, show: (v) => `${n(v)}%`, max: 100, value: hardware?.cpu.load ?? null, unit: "%", none: "…", sub: hardware && <>{hardware.cpu.name.replace(/ \d+-Core Processor/, "")}{hardware.cpu.cores && ` · ${hardware.cpu.cores} cores, ${hardware.cpu.threads} threads`}</> },
-    { id: "ram", icon: "table", title: "Memory", points, of: (p) => p.ram, show: (v) => `${gb(v)} GB`, max: hardware?.ram.total, value: hardware?.ram.used ?? null, big: gb, unit: hardware ? `/ ${gb(hardware.ram.total)} GB` : "", none: "…", sub: hardware && `${gb(hardware.ram.total - hardware.ram.used)} GB free` },
+    ramTile,
     { id: "disk", icon: "disk", title: "Disk read", points, of: (p) => p.disk, show: (v) => `${mb(v)} MB/s`, value: hardware?.disk?.read ?? null, big: mb, unit: "MB/s", none: "…", sub: hardware?.disk && `${mb(hardware.disk.write)} MB/s written` },
   ];
 }
@@ -184,6 +190,52 @@ function ContextCard({ live }: { live: Live }) {
       {hardware && <Bar name="System memory" value={`${gb(hardware.ram.used)} / ${gb(hardware.ram.total)} GB`} part={hardware.ram.used / hardware.ram.total} />}
       {cache && <Bar name="Prompt cache" value={`${gb(cache.used)} / ${gb(cache.limit)} GB`} part={cache.used / cache.limit} />}
       {!!last?.drafted && <Bar name="Drafts accepted" value={`${n((last.accepted! / last.drafted) * 100)}%`} part={last.accepted! / last.drafted} />}
+    </section>
+  );
+}
+
+const TONES = ["var(--accent)", "var(--f)", "var(--n)", "var(--s)", "var(--k)", "var(--t)"];
+
+/** What each program holds, with LM Studio and the ones of plugins first. Picking one also makes the memory tiles about it. */
+function ProgramsCard({ live, only, onOnly }: { live: Live; only: string | null; onOnly: (name: string | null) => void }) {
+  const programs = live.programs ?? [];
+  const [every, setEvery] = useState(false);
+  const total = sum((live.hardware?.gpus ?? []).map((g) => g.memory?.total));
+  const known = programs.filter((p) => p.known), others = programs.filter((p) => !p.known);
+  const tone = (p: ProgramUse) => (p.known ? TONES[known.indexOf(p) % TONES.length] : "color-mix(in oklab, var(--muted) 55%, var(--raised))");
+  const picked = programs.find((p) => p.name === only);
+  const FEW = 4;
+  const rows = picked ? [picked] : every ? programs : [...known, ...others.slice(0, FEW)];
+  const share = (p: ProgramUse) => (total && p.vram ? `${(p.vram / total) * 100}%` : "0%");
+  const size = (bytes: number | null) => (bytes === null ? <span className="none">–</span> : bytes < 0.1 * GB ? `${mb(bytes)} MB` : `${gb(bytes)} GB`);
+  return (
+    <section className="card programs" aria-label="Memory by program">
+      <header><h3><Icon name="layers" size={15} />Memory by program</h3>
+        <div className="filter" role="group" aria-label="Show one program">
+          {[null, ...known.map((p) => p.name)].map((name) => <button key={name ?? ""} type="button" aria-pressed={(picked?.name ?? null) === name} onClick={() => onOnly(name)}>{name ?? "All"}</button>)}
+        </div></header>
+      {total !== null && total > 0 && (
+        <div className="vram-bar" role="img" aria-label="Graphics memory by program">
+          {programs.filter((p) => p.vram).map((p) => <i key={`${p.known}${p.name}`} title={`${p.name}: ${gb(p.vram!)} GB`} style={{ width: share(p), background: tone(p), opacity: picked && picked !== p ? 0.25 : 1 }} />)}
+        </div>
+      )}
+      <div className="table-scroll" tabIndex={0}><table>
+        <thead><tr><th>Program</th><th>VRAM</th><th>RAM</th><th>Processes</th></tr></thead>
+        <tbody>{rows.map((p) => (
+          <Fragment key={`${p.known}${p.name}`}>
+            <tr className={p.known ? "" : "other"}>
+              <td><i style={{ background: tone(p) }} /><b>{p.name}</b>
+                {(p.note || p.data) && <small>{[p.note, ...Object.entries(p.data ?? {}).map(([k, v]) => `${k}: ${v}`)].filter(Boolean).join(" · ")}</small>}</td>
+              {p.count ? <><td>{size(p.vram)}</td><td>{size(p.ram)}</td><td>{p.count}</td></> : <td colSpan={3} className="none">Not running</td>}
+            </tr>
+            {p === picked && p.processes.map((one) => (
+              <tr key={one.pid} className="process"><td title={one.path}>{one.name} <small>{one.pid}</small></td><td>{size(one.vram)}</td><td>{size(one.ram)}</td><td /></tr>
+            ))}
+          </Fragment>
+        ))}</tbody>
+      </table></div>
+      {!picked && others.length > FEW && <button type="button" className="link" onClick={() => setEvery(!every)}>{every ? "Show fewer" : `Show ${others.length - FEW} more programs`}</button>}
+      {programs.every((p) => p.vram === null) && <p className="hint">This computer does not say how much graphics memory each program uses.</p>}
     </section>
   );
 }
@@ -279,7 +331,8 @@ export function MonitorPage({ onChats, onPrice, settings }: { onPrice: () => voi
   const [mode, setMode] = useState<"overview" | "detailed">(() => (localStorage.getItem("monitor") === "detailed" ? "detailed" : "overview"));
   const [card, setCard] = useState<number | null>(null);
   const [others, setOthers] = useState(() => localStorage.getItem("monitor-others") !== "no");
-  const shown = useMemo(() => live && tiles(live, card), [live, card]);
+  const [only, setOnly] = useState(() => localStorage.getItem("monitor-program"));
+  const shown = useMemo(() => live && tiles(live, card, live.programs?.find((p) => p.known && p.count && p.name === only)), [live, card, only]);
   if (!live || !shown) return <div className="monitor"><p className="calm">{online ? "Measuring…" : "CalHarness is not responding. Reconnecting…"}</p></div>;
   const gpus = live.hardware?.gpus ?? [];
   const price: Price = { perKwh: settings?.energy_price ?? 0, currency: settings?.energy_currency || ownCurrency() };
@@ -289,7 +342,9 @@ export function MonitorPage({ onChats, onPrice, settings }: { onPrice: () => voi
     : live.state === "reading" && reads.length ? [`${n((sum(reads.map((r) => r.read))! / sum(reads.map((r) => r.total))!) * 100)}%`, `${n(sum(reads.map((r) => r.speed))!)} tok/s`] : [];
   const snapshot = () => {
     const { points, rows, models, hardware, state, running, queued, cache, energy } = live;
-    save(new Blob([JSON.stringify({ taken: new Date().toISOString(), state, queued, running, hardware, cache, models, requests: rows, energy, price, points }, null, 2)], { type: "application/json" }),
+    // Without the folders, which can have the name of the user in them.
+    const programs = live.programs?.map((p) => ({ ...p, processes: p.processes.map(({ path: _, ...rest }) => rest) }));
+    save(new Blob([JSON.stringify({ taken: new Date().toISOString(), state, queued, running, hardware, cache, models, programs, requests: rows, energy, price, points }, null, 2)], { type: "application/json" }),
       `monitor-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.json`);
   };
   return (
@@ -314,6 +369,10 @@ export function MonitorPage({ onChats, onPrice, settings }: { onPrice: () => voi
           <ContextCard live={live} />
           <div className="tiles">{shown.filter((t) => mode === "detailed" || t.id !== "ram").map((t) => <TileCard key={t.id} {...t} tall={mode === "detailed"} />)}</div>
         </div>
+        {live.programs && <ProgramsCard live={live} only={only} onOnly={(name) => {
+          setOnly(name);
+          if (name) localStorage.setItem("monitor-program", name); else localStorage.removeItem("monitor-program");
+        }} />}
         {mode === "detailed" && <Loaded models={live.models} />}
         {live.energy && (gpus.length > 0 || Object.keys(live.energy).length > 0) && <EnergyCard energy={live.energy} price={price} onPrice={onPrice} />}
         <Requests others={others} onOthers={(on) => { setOthers(on); localStorage.setItem("monitor-others", on ? "yes" : "no"); }} price={price} rows={live.rows} detailed={mode === "detailed"} log={live.log} />

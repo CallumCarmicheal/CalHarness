@@ -1,0 +1,287 @@
+"""Makes a long chat fit by replacing its older messages with notes, for the model only. The user keeps every message.
+
+The notes belong to the last message they stand for (`messages.compact`), so each branch has its own. The newest ones on the
+way to the current message count. Attached files are not part of the notes: the model gets a list and can read them again.
+It can also search the old messages, so what the notes missed is not lost.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from typing import TYPE_CHECKING, Any
+
+from . import context, store
+from .attachments import with_id
+from .llm import LLMError
+from .tools import Tool, ToolError, ToolResult
+
+if TYPE_CHECKING:
+    from .agent import Agent, Request
+
+log = logging.getLogger("calharness")
+KEEP = 0.2  # Share of the context that the newest messages may keep.
+WORTH = 0.1  # Share of the context that must be won before the app starts by itself.
+ROOM = 4096  # For the notes, and for a model that thinks first.
+SECONDS = 600
+LISTED = 40  # Files the model is told about.
+
+ASK = """This chat is getting too long for you, so its messages {upto} will be replaced by notes that you write now. You will carry on from these notes and the messages after them, so write down what you need.
+
+{old}Use these headings and leave out one with nothing under it:
+## What the user wants
+Goals, wishes and instructions that still count, close to the user's own words. Also what they corrected or did not like.
+## What happened
+What was done, found out and decided, in order, with the reasons, and what was tried and did not work. For a story: the plot so far, the characters and how they stand to each other, the places and the tone.
+## Facts to keep
+Names, numbers, addresses, code and wording that may be needed again, exactly as they were.
+## Where it stands
+What was last talked about, what is still open, and what you said you would do.
+
+Before you end, check that nothing is missing that you would have to ask the user for again. Only write what is in the chat, and say so where something was left unclear. Files the user attached can still be read later, so say what they are for and do not copy them. Write in the language of the chat, at most {words} words, as plain markdown. Do not use tools or blocks, and do not answer the user. Start right away with the first heading."""
+# Notes on notes lose a little each time, unless the model is told to carry the old ones over instead of telling them again.
+OLD = """The chat starts with earlier notes. Bring those up to date:
+- Take over what is still true, in the same words. Do not shorten something only because it is old.
+- Add what is new in the messages after them.
+- Correct what has changed, and leave out only what is done with and will not matter again.
+
+"""
+ROUNDS = 4  # A chat that does not fit at once gets its notes in pieces, each from the last notes and the next messages.
+
+
+class Failed(Exception):
+    """No notes were made. The text says why."""
+
+
+def latest(path: list[dict[str, Any]]) -> int:
+    """How many messages the notes on this path stand for."""
+    return next((i + 1 for i in range(len(path) - 1, -1, -1) if path[i].get("compact")), 0)
+
+
+def files(covered: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [p for m in covered for p in m["parts"] if p["type"] == "file" and p.get("id")]
+
+
+def _listed(covered: list[dict[str, Any]]) -> list[str]:
+    out = []
+    for m in covered:
+        for p in m["parts"]:
+            if p["type"] == "file" and p.get("id"):
+                start = " ".join(p["text"][:400].split())[:100]
+                out.append(f"- Attached text {p['id']}: {p['name']}, {len(p['text']):,} characters. It starts with: {start}")
+            elif p["type"] == "image":
+                out.append(f"- Image {p['url']}: {p.get('name') or 'unnamed'}, sent by the user")
+        for e in m.get("extras") or []:
+            if e.get("shared", True) and e["status"] == "done":
+                out += [f"- Image {url}: made with {e['title']}" for url in e["images"]]
+    return out[-LISTED:]
+
+
+def note(path: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The part that goes in front of the first message that is still sent."""
+    if not (count := latest(path)):
+        return None
+    covered = path[:count]
+    text = f"The first {count} messages of this chat were replaced by notes you wrote about them. The user can still see those messages.\n\n{covered[-1]['compact']['text']}"
+    if listed := _listed(covered):
+        text += "\n\nResources from those messages:\n" + "\n".join(listed)
+        if files(covered):
+            text += "\nRead an attached text with the read_attachment tool when you need what it says."
+    text += "\n\nThe old messages are kept. When you need something from them that is not in the notes, look it up with the search_earlier_messages tool before you ask the user."
+    return {"type": "context", "notes": True, "text": text}
+
+
+class Earlier:
+    """Lets the model read what is no longer in its context: attached texts, and the messages that notes stand for."""
+
+    id, title = "chat_files", "Earlier in this chat"
+
+    def __init__(self, covered: list[dict[str, Any]], page: int):
+        self.parts, self.page = {p["id"]: p for p in files(covered)}, max(500, min(20_000, page - 300))
+        self.messages = [(m["role"], "\n".join(p["text"] for p in m["parts"] if p["type"] == "text").strip()) for m in covered]
+
+    def tools(self) -> list[Tool]:
+        search = Tool(self.id, "search_earlier_messages", (
+            "Look something up in the messages of this chat that were replaced by notes. Finds the ones with all of the words, or reads one by its number."
+        ), {"type": "object", "properties": {
+            "words": {"type": "string", "description": "One to three words that were surely used, such as a name"},
+            "message": {"type": "integer", "description": "Number of a message to read whole, as a search gives it"},
+        }})
+        read = Tool(self.id, "read_attachment", (
+            f"Read a text the user attached earlier in this chat, by its id. Gives up to {self.page:,} characters at a time."
+        ), {"type": "object", "required": ["id"], "properties": {
+            "id": {"type": "string", "description": "The id from the list of resources"},
+            "start": {"type": "integer", "description": "Character to start at, for the next piece. Default 0."},
+            "find": {"type": "string", "description": "Start shortly before the first place with these words, instead of at `start`."},
+        }})
+        return [search, read] if self.parts else [search]
+
+    def _search(self, args: dict[str, Any]) -> ToolResult:
+        who = {"user": "The user", "assistant": "You"}
+        if (number := args.get("message")) is not None:
+            if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= len(self.messages):
+                raise ToolError(f"message must be a number from 1 to {len(self.messages)}.")
+            role, text = self.messages[number - 1]
+            return ToolResult(f"Message {number}. {who[role]}:\n\n{text[:self.page]}" + (f"\n\n(The rest of its {len(text):,} characters is left out.)" if len(text) > self.page else ""))
+        words = str(args.get("words") or "").lower().split()
+        if not words:
+            raise ToolError("Give words to look for, or the number of a message.")
+        found, size = [], 0
+        for i in range(len(self.messages), 0, -1):  # The newest say how it is now.
+            role, text = self.messages[i - 1]
+            low = text.lower()
+            if not all(w in low for w in words):
+                continue
+            at = max(0, low.find(words[0]) - 150)
+            piece = " ".join(text[at:at + 500].split())
+            found.append(f"Message {i}. {who[role]}: {'…' if at else ''}{piece}{'…' if len(text) > at + 500 else ''}")
+            size += len(found[-1])
+            if len(found) == 8 or size > self.page - 600:
+                break
+        return ToolResult("\n\n".join(found) if found else "No earlier message has all of these words. Try fewer or other ones.")
+
+    def notes(self) -> str:
+        return ""
+
+    async def call(self, tool: str, args: dict[str, Any]) -> ToolResult:
+        if tool == "search_earlier_messages":
+            return self._search(args)
+        part = self.parts.get(str(args.get("id") or "").strip())
+        if not part:
+            raise ToolError(f"There is no attached text with this id. There are: {', '.join(self.parts)}")
+        text, words = part["text"], str(args.get("find") or "").strip()
+        try:
+            start = max(0, int(args.get("start") or 0))
+        except (TypeError, ValueError):
+            raise ToolError("start must be a whole number.") from None
+        if words:
+            if (at := text.lower().find(words.lower(), start)) < 0:
+                raise ToolError(f"These words are not in {part['name']}{f' after character {start}' if start else ''}.")
+            start = max(0, at - 200)
+        elif start >= len(text):
+            raise ToolError(f"{part['name']} ends at character {len(text)}.")
+        end = min(len(text), start + self.page)
+        more = f" More follows from {end}." if end < len(text) else ""
+        return ToolResult(f"{part['name']}, characters {start} to {end} of {len(text)}.{more}\n\n{text[start:end]}")
+
+
+def give_ids(c, covered: list[dict[str, Any]]) -> None:
+    """Files from before the seventh round have no id yet."""
+    for m in covered:
+        if any(p["type"] == "file" and not p.get("id") for p in m["parts"]):
+            store.update_message(c, m["id"], parts=[with_id(p) if p["type"] == "file" and not p.get("id") else p for p in m["parts"]])
+
+
+class Compactor:
+    def __init__(self, agent: Agent):
+        self.agent = agent
+        self.active: set[str] = set()  # Chats that are being shortened now.
+        self.failed: dict[str, int] = {}  # Length of the chat when it did not work, so that it is not tried after every reply.
+
+    def full(self, request: Request, tokens: float) -> bool:
+        """Whether the next reply should be made room for."""
+        length, settings = request.context_length, request.settings
+        if not length or not settings["compact"]:
+            return False
+        return tokens > min(length * settings["compact_at"] / 100, length - context.reply_room(length, request.body.get("max_tokens")))
+
+    async def request_for(self, chat_id: str, message_id: str | None = None) -> tuple[dict[str, Any], list[dict[str, Any]], Request]:
+        def read(c):
+            chat = store.get_chat(c, chat_id)
+            return store.settings_for(c, chat_id), chat, store.path_to(c, message_id or chat["active_leaf_id"])
+
+        settings, chat, path = await self.agent.db.run(read)
+        model = next((m["model"] for m in reversed(path) if m["model"]), None) or await self.agent.pick_model(settings, path)
+        request, _ = await self.agent.prepare(settings, chat, path, model)
+        return settings, path, request
+
+    @staticmethod
+    def possible(request: Request) -> bool:
+        return bool(context.turn_starts(request.path))
+
+    async def after_reply(self, chat_id: str, message_id: str) -> None:
+        for _ in range(ROUNDS):
+            _, path, request = await self.request_for(chat_id, message_id)
+            if not self.full(request, request.tokens(0, len(request.path))) or not self.may_try(chat_id, path) or not await self.run(chat_id, path, request, auto=True):
+                return
+
+    def may_try(self, chat_id: str, path: list[dict[str, Any]]) -> bool:
+        return len(path) >= self.failed.get(chat_id, 0)
+
+    async def run(self, chat_id: str, path: list[dict[str, Any]], request: Request, auto: bool) -> bool:
+        """Writes notes for the older part of this path. False when there is nothing worth it."""
+        if not (plan := await asyncio.to_thread(self._plan, request, auto)):
+            return False
+        cut, end = plan
+        self.active.add(chat_id)
+        await self.agent.publish_state(chat_id)
+        try:
+            text = await self._ask(request, cut, end)
+            done, tokens = len(path) - len(request.path) + cut, request.tokens
+            before = tokens(0, len(request.path))
+            compact = {
+                "text": text, "model": request.body["model"], "at": store.now(), "auto": auto, "messages": done, "before": round(before),
+                "after": round(tokens(cut, len(request.path), notes=False) + context.estimate_tokens(text) * request.scale),
+            }
+
+            def save(c):
+                give_ids(c, path[:done])
+                store.update_message(c, path[done - 1]["id"], compact=compact)
+
+            await self.agent.db.run(save)
+            self.failed.pop(chat_id, None)
+            return True
+        except (LLMError, TimeoutError, Failed):
+            self.failed[chat_id] = len(path) + 8
+            raise
+        finally:
+            self.active.discard(chat_id)
+            await self.agent.publish_state(chat_id)
+
+    def _plan(self, request: Request, auto: bool) -> tuple[int, int] | None:
+        """Where the notes end, up to where the model reads to write them."""
+        path, cuts = request.path, context.turn_starts(request.path)
+        if not cuts:
+            return None
+        length, base = request.context_length or 10**9, request.tokens(0, 0, notes=False)
+        keep = min(length * KEEP, (request.tokens(0, len(path)) - base) / 4)
+        cut = next((i for i in cuts if request.tokens(i, len(path), notes=False) - base <= keep), cuts[-1])
+        # It is asked at the end of the chat, which the model has just read. In a chat that is too full already, a little before that.
+        ends = cuts + [len(path)] * (path[-1]["role"] == "assistant")
+        room = min(ROOM, length // 4)
+        end = next((i for i in reversed(ends) if request.tokens(0, i) + room <= length), None)
+        if end is None:
+            return None
+        cut = min(cut, end)
+        if auto and request.tokens(0, cut) - base < length * WORTH:
+            return None
+        return cut, end
+
+    async def _ask(self, request: Request, cut: int, end: int) -> str:
+        length = request.context_length or 10**9
+        first = " ".join(" ".join(p["text"] for p in request.path[cut]["parts"] if p["type"] == "text").split())[:80] if cut < end else ""
+        question = ASK.format(
+            upto=f'before the user\'s message that starts with "{first}"' if first else "so far",
+            old=OLD if request.note else "", words=max(150, min(2000, length // 45)),
+        )
+        messages = await asyncio.to_thread(request.messages, 0, end, self.agent.loader(request))
+        body = {**request.body, "temperature": 0.3, "max_tokens": round(max(500, min(8000, length - request.tokens(0, end) - 300))),
+                "messages": [*messages, {"role": "user", "content": question}]}
+        text, finish = "", None
+        started = time.monotonic()
+        async with asyncio.timeout(SECONDS):
+            async for kind, value in self.agent.llm.stream(request.url, body, "Compaction"):
+                if kind == "text":
+                    text += value
+                elif kind == "retag":
+                    text = ""
+                elif kind == "finish":
+                    finish = value
+        log.info("Compaction took %.0f s", time.monotonic() - started)
+        text = text.strip()
+        if finish == "length":
+            raise Failed("The model did not finish its notes in the room that is left.")
+        if len(text) < 40 or "```openui" in text:
+            raise Failed("The model did not write any notes.")
+        return text

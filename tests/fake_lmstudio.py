@@ -82,6 +82,37 @@ rooot = Card([
     "blank": """```openui-lang
 root = Card([gone])
 ```""",
+    "nested grid": '''```openui-lang
+root = Card([title, grid, code])
+title = CardHeader("Two regions")
+grid = Grid([[h1, c1], [h2, c2], [inner], [t5]], 2)
+h1 = TextContent("North", "large-heavy")
+c1 = BarChart(["Jan", "Feb"], [Series("North", [12, 18])])
+h2 = TextContent("South", "large-heavy")
+c2 = BarChart(["Jan", "Feb"], [Series("South", [7, 11])])
+inner = Grid([[a], [b], [c]], [1, 1, 2])
+a = TextContent("Cell A")
+b = TextContent("Cell B")
+c = Table([Col("Code", ["one line\\nand another line"])])
+t5 = TextContent("The last cell")
+code = Grid([[hp, hj], [py, js]], 2)
+hp = TextContent("Python", "large-heavy")
+hj = TextContent("JavaScript", "large-heavy")
+py = CodeBlock("python", \'\'\'def greet(name):
+    return f"Hello, {name}!"\'\'\')
+js = CodeBlock("javascript", \'\'\'const greet = (name) => `Hello, ${name}!`;\'\'\')
+```''',
+    "two languages": '''```openui-lang
+root = Card([title, py, js, note])
+title = CardHeader("Same task, two languages", "Greet users, filter, and sum")
+py = CodeBlock("python", \'\'\'def greet(name, age):
+    return f"{name} is {age} years old"
+
+users = [("Ada", 36), ("Linus", 48)]\'\'\')
+js = CodeBlock("javascript", \'\'\'const users = [["Ada", 36], ["Linus", 48]];
+console.log("Total age:", users.length);\'\'\')
+note = FollowUpBlock([FollowUpItem("Show an async example in both")])
+```''',
     "bare": """root = Card([body])
 body = TextContent("No fence at all.")""",
     "mislabelled": """```jsx
@@ -149,7 +180,7 @@ async def completions(request: Request):
 
     if "no model" in prompt:
         return JSONResponse({"error": {"message": "No models loaded. Please load a model."}}, status_code=404)
-    if "too long" in prompt:
+    if "too long" in prompt and "too long for you" not in prompt:
         return JSONResponse({"error": {"message": "The number of tokens exceeds the context length"}}, status_code=400)
 
     if prompt.startswith("call "):
@@ -175,6 +206,9 @@ async def completions(request: Request):
         full = "Here are some:\n1. What else can you do?\n2. \"Tell me more\"\n- Show it as a table\n- tell me more"
     if "Recap:" in (asked := prompt if prompt.startswith("Write one line that") else text_of(messages[0]["content"]) if messages[0]["role"] == "system" else ""):
         full = "**Recap:** The lamp was measured, and its colour is still open.\n" + ("What else can you do?\nTell me more" if "Suggest 3" in asked else "")
+    if "This chat is getting too long for you" in prompt:
+        sent = json.dumps(messages)
+        full = "" if "no notes please" in sent else "## What the user wants\nTo measure the lamp.\n## Facts to keep\nThe lamp is 40 cm tall." + (" Kept from before." if "earlier notes" in prompt else "")
     if prompt.startswith("Below is what the assistant was thinking"):
         full = 'Summary: "I worked out what the lamp is for."'
     if prompt.startswith("Below are the steps the assistant took"):
@@ -210,7 +244,7 @@ async def completions(request: Request):
     elif "think bare" in prompt:
         tagged = "Bare thoughts here.\n</think>\n\n"
 
-    delay = 0.05 if "slow" in prompt else 0.001
+    delay = 0.05 if "slow" in prompt or ("This chat is getting too long" in prompt and "slow notes" in json.dumps(messages)) else 0.001
     limit = body.get("max_tokens") if partial is None else None
 
     state = request.app.state

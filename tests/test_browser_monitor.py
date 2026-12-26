@@ -92,10 +92,22 @@ def test_monitor_page(page, client, tmp_path):
     page.screenshot(path=SHOTS / "monitor-dark.png")
     monitor.evaluate("e => e.scrollTo(0, 99999)")
     page.screenshot(path=SHOTS / "monitor-dark-2.png")
+    programs = monitor.get_by_role("region", name="Memory by program")
+    expect(programs.get_by_role("row", name="LM Studio")).to_be_visible(timeout=20000)
+    programs.get_by_role("button", name="CalHarness").click()
+    expect(programs.locator("tr.process").first).to_be_visible()
+    expect(monitor.locator("[data-tile=ram]")).to_contain_text("Memory · CalHarness")
+    programs.scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "monitor-programs-one.png")
+    programs.get_by_role("button", name="All", exact=True).click()
+    expect(monitor.locator("[data-tile=ram] h3")).to_have_text("Memory")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "monitor-programs.png")
     with page.expect_download() as download:
         monitor.get_by_role("button", name="Save snapshot").click()
     saved = json.loads(open(download.value.path(), encoding="utf-8").read())
     assert len(saved["requests"]) == 3 and saved["points"] and saved["hardware"]["cpu"]
+    assert saved["programs"] and not any("path" in one for p in saved["programs"] for one in p["processes"])
     for width in (430, 1000):
         page.set_viewport_size({"width": width, "height": 850})
         page.wait_for_timeout(200)

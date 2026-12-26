@@ -8,18 +8,19 @@ import time
 import uuid
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from . import attachments, context, media, store
 from .background import Background
+from .compaction import ROUNDS, Compactor, Earlier, Failed, latest, note
 from .continuation import instruction, judge
 from .db import Database
 from .llm import LLMError, LMStudio
 from .prompt import LoadImage, assistant_messages, build_messages, no_images, sampling_params
 from .sources import Sources
-from .tools import Toolbox, ToolError, cut, parse_args
+from .tools import Options, Source, Toolbox, ToolError, cut, parse_args
 
 log = logging.getLogger("calharness")
 SAVE_INTERVAL = 0.5
@@ -33,6 +34,7 @@ class Busy(Exception):
 
 class Run:
     def __init__(self, message: dict[str, Any]):
+        self.message = message
         self.chat_id: str = message["chat_id"]
         self.message_id: str = message["id"]
         self.parts: list[dict] = [dict(p) for p in message["parts"]]
@@ -58,7 +60,7 @@ class Request:
 
     url: str
     body: dict[str, Any]
-    path: list[dict[str, Any]]
+    path: list[dict[str, Any]]  # Without the messages that notes stand for.
     system: str
     history: list[dict[str, Any]]  # What is sent of the path, with the system message.
     context_length: int | None
@@ -66,6 +68,24 @@ class Request:
     scale: float
     toolbox: Toolbox
     settings: dict[str, Any]
+    note: dict[str, Any] | None = None  # The notes, if there are any.
+    own: dict[str, Source] = field(default_factory=dict)  # Tools that only this chat has.
+
+    def messages(self, start: int, end: int, load: LoadImage, notes: bool = True) -> list[dict[str, Any]]:
+        """These messages of the path as they are sent, behind the notes."""
+        path = self.path[start:end]
+        if notes and self.note:
+            first = path[0] if path else {"role": "user", "parts": []}
+            path = [{**first, "parts": [self.note, *first["parts"]]}, *path[1:]]
+        return build_messages(path, self.system, self.settings["turn_context"], load, self.settings["send_thoughts"] == "all")
+
+    def tokens(self, start: int, end: int, parts: list[dict[str, Any]] = (), notes: bool = True) -> float:
+        """About how large a request with these messages is, and with a reply that is being written."""
+        def stand_in(url: str, side: int) -> str | None:
+            return "x" if self.vision else None
+
+        messages = self.messages(start, end, stand_in, notes) + assistant_messages(list(parts), stand_in, self.settings["send_thoughts"] != "none")
+        return context.request_tokens(messages, self.body.get("tools", [])) * self.scale
 
 
 class ToolCalls:
@@ -130,6 +150,7 @@ class Agent:
         self.models: dict[str, dict[str, Any]] = {}  # Last known, by id.
         self.runs: dict[str, Run] = {}
         self.background = Background(self)
+        self.compactor = Compactor(self)
         self.locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.subscribers: defaultdict[str, set[asyncio.Queue]] = defaultdict(set)
 
@@ -147,7 +168,7 @@ class Agent:
             for message in messages:
                 if message["id"] == run.message_id:
                     message.update(parts=[dict(p) for p in run.parts], status="streaming", phase=run.phase, **({"reading": run.reading} if run.reading else {}), **({"size": run.size} if run.size else {}))
-        return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None, "queue": queue}
+        return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None, "queue": queue, "compacting": chat_id in self.compactor.active}
 
     def publish(self, chat_id: str, event: dict[str, Any]) -> None:
         for queue in self.subscribers.get(chat_id, ()):
@@ -332,55 +353,50 @@ class Agent:
 
     async def prepare(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], model: str) -> tuple[Request, list]:
         """The request for a reply below this path, and the sections of its system message."""
-        toolbox, known = await self.toolbox(settings, chat, model), await self.model(settings, model)
+        covered = latest(path)
+        own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"])} if covered else {}
+        toolbox, known = await self.toolbox(settings, chat, model, own), await self.model(settings, model)
         sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat))), toolbox.definitions()
         body = {"model": model, **sampling_params(settings["sampling"])}
         if tools:
             body["tools"] = tools
         return Request(
-            url=settings["lmstudio_url"], body=body, path=path, system=context.system_text(sections), history=[],
+            url=settings["lmstudio_url"], body=body, path=path[covered:], note=note(path), own=own, system=context.system_text(sections), history=[],
             context_length=known.get("context_length"), vision=known.get("vision") is not False,
             scale=context.scale(path), toolbox=toolbox, settings=settings,
         ), sections
 
-    def _loader(self, request: Request) -> LoadImage:
+    def loader(self, request: Request) -> LoadImage:
         return (lambda url, side: attachments.data_url(self.media_dir, url, side)) if request.vision else no_images
 
     async def fit(self, request: Request, parts: list[dict[str, Any]]) -> int:
         """Fills in the history, without the oldest turns if they no longer fit. Returns how many messages that is."""
 
         def work() -> int:
-            def history(left_out: int, load) -> list[dict[str, Any]]:
-                return build_messages(request.path[left_out:], request.system, request.settings["turn_context"], load)
-
             def measure(left_out: int) -> float:
-                def stand_in(url: str, side: int) -> str | None:
-                    return "x" if request.vision else None
-
-                messages = history(left_out, stand_in) + assistant_messages(parts, stand_in)
-                return context.request_tokens(messages, request.body.get("tools", [])) * request.scale
+                return request.tokens(left_out, len(request.path), parts)
 
             left_out = 0
             if length := request.context_length:
                 left_out = context.fit(request.path, measure, length - context.reply_room(length, request.body.get("max_tokens")))
-            request.history = history(left_out, self._loader(request))
+            request.history = request.messages(left_out, len(request.path), self.loader(request))
             return left_out
 
         return await asyncio.to_thread(work)
 
-    async def toolbox(self, settings: dict[str, Any], chat: dict[str, Any], model: str) -> Toolbox:
+    async def toolbox(self, settings: dict[str, Any], chat: dict[str, Any], model: str, own: dict[str, Source] | None = None) -> Toolbox:
         def read(c):
             return store.server_options(c), store.permissions(c)
 
         options, permissions = await self.db.run(read)
-        chosen = self.sources.for_chat(options, chat)
+        chosen = self.sources.for_chat(options, chat) + [(s, Options(loading="always", notes=False)) for s in (own or {}).values()]
         known = await self.model(settings, model)
         denied = {key for key, policy in permissions.items() if policy == "deny"}
         # A chat can only turn tools off. What is off in general stays off.
         denied |= {(server, tool) for server, tools in chat["overrides"].get("tools_off", {}).items() for tool in tools}
         return Toolbox(chosen, denied, known.get("context_length"), known.get("vision") is not False)
 
-    async def _context(self, run: Run, message: dict[str, Any]) -> Request:
+    async def _context(self, run: Run, message: dict[str, Any], rounds: int = ROUNDS) -> Request:
         def read(c):
             return store.settings_for(c, message["chat_id"]), store.get_chat(c, message["chat_id"]), store.path_to(c, message["parent_id"])
 
@@ -397,6 +413,14 @@ class Agent:
         if sent is not None and any(m["role"] == "assistant" for m in path):
             run.context_changed = context.changed_sections(sent, new) or run.context_changed
         run.left_out = await self.fit(request, run.parts)
+        if rounds and run.left_out and settings["compact"] and self.compactor.may_try(chat["id"], path):
+            # Better than dropping the oldest messages. It is usually done after a reply, before it comes to this.
+            await self._set_phase(run, "compacting")
+            try:
+                if await self.compactor.run(chat["id"], path, request, auto=True):
+                    return await self._context(run, message, rounds - 1)
+            except (LLMError, TimeoutError, Failed) as error:
+                log.info("Compaction failed: %s", error)
         return request
 
     async def _reply(self, run: Run, message: dict[str, Any]) -> dict[str, Any]:
@@ -416,8 +440,11 @@ class Agent:
     async def _turn(self, run: Run, request: Request) -> list[dict[str, str]]:
         await self._set_phase(run, "waiting")
         # Tool results can fill the context in the middle of a reply.
-        run.left_out = await self.fit(request, run.parts)
-        messages = request.history + await asyncio.to_thread(assistant_messages, run.parts, self._loader(request))
+        before, run.left_out = run.left_out, await self.fit(request, run.parts)
+        if run.left_out > before and request.settings["compact"]:
+            request.__dict__.update((await self._context(run, run.message)).__dict__)
+            await self._set_phase(run, "waiting")
+        messages = request.history + await asyncio.to_thread(assistant_messages, run.parts, self.loader(request), request.settings["send_thoughts"] != "none")
         first = len(run.parts)
         stats, finish, calls = Stats(context.request_tokens(messages, request.body.get("tools", []))), None, ToolCalls()
         self._tell_size(run, request, stats, now=True)
@@ -484,7 +511,7 @@ class Agent:
         policies = await self.db.run(store.permissions)
         run.tools = [(t.source, t.name) for t in request.toolbox.all.values()]
         for part in parts:
-            if part["status"] == "waiting" and policies.get((part["server"], part["tool"])) != "allow":
+            if part["status"] == "waiting" and part["server"] not in request.own and policies.get((part["server"], part["tool"])) != "allow":
                 # Only the user's own choice counts here, whatever the server says about its tools.
                 part["status"] = "approval"
                 run.approvals[part["call_id"]] = asyncio.get_running_loop().create_future()
@@ -512,7 +539,7 @@ class Agent:
         await self._show(run, part)
         started, seconds = time.monotonic(), request.settings["tool_timeout"]
         try:
-            source = self.sources.get(part["server"])
+            source = request.own.get(part["server"]) or self.sources.get(part["server"])
             if not source:
                 raise ToolError(f"The server {part['server']} was turned off.")
             async with asyncio.timeout(seconds):
@@ -613,7 +640,7 @@ class Agent:
         """Returns the outcome, or None when this method did not produce a continuation."""
         request = await self._context(run, message)
         history = request.history + await asyncio.to_thread(
-            build_messages, [message], "", True, self._loader(request))
+            build_messages, [message], "", True, self.loader(request))
         if method == "instruction":
             history.append({"role": "user", "content": instruction(message["parts"][-1]["text"])})
         old = message["parts"][-1]["text"]

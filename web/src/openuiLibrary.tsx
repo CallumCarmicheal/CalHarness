@@ -5,6 +5,7 @@ import { openuiChatLibrary } from "@openuidev/react-ui/genui-lib";
 import { Code } from "./Code";
 import { MenuContext } from "./ContextMenu";
 import { chartData, chartMenu, tableMenu } from "./dataMenu";
+import { Grid } from "./grid";
 import { AskContext } from "./look";
 import { IconButton } from "./ui";
 
@@ -40,7 +41,8 @@ function Table({ props, renderNode }: ComponentRenderProps<any>) {
             <TableRow key={row}>
               {columns.map((c, i) => {
                 const cell = c.data[row];
-                return <TableCell key={i} {...align(c)}>{typeof cell === "object" && cell !== null ? renderNode(cell) : String(cell ?? "")}</TableCell>;
+                const lines = typeof cell === "string" && cell.trim().includes("\n");
+                return <TableCell key={i} {...align(c)} {...(lines ? { className: "lines" } : {})}>{typeof cell === "object" && cell !== null ? renderNode(cell) : String(cell ?? "")}</TableCell>;
               })}
             </TableRow>
           ))}
@@ -78,5 +80,5 @@ export const library = openuiChatLibrary.extend({
     // The stock one brings its own dark colours.
     defineComponent({ name: stockCode.name, props: stockCode.props, description: stockCode.description,
       component: ({ props }: ComponentRenderProps<any>) => <Code code={String(props.codeString ?? "")} label={String(props.language ?? "")} /> }),
-  ] },
+  ], add: [Grid] },
 });

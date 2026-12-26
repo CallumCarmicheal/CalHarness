@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Message } from "./types";
 
-type Stop = { id: string; mine: boolean; text: string };
-const MOST = 34; // Marks that fit beside a chat. A longer chat gets one for several turns.
+type Stop = { id: string; mine: boolean; text: string; /** The model has notes on this one and all before it. */ notes: boolean };
+const MARK = 7; // Height of one with the space below it, in px. As in styles.css.
+const EDGE = 2; // This many marks at each end move the strip along when the mouse is on them.
 
 const known = new WeakMap<Message, string>();
 /** One line that tells what a message is about. */
@@ -32,11 +33,16 @@ function findTitle({ role, parts, status }: Message): string {
 }
 
 /** Marks at the edge of the chat, one for each message. Pointing at them lists the messages by their first line. */
-export function JumpMarks({ path, scroller, onJump }: { path: Message[]; scroller: RefObject<HTMLDivElement | null>; onJump: (id: string) => void }) {
-  const stops = useMemo<Stop[]>(() => path.map((m) => ({ id: m.id, mine: m.role === "user", text: titleOf(m) })), [path]);
+export function JumpMarks({ path, limit, scroller, onJump }: { /** Marks at once. Never more than fit. */ limit: number; path: Message[]; scroller: RefObject<HTMLDivElement | null>; onJump: (id: string) => void }) {
+  const stops = useMemo<Stop[]>(() => path.map((m) => ({ id: m.id, mine: m.role === "user", text: titleOf(m), notes: !!m.compact })), [path]);
   const [current, setCurrent] = useState(0);
   const [open, setOpen] = useState(false);
+  const [fits, setFits] = useState(40);
+  /** Which of the visible marks the mouse is on, and the message that the strip starts with while it is there. */
+  const [at, setAt] = useState<number | null>(null);
+  const [from, setFrom] = useState(0);
   const root = useRef<HTMLElement>(null);
+  const strip = useRef<HTMLButtonElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const later = (next: boolean, wait: number) => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setOpen(next), wait); };
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -70,15 +76,45 @@ export function JumpMarks({ path, scroller, onJump }: { path: Message[]; scrolle
     return () => window.removeEventListener("pointerdown", outside);
   }, [open]);
 
-  const mine = stops.filter((s) => s.mine).length;
-  if (mine < 2) return null;
-  // All of them, or only the user's messages, or one mark for a few of those.
-  const at = stops.map((_, i) => i).filter((i) => stops.length <= MOST || stops[i].mine);
-  const step = Math.max(1, at.length / MOST);
-  const marks = at.filter((_, i) => Math.floor(i / step) !== Math.floor((i - 1) / step));
-  const lit = marks.findLast((i) => i <= current) ?? marks[0];
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const measure = new ResizeObserver(() => setFits(Math.max(6, Math.floor((el.clientHeight * 0.8 - 16) / MARK))));
+    measure.observe(el);
+    return () => measure.disconnect();
+  }, [scroller]);
+
+  const count = Math.min(stops.length, fits, limit), last = stops.length - count;
+  // Without the mouse on it, the strip follows the chat.
+  const first = Math.max(0, Math.min(last, at === null ? current - Math.floor(count / 2) : from));
+  const aim = at === null ? null : Math.min(first + at, stops.length - 1);
+  useEffect(() => {
+    if (aim !== null && open) root.current?.querySelectorAll("li")[aim]?.scrollIntoView({ block: "nearest" });
+  }, [aim, open]);
+  useEffect(() => {
+    if (at === null) return;
+    const way = at < EDGE ? -1 : at >= count - EDGE ? 1 : 0;
+    if (!way || first + way < 0 || first + way > last) return;
+    // The outermost mark moves it faster than the one beside it.
+    const timer = setTimeout(() => setFrom(first + way), at === 0 || at === count - 1 ? 60 : 140);
+    return () => clearTimeout(timer);
+  }, [at, first, last, count]);
+
+  const lastNotes = stops.findLastIndex((s) => s.notes);
+  // The marks are too thin to hit, so each one answers for the space around it.
+  const markAt = (y: number) => {
+    const box = strip.current!.firstElementChild!.getBoundingClientRect();
+    return Math.max(0, Math.min(count - 1, Math.floor((y - box.top) / MARK)));
+  };
+  const point = (y: number) => {
+    const next = markAt(y);
+    if (at === null) setFrom(first);
+    if (next !== at) setAt(next);
+    return (at === null ? first : from) + next;
+  };
+  if (stops.filter((s) => s.mine).length < 2) return null;
   return (
-    <nav className="jump" ref={root} aria-label="Jump to a message" onPointerEnter={(e) => e.pointerType === "mouse" && later(true, 120)} onPointerLeave={(e) => e.pointerType === "mouse" && later(false, 250)}
+    <nav className="jump" ref={root} aria-label="Jump to a message" onPointerEnter={(e) => e.pointerType === "mouse" && later(true, 120)} onPointerLeave={(e) => { if (e.pointerType === "mouse") { later(false, 250); setAt(null); } }}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) later(false, 0); }}
       onKeyDown={(e) => {
         if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); root.current!.querySelector<HTMLElement>(".marks")!.focus(); }
@@ -89,13 +125,20 @@ export function JumpMarks({ path, scroller, onJump }: { path: Message[]; scrolle
         const now = items.indexOf(document.activeElement as HTMLElement);
         (items[now < 0 ? current : now + move])?.focus();
       }}>
-      <button type="button" className="marks" aria-label="List of messages" aria-expanded={open} onClick={() => { clearTimeout(timer.current); setOpen(true); }}>
-        {marks.map((i) => <i key={stops[i].id} className={`${stops[i].mine ? "mine" : ""} ${i === lit ? "on" : ""}`} />)}
+      <button type="button" className={`marks ${first > 0 ? "above" : ""} ${first < last ? "below" : ""}`} ref={strip} aria-label="List of messages" aria-expanded={open}
+        onPointerMove={(e) => { if (e.pointerType === "mouse") point(e.clientY); }}
+        onClick={(e) => {
+          clearTimeout(timer.current);
+          // A finger or the keyboard cannot point at one of them, so those get the list.
+          if ((e.nativeEvent as PointerEvent).pointerType === "mouse") { onJump(stops[Math.min(point(e.clientY), stops.length - 1)].id); }
+          setOpen(true);
+        }}>
+        {stops.slice(first, first + count).map((s, n) => <i key={n} className={`${s.mine ? "mine" : ""} ${first + n <= lastNotes ? "past" : ""} ${first + n === current ? "on" : ""} ${n === at ? "aimed" : ""}`} />)}
       </button>
       {open && (
         <ol>
           {stops.map((s, i) => (
-            <li key={s.id} className={s.mine ? "mine" : ""}>
+            <li key={s.id} className={`${s.mine ? "mine" : ""} ${s.notes ? "noted" : ""} ${i === aim ? "aimed" : ""}`}>
               <button type="button" aria-current={i === current ? "true" : undefined} title={s.text} onClick={() => { onJump(s.id); setOpen(false); }}><i /><span>{s.text}</span></button>
             </li>
           ))}

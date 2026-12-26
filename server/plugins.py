@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import media, store
+from . import media, programs, store
 from .config import ROOT, Config
 from .db import Database
 
@@ -55,6 +55,27 @@ class Result:
     note: str = ""  # Shown to the user.
     images: list[tuple[bytes, str]] = field(default_factory=list)  # (data, media type).
     data: dict[str, str | int | float] = field(default_factory=dict)  # Facts about it, by the name to show.
+
+
+@dataclass
+class Look:
+    """What a plugin's `monitor` gets, about every two seconds while the monitor is open."""
+
+    settings: dict[str, Any]
+    table: programs.Table  # Every process at this moment.
+
+    def program(self, name: str, *, folder: str = "", names: tuple[str, ...] = (), port: int | None = None) -> programs.Program:
+        """A program with everything it started, found by its folder, the names of its files or the port it answers at."""
+        return programs.Program(name, self.table.find(folder=folder, names=names, port=port))
+
+
+@dataclass
+class Reading:
+    """What `monitor` gives back. Everything is optional."""
+
+    programs: list[programs.Program] = field(default_factory=list)  # Each gets a line with its graphics memory and RAM.
+    data: dict[str, str | int | float] = field(default_factory=dict)  # Other numbers, by the name to show.
+    note: str = ""
 
 
 class Plugin:
@@ -110,8 +131,8 @@ class Plugin:
             module = importlib.util.module_from_spec(spec)
             sys.modules[name] = module
             spec.loader.exec_module(module)
-            if not callable(getattr(module, "run", None)):
-                raise PluginError("plugin.py has no run function")
+            if not callable(getattr(module, "run", None)) and not callable(getattr(module, "monitor", None)):
+                raise PluginError("plugin.py has no run or monitor function")
             self.module = module
         except Exception as error:  # Any code can be in there.
             log.warning("Plugin %s could not start: %r", self.id, error)
@@ -204,6 +225,11 @@ class Plugins:
         """For the fixed start of the prompt."""
         ready = [p for _, p in sorted(self.all.items()) if self.ready(p, chat)]
         return "\n\n".join(p.manifest["prompt"].strip() for p in ready if isinstance(p.manifest.get("prompt"), str))
+
+    def monitors(self) -> list[tuple[str, str, Callable[[Look], Reading | None], dict[str, Any]]]:
+        """(id, name, function, settings) of the plugins that measure something. Settings of single chats do not count here."""
+        return [(p.id, p.name, p.module.monitor, self.values(p)) for _, p in sorted(self.all.items())
+                if self.ready(p) and callable(getattr(p.module, "monitor", None))]
 
     def describe(self, chat: dict[str, Any] | None = None) -> dict[str, Any]:
         """The general settings, or how they are in one chat. `own` is what that chat changes."""
@@ -314,6 +340,8 @@ class Plugins:
         started = time.monotonic()
         try:
             async with asyncio.timeout(JOB_LIMIT):
+                if not callable(getattr(plugin.module, "run", None)):
+                    raise PluginError("This plugin has no run function.")
                 result = await plugin.module.run(job)
             images = [await asyncio.to_thread(media.save, self.config.media_dir, data, media.sniff(data) or kind) for data, kind in result.images]
             extra = {**extra, "status": "done", "title": plugin.name, "note": result.note, "images": [url for url in images if url],

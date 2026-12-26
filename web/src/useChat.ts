@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { applyDelta } from "./tree";
 import type { Chat, Message, Queued, ServerEvent } from "./types";
 
-export type ChatState = { chat: Chat; messages: Message[]; running: string | null; queue: Queued[] };
+export type ChatState = { chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; compacting: boolean };
 
 type Handlers = { onNotice: (text: string) => void; onGone: () => void; onChange: () => void };
 
@@ -50,6 +50,7 @@ export function useChat(chatId: string | null, handlers: Handlers) {
             chat: event.chat,
             running: event.running,
             queue: event.queue,
+            compacting: event.compacting,
             // Keep unchanged messages as the same objects, so only real changes re-render.
             messages: event.messages.map((message) => {
               const m = message.reading ? { ...message, reading: { ...message.reading, at: Date.now() } } : message;

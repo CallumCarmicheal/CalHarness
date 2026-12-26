@@ -35,7 +35,7 @@ from .llm import SAMPLING_KEYS, LLMError, LMStudio
 from .mcp_config import ConfigError
 from .monitor import KEPT_ROWS, Monitor
 from .plugins import PluginError, Plugins
-from .prompt import build_messages, no_images
+from .prompt import no_images
 from .search import search
 from .security import LocalOnly, content_security_policy
 from .sources import Sources
@@ -46,6 +46,7 @@ MAX_FORM_STATE = 256 * 1024
 CHOICES = {
     "ui_mode": ("auto", "always", "off"),
     "openui_prompt": ("compact", "full"),
+    "send_thoughts": ("all", "reply", "none"),
     "continue_mode": ("auto", "prefill", "instruction"),
 }
 SAMPLING_RANGES = {
@@ -54,7 +55,7 @@ SAMPLING_RANGES = {
 }
 WHOLE = {"top_k", "max_tokens", "seed"}
 SAMPLING_TYPES = {"stop": (str, list)}  # The others are numbers.
-RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10)}
+RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95)}
 
 
 async def body_of(request: Request) -> dict[str, Any]:
@@ -115,6 +116,7 @@ class Api:
         home, lms = config.lm_home, "lms.exe" if sys.platform == "win32" else "lms"
         self.monitor = self.llm.monitor = Monitor(home and home / "server-logs", home and home / "bin" / lms, self._loaded_models)
         self.plugins = Plugins(self.db, config, self.agent.publish_state)
+        self.monitor.home, self.monitor.plugins = home, self.plugins.monitors
         self.agent.plugin_prompts = self.plugins.prompts
         self.plugins.review = self._review
 
@@ -216,7 +218,7 @@ class Api:
         model = chat["model"] or settings["default_model"] or used or ""
         request, sections = await self.agent.prepare(settings, chat, path, model)
         # A question is about to follow, so every turn so far is one that may be left out. Empty messages are not sent.
-        request.path = [*path, {"role": "user", "parts": [], "usage": None}]
+        request.path = [*request.path, {"role": "user", "parts": [], "usage": None}]
         return request, sections, await self.agent.fit(request, []), path
 
     async def chat_context(self, request: Request) -> Response:
@@ -225,7 +227,7 @@ class Api:
         asked, sections, left_out, path = await self._next_request(chat_id)
         tools, sent = asked.body.get("tools", []), await self.db.run(store.get_baseline, chat_id)
         # With the addresses the page can show in place of the image data.
-        messages = build_messages(asked.path[left_out:], "", asked.settings["turn_context"], (lambda url, side: url) if asked.vision else no_images)
+        messages = [m for m in asked.messages(left_out, len(asked.path), (lambda url, side: url) if asked.vision else no_images) if m["role"] != "system"]
 
         def tokens(n: float) -> int:
             return round(n * asked.scale)
@@ -256,8 +258,8 @@ class Api:
         length, tools = asked.context_length, asked.body.get("tools", [])
         usage = next((m["usage"] for m in reversed(path) if m["usage"]), None) or {}
         return JSONResponse({
-            "tokens": round(tokens), "context_length": length, "left_out": left_out, "scale": asked.scale,
-            "groups": context.breakdown(sections, size(tools) if tools else 0, path[left_out:], round(tokens)),
+            "tokens": round(tokens), "context_length": length, "left_out": left_out, "scale": asked.scale, "compact": asked.settings["compact"],
+            "groups": context.breakdown(sections, size(tools) if tools else 0, [*([{"role": "user", "parts": [asked.note]}] if asked.note else []), *asked.path[left_out:]], round(tokens), asked.settings["send_thoughts"] == "all"),
             "last": {k: usage.get(k) for k in ("prompt_tokens", "completion_tokens", "tokens_per_second", "time_to_first_token")},
             "room": length - context.reply_room(length, asked.body.get("max_tokens")) if length else None,
         })
@@ -322,6 +324,47 @@ class Api:
         self.agent.ensure_idle(await self._chat_of(message_id))
         await self.agent.background.again(message_id)
         return JSONResponse({"ok": True}, status_code=202)
+
+    # --- compaction -------------------------------------------------------
+
+    async def compact(self, request: Request) -> Response:
+        """Replace the older messages by notes now."""
+        chat_id = request.path_params["id"]
+        self.agent.ensure_idle(chat_id)
+        if not await self.agent.background.compact_now(chat_id):
+            raise store.Invalid("There is only one question in this chat so far. The newest one always stays as it is.")
+        return JSONResponse({"ok": True}, status_code=202)
+
+    async def stop_compact(self, request: Request) -> Response:
+        chat_id = request.path_params["id"]
+        if chat_id in self.agent.compactor.active and chat_id not in self.agent.runs:
+            self.agent.background.stop(chat_id)
+        return JSONResponse({"ok": True})
+
+    async def edit_compact(self, request: Request) -> Response:
+        """The user corrects the notes, or takes them away."""
+        message_id, remove = request.path_params["id"], request.method == "DELETE"
+        text = "" if remove else text_of(await body_of(request), "text").strip()
+        if not remove and not 0 < len(text) <= 100_000:
+            raise HTTPException(400, "The notes cannot be empty")
+        chat_id = await self._chat_of(message_id)
+        async with self.agent.locks[chat_id]:
+            self.agent.ensure_idle(chat_id)
+
+            def work(c) -> bool:
+                notes = store.get_message(c, message_id)["compact"]
+                if not notes:
+                    raise store.NotFound("There are no notes here")
+                store.update_message(c, message_id, compact=None if remove else {**notes, "text": text, "edited": True})
+                # Else the app would write them again after the next reply.
+                off = remove and notes["auto"] and store.settings_for(c, chat_id)["compact"]
+                if off:
+                    store.update_chat(c, chat_id, {"overrides": {"compact": False}})
+                return bool(off)
+
+            off = await self.db.run(work)
+        await self.agent.publish_state(chat_id)
+        return JSONResponse({"turned_off": off})
 
     async def stop(self, request: Request) -> Response:
         return JSONResponse({"stopped": await self.agent.stop(request.path_params["id"])})
@@ -726,6 +769,9 @@ class Api:
             Route("/api/attachments", self.attach, methods=["POST"]),
             Route("/api/chats/{id}/send", self.send, methods=["POST"]),
             Route("/api/chats/{id}/suggest-title", self.suggest_title, methods=["POST"]),
+            Route("/api/chats/{id}/compact", self.compact, methods=["POST"]),
+            Route("/api/chats/{id}/compact", self.stop_compact, methods=["DELETE"]),
+            Route("/api/messages/{id}/compact", self.edit_compact, methods=["PATCH", "DELETE"]),
             Route("/api/chats/{id}/stop", self.stop, methods=["POST"]),
             Route("/api/chats/{id}/approve", self.approve, methods=["POST"]),
             Route("/api/servers", self.list_servers),

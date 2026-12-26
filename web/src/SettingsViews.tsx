@@ -25,7 +25,7 @@ export type Level = {
 
 /** These are older than the other settings of a chat, and have their own place in it. */
 const COLUMNS = { system_prompt: "system_prompt", ui_mode: "ui_mode", default_model: "model", sampling: "sampling" } as const;
-type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "turn_context" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "max_steps" | "tool_timeout" | "tool_result_limit";
+type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit";
 const isColumn = (key: ChatKey): key is keyof typeof COLUMNS => key in COLUMNS;
 
 /** What a chat sets for itself, or undefined where it follows the general setting. */
@@ -37,6 +37,8 @@ function ownValue<K extends ChatKey>(chat: Chat, key: K): Settings[K] | undefine
 }
 const chatChange = (key: ChatKey, value: unknown): Partial<Chat> =>
   isColumn(key) ? { [COLUMNS[key]]: key === "sampling" ? value ?? {} : value } : { overrides: { [key]: value } };
+
+const THOUGHTS = { all: "All", reply: "Within one reply", none: "None" };
 
 /** How many things the open chat does its own way. */
 export const countOwn = (chat: Chat) =>
@@ -181,6 +183,23 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
               checked={settings.load_remote_images} onChange={set("load_remote_images")} />
           </>
         )}
+      </Group>
+      <Group title="Long chats">
+        <PerChat of="send_thoughts" level={level} show={(v) => THOUGHTS[v]}>
+          {(value, save) => (
+            <Field label="Thoughts the model gets again" hint="Its earlier thoughts help it to stay on course, and take up context. Some models leave out old ones by themselves. A change makes the model read the chat again.">
+              <select value={value} onChange={(e) => save(e.target.value as Settings["send_thoughts"])}>
+                {Object.entries(THOUGHTS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </Field>
+          )}
+        </PerChat>
+        <PerChat of="compact" level={level}>
+          {(value, save) => <Switch label="Shorten long chats for the model" hint="Before the context is full, the model writes notes on the older messages and gets those in their place. You keep every message, and attached texts can still be read. When off, the oldest messages are left out once nothing else fits." checked={value} onChange={save} />}
+        </PerChat>
+        <PerChat of="compact_at" level={level} show={(v) => `${v}%`}>
+          {(value, save) => <Dial label="Shorten when this full, in percent" hint="Of the model's context. About a fifth of the context stays as the newest messages." min={30} max={95} whole bar value={value} onSave={(v) => save(v!)} />}
+        </PerChat>
       </Group>
       <Group title="Limits and images">
         {!here && (

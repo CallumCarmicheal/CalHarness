@@ -36,8 +36,11 @@ def test_reasoning_formats(client, requests, prompt, thought):
     assert [p["type"] for p in parts] == ["reasoning", "text"]
     assert parts[0]["text"].strip() == thought
     assert parts[1]["text"] == f"You said: {prompt}"
-    client.send(chat, "next")
-    assert thought not in str(requests[-1]["messages"])
+    for mode in ("all", "reply", "none"):
+        client.call("PATCH", "/api/settings", {"send_thoughts": mode})
+        client.send(chat, "next")
+        first = next(m for m in requests[-1]["messages"] if m["role"] == "assistant")
+        assert first == {"role": "assistant", "content": f"You said: {prompt}", **({"reasoning_content": thought} if mode == "all" else {})}
 
 
 def test_think_tag_inside_a_reply_is_text():

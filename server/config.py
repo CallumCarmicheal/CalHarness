@@ -46,6 +46,7 @@ DEFAULT_SETTINGS = {
     "ui_mode": "auto",
     "openui_prompt": "compact",
     "turn_context": True,
+    "send_thoughts": "all",  # Or "reply": only between the tool calls of one reply. Or "none".
     "continue_mode": "auto",
     "load_remote_images": True,
     "image_folders": [pictures_folder()],
@@ -54,6 +55,8 @@ DEFAULT_SETTINGS = {
     "suggestions": True,
     "recaps": True,  # Where each chat stands, for the chat list.
     "summaries": True,
+    "compact": True,  # Replace old messages by notes, for the model only, before the context is full.
+    "compact_at": 80,  # Percent of the context.
     "summary_model": "",  # Empty: the model that wrote the reply.
     "summary_tokens": 4000,
     "summary_min": 240,  # Characters. A shorter thought is its own summary.
@@ -70,6 +73,7 @@ DEFAULT_SETTINGS = {
 # What a chat may set for itself, in `chats.overrides`. The system prompt, the model, visual replies and sampling
 # can differ too, but have columns of their own.
 CHAT_LEVEL = {
-    "openui_prompt", "turn_context", "continue_mode", "suggestions", "summaries", "summary_model", "summary_tokens", "summary_min",
+    "openui_prompt", "turn_context", "send_thoughts", "continue_mode", "suggestions", "summaries", "summary_model", "summary_tokens", "summary_min",
+    "compact", "compact_at",
     "max_steps", "tool_timeout", "tool_result_limit",
 }

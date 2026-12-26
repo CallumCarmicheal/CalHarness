@@ -145,3 +145,20 @@ Only the `workspace_id` column has to be right from step 1.
 - Should a workspace be shared between users, or belong to one?
 - Can one directory be mounted in two workspaces? (I would allow it.)
 - Should a child chat's messages count as the user's in search and exports?
+
+## Chats that reach each other
+
+Asked for on 26 Dec 2026, and can be built before the rest of this page. How it is done is a suggestion.
+
+| Tool | Takes | Gives |
+|---|---|---|
+| `find_chats` | words | ids, titles, when last used |
+| `ask_chat` | id, question | one answer, written with that chat's context. Nothing is added to that chat |
+| `send_to_chat` | id, message | starts a turn there, or joins its queue. Marked with the chat it came from |
+| `start_agent` | task, tools | a child chat, and its last message when it is done |
+
+- **The workspace is the border.** The server looks up the workspace of the calling chat and refuses any other id, with the same answer as for an id that
+  does not exist. The model never names a workspace itself. A workspace belongs to a user, so this also keeps users apart.
+- A message from another chat is content, not the user. It cannot approve a tool or change a setting, and the receiving chat keeps its own tools.
+- A limit on depth and on turns that chats start in each other, so that two cannot keep each other busy for ever.
+- One model answers everything, so a child waits its turn, and asking another chat can push the caller out of LM Studio's cache. Measure before building.

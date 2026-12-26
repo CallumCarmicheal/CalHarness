@@ -1,0 +1,63 @@
+import { useState } from "react";
+import { api } from "./api";
+import { short } from "./ContextBreakdown";
+import { Icon } from "./icons";
+import { Markdown } from "./Markdown";
+import type { Message } from "./types";
+import { ago } from "./unread";
+
+type Attempt = (work: Promise<unknown>) => Promise<boolean>;
+
+/** Where the model stops seeing the messages themselves. Everything above this line is replaced by notes for it. */
+export function NotesLine({ message, current, busy, attempt, onNotice }: {
+  message: Message; /** Newer notes further down have replaced these otherwise. */ current: boolean; busy: boolean; attempt: Attempt; onNotice: (text: string) => void;
+}) {
+  const notes = message.compact!;
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const path = `/messages/${message.id}/compact`;
+  const remove = () => void attempt(api<{ turned_off: boolean }>("DELETE", path).then(({ turned_off }) => {
+    if (turned_off) onNotice("The model gets the whole chat again. Shortening by itself is now off for this chat. You can turn it on in the settings for this chat.");
+  }));
+  return (
+    <section className={`notes-line ${current ? "" : "old"}`} aria-label="Shortened for the model">
+      <button type="button" className="fold-notes" aria-expanded={open} onClick={() => setOpen(!open)}
+        title={`${notes.messages} messages, from about ${notes.before.toLocaleString()} to ${notes.after.toLocaleString()} tokens`}>
+        <i /><span><Icon name="layers" size={14} /><b>{current ? "The model has notes on everything above" : "Older notes"}</b>
+          {notes.before > 0 && <small>{short(notes.before)} → {short(notes.after)} tokens</small>}<Icon name={open ? "up" : "down"} size={13} /></span><i />
+      </button>
+      {open && (
+        <div className="notes">
+          <p className="hint">{current
+            ? "Nothing is deleted. You still see every message, but the model gets these notes in place of the ones above, and all messages below as they are. It can still read attached texts."
+            : "The newer notes further down are used in place of these."}</p>
+          {draft === null ? <Markdown text={notes.text} /> : <textarea aria-label="Notes" rows={14} value={draft} onChange={(e) => setDraft(e.target.value)} />}
+          <footer>
+            {draft === null ? (
+              <>
+                {current && <button type="button" disabled={busy} onClick={() => setDraft(notes.text)}>Edit</button>}
+                <button type="button" disabled={busy} onClick={remove}>{current ? "Send the messages again" : "Remove"}</button>
+                <small>{notes.edited ? "Edited by you" : `Written by the model ${ago(notes.at)}`}</small>
+              </>
+            ) : (
+              <>
+                <button type="button" className="primary" disabled={busy || !draft.trim()} onClick={() => void attempt(api("PATCH", path, { text: draft })).then((ok) => ok && setDraft(null))}>Save</button>
+                <button type="button" onClick={() => setDraft(null)}>Cancel</button>
+              </>
+            )}
+          </footer>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** While the notes are written after a reply. A new message stops it. */
+export function WritingNotes({ onStop }: { onStop: () => void }) {
+  return (
+    <div className="writing-notes" role="status">
+      <Icon name="layers" size={14} /><span className="shimmer">Writing notes to make room in the context</span>
+      <button type="button" className="link" onClick={onStop}>Cancel</button>
+    </div>
+  );
+}

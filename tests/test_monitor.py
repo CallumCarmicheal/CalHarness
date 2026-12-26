@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
 
+import psutil
+
 from server.hardware import Hardware
 from server.lmlog import LogReader
+from server.programs import Process, Program, Reader, Table, grouped
 
 
 class EngineLog:
@@ -61,6 +66,66 @@ def test_log_reader(tmp_path):
     reader.poll()
     assert list(reader.active) == [6]
     assert LogReader(None).poll() == [] and LogReader(tmp_path / "missing").poll() == []
+
+
+def test_programs_are_counted_with_what_they_started():
+    # In a virtual environment on Windows this is a small program that starts the real Python.
+    started = subprocess.Popen([sys.executable, "-c", "import time; print(1, flush=True); time.sleep(60)"], stdout=subprocess.PIPE)
+    try:
+        started.stdout.readline()
+        table = Reader().table()
+        found = {p.pid: p for p in table.with_children([table.by_id[started.pid]])}
+        assert started.pid in found and sum(p.ram for p in found.values()) > 1_000_000
+        folder = str(Path(sys.executable).parent)
+        assert found.keys() <= {p.pid for p in table.find(folder=folder)}
+        assert not table.find(folder="") and not table.find(folder=folder + "-other") and not table.find(names=["no such program"])
+    finally:
+        for pid in found:
+            psutil.Process(pid).kill()
+        started.wait()
+
+
+def test_programs_share_nothing():
+    mb = 1024 * 1024
+    table = Table([Process(1, 0, "studio.exe", "", 900 * mb, 1), Process(2, 1, "engine.exe", "", 5000 * mb, 2), Process(3, 0, "browser.exe", "", 300 * mb, 1),
+                   Process(4, 0, "tiny.exe", "", mb, 1), Process(5, 2, "reused.exe", "", 0, 1)])
+    shown = grouped(table, [Program("Studio", table.find(names=["Studio.EXE"])), Program("Engine", table.find(names=["engine.exe"]))])
+    assert [(p["name"], p["known"], (p["vram"] or 0) // mb, p["count"]) for p in shown] == \
+        [("Studio", True, 5900, 2), ("Engine", True, 0, 0), ("browser", False, 300, 1), ("Smaller programs", False, 1, 1)]
+
+
+METER = '''
+import time
+from server.plugins import Look, Reading
+
+def monitor(look: Look) -> Reading:
+    if look.settings["how"] == "fail":
+        raise ValueError("no")
+    if look.settings["how"] == "slow":
+        time.sleep(4)
+    return Reading([look.program("Meter", names=("no such program",))], {"Waiting": 3}, "All is well")
+'''
+
+
+def test_a_plugin_adds_to_the_monitor(client, tmp_path):
+    folder = tmp_path / "plugins" / "meter"
+    folder.mkdir(parents=True)
+    (folder / "plugin.json").write_text(json.dumps({"name": "The meter", "settings": [{"key": "how", "label": "How", "type": "text", "default": ""}]}), encoding="utf-8")
+    (folder / "plugin.py").write_text(METER, encoding="utf-8")
+    client.call("POST", "/api/plugins/reload")
+    named = lambda event: {p["name"]: p for p in event.get("programs") or []}  # noqa: E731
+    first = named(watch(client, lambda e: e.get("programs")))
+    assert first["LM Studio"]["known"] and first["CalHarness"]["ram"] > 0 and "Meter" not in first
+    listed = client.call("PATCH", "/api/plugins/meter", {"enabled": True})["plugins"]
+    assert next(p for p in listed if p["id"] == "meter")["ready"]
+    event = watch(client, lambda e: "Meter" in named(e))
+    assert named(event)["Meter"] | {} == {"name": "Meter", "known": True, "vram": None, "ram": 0, "count": 0, "processes": [], "data": {"Waiting": 3}, "note": "All is well"}
+    assert event["point"]["programs"]["Meter"] == [None, 0]
+    # One that fails or takes long says so, and the others are still measured.
+    for how, said in (("fail", "could not measure: ValueError"), ("slow", "takes long")):
+        client.call("PATCH", "/api/plugins/meter", {"settings": {"how": how}})
+        event = watch(client, lambda e: said in named(e).get("The meter", {}).get("note", ""))
+        assert named(event)["CalHarness"]["ram"] > 0
 
 
 def test_hardware_never_fails():

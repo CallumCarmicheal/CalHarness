@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import pytest
 from playwright.sync_api import expect
 
@@ -129,8 +130,9 @@ def test_jump_marks(page, client):
         client.send(chat, f"question {i}" if i != 3 else "# A heading\n\nand text")
     page.goto(f"{client.base}/#/chat/{chat}")
     marks = page.get_by_role("navigation", name="Jump to a message")
-    expect(marks.locator(".marks i")).to_have_count(24)  # Too long for all, so only the user's own.
-    expect(marks.locator(".marks i").last).to_have_class("mine on")
+    expect(marks.locator(".marks i")).to_have_count(24)  # One for each message, as many as the setting says.
+    expect(marks.locator(".marks i").last).to_have_class(re.compile("on"))
+    expect(marks.locator(".marks")).to_have_class(re.compile("above"))
     marks.locator(".marks").hover()
     items = marks.get_by_role("listitem")
     expect(items).to_have_count(48)
@@ -144,12 +146,50 @@ def test_jump_marks(page, client):
     page.mouse.move(800, 400)
     page.wait_for_timeout(400)
     expect(marks.locator(".marks i.on")).to_have_count(1)
-    assert marks.locator(".marks i").evaluate_all("l => l.findIndex(e => e.classList.contains('on'))") == 2
+    assert marks.locator(".marks i").evaluate_all("l => l.findIndex(e => e.classList.contains('on'))") == 4
+    # Each mark can be pointed at and pressed by itself.
+    narrow = marks.locator(".marks").bounding_box()
+    chips = marks.locator(".marks i")
+    for i, said in ((5, "You said: question 2"), (9, "You said: question 4"), (10, "question 5")):
+        box = chips.nth(i).bounding_box()
+        page.mouse.move(box["x"] + 3, box["y"] + box["height"] / 2)
+        expect(chips.nth(i)).to_have_class(re.compile("aimed"))
+        expect(marks.locator("li.aimed")).to_have_text(said)
+        expect(marks.locator("li.aimed")).to_be_in_viewport()
+    page.wait_for_timeout(300)
+    wide = marks.locator(".marks").bounding_box()
+    assert wide["width"] > narrow["width"] + 8 and wide["height"] == narrow["height"]
+    page.screenshot(path=SHOTS / "jump-marks-aimed.png")
+    page.mouse.down()
+    page.mouse.up()
+    expect(page.locator("article").nth(10)).to_be_in_viewport()
+    # On the outermost marks the strip moves along, up to the end of the chat, and there the marks can be picked as well.
+    box = chips.last.bounding_box()
+    page.mouse.move(box["x"] + 3, box["y"] + box["height"] / 2)
+    expect(marks.locator("li.aimed")).to_have_text("You said: question 23")
+    expect(chips).to_have_count(24)
+    page.screenshot(path=SHOTS / "jump-marks-end.png")
+    box = chips.nth(20).bounding_box()
+    page.mouse.move(box["x"] + 3, box["y"] + box["height"] / 2)
+    expect(marks.locator("li.aimed")).to_have_text("question 22")
+    page.mouse.down()
+    page.mouse.up()
+    page.mouse.move(800, 400)
+    page.wait_for_timeout(400)
+    client.call("PATCH", "/api/settings", {"appearance": {"jumpLimit": "window"}})
+    page.reload()
+    expect(chips).to_have_count(48)
+    client.call("PATCH", "/api/settings", {"appearance": {"jumpCount": 10}})
+    page.reload()
+    expect(chips).to_have_count(10)
+    items.first.wait_for(state="detached")
+    page.mouse.move(800, 400)
+    expect(items).to_have_count(0)
     # With the keyboard.
     marks.get_by_role("button", name="List of messages").focus()
     page.keyboard.press("Enter")
     page.keyboard.press("ArrowDown")
-    expect(items.nth(4).get_by_role("button")).to_be_focused()
+    expect(items.nth(47).get_by_role("button")).to_be_focused()
     page.keyboard.press("Escape")
     expect(items).to_have_count(0)
     # Never over the text, also on a phone.

@@ -331,3 +331,28 @@ def test_tools_off_in_one_chat(fake_server, requests):
     assert "fake__echo" in offered()
     fake_server.call("PATCH", f"/api/chats/{chat}", {"overrides": {"tools_off": {"fake": "echo"}}}, expect=400)
     assert fake_server.call("PATCH", f"/api/chats/{chat}", {"overrides": {"tools_off": None}})["overrides"] == {}
+
+
+def test_calls_and_thoughts_can_be_edited(fake_server, requests):
+    allow(fake_server, "echo")
+    chat = fake_server.new_chat()
+    reply = fake_server.send(chat, 'call pondering fake__echo {"text": "one"}')
+    edit = lambda expect=None, **texts: fake_server.call("PATCH", f"/api/messages/{reply}", {"texts": texts["of"]}, expect=expect)  # noqa: E731
+    parts = lambda: fake_server.message(chat, reply)["parts"]  # noqa: E731
+    at = next(i for i, p in enumerate(parts()) if p["type"] == "tool")
+    for bad in ({f"{at}:args": "nope"}, {f"{at}:args": "[1]"}, {"0:args": "{}"}, {f"{at}:other": "{}"}, {str(len(parts()) - 1): None}, {f"{at}:args": None}):
+        edit(400, of=bad)
+    edit(of={"0": "Another thought", f"{at}:args": '{"text": "two"}', str(at): "echo: two"})
+    assert parts()[0]["text"] == "Another thought" and parts()[at]["args"] == {"text": "two"}
+    for mode, there in (("all", True), ("reply", False), ("none", False)):
+        fake_server.call("PATCH", "/api/settings", {"send_thoughts": mode})
+        fake_server.send(chat, "next")
+        sent = json.dumps(requests[-1]["messages"])
+        assert "two" in sent and ("Another thought" in sent) == there
+        other = fake_server.new_chat()
+        fake_server.send(other, 'call pondering fake__echo {"text": "one"}')  # Between the calls of one reply.
+        assert ("I should call the echo tool" in json.dumps(requests[-1]["messages"])) == (mode != "none")
+    edit(of={"0": None, str(at): None})
+    assert [p["type"] for p in parts()] == ["text"]
+    fake_server.send(chat, "again")
+    assert not any(m.get("tool_calls") for m in requests[-1]["messages"])

@@ -949,5 +949,14 @@
   "required": [
    "name"
   ]
+ },
+ "Grid": {
+  "params": [
+   "cells",
+   "columns"
+  ],
+  "required": [
+   "cells"
+  ]
  }
 }

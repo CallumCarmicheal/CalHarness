@@ -37,6 +37,7 @@ function messagePiece(m: SentMessage, tools: Map<string, string>): Piece {
     preview: text.replace(CONTEXT, "").trim().slice(0, 160) || calls.map((c) => `Calls ${c.function.name}`).join(", ") || (parts.some((p) => p.type !== "text") ? "Image" : "Added by CalHarness"),
     body: (
       <>
+        {m.reasoning_content && <aside><small>Thought</small><pre>{m.reasoning_content}</pre></aside>}
         {parts.map((p, i) => (p.type === "text" ? <Sent key={i} text={p.text} /> : <img key={i} src={p.image_url.url} alt="Sent to the model" />))}
         {calls.map((c) => <aside key={c.id}><small>Calls {c.function.name}</small><pre>{pretty(c.function.arguments)}</pre></aside>)}
       </>
@@ -105,7 +106,7 @@ export function ContextDialog({ chatId, models, onClose }: { chatId: string; mod
             <p className={`start ${seen.changed.length ? "changed" : ""}`}><Icon name={seen.changed.length ? "retry" : "check"} size={15} />
               {seen.changed.length ? `Changed since the last reply: ${seen.changed.join(", ")}. The model will read the whole chat again.` : "The fixed start is the same as last time, so the model can reuse what it has already read."}</p>
           )}
-          {seen.left_out > 0 && <p className="start changed">The first {count(seen.left_out)} messages no longer fit and are left out. They stay in the chat.</p>}
+          {seen.left_out > 0 && <p className="start changed">The {count(seen.left_out)} oldest messages no longer fit and are left out. They stay in the chat.</p>}
 
           <div className="map" style={{ gap: pieces.length > 150 ? 0 : 2 }} onPointerLeave={() => setOver(null)}>
             {pieces.map((p, i) => (
@@ -138,7 +139,7 @@ export function ContextDialog({ chatId, models, onClose }: { chatId: string; mod
               }}>
                 {shown.map(({ p, i }, n) => (
                   <div key={i}>
-                    {(n === 0 || shown[n - 1].p.fixed !== p.fixed) && <h3>{p.fixed ? "Fixed start" : "The chat"}<small>{p.fixed ? "Sent first and kept the same, so it is read only once." : "In the order it is sent. Thoughts are never sent back."}</small></h3>}
+                    {(n === 0 || shown[n - 1].p.fixed !== p.fixed) && <h3>{p.fixed ? "Fixed start" : "The chat"}<small>{p.fixed ? "Sent first and kept the same, so it is read only once." : "In the order it is sent. Which thoughts are sent again is a setting."}</small></h3>}
                     <button type="button" data-piece={i} aria-current={p === current ? "true" : undefined} onClick={() => setAt(i)}>
                       <i style={{ background: tone(p.group) }} /><b>{p.name}</b><span>{count(p.tokens)}</span>
                       <small>{p.preview}</small><em style={{ width: `${(p.tokens / largest) * 100}%`, background: tone(p.group) }} />

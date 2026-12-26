@@ -39,3 +39,8 @@
   command palette with VS Code's shortcuts and prefixes and commands from plugins, cost of electricity in the monitor, a card with a recap in the chat list,
   a context meter that moves while a reply is written, a quieter queue button, and requests of other programs set apart in the monitor.
   The recap and the context limit were tried on the real model (see NOTES.md). **Not tried: the rest on the real model, and a real Forge.**
+- [x] Ninth round (26 Dec 2026): compaction, grids in visual replies with code inside them, an editor for thoughts and tool calls, VRAM and RAM of each
+  program in the monitor with an API for plugins, marks beside the chat that can be pointed at one by one, follow-up questions that look like buttons,
+  greetings by the time of day, a limit on the marks, a setting for the thoughts the model gets again (measured in NOTES.md), and panels that step aside in a
+  narrow window. Notes and a grid with code were tried on the real model, and the numbers per program with the real LM Studio and Forge.
+  **Not run after the last changes: every test that involves Forge, as the user asked.**

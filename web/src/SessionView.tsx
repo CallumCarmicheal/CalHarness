@@ -29,9 +29,9 @@ function Section({ id, icon, title, value, under, children }: { id: string; icon
 }
 
 /** Everything about the open chat at a glance, with its tools within reach. */
-export function SessionView({ chat, path, model, size, onSave, onDetails, onTools }: {
+export function SessionView({ chat, path, model, size, onSave, onDetails, onCompact, onTools }: {
   chat: Chat | null; path: Message[]; model?: Model; size: ChatSize | null;
-  onSave: (changes: Partial<Chat>) => Promise<boolean>; onDetails: () => void; onTools: () => void;
+  onSave: (changes: Partial<Chat>) => Promise<boolean>; onDetails: () => void; onCompact?: () => void; onTools: () => void;
 }) {
   const [servers, setServers] = useState<Server[] | null>(null);
   const load = useCallback(() => { api<ServerList>("GET", "/servers").then((l) => setServers(l.servers.filter((s) => s.enabled)), () => {}); }, []);
@@ -52,7 +52,7 @@ export function SessionView({ chat, path, model, size, onSave, onDetails, onTool
         <Section id="context" icon="ring" title="Context"
           value={used === null ? short(size.tokens) : `${used.toFixed(1)}% · ${short(size.tokens)} / ${short(size.context_length!)}`}
           under={used !== null && <i className="thin" style={{ "--done": `${Math.min(100, used)}%` } as React.CSSProperties} />}>
-          <ContextBreakdown size={size} bare onDetails={onDetails} />
+          <ContextBreakdown size={size} bare onDetails={onDetails} onCompact={onCompact} />
         </Section>
       )}
       <Section id="model" icon="box" title="Model" value={model?.context_length && short(model.context_length)}>

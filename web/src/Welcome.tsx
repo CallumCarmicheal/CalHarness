@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { greeting } from "./greeting";
 import { Icon, type IconName } from "./icons";
 import type { Chat, Model } from "./types";
 import { chatAge } from "./Sidebar";
@@ -10,18 +12,14 @@ const STARTERS: Starter[] = [
   { icon: "bulb", title: "Teach me something", about: "Two paragraphs on a surprising topic", text: "Explain something interesting in two paragraphs" },
 ];
 
-const greeting = () => {
-  const hour = new Date().getHours();
-  return hour < 5 ? "Still up?" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-};
-
 /** The first page: what to start with, and what was open last. */
 export function Welcome({ chats, model, onPick, onOpen }: { chats: Chat[]; model?: Model; onPick: (text: string) => void; onOpen: (id: string) => void }) {
+  const [hello] = useState(() => greeting()); // One for as long as the page is open.
   const recent = [...chats].sort((a, b) => b.updated_at - a.updated_at).slice(0, 3);
   return (
     <div className="welcome">
       <div className="glow" aria-hidden="true"><i /><i /><i /></div>
-      <p className="greeting">{greeting()}</p>
+      <p className="greeting">{hello}</p>
       <h2>What would you like to do?</h2>
       {model && <p className="ready"><i />{model.name} is ready</p>}
       <div className="starters">
