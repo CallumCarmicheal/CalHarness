@@ -22,7 +22,7 @@ export type ToolPart = {
   answers?: Record<string, string | string[] | boolean>;
   /** When the time to answer is over, and how many seconds there were. */ until?: number; limit?: number;
   /** Nobody answered in time. */ late?: boolean;
-  /** What the tool keeps for the page. */ data?: { steps?: PlanStep[]; /** What changed in a file. */ diff?: string; /** A file in the Library. */ item?: { id: string; path: string }; /** The other chat this is about. */ chat?: { id: string; title: string; agent?: boolean } };
+  /** What the tool keeps for the page. */ data?: { steps?: PlanStep[]; /** What changed in a file. */ diff?: string; /** That file, as the model names it. */ path?: string; /** A file in the Library. */ item?: { id: string; path: string }; /** The other chat this is about. */ chat?: { id: string; title: string; agent?: boolean } };
   /** The user always allows this tool, and is only asked because of `ask`. */ allowed?: boolean;
   result?: string;
   /** The real result, when the user has edited it. */

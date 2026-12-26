@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from
 import { complete, Controls, Settled, startOf, TimeLeft, type Answers } from "./Asking";
 import { LinkedChats } from "./ChatLinks";
 import { draw } from "./Code";
-import { Diff } from "./Diff";
+import { Changed, Diff } from "./Diff";
 import { useHighlight } from "./highlight";
 import { Icon } from "./icons";
 import { LibraryContext, WroteItem } from "./LibraryView";
@@ -25,7 +25,7 @@ export function pretty(text: string): string {
 }
 
 export function brief(input: Record<string, unknown>): string {
-  return Object.values(input).filter((v) => v !== "" && v !== null).map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(", ").replace(/\s+/g, " ").slice(0, 160);
+  return Object.values(input).filter((v) => v !== "" && v !== null).map((v) => (typeof v === "string" ? v : Array.isArray(v) && v.every((x) => typeof x === "string") ? v.join(" · ") : JSON.stringify(v))).join(", ").replace(/\s+/g, " ").slice(0, 160);
 }
 
 /** What the model wrote in the Library, once each. */
@@ -67,8 +67,8 @@ function Arguments({ input }: { input: Record<string, unknown> }) {
 }
 
 /** One line that unfolds, with a taste of what is in it. */
-function Detail({ title, preview, children, more }: { title: string; preview: string; children: ReactNode; more?: ReactNode }) {
-  const [open, setOpen] = useState(false);
+function Detail({ title, preview, children, more, start = false }: { title: string; preview: string; children: ReactNode; more?: ReactNode; start?: boolean }) {
+  const [open, setOpen] = useState(start);
   return (
     <div className="detail">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -207,7 +207,8 @@ export function ToolCard({ part, onDecide, onCompose }: { part: ToolPart; onDeci
         <button type="button" className="tool-line" aria-expanded={open} onClick={() => setOpen(!open)}>
           <Icon name="terminal" size={15} />
           <code className={running ? "shimmer" : ""}>{name}</code>
-          <span className="brief">{brief(input)}</span>
+          <span className="brief">{part.data?.path ?? brief(input)}</span>
+          {part.data?.diff !== undefined && <Changed diff={part.data.diff} />}
           {(part.original !== undefined || part.changed) && <span className="tag">Edited</span>}
           {part.status !== "done" && <span className={`tool-state ${failed ? "failed" : ""}`}>{STATES[part.status]}</span>}
           {part.server && <span className="tag">{part.server === "chat_files" ? "this chat" : part.server}</span>}
@@ -221,7 +222,7 @@ export function ToolCard({ part, onDecide, onCompose }: { part: ToolPart; onDeci
               {part.raw ? <pre tabIndex={0}>{part.raw}</pre> : <Arguments input={input} />}
             </Detail>
             {part.result !== undefined && (
-              <Detail title={original ? "Original result" : "Result"} preview={result.slice(0, 300)} more={part.original !== undefined && (
+              <Detail start={part.server === "files" && part.tool === "run"} title={original ? "Original result" : "Result"} preview={result.slice(0, 300)} more={part.original !== undefined && (
                 <button type="button" className="link" onClick={() => setOriginal(!original)}>{original ? "Show your edit" : "Show the original"}</button>
               )}><Json text={pretty(result)} /></Detail>
             )}

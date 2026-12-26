@@ -70,3 +70,6 @@
       Tested without Forge. The user tests it with Forge.
 - [x] Live HTML and SVG that the model writes itself, in a closed frame that looks like part of the chat.
 - [x] The compact instructions also name horizontal bar, area, radar and scatter charts, tags and lists of facts.
+- [x] Thirteenth round (26 Dec 2026), on what was new: titles and the close button of dialogs stay in view, chats line up with the folders beside them, long names of
+      folders end in dots, a change says which line it is at, a changed file shows its path and its lines added and removed, a command shows its output at once,
+      and the first page offers only the chats of the open workspace. Looked at in light, dark and a phone's width, against the fake LM Studio only.

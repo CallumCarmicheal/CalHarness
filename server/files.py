@@ -348,7 +348,7 @@ def write_file(mounts: list[dict[str, Any]], tool: str, args: dict[str, Any], se
         raise ToolError(f"{place.shown} could not be written: {error.strerror or error}") from None
     diff = difference(before, after, place.shown)
     added, gone = (sum(line.startswith(s) for line in diff.split("\n")) for s in "+-")
-    return ToolResult(f"{'Changed' if old is not None else 'Made'} {place.shown}: lines added: {added}, removed: {gone}.", data={"diff": diff, "path": place.shown})
+    return ToolResult(f"{'Changed' if old is not None else 'Created'} {place.shown}: lines added: {added}, removed: {gone}.", data={"diff": diff, "path": place.shown})
 
 
 # --- commands -------------------------------------------------------------
@@ -476,7 +476,7 @@ class Files:
         if call.tool in ("write", "edit"):
             place, old, before, after = await asyncio.to_thread(planned, mounts, call.tool, call.args)
             careful = _live(place) or _secret(place)
-            text = f"{'Change' if old is not None else 'Make'} {place.shown}?" + (" Other programs may run or trust what is in this file." if careful else "")
+            text = f"{'Change' if old is not None else 'Create'} {place.shown}?" + (" Other programs may run or trust what is in this file." if careful else "")
             keep = {"seen": f"{place.path}\n{_mark(old)}"}
             return Ask(text, kind="change", details=[place.path.as_posix()], diff=await asyncio.to_thread(difference, before, after, place.shown), keep=keep, always=not careful, needed=careful)
         if call.tool in ("read", "search") and call.args.get("path") and _secret(place := resolve(mounts, call.args["path"])):

@@ -3,7 +3,7 @@ import { LibraryContext } from "./LibraryView";
 import type { Attachment } from "./types";
 import { IconButton, Picture } from "./ui";
 
-const size = ({ text, size }: { text: string; size?: number }) => { if (size) return `${size.toLocaleString()} characters`; const lines = text.split("\n").length; return `${text.length.toLocaleString()} characters${lines > 1 ? ` in ${lines.toLocaleString()} lines` : ""}`; };
+const size = ({ text, size }: { text: string; size?: number }) => { if (size) return `${size.toLocaleString()} characters`; const lines = text.split("\n").length; return `${text.length.toLocaleString()} character${text.length === 1 ? "" : "s"}${lines > 1 ? ` in ${lines.toLocaleString()} lines` : ""}`; };
 
 /** Files on a message, or waiting to be sent when `onRemove` is given. */
 export function Attachments({ files, onRemove, onPutBack }: { files: Attachment[]; onRemove?: (index: number) => void; /** Turns a text file into ordinary text of the message. */ onPutBack?: (index: number) => void }) {

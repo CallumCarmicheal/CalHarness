@@ -614,8 +614,8 @@ export function App() {
               </>
             )}
             <h1>{state?.chat.title ?? (loading ? "" : temporary ? "New temporary chat" : "New chat")}</h1>
-            {nowAt && !mother && <button type="button" className="from-chat" title={state ? "Move this chat" : "Where the new chat goes. Click to sort it nowhere."} onClick={() => (state ? setPlacing({ chat: state.chat }) : setNewPlace(null))}><Icon name="folder" size={14} />{nowAt}</button>}
-            {mother && <button type="button" className="from-chat" title="An agent that works for this chat" onClick={() => open(mother.id)}><Icon name="robot" size={14} />Agent of {mother.title}</button>}
+            {nowAt && !mother && <button type="button" className="from-chat" title={state ? "Move this chat" : "Where the new chat goes. Click to sort it nowhere."} onClick={() => (state ? setPlacing({ chat: state.chat }) : setNewPlace(null))}><Icon name="folder" size={14} /><span>{nowAt}</span></button>}
+            {mother && <button type="button" className="from-chat" title="An agent that works for this chat" onClick={() => open(mother.id)}><Icon name="robot" size={14} /><span>Agent of {mother.title}</span></button>}
             {state?.chat.temporary && <span className="unsaved" title="This chat is gone when CalHarness closes"><Icon name="ghost" size={14} />Not saved<button type="button" disabled={running} onClick={() => void keepChat(state.chat.id)}>Keep</button></span>}
             {!chatId && <IconButton icon="ghost" size={17} label="Temporary chat, not saved" className="ghost" aria-pressed={temporary} onClick={() => { setTemporary(!temporary); document.getElementById("composer")?.focus(); }} />}
             {state && <Menu icon="more" label="Chat menu" size={18} items={[
@@ -658,7 +658,7 @@ export function App() {
                 <Suggestions items={path.at(-1)!.suggestions!} onSend={(text) => void send(text, [])} onEdit={composerText} />
               )}
               {!path.length && !loading && (
-                <Welcome temporary={temporary} chats={chats} model={status?.connected ? activeModel : undefined} onPick={composerText} onOpen={(id) => void openHit(id)} />
+                <Welcome temporary={temporary} chats={chats.filter((c) => !workspace || c.workspace_id === workspace.id)} model={status?.connected ? activeModel : undefined} onPick={composerText} onOpen={(id) => void openHit(id)} />
               )}
             </div>
           </div>

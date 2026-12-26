@@ -43,6 +43,9 @@ def test_workspaces(page, client):
     page.get_by_role("button", name="Close", exact=True).click()
     expect(side.locator(".workspace-button")).to_contain_text("Work")
     expect(side.locator("li")).to_have_count(0)
+    # The first page offers only the chats of this workspace.
+    expect(page.get_by_role("heading", name="What would you like to do?")).to_be_visible()
+    expect(page.locator(".welcome .recent")).to_have_count(0)
     # Moved by the menu.
     side.locator(".workspace-button").click()
     page.get_by_role("menuitemradio", name="My chats").click()
@@ -75,6 +78,11 @@ def test_a_folder_to_work_in(page, client, tmp_path):
     box.get_by_role("radio", name="Also run commands").click()
     expect(box.get_by_text("You are asked about every command")).to_be_visible()
     page.screenshot(path=SHOTS / "workspace-settings.png")
+    # The way out stays in sight in a low window.
+    page.set_viewport_size({"width": 1500, "height": 420})
+    box.get_by_role("heading", name="System prompt").scroll_into_view_if_needed()
+    expect(box.get_by_role("button", name="Close", exact=True)).to_be_in_viewport(ratio=1)
+    page.set_viewport_size({"width": 1500, "height": 950})
     box.get_by_role("button", name="Close", exact=True).click()
     side.get_by_role("button", name="Garden", exact=True).hover()
     side.get_by_role("button", name="New chat in Garden").click()
@@ -87,6 +95,9 @@ def test_a_folder_to_work_in(page, client, tmp_path):
     expect(ask).to_have_count(0)
     assert (root / "plan.txt").read_bytes() == b"Roses\nDaisies\nLilies\n"
     expect(page.get_by_role("button", name="Stop")).to_have_count(0)
+    done = last(page).get_by_role("region", name="Tool call: edit")
+    expect(done.locator(".brief")).to_have_text("Garden/plan.txt")
+    expect(done.locator(".line-counts")).to_have_text("+1 −1")
     say(page, call("files__run", command="echo grown"))
     expect(page.locator(".ask-command")).to_have_text("echo grown")
     expect(page.locator(".tool-ask .ask-always")).to_have_count(0)

@@ -26,7 +26,7 @@ export const ATTACH = "calharness:attach";
 const nameOf = (path: string) => path.split("/").pop()!;
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 const below = (path: string, folder: string) => !folder || path.toLowerCase().startsWith(`${folder.toLowerCase()}/`);
-const sizeOf = (i: { kind: string; size: number }) => (i.kind === "image" ? `${Math.ceil(i.size / 1024).toLocaleString()} KB` : `${i.size.toLocaleString()} characters`);
+const sizeOf = (i: { kind: string; size: number }) => (i.kind === "image" ? `${Math.ceil(i.size / 1024).toLocaleString()} KB` : `${i.size.toLocaleString()} character${i.size === 1 ? "" : "s"}`);
 const plural = (n: number, what: string) => `${n.toLocaleString()} ${what}${n === 1 ? "" : "s"}`;
 
 type Props = {

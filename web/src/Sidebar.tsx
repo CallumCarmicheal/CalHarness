@@ -64,7 +64,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
     if (value.trim() && value.trim() !== chat.title) onRename(chat, value.trim());
   };
   const row = ({ chat, inner }: { chat: Chat; inner: boolean }, deep = 0) => (
-          <li key={chat.id} className={`${chat.id === current ? "current" : ""} ${inner ? "agent" : ""}`} style={deep ? { marginLeft: deep * 14 + (inner ? 16 : 0) } : undefined} {...cardOf(chat)}
+          <li key={chat.id} className={`${chat.id === current ? "current" : ""} ${inner ? "agent" : ""} ${deep ? "in-place" : ""}`} style={deep ? { marginLeft: deep * 14 + (inner ? 16 : 0) } : undefined} {...cardOf(chat)}
             draggable={!inner && renaming !== chat.id} onDragStart={(e) => { hideCard(); e.dataTransfer.setData("application/x-chat", chat.id); e.dataTransfer.effectAllowed = "move"; }} onContextMenu={(e) => { hideCard(); openMenu(e, [
             { label: "Open", icon: "chats", onSelect: () => onOpen(chat.id) },
             chat.temporary ? { label: "Keep this chat", icon: "save", onSelect: () => onKeep(chat) } : { label: chat.pinned ? "Unpin" : "Pin", icon: "pin", onSelect: () => onPin(chat) },

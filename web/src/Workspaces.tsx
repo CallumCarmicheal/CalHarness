@@ -63,7 +63,7 @@ export function WorkspaceDialog({ workspace, general, onWorkspaces, onConfirm, o
           <ul className="mounts">
             {workspace.mounts.map((m) => (
               <li key={m.id}>
-                <div><Icon name="folder" size={16} /><Input aria-label={`Name of ${m.name}`} maxLength={100} value={m.name} onSave={(name) => now("PATCH", `/mounts/${m.id}`, { name })} />
+                <div><Icon name="disk" size={16} /><Input aria-label={`Name of ${m.name}`} maxLength={100} value={m.name} onSave={(name) => now("PATCH", `/mounts/${m.id}`, { name })} />
                   <IconButton icon="trash" size={15} label={`Take ${m.name} out of the workspace`} onClick={() => onConfirm({
                     title: `Take ${m.name} out?`, action: "Take out", text: "The chats sorted under it move to the other chats. Nothing in the folder itself changes.", run: () => now("DELETE", `/mounts/${m.id}`),
                   })} /></div>

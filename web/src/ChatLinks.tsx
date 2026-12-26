@@ -28,7 +28,7 @@ export function LinkedChats({ parts }: { parts: ToolPart[] }) {
 /** Above a message that the model in another chat wrote. */
 export function FromChat({ from }: { from: NonNullable<ContextPart["from"]> }) {
   const { open } = useContext(ChatsContext);
-  return <button type="button" className="from-chat" title={`Open ${from.title}`} onClick={() => open(from.chat)}><Icon name={from.kind === "agent" ? "robot" : "chats"} size={14} />{from.kind === "agent" ? "Task from" : "From"} {from.title}</button>;
+  return <button type="button" className="from-chat" title={`Open ${from.title}`} onClick={() => open(from.chat)}><Icon name={from.kind === "agent" ? "robot" : "chats"} size={14} /><span>{from.kind === "agent" ? "Task from" : "From"} {from.title}</span></button>;
 }
 
 /** Chats in the order of the list, with agents below the chat they work for. Those of other chats only show while they matter. */
