@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { save } from "./dataMenu";
 import { Icon, type IconName } from "./icons";
-import type { Gpu, MonitorPoint, MonitorState, RequestRow, RunningCall } from "./types";
+import { kwh, money, ownCurrency, usedIn } from "./money";
+import type { Energy, Gpu, MonitorPoint, MonitorState, RequestRow, RunningCall } from "./types";
+import type { Settings } from "./types";
 import { Choice, IconButton } from "./ui";
 
 const POINTS = 180, SHORT = 8;
@@ -19,7 +21,9 @@ const most = (values: (number | null | undefined)[]) => { const known = values.f
 /** Our own replies. Small questions in the background say nothing about the chat they belong to. */
 const isMain = (r: RequestRow) => r.what !== null && !["Title", "Suggestions", "Summary"].includes(r.what);
 
-type Live = MonitorState & { points: MonitorPoint[]; rows: RequestRow[] };
+type Live = Omit<MonitorState, "energy"> & { points: MonitorPoint[]; rows: RequestRow[]; /** Null when the server is from before it was measured. */ energy: Energy | null };
+/** What the user pays for electricity. */
+type Price = { perKwh: number; currency: string };
 
 /** The server only measures while this is open. */
 function useMonitor() {
@@ -32,7 +36,7 @@ function useMonitor() {
     source.onmessage = ({ data }) => {
       const next = JSON.parse(data) as MonitorState;
       setLive((old) => ({
-        ...next, hardware: next.hardware ?? old?.hardware ?? null, rows: next.rows ?? old?.rows ?? [],
+        ...next, hardware: next.hardware ?? old?.hardware ?? null, rows: next.rows ?? old?.rows ?? [], energy: next.energy ?? old?.energy ?? null,
         points: next.history ?? [...(old?.points ?? []), next.point].slice(-POINTS),
       }));
     };
@@ -122,13 +126,16 @@ function tiles(live: Live, card: number | null): Tile[] {
 
 const STATES: Record<MonitorState["state"], string> = { idle: "Idle", reading: "Reading", generating: "Generating", queued: "Queued", error: "Error" };
 const PHASES: Record<string, string> = { waiting: "Waiting", thinking: "Thinking", writing: "Writing", "calling a tool": "Calling a tool" };
-const nameOf = (what: string | null) => what ?? "Another app";
+/** A request of our own has a name. LM Studio's log does not say which program sent the others. */
+const From = ({ what }: { what: string | null }) => (what !== null ? <>{what}</> : (
+  <span className="foreign" title="LM Studio's log has this request, but this CalHarness did not send it. It can also be from before CalHarness kept this list."><Icon name="link" size={13} />Another app<small>not from CalHarness</small></span>
+));
 
 function Running({ call: c }: { call: RunningCall }) {
   const part = c.reading ? c.reading.read / c.reading.total : null;
   return (
-    <li>
-      <div><b>{nameOf(c.what)}</b><span>{c.reading ? "Reading the prompt" : PHASES[c.phase] ?? c.phase}</span>
+    <li className={c.what === null ? "other" : ""}>
+      <div><b><From what={c.what} /></b><span>{c.reading ? "Reading the prompt" : PHASES[c.phase] ?? c.phase}</span>
         <span className="right">{c.reading ? `${k(c.reading.read)} of ${k(c.reading.total)} tokens · about ${n(Math.ceil(c.reading.seconds_left))} s left`
           : [c.tokens ? `${n(c.tokens)} tokens` : "", c.speed ? `${speed(c.speed)} tok/s` : "", duration(c.seconds)].filter(Boolean).join(" · ")}</span></div>
       <div className={`bar ${part === null ? "busy" : ""}`}><i style={{ width: part === null ? undefined : `${part * 100}%` }} /></div>
@@ -176,12 +183,33 @@ function ContextCard({ live }: { live: Live }) {
   );
 }
 
+const SPANS = { Today: 1, "7 days": 7, "30 days": 30, "All time": Infinity };
+
+/** What our own replies used, and what that cost. */
+function EnergyCard({ energy, price, onPrice }: { energy: Energy; price: Price; onPrice: () => void }) {
+  const all = usedIn(energy, Infinity);
+  const since = Object.keys(energy).sort()[0];
+  const cost = (wh: number) => money((wh / 1000) * price.perKwh, price.currency);
+  return (
+    <section className="card energy">
+      <header><h3><Icon name="plug" size={15} />Electricity for your replies</h3>
+        <button type="button" className="link" onClick={onPrice}>{price.perKwh ? `${money(price.perKwh, price.currency)} per kWh` : "Set a price per kWh"}</button></header>
+      <dl>{Object.entries(SPANS).map(([name, days]) => {
+        const used = usedIn(energy, days);
+        return <div key={name}><dt>{name}</dt><dd>{price.perKwh ? cost(used.wh) : kwh(used.wh)}</dd><small>{price.perKwh ? `${kwh(used.wh)} · ` : ""}{n(used.requests)} {used.requests === 1 ? "request" : "requests"}</small></div>;
+      })}</dl>
+      <p className="hint">{all.tokens > 0 && price.perKwh > 0 && `About ${cost((all.wh / all.tokens) * 1e6)} per million tokens written. `}
+        {since ? `Counted since ${new Date(`${since}T12:00`).toLocaleDateString()}, for the graphics card only.` : "Counted from now on, for the graphics card only."}</p>
+    </section>
+  );
+}
+
 const STATUS: Record<RequestRow["status"], string> = { done: "Done", stopped: "Stopped", error: "Failed" };
 const or = <T,>(value: T | null, show: (v: T) => ReactNode) => (value === null ? <span className="none">–</span> : show(value));
 
-function Requests({ rows: every, detailed, log }: { rows: RequestRow[]; detailed: boolean; log: boolean }) {
+function Requests({ rows: every, detailed, log, price, others, onOthers }: { price: Price; others: boolean; onOthers: (on: boolean) => void; rows: RequestRow[]; detailed: boolean; log: boolean }) {
   const [all, setAll] = useState(false);
-  const [others, setOthers] = useState(() => localStorage.getItem("monitor-others") === "yes");
+  const measured = every.some((r) => r.wh != null);
   const mine = every.filter((r) => r.what !== null);
   const rows = others ? every : mine;
   const shown = all ? rows : rows.slice(0, detailed ? 2 * SHORT : SHORT);
@@ -189,16 +217,16 @@ function Requests({ rows: every, detailed, log }: { rows: RequestRow[]; detailed
     <section className="card requests">
       <header><h3>Recent requests</h3>
         {every.length > mine.length && (
-          <label className="others"><input type="checkbox" checked={others} onChange={(e) => { setOthers(e.target.checked); localStorage.setItem("monitor-others", e.target.checked ? "yes" : ""); }} />Also from other apps ({every.length - mine.length})</label>
+          <label className="others"><input type="checkbox" checked={others} onChange={(e) => onOthers(e.target.checked)} />Also from other apps ({every.length - mine.length})</label>
         )}
         <span className="space" />{rows.length > shown.length || all ? <button type="button" className="link" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all (${rows.length})`}</button> : null}</header>
       {!rows.length ? <p className="calm">None yet.</p> : (
         <div className="table-scroll" tabIndex={0}><table>
-          <thead><tr><th>Time</th><th>From</th><th>Status</th><th>Prompt</th><th>Reused</th><th>Output</th><th>Tok/s</th>{detailed && <><th>Reading tok/s</th><th>Drafts accepted</th></>}<th>Duration</th>{detailed && <th className="model">Model</th>}</tr></thead>
+          <thead><tr><th>Time</th><th>From</th><th>Status</th><th>Prompt</th><th>Reused</th><th>Output</th><th>Tok/s</th>{detailed && <><th>Reading tok/s</th><th>Drafts accepted</th></>}<th>Duration</th>{measured && <th>{price.perKwh ? "Cost" : "Energy"}</th>}{detailed && <th className="model">Model</th>}</tr></thead>
           <tbody>{shown.map((r) => (
-            <tr key={r.id}>
+            <tr key={r.id} className={r.what === null ? "other" : ""}>
               <td>{new Date(r.ended * 1000).toLocaleTimeString()}</td>
-              <td>{r.what ?? <span className="none" title="LM Studio's log has this request, but this CalHarness did not send it. It can also be from before CalHarness kept this list.">Another app</span>}</td>
+              <td><From what={r.what} /></td>
               <td><span className={`status ${r.status}`}><i />{STATUS[r.status]}</span></td>
               <td>{or(r.prompt, (v) => n(v))}</td>
               <td>{or(r.reused, (v) => <>{n(v)}{!!r.prompt && <small> {n((v / r.prompt) * 100)}%</small>}</>)}</td>
@@ -206,6 +234,7 @@ function Requests({ rows: every, detailed, log }: { rows: RequestRow[]; detailed
               <td>{or(r.speed, speed)}</td>
               {detailed && <><td>{or(r.read_speed, (v) => n(v))}</td><td>{r.drafted ? `${n((r.accepted! / r.drafted) * 100)}%` : <span className="none">–</span>}</td></>}
               <td>{or(r.seconds, duration)}</td>
+              {measured && <td title={r.wh != null ? kwh(r.wh) : undefined}>{or(r.wh ?? null, (wh) => (price.perKwh ? money((wh / 1000) * price.perKwh, price.currency) : kwh(wh)))}</td>}
               {detailed && <td className="model">{r.model || <span className="none">–</span>}</td>}
             </tr>
           ))}</tbody>
@@ -239,17 +268,19 @@ function Loaded({ models }: { models: Live["models"] }) {
   );
 }
 
-export function MonitorPage({ onChats }: { /** Shows the hidden chat list. */ onChats?: () => void }) {
+export function MonitorPage({ onChats, onPrice, settings }: { onPrice: () => void; settings: Settings | null; /** Shows the hidden chat list. */ onChats?: () => void }) {
   const { live, online } = useMonitor();
   const [mode, setMode] = useState<"overview" | "detailed">(() => (localStorage.getItem("monitor") === "detailed" ? "detailed" : "overview"));
   const [card, setCard] = useState<number | null>(null);
+  const [others, setOthers] = useState(() => localStorage.getItem("monitor-others") !== "no");
   const shown = useMemo(() => live && tiles(live, card), [live, card]);
   if (!live || !shown) return <div className="monitor"><p className="calm">{online ? "Measuring…" : "CalHarness is not responding. Reconnecting…"}</p></div>;
   const gpus = live.hardware?.gpus ?? [];
+  const price: Price = { perKwh: settings?.energy_price ?? 0, currency: settings?.energy_currency || ownCurrency() };
   const now = sum(live.running.map((r) => r.speed));
   const snapshot = () => {
-    const { points, rows, models, hardware, state, running, queued, cache } = live;
-    save(new Blob([JSON.stringify({ taken: new Date().toISOString(), state, queued, running, hardware, cache, models, requests: rows, points }, null, 2)], { type: "application/json" }),
+    const { points, rows, models, hardware, state, running, queued, cache, energy } = live;
+    save(new Blob([JSON.stringify({ taken: new Date().toISOString(), state, queued, running, hardware, cache, models, requests: rows, energy, price, points }, null, 2)], { type: "application/json" }),
       `monitor-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.json`);
   };
   return (
@@ -275,7 +306,8 @@ export function MonitorPage({ onChats }: { /** Shows the hidden chat list. */ on
           <div className="tiles">{shown.filter((t) => mode === "detailed" || t.id !== "ram").map((t) => <TileCard key={t.id} {...t} tall={mode === "detailed"} />)}</div>
         </div>
         {mode === "detailed" && <Loaded models={live.models} />}
-        <Requests rows={live.rows} detailed={mode === "detailed"} log={live.log} />
+        {live.energy && (gpus.length > 0 || Object.keys(live.energy).length > 0) && <EnergyCard energy={live.energy} price={price} onPrice={onPrice} />}
+        <Requests others={others} onOthers={(on) => { setOthers(on); localStorage.setItem("monitor-others", on ? "yes" : "no"); }} price={price} rows={live.rows} detailed={mode === "detailed"} log={live.log} />
       </div>
     </div>
   );

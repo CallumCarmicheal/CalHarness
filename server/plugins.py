@@ -42,10 +42,10 @@ class Block:
 
 @dataclass
 class Job:
-    """What a plugin gets when a button is pressed."""
+    """What a plugin gets when a button is pressed or a command is picked."""
 
-    action: str
-    block: Block
+    action: str  # The id of the button or the command.
+    block: Block  # For a command, its text is what the user typed and it has no label.
     after: list[Block]  # The plugin's other blocks that follow, up to the next one with the same label.
     settings: dict[str, Any]
 
@@ -89,6 +89,14 @@ class Plugin:
                     raise PluginError("each action needs an id and a label")
                 if not isinstance(a.get("review", ""), str):
                     raise PluginError("the review of an action is what to ask the model, as text")
+
+        seen = set()
+        for cmd in manifest.get("commands", []):
+            if not isinstance(cmd["id"], str) or not isinstance(cmd["label"], str) or cmd["id"] in seen:
+                raise PluginError("each command needs an id of its own and a label")
+            if not all(isinstance(cmd.get(k, ""), str) for k in ("hint", "running", "placeholder", "review")) or not isinstance(cmd.get("input", False), bool):
+                raise PluginError(f"the command {cmd['id']} has a value of the wrong kind")
+            seen.add(cmd["id"])
 
     @property
     def name(self) -> str:
@@ -205,7 +213,7 @@ class Plugins:
                 "id": p.id, "name": p.name, "description": str(p.manifest.get("description", "")), "bundled": p.bundled,
                 "enabled": self.enabled(p.id, chat), "ready": self.ready(p, chat), "error": p.error,
                 "settings": p.manifest.get("settings", []), "values": self.values(p, chat), "own": self._own(chat).get(p.id, {}),
-                "blocks": p.manifest.get("blocks", []),
+                "blocks": p.manifest.get("blocks", []), "commands": p.manifest.get("commands", []),
             } for p in self.all.values()],
         }
 
@@ -265,9 +273,29 @@ class Plugins:
         if not action or not self.ready(plugin, chat):
             raise PluginError("This plugin is not ready.")
         block, after = find_blocks(plugin, message, label, text)
-        job = Job(action_id, block, after, self.values(plugin, chat))
+        await self._begin(plugin, action, Job(action_id, block, after, self.values(plugin, chat)), message)
+
+    async def command(self, chat_id: str, plugin_id: str, command_id: str, text: str) -> None:
+        """Like a button, but picked in the command palette. What it makes goes below the last reply."""
+        plugin = self.all.get(plugin_id)
+        command = next((c for c in plugin.manifest.get("commands", []) if c["id"] == command_id), None) if plugin else None
+
+        def read(c):
+            chat = store.get_chat(c, chat_id)
+            return chat, store.get_message(c, chat["active_leaf_id"]) if chat["active_leaf_id"] else None
+
+        chat, message = await self.db.run(read)
+        if not command or not self.ready(plugin, chat):
+            raise PluginError("This plugin is not ready.")
+        if command.get("input") and not text.strip():
+            raise PluginError("This command needs a text.")
+        if not message or message["role"] != "assistant" or message["status"] == "streaming":
+            raise PluginError("The result goes below a finished reply, and this chat does not end with one.")
+        await self._begin(plugin, command, Job(command_id, Block("", text), [], self.values(plugin, chat)), message)
+
+    async def _begin(self, plugin: Plugin, action: dict[str, Any], job: Job, message: dict[str, Any]) -> None:
         extra = {
-            "id": store.new_id(), "plugin": plugin_id, "title": action.get("running") or plugin.name, "label": label,
+            "id": store.new_id(), "plugin": plugin.id, "title": action.get("running") or plugin.name, "label": job.block.label or action["label"],
             "status": "running", "note": "", "images": [], "data": {}, "shared": bool(action.get("review")), "started": store.now(),
         }
         await self._save(message, extra)

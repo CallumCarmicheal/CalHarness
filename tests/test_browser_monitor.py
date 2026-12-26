@@ -34,6 +34,7 @@ def test_first_page(page, client):
 
 
 def test_monitor_page(page, client, tmp_path):
+    client.served.app.state.api.monitor.hardware.power = lambda: 300.0
     log = EngineLog(tmp_path / "lm-studio")
     log.start(3, reused=9000)
     log.end(3, 12000, 3000, 800)
@@ -50,10 +51,31 @@ def test_monitor_page(page, client, tmp_path):
     monitor = page.locator(".monitor")
     expect(monitor.get_by_role("status")).to_contain_text("Reading")
     expect(monitor.locator(".state")).to_contain_text("Reading the prompt")
-    expect(monitor.locator(".requests tbody tr")).to_have_count(1, timeout=12000)
+    pill, dot = monitor.get_by_role("status").bounding_box(), monitor.locator(".monitor-head .pill i").bounding_box()
+    assert pill["height"] < 40 and pill["width"] < 220 and abs(dot["y"] + dot["height"] / 2 - pill["y"] - pill["height"] / 2) < 2
+    # What other programs ask looks different.
+    log.start(90)
+    log.progress(90, 40000, 0.5, 900)
+    expect(monitor.locator(".state li.other")).to_contain_text("not from CalHarness")
+    expect(monitor.locator(".state li:not(.other)")).to_have_count(1)
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "monitor-reading.png")
+    log.end(90, 80000, 80000, 10)
+    expect(monitor.locator(".requests tbody tr")).to_have_count(3, timeout=12000)
+    expect(monitor.locator(".requests tr.other")).to_have_count(2)
+    monitor.get_by_label("Also from other apps").uncheck()
+    expect(monitor.locator(".requests tbody tr")).to_have_count(1)
     monitor.get_by_label("Also from other apps").check()
-    expect(monitor.locator(".requests tbody tr")).to_have_count(2)
     expect(monitor.locator(".requests")).to_contain_text("Reply")
+    expect(monitor.locator(".energy")).to_contain_text("Electricity for your replies")
+    monitor.get_by_role("button", name="Set a price per kWh").click()
+    field = page.get_by_role("dialog", name="Settings").get_by_label("Electricity price per kWh")
+    expect(field).to_be_focused()
+    field.fill("0.27")
+    field.press("Enter")
+    page.get_by_role("dialog", name="Settings").get_by_label("Currency").select_option("GBP")
+    page.keyboard.press("Escape")
+    expect(monitor.locator(".energy")).to_contain_text("£0.27 per kWh")
     expect(monitor.locator("[data-tile=cpu] .number")).to_contain_text("%")
     page.wait_for_timeout(5000)
     box = monitor.locator("[data-tile=cpu] .line").bounding_box()
@@ -69,7 +91,7 @@ def test_monitor_page(page, client, tmp_path):
     with page.expect_download() as download:
         monitor.get_by_role("button", name="Save snapshot").click()
     saved = json.loads(open(download.value.path(), encoding="utf-8").read())
-    assert len(saved["requests"]) == 2 and saved["points"] and saved["hardware"]["cpu"]
+    assert len(saved["requests"]) == 3 and saved["points"] and saved["hardware"]["cpu"]
     for width in (430, 1000):
         page.set_viewport_size({"width": width, "height": 850})
         page.wait_for_timeout(200)

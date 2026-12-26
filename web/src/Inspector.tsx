@@ -41,10 +41,10 @@ export function Inspector({ view, onClose, onPopOut, children }: { view: View; o
   );
 }
 
-export function Rail({ view, visual, monitor, queued, onView, onVisual, onSettings, onMonitor }: {
+export function Rail({ view, visual, monitor, queued, onView, onVisual, onSettings, onMonitor, onPalette }: {
   view: View | "visual" | null; visual: boolean; onView: (view: View | null) => void; onVisual: () => void; onSettings: () => void;
   /** How many messages wait. Without any, the queue has no button. */ queued: number;
-  /** The monitor page is open. */ monitor: boolean; onMonitor: () => void;
+  /** The monitor page is open. */ monitor: boolean; onMonitor: () => void; onPalette: () => void;
 }) {
   const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "queue" || queued > 0 || view === "queue"));
   // On a phone the strip would take width from the chat, so it is one button in the top bar.
@@ -56,6 +56,7 @@ export function Rail({ view, visual, monitor, queued, onView, onVisual, onSettin
           ...views.map((id) => ({ label: id === "queue" ? `Queue (${queued})` : VIEWS[id].title, icon: VIEWS[id].icon, onSelect: () => onView(!monitor && view === id ? null : id) })),
           "line",
           { label: monitor ? "Close the monitor" : "Monitor", icon: "pulse", onSelect: onMonitor },
+          { label: "Commands", icon: "search", onSelect: onPalette },
           { label: "Settings", icon: "gear", onSelect: onSettings },
         ]} />
       </div>
@@ -67,7 +68,8 @@ export function Rail({ view, visual, monitor, queued, onView, onVisual, onSettin
       {views.map((id) => (
         <IconButton key={id} icon={VIEWS[id].icon} size={18} label={VIEWS[id].title} aria-pressed={!monitor && view === id} onClick={() => onView(view === id ? null : id)} />
       ))}
-      <IconButton icon="pulse" size={18} label="Monitor" className="apart" aria-pressed={monitor} onClick={onMonitor} />
+      <IconButton icon="search" size={18} label="Commands (Ctrl+Shift+P)" className="apart" onClick={onPalette} />
+      <IconButton icon="pulse" size={18} label="Monitor" aria-pressed={monitor} onClick={onMonitor} />
       <IconButton icon="gear" size={18} label="Settings" aria-pressed={!monitor && view === "settings"} onClick={onSettings} />
     </div>
   );

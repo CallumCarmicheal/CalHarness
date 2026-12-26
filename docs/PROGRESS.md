@@ -35,3 +35,7 @@
   settings, layout for phones, "New · Seen 3 days ago", the monitor shows only our own requests unless asked,
   a setting for how long a thought must be to get a summary, and number settings that stay in their range, with a bar to drag. Tested against the fake
   LM Studio. **Not tried: a real phone (only a small window), and the queue on the real model.**
+- [x] Eighth round (26 Dec 2026): marks beside the chat to jump between messages, switches for servers and single tools (for all chats and for one),
+  command palette with VS Code's shortcuts and prefixes and commands from plugins, cost of electricity in the monitor, a card with a recap in the chat list,
+  a context meter that moves while a reply is written, a quieter queue button, and requests of other programs set apart in the monitor.
+  The recap and the context limit were tried on the real model (see NOTES.md). **Not tried: the rest on the real model, and a real Forge.**

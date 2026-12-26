@@ -39,6 +39,7 @@ export type Plugin = {
   id: string; name: string; description: string; bundled: boolean; enabled: boolean; ready: boolean; error: string;
   settings: PluginSetting[]; values: Record<string, unknown>; /** What the asked chat changes. */ own: { enabled?: boolean; settings?: Record<string, unknown> };
   blocks: { labels: string[]; title?: string; actions?: { id: string; label: string; hint?: string }[] }[];
+  commands: { id: string; label: string; hint?: string; /** It works on a text. */ input?: boolean; placeholder?: string }[];
 };
 export type PluginList = { folder: string; plugins: Plugin[] };
 
@@ -72,7 +73,12 @@ export type Message = {
   phase?: "waiting" | "thinking" | "writing" | "calling" | "approval" | "tool";
   /** While waiting: how far the model is with the prompt, and when that was. */
   reading?: Reading & { at: number };
+  /** How full the context is, while the reply is written. */
+  size?: LiveSize;
 };
+
+/** `exact` when LM Studio counted, which it does at the end of each step. */
+export type LiveSize = { tokens: number; exact: boolean; context_length: number | null; left_out: number };
 
 /** Measured in this one request, so the time left is no guess from earlier ones. */
 export type Reading = { read: number; total: number; reused: number; speed: number; seconds_left: number };
@@ -93,14 +99,14 @@ export type Chat = {
   updated_at: number;
   servers: string[] | null;
   /** General settings this chat changes for itself. */
-  overrides: Partial<Settings> & { plugins?: Record<string, object> };
+  overrides: Partial<Settings> & { plugins?: Record<string, object>; /** Server -> tools this chat leaves out. */ tools_off?: Record<string, string[]> };
   running?: boolean;
   needs_answer?: boolean;
 };
 
 export type Model = { id: string; name: string; loaded: boolean | null; context_length: number | null; vision?: boolean | null;
   /** How it is loaded. */ details?: { engine: string | null; architecture: string | null; size: number | null; quantization: string | null; config: Record<string, unknown> } | null };
-export type Status = { connected: boolean; models: Model[]; error: string | null };
+export type Status = { /** Of the region set in the system. */ currency?: string; connected: boolean; models: Model[]; error: string | null };
 
 export type Settings = {
   lmstudio_url: string;
@@ -120,6 +126,9 @@ export type Settings = {
   summary_model: string;
   summary_tokens: number;
   summary_min: number;
+  recaps: boolean;
+  energy_price: number;
+  energy_currency: string;
   appearance: object;
   max_steps: number;
   tool_timeout: number;
@@ -167,7 +176,7 @@ export type ChatContext = {
   options: Record<string, unknown>;
 };
 
-export type ChatSize = { tokens: number; context_length: number | null; room: number | null; left_out: number; scale: number;
+export type ChatSize = { /** A reply is being written, so this moves. */ live?: boolean; tokens: number; context_length: number | null; room: number | null; left_out: number; scale: number;
   groups: { name: string; tokens: number }[];
   last: { prompt_tokens: number | null; completion_tokens: number | null; tokens_per_second: number | null; time_to_first_token: number | null };
 };
@@ -179,6 +188,7 @@ export type ServerEvent =
   | { type: "delta"; message_id: string; index: number; kind: "text" | "reasoning"; text: string }
   | { type: "part"; message_id: string; index: number; part: Part }
   | { type: "phase"; message_id: string; phase: Message["phase"]; reading?: Reading }
+  | { type: "size"; message_id: string; size: LiveSize }
   | { type: "notice"; message_id: string; text: string }
   | { type: "deleted" };
 
@@ -199,10 +209,12 @@ export type MonitorPoint = {
 export type RunningCall = { what: string | null; phase: string; tokens: number | null; speed: number | null; seconds: number; reading: Reading | null };
 export type RequestRow = {
   id: string; ended: number; what: string | null; model: string; status: "done" | "stopped" | "error"; prompt: number | null; reused: number | null;
-  output: number | null; speed: number | null; read_speed: number | null; seconds: number | null; accepted: number | null; drafted: number | null;
+  output: number | null; speed: number | null; read_speed: number | null; seconds: number | null; accepted: number | null; drafted: number | null; /** Electricity, in watt-hours. */ wh?: number | null;
 };
+/** By local day, such as 2026-12-26. */
+export type Energy = Record<string, { wh: number; requests: number; tokens: number }>;
 export type MonitorState = {
   state: "idle" | "reading" | "generating" | "queued" | "error"; running: RunningCall[]; queued: number; hardware: Hardware | null; models: Model[];
   cache: { prompts: number; used: number; limit: number } | null; /** LM Studio's log is being read. */ log: boolean; point: MonitorPoint;
-  history?: MonitorPoint[]; rows?: RequestRow[];
+  history?: MonitorPoint[]; rows?: RequestRow[]; energy?: Energy;
 };

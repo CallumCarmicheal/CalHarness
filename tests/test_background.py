@@ -161,3 +161,41 @@ def test_follow_ups_are_asked_apart_from_a_chat_that_thinks(client, requests):
         time.sleep(0.02)
     asked = requests[-1]
     assert asked["reasoning_effort"] == "none" and "You said: third" in str(asked) and "first question" not in str(asked)
+
+
+def recap_of(client, chat):
+    deadline = time.time() + 5
+    while not (card := client.call("GET", f"/api/chats/{chat}/card"))["recap"]:
+        assert time.time() < deadline
+        time.sleep(0.02)
+    return card
+
+
+def test_recap_and_follow_ups_come_from_one_cached_request(client, requests):
+    client.call("PATCH", "/api/settings", {"suggestions": True, "recaps": True})
+    chat = client.new_chat("fake-restart")
+    reply = client.send(chat, "hello")
+    card = recap_of(client, chat)
+    assert card["recap"] == "The lamp was measured, and its colour is still open." and card["tokens"] > 0 and card["model"] == "fake-restart"
+    assert client.state(chat)["messages"][-1]["suggestions"] == ["What else can you do?", "Tell me more"]
+    first, asked = requests  # One request for both, and only its end is new.
+    assert asked["messages"][:len(first["messages"])] == first["messages"]
+    assert {k: v for k, v in asked.items() if k not in ("messages", "max_tokens")} == {k: v for k, v in first.items() if k not in ("messages", "max_tokens")}
+    client.call("PATCH", f"/api/messages/{reply}", {"texts": {"0": "changed"}})
+    card = client.call("GET", f"/api/chats/{chat}/card")
+    assert card["recap"] is None and card["text"] == "changed"
+
+
+def test_recap_alone(client, requests):
+    client.call("PATCH", "/api/settings", {"recaps": True})
+    chat = client.new_chat()  # This model thinks, so the question goes apart from the chat.
+    client.send(chat, "hello")
+    assert recap_of(client, chat)["recap"].startswith("The lamp")
+    assert "Suggest 3" not in str(requests[-1]) and client.state(chat)["messages"][-1]["suggestions"] is None
+    empty = client.call("GET", f"/api/chats/{client.new_chat()}/card")
+    assert empty == {"recap": None, "text": "", "model": None, "tokens": None}
+
+
+def test_split_recap():
+    assert suggestions.split("- **Recap:** One. Two.\n1. a\n2. b") == ("One. Two.", "1. a\n2. b")
+    assert suggestions.split("Recap:\nOne.\nx") == ("One.", "x") and suggestions.split("a\nb") == (None, "a\nb")

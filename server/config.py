@@ -52,6 +52,7 @@ DEFAULT_SETTINGS = {
     "lmstudio_token": "",
     "smart_titles": True,
     "suggestions": True,
+    "recaps": True,  # Where each chat stands, for the chat list.
     "summaries": True,
     "summary_model": "",  # Empty: the model that wrote the reply.
     "summary_tokens": 4000,
@@ -62,6 +63,8 @@ DEFAULT_SETTINGS = {
     "tool_result_limit": 30000,
     "monitor_log": True,
     "monitor_seconds": 1,
+    "energy_price": 0.0,  # Per kWh. 0 shows no cost.
+    "energy_currency": "",  # Such as EUR. Empty: as the browser's region.
 }
 
 # What a chat may set for itself, in `chats.overrides`. The system prompt, the model, visual replies and sampling

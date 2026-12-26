@@ -56,8 +56,15 @@ function filter(root: HTMLElement, query: string): Set<string> {
   return found;
 }
 
-/** Where the reader is, to go on at the same place in the other form. */
+/** Where the reader is, to go on at the same place in the other form. `start` is a section, or a section and a setting in it with a line break between. */
 export type Place = { start: string | null; scope: "general" | "chat" };
+
+/** Where a setting has its name, also for the command palette. */
+export const SETTING_NAMES = ":is(.field > span, .dial > label > span, .switch-row > label, .choice > legend)";
+function settingIn(root: HTMLElement, section: string, label: string): HTMLElement | null {
+  const names = [...root.querySelectorAll(`[data-section="${CSS.escape(section)}"] ${SETTING_NAMES}`)];
+  return names.find((el) => el.firstChild?.textContent?.trim() === label)?.parentElement ?? null;
+}
 
 /** All settings, as a large window or, `docked`, in the sidebar beside the chat. */
 export function SettingsDialog({ start, scope: first = "general", docked = false, onMove, onClose, settings, models, onSave, chat, onSaveChat, look, onLook, plugins, onPlugins, chatPlugins, onChatPlugins, onDock }: {
@@ -72,7 +79,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   const content = useRef<HTMLDivElement>(null);
   /** The section that was asked for. It stays the current one until the reader scrolls on their own. */
   const wanted = useRef<string | null>(start);
-  const [current, setCurrent] = useState<string>(start ?? (first === "chat" ? "Model and prompt" : "LM Studio connection"));
+  const [current, setCurrent] = useState<string>(start?.split("\n")[0] ?? (first === "chat" ? "Model and prompt" : "LM Studio connection"));
   const [scope, setScope] = useState<Place["scope"]>(first);
   const here = scope === "chat" && !!chat;
   const [query, setQuery] = useState("");
@@ -80,8 +87,14 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   const [error, setError] = useState("");
   useEffect(() => onMove?.({ start: current, scope: here ? "chat" : "general" }), [current, here]);
 
-  const goTo = useCallback((title: string, smooth: boolean) => {
+  const goTo = useCallback((place: string, smooth: boolean) => {
     const root = content.current!;
+    const [title, label] = place.split("\n");
+    if (label) {
+      const item = settingIn(root, title, label);
+      if (item) root.scrollTo({ top: item.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop - root.clientHeight / 3, behavior: "instant" });
+      return;
+    }
     const el = root.querySelector<HTMLElement>(`[data-section="${title}"], [data-part="${title}"]`);
     // Below the title that stays in view.
     const above = el?.dataset.part ? el.parentElement!.firstElementChild!.clientHeight : 0;
@@ -93,6 +106,16 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
     el.showModal();
     return () => el.close();
   }, []);
+  useEffect(() => {
+    const [title, label] = start?.split("\n") ?? [];
+    if (!label) return;
+    const item = settingIn(content.current!, title, label);
+    if (!item) return;
+    item.querySelector<HTMLElement>("input:checked, input, select, textarea, button")?.focus({ preventScroll: true });
+    item.classList.add("found-setting");
+    const timer = setTimeout(() => item.classList.remove("found-setting"), 2500);
+    return () => clearTimeout(timer);
+  }, [start]);
   useEffect(() => {
     const root = content.current!;
     const inner = root.firstElementChild!;
@@ -122,7 +145,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   useEffect(() => () => { if ("highlights" in CSS) CSS.highlights.delete("found"); }, []);
 
   const spy = () => {
-    if (wanted.current) return setCurrent(wanted.current);
+    if (wanted.current) return setCurrent(wanted.current.split("\n")[0]);
     const root = content.current!;
     const shown = [...root.querySelectorAll<HTMLElement>("[data-section]:not([hidden])")];
     const atEnd = root.scrollTop + root.clientHeight >= root.scrollHeight - 4 && root.scrollTop > 0;

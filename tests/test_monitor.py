@@ -135,3 +135,37 @@ def test_without_the_log(client, tmp_path):
     assert not event["log"] and [r["what"] for r in event["rows"]] == ["Reply"] and event["rows"][0]["reused"] is None
     assert event["state"] == "idle" and event["running"] == []
     client.call("PATCH", "/api/settings", {"monitor_seconds": 0}, expect=400)
+
+
+def test_electricity_is_measured_and_kept(client, start_app):
+    monitor = client.served.app.state.api.monitor
+    monitor.hardware.power = lambda: 360.0
+    chat = client.new_chat()
+    client.send(chat, "hold on please")
+    [row] = watch(client, lambda e: e.get("rows"))["rows"]
+    # 360 W is 0.1 Wh each second. The first moment passes before the first measurement.
+    assert 0.6 * row["seconds"] * 0.1 < row["wh"] <= row["seconds"] * 0.1 + 0.02
+    # Two at once share it, so together they cost no more than the time they took.
+    started = time.monotonic()
+    other = client.new_chat()
+    client.send(chat, "hold on again", wait=False)
+    client.send(other, "hold on too")
+    client.wait(chat)
+    took = time.monotonic() - started
+    event = watch(client, lambda e: len(e.get("rows", [])) == 3)
+    assert sum(r["wh"] for r in event["rows"][:2]) <= took * 0.1 + 0.01
+    [day] = event["energy"].values()
+    assert day["requests"] == 3 and day["tokens"] > 0 and abs(day["wh"] - sum(r["wh"] for r in event["rows"])) < 0.001
+    client.served.stop()
+    again = watch(start_app(), lambda e: e.get("rows"))
+    assert [round(d["wh"], 4) for d in again["energy"].values()] == [round(day["wh"], 4)]
+
+
+def test_without_a_power_meter_nothing_is_made_up(client):
+    client.served.app.state.api.monitor.hardware.power = lambda: None
+    client.send(client.new_chat(), "hello")
+    event = watch(client, lambda e: e.get("rows"))
+    assert event["rows"][0]["wh"] is None and event["energy"] == {}
+    for bad in ({"energy_price": -1}, {"energy_price": "1"}, {"energy_currency": "euro"}):
+        client.call("PATCH", "/api/settings", bad, expect=400)
+    assert client.call("PATCH", "/api/settings", {"energy_price": 1, "energy_currency": "GBP"})["energy_price"] == 1.0

@@ -307,3 +307,27 @@ def test_a_tool_result_can_be_edited(fake_server, requests):
     assert [m["content"] for m in requests[-1]["messages"] if m["role"] == "tool"] == ["right again"]
     edit("echo: wrong")
     assert "original" not in client.message(chat, reply)["parts"][at]
+
+
+def test_turning_a_tool_on_again_brings_back_its_permission(fake_server):
+    policy = lambda: {t["name"]: t["policy"] for t in fake_server.servers()["fake"]["tools"]}  # noqa: E731
+    allow(fake_server, "echo")
+    names = list(policy())
+    put = lambda value: fake_server.call("PUT", "/api/permissions", {"server": "fake", "tools": names, "policy": value})  # noqa: E731
+    put("deny")
+    put("deny")  # A second time must not forget it.
+    assert set(policy().values()) == {"deny"} and fake_server.servers()["fake"]["tokens"] == 0
+    put("on")
+    assert policy() == {**{n: "ask" for n in names}, "echo": "allow"}
+
+
+def test_tools_off_in_one_chat(fake_server, requests):
+    offered = lambda: [t["function"]["name"] for t in requests[-1].get("tools", [])]  # noqa: E731
+    chat = fake_server.new_chat()
+    fake_server.call("PATCH", f"/api/chats/{chat}", {"overrides": {"tools_off": {"fake": ["echo"]}}})
+    fake_server.send(chat, "hello")
+    assert offered() and "fake__echo" not in offered()
+    fake_server.send(fake_server.new_chat(), "hello")
+    assert "fake__echo" in offered()
+    fake_server.call("PATCH", f"/api/chats/{chat}", {"overrides": {"tools_off": {"fake": "echo"}}}, expect=400)
+    assert fake_server.call("PATCH", f"/api/chats/{chat}", {"overrides": {"tools_off": None}})["overrides"] == {}

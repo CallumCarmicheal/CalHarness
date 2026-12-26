@@ -104,6 +104,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
             <Switch label="Write “You” above them" checked={look.plainName} onChange={set("plainName")} />
           </>
         )}
+        <Switch label="Marks to jump between messages" hint="They stand at the left edge of the chat. Point at them to see all messages of a long chat, and pick one to go there." checked={look.jumpMarks} onChange={set("jumpMarks")} />
         <Switch label="Show the model's name below replies" checked={look.showModel} onChange={set("showModel")} />
         <Switch label="Show tokens and speed below replies" checked={look.showStats} onChange={set("showStats")} />
         <Choice label="Send with" options={SEND_KEYS} value={look.sendKey} onChange={set("sendKey")} />

@@ -184,3 +184,18 @@ def test_own_plugins(client, tmp_path):
     client.http.post(f"/api/messages/{message}/plugin", json={"plugin": "shout", "action": "go", "label": "shout", "text": "hey"}, headers={"Origin": client.base})
     time.sleep(0.3)
     assert client.message(chat, message)["extras"][0]["note"] == "HEY"
+
+
+def test_a_command_puts_its_result_below_the_last_reply(forged, forge):
+    chat, message = reply_with(forged, "hello")
+    run = lambda **b: forged.http.post(f"/api/chats/{chat}/command", json={"plugin": "forge", "command": "generate", "text": "a red boat", **b}, headers={"Origin": forged.base})  # noqa: E731
+    assert forged.call("GET", "/api/plugins")["plugins"][0]["commands"][0]["input"] is True
+    assert run(text=" ").status_code == run(command="nope").status_code == 400
+    assert run().status_code == 202
+    deadline = time.time() + 8
+    while (extra := (forged.message(chat, message)["extras"] or [{"status": "running"}])[-1])["status"] == "running" and time.time() < deadline:
+        time.sleep(0.02)
+    assert extra["status"] == "done" and len(extra["images"]) == 1
+    assert "a red boat" in forge.app.state.requests[-1]["prompt"]
+    empty = forged.new_chat()
+    assert forged.http.post(f"/api/chats/{empty}/command", json={"plugin": "forge", "command": "generate", "text": "x"}, headers={"Origin": forged.base}).status_code == 400

@@ -97,10 +97,17 @@ class Background:
             return store.settings_for(c, chat_id), store.get_chat(c, chat_id), store.path_to(c, message_id)
 
         settings, chat, path = await self.db.run(read)
-        if not settings["suggestions"] or not suggestions.wanted(path[-1]):
+        follow_ups, recap = settings["suggestions"] and suggestions.wanted(path[-1]), settings["recaps"] and suggestions.answered(path[-1])
+        if not follow_ups and not recap:
             return
-        if found := suggestions.clean(await self._ask_about(settings, chat, path, suggestions.ASK, suggestions.ask_about(path), "Suggestions")):
-            await self.db.run(store.update_message, message_id, suggestions=found)
+        what = suggestions.task(follow_ups, recap)
+        text = await self._ask_about(settings, chat, path, f"{what} {suggestions.END}", suggestions.ask_about(path, what), "Suggestions" if follow_ups else "Recap")
+        about, rest = suggestions.split(text)
+        if recap and not follow_ups:
+            about = about or summaries.clean(text, 320)
+        fields = {**({"recap": about} if recap and about else {}), **({"suggestions": found} if follow_ups and (found := suggestions.clean(rest)) else {})}
+        if fields:
+            await self.db.run(store.update_message, message_id, **fields)
             await self.agent.publish_state(chat_id)
 
     async def suggest_title(self, chat_id: str, avoid: list[str]) -> AsyncIterator[dict[str, Any]]:

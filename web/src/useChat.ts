@@ -65,6 +65,7 @@ export function useChat(chatId: string | null, handlers: Handlers) {
         else if (event.type === "part")
           patch(event.message_id, (m) => ({ ...m, parts: Object.assign([...m.parts], { [event.index]: event.part }) }));
         else if (event.type === "phase") patch(event.message_id, (m) => ({ ...m, phase: event.phase, reading: event.reading && { ...event.reading, at: Date.now() } }));
+        else if (event.type === "size") patch(event.message_id, (m) => ({ ...m, size: event.size }));
         else if (event.type === "notice") latest.current.onNotice(event.text);
         else if (event.type === "deleted") latest.current.onGone();
       };

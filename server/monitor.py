@@ -28,6 +28,7 @@ from .lmlog import LogReader, Task
 log = logging.getLogger("calharness")
 KEPT_POINTS, KEPT_ROWS = 180, 500
 LOG_EVERY = 0.2
+POWER_EVERY = 0.5
 ALIKE = 2.5  # How far an estimated size may be off and still be the same request.
 
 
@@ -45,6 +46,7 @@ class Call:
         self.task: Task | None = None
         self.phase, self.chunks, self.chars, self.usage = "waiting", 0, 0, {}
         self.ticks: deque[tuple[float, float]] = deque(maxlen=400)
+        self.joules: float | None = None
 
     @property
     def tokens(self) -> int:
@@ -83,6 +85,10 @@ class Monitor:
         self.version = 0
         self.save: Callable[[dict[str, Any]], Awaitable[None]] | None = None  # Set by the app.
         self._saving: set[asyncio.Task] = set()
+        self.energy: dict[str, dict[str, Any]] = {}  # Day -> {"wh", "requests", "tokens"}. Set by the app, as is the next one.
+        self.save_energy: Callable[[str, float, int], Awaitable[None]] | None = None
+        self._watts: float | None = None
+        self._charged = 0.0  # Until when the power was counted.
         self.queued, self.models, self._last_error = 0, [], 0.0
         self._watch_until = 0.0
         self._tasks: dict[str, asyncio.Task] = {}
@@ -90,12 +96,15 @@ class Monitor:
     # --- our own requests -------------------------------------------------
 
     def begin(self, what: str, body: dict[str, Any], notify: Callable[[dict], None] | None) -> Call:
+        self._charge()  # Until now it belonged to the others.
         call = Call(self, what, body, notify)
         self.calls[call.id] = call
+        self._keep("power", self._power_loop)
         self._read_log(2)
         return call
 
     def end(self, call: Call, status: str) -> None:
+        self._charge()
         self.calls.pop(call.id, None)
         self._read_log(2)  # The engine writes its timings just after the last word.
         now, usage = time.time(), call.usage
@@ -106,7 +115,10 @@ class Monitor:
             "output": usage.get("completion_tokens") or call.tokens, "reused": None, "read_speed": None, "seconds": round(time.monotonic() - call.since, 1),
             "speed": round((call.tokens - 1) / (time.monotonic() - call.first), 1) if call.first and call.tokens > 2 and time.monotonic() > call.first + 0.05 else None,
             "accepted": None, "drafted": None, "size": call.size, "logged": False,
+            "wh": round(call.joules / 3600, 5) if call.joules is not None else None,
         }
+        if row["wh"] is not None:
+            self._count_energy(row["wh"], row["output"])
         seen = next((r for r in reversed(self.rows) if r["what"] is None and self._same(row, r)), None)
         if seen:
             self.rows.remove(seen)
@@ -115,11 +127,50 @@ class Monitor:
         self._keep_row(row)
         self.version += 1
 
+    # --- electricity ------------------------------------------------------
+
+    def _charge(self) -> None:
+        """Shares what the graphics cards drew since the last time among the requests that run."""
+        now = time.monotonic()
+        if self._watts is not None and self.calls:
+            for call in self.calls.values():
+                call.joules = (call.joules or 0) + self._watts * (now - self._charged) / len(self.calls)
+        self._charged = now
+
+    async def _power_loop(self) -> None:
+        """Also runs with the monitor closed, but only while a request of ours does."""
+        while self.calls:
+            try:
+                watts = await asyncio.to_thread(self.hardware.power)
+            except Exception:
+                log.exception("Could not measure the power")
+                watts = None
+            if self._watts is None:
+                self._charged = time.monotonic()
+            self._watts = watts if watts is not None else self._watts
+            self._charge()
+            if watts is None:
+                break
+            await asyncio.sleep(POWER_EVERY)
+        self._watts = None
+
+    def _count_energy(self, wh: float, tokens: int) -> None:
+        day = time.strftime("%Y-%m-%d")
+        sums = self.energy.setdefault(day, {"wh": 0.0, "requests": 0, "tokens": 0})
+        sums["wh"] += wh
+        sums["requests"] += 1
+        sums["tokens"] += tokens
+        if self.save_energy:
+            self._save(self.save_energy(day, wh, tokens))
+
+    def _save(self, work: Awaitable[None]) -> None:
+        task = asyncio.ensure_future(work)
+        self._saving.add(task)
+        task.add_done_callback(self._saving.discard)
+
     def _keep_row(self, row: dict[str, Any]) -> None:
         if self.save:
-            task = asyncio.create_task(self.save(row))
-            self._saving.add(task)
-            task.add_done_callback(self._saving.discard)
+            self._save(self.save(row))
 
     @staticmethod
     def _same(own: dict[str, Any], other: dict[str, Any]) -> bool:
@@ -181,7 +232,7 @@ class Monitor:
         row = {
             "id": f"log-{task.id}-{int(task.ended)}", "ended": task.ended, "what": None, "model": "", "status": "stopped" if stopped else "done", "prompt": task.total,
             "output": task.output, "reused": task.reused, "read_speed": task.read_speed, "seconds": round(task.seconds, 1) if task.seconds else None,
-            "speed": round(task.speed, 1) if task.speed else None, "accepted": task.accepted, "drafted": task.drafted, "size": 0, "logged": True,
+            "speed": round(task.speed, 1) if task.speed else None, "accepted": task.accepted, "drafted": task.drafted, "size": 0, "logged": True, "wh": None,
         }
         if any(row["id"] in (r["id"], r.get("log_id")) for r in self.rows):
             return  # Known from before the restart.
@@ -203,7 +254,7 @@ class Monitor:
             # After a pause the old points would stand right beside the new ones.
             if self.points and time.time() - self.points[-1]["at"] > 15:
                 self.points.clear()
-            yield {"history": list(self.points), "rows": self._shown_rows(), **self._now(None)}
+            yield {"history": list(self.points), "rows": self._shown_rows(), "energy": self.energy, **self._now(None)}
             self._read_log(1)
             self._keep("sample", self._sample_loop)
             while True:
@@ -230,7 +281,7 @@ class Monitor:
                 return
             now = self._now(hardware)
             self.points.append(now["point"])
-            event = {**now, **({"rows": self._shown_rows()} if self.version != sent else {})}
+            event = {**now, **({"rows": self._shown_rows(), "energy": self.energy} if self.version != sent else {})}
             sent = self.version
             for queue in self.viewers:
                 if queue.full():  # A sleeping tab. It gets everything again when it reconnects.

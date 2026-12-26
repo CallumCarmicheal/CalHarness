@@ -163,8 +163,8 @@ what was sent last. `ContextDialog.tsx` draws the parts in the order they are se
   programs. It keeps numbers only, never text. The format is not documented, so an unknown line is skipped and everything works without it.
   It is off when LM Studio runs on another computer, or with the setting `monitor_log`.
 - The log does not say which request is whose. While it runs, one of ours is matched by the size of its prompt, and at the end by the exact
-  count of tokens. One that cannot be matched shows as "Another app" and is hidden until
-  "Also from other apps" is ticked. The numbers of our own requests (no text) are kept in the table `requests`, so they are still known after a restart.
+  count of tokens. One that cannot be matched shows as "Another app", muted and with a
+  tag. Unticking "Also from other apps" hides those from the table. The numbers of our own requests (no text) are kept in the table `requests`, so they are still known after a restart.
 - `hardware.py` uses psutil, and NVIDIA's library for the card. What cannot be measured is `None` and shows as unavailable.
 - The computer is only measured while a monitor page is open. The log is also read while one of our requests runs.
 - Progress goes to the chat as a `phase` event with `reading`. The time left uses the speed of that one request, never older ones.
@@ -193,3 +193,37 @@ Each plugin that is on gets its own section; `group` on a setting in `plugin.jso
 ## Narrow windows
 
 At 720 px and less, the strip on the right becomes one menu in the top bar (`Rail`), and the chat list lies over the chat.
+
+## Finding things: marks and the command palette
+
+- `JumpMarks.tsx` draws one mark per message at the left edge, or only the user's own when there are more than 34, or a sample of those.
+  Pointing at them lists every message by its first line. It uses the stored path of the chat, not what is sent to the model.
+- `commands.ts` holds the ranking and the prefixes, `Palette.tsx` the box. Ctrl+P searches everything, Ctrl+Shift+P or F1 starts with `>`.
+  `>` commands, `@` chats, `#` messages, `!` tools and servers, `:` settings, `?` the list of these.
+- **Messages are not in the search without a prefix.** On 60 chats of real prose "model" was in 35 messages and "settings" in 18, which would bury
+  the commands of that name. The last line offers the same words with `#` instead.
+- `App.tsx` lists the actions. Servers and tools come from the API. Settings are read from the settings page itself, drawn once out of sight,
+  so a new setting is found without extra work. Choosing one opens the settings at it (`start` is "section, line break, name").
+- Allowing a tool to run without asking is not offered there on purpose.
+
+## Tools: off for all, or for one chat
+
+- Turning a tool off keeps in `tool_permissions.before` whether it asked, and turning it on brings that back.
+- `overrides.tools_off` of a chat (`{server: [tool]}`) can only take tools away. What is off in general stays off.
+
+## Electricity
+
+- While a request of ours runs, the server reads what the graphics cards draw twice a second, also with the monitor closed. Requests that run together share it.
+- Each request keeps its watt-hours, and the table `energy` keeps a sum per day, which outlives the 500 kept requests. The price is only
+  applied when it is shown, so a new price also counts for earlier days. The rest of the computer is not measured, and idle power while writing is included.
+- The currency follows the region set in Windows (`hardware.currency()`), then the browser's language, unless one is chosen.
+
+## Card in the chat list
+
+- `messages.recap` belongs to one reply, so another version of the chat has its own. Without one the card shows how the last message starts.
+- The recap is asked for together with the suggested messages, in one request, by the rule in "Background questions".
+
+## How full the context is, while a reply is written
+
+- `Agent._tell_size` sends `size` events about once a second: the estimate of the prompt, corrected by LM Studio's last count, and what was written since.
+  At the end of each step it is LM Studio's own count. The next step of the same reply is estimated with that correction, so old turns are left out in time.

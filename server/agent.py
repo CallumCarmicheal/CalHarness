@@ -24,6 +24,7 @@ from .tools import Toolbox, ToolError, cut, parse_args
 log = logging.getLogger("calharness")
 SAVE_INTERVAL = 0.5
 QUEUE_LIMIT = 5000
+SIZE_EVERY = 1.0
 
 
 class Busy(Exception):
@@ -39,6 +40,8 @@ class Run:
         self.notice: str | None = None
         self.context_changed: list[str] = []
         self.phase = "waiting"
+        self.size: dict[str, Any] | None = None  # How full the context is right now.
+        self.sized_at = 0.0
         self.reading: dict[str, Any] | None = None  # How far the model is with the prompt.
         self.task: asyncio.Task | None = None
         self.stopping = False
@@ -88,12 +91,20 @@ class Stats:
         self.prompt_estimate = prompt_estimate
         self.started = time.monotonic()
         self.first: float | None = None
-        self.chunks = 0
+        self.chunks, self.chars = 0, 0
         self.reported: dict[str, Any] | None = None
 
-    def tick(self) -> None:
+    def tick(self, text: str = "") -> None:
         self.first = self.first or time.monotonic()
         self.chunks += 1
+        self.chars += len(text)
+
+    def in_context(self, scale: float) -> tuple[int, bool]:
+        """Tokens of the prompt and what was written so far, and whether LM Studio counted them."""
+        if (told := self.reported) and told.get("prompt_tokens"):
+            return told["prompt_tokens"] + (told.get("completion_tokens") or 0), True
+        # A piece usually is one token, but with a draft model it can be more.
+        return round(self.prompt_estimate * scale) + max(self.chunks, round(self.chars / context.CHARS_PER_TOKEN)), False
 
     def result(self, previous: dict[str, Any], finish: str | None) -> dict[str, Any]:
         reported = self.reported or {}
@@ -135,7 +146,7 @@ class Agent:
         if run:
             for message in messages:
                 if message["id"] == run.message_id:
-                    message.update(parts=[dict(p) for p in run.parts], status="streaming", phase=run.phase, **({"reading": run.reading} if run.reading else {}))
+                    message.update(parts=[dict(p) for p in run.parts], status="streaming", phase=run.phase, **({"reading": run.reading} if run.reading else {}), **({"size": run.size} if run.size else {}))
         return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None, "queue": queue}
 
     def publish(self, chat_id: str, event: dict[str, Any]) -> None:
@@ -162,7 +173,7 @@ class Agent:
                         snapshot = await self.state(chat_id)
                         waiting = [queue.get_nowait() for _ in range(queue.qsize())]
                         # Queued deltas are already in the snapshot. A queued state may be newer.
-                        if all(e["type"] == "delta" for e in waiting):
+                        if all(e["type"] in ("delta", "size") for e in waiting):
                             break
                     yield snapshot
                 event = await queue.get()
@@ -276,6 +287,15 @@ class Agent:
             run.phase, run.reading = phase, None
             self.publish(run.chat_id, {"type": "phase", "message_id": run.message_id, "phase": phase})
 
+    def _tell_size(self, run: Run, request: Request, stats: Stats, now: bool = False) -> None:
+        """How full the context is, about once a second while a reply is written."""
+        if not now and time.monotonic() - run.sized_at < SIZE_EVERY:
+            return
+        run.sized_at = time.monotonic()
+        tokens, exact = stats.in_context(request.scale)
+        run.size = {"tokens": tokens, "exact": exact, "context_length": request.context_length, "left_out": run.left_out}
+        self.publish(run.chat_id, {"type": "size", "message_id": run.message_id, "size": run.size})
+
     def _reading(self, run: Run) -> Callable[[dict[str, Any]], None]:
         def tell(state: dict[str, Any]) -> None:
             run.reading = state
@@ -356,6 +376,8 @@ class Agent:
         chosen = self.sources.for_chat(options, chat)
         known = await self.model(settings, model)
         denied = {key for key, policy in permissions.items() if policy == "deny"}
+        # A chat can only turn tools off. What is off in general stays off.
+        denied |= {(server, tool) for server, tools in chat["overrides"].get("tools_off", {}).items() for tool in tools}
         return Toolbox(chosen, denied, known.get("context_length"), known.get("vision") is not False)
 
     async def _context(self, run: Run, message: dict[str, Any]) -> Request:
@@ -398,10 +420,12 @@ class Agent:
         messages = request.history + await asyncio.to_thread(assistant_messages, run.parts, self._loader(request))
         first = len(run.parts)
         stats, finish, calls = Stats(context.request_tokens(messages, request.body.get("tools", []))), None, ToolCalls()
+        self._tell_size(run, request, stats, now=True)
         try:
             async for kind, value in self.llm.stream(request.url, {**request.body, "messages": messages}, on_reading=self._reading(run)):
                 if kind in ("text", "reasoning"):
-                    stats.tick()
+                    stats.tick(value)
+                    self._tell_size(run, request, stats)
                     await self._set_phase(run, "writing" if kind == "text" else "thinking")
                     self._append(run, kind, value)
                     await self._save(run)
@@ -411,7 +435,8 @@ class Agent:
                     run.thinking_since = stats.first
                     await self.publish_state(run.chat_id)
                 elif kind == "tool":
-                    stats.tick()
+                    stats.tick((value.get("function") or {}).get("arguments") or "")
+                    self._tell_size(run, request, stats)
                     self._end_thought(run)
                     calls.add(value)
                     await self._set_phase(run, "calling")
@@ -422,6 +447,9 @@ class Agent:
         finally:
             self._end_thought(run)
             run.usage = stats.result(run.usage, finish)
+            self._tell_size(run, request, stats, now=True)
+            if stats.reported:  # The next step of this reply is estimated better.
+                request.scale = context.scale([{"usage": run.usage}])
         return calls.finished()
 
     # --- tools ------------------------------------------------------------
@@ -606,7 +634,8 @@ class Agent:
         try:
             async for kind, value in stream:
                 if kind == "text":
-                    stats.tick()
+                    stats.tick(value)
+                    self._tell_size(run, request, stats)
                     if accepted:
                         await accept(value)
                         continue

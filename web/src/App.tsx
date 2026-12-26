@@ -1,21 +1,28 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
-import { AppearancePage } from "./AppearancePage";
+import { AppearanceGroups, AppearancePage } from "./AppearancePage";
 import { applyAppearance, charts, isDark, readAppearance, rememberedAppearance, type Appearance, COMPOSER_WIDTHS, COMPOSERS, WIDTHS } from "./appearance";
+import type { Command, Mode } from "./commands";
 import { Composer } from "./Composer";
 import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
 import { Inspector, Rail, VIEWS, type View } from "./Inspector";
 import { LookContext, AskContext } from "./look";
+import { Palette } from "./Palette";
+import { PluginGroups } from "./PluginsView";
 import { SettingsDialog, type Place } from "./SettingsDialog";
 import { SessionView } from "./SessionView";
 import { ContextMenus, type MenuItem } from "./ContextMenu";
 import { TitleDialog } from "./TitleDialog";
-import { ChatView } from "./SettingsViews";
+import { ChatView, MonitorSettings, SettingsGroups } from "./SettingsViews";
+import { THEMES } from "./themes";
+import { setSystemCurrency } from "./money";
 import { ModelPicker } from "./ModelPicker";
 import { QueueBar, QueuePanel } from "./QueueView";
+import { JumpMarks, titleOf } from "./JumpMarks";
 import { MonitorPage } from "./MonitorPage";
 import { NewLine, SeenContext } from "./NewLine";
+import { liveSize } from "./ContextBreakdown";
 import { Suggestions } from "./Suggestions";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
@@ -73,6 +80,8 @@ export function App() {
   const [target, setTarget] = useState<string | null>(null);
   const [size, setSize] = useState<ChatSize | null>(null);
   const [askModel, setAskModel] = useState(0);
+  /** The command palette: what it starts with, and the text that was marked when it opened. */
+  const [palette, setPalette] = useState<{ start: Mode; marked: string } | null>(null);
   /** The monitor covers the chat, which stays open behind it. */
   const [monitor, setMonitor] = useState(monitorInUrl);
   const [mark, setMark] = useState<Mark | null>(null);
@@ -106,7 +115,7 @@ export function App() {
     const mine = ++newest.current;
     api<Chat[]>("GET", "/chats").then((list) => { if (mine === newest.current) setChats(list); }, () => {});
   }, []);
-  const loadStatus = useCallback(() => { api<Status>("GET", "/status").then(setStatus, () => {}); }, []);
+  const loadStatus = useCallback(() => { api<Status>("GET", "/status").then((s) => { setSystemCurrency(s.currency ?? ""); setStatus(s); }, () => {}); }, []);
 
   const { state, online, visible } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); } });
 
@@ -239,6 +248,8 @@ export function App() {
     return () => { current = false; };
   }, [chatId, running, path, state?.chat, settings, model, plugins]);
   useEffect(() => setSize(null), [chatId]);
+  const live = running ? path.at(-1)?.size : undefined;
+  const sizeNow = useMemo(() => (chatId ? live ? liveSize(size, live) : size : null), [chatId, size, live]);
   // The buttons on code blocks follow the settings of the chat.
   const ownPlugins = JSON.stringify(state?.chat.overrides.plugins ?? null);
   useEffect(() => {
@@ -342,10 +353,23 @@ export function App() {
     setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 60);
   };
 
+  const openPalette = (start: Mode) => {
+    const field = document.activeElement;
+    const marked = field instanceof HTMLTextAreaElement ? field.value.slice(field.selectionStart, field.selectionEnd) : getSelection()?.toString() ?? "";
+    setPalette({ start, marked: marked.trim().slice(0, 4000) });
+  };
+
   // --- keyboard ---
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "F1" || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "p")) {
+        e.preventDefault(); // Not the print window.
+        const start = e.key === "F1" || e.shiftKey ? ">" : "";
+        if (palette) setPalette(palette.start === start ? null : { ...palette, start });
+        else if (!document.querySelector("dialog[open]:not(.settings-dialog)")) openPalette(start);
+        return;
+      }
       if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape" && running && !monitor) return stop();
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
@@ -358,8 +382,12 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [running, path, actions, stop, newChat, monitor]);
+  }, [running, path, actions, stop, newChat, monitor, palette]);
 
+  const removeChat = (c: Chat) => setConfirm({
+    title: "Delete this chat?", action: "Delete", text: `“${c.title}” and all its versions are deleted. This cannot be undone.`,
+    run: () => void attempt(api("DELETE", `/chats/${c.id}`).then(() => { if (c.id === chatId) open(null); loadChats(); })),
+  });
   const toggleMonitor = () => { if (monitor) open(chatId); else { location.hash = "/monitor"; setMonitor(true); if (narrow()) setSidebarOpen(false); } };
 
   const sizeMenu: MenuItem[] = [
@@ -371,24 +399,77 @@ export function App() {
     ...Object.entries(WIDTHS).map(([id, name]) => ({ label: name, checked: String(look.width) === id, onSelect: () => changeLook({ ...look, width: Number(id) }) })),
   ];
 
+  /** What the command palette offers beside tools, settings and chats. */
+  const commands = (): Command[] => {
+    const chat = state?.chat, last = path.at(-1);
+    /** The settings window would cover what these show. */
+    const bare = (work: () => void) => () => { setAllSettings(null); work(); };
+    const inChat = (work: () => void) => bare(() => { if (monitor) open(chatId); work(); });
+    const show = (id: View) => inChat(() => setView(id));
+    const put = (changes: Partial<Appearance>) => changeLook({ ...look, ...changes });
+    const togglePlugin = (p: Plugin) => void api<PluginList>("PATCH", `/plugins/${p.id}`, { enabled: !p.enabled }).then(setPlugins, fail);
+    const below = !chat ? "Open a chat first" : running ? "Wait for the reply" : last?.role !== "assistant" ? "Needs a reply to go below" : undefined;
+    const group = "Actions";
+    return [
+      { id: "new", group, title: "New chat", icon: "compose", keys: "Alt+N", run: bare(newChat) },
+      ...(running ? [{ id: "stop", group, title: "Stop this reply", icon: "stop" as const, keys: "Esc", run: stop }] : []),
+      ...(chat && last && !running ? [
+        { id: "regenerate", group, title: "Regenerate the last reply", icon: "retry" as const, keys: "Alt+R", words: "again retry", run: inChat(() => actions.regenerate(last)) },
+        ...(last.role === "assistant" ? [{ id: "continue", group, title: "Continue the last reply", icon: "play" as const, quiet: true, run: inChat(() => actions.resume(last)) }] : []),
+        { id: "edit", group, title: "Edit your last message", icon: "edit" as const, keys: "Alt+↑", quiet: true, run: inChat(() => setEditing(path.findLast((m) => m.role === "user")?.id ?? null)) },
+      ] : []),
+      ...(chat && state.queue.length ? [{ id: "pause", group, title: chat.queue_paused ? "Go on with the queue" : "Pause the queue", icon: chat.queue_paused ? "play" as const : "pause" as const,
+        run: () => void attempt(api("PATCH", `/chats/${chat.id}/queue`, { paused: !chat.queue_paused })) }] : []),
+      { id: "model", group, title: "Change the model…", icon: "box", hint: activeModel?.name, words: "switch llm", list: () => models.map((m) => ({
+        id: m.id, group: "Models", title: m.name, words: m.id, hint: m.loaded ? "Loaded" : "", on: m.id === (activeModel?.id ?? wantedModel) || undefined,
+        run: () => (chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model: m.id })) : setNewModel(m.id)),
+      })) },
+      { id: "theme", group, title: "Change the theme…", icon: "palette", words: "colours colors appearance", list: () => Object.entries(THEMES).map(([id, t]) => ({ id, group: "Themes", title: t.name, on: id === look.theme || undefined, run: () => put({ theme: id as Appearance["theme"], accent: "" }) })) },
+      { id: "dark", group, title: isDark(look) ? "Light mode" : "Dark mode", icon: "eye", words: "dark light mode theme", run: () => put({ mode: isDark(look) ? "light" : "dark" }) },
+      { id: "monitor", group, title: monitor ? "Close the monitor" : "Open the monitor", icon: "pulse", words: "gpu speed power cost", run: bare(toggleMonitor) },
+      { id: "settings", group, title: "Settings", icon: "gear", run: () => openSettings() },
+      { id: "settings-side", group, title: "Settings beside the chat", icon: "panel", words: "dock sidebar", quiet: true, run: show("settings") },
+      { id: "chat-list", group, title: sidebarOpen ? "Hide the chat list" : "Show the chat list", icon: "sidebar", words: "sidebar", quiet: true, run: bare(() => setSidebarOpen(!sidebarOpen)) },
+      { id: "import", group, title: "Import a chat…", icon: "upload", quiet: true, run: () => {
+        const input = Object.assign(document.createElement("input"), { type: "file", accept: ".json,application/json" });
+        input.onchange = () => { if (input.files?.[0]) { setAllSettings(null); importChat(input.files[0]); } };
+        input.click();
+      } },
+      ...(chat ? [
+        { id: "context", group: "This chat", title: "What the model sees", icon: "eye" as const, words: "context tokens", run: inChat(() => setDialog("context")) },
+        { id: "chat-settings", group: "This chat", title: "Settings for this chat", icon: "sliders" as const, words: "prompt sampling", run: show("chat") },
+        { id: "session", group: "This chat", title: "Session", icon: "gauge" as const, words: "context tokens tools", quiet: true, run: show("session") },
+        { id: "retitle", group: "This chat", title: "Regenerate smart title", icon: "retry" as const, words: "rename name", quiet: true, run: () => setRetitling(chat) },
+        { id: "pin", group: "This chat", title: chat.pinned ? "Unpin this chat" : "Pin this chat", icon: "pin" as const, quiet: true, run: () => void attempt(api("PATCH", `/chats/${chat.id}`, { pinned: !chat.pinned }).then(loadChats)) },
+        { id: "md", group: "This chat", title: "Export as Markdown", icon: "save" as const, words: "save download", quiet: true, run: () => exportChat(chat.id, "md") },
+        { id: "json", group: "This chat", title: "Export as JSON", icon: "save" as const, words: "save download backup", quiet: true, run: () => exportChat(chat.id, "json") },
+        { id: "delete", group: "This chat", title: "Delete this chat…", icon: "trash" as const, words: "remove", quiet: true, run: () => removeChat(chat) },
+      ] : []),
+      ...((chatPlugins ?? plugins)?.plugins ?? []).filter((p) => p.enabled && p.ready).flatMap((p) => p.commands.map((c): Command => {
+        const start = (text: string) => { setFollowing(true); void attempt(api("POST", `/chats/${chatId}/command`, { plugin: p.id, command: c.id, text })); };
+        return { id: `plugin ${p.id} ${c.id}`, group: "Plugins", title: c.label, hint: p.name, words: c.hint, icon: "plugin", off: below,
+          ...(c.input ? { ask: { placeholder: c.placeholder ?? "Text", run: (text) => inChat(() => start(text))() } } : { run: inChat(() => start("")) }) };
+      })),
+      ...path.map((m): Command => ({ id: `message ${m.id}`, group: "Messages", title: titleOf(m), icon: m.role === "user" ? "chats" : "text", hint: m.role === "user" ? "You" : "Reply", quiet: true, run: inChat(() => { setFollowing(false); setTarget(m.id); }) })),
+      ...(plugins?.plugins ?? []).map((p): Command => ({ id: `plugin-switch ${p.id}`, group: "Plugins", title: `${p.name}, all chats`, words: "plugin turn", icon: "plugin", on: p.enabled, quiet: true, run: () => togglePlugin(p) })),
+    ];
+  };
+
   return (
     <LookContext.Provider value={lookForScripts}>
     <ContextMenus>
     <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
       {sidebarOpen && (
-        <Sidebar chats={chats} current={monitor ? null : chatId} onMonitor={toggleMonitor} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
+        <Sidebar models={models} chats={chats} current={monitor ? null : chatId} onMonitor={toggleMonitor} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
           onSettings={() => openSettings()} onRetitle={setRetitling} onExport={(c, kind) => exportChat(c.id, kind)} connection={status && { ok: status.connected, text: status.connected ? "LM Studio" : "LM Studio is not connected" }}
           onOpen={(id, message) => { if (narrow()) setSidebarOpen(false); void openHit(id, message); }}
           onNew={() => { if (narrow()) setSidebarOpen(false); newChat(); }}
           onRename={rename}
           onPin={(c) => void attempt(api("PATCH", `/chats/${c.id}`, { pinned: !c.pinned }).then(loadChats))}
-          onDelete={(c) => setConfirm({
-            title: "Delete this chat?", action: "Delete", text: `“${c.title}” and all its versions are deleted. This cannot be undone.`,
-            run: () => void attempt(api("DELETE", `/chats/${c.id}`).then(() => { if (c.id === chatId) open(null); loadChats(); })),
-          })} />
+          onDelete={removeChat} />
       )}
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
-      {monitor ? <div className="stage"><MonitorPage onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
+      {monitor ? <div className="stage"><MonitorPage settings={settings} onPrice={() => openSettings("Monitor\nElectricity price per kWh")} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
           <header className="topbar">
             {!sidebarOpen && (
               <>
@@ -415,6 +496,8 @@ export function App() {
           {online && status?.connected && models.length === 0 && <div className="banner" role="status">LM Studio has no models yet. Download one there first.</div>}
           {online && noneLoaded && <div className="banner" role="status">No model is loaded in LM Studio. Load one there, or pick one below to load it on first use.</div>}
 
+          <div className="chat-view">
+          {look.jumpMarks && <JumpMarks key={chatId} path={path} scroller={scroller} onJump={(id) => { setFollowing(false); setTarget(id); }} />}
           <div className="scroller" ref={scroller} onScroll={onScroll}>
             <div className="thread">
               <SeenContext.Provider value={seenAt}>
@@ -435,6 +518,7 @@ export function App() {
               )}
             </div>
           </div>
+          </div>
 
           <div className="dock">
             {!following && path.length > 0 && (
@@ -442,7 +526,7 @@ export function App() {
             )}
             {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
             <Composer pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onDetails={() => setDialog("context")}
-              sendKey={look.sendKey} size={chatId ? size : null} blind={activeModel?.vision === false}>
+              sendKey={look.sendKey} size={sizeNow} blind={activeModel?.vision === false}>
               <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus}
                 onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />
             </Composer>
@@ -456,7 +540,7 @@ export function App() {
           <Inspector key={shownView === "settings" ? "settings" : "other"} view={shownView} onClose={() => setView(null)}
             onPopOut={shownView === "settings" ? () => { setAllSettings(place.current); setView(null); } : undefined}>
             {shownView === "session" && (
-              <SessionView chat={state?.chat ?? null} path={path} model={activeModel} size={chatId ? size : null} onDetails={() => setDialog("context")} onTools={() => openSettings("Tools")}
+              <SessionView chat={state?.chat ?? null} path={path} model={activeModel} size={sizeNow} onDetails={() => setDialog("context")} onTools={() => openSettings("Tools")}
                 onSave={(changes) => attempt(api("PATCH", `/chats/${chatId}`, changes))} />
             )}
             {shownView === "chat" && (state ? (
@@ -470,12 +554,22 @@ export function App() {
         )}
       </main>
       </div>}
-      <Rail queued={state?.queue.length ?? 0} monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} />
+      <Rail queued={state?.queue.length ?? 0} monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {allSettings && allProps && (
-        <SettingsDialog start={allSettings.start} scope={allSettings.scope} onClose={() => setAllSettings(null)} {...allProps}
+        <SettingsDialog key={allSettings.start} start={allSettings.start} scope={allSettings.scope} onClose={() => setAllSettings(null)} {...allProps}
           onDock={() => { if (monitor) open(chatId); setView("settings"); setAllSettings(null); }} />
+      )}
+      {palette && (
+        <Palette start={palette.start} commands={commands()} chats={chats} selected={palette.marked} chat={state?.chat ?? null} onChat={(changes) => void attempt(api("PATCH", `/chats/${chatId}`, changes))} onError={fail} onClose={() => setPalette(null)}
+          onOpenChat={(id, message) => { setAllSettings(null); void openHit(id, message); }} onSetting={(section, label) => openSettings(`${section}\n${label}`)}
+          settings={settings && (
+            <>
+              <SettingsGroups level={{ settings, chat: null, here: false, onSave: () => {}, onSaveChat: () => {} }} models={models} look={look} onLook={() => {}} />
+              <AppearanceGroups look={look} onChange={() => {}} /><MonitorSettings settings={settings} onSave={() => {}} /><PluginGroups list={plugins} onList={() => {}} />
+            </>
+          )} />
       )}
       {retitling && <TitleDialog chat={retitling} onRename={(title) => rename(retitling, title)} onClose={() => setRetitling(null)} />}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}

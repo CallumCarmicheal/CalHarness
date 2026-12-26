@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import platform
 import sys
+import threading
 import time
 from typing import Any
 
@@ -25,6 +26,17 @@ def _cpu_name() -> str:
     return platform.processor() or platform.machine()
 
 
+def currency() -> str:
+    """Of the region set in Windows, such as GBP. Empty when unknown; the page then goes by the browser's language."""
+    if sys.platform != "win32":
+        return ""
+    import ctypes
+
+    found = ctypes.create_unicode_buffer(16)
+    ctypes.windll.kernel32.GetLocaleInfoEx(None, 0x15, found, 16)  # LOCALE_SINTLSYMBOL of the user's own format.
+    return found.value if len(found.value) == 3 and found.value.isalpha() else ""
+
+
 class Hardware:
     """Only NVIDIA cards are measured, through the library that comes with their driver."""
 
@@ -32,6 +44,7 @@ class Hardware:
         self._cards: list[Any] | None = None
         self._disk: tuple[float, int, int] | None = None
         self._cpu: dict[str, Any] | None = None
+        self._lock = threading.Lock()
 
     def sample(self) -> dict[str, Any]:
         """Takes some milliseconds, so call it on a thread. The first CPU and disk values need a call before them."""
@@ -57,14 +70,28 @@ class Hardware:
             return None
         return {"read": max(0, now[1] - last[1]) / (now[0] - last[0]), "write": max(0, now[2] - last[2]) / (now[0] - last[0])}
 
+    def _found(self) -> list[Any]:
+        with self._lock:
+            if self._cards is None:
+                try:
+                    pynvml.nvmlInit()
+                    self._cards = [pynvml.nvmlDeviceGetHandleByIndex(i) for i in range(pynvml.nvmlDeviceGetCount())]
+                except (pynvml.NVMLError, OSError):
+                    self._cards = []
+            return self._cards
+
     def _gpus(self) -> list[dict[str, Any]]:
-        if self._cards is None:
+        return [self._gpu(card) for card in self._found()]
+
+    def power(self) -> float | None:
+        """What all cards draw together now, in watts."""
+        watts = []
+        for card in self._found():
             try:
-                pynvml.nvmlInit()
-                self._cards = [pynvml.nvmlDeviceGetHandleByIndex(i) for i in range(pynvml.nvmlDeviceGetCount())]
+                watts.append(pynvml.nvmlDeviceGetPowerUsage(card) / 1000)
             except (pynvml.NVMLError, OSError):
-                self._cards = []
-        return [self._gpu(card) for card in self._cards]
+                pass
+        return sum(watts) if watts else None
 
     @staticmethod
     def _gpu(card: Any) -> dict[str, Any]:

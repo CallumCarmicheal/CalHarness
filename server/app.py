@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import socket
 import sys
 import webbrowser
@@ -29,6 +30,7 @@ from .agent import Agent, Busy
 from .config import Config
 from .db import Database
 from .images import Refused, find_image
+from .hardware import currency
 from .llm import SAMPLING_KEYS, LLMError, LMStudio
 from .mcp_config import ConfigError
 from .monitor import KEPT_ROWS, Monitor
@@ -122,9 +124,9 @@ class Api:
         settings = await self.db.run(store.get_settings)
         try:
             models = await self.agent.list_models(settings)
-            return JSONResponse({"connected": True, "models": models, "error": None})
+            return JSONResponse({"connected": True, "models": models, "error": None, "currency": currency()})
         except LLMError as error:
-            return JSONResponse({"connected": False, "models": [], "error": str(error)})
+            return JSONResponse({"connected": False, "models": [], "error": str(error), "currency": currency()})
 
     async def _loaded_models(self) -> list[dict[str, Any]]:
         try:
@@ -153,6 +155,12 @@ class Api:
             if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).hostname:
                 raise HTTPException(400, "The LM Studio address must start with http:// or https://")
             body["lmstudio_url"] = url
+        if type(price := body.get("energy_price")) is int:
+            body["energy_price"] = price = float(price)
+        if isinstance(price, float) and not 0 <= price <= 1000:
+            raise HTTPException(400, "The price must be from 0 to 1,000")
+        if not re.fullmatch(r"([A-Z]{3})?", str(body.get("energy_currency", ""))):
+            raise HTTPException(400, "A currency is three letters, such as EUR")
         check_settings(body)
         for key, value in (body.get("sampling") or {}).items() if isinstance(body.get("sampling"), dict) else ():
             if key not in SAMPLING_KEYS or isinstance(value, bool) or not isinstance(value, SAMPLING_TYPES.get(key, (int, float))):
@@ -237,6 +245,9 @@ class Api:
             "changed": context.changed_sections(sent, context.fingerprint(sections, tools)) if sent is not None and answered else None,
             "options": {k: v for k, v in asked.body.items() if k != "tools"},
         })
+
+    async def chat_card(self, request: Request) -> Response:
+        return JSONResponse(await self.db.run(store.chat_card, request.path_params["id"]))
 
     async def chat_size(self, request: Request) -> Response:
         """How full the context is, for the meter."""
@@ -417,7 +428,7 @@ class Api:
                 parts = store.edit_texts(message, texts)
                 if not regenerate:
                     # Undoing an earlier Continue would silently drop this edit.
-                    store.update_message(c, message_id, parts=parts, undo=None, suggestions=None)
+                    store.update_message(c, message_id, parts=parts, undo=None, suggestions=None, recap=None)
                     return None
                 if message["role"] != "user":
                     raise store.Invalid("Only your own messages can be saved and regenerated")
@@ -590,7 +601,16 @@ class Api:
 
     async def set_permission(self, request: Request) -> Response:
         body = await body_of(request)
-        await self.db.run(store.set_permission, text_of(body, "server"), text_of(body, "tool"), text_of(body, "policy"))
+        server, policy = text_of(body, "server"), text_of(body, "policy")
+        tools = body["tools"] if "tools" in body else [text_of(body, "tool")]
+        if not isinstance(tools, list) or not all(isinstance(t, str) and t for t in tools):
+            raise HTTPException(400, "tools must be a list of names")
+
+        def work(c):
+            for tool in tools:
+                store.set_permission(c, server, tool, policy)
+
+        await self.db.run(work)
         return JSONResponse(await self.sources.describe())
 
     # --- files ------------------------------------------------------------
@@ -636,6 +656,15 @@ class Api:
                     await self._begin(reply)
         except store.NotFound:
             pass  # The chat was deleted meanwhile.
+
+    async def plugin_command(self, request: Request) -> Response:
+        """Runs a command of a plugin, which the user picked in the command palette."""
+        body = await body_of(request)
+        text = body.get("text", "")
+        if not isinstance(text, str) or len(text) > attachments.TEXT_LIMIT:
+            raise HTTPException(400, "The text is too long")
+        await self.plugins.command(request.path_params["id"], text_of(body, "plugin"), text_of(body, "command"), text)
+        return JSONResponse({"ok": True}, status_code=202)
 
     async def run_plugin(self, request: Request) -> Response:
         body = await body_of(request)
@@ -690,6 +719,7 @@ class Api:
             Route("/api/chats/{id}", self.delete_chat, methods=["DELETE"]),
             Route("/api/chats/{id}/events", self.events),
             Route("/api/chats/{id}/context", self.chat_context),
+            Route("/api/chats/{id}/card", self.chat_card),
             Route("/api/chats/{id}/size", self.chat_size),
             Route("/api/chats/{id}/export.{kind}", self.export_chat),
             Route("/api/search", self.search),
@@ -707,6 +737,7 @@ class Api:
             Route("/api/servers/{name}", self.delete_server, methods=["DELETE"]),
             Route("/api/servers/{name}/restart", self.restart_server, methods=["POST"]),
             Route("/api/permissions", self.set_permission, methods=["PUT"]),
+            Route("/api/chats/{id}/command", self.plugin_command, methods=["POST"]),
             Route("/api/chats/{id}/queue", self.pause_queue, methods=["PATCH"]),
             Route("/api/queue/{id}", self.change_queued, methods=["PATCH"]),
             Route("/api/queue/{id}", self.remove_queued, methods=["DELETE"]),
@@ -741,6 +772,8 @@ def create_app(config: Config) -> Starlette:
         await api.db.run(store.mark_interrupted)
         api.monitor.settings = await api.db.run(store.get_settings)
         api.monitor.rows.extend(await api.db.run(store.saved_requests))
+        api.monitor.energy = {d.pop("day"): d for d in await api.db.run(store.energy)}
+        api.monitor.save_energy = lambda *used: api.db.run(store.add_energy, *used)
         api.monitor.save = lambda row: api.db.run(store.save_request, row, KEPT_ROWS)
         api.llm.token = api.monitor.settings["lmstudio_token"]
         await asyncio.to_thread(media.remove_unused, config.media_dir, await api.db.run(media.names_in_use))

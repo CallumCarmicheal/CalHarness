@@ -1,14 +1,30 @@
-import type { ChatSize } from "./types";
+import type { ChatSize, LiveSize } from "./types";
 
 const TONES = ["var(--accent)", "var(--f)", "var(--n)", "var(--t)", "var(--s)", "var(--k)"];
 /** Each group keeps its colour, whichever others are there. */
 const NAMES = ["Your messages", "Replies", "Tool calls and results", "Tools", "Files", "Images", "Visual instructions", "Your system prompt", "App instructions", "Plugins", "Notes from tool servers", "Draft"];
+const NEW = "New in this reply";
 export const tone = (name: string) => {
+  if (name === NEW) return "var(--text)";
   const at = Math.max(0, NAMES.indexOf(name));
   return at < TONES.length ? TONES[at] : `color-mix(in oklab, ${TONES[at - TONES.length]} 55%, var(--bg))`;
 };
 export const short = (n: number) => (n < 1000 ? `${n}` : `${(n / 1000).toFixed(n < 100_000 ? 1 : 0)}K`);
 const percent = (n: number, of: number) => `${((n / of) * 100).toFixed(1)}%`;
+
+/** The size while a reply is written: the last full count, and everything since as one group. */
+export function liveSize(size: ChatSize | null, live: LiveSize): ChatSize | null {
+  const length = live.context_length;
+  if (!length) return size;
+  const known = size && live.left_out === size.left_out ? size.groups : [];
+  const more = live.tokens - known.reduce((sum, g) => sum + g.tokens, 0);
+  return {
+    ...(size ?? { scale: 1, last: {} as ChatSize["last"] }), live: true, tokens: live.tokens, context_length: length, left_out: live.left_out,
+    // The server keeps the same room free for a reply.
+    room: size?.room ?? length - Math.min(4096, Math.floor(length / 4)),
+    groups: more >= 0 ? [...known, ...(more ? [{ name: known.length ? NEW : "This chat", tokens: more }] : [])] : [{ name: "This chat", tokens: live.tokens }],
+  };
+}
 
 /** What fills the context, as one bar and a list. */
 export function ContextBreakdown({ size, draft = 0, bare, onDetails }: { size: ChatSize; draft?: number; /** Without the first line and bar, where they are already shown. */ bare?: boolean; onDetails?: () => void }) {
@@ -32,7 +48,7 @@ export function ContextBreakdown({ size, draft = 0, bare, onDetails }: { size: C
         {length && <li><i className="free" />Free<span>{short(Math.max(0, length - used - room))}</span><b>{percent(Math.max(0, length - used - room), whole)}</b></li>}
       </ul>
       {size.left_out > 0 && <p className="hint">The first {size.left_out} messages no longer fit and are left out. They stay in the chat.</p>}
-      <p className="hint">Estimated, and corrected by LM Studio's last count.</p>
+      <p className="hint">{size.live ? "Counted while the reply is written. LM Studio's own count follows at its end." : "Estimated, and corrected by LM Studio's last count."}</p>
       {onDetails && <button type="button" onClick={onDetails}>What the model sees</button>}
     </div>
   );

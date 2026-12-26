@@ -90,6 +90,15 @@ without the backticks). Too few to tell them apart, so the name was chosen for b
   its text and without reused tokens, so the log file is used.
 - `GET /api/v1/models` has how each model was loaded (`loaded_instances[].config`).
 
+## At the context limit (26 Dec 2026, real model, 82,432 tokens, straight to the API)
+
+- "Context Overflow" in LM Studio's chat ("Truncate Middle" was chosen) **does nothing for the API**.
+- A prompt that is too long is refused at once: `request (94329 tokens) exceeds the available context size (82432 tokens)`.
+- A reply that reaches the limit is cut off mid-word with `finish_reason: length` (82,122 read + 308 written = 82,430). Nothing is dropped or shifted.
+- So leaving out old turns, and later compaction, is up to CalHarness.
+- Recap and suggestions on the real model: one request apart from the chat, about 1,000 tokens, 7 to 9 s. The chat's cache survived it:
+  the next reply reused 6,510 of 6,560 tokens.
+
 ## Tests
 
 - `.venv-dev` holds pytest and Playwright; `.venv` is the small runtime environment.

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
+import { ChatServers } from "./ChatServers";
 import { ContextBreakdown, short } from "./ContextBreakdown";
 import { Icon, type IconName } from "./icons";
 import type { Chat, ChatSize, Message, Model, Server, ServerList } from "./types";
-import { Switch } from "./ui";
 
 function Row({ name, value }: { name: string; value: string | number | null | undefined }) {
   return value === null || value === undefined || value === "" ? null : <div className="fact"><dt>{name}</dt><dd>{value}</dd></div>;
@@ -79,11 +79,7 @@ export function SessionView({ chat, path, model, size, onSave, onDetails, onTool
         </Section>
       )}
       <Section id="tools" icon="tools" title="Tools" value={servers && `${servers.filter((s) => active.includes(s.id)).length}/${servers.length}`}>
-        {servers?.map((s) => (
-          <Switch key={s.id} label={s.title} checked={active.includes(s.id)} disabled={!chat}
-            hint={s.status === "ready" ? undefined : "Not ready"}
-            onChange={(on) => void onSave({ servers: on ? [...active, s.id] : active.filter((id) => id !== s.id) })} />
-        ))}
+        {servers && <ChatServers chat={chat} servers={servers} onSave={(changes) => void onSave(changes)} />}
         <button type="button" className="link" onClick={onTools}>Manage tools</button>
       </Section>
     </div>

@@ -173,6 +173,8 @@ async def completions(request: Request):
         full = "A second name" if "did not like" in prompt else "A fresh name"
     if prompt.startswith("Suggest 3 or 4 short messages") or (messages[0]["role"] == "system" and "Suggest 3 or 4" in text_of(messages[0]["content"])):
         full = "Here are some:\n1. What else can you do?\n2. \"Tell me more\"\n- Show it as a table\n- tell me more"
+    if "Recap:" in (asked := prompt if prompt.startswith("Write one line that") else text_of(messages[0]["content"]) if messages[0]["role"] == "system" else ""):
+        full = "**Recap:** The lamp was measured, and its colour is still open.\n" + ("What else can you do?\nTell me more" if "Suggest 3" in asked else "")
     if prompt.startswith("Below is what the assistant was thinking"):
         full = 'Summary: "I worked out what the lamp is for."'
     if prompt.startswith("Below are the steps the assistant took"):

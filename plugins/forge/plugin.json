@@ -14,6 +14,9 @@
     },
     { "labels": ["forgeui.negative", "imagegen.negative"], "title": "Negative prompt" }
   ],
+  "commands": [
+    { "id": "generate", "label": "Generate an image from text", "running": "Generating the image", "input": true, "placeholder": "What should the image show?", "hint": "Forge makes it from exactly this text. It appears below the last reply." }
+  ],
   "settings": [
     { "key": "url", "group": "Connection", "label": "Forge address", "type": "url", "default": "http://127.0.0.1:7860" },
     { "key": "width", "group": "Image", "label": "Width", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true, "default": 1024 },

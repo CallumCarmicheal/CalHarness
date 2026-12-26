@@ -96,9 +96,16 @@ def permissions(c: Conn) -> dict[tuple[str, str], str]:
 
 
 def set_permission(c: Conn, server: str, tool: str, policy: str) -> None:
-    if policy not in ("ask", "allow", "deny"):
+    """Turning a tool off with "deny" remembers what it was. "on" brings that back."""
+    if policy not in ("ask", "allow", "deny", "on"):
         raise Invalid("Unknown permission")
-    c.execute("INSERT OR REPLACE INTO tool_permissions(server, tool, policy) VALUES (?, ?, ?)", (server, tool, policy))
+    row = c.execute("SELECT policy, before FROM tool_permissions WHERE server = ? AND tool = ?", (server, tool)).fetchone()
+    now, before = (row["policy"], row["before"]) if row else ("ask", "ask")
+    if policy == "on":
+        policy = before if now == "deny" else now
+    elif policy == "deny" and now != "deny":
+        before = now
+    c.execute("INSERT OR REPLACE INTO tool_permissions(server, tool, policy, before) VALUES (?, ?, ?, ?)", (server, tool, policy, before))
 
 
 # --- chats ----------------------------------------------------------------
@@ -116,6 +123,25 @@ def _chat(row: sqlite3.Row) -> dict[str, Any]:
 
 def list_chats(c: Conn) -> list[dict[str, Any]]:
     return [_chat(r) for r in c.execute("SELECT * FROM chats ORDER BY pinned DESC, updated_at DESC, rowid DESC")]
+
+
+def chat_card(c: Conn, chat_id: str) -> dict[str, Any]:
+    """What the chat list shows when pointing at a chat. Reads no more than a few messages of a long chat."""
+    message_id, count = get_chat(c, chat_id)["active_leaf_id"], 0
+    card: dict[str, Any] = {"recap": None, "text": "", "model": None, "tokens": None}
+    while message_id and count < 6:
+        m = get_message(c, message_id)
+        count, message_id = count + 1, m["parent_id"]
+        if count == 1:
+            card["recap"] = m["recap"]
+        if not card["text"]:
+            text = " ".join(" ".join(p["text"] for p in m["parts"] if p["type"] == "text").split())
+            # The code of a visual reply says nothing to a reader.
+            card["text"] = "" if "```openui" in text else text[:240]
+        usage = m["usage"] or {}
+        if card["tokens"] is None and usage.get("prompt_tokens"):
+            card.update(tokens=usage["prompt_tokens"] + (usage.get("completion_tokens") or 0), model=m["model"])
+    return card
 
 
 def get_chat(c: Conn, chat_id: str) -> dict[str, Any]:
@@ -160,12 +186,14 @@ def update_chat(c: Conn, chat_id: str, fields: dict[str, Any]) -> dict[str, Any]
 
 
 def _overrides(old: dict[str, Any], changes: Any) -> dict[str, Any]:
-    """None takes a setting back to the general one. "plugins" is replaced as a whole."""
+    """None takes a setting back to the general one. "plugins" and "tools_off" are replaced as a whole."""
     if not isinstance(changes, dict):
         raise Invalid("overrides must be an object")
     for key, value in changes.items():
         if key == "plugins":
             fits = value is None or isinstance(value, dict)
+        elif key == "tools_off":  # Server -> tools this chat does not use.
+            fits = value is None or (isinstance(value, dict) and all(isinstance(v, list) and all(isinstance(t, str) for t in v) for v in value.values()))
         elif key in CHAT_LEVEL:
             fits = value is None or type(value) is type(DEFAULT_SETTINGS[key])
         else:
@@ -264,7 +292,7 @@ def insert_message(c: Conn, message: dict[str, Any]) -> None:
 
 
 def update_message(c: Conn, message_id: str, **fields: Any) -> dict[str, Any]:
-    allowed = JSON_FIELDS | {"status", "error", "model"}
+    allowed = JSON_FIELDS | {"status", "error", "model", "recap"}
     for key, value in fields.items():
         if key not in allowed:
             raise Invalid(f"Unknown message field: {key}")
@@ -441,6 +469,15 @@ def save_request(c: Conn, row: dict[str, Any], keep: int) -> None:
 
 def saved_requests(c: Conn) -> list[dict[str, Any]]:
     return [json.loads(r["data"]) for r in c.execute("SELECT data FROM requests ORDER BY ended")]
+
+
+def add_energy(c: Conn, day: str, wh: float, tokens: int) -> None:
+    c.execute("INSERT INTO energy(day, wh, requests, tokens) VALUES (?, ?, 1, ?) ON CONFLICT(day) DO UPDATE SET"
+              " wh = wh + excluded.wh, requests = requests + 1, tokens = tokens + excluded.tokens", (day, wh, tokens))
+
+
+def energy(c: Conn) -> list[dict[str, Any]]:
+    return [dict(r) for r in c.execute("SELECT * FROM energy ORDER BY day")]
 
 
 def mark_interrupted(c: Conn) -> int:

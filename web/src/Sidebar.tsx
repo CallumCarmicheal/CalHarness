@@ -1,7 +1,8 @@
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { MenuContext } from "./ContextMenu";
 import { SearchResults } from "./SearchResults";
-import type { Chat } from "./types";
+import type { Chat, Model } from "./types";
+import { ChatCard, useChatCard } from "./ChatCard";
 import { Icon } from "./icons";
 import { IconButton } from "./ui";
 
@@ -18,14 +19,15 @@ export function chatAge(at: number): string {
   return minutes < 1 ? "now" : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : minutes < 525_600 ? `${Math.floor(minutes / 1440)}d` : `${Math.floor(minutes / 525_600)}y`;
 }
 
-export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onSettings, onRetitle, onExport, connection, onMonitor, grouped }: {
-  chats: Chat[]; current: string | null; onOpen: (id: string, messageId?: string) => void; onNew: () => void;
+export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onSettings, onRetitle, onExport, connection, onMonitor, grouped, models }: {
+  models: Model[]; chats: Chat[]; current: string | null; onOpen: (id: string, messageId?: string) => void; onNew: () => void;
   onRename: (chat: Chat, title: string) => void; onPin: (chat: Chat) => void; onDelete: (chat: Chat) => void; onImport: (file: File) => void; grouped: boolean;
   onHide: () => void; onSettings: () => void; onRetitle: (chat: Chat) => void; onExport: (chat: Chat, kind: "md" | "json") => void; connection: { ok: boolean; text: string } | null; onMonitor: () => void;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const openMenu = useContext(MenuContext);
+  const { card, cardOf, hideCard } = useChatCard();
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((n) => n + 1), 60_000);
@@ -55,7 +57,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
         {chats.map((chat, i) => (
           <Fragment key={chat.id}>
           {grouped && groupOf(chat) !== (i ? groupOf(chats[i - 1]) : null) && <li className="group-name">{groupOf(chat)}</li>}
-          <li className={chat.id === current ? "current" : ""} onContextMenu={(e) => openMenu(e, [
+          <li className={chat.id === current ? "current" : ""} {...cardOf(chat)} onContextMenu={(e) => { hideCard(); openMenu(e, [
             { label: "Open", icon: "chats", onSelect: () => onOpen(chat.id) },
             { label: chat.pinned ? "Unpin" : "Pin", icon: "pin", onSelect: () => onPin(chat) },
             "line",
@@ -66,7 +68,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
             { label: "Export as JSON", icon: "save", onSelect: () => onExport(chat, "json") },
             "line",
             { label: "Delete", icon: "trash", danger: true, onSelect: () => onDelete(chat) },
-          ])}>
+          ]); }}>
             {renaming === chat.id ? (
               <input aria-label="Chat title" defaultValue={chat.title} autoFocus onFocus={(e) => e.target.select()}
                 onBlur={(e) => finish(chat, e.target.value)}
@@ -77,7 +79,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
             ) : (
               <>
                 <button type="button" className="chat-link" aria-current={chat.id === current ? "page" : undefined}
-                  title={chat.title} onClick={() => onOpen(chat.id)} onDoubleClick={() => setRenaming(chat.id)}>
+                  aria-describedby={card?.id === chat.id ? "chat-card" : undefined} onClick={() => onOpen(chat.id)} onDoubleClick={() => setRenaming(chat.id)}>
                   {chat.running && <span className={chat.needs_answer ? "running-dot asks" : "spinner"} role="img"
                     aria-label={chat.needs_answer ? "Needs your answer" : "Replying"} />}
                   <span>{chat.title}</span>
@@ -96,6 +98,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
           </Fragment>
         ))}
       </ul>}
+      {card && !renaming && chats.some((c) => c.id === card.id) && <ChatCard key={card.id} place={card} chat={chats.find((c) => c.id === card.id)!} models={models} />}
       <footer>
         <IconButton icon="gear" size={17} label="App settings" onClick={onSettings} />
         {connection && <button type="button" className="connection" title="Open the monitor" onClick={onMonitor}><i className={connection.ok ? "on" : ""} />{connection.text}</button>}

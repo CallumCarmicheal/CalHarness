@@ -51,6 +51,7 @@ class Sources:
             running = self.host.servers.get(id)
             invalid = self.host.invalid(id) if config is not None else ""
             tools = source.tools() if source else []
+            on = [t for t in tools if permissions.get((id, t.name)) != "deny"]
             names = {(t.source, t.name): n for n, t in api_names(tools).items()}
             rows.append({
                 "id": id,
@@ -65,7 +66,7 @@ class Sources:
                 "use_notes": mine.notes,
                 "loading": mine.loading,
                 "notes": source.notes() if source else "",
-                "tokens": size([definition(names[(t.source, t.name)], t) for t in tools]) if tools else 0,
+                "tokens": size([definition(names[(t.source, t.name)], t) for t in on]) if on else 0,  # Of those that are on.
                 "tools": [{"name": t.name, "description": t.description, "policy": permissions.get((id, t.name), "ask")} for t in tools],
             })
         return {"servers": rows, "problem": self.host.problem, "file": str(self.host.path)}

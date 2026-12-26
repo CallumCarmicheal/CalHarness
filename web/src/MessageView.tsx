@@ -87,7 +87,7 @@ function Outcome({ message }: { message: Message }) {
   const empty = !plainText(message) && !message.parts.some((p) => p.type === "tool");
   if (message.status === "stopped") return <div className="outcome">{empty ? "Stopped before any text was written." : "You stopped this reply."}</div>;
   if (message.status === "interrupted") return <div className="outcome">CalHarness closed during this reply. The text so far was kept.</div>;
-  if (message.status === "done" && message.usage?.finish_reason === "length") return <div className="outcome">This reply reached the token limit.</div>;
+  if (message.status === "done" && message.usage?.finish_reason === "length") return <div className="outcome">This reply reached the token limit, or the model's context is full.</div>;
   if (message.usage?.finish_reason === "max_steps") return <div className="outcome">Stopped at the limit for tool steps in one reply. Continue gives it more.</div>;
   if (message.status === "done" && empty) return <div className="outcome">The model returned an empty reply.</div>;
   return null;

@@ -75,7 +75,7 @@ def test_markdown_in_both_themes(page):
     page.screenshot(path=SHOTS / "chat-dark.png")
     page.set_viewport_size({"width": 3840, "height": 1080})
     page.screenshot(path=SHOTS / "chat-ultrawide.png")
-    expect(page.get_by_role("navigation")).to_contain_text("markdown please")
+    expect(page.get_by_role("navigation", name="Chats")).to_contain_text("markdown please")
 
 
 def test_versions_edit_and_reload(page):

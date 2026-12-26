@@ -4,8 +4,10 @@ import type { Appearance } from "./appearance";
 import { StepsSettings } from "./AppearancePage";
 import { ModelPicker } from "./ModelPicker";
 import { Address, Area, Dial, Input, NumberBox, within, type NumberRange } from "./fields";
+import { ChatServers } from "./ChatServers";
 import { PluginGroups } from "./PluginsView";
 import type { Chat, Model, PluginList, Sampling, Server, ServerList, Settings } from "./types";
+import { ownCurrency } from "./money";
 import { Field, Group, Switch } from "./ui";
 
 const UI_MODES: Record<string, string> = { auto: "Auto", always: "Always", off: "Off" };
@@ -39,7 +41,7 @@ const chatChange = (key: ChatKey, value: unknown): Partial<Chat> =>
 /** How many things the open chat does its own way. */
 export const countOwn = (chat: Chat) =>
   (Object.keys(COLUMNS) as ChatKey[]).filter((k) => ownValue(chat, k) !== undefined).length
-  + Object.keys(chat.overrides).filter((k) => k !== "plugins").length + Object.keys(chat.overrides.plugins ?? {}).length + (chat.servers ? 1 : 0);
+  + Object.keys(chat.overrides).filter((k) => k !== "plugins" && k !== "tools_off").length + Object.keys(chat.overrides.plugins ?? {}).length + (chat.servers || chat.overrides.tools_off ? 1 : 0);
 
 const plain = (value: unknown) => (typeof value === "boolean" ? (value ? "On" : "Off") : String(value));
 
@@ -171,6 +173,8 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
         </PerChat>
         {!here && (
           <>
+            <Switch label="Recaps in the chat list" hint="Point at a chat in the list to read where it stands. The model writes this after a reply, in the same request as the suggested messages when those are on."
+              checked={settings.recaps} onChange={set("recaps")} />
             <Switch label="Smart chat titles" hint="After the first reply, the model is asked for a short title. Titles you typed yourself are never changed."
               checked={settings.smart_titles} onChange={set("smart_titles")} />
             <Switch label="Load remote images" hint="An image address can carry text from your chat to the site that hosts it. The page reloads for this when you close the settings."
@@ -193,12 +197,24 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
   );
 }
 
+export const CURRENCIES = ["GBP", "EUR", "USD", "CAD", "AUD", "NZD", "CHF", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "JPY", "CNY", "KRW", "INR", "BRL", "MXN", "ZAR"];
+const currencyName = (code: string) => new Intl.DisplayNames(undefined, { type: "currency" }).of(code);
+
 export function MonitorSettings({ settings, onSave }: { settings: Settings; onSave: (changes: Partial<Settings>) => void }) {
   return (
     <Group title="Monitor">
       <Switch label="Read timings from LM Studio's log" hint="LM Studio only writes there how far it is with reading a prompt and how much it could reuse. This also shows the time left in a chat. Only timings are read, never what was written. It works when LM Studio runs on this computer."
         checked={settings.monitor_log} onChange={(monitor_log) => onSave({ monitor_log })} />
       <Dial label="Seconds between measurements" hint="Nothing is measured while the monitor is closed." min={1} max={10} whole bar value={settings.monitor_seconds} onSave={(v) => onSave({ monitor_seconds: v! })} />
+      <Field label="Electricity price per kWh" hint="Shows what your replies cost, from what the graphics card draws while CalHarness waits for them. The rest of the computer is not measured. A new price counts for earlier days too. 0 shows no cost.">
+        <NumberBox min={0} max={1000} step={0.01} value={settings.energy_price} onSave={(v) => onSave({ energy_price: v! })} />
+      </Field>
+      <Field label="Currency">
+        <select value={settings.energy_currency} onChange={(e) => onSave({ energy_currency: e.target.value })}>
+          <option value="">Automatic ({ownCurrency()})</option>
+          {CURRENCIES.map((code) => <option key={code} value={code}>{code} · {currencyName(code)}</option>)}
+        </select>
+      </Field>
     </Group>
   );
 }
@@ -208,18 +224,13 @@ export function ChatTools({ level }: { level: Level }) {
   const [servers, setServers] = useState<Server[] | null>(null);
   useEffect(() => { api<ServerList>("GET", "/servers").then((l) => setServers(l.servers.filter((s) => s.enabled)), () => {}); }, []);
   const chosen = level.chat!.servers;
-  const general = (servers ?? []).filter((s) => s.by_default).map((s) => s.id);
-  const active = chosen ?? general;
   return (
     <Group title="Tools">
-      {servers?.map((s) => (
-        <Switch key={s.id} label={s.title} checked={active.includes(s.id)}
-          onChange={(on) => level.onSaveChat({ servers: on ? [...active, s.id] : active.filter((id) => id !== s.id) })} />
-      ))}
+      {servers && <ChatServers chat={level.chat} servers={servers} onSave={level.onSaveChat} />}
       {servers?.length === 0 && <p className="hint">No tool server is turned on.</p>}
-      {chosen && (
+      {(chosen || level.chat!.overrides.tools_off) && (
         <p className="level">Chosen for this chat. In general: <b>{servers?.filter((s) => s.by_default).map((s) => s.title).join(", ") || "None"}</b>
-          <button type="button" className="link" onClick={() => level.onSaveChat({ servers: null })}>Use general</button></p>
+          <button type="button" className="link" onClick={() => level.onSaveChat({ servers: null, overrides: { tools_off: null } as unknown as Chat["overrides"] })}>Use general</button></p>
       )}
     </Group>
   );

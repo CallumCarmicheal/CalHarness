@@ -12,6 +12,7 @@ from server.images import Refused, find_image
 from server.prompt import build_messages
 
 from .conftest import path_of, text_of
+from .tool_helpers import allow, fake_server  # noqa: F401
 
 AT = datetime(2026, 12, 26, 14, 5, tzinfo=timezone(timedelta(hours=1)))
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 40
@@ -186,3 +187,27 @@ def test_a_link_out_of_the_folder_is_refused(tmp_path):
         _winapi.CreateJunction(str(outside), str(inside / "link"))
     with pytest.raises(Refused):
         find_image(str(inside / "link" / "a.png"), [str(inside)])
+
+
+def test_the_size_is_told_while_a_reply_is_written(client):
+    chat = client.new_chat()
+    client.send(chat, "slow story", wait=False)
+    sizes, state = [], None
+    for event in client.events(chat, lambda e: e["type"] == "state" and not e["running"]):
+        if event["type"] == "size":
+            sizes.append(event["size"])
+            state = state or client.state(chat)["messages"][-1]
+    assert state["size"]["context_length"] == 8192  # Also for someone who opens the chat now.
+    assert len(sizes) >= 3 and [s["exact"] for s in sizes] == [False] * (len(sizes) - 1) + [True]
+    assert all(a["tokens"] < b["tokens"] for a, b in zip(sizes[:-1], sizes[1:-1]))
+    usage = client.state(chat)["messages"][-1]["usage"]
+    assert sizes[-1]["tokens"] == usage["prompt_tokens"] + usage["completion_tokens"]
+    assert "size" not in client.state(chat)["messages"][-1]
+
+
+def test_the_size_grows_with_tool_results(fake_server):  # noqa: F811
+    allow(fake_server, "big")
+    chat = fake_server.new_chat()
+    fake_server.send(chat, 'call fake__big {"length": 6000}', wait=False)
+    sizes = [e["size"] for e in fake_server.events(chat, lambda e: e["type"] == "state" and not e["running"]) if e["type"] == "size"]
+    assert max(s["tokens"] for s in sizes) - sizes[0]["tokens"] > 1000

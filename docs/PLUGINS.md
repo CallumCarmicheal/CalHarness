@@ -38,6 +38,19 @@ turn the plugin on, and the app never downloads plugins.
 - A `number` can have `min`, `max`, `step` and `"whole": true`. With `min`, `max` and `"bar": true` it also gets a bar to drag. Values outside
   the range are refused, so `run` never sees one.
 
+### Commands
+
+`commands` adds entries to the command palette (Ctrl+Shift+P). Like a button, a command runs only when the user picks it.
+
+```json
+"commands": [{ "id": "count", "label": "Count the words of a text", "input": true, "placeholder": "The text to count" }]
+```
+
+- With `input` the user is asked for a text first. It starts with what they had marked on the page.
+- `hint`, `running` and `review` work as for actions.
+- `run(job)` gets it like a button: `job.action` is the command's id and `job.block.text` the text. `job.block.label` is empty.
+- The result goes below the last reply, so the chat must end with a finished one.
+
 ## plugin.py
 
 ```python

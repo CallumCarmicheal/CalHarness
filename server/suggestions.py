@@ -1,10 +1,12 @@
-"""What the user could say next, asked like the title in titles.py: at the end of the chat or on its own."""
+"""What the user could say next, and a recap for the chat list. Both come from one request, asked like the title in
+titles.py: at the end of the chat, which the model has just read, or on its own."""
 
 from __future__ import annotations
 
 import re
 from typing import Any
 
+from .summaries import clean as one_line
 from .titles import said
 
 MOST = 4
@@ -13,19 +15,44 @@ TASK = (
     "at most 12 words each, written as the user, in the language the user writes in. "
     "One message per line, with nothing else."
 )
-ASK = f"{TASK} Do not use tools or blocks. Answer right away without thinking it over."
+RECAP = (
+    'Write one line that starts with "Recap:" and says in one or two short sentences, at most 35 words together, what the latest messages '
+    "of this chat were about and where it stands now, in the language the user writes in. Name the subject, not the user or the assistant."
+)
+END = "Do not use tools or blocks. Answer right away without thinking it over."
+
+
+def task(follow_ups: bool, recap: bool) -> str:
+    return " Then, on the next lines: ".join(t for t, on in ((RECAP, recap), (TASK, follow_ups)) if on)
+
+
 LATEST = 4  # Messages, when the chat itself is not sent.
 
 
-def ask_about(path: list[dict[str, Any]]) -> list[dict[str, str]]:
+def ask_about(path: list[dict[str, Any]], what: str) -> list[dict[str, str]]:
     body = "\n\n".join(f"## {'User' if m['role'] == 'user' else 'Assistant'}\n\n{text}" for m in path[-LATEST:] if (text := said(m)))
-    return [{"role": "system", "content": f"Below is the end of a chat between a user and an assistant. {TASK}"}, {"role": "user", "content": body}]
+    return [{"role": "system", "content": f"Below is the end of a chat between a user and an assistant. {what}"}, {"role": "user", "content": body}]
 
 
 def wanted(message: dict[str, Any]) -> bool:
     """A visual reply can bring its own follow-ups."""
     text = "".join(p["text"] for p in message["parts"] if p["type"] == "text")
-    return message["status"] == "done" and bool(text.strip()) and "FollowUpBlock(" not in text
+    return answered(message) and "FollowUpBlock(" not in text
+
+
+def answered(message: dict[str, Any]) -> bool:
+    return message["status"] == "done" and any(p["type"] == "text" and p["text"].strip() for p in message["parts"])
+
+
+def split(text: str) -> tuple[str | None, str]:
+    """The recap, and everything else."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if found := re.match(r"^\W*recap\W*:\W*(.*)", line, re.I):
+            rest = lines[i + 1:]
+            # Sometimes the sentence is on the line below.
+            return one_line(found[1] or (rest.pop(0) if rest else ""), 320), "\n".join(rest)
+    return None, text
 
 
 def clean(text: str) -> list[str]:

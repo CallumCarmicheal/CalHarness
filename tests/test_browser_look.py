@@ -198,7 +198,7 @@ def test_nothing_is_wider_than_its_box(page, client, width):
         dialog.get_by_role("navigation").get_by_role("button", name=name, exact=True).click()
         page.wait_for_timeout(500)
         if name == "Tools":
-            dialog.locator("[data-section=Tools] summary").first.click()
+            dialog.locator("[data-section=Tools] .fold").first.click()
             expect(dialog.get_by_label("Permission for view_images")).to_be_visible()
         assert too_wide(page, ".settings-content") == [], name
         page.screenshot(path=SHOTS / f"settings-{name.split()[0].lower()}-{width}.png")

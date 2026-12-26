@@ -1,3 +1,4 @@
+import { Icon } from "./icons";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Attachments } from "./Attachments";
 import { ContextBreakdown, short } from "./ContextBreakdown";
@@ -23,14 +24,14 @@ function Meter({ size, draft, onDetails }: { size: ChatSize | null; draft: numbe
   const used = size.tokens + mine;
   const over = used > size.room;
   const near = used > size.room * 0.85;
-  const label = `About ${used.toLocaleString()} of ${size.context_length.toLocaleString()} tokens`;
+  const label = `${size.live ? "Now about" : "About"} ${used.toLocaleString()} of ${size.context_length.toLocaleString()} tokens`;
   return (
     <div className={`meter ${near ? "near" : ""}`} ref={ref}
       onKeyDown={(e) => { if (open && e.key === "Escape") { e.stopPropagation(); setOpen(false); ref.current?.querySelector("button")?.focus(); } }}>
       <span role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={size.context_length} aria-valuenow={Math.min(used, size.context_length)} aria-valuetext={label}
         style={{ "--done": `${Math.min(100, (used / size.context_length) * 100)}%` } as React.CSSProperties} />
       <small>
-        {size.left_out > 0 ? "The oldest messages are left out. " : over ? "Too long: the oldest messages will be left out. " : near ? "Almost full. " : ""}
+        {size.left_out > 0 ? "The oldest messages are left out. " : over && !size.live ? "Too long: the oldest messages will be left out. " : near ? (size.live ? `${short(Math.max(0, size.context_length - used))} left. ` : "Almost full. ") : ""}
         {short(used)} / {short(size.context_length)}
       </small>
       <button type="button" aria-label="Show what fills the context" title={`${label}. Click to see what fills it.`} aria-expanded={open} onClick={() => setOpen(!open)} />
@@ -159,8 +160,10 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
   const draft = text.length / CHARS_PER_TOKEN
     + files.reduce((n, f) => n + (f.type === "image" ? IMAGE_TOKENS : f.text.length / CHARS_PER_TOKEN), 0);
 
+  const submitLabel = `${running ? "Add to the queue" : "Send"} (${sendKey === "enter" ? "Enter" : "Ctrl+Enter"})`;
+
   return (
-      <form className={`composer ${dragging ? "dragging" : ""}`} onContextMenu={(e) => openMenu(e, onLook)} onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      <form className={`composer ${dragging ? "dragging" : ""} ${running ? "queueing" : ""}`} onContextMenu={(e) => openMenu(e, onLook)} onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <Attachments files={files} onRemove={(at) => setFiles(files.filter((_, i) => i !== at))} onPutBack={putBack} />
         {blind && files.some((f) => f.type === "image") && <p className="hint">This model cannot see images. It is only told their names.</p>}
         {uploading > 0 && <p className="hint" role="status">Adding {uploading === 1 ? "a file" : `${uploading} files`}…</p>}
@@ -187,10 +190,12 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
           <IconButton icon="clip" label="Attach images or text files" className="attach" onClick={() => picker.current!.click()} />
           {children}
           <Meter size={size} draft={Math.round(draft)} onDetails={onDetails} />
-          {running && <IconButton icon="stop" label="Stop (Esc)" className="round" onClick={onStop} />}
-          {running
-            ? ready && <IconButton icon="queue" label={sendKey === "enter" ? "Add to the queue (Enter)" : "Add to the queue (Ctrl+Enter)"} className="round" type="submit" size={18} />
-            : <IconButton icon="send" label={sendKey === "enter" ? "Send (Enter)" : "Send (Ctrl+Enter)"} className="round" type="submit" disabled={!ready} size={18} />}
+          {/* Both stay on the page, so that they can glide in and out. */}
+          <IconButton icon="stop" label="Stop (Esc)" className={`round ${running ? "" : "away"}`} disabled={!running} onClick={onStop} />
+          <button type="submit" className={`icon-button round submit ${running ? "to-queue" : ""} ${running && !ready ? "away" : ""}`} disabled={!ready}
+            aria-label={submitLabel} title={submitLabel}>
+            <Icon name="send" size={18} /><Icon name="queue" size={17} />
+          </button>
         </div>
       </form>
   );

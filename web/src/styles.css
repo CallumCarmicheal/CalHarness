@@ -536,6 +536,22 @@ img.large { display: block; max-width: 100%; max-height: 76vh; margin: 0 auto; }
 .composer > .hint { margin: 0 6px 6px; }
 .icon-button.round { flex: none; width: 34px; height: 34px; padding: 0; border-radius: 50%; background: color-mix(in oklab, var(--accent) 28%, var(--raised)); color: var(--text); }
 .icon-button.round:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 45%, var(--raised)); }
+/* While a reply is written: the stop button slides in, and the send button turns into a quiet one for the queue. */
+.composer { transition: background-color 0.25s, border-color 0.25s; }
+.composer-row > .round { transition: width 0.22s ease, margin 0.22s ease, opacity 0.18s, scale 0.22s ease, background-color 0.25s, color 0.25s, visibility 0.22s; }
+.composer-row > :is(.meter + .round, .submit).away.away { margin-left: -8px; }
+.composer-row > .round.away.away { visibility: hidden; width: 0; overflow: hidden; opacity: 0; scale: 0.6; }
+.submit { display: grid; place-items: center; }
+.submit > svg { grid-area: 1 / 1; transition: opacity 0.2s, transform 0.25s ease; }
+.submit:not(.to-queue) > svg:last-child { opacity: 0; transform: translateY(6px); }
+.submit.to-queue > svg:first-child { opacity: 0; transform: translateY(-8px); }
+.icon-button.round.to-queue { background: transparent; color: var(--muted); }
+.icon-button.round.to-queue:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.composer textarea::placeholder { animation: hint-normal 0.3s ease-out; }
+.composer.queueing textarea::placeholder { animation-name: hint-queue; }
+@keyframes hint-normal { from { opacity: 0; } }
+@keyframes hint-queue { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .composer, .composer *, .composer textarea::placeholder, .jump *, .chat-card, dialog.palette { transition: none !important; animation: none !important; } }
 /* Minimal: one line above the text, and the page's own background. */
 [data-composer="line"] .composer { padding: 10px 0 4px; border-width: 1px 0 0; border-top-color: var(--line); border-radius: 0; background: none; }
 [data-composer="line"] .composer.dragging { background: var(--hover); }
@@ -565,10 +581,10 @@ img.large { display: block; max-width: 100%; max-height: 76vh; margin: 0 auto; }
 .suggestions button { max-width: 100%; padding: 5px 11px; border-color: transparent; background: none; color: var(--muted); text-align: left; }
 .suggestions button::before { content: "↳"; margin-right: 9px; opacity: 0.6; }
 .suggestions button:hover { background: var(--hover); color: var(--text); }
-.composer-row > .round { margin-left: auto; }
+.composer-row > .round:not(.submit) { margin-left: auto; }
 .meter { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; padding: 4px 6px; border-radius: calc(var(--radius) * 0.7); font-variant-numeric: tabular-nums; }
 .meter:hover { background: var(--hover); }
-.meter + .round { margin-left: 0; }
+.composer-row > .meter + .round { margin-left: 0; }
 .meter > span { flex: none; width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--accent) var(--done), var(--line) 0); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
 .meter > button { position: absolute; inset: 0; padding: 0; border: 0; background: none; }
 .meter > button:hover:not(:disabled) { background: none; }
@@ -812,8 +828,89 @@ dialog.sees { width: min(1400px, calc(100vw - 40px)); height: min(920px, 92dvh);
 .servers, .server > div, .add-server, .found { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .servers p { margin: 0; }
 .server { border: 1px solid var(--line); border-radius: var(--radius); }
-.server > summary { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 9px 14px; cursor: pointer; }
-.server > summary .amount { margin-left: auto; color: var(--muted); font-size: var(--small); font-variant-numeric: tabular-nums; }
+.server > header { display: flex; align-items: center; gap: 12px; padding: 6px 14px 6px 6px; }
+.server.off .fold > :not(svg) { opacity: 0.6; }
+.fold { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; padding: 5px 8px; border: 0; background: none; text-align: left; }
+.fold strong { overflow-wrap: anywhere; }
+.fold .amount { display: block; margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.server-status { color: var(--muted); font-size: var(--small); }
+.server-status.failed { color: var(--danger); }
+.everywhere { flex: none; padding: 2px 11px; border-color: var(--line); border-radius: 99px; background: none; color: var(--muted); font-size: var(--small); }
+.everywhere[aria-pressed="true"] { border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); color: var(--text); }
+.server > div[hidden] { display: none; }
+.bulk { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.bulk > button:not(.link) { padding: 3px 11px; font-size: var(--small); }
+.bulk > button:disabled { opacity: 0.45; text-decoration: none; }
+.tool-list li.off > div { opacity: 0.55; }
+.more > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 6px; }
+.made-server { display: grid; gap: 6px; }
+.line-row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.line-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.line-row > span > small { margin-left: 9px; }
+.chat-servers > .bulk { margin-bottom: 4px; }
+.chat-server > .line-row > .icon-button { margin-left: -6px; }
+.chat-server ul { margin: 0 0 8px 8px; padding: 0 0 0 14px; border-left: 1px solid var(--line); list-style: none; }
+
+/* Marks beside the chat: long for your messages, short for replies. */
+.chat-view { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.jump { position: absolute; top: 50%; left: 0; z-index: 3; translate: 0 -50%; }
+.marks { display: grid; gap: 1px; max-height: 70vh; padding: 8px 5px; border: 0; background: none; opacity: 0.65; transition: opacity 0.15s; }
+.marks:is(:hover, :focus-visible, [aria-expanded="true"]) { background: none; opacity: 1; }
+.marks i { display: block; width: 5px; padding: 3px 0; box-sizing: content-box; background: linear-gradient(var(--muted), var(--muted)) center / 100% 2px no-repeat; opacity: 0.55; transition: width 0.15s; }
+.marks i.mine { width: 10px; }
+.marks i.on { background-image: linear-gradient(var(--accent), var(--accent)); opacity: 1; }
+.jump ol { position: absolute; top: 50%; left: 100%; translate: 0 -50%; width: min(330px, calc(100vw - 60px)); max-height: min(70vh, 560px); margin: 0; padding: 6px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); box-shadow: 0 12px 36px rgb(0 0 0 / 0.35); list-style: none; animation: jump-in 0.14s ease-out; }
+.jump li button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 4px 9px 4px 22px; border: 0; background: none; color: var(--muted); font-size: var(--small); text-align: left; }
+.jump li.mine button { padding-left: 9px; color: var(--text); }
+.jump li button:is(:hover, :focus-visible) { background: var(--hover); }
+.jump li i { flex: none; width: 3px; height: 1em; border-radius: 2px; }
+.jump li [aria-current] i { background: var(--accent); }
+.jump li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes jump-in { from { opacity: 0; transform: translateX(-6px); } }
+
+/* Shown when pointing at a chat in the list. */
+.chat-card { position: fixed; inset: auto; z-index: 30; width: 320px; margin: 0; padding: 13px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); color: var(--text); box-shadow: 0 12px 36px rgb(0 0 0 / 0.35); pointer-events: none; animation: jump-in 0.14s ease-out; }
+.chat-card strong { display: block; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.chat-card p { display: -webkit-box; margin: 6px 0 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-height: 1.5; overflow-wrap: anywhere; }
+.chat-card p.start { color: var(--muted); -webkit-line-clamp: 3; }
+.chat-card .amount { margin-top: 11px; font-variant-numeric: tabular-nums; }
+.chat-card .amount .bar { grid-column: 1 / -1; }
+.chat-card small { display: block; margin-top: 9px; }
+
+dialog.palette { width: min(640px, calc(100vw - 24px)); max-width: none; max-height: none; margin: 12vh auto auto; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.2); background: var(--raised); box-shadow: 0 24px 70px rgb(0 0 0 / 0.45); animation: palette-in 0.13s ease-out; }
+dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
+@keyframes palette-in { from { opacity: 0; transform: translateY(-8px); } }
+.palette-box { display: flex; flex-direction: column; max-height: 66vh; }
+.palette-head { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-bottom: 1px solid var(--line); }
+.palette-head > svg { flex: none; color: var(--muted); }
+.palette-head input { flex: 1; min-width: 0; padding: 4px 0; border: 0; outline: none; background: none; font-size: 1.05rem; }
+.palette-head .step { display: inline-flex; flex: none; align-items: center; gap: 5px; max-width: 45%; padding: 3px 10px 3px 6px; font-size: var(--small); }
+.palette-list { min-height: 0; padding: 0 6px; overflow-y: auto; overscroll-behavior: contain; }
+.palette-list > div { padding: 4px 0; }
+.palette-list h3 { margin: 0; padding: 7px 10px 4px; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
+.palette-list [role="option"] { display: flex; align-items: center; gap: 11px; padding: 6px 10px; border-radius: calc(var(--radius) * 0.7); cursor: pointer; }
+.palette-list [aria-selected="true"] { background: var(--hover); }
+.palette-list [aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.palette-list :is(svg, em, kbd) { flex: none; color: var(--muted); }
+.palette-list span { flex: 0 1 auto; min-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-list small { flex: 1; min-width: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.palette-list em { font-size: var(--small); font-style: normal; }
+.palette-list em.on { color: var(--accent); }
+.palette-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.8rem; }
+.palette-foot kbd:not(:first-child) { margin-left: 9px; }
+.palette kbd { padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; font: 0.78rem/1.6 var(--font); }
+.palette .hint { margin: 0; padding: 12px 16px; }
+.found-setting { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+
+/* What other programs asked LM Studio, set apart from our own. */
+.foreign { display: inline-flex; align-items: center; gap: 7px; font-weight: 400; }
+.foreign small { padding: 0 8px; border: 1px dashed var(--line); border-radius: 99px; font-size: 0.75rem; white-space: nowrap; }
+.monitor .other { color: var(--muted); }
+.monitor .state li.other .bar i { background: var(--muted); }
+.energy dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 20px; margin: 14px 0 10px; }
+.energy dt { color: var(--muted); font-size: var(--small); }
+.energy dd { margin: 1px 0 0; font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.energy .hint { margin: 0; }
 .server > div { padding: 4px 14px 14px; }
 .server details > summary { cursor: pointer; width: fit-content; margin-bottom: 6px; }
 .servers textarea { width: 100%; font: var(--small)/1.5 var(--code-font); }
@@ -842,7 +939,12 @@ dialog.sees { width: min(1400px, calc(100vw - 40px)); height: min(920px, 92dvh);
   .stage > .monitor { margin-top: 0; }
   .monitor-head { padding-right: 34px; }
   .actions { flex-wrap: wrap; gap: 2px 8px; }
-  .thread { padding-inline: 16px; }
+  .thread { padding-inline: 18px 16px; }
+  .server > header { flex-wrap: wrap; justify-content: flex-end; }
+  .fold { flex-basis: 100%; }
+  .tool-list li { flex-wrap: wrap; gap: 6px 12px; }
+  .tool-list li > div { flex-basis: 100%; }
+  .tool-list li > select { margin-right: auto; }
   .dock { padding: 0 8px 8px; }
   .meter small { white-space: nowrap; }
   .queue-list li { flex-wrap: wrap; }
