@@ -96,6 +96,13 @@ DEFAULT_SETTINGS = {
     "attach_limit": 60_000,  # Characters. Of a longer text only the start is sent, and the model reads the rest in the Library.
     "answer_limit": 0,  # Seconds a tool waits for the user. 0 waits for as long as it takes.
     "answer_limits": {"images/view_images": 30},  # Its own for a tool, by server and name.
+    "approval": "ask",  # Or "auto": a judge looks at a call first, and the user is only asked when it does not say yes. See judge.py.
+    "judge_url": "",  # A server with the System One API. Empty: the model decides.
+    "judge_key": "",
+    "judge_model": "jev-latest",
+    "judge_threshold": 0.9,  # How sure that server has to be.
+    "judge_llm": "",  # Which model decides without such a server. Empty: the one of the chat.
+    "judge_rules": "",  # What the user wants a judge to know.
     "attention_sound": True,  # When something waits for the user. Notifications are a choice of each browser.
     "monitor_log": True,
     "monitor_seconds": 1,
@@ -108,5 +115,5 @@ DEFAULT_SETTINGS = {
 CHAT_LEVEL = {
     "openui_prompt", "live_html", "turn_context", "send_thoughts", "continue_mode", "suggestions", "summaries", "summary_model", "summary_tokens", "summary_min",
     "compact", "compact_at",
-    "max_steps", "tool_timeout", "tool_result_limit", "attach_limit", "answer_limit",
+    "max_steps", "tool_timeout", "tool_result_limit", "attach_limit", "answer_limit", "approval",
 }

@@ -73,3 +73,10 @@
 - [x] Thirteenth round (26 Dec 2026), on what was new: titles and the close button of dialogs stay in view, chats line up with the folders beside them, long names of
       folders end in dots, a change says which line it is at, a changed file shows its path and its lines added and removed, a command shows its output at once,
       and the first page offers only the chats of the open workspace. Looked at in light, dark and a phone's width, against the fake LM Studio only.
+- [x] Mounts and folders (26 Dec 2026): two words for two things everywhere. Mounts are boxes with their path, can be opened in the file explorer, and are chosen by going through
+      the folders of the computer. Read, write and execute are flags of their own, with a default per mount and a choice per chat below the message box. Each tool, also of MCP
+      servers, can be allowed, asked about or off for one chat. "Always allow in this chat" is new where a tool asks. Tested against the fake LM Studio in Edge only.
+- [x] Auto-approve (26 Dec 2026), see AUTO-APPROVE.md: fixed rules, then a System One server such as Jev, or else the model, and the user for all the rest. The model was tried on six
+      commands, a real Jev was not.
+- [x] Folders on request (26 Dec 2026): a chat in no mount starts without access and asks for a folder when it needs one. Dragging stays within a mount, the menu has "Unmount",
+      and a slider shows the chats by folders or by last use. Tested against the fake LM Studio in Edge only.

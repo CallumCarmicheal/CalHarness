@@ -27,7 +27,7 @@ export type Level = {
 
 /** These are older than the other settings of a chat, and have their own place in it. */
 const COLUMNS = { system_prompt: "system_prompt", ui_mode: "ui_mode", default_model: "model", sampling: "sampling" } as const;
-type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "live_html" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit" | "attach_limit" | "answer_limit";
+type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "live_html" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit" | "attach_limit" | "answer_limit" | "approval";
 const isColumn = (key: ChatKey): key is keyof typeof COLUMNS => key in COLUMNS;
 
 /** What a chat sets for itself, or undefined where it follows the general setting. */
@@ -45,7 +45,7 @@ const THOUGHTS = { all: "All", reply: "Within one reply", none: "None" };
 /** How many things the open chat does its own way. */
 export const countOwn = (chat: Chat) =>
   (Object.keys(COLUMNS) as ChatKey[]).filter((k) => ownValue(chat, k) !== undefined).length
-  + Object.keys(chat.overrides).filter((k) => k !== "plugins" && k !== "tools_off").length + Object.keys(chat.overrides.plugins ?? {}).length + (chat.servers || chat.overrides.tools_off ? 1 : 0);
+  + Object.keys(chat.overrides).filter((k) => k !== "plugins" && k !== "tool_policy").length + Object.keys(chat.overrides.plugins ?? {}).length + (chat.servers || chat.overrides.tool_policy ? 1 : 0);
 
 const plain = (value: unknown) => (typeof value === "boolean" ? (value ? "On" : "Off") : String(value));
 
@@ -67,6 +67,29 @@ function PerChat<K extends ChatKey>({ of: key, level, show = plain, children }: 
         </p>
       )}
     </div>
+  );
+}
+
+export const APPROVAL: Record<Settings["approval"], string> = { ask: "Ask me", auto: "Auto-approve" };
+
+/** Who looks at a call in place of the user. */
+function JudgeSettings({ settings, models, onSave }: { settings: Settings; models: Model[]; onSave: (changes: Partial<Settings>) => void }) {
+  const [tried, setTried] = useState("");
+  const saved = (changes: Partial<Settings>) => { setTried(""); onSave(changes); };
+  return (
+    <>
+      <Field label="Address of a System One server" hint="Such as Jev of TypeSafe, https://api.typesafe.ai/v1/systemone, or a program of your own with the same API. It gets your newest messages in the chat and the whole call. If the address is not on this computer, they leave it. When empty or not reachable, the model decides.">
+        <Input className="code" spellCheck={false} value={settings.judge_url} onSave={(judge_url) => saved({ judge_url })} />
+      </Field>
+      {settings.judge_url && <>
+        <Field label="Its API key" hint="Never shown again. It is forgotten when the address changes to another server."><Input type="password" autoComplete="off" value={settings.judge_key} onSave={(judge_key) => saved({ judge_key })} /></Field>
+        <Field label="Its model"><Input spellCheck={false} value={settings.judge_model} onSave={(judge_model) => saved({ judge_model })} /></Field>
+        <Dial label="How sure it must be" hint="From 0.5 to 1. Below this you are asked." min={0.5} max={1} step={0.01} bar value={settings.judge_threshold} onSave={(v) => saved({ judge_threshold: v! })} />
+        <div className="try-row"><button type="button" onClick={() => { setTried("Asking…"); api<{ sure: number }>("POST", "/judge/try").then((r) => setTried(`It works. It is ${Math.round(r.sure * 100)}% sure that a harmless example is safe.`), (e: Error) => setTried(e.message)); }}>Try it</button>{tried && <span role="status">{tried}</span>}</div>
+      </>}
+      <Field label="Model that decides without it" hint="It is asked in a request of its own, which takes a moment for each call."><ModelPicker value={settings.judge_llm} models={models} empty="The model of the chat" onChange={(judge_llm) => saved({ judge_llm })} /></Field>
+      <Field label="What it should know" hint="In your own words, for example: installing packages with pnpm is fine. This cannot lift the fixed rules."><Area rows={3} value={settings.judge_rules} onSave={(judge_rules) => saved({ judge_rules })} /></Field>
+    </>
   );
 }
 
@@ -208,6 +231,12 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
           {(value, save) => <Dial label="Shorten when this full, in percent" hint="Of the model's context. About a fifth of the context stays as the newest messages." min={30} max={95} whole bar value={value} onSave={(v) => save(v!)} />}
         </PerChat>
       </Group>
+      <Group title="Approval of tool calls">
+        <PerChat of="approval" level={level} show={(v) => APPROVAL[v]}>
+          {(value, save) => <Field label="Calls that would ask you" hint="Auto-approve only lets through what is clearly harmless and wanted. You are still asked about the rest, and always about deleting, passwords, system settings, publishing and the like. What you turned off stays off."><select value={value} onChange={(e) => save(e.target.value as Settings["approval"])}><Options of={APPROVAL} /></select></Field>}
+        </PerChat>
+        {!here && <JudgeSettings settings={settings} models={models} onSave={onSave} />}
+      </Group>
       <Group title="When it needs you">
         {!here && (
           <>
@@ -272,9 +301,9 @@ export function ChatTools({ level }: { level: Level }) {
     <Group title="Tools">
       {servers && <ChatServers chat={level.chat} servers={servers} onSave={level.onSaveChat} />}
       {servers?.length === 0 && <p className="hint">No tool server is turned on.</p>}
-      {(chosen || level.chat!.overrides.tools_off) && (
+      {(chosen || level.chat!.overrides.tool_policy) && (
         <p className="level">Chosen for this chat. In general: <b>{servers?.filter((s) => s.by_default).map((s) => s.title).join(", ") || "None"}</b>
-          <button type="button" className="link" onClick={() => level.onSaveChat({ servers: null, overrides: { tools_off: null } as unknown as Chat["overrides"] })}>Use general</button></p>
+          <button type="button" className="link" onClick={() => level.onSaveChat({ servers: null, overrides: { tool_policy: null } as unknown as Chat["overrides"] })}>Use general</button></p>
       )}
     </Group>
   );

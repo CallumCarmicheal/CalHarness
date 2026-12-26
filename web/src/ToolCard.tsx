@@ -45,7 +45,7 @@ export function ToolImages({ part }: { part: ToolPart }) {
 }
 
 type Decide = (callId: string, answer: Answer) => Promise<boolean>;
-export type Answer = { decision: "once" | "always" | "always_server" | "deny" | "hold"; answers?: Answers; args?: Record<string, unknown>; reason?: string };
+export type Answer = { decision: "once" | "always" | "always_chat" | "always_server" | "deny" | "hold"; answers?: Answers; args?: Record<string, unknown>; reason?: string };
 
 function Json({ text }: { text: string }) {
   const highlight = useHighlight();
@@ -87,7 +87,7 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
   const [sent, setSent] = useState(false);
   const [edited, setEdited] = useState<string | null>(null);
   const [reason, setReason] = useState<string | null>(null);
-  const [always, setAlways] = useState<"" | "always" | "always_server">("");
+  const [always, setAlways] = useState<"" | "always" | "always_chat" | "always_server">("");
   const [problem, setProblem] = useState("");
   const card = useRef<HTMLElement>(null);
   const controls = part.ask?.controls ?? [], question = part.ask?.kind === "question", plain = part.ask?.kind === "change" || part.ask?.kind === "command";
@@ -131,11 +131,13 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const pick = (which: "always" | "always_server") => (e: React.ChangeEvent<HTMLInputElement>) => setAlways(e.target.checked ? which : "");
+  const pick = (which: "always" | "always_chat" | "always_server") => (e: React.ChangeEvent<HTMLInputElement>) => setAlways(e.target.checked ? which : "");
   return (
     <section ref={card} className="tool tool-card tool-ask" aria-label={question ? "The model asks you" : `Allow ${name}?`}>
       <div className="tool-line"><Icon name={question ? "chats" : "terminal"} size={15} />{question ? <span>The model asks you</span> : <span>The model wants to use <code>{name}</code></span>}{!question && <span className="tag">{part.server}</span>}</div>
       <div className="tool-body">
+        {part.checking && !sent && <p className="auto-note" role="status"><span className="spinner" />Checking whether this can run without you. You can also answer now.</p>}
+        {part.auto && !part.auto.ok && <p className="auto-note"><Icon name="shield" size={15} /><span>Not approved automatically: {part.auto.reason}</span></p>}
         {!!part.until && !sent && <TimeLeft until={part.until} limit={part.limit ?? 1} onHold={() => void onDecide(part.call_id, { decision: "hold" })} />}
         {part.ask && (
           <div className={`ask-tool ${part.ask.kind}`}>
@@ -156,10 +158,12 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
           : <textarea className="code" aria-label="Arguments" autoFocus spellCheck={false} value={edited} onChange={(e) => { setProblem(""); setEdited(e.target.value); }} />}</>}
         {reason === null && !question && !part.allowed && part.ask?.always !== false && (
           <div className="ask-always">
-            <label title="You can change this under Tools."><input type="checkbox" checked={always !== ""} disabled={always === "always_server"} onChange={pick("always")} />
-              <span>Always allow <code>{name}</code> from <code>{part.server}</code></span></label>
+            <label title="You can change this in the Session view, on the right."><input type="checkbox" checked={always !== ""} disabled={always !== "" && always !== "always_chat"} onChange={pick("always_chat")} />
+              <span>Always allow <code>{name}</code> in this chat</span></label>
+            <label title="You can change this under Tools."><input type="checkbox" checked={always === "always" || always === "always_server"} disabled={always === "always_server"} onChange={pick("always")} />
+              <span>Always allow <code>{name}</code> in every chat</span></label>
             <label title="Tools it adds later still ask, and tools you blocked stay blocked. You can change this under Tools."><input type="checkbox" checked={always === "always_server"} onChange={pick("always_server")} />
-              <span>Always allow every tool <code>{part.server}</code> has now</span></label>
+              <span>Always allow every tool <code>{part.server}</code> has now, in every chat</span></label>
           </div>
         )}
         {problem && <p className="failed" role="alert">{problem}</p>}
@@ -210,6 +214,7 @@ export function ToolCard({ part, onDecide, onCompose }: { part: ToolPart; onDeci
           <span className="brief">{part.data?.path ?? brief(input)}</span>
           {part.data?.diff !== undefined && <Changed diff={part.data.diff} />}
           {(part.original !== undefined || part.changed) && <span className="tag">Edited</span>}
+          {part.auto?.ok && <span className="tag auto" title={part.auto.reason}><Icon name="shieldCheck" size={13} />Auto-approved</span>}
           {part.status !== "done" && <span className={`tool-state ${failed ? "failed" : ""}`}>{STATES[part.status]}</span>}
           {part.server && <span className="tag">{part.server === "chat_files" ? "this chat" : part.server}</span>}
           <Icon name={open ? "down" : "right"} size={13} />
@@ -226,6 +231,7 @@ export function ToolCard({ part, onDecide, onCompose }: { part: ToolPart; onDeci
                 <button type="button" className="link" onClick={() => setOriginal(!original)}>{original ? "Show your edit" : "Show the original"}</button>
               )}><Json text={pretty(result)} /></Detail>
             )}
+            {part.auto?.ok && <p className="hint">Approved by {part.auto.by === "model" ? "the model" : "the server for auto-approve"}: {part.auto.reason}</p>}
             {!!part.seconds && <p className="hint">Took {duration(part.seconds)}</p>}
           </div>
         )}

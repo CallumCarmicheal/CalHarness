@@ -321,16 +321,39 @@ def test_turning_a_tool_on_again_brings_back_its_permission(fake_server):
     assert policy() == {**{n: "ask" for n in names}, "echo": "allow"}
 
 
-def test_tools_off_in_one_chat(fake_server, requests):
+def test_tools_of_one_chat(fake_server, requests):
     offered = lambda: [t["function"]["name"] for t in requests[-1].get("tools", [])]  # noqa: E731
-    chat = fake_server.new_chat()
-    fake_server.call("PATCH", f"/api/chats/{chat}", {"overrides": {"tools_off": {"fake": ["echo"]}}})
+    choose = lambda chat, policy, expect=None: fake_server.call("PATCH", f"/api/chats/{chat}", {"overrides": {"tool_policy": policy}}, expect=expect)  # noqa: E731
+    chat, other = fake_server.new_chat(), fake_server.new_chat()
+    choose(chat, {"fake": {"echo": "deny"}})
     fake_server.send(chat, "hello")
     assert offered() and "fake__echo" not in offered()
-    fake_server.send(fake_server.new_chat(), "hello")
+    fake_server.send(other, "hello")
     assert "fake__echo" in offered()
-    fake_server.call("PATCH", f"/api/chats/{chat}", {"overrides": {"tools_off": {"fake": "echo"}}}, expect=400)
-    assert fake_server.call("PATCH", f"/api/chats/{chat}", {"overrides": {"tools_off": None}})["overrides"] == {}
+    # Allowed here, while it is off for all others.
+    fake_server.call("PUT", "/api/permissions", {"server": "fake", "tool": "echo", "policy": "deny"})
+    choose(chat, {"fake": {"echo": "allow"}})
+    fake_server.send(chat, 'call fake__echo {"text": "one"}')
+    assert "fake__echo" in offered()
+    fake_server.send(other, "hello")
+    assert "fake__echo" not in offered()
+    for wrong in ({"fake": "echo"}, {"fake": ["echo"]}, {"fake": {"echo": "on"}}):
+        choose(chat, wrong, expect=400)
+    assert choose(chat, None)["overrides"] == {}
+
+
+def test_always_in_this_chat_only(fake_server):
+    chat, other = fake_server.new_chat(), fake_server.new_chat()
+    fake_server.send(chat, 'call fake__echo {"text": "one"}', wait=False)
+    from .test_asking import answer, waiting
+    part = waiting(fake_server, chat)
+    answer(fake_server, chat, part, "always_chat")
+    fake_server.wait(chat)
+    assert fake_server.state(chat)["chat"]["overrides"] == {"tool_policy": {"fake": {"echo": "allow"}}}
+    fake_server.send(chat, 'call fake__echo {"text": "two"}')  # Not asked any more.
+    fake_server.send(other, 'call fake__echo {"text": "one"}', wait=False)
+    answer(fake_server, other, waiting(fake_server, other), "deny")
+    fake_server.wait(other)
 
 
 def test_calls_and_thoughts_can_be_edited(fake_server, requests):

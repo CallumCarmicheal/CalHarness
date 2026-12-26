@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent } from "react";
 import { api } from "./api";
-import type { Chat, Model } from "./types";
+import { accessName } from "./Access";
+import type { Chat, ChatFolder, Model, Mount } from "./types";
 import { ago } from "./unread";
 
 type Place = { id: string; top: number; left: number };
@@ -14,14 +15,14 @@ export function useChatCard() {
   useEffect(() => () => clearTimeout(timer.current), []);
   const later = (next: Place | null, wait: number) => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setCard(next), wait); };
   const hideCard = () => { clearTimeout(timer.current); setCard(null); };
-  const at = (chat: Chat, el: Element) => { const box = el.getBoundingClientRect(); return { id: chat.id, top: box.top, left: box.right + 8 }; };
+  const at = (chat: { id: string }, el: Element) => { const box = el.getBoundingClientRect(); return { id: chat.id, top: box.top, left: box.right + 8 }; };
   useEffect(() => {
     if (!card) return;
     window.addEventListener("scroll", hideCard, true);
     window.addEventListener("keydown", hideCard);
     return () => { window.removeEventListener("scroll", hideCard, true); window.removeEventListener("keydown", hideCard); };
   }, [card]);
-  const cardOf = (chat: Chat) => ({
+  const cardOf = (chat: { id: string }) => ({
     onPointerEnter: (e: PointerEvent) => { if (e.pointerType === "mouse") later(at(chat, e.currentTarget), card ? 60 : WAIT); },
     onPointerLeave: () => later(null, 120),
     onPointerDown: hideCard,
@@ -58,6 +59,21 @@ export function ChatCard({ place, chat, models }: { place: Place; chat: Chat; mo
       )}
       <small>{chat.running ? (chat.needs_answer ? "Needs your answer" : "Replying now") : `Last active ${ago(chat.updated_at)}`}</small>
       {card?.model && <small className="model">{model?.name ?? card.model}</small>}
+    </div>
+  );
+}
+
+/** What a mount or a folder of the chat list is. */
+export function PlaceCard({ place, mount, folder, chats }: { place: Place; mount?: Mount; folder?: ChatFolder; chats: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(place.top);
+  useLayoutEffect(() => { setTop(Math.max(8, Math.min(place.top - 6, innerHeight - box.current!.offsetHeight - 8))); }, [place.top]);
+  return (
+    <div ref={box} id="chat-card" className="chat-card" role="tooltip" style={{ top, left: Math.min(place.left, innerWidth - 328) }}>
+      <strong>{mount?.name ?? folder!.name}</strong>
+      {mount && <p><code>{mount.path}</code></p>}
+      <small>{chats === 1 ? "1 chat" : `${chats} chats`}{mount ? "" : " in this folder"}</small>
+      {mount && <small>New chats: {accessName(mount.access)}</small>}
     </div>
   );
 }

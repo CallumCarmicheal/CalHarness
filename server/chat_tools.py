@@ -7,6 +7,7 @@ for it and gets its last message. One model answers everything, so nothing here 
 from __future__ import annotations
 
 import asyncio
+import json
 import sqlite3
 from datetime import datetime
 from typing import Any
@@ -189,7 +190,7 @@ class ChatTools:
                 fields = {k: chat[k] for k in ("system_prompt", "sampling", "servers", "overrides")}
                 fields = {**fields, "overrides": {**fields["overrides"], "live_html": False}, "ui_mode": "off", "title": title}
                 child = temporary.create(c, fields) if chat["temporary"] else store.create_chat(c, **fields)
-            c.execute("UPDATE chats SET parent_id = ?, workspace_id = ?, mount_id = ?, folder_id = ? WHERE id = ?", (chat["id"], *(chat[k] for k in workspaces.KEYS), child["id"]))
+            c.execute("UPDATE chats SET parent_id = ?, workspace_id = ?, mount_id = ?, folder_id = ?, access = ? WHERE id = ?", (chat["id"], *(chat[k] for k in workspaces.KEYS), json.dumps(chat["access"]), child["id"]))
             store.update_chat(c, child["id"], {"model": run.message["model"]})
             reply = self.outbox.compose(c, child["id"], task, [note])
             # Its task is never forgotten, however long it works.

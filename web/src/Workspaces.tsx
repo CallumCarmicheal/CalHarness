@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from "react";
 import { api } from "./api";
 import { Area, Input } from "./fields";
+import { Flags } from "./Access";
 import { Icon } from "./icons";
-import type { Chat, Mount, Workspace } from "./types";
-import { Choice, Dialog, Field, Group, IconButton, type ConfirmRequest } from "./ui";
+import { MountDialog } from "./MountDialog";
+import type { Chat, Workspace } from "./types";
+import { Dialog, Field, Group, IconButton, type ConfirmRequest } from "./ui";
 
 /** Where a chat is, or where a new one goes. The most exact one counts. */
 export type Where = { workspace_id?: string; mount_id?: string | null; folder_id?: string | null };
 export const FIRST = "default";
-const ACCESS: Record<Mount["access"], string> = { read: "Read", write: "Read and change", run: "Also run commands" };
 
 /** The name of the place a chat is sorted under, if any. */
 export function placeName(workspace: Workspace | undefined, where: Where | null): string {
@@ -32,25 +33,12 @@ export function NameDialog({ title, start = "", action, onSave, onClose }: { tit
   );
 }
 
-function AddMount({ workspace, attempt }: { workspace: string; attempt: (method: string, path: string, body?: unknown) => Promise<string> }) {
-  const [path, setPath] = useState("");
-  const [error, setError] = useState("");
-  return (
-    <form className="add-mount" onSubmit={(e) => { e.preventDefault(); void attempt("POST", `/workspaces/${workspace}/mounts`, { path }).then((problem) => { setError(problem); if (!problem) setPath(""); }); }}>
-      <Field label="Add a folder" hint="Its full path. In the Explorer: right-click the folder and choose Copy as path.">
-        <input className="code" spellCheck={false} placeholder="C:\Projects\My project" value={path} onChange={(e) => { setPath(e.target.value); setError(""); }} />
-      </Field>
-      <button type="submit" disabled={!path.trim()}>Add</button>
-      {error && <p className="failed" role="alert">{error}</p>}
-    </form>
-  );
-}
-
 /** Everything about one workspace. */
 export function WorkspaceDialog({ workspace, general, onWorkspaces, onConfirm, onRemoved, onClose }: {
   workspace: Workspace; /** The system prompt of all chats. */ general: string; onWorkspaces: (all: Workspace[]) => void; onConfirm: (request: ConfirmRequest) => void; onRemoved: () => void; onClose: () => void;
 }) {
   const [error, setError] = useState("");
+  const [adding, setAdding] = useState(false);
   const attempt = (method: string, path: string, body?: unknown) =>
     api<{ workspaces: Workspace[] }>(method, path, body).then((r) => { onWorkspaces(r.workspaces); setError(""); return ""; }, (e: Error) => e.message);
   const now = (method: string, path: string, body?: unknown) => void attempt(method, path, body).then(setError);
@@ -58,7 +46,7 @@ export function WorkspaceDialog({ workspace, general, onWorkspaces, onConfirm, o
     <Dialog title="Workspace" className="workspace-dialog" wide onClose={onClose}>
       {error && <p className="outcome error" role="alert">{error}</p>}
       <Field label="Name"><Input maxLength={100} value={workspace.name} onSave={(name) => now("PATCH", `/workspaces/${workspace.id}`, { name })} /></Field>
-      <Group title="Folders" icon="folder" about="Folders of this computer that the model can work in. Only chats of this workspace can use them.">
+      <Group title="Mounts" icon="disk" about="Folders of this computer that the model can work in. Only chats of this workspace can use them.">
         {workspace.mounts.length > 0 && (
           <ul className="mounts">
             {workspace.mounts.map((m) => (
@@ -68,14 +56,14 @@ export function WorkspaceDialog({ workspace, general, onWorkspaces, onConfirm, o
                     title: `Take ${m.name} out?`, action: "Take out", text: "The chats sorted under it move to the other chats. Nothing in the folder itself changes.", run: () => now("DELETE", `/mounts/${m.id}`),
                   })} /></div>
                 <code>{m.path}</code>
-                <Choice label="The model may" options={ACCESS} value={m.access} onChange={(access) => now("PATCH", `/mounts/${m.id}`, { access })} />
+                <div><span>New chats may</span><Flags label={`New chats may, in ${m.name}`} value={m.access} onChange={(access) => now("PATCH", `/mounts/${m.id}`, { access })} /></div>
               </li>
             ))}
           </ul>
         )}
-        {workspace.mounts.some((m) => m.access !== "read") && <p className="hint">You see each change before it is made, unless you always allow it.</p>}
-        {workspace.mounts.some((m) => m.access === "run") && <p className="hint">You are asked about every command. A command can reach everything on this computer that you can, not only this folder.</p>}
-        <AddMount workspace={workspace.id} attempt={attempt} />
+        {workspace.mounts.length > 0 ? <p className="hint">Each chat keeps the access it started with. Change it for one chat below its message box.</p> : <p className="hint">None yet.</p>}
+        <button type="button" onClick={() => setAdding(true)}><Icon name="plus" size={14} />Add a mount</button>
+        {workspace.mounts.some((m) => m.access.includes("x")) && <p className="hint">You are asked about every command. A command can reach everything on this computer that you can, not only this folder.</p>}
       </Group>
       <Group title="System prompt" icon="text" about="For all chats of this workspace, in place of the general one.">
         {workspace.system_prompt === null ? <button type="button" onClick={() => now("PATCH", `/workspaces/${workspace.id}`, { system_prompt: general })}>Give it its own</button> : <>
@@ -83,9 +71,10 @@ export function WorkspaceDialog({ workspace, general, onWorkspaces, onConfirm, o
           <button type="button" className="link" onClick={() => now("PATCH", `/workspaces/${workspace.id}`, { system_prompt: null })}>Use the general one</button></>}
       </Group>
       {workspace.id !== FIRST && <footer><button type="button" className="danger" onClick={() => onConfirm({
-        title: `Remove ${workspace.name}?`, action: "Remove", text: "Its chats are kept and move to the first workspace. Nothing in its folders on this computer changes.",
+        title: `Remove ${workspace.name}?`, action: "Remove", text: "Its chats are kept and move to the first workspace. Nothing in its mounts on this computer changes.",
         run: () => void attempt("DELETE", `/workspaces/${workspace.id}`).then((problem) => (problem ? setError(problem) : onRemoved())),
       })}>Remove this workspace</button></footer>}
+      {adding && <MountDialog workspace={workspace} onDone={onWorkspaces} onClose={() => setAdding(false)} />}
     </Dialog>
   );
 }

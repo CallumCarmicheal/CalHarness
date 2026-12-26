@@ -59,7 +59,7 @@ type Props = {
 };
 
 const WAITING: Record<NonNullable<Message["phase"]>, string> = {
-  waiting: "Waiting for the model…", thinking: "", calling: "Preparing a tool call…", writing: "", approval: "", tool: "", compacting: "Compacting: writing notes on the older messages…",
+  waiting: "Waiting for the model…", thinking: "", calling: "Preparing a tool call…", writing: "", approval: "", checking: "", tool: "", compacting: "Compacting: writing notes on the older messages…",
 };
 
 /** How far the model is with the prompt. Between two reports it goes on at the speed measured in this request. */

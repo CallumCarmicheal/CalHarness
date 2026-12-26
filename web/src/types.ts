@@ -24,6 +24,8 @@ export type ToolPart = {
   /** Nobody answered in time. */ late?: boolean;
   /** What the tool keeps for the page. */ data?: { steps?: PlanStep[]; /** What changed in a file. */ diff?: string; /** That file, as the model names it. */ path?: string; /** A file in the Library. */ item?: { id: string; path: string }; /** The other chat this is about. */ chat?: { id: string; title: string; agent?: boolean } };
   /** The user always allows this tool, and is only asked because of `ask`. */ allowed?: boolean;
+  /** A judge looks at it first, see server/judge.py. */ checking?: boolean;
+  /** What came of that. "rules" never approve. */ auto?: { ok: boolean; reason: string; by: "rules" | "judge" | "model"; seconds?: number };
   result?: string;
   /** The real result, when the user has edited it. */
   original?: string;
@@ -86,7 +88,7 @@ export type Message = {
   /** Always sent as it is. */ pinned: boolean;
   form_state: Record<string, Record<string, unknown>> | null;
   created_at: number;
-  phase?: "waiting" | "thinking" | "writing" | "calling" | "approval" | "tool" | "compacting";
+  phase?: "waiting" | "thinking" | "writing" | "calling" | "approval" | "checking" | "tool" | "compacting";
   /** While waiting: how far the model is with the prompt, and when that was. */
   reading?: Reading & { at: number };
   /** How full the context is, while the reply is written. */
@@ -101,8 +103,10 @@ export type Reading = { read: number; total: number; reused: number; speed: numb
 
 export type Sampling = Partial<Record<string, number>>;
 
-/** A folder of this computer that belongs to a workspace. */
-export type Mount = { id: string; name: string; path: string; access: "read" | "write" | "run" };
+/** What the user decided about a tool. */
+export type Policy = "allow" | "ask" | "deny";
+/** A folder of this computer that belongs to a workspace. `access` is any of the letters r, w and x, and what new chats start with. */
+export type Mount = { id: string; name: string; path: string; access: string };
 /** Only sorts chats. */
 export type ChatFolder = { id: string; mount_id: string | null; parent_id: string | null; name: string };
 export type Workspace = { id: string; name: string; system_prompt: string | null; mounts: Mount[]; folders: ChatFolder[] };
@@ -117,6 +121,7 @@ export type Chat = {
   /** Of an aside: the last message it took from the other chat. */ starts_after?: string;
   /** Why the queue waits. Empty when it does not. */
   queue_paused: "" | "user" | "stopped" | "error" | "restart";
+  /** What it may do in each mount. One that is missing has the access of the mount. */ access: Record<string, string>;
   title: string;
   system_prompt: string | null;
   model: string | null;
@@ -127,7 +132,7 @@ export type Chat = {
   updated_at: number;
   servers: string[] | null;
   /** General settings this chat changes for itself. */
-  overrides: Partial<Settings> & { plugins?: Record<string, object>; /** Server -> tools this chat leaves out. */ tools_off?: Record<string, string[]>; /** Knowledge Bases this chat does not use. */ knowledge_off?: string[] };
+  overrides: Partial<Settings> & { plugins?: Record<string, object>; /** Server -> tool -> what counts in this chat only. */ tool_policy?: Record<string, Record<string, Policy>>; /** Knowledge Bases this chat does not use. */ knowledge_off?: string[] };
   running?: boolean;
   needs_answer?: boolean;
   /** The tool call that waits for the user. */ waits_for?: string | null;
@@ -174,6 +179,13 @@ export type Settings = {
   tool_result_limit: number;
   attach_limit: number;
   /** Seconds a tool waits for the user. 0 waits for as long as it takes. */ answer_limit: number;
+  /** Whether a judge looks at a call before the user is asked. */ approval: "ask" | "auto";
+  judge_url: string;
+  judge_key: string;
+  judge_model: string;
+  judge_threshold: number;
+  judge_llm: string;
+  judge_rules: string;
   attention_sound: boolean;
   monitor_log: boolean;
   monitor_seconds: number;

@@ -197,6 +197,13 @@ async def completions(request: Request):
         full = "Tool said: " + " | ".join(text_of(m["content"]) for m in after if m["role"] == "tool")
         full += "".join(f" [saw {n} images]" for m in after if isinstance(m["content"], list) and (n := len(m["content"]) - 1))
 
+    if messages[0]["role"] == "system" and text_of(messages[0]["content"]).startswith("You decide whether a tool call"):
+        said = " ".join(json.loads(text_of(messages[-1]["content"]))["messages_of_the_user"])
+        if "judge slowly" in said:
+            await asyncio.sleep(3)
+        # The words of the test decide: only "kindly" is a yes.
+        prompt, full = "", "I think it is fine: true" if "judge badly" in said else json.dumps({"reason": "You asked for this." if "kindly" in said else "You did not ask for this.", "safe": "kindly" in said})
+
     if prompt.startswith("Write a title"):
         asked = text_of(messages[-3]["content"] if len(messages) > 2 else "")
         full = "" if "untitled" in asked else '**Title:** "A smart name."\n\nmore'
@@ -325,6 +332,17 @@ async def models(request: Request):
     return JSONResponse({"data": [{"id": name, "object": "model"} for name in MODELS]})
 
 
+async def system_one(request: Request):
+    """The API of Jev. Each answer is taken from the front of `answers`: how sure it is, or a status."""
+    state = request.app.state
+    state.judged.append((await request.json(), request.headers.get("authorization")))
+    answer = state.answers.pop(0) if state.answers else 0.95
+    if isinstance(answer, int):
+        return JSONResponse({"error": {"message": "no"}}, status_code=answer)
+    return JSONResponse({"model": "jev-1.16.0", "answers": answer if isinstance(answer, dict) else {
+        "clearly_safe": {"type": "noul", "noul": answer}, "concern": {"type": "choice", "choice": "beyond_request", "confidence": 0.8}}})
+
+
 def create_fake() -> Starlette:
     app = Starlette(routes=[
         Route("/api/v1/models", native_models),
@@ -332,7 +350,9 @@ def create_fake() -> Starlette:
         Route("/api/v1/models/unload", unload, methods=["POST"]),
         Route("/v1/models", models),
         Route("/v1/chat/completions", completions, methods=["POST"]),
+        Route("/v1/systemone", system_one, methods=["POST"]),
     ])
+    app.state.judged, app.state.answers = [], []
     app.state.requests = []
     app.state.changes = []
     app.state.active = app.state.most_active = 0

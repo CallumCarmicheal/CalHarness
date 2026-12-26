@@ -28,7 +28,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, chat_tools, context, library, lmstudio_chat, mcp_config, media, models, outbox, store, temporary, transfer, variables, workspaces
+from . import attachments, chat_tools, context, judge, library, lmstudio_chat, mcp_config, media, models, outbox, store, temporary, transfer, variables, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -48,11 +48,13 @@ from .version import about
 
 MAX_BODY = 64 * 1024 * 1024
 MAX_FORM_STATE = 256 * 1024
+HIDDEN = ("lmstudio_token", "judge_key")  # The page only learns whether they are set.
 CHOICES = {
     "ui_mode": ("auto", "always", "off"),
     "openui_prompt": ("compact", "full"),
     "send_thoughts": ("all", "reply", "none"),
     "continue_mode": ("auto", "prefill", "instruction"),
+    "approval": ("ask", "auto"),
 }
 SAMPLING_RANGES = {
     "temperature": (0, 2), "top_p": (0, 1), "repeat_penalty": (0, 2), "presence_penalty": (-2, 2), "frequency_penalty": (-2, 2),
@@ -194,7 +196,7 @@ class Api:
 
     @staticmethod
     def _shown(settings: dict[str, Any]) -> dict[str, Any]:
-        return {**settings, "lmstudio_token": mcp_config.MASK if settings["lmstudio_token"] else ""}
+        return {**settings, **{k: mcp_config.MASK if settings[k] else "" for k in HIDDEN}}
 
     async def patch_settings(self, request: Request) -> Response:
         body = await body_of(request)
@@ -222,11 +224,35 @@ class Api:
             raise HTTPException(400, "The time to answer must be a whole number of seconds up to one day")
         if len(json.dumps(body.get("appearance"))) > 200_000:
             raise HTTPException(400, "The appearance settings are too large")
-        if body.get("lmstudio_token") == mcp_config.MASK:
-            del body["lmstudio_token"]  # Left as it was.
+        for key in HIDDEN:
+            if body.get(key) == mcp_config.MASK:
+                del body[key]  # Left as it was.
+        if url := str(body.get("judge_url", "")).strip():
+            if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).hostname:
+                raise HTTPException(400, "The address for auto-approve must start with http:// or https://")
+            body["judge_url"] = url
+            before = (await self.db.run(store.get_settings))["judge_url"]
+            if before and urlsplit(before).netloc != urlsplit(url).netloc and "judge_key" not in body:
+                body["judge_key"] = ""  # A key is only for the server it was given for.
+        if type(sure := body.get("judge_threshold")) is int:
+            body["judge_threshold"] = sure = float(sure)
+        if isinstance(sure, float) and not 0.5 <= sure <= 1:
+            raise HTTPException(400, "How sure the judge must be is a number from 0.5 to 1")
         settings = await self.db.run(store.set_settings, body)
         self.llm.token, self.monitor.settings = settings["lmstudio_token"], settings
         return JSONResponse(self._shown(settings))
+
+    async def try_judge(self, request: Request) -> Response:
+        """A made-up harmless call, to see whether the server for auto-approve answers."""
+        settings = await self.db.run(store.get_settings)
+        if not settings["judge_url"]:
+            raise HTTPException(400, "Give an address first")
+        part = {"server": "files", "tool": "write", "input": {"path": "Garden/plan.txt", "text": "Plant roses."}}
+        try:
+            sure, _ = await self.agent.judge.ask_server(settings, part)
+        except judge.Unavailable as error:
+            raise HTTPException(400, f"No answer that can be used: {error}.") from None
+        return JSONResponse({"sure": sure})
 
     # --- chats ------------------------------------------------------------
 
@@ -239,11 +265,13 @@ class Api:
 
     async def create_chat(self, request: Request) -> Response:
         body = await body_of(request)
-        ghost, place = body.pop("temporary", False) is True, workspaces.take(body)
+        ghost, place, access = body.pop("temporary", False) is True, workspaces.take(body), body.pop("access", {})
 
         def work(c):
             chat = temporary.create(c, body) if ghost else store.create_chat(c, **body)
             workspaces.put(c, chat["id"], place)
+            workspaces.start_access(c, chat["id"])
+            workspaces.set_access(c, chat["id"], access)
             return store.get_chat(c, chat["id"])
 
         check_chat(body)
@@ -293,12 +321,13 @@ class Api:
 
     async def patch_chat(self, request: Request) -> Response:
         chat_id, body = request.path_params["id"], await body_of(request)
-        place = workspaces.take(body)
+        place, access = workspaces.take(body), body.pop("access", {})
         check_chat(body)
 
         def work(c):
             store.update_chat(c, chat_id, body)
             workspaces.put(c, chat_id, place)
+            workspaces.set_access(c, chat_id, access) if access else None
             return store.get_chat(c, chat_id)
 
         chat = await self.db.run(work)
@@ -446,7 +475,8 @@ class Api:
         def save(c, *given):
             chat = transfer.save(c, *given)
             library.adopt_chat(c, self.config.library_dir, self.config.media_dir, chat["id"])
-            return chat
+            workspaces.start_access(c, chat["id"])
+            return store.get_chat(c, chat["id"])
 
         return JSONResponse(await self.db.run(save, *await asyncio.to_thread(read)), status_code=201)
 
@@ -744,7 +774,7 @@ class Api:
 
     async def approve(self, request: Request) -> Response:
         body = await body_of(request)
-        if body.get("decision") not in ("once", "always", "always_server", "deny", "hold"):
+        if body.get("decision") not in ("once", "always", "always_chat", "always_server", "deny", "hold"):
             raise HTTPException(400, "Unknown decision")
         args, reason = body.get("args"), body.get("reason", "")
         if args is not None and not isinstance(args, dict):
@@ -979,7 +1009,7 @@ class Api:
             *self.models.routes(),
             *self.workspaces.routes(),
             Route("/api/settings", self.get_settings),
-            Route("/api/settings", self.patch_settings, methods=["PATCH"]),
+            Route("/api/settings", self.patch_settings, methods=["PATCH"]), Route("/api/judge/try", self.try_judge, methods=["POST"]),
             Route("/api/chats", self.list_chats),
             Route("/api/chats", self.create_chat, methods=["POST"]),
             Route("/api/chats/import", self.import_chat, methods=["POST"]),

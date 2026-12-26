@@ -1,13 +1,22 @@
 """Workspaces, the folders of this computer that belong to them, and folders that sort chats.
 
-A workspace is a set of chats that know of each other. A mount is a real folder that its chats can work in, see files.py.
-A folder here is only a name that chats are sorted under.
+A workspace is a set of chats that know of each other. A *mount* is a real folder that its chats can work in, see files.py.
+A *folder* is only a name that chats are sorted under. What the model may do in a mount are three flags: r, w and x. Those of
+the mount are what a new chat in it starts with, and each chat then has its own. Everywhere else a chat starts with nothing
+and asks for it, see files.py. What it was given is kept in the same place, by the path when the folder is not a mount.
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 import sqlite3
+import stat
+import string
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any
 
 from starlette.requests import Request
@@ -19,7 +28,6 @@ from .store import Invalid, NotFound
 
 Conn = sqlite3.Connection
 FIRST = "default"
-ACCESS = ("read", "write", "run")  # Each includes those before it.
 DEEP = 8
 
 
@@ -33,7 +41,7 @@ def _name(value: Any) -> str:
 def _get(c: Conn, table: str, id: Any) -> dict[str, Any]:
     row = c.execute(f"SELECT * FROM {table} WHERE id = ?", (id,)).fetchone()
     if not row:
-        raise NotFound({"workspaces": "There is no such workspace", "mounts": "This folder is not part of a workspace any more", "folders": "There is no such folder"}[table])
+        raise NotFound({"workspaces": "There is no such workspace", "mounts": "This mount is not part of a workspace any more", "folders": "There is no such folder"}[table])
     return dict(row)
 
 
@@ -57,9 +65,21 @@ def of_chat(c: Conn, chat: dict[str, Any]) -> str:
 
 
 def mounts_of(c: Conn, chat: dict[str, Any]) -> list[dict[str, Any]]:
-    """What this chat can work in. The one it is sorted under comes first."""
-    found = [dict(r) for r in c.execute("SELECT * FROM mounts WHERE workspace_id = ? ORDER BY position", (of_chat(c, chat),))]
+    """The mounts it can work in or ask for, and other folders that were opened to it. The one it is sorted under comes first."""
+    found = [{**dict(r), "access": chat["access"].get(r["id"], r["access"] if r["id"] == chat["mount_id"] else "")} for r in c.execute("SELECT * FROM mounts WHERE workspace_id = ? ORDER BY position", (of_chat(c, chat),))]
+    for path, access in chat["access"].items():
+        if os.path.isabs(path):
+            found.append(own_folder(found, path, access))
+    if chat["parent_id"] and c.execute("SELECT 1 FROM chats WHERE id = ?", (chat["parent_id"],)).fetchone():
+        above = {m["id"]: m["access"] for m in mounts_of(c, store.get_chat(c, chat["parent_id"]))}
+        found = [{**m, "access": "".join(f for f in m["access"] if f in above.get(m["id"], ""))} for m in found]  # An agent never has more than its chat.
     return sorted(found, key=lambda m: m["id"] != chat["mount_id"])
+
+
+def own_folder(others: list[dict[str, Any]], path: str, access: str = "") -> dict[str, Any]:
+    """A folder that is not mounted, in the shape of a mount. Its name is one that the others do not have."""
+    name, taken = os.path.basename(path) or path[:1], {m["name"].lower() for m in others}
+    return {"id": path, "name": next(n for i in range(1, 1000) if (n := name if i == 1 else f"{name} {i}").lower() not in taken), "path": path, "access": access}
 
 
 # --- workspaces -----------------------------------------------------------
@@ -93,6 +113,47 @@ def remove(c: Conn, id: str) -> None:
 
 # --- mounts ---------------------------------------------------------------
 
+def flags(value: Any) -> str:
+    if not isinstance(value, str) or set(value) - set("rwx"):
+        raise Invalid("Access is any of the letters r (read), w (write) and x (execute)")
+    return "".join(f for f in "rwx" if f in value)
+
+
+def start_access(c: Conn, chat_id: str) -> None:
+    """Gives a chat the flags of the mount it is in, if it has none there yet. Changing the mount later only counts for new chats."""
+    chat = store.get_chat(c, chat_id)
+    if chat["mount_id"] and not chat["access"].get(chat["mount_id"]):
+        c.execute("UPDATE chats SET access = ? WHERE id = ?", (json.dumps({**chat["access"], chat["mount_id"]: _get(c, "mounts", chat["mount_id"])["access"]}), chat_id))
+
+
+def _moved(c: Conn, chat_id: str, mount_id: str | None) -> None:
+    """It leaves behind what it could do in the mount it was in. `mount_id` is that one."""
+    chat = store.get_chat(c, chat_id)
+    if chat["mount_id"] != mount_id:
+        if mount_id:
+            c.execute("UPDATE chats SET access = ? WHERE id = ?", (json.dumps({k: v for k, v in chat["access"].items() if k != mount_id}), chat_id))
+        start_access(c, chat_id)
+
+
+def set_access(c: Conn, chat_id: str, given: Any) -> None:
+    """What the user changed for this chat alone."""
+    if not isinstance(given, dict):
+        raise Invalid("access must be an object")
+    chat = store.get_chat(c, chat_id)
+    known = {r["id"] for r in c.execute("SELECT id FROM mounts WHERE workspace_id = ?", (of_chat(c, chat),))}
+    access = dict(chat["access"])
+    for id, value in given.items():
+        if id in known:
+            access[id] = flags(value)
+        elif not os.path.isabs(id):
+            raise NotFound("This mount is not part of the workspace of this chat")
+        elif flags(value):
+            access[id if id in access else _path(id)] = flags(value)
+        else:
+            access.pop(id, None)
+    c.execute("UPDATE chats SET access = ? WHERE id = ?", (json.dumps(access), chat_id))
+
+
 def _path(value: Any) -> str:
     text = value.strip().strip('"') if isinstance(value, str) else ""
     # Only looking at a network path can already send credentials to another machine.
@@ -106,13 +167,11 @@ def _path(value: Any) -> str:
     return real
 
 
-def mount(c: Conn, workspace: str, path: Any, name: Any = None, access: Any = "read") -> dict[str, Any]:
+def mount(c: Conn, workspace: str, path: Any, name: Any = None, access: Any = "r") -> dict[str, Any]:
     _get(c, "workspaces", workspace)
-    path = _path(path)
-    if access not in ACCESS:
-        raise Invalid("Unknown access")
+    path, access = _path(path), flags(access)
     if any(os.path.normcase(r["path"]) == os.path.normcase(path) for r in c.execute("SELECT path FROM mounts WHERE workspace_id = ?", (workspace,))):
-        raise Invalid("This folder is in this workspace already")
+        raise Invalid("This folder is mounted in this workspace already")
     id = store.new_id()
     c.execute("INSERT INTO mounts(id, workspace_id, name, path, access, position) VALUES (?, ?, ?, ?, ?, ?)",
               (id, workspace, _free(c, workspace, name or os.path.basename(path) or path[:1]), path, access, _next(c, "mounts")))
@@ -131,9 +190,7 @@ def change_mount(c: Conn, id: str, body: dict[str, Any]) -> None:
     if "name" in body:
         c.execute("UPDATE mounts SET name = ? WHERE id = ?", (_free(c, now["workspace_id"], body["name"], id), id))
     if "access" in body:
-        if body["access"] not in ACCESS:
-            raise Invalid("Unknown access")
-        c.execute("UPDATE mounts SET access = ? WHERE id = ?", (body["access"], id))
+        c.execute("UPDATE mounts SET access = ? WHERE id = ?", (flags(body["access"]), id))
 
 
 def unmount(c: Conn, id: str) -> None:
@@ -166,7 +223,7 @@ def add_folder(c: Conn, workspace: str, name: Any, mount_id: str | None = None, 
         if len(_above(c, parent_id)) >= DEEP:
             raise Invalid(f"Folders can be at most {DEEP} deep")
     elif mount_id and _get(c, "mounts", mount_id)["workspace_id"] != workspace:
-        raise Invalid("That folder belongs to another workspace")
+        raise Invalid("That mount belongs to another workspace")
     id = store.new_id()
     c.execute("INSERT INTO folders(id, workspace_id, mount_id, parent_id, name, position) VALUES (?, ?, ?, ?, ?, ?)", (id, workspace, mount_id, parent_id, _name(name), _next(c, "folders")))
     return _get(c, "folders", id)
@@ -187,7 +244,10 @@ def change_folder(c: Conn, id: str, body: dict[str, Any]) -> None:
         c.execute("UPDATE folders SET parent_id = ? WHERE id = ?", (parent, id))
         marks = ", ".join("?" * len(inside))
         c.execute(f"UPDATE folders SET mount_id = ? WHERE id IN ({marks})", (place["mount_id"], *inside))
+        chats = c.execute(f"SELECT id, mount_id FROM chats WHERE folder_id IN ({marks})", inside).fetchall()
         c.execute(f"UPDATE chats SET mount_id = ? WHERE folder_id IN ({marks})", (place["mount_id"], *inside))
+        for row in chats:
+            _moved(c, row["id"], row["mount_id"])
 
 
 def remove_folder(c: Conn, id: str) -> None:
@@ -226,10 +286,60 @@ def put(c: Conn, chat_id: str, given: dict[str, Any]) -> None:
     if not given:
         return
     place = _place(c, given.get("workspace_id") or store.get_chat(c, chat_id)["workspace_id"], given.get("mount_id"), given.get("folder_id"))
+    before = c.execute("SELECT id, mount_id FROM chats WHERE id = ? OR parent_id = ?", (chat_id, chat_id)).fetchall()
     c.execute("UPDATE chats SET workspace_id = ?, mount_id = ?, folder_id = ? WHERE id = ? OR parent_id = ?", (*place.values(), chat_id, chat_id))
+    for row in before:
+        _moved(c, row["id"], row["mount_id"])
 
 
 # --- routes ---------------------------------------------------------------
+
+# --- looking for a folder -------------------------------------------------
+
+HIDDEN = getattr(stat, "FILE_ATTRIBUTE_HIDDEN", 0) | getattr(stat, "FILE_ATTRIBUTE_SYSTEM", 0)
+SHOWN = 2000
+
+
+def _drives() -> list[dict[str, Any]]:
+    if sys.platform != "win32":
+        return [{"name": "Computer", "path": "/"}]
+    names = os.listdrives() if hasattr(os, "listdrives") else [f"{x}:\\" for x in string.ascii_uppercase if os.path.exists(f"{x}:\\")]
+    return [{"name": n, "path": n} for n in names]
+
+
+def browse(path: str) -> dict[str, Any]:
+    """The folders in one folder, for the user to choose from. Without a path: the drives and the user's own folder."""
+    if not path:
+        home = Path.home()
+        usual = [home, *(home / n for n in ("Desktop", "Documents", "Downloads"))]
+        return {"path": "", "above": [], "folders": [*({"name": p.name, "path": str(p), "home": True} for p in usual if p.is_dir()), *_drives()], "more": False}
+    here = _path(path)
+    found = []
+    try:
+        with os.scandir(here) as entries:
+            for e in entries:
+                try:
+                    if e.is_dir() and not (getattr(e.stat(follow_symlinks=False), "st_file_attributes", 0) & HIDDEN):
+                        found.append({"name": e.name, "path": os.path.join(here, e.name)})
+                except OSError:
+                    continue
+    except OSError as error:
+        raise Invalid(f"This folder cannot be opened: {error.strerror or error}") from error
+    found.sort(key=lambda f: (f["name"].startswith("."), f["name"].lower()))
+    at = Path(here)
+    above = [{"name": p.name or str(p), "path": str(p)} for p in [*reversed(at.parents), at]]
+    return {"path": here, "above": above, "folders": found[:SHOWN], "more": len(found) > SHOWN}
+
+
+def show_in_explorer(path: str) -> None:
+    """Opens the folder in the file manager of this computer. The path is always one of a mount, never one the page sent."""
+    if not os.path.isdir(path):
+        raise NotFound("This folder is not there right now")
+    if sys.platform == "win32":
+        os.startfile(path, "explore")
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
 
 class WorkspacesApi:
     def __init__(self, db, body_of):
@@ -247,11 +357,19 @@ class WorkspacesApi:
 
     async def add_mount(self, request: Request) -> Response:
         body = await self.body_of(request)
-        return await self._all(201, id=(await self.db.run(mount, request.path_params["id"], body.get("path"), body.get("name"), body.get("access") or "read"))["id"])
+        return await self._all(201, id=(await self.db.run(mount, request.path_params["id"], body.get("path"), body.get("name"), body.get("access", "r")))["id"])
 
     async def add_folder(self, request: Request) -> Response:
         body = await self.body_of(request)
         return await self._all(201, id=(await self.db.run(add_folder, request.path_params["id"], body.get("name"), body.get("mount_id"), body.get("parent_id")))["id"])
+
+    async def browse(self, request: Request) -> Response:
+        return JSONResponse(await asyncio.to_thread(browse, request.query_params.get("path", "").strip()))
+
+    async def open(self, request: Request) -> Response:
+        row = await self.db.run(_get, "mounts", request.path_params["id"])
+        await asyncio.to_thread(show_in_explorer, row["path"])
+        return JSONResponse({"ok": True})
 
     def _change(self, work):
         async def handle(request: Request) -> Response:
@@ -271,5 +389,6 @@ class WorkspacesApi:
             Route("/api/workspaces/{id}", self._change(change), methods=["PATCH"]), Route("/api/workspaces/{id}", self._remove(remove), methods=["DELETE"]),
             Route("/api/workspaces/{id}/mounts", self.add_mount, methods=["POST"]), Route("/api/workspaces/{id}/folders", self.add_folder, methods=["POST"]),
             Route("/api/mounts/{id}", self._change(change_mount), methods=["PATCH"]), Route("/api/mounts/{id}", self._remove(unmount), methods=["DELETE"]),
+            Route("/api/mounts/{id}/open", self.open, methods=["POST"]), Route("/api/browse", self.browse),
             Route("/api/folders/{id}", self._change(change_folder), methods=["PATCH"]), Route("/api/folders/{id}", self._remove(remove_folder), methods=["DELETE"]),
         ]

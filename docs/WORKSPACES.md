@@ -22,7 +22,7 @@ open to change; the rest is what the user described.
 |---|---|---|
 | User | A person with their own settings, look and workspaces | An LM Studio account |
 | Workspace | A named collection of chats, mounts and settings | A directory |
-| Mount | A physical directory made available to a workspace | A copy of its files |
+| Mount | A physical directory made available to a workspace, with its own flags for read, write and execute | A copy of its files |
 | Section | One mount in the chat list, or "Chats" for those without a mount | |
 | Folder | A named group of chats inside a section, may hold folders | A directory on disk |
 | Child chat | A chat started by another chat | A branch (which is a copy) |
@@ -56,7 +56,7 @@ open to change; the rest is what the user described.
 users(id, name, password_hash NULL, created_at)
 workspaces(id, name, position, settings, created_at)
 workspace_users(workspace_id, user_id, role)       -- owner or member; one owner at first
-mounts(id, workspace_id, path, name, position, access)   -- access: read, or read and write
+mounts(id, workspace_id, path, name, position, access)   -- access: any of r, w and x
 folders(id, workspace_id, mount_id NULL, parent_id NULL, name, position)
 chats + workspace_id, mount_id NULL, folder_id NULL, parent_chat_id NULL, started_by_call NULL
 settings: split into app-wide, per user and per workspace

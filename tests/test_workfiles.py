@@ -31,8 +31,8 @@ def project(client, tmp_path):
     (tmp_path / "outside.txt").write_text("not yours")
     client.call("PATCH", "/api/servers/files", {"enabled": True})
     client.call("PATCH", "/api/settings", {"ui_mode": "off"})
-    client.mount = make(client, "workspaces/default/mounts", {"path": str(root), "access": "write"})
-    client.chat = client.new_chat()
+    client.mount = make(client, "workspaces/default/mounts", {"path": str(root), "access": "rw"})
+    client.chat = client.new_chat(mount_id=client.mount)
     return root
 
 
@@ -41,20 +41,149 @@ def result(client, name, /, **args):
     return path_of(client.state(client.chat))[-1]["parts"][0]["result"]
 
 
-def mounts(root, access="run"):
+def mounts(root, access="rwx"):
     return [{"id": "m", "name": "Project", "path": os.path.realpath(root), "access": access}]
 
 
-def test_only_what_the_folders_allow(client, project, requests):
-    def offered():
+def allow(client, letters, chat=None):
+    client.call("PATCH", f"/api/chats/{chat or client.chat}", {"access": {client.mount: letters}})
+
+
+def ask_of(client, name, /, chat=None, **args):
+    client.send(chat or client.chat, call(f"files__{name}", **args), wait=False)
+    return waiting(client, chat or client.chat)
+
+
+def end(client, part, decision="once", chat=None, **answers):
+    answer(client, chat or client.chat, part, decision, **({"answers": answers} if answers else {}))
+    client.wait(chat or client.chat)
+    return path_of(client.state(chat or client.chat))[-1]["parts"][0]
+
+
+def access(client, chat=None):
+    return client.state(chat or client.chat)["chat"]["access"]
+
+
+def test_the_tools_stay_the_same(client, project, requests):
+    """A yes in the middle of a chat must not change its start, or the model reads all of it again."""
+    client.call("PATCH", "/api/servers/files", {"loading": "always"})
+
+    def start():
         client.send(client.chat, "x")
-        return [t["function"]["name"].removeprefix("files__") for t in requests[-1].get("tools", [])]
-    client.call("PATCH", f"/api/mounts/{client.mount}", {"access": "read"})
-    assert offered() == ["list", "read", "search"] and "- Project (read only)" in requests[-1]["messages"][0]["content"]
-    client.call("PATCH", f"/api/mounts/{client.mount}", {"access": "run"})
-    assert offered() == ["edit", "list", "read", "run", "search", "write"]
+        return requests[-1].get("tools", []), requests[-1]["messages"][0]
+    tools, system = start()
+    assert [t["function"]["name"] for t in tools] == [f"files__{n}" for n in ("edit", "list", "read", "run", "search", "write")] and "- Project (this chat belongs to it): " in system["content"]
+    for letters in ("", "x", "rwx"):
+        allow(client, letters)
+        assert start() == (tools, system)
     client.call("DELETE", f"/api/mounts/{client.mount}")
-    assert offered() == []
+    assert start()[0] == [] and "Project" not in str(requests[-1]["messages"][0])
+
+
+def test_a_mount_gives_its_chats_their_flags(client, project):
+    client.call("PATCH", f"/api/mounts/{client.mount}", {"access": "r"})
+    assert access(client) == {client.mount: "rw"}  # It goes on with what it had.
+    other = client.new_chat(mount_id=client.mount)
+    assert access(client, other) == {client.mount: "r"}
+    client.call("PATCH", f"/api/mounts/{client.mount}", {"access": "rwx"})
+    assert access(client, other) == {client.mount: "r"}
+    # Elsewhere a chat starts with nothing, and what was chosen before the first message counts.
+    assert access(client, client.new_chat()) == {}
+    assert client.call("POST", "/api/chats", {"access": {client.mount: "r"}}, expect=201)["access"] == {client.mount: "r"}
+    assert client.call("POST", "/api/chats", {"mount_id": client.mount, "access": {client.mount: ""}}, expect=201)["access"] == {client.mount: ""}
+    for wrong, status in (({"nope": "r"}, 404), ({client.mount: "all"}, 400), ({client.mount: None}, 400), ("r", 400), ({"//server/x": "r"}, 400), ({str(project / "nope"): "r"}, 400)):
+        client.call("PATCH", f"/api/chats/{other}", {"access": wrong}, expect=status)
+        client.call("POST", "/api/chats", {"access": wrong}, expect=status)
+
+
+def test_moving_changes_what_a_chat_may(client, project):
+    work = make(client, "workspaces", {"name": "Work"})
+    there = make(client, f"workspaces/{work}/mounts", {"path": str(project / "src"), "access": "rx"})
+    client.call("PATCH", f"/api/chats/{client.chat}", {"mount_id": there})
+    assert access(client) == {there: "rx"}
+    client.call("PATCH", f"/api/chats/{client.chat}", {"access": {client.mount: "rwx"}}, expect=404)
+    # Taken out of the mount it has nothing. Within a mount nothing changes.
+    client.call("PATCH", f"/api/chats/{client.chat}", {"mount_id": client.mount})
+    allow(client, "x")
+    folder = make(client, "workspaces/default/folders", {"name": "Sub", "mount_id": client.mount})
+    client.call("PATCH", f"/api/chats/{client.chat}", {"folder_id": folder})
+    assert access(client) == {client.mount: "x"}
+    client.call("PATCH", f"/api/folders/{folder}", {"parent_id": None, "mount_id": None})
+    assert access(client) == {}
+    client.call("PATCH", f"/api/folders/{folder}", {"parent_id": None, "mount_id": client.mount})
+    assert access(client) == {client.mount: "rw"}
+    client.call("PATCH", f"/api/chats/{client.chat}", {"workspace_id": "default", "mount_id": None, "folder_id": None})
+    assert access(client) == {} and client.state(client.chat)["chat"]["mount_id"] is None
+
+
+def test_a_chat_outside_asks(client, project):
+    client.chat = client.new_chat()
+    part = ask_of(client, "read", path="Project/notes.txt")
+    assert part["ask"]["text"] == "This chat may not read in Project yet." and [o["value"] for o in part["ask"]["controls"][0]["options"]] == ["once", "chat"] and not part["ask"]["always"]
+    assert "treasure" in end(client, part)["result"] and access(client) == {}  # Only this time.
+    assert end(client, ask_of(client, "read", path="Project/notes.txt"), "deny")["status"] == "denied"
+    end(client, ask_of(client, "read", path="Project/notes.txt"), access="chat")
+    assert access(client) == {client.mount: "r"} and "treasure" in result(client, "read", path="Project/notes.txt")
+    # Each flag is asked for by itself, together with what would change.
+    part = ask_of(client, "write", path="Project/new.txt", text="made")
+    assert part["ask"]["text"] == "This chat may not write in Project yet. Create Project/new.txt?" and part["ask"]["kind"] == "change"
+    end(client, part, access="chat")
+    assert (project / "new.txt").read_text() == "made" and access(client) == {client.mount: "rw"}
+    # A tool that may always run asks for a folder all the same, and a judge is not asked.
+    client.call("PUT", "/api/permissions", {"server": "files", "tool": "run", "policy": "allow"})
+    client.call("PATCH", f"/api/chats/{client.chat}", {"overrides": {"approval": "auto"}})
+    part = ask_of(client, "run", command="echo hi", path="Project")
+    assert part["auto"]["by"] == "rules" and part["ask"]["code"] == "echo hi"
+    assert "hi" in end(client, part)["result"] and access(client) == {client.mount: "rw"}
+    # A secret in a folder that is not open: one question that says both.
+    client.chat = client.new_chat()
+    part = ask_of(client, "read", path="Project/.env")
+    assert "may not read" in part["ask"]["text"] and "passwords" in part["ask"]["text"]
+    end(client, part, access="chat")
+    assert "passwords" in ask_of(client, "read", path="Project/.env")["ask"]["text"]
+    client.call("POST", f"/api/chats/{client.chat}/stop")
+    client.wait(client.chat)
+
+
+def test_a_folder_that_is_no_mount(client, project):
+    other = project.parent / "Other"
+    (other / "deep").mkdir(parents=True)
+    (other / "a.txt").write_text("elsewhere")
+    here = os.path.realpath(other)
+    part = ask_of(client, "read", path=str(other / "a.txt"))
+    assert part["ask"]["keep"]["opens"] == here and "elsewhere" in end(client, part, access="chat")["result"]
+    assert access(client) == {client.mount: "rw", here: "r"}
+    # Now it is one of the folders that can be named, but only in this chat.
+    assert "elsewhere" in result(client, "read", path="Other/a.txt") and "Other/a.txt" in result(client, "search", text="elsewhere")
+    listed = result(client, "list")
+    assert "Project/" in listed and "Other/" in listed
+    part = ask_of(client, "write", path="Other/deep/new/b.txt", text="x")
+    assert part["ask"]["keep"] | {"seen": ""} == {"opens": here, "flags": "w", "seen": ""}
+    end(client, part)
+    assert (other / "deep/new/b.txt").read_text() == "x"
+    # The user takes it back.
+    client.call("PATCH", f"/api/chats/{client.chat}", {"access": {here: ""}})
+    assert access(client) == {client.mount: "rw"}
+    end(client, ask_of(client, "read", path=str(other / "a.txt")), "deny")
+    # Nobody is asked for what is not there, or on another computer.
+    for path in (str(other / "none.txt"), str(project.parent / "nowhere" / "x.txt"), "//server/share/x.txt"):
+        client.send(client.chat, call("files__read", path=path))
+        part = path_of(client.state(client.chat))[-1]["parts"][0]
+        assert part["status"] == "error" and "ask" not in part, path
+
+
+def test_an_agent_cannot_open_more(client, project):
+    client.call("PATCH", "/api/servers/chats", {"enabled": True})
+    client.call("PUT", "/api/permissions", {"server": "chats", "tool": "run_agent", "policy": "allow"})
+    allow(client, "")
+    client.send(client.chat, call("chats__run_agent", task=call("files__read", path="Project/notes.txt")), wait=False)
+    from .test_compaction import wait_for
+    child = wait_for(lambda: next((c["id"] for c in client.call("GET", "/api/chats") if c["parent_id"] == client.chat), None), "the agent")
+    part = waiting(client, child)
+    assert part["ask"]["controls"] == []
+    answer(client, child, part, "once")
+    client.wait(client.chat)
+    assert access(client, child) == {client.mount: ""}
 
 
 def test_looking(client, project):
@@ -133,7 +262,7 @@ def test_encodings_stay(project):
 
 
 def test_a_command(client, project):
-    client.call("PATCH", f"/api/mounts/{client.mount}", {"access": "run"})
+    allow(client, "rwx")
     client.call("PUT", "/api/permissions", {"server": "files", "tool": "run", "policy": "allow"})
     client.send(client.chat, call("files__run", command="echo hello; exit 3", path="Project/src"), wait=False)
     part = waiting(client, client.chat)  # Asked even so.

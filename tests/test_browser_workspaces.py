@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from .test_browser import SHOTS, browser, expect, finished, last, page, say  # noqa: F401
 from .test_asking import call
 from .test_workspaces import every, make
@@ -15,7 +17,7 @@ def test_workspaces(page, client):
     finished(page, "about the garden")
     side = page.get_by_role("navigation", name="Chats")
     side.locator(".workspace-button").click()
-    page.get_by_role("menuitem", name="New folder for chats").click()
+    page.get_by_role("menuitem", name="New folder").click()
     page.get_by_role("textbox", name="Name").fill("Ideas")
     page.get_by_role("button", name="Create").click()
     folder = side.get_by_role("button", name="Ideas", exact=True)
@@ -67,15 +69,26 @@ def test_a_folder_to_work_in(page, client, tmp_path):
     page.goto(client.base)
     side = page.get_by_role("navigation", name="Chats")
     side.locator(".workspace-button").click()
-    page.get_by_role("menuitem", name="Folders and settings").click()
+    page.get_by_role("menuitem", name="Mounts and settings").click()
     box = page.get_by_role("dialog", name="Workspace")
-    box.get_by_label("Add a folder").fill(str(tmp_path / "nope"))
-    box.get_by_role("button", name="Add", exact=True).click()
-    expect(box.get_by_role("alert")).to_contain_text("There is no folder")
-    box.get_by_label("Add a folder").fill(str(root))
-    box.get_by_role("button", name="Add", exact=True).click()
+    box.get_by_role("button", name="Add a mount").click()
+    find = page.get_by_role("dialog", name="Add a mount")
+    find.get_by_label("Path", exact=True).fill(str(tmp_path / "nope"))
+    find.get_by_role("button", name="Go", exact=True).click()
+    expect(find.get_by_role("alert")).to_contain_text("There is no folder")
+    find.get_by_label("Path", exact=True).fill(str(tmp_path))
+    find.get_by_role("button", name="Go", exact=True).click()
+    find.get_by_role("list", name="Folders").get_by_role("button", name="Garden").click()
+    expect(find.get_by_label("Path", exact=True)).to_have_value(os.path.realpath(root))
+    page.screenshot(path=SHOTS / "mount-browser.png")
+    find.get_by_role("button", name="Up one folder").click()
+    expect(find.get_by_role("list", name="Folders").get_by_role("button", name="Garden")).to_be_visible()
+    find.get_by_role("list", name="Folders").get_by_role("button", name="Garden").click()
+    find.get_by_role("button", name="Write").click()
+    find.get_by_role("button", name="Mount Garden").click()
+    expect(find).to_have_count(0)
     expect(box.locator(".mounts li")).to_have_count(1)
-    box.get_by_role("radio", name="Also run commands").click()
+    box.get_by_role("button", name="Execute").click()
     expect(box.get_by_text("You are asked about every command")).to_be_visible()
     page.screenshot(path=SHOTS / "workspace-settings.png")
     # The way out stays in sight in a low window.
@@ -85,6 +98,8 @@ def test_a_folder_to_work_in(page, client, tmp_path):
     page.set_viewport_size({"width": 1500, "height": 950})
     box.get_by_role("button", name="Close", exact=True).click()
     side.get_by_role("button", name="Garden", exact=True).hover()
+    expect(page.locator("#chat-card")).to_contain_text(os.path.realpath(root))
+    expect(page.locator("#chat-card")).to_contain_text("0 chats")
     side.get_by_role("button", name="New chat in Garden").click()
     say(page, call("files__edit", path="Garden/plan.txt", find="Tulips", replace="Daisies"))
     ask = page.locator(".tool-ask")
@@ -103,3 +118,54 @@ def test_a_folder_to_work_in(page, client, tmp_path):
     expect(page.locator(".tool-ask .ask-always")).to_have_count(0)
     page.screenshot(path=SHOTS / "workspace-command.png")
     page.get_by_role("button", name="Deny", exact=False).first.click()
+    expect(page.get_by_role("button", name="Stop")).to_have_count(0)
+    # What this chat may do is changed below its message box, and stays with it.
+    page.get_by_role("button", name="Access to mounts: Read, Write, Execute").click()
+    may = page.get_by_role("group", name="Access to Garden")
+    may.get_by_role("button", name="Execute").click()
+    expect(page.get_by_role("button", name="Access to mounts: Read, Write", exact=True)).to_be_visible()
+    may.get_by_role("button", name="Read").click()
+    expect(page.get_by_role("button", name="Access to mounts: Write", exact=True)).to_be_visible()
+    page.screenshot(path=SHOTS / "mount-access.png")
+    page.keyboard.press("Escape")
+    chat = client.call("GET", "/api/chats")[0]
+    assert list(chat["access"].values()) == ["w"]
+    # The menu of the mount.
+    side.get_by_role("button", name="Garden", exact=True).click(button="right")
+    expect(page.get_by_role("menuitem", name="Open in file explorer")).to_be_visible()
+    page.screenshot(path=SHOTS / "mount-menu.png")
+    page.get_by_role("menuitem", name="Rename").click()
+    page.get_by_role("textbox", name="Name").fill("Yard")
+    page.get_by_role("button", name="Rename", exact=True).click()
+    expect(side.get_by_role("button", name="Yard", exact=True)).to_be_visible()
+    # A new chat starts with what the mount says, unless something else is chosen first.
+    side.get_by_role("button", name="New chat (Alt+N)").click()
+    expect(page.get_by_role("button", name="Access to mounts: Asks for access")).to_be_visible()
+    side.get_by_role("button", name="New chat in Yard").click()
+    page.get_by_role("button", name="Access to mounts: Read, Write, Execute").click()
+    page.get_by_role("group", name="Access to Yard").get_by_role("button", name="Execute").click()
+    page.keyboard.press("Escape")
+    say(page, "hello there")
+    finished(page, "hello there")
+    assert list(client.call("GET", "/api/chats")[0]["access"].values()) == ["rw"]
+
+
+def test_tools_of_one_chat(page, client):
+    page.set_viewport_size({"width": 1500, "height": 950})
+    client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
+    client.call("PATCH", "/api/servers/files", {"enabled": True})
+    page.goto(client.base)
+    say(page, "hello")
+    finished(page, "hello")
+    page.get_by_role("button", name="Tools of Files in mounts").click()
+    choice = page.get_by_label("write in this chat")
+    expect(choice.locator("option").first).to_have_text("General: Ask first")
+    choice.select_option("allow")
+    page.get_by_label("run in this chat").select_option("deny")
+    expect(page.locator(".chat-server", has_text="Files in mounts")).to_contain_text("2 set here")
+    page.screenshot(path=SHOTS / "chat-tools.png")
+    own = lambda: client.call("GET", "/api/chats")[0]["overrides"].get("tool_policy")  # noqa: E731
+    assert own() == {"files": {"write": "allow", "run": "deny"}}
+    page.get_by_label("All tools of Files in mounts in this chat").select_option("")
+    expect(page.locator(".chat-server", has_text="Files in mounts")).not_to_contain_text("set here")
+    assert own() is None

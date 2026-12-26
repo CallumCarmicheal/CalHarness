@@ -1,8 +1,8 @@
-"""Tools that work in the mounted folders of a workspace: list, read, search, write, edit and run a command.
+"""Tools that work in the mounts of a workspace: list, read, search, write, edit and run a command.
 
 What keeps this safe, and what does not:
 - A path is `name of the folder/below it`. It is resolved on the server for each call, links and all, and must end inside
-  a mounted folder. Files that usually hold secrets ask first, and so does everything that changes something.
+  a mount, or a folder that the user opened to this chat. What a chat may not do there yet, it asks for. Files that usually hold secrets ask first, and so does everything that changes something.
 - A change is shown as a difference before it happens, and is refused when the file is another one by then.
 - A command is not kept in the folder. It can do whatever the user's account can. So it is always asked about, word for word.
 """
@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +31,7 @@ import psutil
 import regex
 
 from . import store, workspaces
-from .asking import Ask, Call
+from .asking import Ask, Call, Control
 from .attachments import decode
 from .db import Database
 from .images import TYPES, contains
@@ -50,6 +50,9 @@ SECRET_FOLDERS = {".ssh", ".aws", ".gnupg", ".azure", ".kube"}
 LIVE = {".git", ".vscode", ".idea", ".claude", ".husky", ".github"}
 RESERVED = re.compile(r"(?i)^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(\..*)?$")
 RUN_SECONDS, RUN_MOST = 120, 1800
+# What a chat must be allowed for each tool. An edit finds out what is in a file, so it needs both.
+NEEDS = {"list": "r", "read": "r", "search": "r", "write": "w", "edit": "rw", "run": "x"}
+FLAGS = {"r": "read", "w": "write", "x": "execute"}
 KEPT = 200_000  # Characters of what a command writes.
 
 
@@ -65,7 +68,7 @@ class Place:
 
 
 def resolve(mounts: list[dict[str, Any]], given: Any) -> Place:
-    """Blocking. Refuses whatever does not end inside a mounted folder."""
+    """Blocking. Refuses whatever does not end inside a mount."""
     text = given.strip().strip('"').replace("\\", "/") if isinstance(given, str) else ""
     names = ", ".join(m["name"] for m in mounts)
     if "\0" in text or text.startswith("//"):
@@ -73,13 +76,13 @@ def resolve(mounts: list[dict[str, Any]], given: Any) -> Place:
     mount = rest = None
     if os.path.isabs(text) and len(text) > 1 and not text.startswith("/") or (os.path.isabs(text) and sys.platform != "win32"):
         real = os.path.normpath(text)
-        # The innermost, should one mounted folder be in another.
+        # The innermost, should one mount be in another.
         for m in sorted(mounts, key=lambda m: -len(m["path"])):
             if contains(m["path"], real):
                 mount, rest = m, os.path.relpath(real, m["path"]).replace("\\", "/")
                 break
         if not mount:
-            raise ToolError(f"{given} is not in a folder of this workspace. There are: {names}")
+            raise ToolError(f"{given} is not in a folder that can be used. There are: {names}")
     else:
         parts = [p for p in text.split("/") if p not in ("", ".")]
         mount = next((m for m in mounts if parts and m["name"].lower() == parts[0].lower()), None)
@@ -93,9 +96,26 @@ def resolve(mounts: list[dict[str, Any]], given: Any) -> Place:
         raise ToolError("This name is not possible on Windows.")
     path = Path(os.path.realpath(os.path.join(mount["path"], *steps)))
     if not contains(mount["path"], str(path)):
-        raise ToolError(f"{given} leads out of the folder {mount['name']}, so it cannot be used.")
+        raise ToolError(f"{given} leads out of the mount {mount['name']}, so it cannot be used.")
     inside = path.relative_to(mount["path"]).as_posix()
     return Place(mount, path, mount["name"] if inside == "." else f"{mount['name']}/{inside}")
+
+
+def _other_folder(mounts: list[dict[str, Any]], tool: str, given: Any) -> str:
+    """The folder to ask for when a full path is in no mount: the one it names, or the one its file is in."""
+    text = os.path.normpath(given.strip().strip('"')) if isinstance(given, str) and "\0" not in given else ""
+    # Only looking at a network path can already send credentials to another machine.
+    if not os.path.isabs(text) or text.startswith(("\\\\", "//")) or any(contains(m["path"], text) for m in mounts):
+        return ""
+    real = os.path.realpath(text)
+    if real.startswith(("\\\\", "//")) or any(contains(m["path"], real) for m in mounts):
+        return ""
+    folder = real if os.path.isdir(real) else os.path.dirname(real)
+    while tool == "write" and not os.path.isdir(folder) and folder != os.path.dirname(folder):
+        folder = os.path.dirname(folder)
+    if not os.path.isdir(folder):
+        raise ToolError(f"There is no folder {Path(folder).as_posix()}.")
+    return folder
 
 
 def _secret(place: Place) -> bool:
@@ -190,7 +210,7 @@ def _below(entries: list[os.DirEntry], prefix: str, deep: int, everything: bool)
 
 def list_files(mounts: list[dict[str, Any]], args: dict[str, Any]) -> str:
     if not args.get("path") and len(mounts) > 1:
-        return "Folders of this workspace:\n" + "\n".join(f"{m['name']}/" for m in mounts)
+        return "Folders this chat can name:\n" + "\n".join(f"{m['name']}/  {Path(m['path']).as_posix()}" for m in mounts)
     place = resolve(mounts, args.get("path") or mounts[0]["name"])
     if not place.path.is_dir():
         raise ToolError(f"There is no folder {place.shown}.")
@@ -286,8 +306,6 @@ def search_files(mounts: list[dict[str, Any]], args: dict[str, Any], page: int) 
 def planned(mounts: list[dict[str, Any]], tool: str, args: dict[str, Any]) -> tuple[Place, bytes | None, str, str]:
     """What a write or edit comes to: where, the file as it is, its text and the new text. Nothing is changed yet."""
     place = resolve(mounts, args.get("path"))
-    if place.mount["access"] == "read":
-        raise ToolError(f"The folder {place.mount['name']} can only be read. The user can allow writing in the settings of the workspace.")
     if not place.below or place.path.is_dir():
         raise ToolError(f"{place.shown} is a folder.")
     there = place.path.exists()
@@ -430,78 +448,120 @@ async def run_command(place: Place, text: str, seconds: int) -> ToolResult:
 # --- the source -----------------------------------------------------------
 
 class Files:
-    id, title = ID, "Files of the workspace"
+    id, title = ID, "Files in mounts"
     patient = True  # It keeps its own time.
 
     def __init__(self, db: Database):
         self.db = db
 
     def tools(self) -> list[Tool]:
-        path = {"type": "string", "description": "Such as Project/src/main.py. It starts with the name of a folder of the workspace."}
+        path = {"type": "string", "description": "Such as Project/src/main.py. It starts with the name of a mount, or is a full path. The user is asked about folders that are not open to this chat."}
         where = {"type": "string", "description": "Only in this folder or file. Default: everywhere."}
         return [
-            Tool(ID, "list", "List a folder of the workspace, or find files by name.", {"type": "object", "properties": {
+            Tool(ID, "list", "List a folder in a mount, or find files by name.", {"type": "object", "properties": {
                 "path": path, "levels": {"type": "integer", "description": "How many levels deep. Default 1."}, "name": {"type": "string", "description": "Only names like this, in all levels, such as *.py"}}}, free=True),
             Tool(ID, "read", f"Read a text file, up to {LINES} lines at a time, with line numbers.", {"type": "object", "required": ["path"], "properties": {
                 "path": path, "from_line": {"type": "integer"}, "lines": {"type": "integer"}}}, free=True),
-            Tool(ID, "search", "Find text in the files of the workspace. Gives file, line number and line.", {"type": "object", "required": ["text"], "properties": {
+            Tool(ID, "search", "Find text in the files of the mounts. Gives file, line number and line.", {"type": "object", "required": ["text"], "properties": {
                 "text": {"type": "string"}, "path": where, "name": {"type": "string", "description": "Only in files with names like this, such as *.ts"}, "pattern": {"type": "boolean", "description": "text is a regular expression"}}}, free=True),
             Tool(ID, "write", "Make a text file, or replace all of one. To change a part, use edit. The user sees the difference first.", {"type": "object", "required": ["path", "text"], "properties": {
                 "path": path, "text": {"type": "string", "description": "The whole text"}}}),
             Tool(ID, "edit", "Replace a text in a file. Read the file first. The user sees the difference first.", {"type": "object", "required": ["path", "find", "replace"], "properties": {
                 "path": path, "find": {"type": "string", "description": "Exactly as in the file, and only there once"}, "replace": {"type": "string"}, "all": {"type": "boolean", "description": "Replace it everywhere in the file"}}}),
             Tool(ID, "run", f"Run a command in {shell()[1]} on the user's computer, who is always asked first. It gets no input. Use the other tools to read and change files.", {"type": "object", "required": ["command"], "properties": {
-                "command": {"type": "string"}, "path": {"type": "string", "description": "The folder it runs in. Default: the first one."}, "seconds": {"type": "integer", "description": f"When to stop it. Default {RUN_SECONDS}, at most {RUN_MOST}."}}}),
+                "command": {"type": "string"}, "path": {"type": "string", "description": "The folder it runs in. Default: the first mount."}, "seconds": {"type": "integer", "description": f"When to stop it. Default {RUN_SECONDS}, at most {RUN_MOST}."}}}),
         ]
 
     def notes(self) -> str:
         return ""
 
     async def in_chat(self, chat: dict[str, Any]) -> _InChat:
-        return _InChat(self, await self.db.run(workspaces.mounts_of, chat))
+        return _InChat(self, await self.db.run(workspaces.mounts_of, chat), chat["mount_id"])
 
-    async def _mounts(self, call: Call, needs: str = "read") -> list[dict[str, Any]]:
-        mounts = await self.db.run(lambda c: workspaces.mounts_of(c, store.get_chat(c, call.chat_id)))
+    async def _reach(self, call: Call) -> tuple[list[dict[str, Any]], dict[str, Any] | None, str]:
+        """All folders this call can name, the one it still needs a yes for, and the flags that are missing there."""
+        chat = await self.db.run(store.get_chat, call.chat_id)
+        mounts = await self.db.run(workspaces.mounts_of, chat)
+        return await asyncio.to_thread(self._look, mounts, call)
+
+    @staticmethod
+    def _look(mounts: list[dict[str, Any]], call: Call) -> tuple[list[dict[str, Any]], dict[str, Any] | None, str]:
+        needs, path = NEEDS[call.tool], call.args.get("path")
         # The folder is looked up again: a link in its place would lead elsewhere.
         there = [m for m in mounts if os.path.normcase(os.path.realpath(m["path"])) == os.path.normcase(m["path"]) and os.path.isdir(m["path"])]
+        if path and (other := _other_folder(there, call.tool, path)):
+            there.append(workspaces.own_folder(there, other))
         if not there:
-            raise ToolError("The folders of this workspace are not there right now." if mounts else "This workspace has no folders.")
-        return there
+            raise ToolError("The mounts of this workspace are not there right now." if mounts else "This workspace has no mounts.")
+        if path or call.tool in ("run", "write", "edit"):
+            asked = resolve(there, path or there[0]["name"]).mount
+        elif len(there) == 1:
+            asked = there[0]
+        elif call.tool == "list" or any("r" in m["access"] for m in there):
+            return there, None, ""  # Only names, or a search in what is open.
+        else:
+            raise ToolError("Say in which mount to look. There are: " + ", ".join(m["name"] for m in there))
+        missing = "".join(f for f in needs if f not in asked["access"])
+        return there, asked if missing else None, missing
 
     async def ask(self, call: Call) -> Ask | None:
-        mounts = await self._mounts(call)
+        mounts, closed, missing = await self._reach(call)
+        ask = await self._ask(mounts, call)
+        if not closed:
+            return ask
+        place = await asyncio.to_thread(resolve, mounts, call.args.get("path") or closed["name"])
+        if call.tool != "write" and not place.path.exists():
+            raise ToolError(f"There is nothing at {place.shown}.")  # Nobody is asked for nothing.
+        may = " and ".join(FLAGS[f] for f in missing)
+        child = (await self.db.run(store.get_chat, call.chat_id))["parent_id"]  # An agent only has what its chat has.
+        text = f"This chat may not {may} in {closed['name']} yet." + (f" {ask.text}" if ask else "")
+        control = Control("access", "choice", "If you allow it", [
+            {"value": "once", "label": "Only this time"},
+            {"value": "chat", "label": f"Let this chat {may} in {closed['name']}", "hint": Path(closed["path"]).as_posix()},
+        ], default="once")
+        ask = ask or Ask("", details=[place.path.as_posix()])
+        return replace(ask, text=text, controls=[] if child else [control], keep={**ask.keep, "opens": closed["id"], "flags": missing}, needed=True, always=False, auto=False)
+
+    async def _ask(self, mounts: list[dict[str, Any]], call: Call) -> Ask | None:
         if call.tool == "run":
             place, text, _ = self._run_args(mounts, call.args)
-            return Ask("Run this command? It can do everything on this computer that you can, not only in this folder.", kind="command", details=[place.path.as_posix()], code=text, keep={"cwd": str(place.path)}, always=False)
+            return Ask("Run this command? It can do everything on this computer that you can, not only in this folder.", kind="command", details=[place.path.as_posix()], code=text, keep={"cwd": str(place.path)}, always=False, auto=True)
         if call.tool in ("write", "edit"):
             place, old, before, after = await asyncio.to_thread(planned, mounts, call.tool, call.args)
             careful = _live(place) or _secret(place)
             text = f"{'Change' if old is not None else 'Create'} {place.shown}?" + (" Other programs may run or trust what is in this file." if careful else "")
             keep = {"seen": f"{place.path}\n{_mark(old)}"}
-            return Ask(text, kind="change", details=[place.path.as_posix()], diff=await asyncio.to_thread(difference, before, after, place.shown), keep=keep, always=not careful, needed=careful)
-        if call.tool in ("read", "search") and call.args.get("path") and _secret(place := resolve(mounts, call.args["path"])):
-            return Ask("Files like this often hold passwords or keys. The model would see what is in it.", details=[place.path.as_posix()], always=False)
+            return Ask(text, kind="change", details=[place.path.as_posix()], diff=await asyncio.to_thread(difference, before, after, place.shown), keep=keep, always=not careful, needed=careful, auto=not careful)
+        if call.tool in ("read", "search") and call.args.get("path") and _secret(place := await asyncio.to_thread(resolve, mounts, call.args["path"])):
+            return Ask("Files like this often hold passwords or keys. The model would see what is in it.", details=[place.path.as_posix()], always=False, keep={"secret": str(place.path)})
         return None
+
+    async def _allowed(self, call: Call) -> list[dict[str, Any]]:
+        """The folders this call may use: those that are open, and what the user has just said yes to."""
+        mounts, closed, missing = await self._reach(call)
+        if closed:
+            keep = call.ask["keep"] if call.ask else {}
+            if keep.get("opens") != closed["id"] or not set(missing) <= set(keep.get("flags", "")):
+                raise ToolError(f"This chat may not {' and '.join(FLAGS[f] for f in missing)} in {closed['name']}.")
+            closed["access"] = "".join(f for f in "rwx" if f in closed["access"] + missing)
+            if call.answers.get("access", [""])[0] == "chat":
+                await self.db.run(workspaces.set_access, call.chat_id, {closed["id"]: closed["access"]})
+        return [m for m in mounts if set(NEEDS[call.tool]) <= set(m["access"])] if call.tool != "list" or call.args.get("path") else mounts
 
     @staticmethod
     def _run_args(mounts: list[dict[str, Any]], args: dict[str, Any]) -> tuple[Place, str, int]:
         text = args.get("command")
         if not isinstance(text, str) or not text.strip() or len(text) > 20_000 or "\0" in text:
             raise ToolError("command must be a text of at most 20,000 characters.")
-        able = [m for m in mounts if m["access"] == "run"]
-        if not able:
-            raise ToolError("Commands are not allowed in the folders of this workspace. The user can allow them in the settings of the workspace.")
-        place = resolve(mounts, args["path"]) if args.get("path") else resolve(able, able[0]["name"])
-        if place.mount["access"] != "run":
-            raise ToolError(f"Commands are not allowed in {place.mount['name']}.")
+        place = resolve(mounts, args.get("path") or mounts[0]["name"])
         return place, text, _number(args, "seconds", RUN_SECONDS, 1, RUN_MOST)
 
     async def run(self, call: Call) -> ToolResult:
-        mounts, args = await self._mounts(call), call.args
+        mounts, args = await self._allowed(call), call.args
         page = (await self.db.run(store.settings_for, call.chat_id))["tool_result_limit"]
         if call.tool == "run":
             place, text, seconds = self._run_args(mounts, args)
-            if not call.ask or call.ask["keep"]["cwd"] != str(place.path):
+            if not call.ask or call.ask["keep"].get("cwd") != str(place.path):
                 raise ToolError("The user was not asked about this command.")
             return await run_command(place, text, seconds)
         if call.tool in ("write", "edit"):
@@ -510,26 +570,28 @@ class Files:
             return await asyncio.to_thread(write_file, mounts, call.tool, args, call.ask["keep"]["seen"] if call.ask else None)
         if call.tool == "list":
             return ToolResult(await asyncio.to_thread(list_files, mounts, args))
-        if args.get("path") and not call.ask and _secret(await asyncio.to_thread(resolve, mounts, args["path"])):
+        if args.get("path") and _secret(place := await asyncio.to_thread(resolve, mounts, args["path"])) and (not call.ask or call.ask["keep"].get("secret") != str(place.path)):
             raise ToolError("The user was not asked about this file.")
         return ToolResult(await asyncio.to_thread(read_file if call.tool == "read" else search_files, mounts, args, page))
 
 
 class _InChat:
-    """As one chat sees it. Without mounted folders there are no tools, and it costs nothing."""
+    """As one chat sees it. Without mounts there are no tools, and it costs nothing.
+
+    What the chat may do is not told here: a yes in the middle of a chat would change the start of it, and the model
+    would have to read everything again. It is asked for when it is needed."""
 
     id, title = ID, Files.title
 
-    def __init__(self, whole: Files, mounts: list[dict[str, Any]]):
-        self.whole, self.mounts = whole, mounts
+    def __init__(self, whole: Files, mounts: list[dict[str, Any]], home: str | None):
+        self.whole, self.mounts, self.home = whole, mounts, home
 
     def tools(self) -> list[Tool]:
-        can = {m["access"] for m in self.mounts}
-        names = {*(("list", "read", "search") if can else ()), *(("write", "edit") if can & {"write", "run"} else ()), *(("run",) if "run" in can else ())}
-        return [t for t in self.whole.tools() if t.name in names]
+        return self.whole.tools() if self.mounts else []
 
     def notes(self) -> str:
         if not self.mounts:
             return ""
-        can = {"read": "read only", "write": "read and write", "run": "read, write and run commands"}
-        return "Folders of the user's computer that belong to this workspace. Paths start with their names. Look at the files before you say what is in them.\n" + "\n".join(f"- {m['name']} ({can[m['access']]}): {Path(m['path']).as_posix()}" for m in self.mounts)
+        shown = [m for m in self.mounts if not os.path.isabs(m["id"])]
+        return "Mounts: folders of the user's computer that belong to this workspace. Paths start with their names. Look at the files before you say what is in them. The user is asked by the app when you use a folder that is not open to this chat.\n" + "\n".join(
+            f"- {m['name']}{' (this chat belongs to it)' if m['id'] == self.home else ''}: {Path(m['path']).as_posix()}" for m in shown)

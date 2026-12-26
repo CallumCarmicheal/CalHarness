@@ -39,6 +39,7 @@ class Ask:
     code: str = ""  # The command it is about.
     diff: str = ""  # What would change.
     needed: bool = True  # False: only shown when the user is asked about this tool anyway.
+    auto: bool = False  # A judge may answer it in place of the user, see judge.py. Only for what has no controls.
     always: bool = True  # Offers to allow the tool from now on.
 
     def shown(self) -> dict[str, Any]:

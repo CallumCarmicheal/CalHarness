@@ -12,12 +12,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import attachments, context, library, media, store
+from . import attachments, context, library, media, store, workspaces
 from .background import Background
 from .asking import BadAnswer, Call, checked, lasted, limit_for
 from .compaction import ROUNDS, Compactor, Earlier, Failed, files, latest, note, numbered, pin_parts
 from .continuation import instruction, judge
 from .db import Database, look_in_memory
+from .judge import GIVE_UP, Judge, Verdict, case, needs_user, said_by_user, shown
 from .library_tools import ID as LIBRARY
 from .llm import LLMError, LMStudio
 from .prompt import LoadImage, assistant_messages, build_messages, no_images, sampling_params
@@ -63,6 +64,8 @@ class Run:
         self.apart = False  # What comes next starts a new block, also when it is of the same kind.
         self.left_out = 0  # Old messages that no longer fit.
         self.approvals: dict[str, asyncio.Future[str]] = {}  # By call id: "yes", "no" or "late".
+        self.checking: set[str] = set()  # Calls that a judge looks at, or will, before the user is asked.
+        self.refused = 0  # Calls in a row that it did not approve.
         self.timers: dict[str, asyncio.TimerHandle] = {}  # Of a question that does not wait for ever.
         self.tools: list[tuple[str, str]] = []  # Server and name of every tool this chat may use.
 
@@ -171,6 +174,7 @@ class Agent:
         self.runs: dict[str, Run] = {}
         self.background = Background(self)
         self.compactor = Compactor(self)
+        self.judge = Judge(self)
         self.locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.subscribers: defaultdict[str, set[asyncio.Queue]] = defaultdict(set)
 
@@ -257,6 +261,7 @@ class Agent:
             task.cancel()
         if tasks:
             await asyncio.wait(tasks)
+        await self.judge.close()
 
     async def _run(self, run: Run, message: dict[str, Any], resume: bool) -> None:
         outcome: dict[str, Any]
@@ -422,9 +427,9 @@ class Agent:
         # What some sources offer depends on the chat.
         chosen = [(await s.in_chat(chat) if hasattr(s, "in_chat") else s, o) for s, o in self.sources.for_chat(options, chat)] + [(s, Options(loading="always", notes=False)) for s in (own or {}).values()]
         known = await self.model(settings, model)
-        denied = {key for key, policy in permissions.items() if policy == "deny"}
-        # A chat can only turn tools off. What is off in general stays off.
-        denied |= {(server, tool) for server, tools in chat["overrides"].get("tools_off", {}).items() for tool in tools}
+        # The user can turn a tool off or on for one chat, also one that is off in general.
+        named = {*permissions, *((server, tool) for server, tools in chat["overrides"].get("tool_policy", {}).items() for tool in tools)}
+        denied = {key for key in named if self.sources.policy(permissions, chat, *key) == "deny"}
         return Toolbox(chosen, denied, known.get("context_length"), known.get("vision") is not False)
 
     async def _context(self, run: Run, message: dict[str, Any], rounds: int = ROUNDS) -> Request:
@@ -554,21 +559,27 @@ class Agent:
     async def _run_calls(self, run: Run, request: Request, calls: list[dict[str, str]]) -> None:
         step = 1 + max((p["step"] for p in run.parts if p["type"] == "tool"), default=0)
         parts = [self._part(request.toolbox, call, step) for call in calls]
-        policies = await self.db.run(store.permissions)
+        policies, chat, settings = await self.db.run(lambda c: (store.permissions(c), store.get_chat(c, run.chat_id), store.settings_for(c, run.chat_id)))
         run.tools = [(t.source, t.name) for t in request.toolbox.all.values()]
         for part in parts:
             # Only the user's own choice counts here, whatever the server says about its tools.
-            allowed = part.get("server") in request.own or (policies.get((part.get("server"), part.get("tool"))) or self.sources.default(part.get("server"), part.get("tool"))) == "allow"
+            allowed = part.get("server") in request.own or self.sources.policy(policies, chat, part.get("server"), part.get("tool")) == "allow"
             if part["status"] == "waiting" and (ask := await self._ask(run, request, part)) and (ask["needed"] or not allowed):
                 part["ask"] = ask
             if part["status"] == "waiting" and (part.get("ask") or not allowed):
                 part.update(status="approval", **({"allowed": True} if allowed else {}))
                 run.approvals[part["call_id"]] = asyncio.get_running_loop().create_future()
+                if settings["approval"] == "auto" and (part.get("ask") or {}).get("kind") != "question":
+                    if why := needs_user(part) or ("Several calls in a row were not approved, so the rest of this reply is yours to decide." if run.refused >= GIVE_UP else None):
+                        part["auto"] = {"ok": False, "reason": why, "by": "rules"}
+                    else:
+                        part["checking"] = True
+                        run.checking.add(part["call_id"])
             run.parts.append(part)
             await self._show(run, part)
         try:
             for part in parts:
-                if part["status"] == "approval":
+                if part["status"] == "approval" and not (part.get("checking") and await self._judged(run, request, part)):
                     await self._set_phase(run, "approval")
                     if not await self._allowed(run, request, part):
                         await self._show(run, part)
@@ -583,6 +594,7 @@ class Agent:
             for timer in run.timers.values():
                 timer.cancel()
             run.approvals.clear()
+            run.checking.clear()
             run.timers.clear()
 
     async def _ask(self, run: Run, request: Request, part: dict[str, Any]) -> dict[str, Any] | None:
@@ -600,6 +612,47 @@ class Agent:
             log.exception("A tool could not say what it wants to ask")
             return None
         return ask.shown() if ask else None
+
+    async def _judged(self, run: Run, request: Request, part: dict[str, Any]) -> bool:
+        """Whether the judge lets this call run. The user can answer while it thinks, and then that counts."""
+        id = part["call_id"]
+        waiting = run.approvals[id]
+
+        def read(c):
+            chat = store.get_chat(c, run.chat_id)
+            path = own = store.path_to(c, run.message_id)
+            if chat["parent_id"] and (parent := c.execute("SELECT active_leaf_id FROM chats WHERE id = ?", (chat["parent_id"],)).fetchone()):
+                path = store.path_to(c, parent["active_leaf_id"])  # An agent works on what the user wanted there.
+            asked = next((m for m in reversed(own) if m["role"] == "user"), None)
+            task = "\n".join(p["text"] for p in asked["parts"] if p["type"] == "text") if asked and any(p["type"] == "context" and p.get("from") for p in asked["parts"]) else ""
+            return store.settings_for(c, run.chat_id), said_by_user(path), task, workspaces.mounts_of(c, chat) if part["server"] == "files" else []
+
+        async def decide() -> Verdict:
+            settings, said, task, mounts = await self.db.run(read)
+            about = next((t.description for t in request.toolbox.all.values() if (t.source, t.name) == (part["server"], part["tool"])), "")
+            return await self.judge.decide(settings, run.message["model"], case(part, said, task, about, mounts, settings["judge_rules"]))
+
+        still = lambda c: store.settings_for(c, run.chat_id)["approval"] == "auto"  # noqa: E731
+        await self._set_phase(run, "checking")
+        started, thinking = time.monotonic(), asyncio.create_task(decide())
+        try:
+            await asyncio.wait({thinking, waiting}, return_when=asyncio.FIRST_COMPLETED)
+            verdict = thinking.result() if thinking.done() else None
+            # The user may have turned this off meanwhile.
+            ok = bool(verdict and verdict.ok) and await self.db.run(still)
+        finally:
+            thinking.cancel()
+            run.checking.discard(id)
+            part.pop("checking", None)
+        if waiting.done() or not verdict:
+            return False
+        part["auto"] = {**shown(verdict, started), "ok": ok}
+        run.refused = 0 if ok else run.refused + 1
+        if ok:
+            run.approvals.pop(id)
+            return True
+        await self._show(run, part)
+        return False
 
     async def _allowed(self, run: Run, request: Request, part: dict[str, Any]) -> bool:
         """Waits for the user, for as long as this tool may. Sets the result when the answer is no."""
@@ -689,7 +742,7 @@ class Agent:
     def waits_for(self, chat_id: str) -> str | None:
         """The call that waits for the user, if one does."""
         run = self.runs.get(chat_id)
-        return next((id for id, a in run.approvals.items() if not a.done()), None) if run else None
+        return next((id for id, a in run.approvals.items() if not a.done() and id not in run.checking), None) if run else None
 
     async def decide(self, chat_id: str, call_id: str, decision: str, args: dict[str, Any] | None = None, reason: str = "", answers: Any = None) -> None:
         """The user's answer to a call that waits. `args` replaces what the model wanted to send, for this call only.
@@ -719,6 +772,8 @@ class Agent:
             allowed = {(server, part["tool"])} | {t for t in run.tools if t[0] == server}
 
         def save(c):
+            if decision == "always_chat" and (part.get("ask") or {}).get("always") is not False:
+                return store.update_chat(c, chat_id, {"overrides": {"tool_policy": {server: {part["tool"]: "allow"}}}})
             now = store.permissions(c)
             for tool in allowed:
                 if now.get(tool) != "deny":
@@ -737,7 +792,7 @@ class Agent:
         waiting.set_result("no" if decision == "deny" else "yes")
         for other in run.parts:
             future = run.approvals.get(other.get("call_id"))
-            if future and not future.done() and (other["server"], other["tool"]) in allowed and not other.get("ask"):
+            if future and not future.done() and (other["server"], other["tool"]) in (allowed if decision != "always_chat" else {(server, part["tool"])}) and not other.get("ask"):
                 future.set_result("yes")
 
     # --- continue ---------------------------------------------------------

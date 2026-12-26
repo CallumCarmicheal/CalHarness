@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import time
 import uuid
@@ -80,9 +81,12 @@ def put_value(c: Conn, key: str, value: Any) -> None:
 def image_folders(c: Conn, chat_id: str | None = None) -> list[str]:
     """Those allowed in general and those the user allowed in this chat, or in any chat."""
     own = get_value(c, "chat_folders", {})
-    # Those of a workspace are allowed to its chats.
-    mine = c.execute("SELECT path FROM mounts WHERE ?1 IS NULL OR workspace_id = (SELECT workspace_id FROM chats WHERE id = ?1)", (chat_id or None,))
-    return list(dict.fromkeys([*get_settings(c)["image_folders"], *(r["path"] for r in mine), *(own.get(chat_id, []) if chat_id is not None else [f for some in own.values() for f in some])]))
+    # Mounts are allowed to the chats that may read in them.
+    row = c.execute("SELECT workspace_id, access FROM chats WHERE id = ?", (chat_id,)).fetchone() if chat_id else None
+    may = json.loads(row["access"]) if row else {}
+    mounts = {m["id"]: m for m in c.execute("SELECT * FROM mounts WHERE ?1 IS NULL OR workspace_id = ?1", (row["workspace_id"] if row else None,))}
+    mine = [mounts[id]["path"] if id in mounts else id for id, flags in may.items() if "r" in flags and (id in mounts or os.path.isabs(id))] if row else [m["path"] for m in mounts.values() if "r" in m["access"]]
+    return list(dict.fromkeys([*get_settings(c)["image_folders"], *mine, *(own.get(chat_id, []) if chat_id is not None else [f for some in own.values() for f in some])]))
 
 
 def allow_folders(c: Conn, chat_id: str, folders: list[str]) -> None:
@@ -143,7 +147,10 @@ def set_permission(c: Conn, server: str, tool: str, policy: str, default: str = 
 def _chat(row: sqlite3.Row) -> dict[str, Any]:
     chat = dict(row)
     chat["sampling"] = json.loads(chat["sampling"])
+    chat["access"] = json.loads(chat["access"])
     chat["overrides"] = json.loads(chat["overrides"])
+    if old := chat["overrides"].pop("tools_off", None):  # From before a chat could also say "ask" or "allow".
+        chat["overrides"]["tool_policy"] = {server: dict.fromkeys(tools, "deny") for server, tools in old.items()}
     chat["pinned"] = bool(chat["pinned"])
     chat["title_auto"] = bool(chat["title_auto"])
     chat["servers"] = json.loads(chat["servers"]) if chat["servers"] else None
@@ -217,14 +224,15 @@ def update_chat(c: Conn, chat_id: str, fields: dict[str, Any]) -> dict[str, Any]
 
 
 def _overrides(old: dict[str, Any], changes: Any) -> dict[str, Any]:
-    """None takes a setting back to the general one. "plugins", "tools_off" and "knowledge_off" are replaced as a whole."""
+    """None takes a setting back to the general one. "plugins" and "knowledge_off" are replaced as a whole,
+    "tool_policy" tool by tool, because two choices can be made faster than the page hears of the first."""
     if not isinstance(changes, dict):
         raise Invalid("overrides must be an object")
     for key, value in changes.items():
         if key == "plugins":
             fits = value is None or isinstance(value, dict)
-        elif key == "tools_off":  # Server -> tools this chat does not use.
-            fits = value is None or (isinstance(value, dict) and all(isinstance(v, list) and all(isinstance(t, str) for t in v) for v in value.values()))
+        elif key == "tool_policy":  # Server -> tool -> what counts in this chat, in place of the general choice.
+            fits = value is None or (isinstance(value, dict) and all(isinstance(v, dict) and all(p in ("ask", "allow", "deny", None) for p in v.values()) for v in value.values()))
         elif key == "knowledge_off":  # Folders of the Library that are a Knowledge Base, but not for this chat.
             fits = value is None or (isinstance(value, list) and all(isinstance(v, str) for v in value))
         elif key in CHAT_LEVEL:
@@ -233,6 +241,10 @@ def _overrides(old: dict[str, Any], changes: Any) -> dict[str, Any]:
             raise Invalid(f"This is not a setting of a chat: {key}")
         if not fits:
             raise Invalid(f"Wrong type for setting: {key}")
+    if given := changes.get("tool_policy"):
+        now = old.get("tool_policy", {})
+        merged = {s: {t: p for t, p in {**now.get(s, {}), **given.get(s, {})}.items() if p} for s in {**now, **given}}
+        changes = {**changes, "tool_policy": {s: tools for s, tools in merged.items() if tools} or None}
     return {k: v for k, v in {**old, **changes}.items() if v is not None}
 
 
@@ -531,7 +543,7 @@ def branch_chat(c: Conn, message_id: str) -> dict[str, Any]:
 def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title: str) -> dict[str, Any]:
     chat = create_chat(c, title=title, **{k: source[k] for k in ("system_prompt", "model", "ui_mode", "sampling", "servers", "overrides")})
     # It goes on where that one was, and the start of its prompt may hold the day it began.
-    c.execute("UPDATE chats SET created_at = ?, workspace_id = ?, mount_id = ?, folder_id = ? WHERE id = ?", (*(source[k] for k in ("created_at", "workspace_id", "mount_id", "folder_id")), chat["id"]))
+    c.execute("UPDATE chats SET created_at = ?, workspace_id = ?, mount_id = ?, folder_id = ?, access = ? WHERE id = ?", (*(source[k] for k in ("created_at", "workspace_id", "mount_id", "folder_id")), _dump(source["access"]), chat["id"]))
     parent = None
     for old in path:
         status = "stopped" if old["status"] == "streaming" else old["status"]

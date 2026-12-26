@@ -36,11 +36,14 @@ class Sources:
         source = self.builtin.get(server or "")
         return "allow" if source and any(t.name == tool and t.free for t in source.tools()) else "ask"
 
+    def policy(self, permissions: dict[tuple[str, str], str], chat: dict[str, Any], server: str, tool: str) -> str:
+        """"ask", "allow" or "deny" (the tool is not offered): what the user chose for this chat, else in general."""
+        return chat["overrides"].get("tool_policy", {}).get(server, {}).get(tool) or permissions.get((server, tool)) or self.default(server, tool)
+
     async def offers(self, chat: dict[str, Any], source: str, tool: str) -> bool:
         """Whether this chat may use this tool."""
         options, permissions = await self.db.run(lambda c: (store.server_options(c), store.permissions(c)))
-        off = chat["overrides"].get("tools_off", {}).get(source, [])
-        return any(s.id == source for s, _ in self.for_chat(options, chat)) and permissions.get((source, tool)) != "deny" and tool not in off
+        return any(s.id == source for s, _ in self.for_chat(options, chat)) and self.policy(permissions, chat, source, tool) != "deny"
 
     def for_chat(self, options: dict[str, Any], chat: dict[str, Any]) -> list[tuple[Source, Options]]:
         """The sources a chat uses: its own choice, or else those on by default."""

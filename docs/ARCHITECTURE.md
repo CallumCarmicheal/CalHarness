@@ -88,7 +88,7 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
 
 ## Asking before a tool runs
 
-- The answer is `once`, `always` (this tool), `always_server` (every tool that server has now) or `deny`, with an optional reason
+- The answer is `once`, `always_chat` (this tool, in this chat), `always` (this tool, in every chat), `always_server` (every tool that server has now) or `deny`, with an optional reason
   for the model. `always_server` writes one permission per tool, so a tool the server adds later still asks, and a blocked
   tool stays blocked. All of them can be changed in the Tools view.
 - Edited arguments count for that one call. `args` keeps what the model sent, `input` what ran, `changed` marks it, and the
@@ -212,7 +212,9 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 ## Tools: off for all, or for one chat
 
 - Turning a tool off keeps in `tool_permissions.before` whether it asked, and turning it on brings that back.
-- `overrides.tools_off` of a chat (`{server: [tool]}`) can only take tools away. What is off in general stays off.
+- `overrides.tool_policy` of a chat (`{server: {tool: "ask" | "allow" | "deny"}}`) counts before the general choice, in both directions: the user can also turn a tool on
+  that is off in general. `Sources.policy` is the one place that decides. Changes are merged tool by tool, and `null` goes back to the general choice.
+  The older `tools_off` is read as "deny". Chosen in the Session view and in the settings of the chat.
 
 ## Electricity
 
@@ -377,7 +379,16 @@ that are asked about even when edits are allowed. Codex relies on a sandbox of t
 
 - **Paths** start with the name of the mount. `resolve` refuses `..`, network paths, streams and device names, follows all links and then checks that the end is
   inside the mount. A mount whose own path has become a link is left out. Walking through folders follows no links or junctions.
-- **Access per mount**: read, write, run. Read is the start. Only the tools that some mount allows are offered.
+- **Access** are three flags, any of the letters r, w and x, and none brings another along. Those of the mount (`mounts.access`) are what a new chat in it starts with.
+  Each chat then has its own (`chats.access`, by mount), so a later change of the mount does not reach chats that exist. `NEEDS` in `files.py` says what each tool
+  needs; an edit needs r and w, because it finds out what is in the file. An agent never has more than its chat.
+- **Asking for a folder**: a chat that lies in no mount starts with no access at all. When a call needs a flag that is missing, `Files.ask` puts that into the question: only this time,
+  or for this chat. A full path outside all mounts can be asked for in the same way; the folder of the file is then opened, and kept in `chats.access` by its path. The tools and
+  the text about mounts do not change with the flags, so a yes in the middle of a chat does not make the model read everything again. Taken out of a mount, or moved to another
+  one, a chat loses what it could do in the first (`workspaces._moved`).
+- **Dragging** only sorts a chat inside its mount, or among the chats in none. To another mount or out of one it goes with the right-click menu, because that changes what it may do.
+- **Choosing a folder**: `GET /api/browse` lists the folders in a folder, without files, hidden ones or network paths. `POST /api/mounts/{id}/open` opens the file explorer
+  at the path in the database; the page cannot name one.
 - **Secrets**: `.env`, keys and the like are left out of a search, and reading one asks each time.
 - **Changes** show a difference first (`Ask.diff`). `keep.seen` has the hash of the file, and it is not written when the file is another one by then. The user can
   always allow them (`Ask.needed=False`), but not in `.git`, `.vscode`, `.github` and others that programs run things from. A file keeps its encoding and line ends,
@@ -385,6 +396,8 @@ that are asked about even when edits are allowed. Codex relies on a sandbox of t
 - **Commands** are asked about every time, word for word, whatever the policy is. **They are not kept in the folder**: the page says so. They run in PowerShell or
   bash without input or a window, with a time limit, and end with all they started when the time is over or the reply is stopped. Something that a command
   deliberately leaves running is reported, not stopped.
+
+- **Auto-approve**: see AUTO-APPROVE.md. `agent._judged` runs beside the question to the user, and the first answer counts. `Ask.auto` says that a question may be answered this way.
 
 ## Documents and long texts
 

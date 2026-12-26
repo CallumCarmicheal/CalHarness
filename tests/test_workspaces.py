@@ -33,12 +33,12 @@ def test_mounts(client, tmp_path):
     work = make(client, "workspaces", {"name": "Work"})
     mount = make(client, f"workspaces/{work}/mounts", {"path": f'"{tmp_path / "a"}"'})
     row = every(client)["Work"]["mounts"][0]
-    assert row["name"] == "a" and row["path"] == os.path.realpath(tmp_path / "a") and row["access"] == "read"
+    assert row["name"] == "a" and row["path"] == os.path.realpath(tmp_path / "a") and row["access"] == "r"
     for bad in (str(tmp_path / "a"), str(tmp_path / "none"), "a", "", "\\\\server\\share", "//server/share", None):
         client.call("POST", f"/api/workspaces/{work}/mounts", {"path": bad}, expect=400)
     client.call("PATCH", f"/api/mounts/{mount}", {"access": "all"}, expect=400)
-    client.call("PATCH", f"/api/mounts/{mount}", {"access": "write", "name": "My: a/b"})
-    assert (every(client)["Work"]["mounts"][0]["name"], every(client)["Work"]["mounts"][0]["access"]) == ("My a b", "write")
+    client.call("PATCH", f"/api/mounts/{mount}", {"access": "wr", "name": "My: a/b"})
+    assert (every(client)["Work"]["mounts"][0]["name"], every(client)["Work"]["mounts"][0]["access"]) == ("My a b", "rw")
     # Two of the same name can be told apart.
     (tmp_path / "x" / "My a b").mkdir(parents=True)
     make(client, f"workspaces/{work}/mounts", {"path": str(tmp_path / "x" / "My a b")})
@@ -106,3 +106,28 @@ def test_a_workspace_is_the_border_between_chats(client):
         client.send(here, call(f"chats__{name}", **args))
         result = path_of(client.state(here))[-1]["parts"][0]["result"]
         assert "No other chat" in result or "There is no chat" in result
+
+
+def test_looking_for_a_folder(client, tmp_path):
+    from urllib.parse import quote
+    for name in ("Beta", "alpha", ".hidden"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "file.txt").write_text("x")
+    look = lambda path, expect=None: client.call("GET", f"/api/browse?path={quote(str(path))}", expect=expect)  # noqa: E731
+    here = look(tmp_path)
+    assert [f["name"] for f in here["folders"]] == ["alpha", "Beta", ".hidden"] and here["path"] == os.path.realpath(tmp_path)
+    assert here["above"][-1]["path"] == here["path"] and look(here["above"][-2]["path"])["path"] == os.path.dirname(here["path"])
+    start = look("")
+    assert start["path"] == "" and any(os.path.realpath(tmp_path).lower().startswith(f["path"].lower()) for f in start["folders"])
+    for wrong in ("//server/share", "relative", tmp_path / "nope", tmp_path / "file.txt"):
+        look(wrong, expect=400)
+
+
+def test_opening_a_mount(client, tmp_path, monkeypatch):
+    from server import workspaces
+    opened = []
+    monkeypatch.setattr(workspaces, "show_in_explorer", opened.append)
+    mount = make(client, "workspaces/default/mounts", {"path": str(tmp_path)})
+    client.call("POST", f"/api/mounts/{mount}/open", {"path": "C:/Windows"})  # The page cannot name one.
+    assert opened == [os.path.realpath(tmp_path)]
+    client.call("POST", "/api/mounts/nope/open", expect=404)
