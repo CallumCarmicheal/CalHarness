@@ -177,6 +177,7 @@ def test_card_in_the_chat_list(page, client):
     expect(card).to_contain_text("The lamp was measured, and its colour is still open.")
     expect(card).to_contain_text("Context")
     expect(card).to_contain_text("Last active just now")
+    expect(card.locator("small.model")).to_have_text("Fake Good")
     page.wait_for_timeout(200)
     page.screenshot(path=SHOTS / "chat-card.png")
     page.mouse.move(900, 300)

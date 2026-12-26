@@ -202,7 +202,7 @@ export type Hardware = {
   ram: { used: number; total: number }; disk: { read: number; write: number } | null;
 };
 export type MonitorPoint = {
-  at: number; speed: number | null; load: (number | null)[]; memory: (number | null)[]; temperature: (number | null)[];
+  at: number; speed: number | null; /** Of reading prompts. */ read?: number | null; load: (number | null)[]; memory: (number | null)[]; temperature: (number | null)[];
   power: number | null; pcie: number | null; cpu: number | null; ram: number | null; disk: number | null;
 };
 /** `what` is null for a request that did not come from CalHarness. */

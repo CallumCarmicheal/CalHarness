@@ -101,17 +101,22 @@ function tiles(live: Live, card: number | null): Tile[] {
   const gpus = (hardware?.gpus ?? []).filter((_, i) => card === null || i === card);
   const pick = (values: (number | null)[]) => (card === null ? values : [values[card] ?? null]);
   const last = rows.find((r) => r.speed && isMain(r));
-  const reading = running.find((r) => r.reading)?.reading ?? null;
   const now = sum(running.map((r) => r.speed));
-  const lastRead = rows.find((r) => r.read_speed)?.read_speed;
+  // With only a few new tokens the speed says little, so a prompt with more of them counts first.
+  const fresh = (r: RequestRow) => (r.prompt ?? 0) - (r.reused ?? 0);
+  const lastRead = rows.find((r) => r.read_speed && fresh(r) >= 256) ?? rows.find((r) => r.read_speed);
+  const reads = running.flatMap((r) => (r.reading ? [r.reading] : []));
   const memory = sum(gpus.map((g) => g.memory?.total)), limit = sum(gpus.map((g) => g.power_limit)), power = sum(gpus.map((g) => g.power));
   const [first] = gpus as (Gpu | undefined)[];
   const names = gpus.length === 1 ? first!.name.replace(/^NVIDIA /, "") : `${gpus.length} graphics cards`;
   const noGpu = hardware ? "No NVIDIA card" : "…";
   const tokens = (v: number) => `${speed(v)} tokens/s`;
-  const read = reading ? `Reading at ${n(reading.speed)} tokens/s` : lastRead ? `Last prompt read at ${n(lastRead)} tokens/s` : "";
+  const readSub = reads.length ? `${k(sum(reads.map((r) => r.read))!)} of ${k(sum(reads.map((r) => r.total))!)} tokens`
+    : lastRead ? `${n(fresh(lastRead))} new tokens${lastRead.reused ? `, ${n(lastRead.reused)} reused` : ""}` : "";
   return [
-    { id: "speed", icon: "bolt", title: "Speed", points, of: (p) => p.speed, show: tokens, value: now ?? last?.speed ?? null, big: speed, unit: now === null ? "tok/s, last reply" : "tok/s", none: "No reply yet", sub: read },
+    { id: "speed", icon: "bolt", title: "Writing speed", points, of: (p) => p.speed, show: tokens, value: now ?? last?.speed ?? null, big: speed, unit: now === null ? "tok/s, last reply" : "tok/s", none: "No reply yet", sub: last?.output ? `${n(last.output)} tokens in the last reply` : "" },
+    { id: "read", icon: "text", title: "Reading speed", points, of: (p) => p.read ?? null, show: tokens, value: sum(reads.map((r) => r.speed)) ?? lastRead?.read_speed ?? null, big: n, unit: reads.length ? "tok/s" : "tok/s, last prompt",
+      none: live.log ? "No prompt yet" : "Needs LM Studio's log", sub: readSub },
     { id: "gpu", icon: "gauge", title: "GPU load", points, of: (p) => mean(pick(p.load)), show: (v) => `${n(v)}%`, max: 100, value: mean(gpus.map((g) => g.load)), unit: "%", none: noGpu, sub: gpus.length ? names : "" },
     { id: "vram", icon: "layers", title: "VRAM", points, of: (p) => sum(pick(p.memory)), show: (v) => `${gb(v)} GB`, max: memory ?? undefined, value: sum(gpus.map((g) => g.memory?.used)), big: gb, unit: memory ? `/ ${gb(memory)} GB` : "GB", none: noGpu, sub: memory ? `${gb(memory - sum(gpus.map((g) => g.memory?.used))!)} GB free` : "" },
     { id: "heat", icon: "heat", title: "GPU temperature", points, of: (p) => most(pick(p.temperature)), show: (v) => `${n(v)} °C`, max: 100, value: most(gpus.map((g) => g.temperature)), unit: "°C", none: noGpu, sub: first?.fan != null ? `Fan at ${n(most(gpus.map((g) => g.fan))!)}%` : "" },
@@ -124,11 +129,11 @@ function tiles(live: Live, card: number | null): Tile[] {
   ];
 }
 
-const STATES: Record<MonitorState["state"], string> = { idle: "Idle", reading: "Reading", generating: "Generating", queued: "Queued", error: "Error" };
+const STATES: Record<MonitorState["state"], string> = { idle: "Idle", queued: "Queued", reading: "Reading", generating: "Writing", error: "Error" };
 const PHASES: Record<string, string> = { waiting: "Waiting", thinking: "Thinking", writing: "Writing", "calling a tool": "Calling a tool" };
 /** A request of our own has a name. LM Studio's log does not say which program sent the others. */
 const From = ({ what }: { what: string | null }) => (what !== null ? <>{what}</> : (
-  <span className="foreign" title="LM Studio's log has this request, but this CalHarness did not send it. It can also be from before CalHarness kept this list."><Icon name="link" size={13} />Another app<small>not from CalHarness</small></span>
+  <span className="foreign" title="LM Studio's log has this request, but this CalHarness did not send it. It can also be from before CalHarness kept this list."><Icon name="link" size={13} />Another app<small>not CalHarness</small></span>
 ));
 
 function Running({ call: c }: { call: RunningCall }) {
@@ -136,7 +141,7 @@ function Running({ call: c }: { call: RunningCall }) {
   return (
     <li className={c.what === null ? "other" : ""}>
       <div><b><From what={c.what} /></b><span>{c.reading ? "Reading the prompt" : PHASES[c.phase] ?? c.phase}</span>
-        <span className="right">{c.reading ? `${k(c.reading.read)} of ${k(c.reading.total)} tokens · about ${n(Math.ceil(c.reading.seconds_left))} s left`
+        <span className="right">{c.reading ? `${k(c.reading.read)} of ${k(c.reading.total)} tokens · ${n(c.reading.speed)} tok/s · about ${n(Math.ceil(c.reading.seconds_left))} s left`
           : [c.tokens ? `${n(c.tokens)} tokens` : "", c.speed ? `${speed(c.speed)} tok/s` : "", duration(c.seconds)].filter(Boolean).join(" · ")}</span></div>
       <div className={`bar ${part === null ? "busy" : ""}`}><i style={{ width: part === null ? undefined : `${part * 100}%` }} /></div>
     </li>
@@ -147,8 +152,8 @@ function StateCard({ live }: { live: Live }) {
   const model = live.models[0];
   return (
     <section className="card state">
-      <header><h3>Model state</h3><div className="states" role="group" aria-label={`State: ${STATES[live.state]}`}>
-        {Object.entries(STATES).map(([id, name]) => <span key={id} className={`${id} ${live.state === id ? "on" : ""}`}><i />{name}</span>)}
+      <header><h3>Model state</h3><div className="states" role="img" aria-label={`State: ${STATES[live.state]}`}>
+        {Object.entries(STATES).map(([id, name]) => <span key={id} className={`${id} ${live.state === id ? "on" : ""}`}>{name}</span>)}
       </div></header>
       {live.running.length ? <ul>{live.running.map((c, i) => <Running key={i} call={c} />)}</ul> : (
         <p className="calm">{live.state === "error" ? "The last request failed." : model ? "Waiting for a request" : "No model is loaded"}</p>
@@ -222,17 +227,18 @@ function Requests({ rows: every, detailed, log, price, others, onOthers }: { pri
         <span className="space" />{rows.length > shown.length || all ? <button type="button" className="link" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all (${rows.length})`}</button> : null}</header>
       {!rows.length ? <p className="calm">None yet.</p> : (
         <div className="table-scroll" tabIndex={0}><table>
-          <thead><tr><th>Time</th><th>From</th><th>Status</th><th>Prompt</th><th>Reused</th><th>Output</th><th>Tok/s</th>{detailed && <><th>Reading tok/s</th><th>Drafts accepted</th></>}<th>Duration</th>{measured && <th>{price.perKwh ? "Cost" : "Energy"}</th>}{detailed && <th className="model">Model</th>}</tr></thead>
+          <thead><tr><th>Time</th><th>From</th><th>Status</th><th>Prompt</th><th>Reused</th><th>Output</th><th>Read tok/s</th><th>Write tok/s</th>{detailed && <th>Drafts accepted</th>}<th>Duration</th>{measured && <th>{price.perKwh ? "Cost" : "Energy"}</th>}{detailed && <th className="model">Model</th>}</tr></thead>
           <tbody>{shown.map((r) => (
             <tr key={r.id} className={r.what === null ? "other" : ""}>
               <td>{new Date(r.ended * 1000).toLocaleTimeString()}</td>
               <td><From what={r.what} /></td>
-              <td><span className={`status ${r.status}`}><i />{STATUS[r.status]}</span></td>
+              <td><span className={`status ${r.status}`}>{STATUS[r.status]}</span></td>
               <td>{or(r.prompt, (v) => n(v))}</td>
               <td>{or(r.reused, (v) => <>{n(v)}{!!r.prompt && <small> {n((v / r.prompt) * 100)}%</small>}</>)}</td>
               <td>{or(r.output, (v) => n(v))}</td>
+              <td>{or(r.read_speed, (v) => n(v))}</td>
               <td>{or(r.speed, speed)}</td>
-              {detailed && <><td>{or(r.read_speed, (v) => n(v))}</td><td>{r.drafted ? `${n((r.accepted! / r.drafted) * 100)}%` : <span className="none">–</span>}</td></>}
+              {detailed && <td>{r.drafted ? `${n((r.accepted! / r.drafted) * 100)}%` : <span className="none">–</span>}</td>}
               <td>{or(r.seconds, duration)}</td>
               {measured && <td title={r.wh != null ? kwh(r.wh) : undefined}>{or(r.wh ?? null, (wh) => (price.perKwh ? money((wh / 1000) * price.perKwh, price.currency) : kwh(wh)))}</td>}
               {detailed && <td className="model">{r.model || <span className="none">–</span>}</td>}
@@ -278,6 +284,9 @@ export function MonitorPage({ onChats, onPrice, settings }: { onPrice: () => voi
   const gpus = live.hardware?.gpus ?? [];
   const price: Price = { perKwh: settings?.energy_price ?? 0, currency: settings?.energy_currency || ownCurrency() };
   const now = sum(live.running.map((r) => r.speed));
+  const reads = live.running.flatMap((r) => (r.reading ? [r.reading] : []));
+  const facts = live.state === "generating" ? [now && `${speed(now)} tok/s`]
+    : live.state === "reading" && reads.length ? [`${n((sum(reads.map((r) => r.read))! / sum(reads.map((r) => r.total))!) * 100)}%`, `${n(sum(reads.map((r) => r.speed))!)} tok/s`] : [];
   const snapshot = () => {
     const { points, rows, models, hardware, state, running, queued, cache, energy } = live;
     save(new Blob([JSON.stringify({ taken: new Date().toISOString(), state, queued, running, hardware, cache, models, requests: rows, energy, price, points }, null, 2)], { type: "application/json" }),
@@ -289,7 +298,7 @@ export function MonitorPage({ onChats, onPrice, settings }: { onPrice: () => voi
         <header className="monitor-head">
           {onChats && <IconButton icon="sidebar" size={18} label="Show chats" onClick={onChats} />}
           <div><h2>Monitor</h2><p>{live.models.map((m) => m.name).join(", ") || "No model loaded"}</p></div>
-          <span className={`pill ${live.state}`} role="status"><i />{STATES[live.state]}{now ? ` · ${speed(now)} tok/s` : ""}</span>
+          <span className={`pill ${live.state}`} role="status"><i /><b>{STATES[live.state]}</b>{facts.filter(Boolean).map((f) => <span key={f as string}>{f}</span>)}</span>
           <span className="space" />
           {gpus.length > 1 && (
             <select aria-label="Graphics card" value={card ?? ""} onChange={(e) => setCard(e.target.value === "" ? null : Number(e.target.value))}>

@@ -56,7 +56,8 @@ export function ChatCard({ place, chat, models }: { place: Place; chat: Chat; mo
           {part !== null && <div className="bar"><i style={{ width: `${Math.min(100, part * 100)}%` }} /></div>}
         </div>
       )}
-      <small>{[chat.running ? (chat.needs_answer ? "Needs your answer" : "Replying now") : `Last active ${ago(chat.updated_at)}`, model?.name ?? card?.model].filter(Boolean).join(" · ")}</small>
+      <small>{chat.running ? (chat.needs_answer ? "Needs your answer" : "Replying now") : `Last active ${ago(chat.updated_at)}`}</small>
+      {card?.model && <small className="model">{model?.name ?? card.model}</small>}
     </div>
   );
 }

@@ -90,6 +90,7 @@ class Monitor:
         self._watts: float | None = None
         self._charged = 0.0  # Until when the power was counted.
         self.queued, self.models, self._last_error = 0, [], 0.0
+        self._just_read: float | None = None  # Speed of a prompt that was read since the last point.
         self._watch_until = 0.0
         self._tasks: dict[str, asyncio.Task] = {}
 
@@ -229,6 +230,8 @@ class Monitor:
 
     def _ended(self, task: Task) -> None:
         stopped = task.output is None
+        if task.read_speed and time.time() - task.ended < 10:
+            self._just_read = task.read_speed
         row = {
             "id": f"log-{task.id}-{int(task.ended)}", "ended": task.ended, "what": None, "model": "", "status": "stopped" if stopped else "done", "prompt": task.total,
             "output": task.output, "reused": task.reused, "read_speed": task.read_speed, "seconds": round(task.seconds, 1) if task.seconds else None,
@@ -280,6 +283,7 @@ class Monitor:
                 log.exception("Could not measure")
                 return
             now = self._now(hardware)
+            self._just_read = None
             self.points.append(now["point"])
             event = {**now, **({"rows": self._shown_rows(), "energy": self.energy} if self.version != sent else {})}
             sent = self.version
@@ -329,6 +333,7 @@ class Monitor:
         else:
             state = "queued" if self.queued else "error" if time.time() - self._last_error < 10 else "idle"
         speeds = [r["speed"] for r in running if r["speed"]]
+        reads = [r["reading"]["speed"] for r in running if r["reading"]]
         gpus = (hardware or {}).get("gpus") or []
 
         def total(key: str) -> float | None:
@@ -337,6 +342,8 @@ class Monitor:
 
         point = {
             "at": time.time(), "speed": sum(speeds) if speeds else 0 if state != "generating" or self.calls else None,
+            # A short prompt is read before the log says anything, so its speed only comes with its end.
+            "read": sum(reads) if reads else self._just_read if self._just_read is not None else 0 if self._reads_log() else None,
             "load": [g["load"] for g in gpus], "memory": [g["memory"]["used"] if g["memory"] else None for g in gpus], "temperature": [g["temperature"] for g in gpus],
             "power": total("power"), "pcie": sum((g["pcie"]["into"] or 0) for g in gpus) if gpus else None,
             "cpu": hardware["cpu"]["load"] if hardware else None, "ram": hardware["ram"]["used"] if hardware else None,

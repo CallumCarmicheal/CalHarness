@@ -168,6 +168,9 @@ what was sent last. `ContextDialog.tsx` draws the parts in the order they are se
 - `hardware.py` uses psutil, and NVIDIA's library for the card. What cannot be measured is `None` and shows as unavailable.
 - The computer is only measured while a monitor page is open. The log is also read while one of our requests runs.
 - Progress goes to the chat as a `phase` event with `reading`. The time left uses the speed of that one request, never older ones.
+- Two speeds are shown: writing, and reading the prompt (prefill). The second comes from the log only. While nothing is read, the tile shows the last
+  prompt with at least 256 new tokens, since the speed of a nearly reused prompt says little.
+- Each state has one colour (`--tone`), in the pill at the top, the bar of states and the table.
 
 ## What is new since the reader left
 

@@ -244,13 +244,20 @@ dl { display: grid; gap: 7px; margin: 0; }
 .monitor-head .space { flex: 1; }
 .monitor-head legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .monitor-head > button { display: inline-flex; align-items: center; gap: 8px; }
-.pill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 13px; border: 1px solid var(--line); border-radius: 99px; background: var(--raised); font-size: var(--small); font-variant-numeric: tabular-nums; }
-:is(.pill, .states span, .status) > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
-:is(.pill, .states .on):is(.reading, .generating) > i { background: var(--accent); animation: beat 1.4s ease-in-out infinite; }
-:is(.pill, .states .on).queued > i { background: var(--n); }
-:is(.pill, .states .on).error > i, .status.error > i { background: var(--danger); }
-.status.done > i { background: var(--s); }
-@keyframes beat { 50% { box-shadow: 0 0 0 5px color-mix(in oklab, var(--accent) 25%, transparent); } }
+/* Each state has a colour, the same wherever it shows. */
+:is(.pill, .states span, .status) { --tone: var(--muted); }
+:is(.pill, .states span).reading { --tone: var(--f); }
+:is(.pill, .states span).generating { --tone: var(--accent); }
+:is(.pill, .states span).queued { --tone: var(--n); }
+:is(.pill, .states span, .status).error { --tone: var(--danger); }
+.status.done { --tone: var(--s); }
+.pill { display: inline-flex; align-items: center; min-height: 30px; padding: 0 14px 0 11px; border: 1px solid color-mix(in oklab, var(--tone) 40%, var(--line)); border-radius: 99px; background: color-mix(in oklab, var(--tone) 12%, var(--raised)); font-size: var(--small); font-variant-numeric: tabular-nums; white-space: nowrap; transition: background-color 0.25s, border-color 0.25s; }
+.pill > i { flex: none; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--tone); }
+.pill:is(.reading, .generating) > i { animation: beat 1.4s ease-in-out infinite; }
+.pill b { font-weight: 600; }
+.pill > span { margin-left: 9px; padding-left: 9px; border-left: 1px solid color-mix(in oklab, var(--tone) 35%, var(--line)); }
+.status { padding: 1px 9px; border-radius: 99px; background: color-mix(in oklab, var(--tone) 15%, transparent); font-size: var(--small); }
+@keyframes beat { 50% { box-shadow: 0 0 0 5px color-mix(in oklab, var(--tone) 25%, transparent); } }
 .card, .tile { min-width: 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.1); background: var(--raised); }
 :is(.card, .tile) h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.93rem; font-weight: 500; }
 .card > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
@@ -261,9 +268,10 @@ dl { display: grid; gap: 7px; margin: 0; }
 .monitor-grid .state { grid-column: 1; }
 .monitor-grid .fill { grid-column: 2; grid-row: 1 / span 2; }
 .monitor-grid .tiles { grid-column: 1; }
-.states { display: flex; flex-wrap: wrap; gap: 6px; }
-.states span { display: inline-flex; align-items: center; gap: 7px; padding: 2px 11px; border: 1px solid transparent; border-radius: 99px; color: var(--muted); font-size: var(--small); }
-.states .on { border-color: var(--line); background: var(--bubble); color: var(--text); }
+/* One bar with the states a request goes through, the current one filled. */
+.states { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 99px; background: var(--bg); }
+.states span { padding: 2px 12px; border-radius: 99px; color: var(--muted); font-size: var(--small); transition: background-color 0.25s, color 0.25s; }
+.states .on { background: color-mix(in oklab, var(--tone) 24%, var(--raised)); color: var(--text); font-weight: 600; }
 .state ul { display: grid; gap: 14px; margin: 16px 0 0; padding: 0; list-style: none; }
 .state li > div:first-child { display: flex; flex-wrap: wrap; gap: 0 12px; margin-bottom: 6px; }
 .state li span { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -272,7 +280,7 @@ dl { display: grid; gap: 7px; margin: 0; }
 .bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 0.3s linear; }
 .bar.busy i { width: 30%; animation: slide 1.6s ease-in-out infinite; }
 @keyframes slide { from { translate: -100%; } to { translate: 334%; } }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(212px, 1fr)); gap: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(172px, 1fr)); gap: 14px; }
 .detailed .tiles { grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }
 .tile { display: grid; align-content: start; }
 .tile h3 svg { color: var(--accent); }
@@ -309,7 +317,6 @@ dl { display: grid; gap: 7px; margin: 0; }
 .requests tr:last-child td { border-bottom: 0; }
 .requests .model { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .requests .hint { margin: 12px 0 0; }
-.status { display: inline-flex; align-items: center; gap: 8px; }
 .loaded p { margin: 12px 0 6px; overflow-wrap: anywhere; }
 .loaded dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px 28px; margin: 0; font-size: 0.93rem; }
 .loaded dl div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
@@ -319,6 +326,8 @@ dl { display: grid; gap: 7px; margin: 0; }
 @container (max-width: 760px) {
   .monitor > .inner { padding: 16px 14px 24px; }
   .monitor-grid { grid-template-columns: minmax(0, 1fr); }
+  .states { width: 100%; }
+  .states span { flex: 1; padding-inline: 4px; text-align: center; }
   .monitor-grid .fill { grid-column: 1; grid-row: auto; }
   .detailed .tiles { grid-template-columns: minmax(0, 1fr); }
 }
@@ -370,7 +379,7 @@ dl { display: grid; gap: 7px; margin: 0; }
 .new-line b { color: var(--accent); font-weight: 600; }
 .spinner { flex: none; width: 13px; height: 13px; border: 2px solid color-mix(in oklab, var(--accent) 25%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { rotate: 1turn; } }
-@media (prefers-reduced-motion: reduce) { .glow i, .bar.busy i, .welcome > *, .pill > i, .states i { animation: none !important; } .spinner { animation-duration: 3s; } }
+@media (prefers-reduced-motion: reduce) { .glow i, .bar.busy i, .welcome > *, .pill > i { animation: none !important; } .spinner { animation-duration: 3s; } }
 
 /* --- messages --- */
 .message { margin-bottom: calc(16px * var(--gap)); }
@@ -876,6 +885,7 @@ dialog.sees { width: min(1400px, calc(100vw - 40px)); height: min(920px, 92dvh);
 .chat-card .amount { margin-top: 11px; font-variant-numeric: tabular-nums; }
 .chat-card .amount .bar { grid-column: 1 / -1; }
 .chat-card small { display: block; margin-top: 9px; }
+.chat-card small.model { margin-top: 2px; overflow: hidden; color: color-mix(in oklab, var(--muted) 72%, var(--raised)); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
 
 dialog.palette { width: min(640px, calc(100vw - 24px)); max-width: none; max-height: none; margin: 12vh auto auto; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.2); background: var(--raised); box-shadow: 0 24px 70px rgb(0 0 0 / 0.45); animation: palette-in 0.13s ease-out; }
 dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
@@ -904,7 +914,7 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
 
 /* What other programs asked LM Studio, set apart from our own. */
 .foreign { display: inline-flex; align-items: center; gap: 7px; font-weight: 400; }
-.foreign small { padding: 0 8px; border: 1px dashed var(--line); border-radius: 99px; font-size: 0.75rem; white-space: nowrap; }
+.foreign small { padding: 1px 8px; background: color-mix(in oklab, var(--muted) 16%, transparent); border-radius: 99px; font-size: 0.75rem; white-space: nowrap; }
 .monitor .other { color: var(--muted); }
 .monitor .state li.other .bar i { background: var(--muted); }
 .energy dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 20px; margin: 14px 0 10px; }

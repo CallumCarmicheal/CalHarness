@@ -96,6 +96,7 @@ def test_progress_reaches_the_chat_and_the_table(client, tmp_path):
     # Someone who opens the chat now sees it too.
     assert client.state(chat)["messages"][-1]["reading"] == {"read": 1024, "total": 2048, "reused": 100, "speed": 512.0, "seconds_left": 2.0}
     event = watch(client, lambda e: any(r["what"] is None for r in e["running"]) and e["state"] == "reading")
+    assert event["point"]["read"] >= 900
     assert sorted(str(r["what"]) for r in event["running"]) == ["None", "Reply"]
     client.wait(chat)
     prompt = client.state(chat)["messages"][-1]["usage"]["prompt_tokens"]
