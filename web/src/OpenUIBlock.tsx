@@ -67,7 +67,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
   const openMenu = useContext(MenuContext);
   const { library, waiting, problems: broken } = useLibrary(plugins);
   const block = useMemo<Block>(() => ({
-    message, plugins, live: message.status === "streaming", history: actions.history, send: actions.send, compose: actions.compose, notify: actions.notify,
+    message, plugins, live: message.status === "streaming", history: actions.history, send: (text, context, card) => actions.send(text, context, card && { ...card, message: message.id, ...(card.source === undefined ? {} : { source: (source === undefined ? "" : `${id}/`) + card.source }) }), compose: actions.compose, notify: actions.notify,
     share: (extra, shared) => actions.share(message.id, extra, shared), scope: source === undefined ? "" : `${id}/`,
     start: (plugin, body) => actions.plugin(message.id, { plugin, ...body }),
   }), [message, plugins, actions, id, source === undefined]);
@@ -111,10 +111,16 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
   const failed = !writing && !waiting && (!!crashed || !parsed?.root || blank);
   const partly = !writing && !waiting && !failed && problems.length > 0;
 
+  /** This block, for a message that is about it. */
+  const quoted = () => {
+    const lines = (view.current?.innerText ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+    return { message: message.id, card: id, title: (lines[0] ?? "The block that could not be shown").slice(0, 200), text: (lines.length ? lines.slice(1).join(" · ") : (source ?? code)).slice(0, 400) };
+  };
+
   const fix = () => void actions.send(
     `Your OpenUI block ${failed ? "could not be shown" : "was only partly shown"}. ${problems.length ? `The renderer reported:\n${problems.map((p) => `- ${p}`).join("\n")}` : "It produced nothing visible."}`
     + "\n\nWrite the whole block again with this corrected.",
-    `The block in question:\n${source ?? code}`,
+    `The block in question:\n${source ?? code}`, quoted(),
   );
 
   const onAction = (event: ActionEvent) => {
@@ -124,7 +130,9 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
     const values = event.formName ? describeForm(event.formState?.[event.formName], formLabels(parsed?.root)) : "";
     const text = [event.humanFriendlyMessage.trim(), values].filter(Boolean).join("\n\n");
     const extra = event.params.context;
-    if (text) void actions.send(text, extra == null ? undefined : typeof extra === "string" ? extra : JSON.stringify(extra));
+    const below = actions.history().at(-1)?.id === message.id;
+    // Right below the block it is plain what the message is about.
+    if (text) void actions.send(text, extra == null ? undefined : typeof extra === "string" ? extra : JSON.stringify(extra), extra == null && below ? undefined : quoted());
   };
 
   const onImageError = async (e: React.SyntheticEvent) => {
@@ -146,7 +154,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
   };
 
   return (
-    <section ref={frame} className={`openui-block ${writing ? "writing" : ""}`} aria-label="Visual reply">
+    <section ref={frame} data-card={id} className={`openui-block ${writing ? "writing" : ""}`} aria-label="Visual reply">
       <div className="block-tools">
         <IconButton icon="code" label={showCode ? "View result" : "View code"} aria-pressed={showCode} onClick={() => setShowCode(!showCode)} />
         {!inPanel && source === undefined && !!message.chat_id && <IconButton icon="panel" label="Open in side panel" onClick={() => { form.flush(); actions.openPanel({ message: message.id, id }); }} />}

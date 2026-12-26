@@ -12,9 +12,11 @@ import { CopyButton, IconButton } from "./ui";
 // Components that plugins add to the OpenUI toolkit. How to write one is in docs/PLUGINS.md. What `kit` holds is a promise to plugins.
 
 export type Earlier = { props: Record<string, any>; /** What the user changed in that block, by the names given to `useSaved`. */ saved: Record<string, unknown> };
+/** What a message is about: the title of a card, what it says, and the source of what was made from it. */
+export type Card = { title: string; text: string; source?: string };
 export type Block = {
   message: Message; live: boolean; plugins: Plugin[]; history: () => Message[];
-  send: (text: string, context?: string) => Promise<boolean>; compose: (text: string) => void; notify: (text: string) => void;
+  send: (text: string, context?: string, card?: Card) => Promise<boolean>; compose: (text: string) => void; notify: (text: string) => void;
   share: (extra: string, shared: boolean) => void; /** Before the names of what this block started, where names can repeat in a message. */ scope: string;
   start: (plugin: string, body: { action: string; text: string; title: string; source: string; data?: Record<string, unknown> }) => Promise<boolean>;
 };
@@ -32,7 +34,8 @@ function useBlock(plugin: string) {
     /** What runs or came back for this component, oldest first. */
     results: (source: string): Extra[] => (block.message.extras ?? []).filter((e) => e.plugin === plugin && e.source === block.scope + source),
     run: (action: string, given: { text: string; title: string; source: string; data?: Record<string, unknown> }) => block.start(plugin, { action, ...given, source: block.scope + given.source }),
-    /** Sends a message as the user. The model also gets `context`, which the chat shows folded. */ send: block.send,
+    /** Sends a message as the user. The model also gets `context`, which the chat shows folded. With `card` the chat shows that in its place,
+     *  as a quote that leads back to the element with `data-card` set to its title. */ send: block.send,
     /** Puts a text in the message box. */ compose: block.compose,
     notify: block.notify,
     /** The same component in earlier replies of this chat, newest first. */

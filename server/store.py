@@ -484,6 +484,25 @@ def settle(parts: list[dict]) -> list[dict]:
     ]
 
 
+def quote(c: Conn, chat_id: str, about: Any) -> dict[str, str] | None:
+    """The card in an earlier message that a new one is about, with the last picture made from it."""
+    if not isinstance(about, dict):
+        return None
+    given = {k: about[k].strip()[:most] for k, most in (("message", 64), ("title", 200), ("text", 400), ("source", 300), ("card", 300)) if isinstance(about.get(k), str)}
+    if not given.get("message") or not given.get("title"):
+        raise Invalid("What the message is about needs a message and a title")
+    message = get_message(c, given["message"])
+    if message["chat_id"] != chat_id:
+        raise Invalid("What the message is about belongs to another chat")
+    made = [url for e in message["extras"] or [] if given.get("source") and e.get("source") == given["source"] and e["status"] == "done" for url in e["images"]]
+    return {"text": "", **given, **({"image": made[-1]} if made else {})}
+
+
+def relinked(parts: list[dict], ids: dict[str, str]) -> list[dict]:
+    """Parts that point at other messages, in a copy where those have new ids."""
+    return [{**p, **{k: {**p[k], "message": ids.get(p[k]["message"], p[k]["message"])} for k in ("about", "made") if isinstance(p.get(k), dict) and "message" in p[k]}} for p in parts]
+
+
 def edit_texts(message: dict[str, Any], texts: dict[str, str | None]) -> list[dict]:
     """New texts by number of the part. "3:args" is what tool call 3 was called with. None takes a thought or tool call away."""
     parts, gone = [dict(p) for p in message["parts"]], set()
@@ -580,12 +599,12 @@ def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title
     chat = create_chat(c, title=title, **{k: source[k] for k in ("system_prompt", "model", "ui_mode", "sampling", "servers", "overrides")})
     # It goes on where that one was, and the start of its prompt may hold the day it began.
     c.execute("UPDATE chats SET created_at = ?, workspace_id = ?, mount_id = ?, folder_id = ?, access = ? WHERE id = ?", (*(source[k] for k in ("created_at", "workspace_id", "mount_id", "folder_id")), _dump(source["access"]), chat["id"]))
-    parent = None
+    parent, ids = None, {}
     for old in path:
         status = "stopped" if old["status"] == "streaming" else old["status"]
-        copy = add_message(c, chat["id"], parent, old["role"], settle(old["parts"]), status=status, model=old["model"])
+        copy = add_message(c, chat["id"], parent, old["role"], relinked(settle(old["parts"]), ids), status=status, model=old["model"])
         update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"], extras=[e for e in old["extras"] or [] if e["status"] == "done"] or None, compact=old["compact"], pinned=old["pinned"])
-        parent = copy["id"]
+        parent = ids[old["id"]] = copy["id"]
     project.copy(c, source["id"], chat["id"], next((m["id"] for m in reversed(path_to(c, parent)) if m["compact"]), ""))
     return get_chat(c, chat["id"])
 

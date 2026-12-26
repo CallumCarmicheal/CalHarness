@@ -9,6 +9,7 @@ import pytest
 from .fake_mcp import png
 from .test_asking import call
 from .test_browser import SHOTS, browser, expect, finished, last, page, say  # noqa: F401
+from .test_browser_look import view
 
 
 @pytest.fixture
@@ -202,3 +203,25 @@ def test_a_chat_is_forked_from_the_list(lib, client):
     expect(page.locator(".chat-link[aria-current=page]")).to_contain_text("The first (branch)")
     expect(page.locator(".message.user")).to_contain_text("hello there")
     assert len(client.call("GET", "/api/chats")) == 2
+
+
+def test_links_to_a_heading(page, client):
+    filler = "\n\n".join(["Some words about it."] * 60)
+    text = f"# Guide\n\n1. [Genre](#02--genre-and-identity)\n2. [Top](#guide)\n\n## 01 — Start\n\n{filler}\n\n## 02 — Genre and identity\n\nBack to the [top](#guide).\n\n{filler}"
+    client.call("POST", "/api/library", {"name": "guide.md", "text": text})
+    view(page, "Library").get_by_role("button", name="guide.md").first.click()
+    heading = page.locator(".library-text").get_by_role("heading", name="02 — Genre and identity")
+    expect(heading).not_to_be_in_viewport()
+    page.locator(".library-text").get_by_role("link", name="Genre").click()
+    expect(heading).to_be_in_viewport()
+    assert heading.bounding_box()["y"] < 300  # At the top, not just somewhere on screen.
+    page.locator(".library-text").get_by_role("link", name="top", exact=True).click()
+    expect(page.locator(".library-text").get_by_role("heading", name="Guide")).to_be_in_viewport()
+    # The same in a reply. The chat stays open, and no other page opens.
+    say(page, "hello")
+    finished(page, "You said")
+    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": text}})
+    where = page.url
+    last(page).get_by_role("link", name="Genre").click()
+    expect(last(page).get_by_role("heading", name="02 — Genre and identity")).to_be_in_viewport()
+    assert page.url == where and len(page.context.pages) == 1

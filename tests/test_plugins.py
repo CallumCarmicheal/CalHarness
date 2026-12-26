@@ -447,3 +447,26 @@ def test_run_again_as_it_was(forged, forge, start_app):
     assert extra["status"] == "done" and extra["data"]["Variation"] == 0.2 and extra["data"]["Preset"] == "A" and not extra["again"]
     assert path_of(again.state(chat))[2]["parts"][0]["url"] == extra["images"][0]  # The message that waited has it.
     assert again.http.post(f"/api/messages/{message}/extras/{extra['id']}/again", json={}, headers={"Origin": again.base}).status_code == 400
+
+
+def test_a_quote_goes_with_a_copy(forged, client):
+    """A branch and an import have new ids, and the quote follows them."""
+    chat = client.new_chat()
+    first = client.send(chat, "hello")
+    client.send(chat, "darker", about={"message": first, "title": "Fox", "text": "a fox in snow"})
+    def quote(state):
+        path = path_of(state)
+        return path[1]["id"], path[2]["parts"][-2]
+
+    was, part = quote(client.state(chat))
+    assert part["about"] == {"message": was, "title": "Fox", "text": "a fox in snow"} and "a fox in snow" in part["text"]
+    branch = client.call("POST", f"/api/messages/{path_of(client.state(chat))[-1]['id']}/branch")
+    new, part = quote(client.state(branch["id"]))
+    assert part["about"]["message"] == new != was
+    brought = client.call("POST", "/api/chats/import", client.call("GET", f"/api/chats/{chat}/export.json"))
+    new, part = quote(client.state(brought["id"]))
+    assert part["about"]["message"] == new != was
+    # Only cards of the same chat, and only whole ones.
+    for wrong in ({"message": first, "title": ""}, {"message": "nothing", "title": "Fox"}):
+        client.call("POST", f"/api/chats/{chat}/send", {"text": "x", "about": wrong}, expect=404 if wrong["title"] else 400)
+    client.call("POST", f"/api/chats/{brought['id']}/send", {"text": "x", "about": {"message": first, "title": "Fox"}}, expect=400)

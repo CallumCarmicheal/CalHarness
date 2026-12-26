@@ -437,6 +437,7 @@ dl { display: grid; gap: 7px; margin: 0; }
 .library-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
 .library-facts select { padding: 2px 6px; font-size: var(--small); }
 .library-page .banner { margin: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.markdown [tabindex="-1"] { scroll-margin-top: 14px; outline: none; }
 .library-text { min-width: 0; padding-top: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .library-text.plain { margin: 0; font: inherit; white-space: pre-wrap; }
 .library-edit { display: grid; }
@@ -494,6 +495,16 @@ dl { display: grid; gap: 7px; margin: 0; }
 .message.user .editor { width: 100%; }
 .message.found { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: 6px; }
 /* What the user wrote: markdown, but a line that ends stays a line that ends. */
+/* What a message is about, further up in the chat. */
+.quoted { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 560px; margin-bottom: 9px; padding: 7px 10px 7px 12px; border: 0; border-left: 2px solid var(--line); border-radius: 4px var(--radius) var(--radius) 4px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--text) 7%, transparent), transparent); color: var(--muted); font-size: var(--small); line-height: 1.45; text-align: left; }
+.quoted:hover:not(:disabled) { border-left-color: var(--accent); background: linear-gradient(90deg, color-mix(in srgb, var(--text) 12%, transparent), color-mix(in srgb, var(--text) 3%, transparent)); color: var(--text); }
+.content > .quoted:last-child { margin-bottom: 0; }
+.quoted img { flex: none; width: 44px; height: 44px; border-radius: 6px; object-fit: cover; }
+.quoted svg { flex: none; }
+.quoted-words { flex: 1; min-width: 0; }
+.quoted-words b { display: block; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.quoted-words > span { display: block; max-height: 2.9em; overflow: hidden; overflow-wrap: anywhere; mask-image: linear-gradient(#000 1.45em, transparent 3.2em); }
 .asked { overflow-wrap: anywhere; }
 .asked :is(p, li:not(:has(> p))) { white-space: pre-wrap; }
 .asked .markdown > :last-child { margin-bottom: 0; }
@@ -654,9 +665,6 @@ kbd { margin-left: 5px; font: inherit; font-size: 0.82em; opacity: 0.75; }
 .picture img { display: block; max-width: 100%; max-height: 420px; border-radius: calc(var(--radius) * 0.7); }
 .tool-images { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .tool-images.small img { max-height: 120px; }
-.aside { margin-bottom: 0.8em; color: var(--muted); font-size: 0.93rem; }
-.aside summary { cursor: pointer; width: fit-content; }
-.aside > div { margin-top: 6px; white-space: pre-wrap; }
 .waiting:not(:has(:not(:empty))) { display: none; }
 .outcome { margin-top: 6px; font-size: 0.93rem; color: var(--muted); }
 .outcome.error { color: var(--danger); }
@@ -932,7 +940,7 @@ dialog.settings-dialog.full { width: 100vw; max-width: none; height: 100dvh; bor
 .title-dialog > p { margin: 0; }
 .side-chat { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-height: 300px; overflow-y: auto; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--side); }
 .side-chat:empty { min-height: 60px; }
-.side-chat :is(p, .aside) { margin: 0; }
+.side-chat p { margin: 0; }
 .side-chat .asked { padding: 8px 13px; border-radius: var(--radius); background: var(--bubble); }
 .side-chat .asked summary { cursor: pointer; color: var(--muted); font-size: var(--small); }
 .side-chat .asked > div { max-height: 150px; margin-top: 4px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.93rem; }

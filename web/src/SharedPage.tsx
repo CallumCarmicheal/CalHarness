@@ -10,6 +10,7 @@ import { Markdown } from "./Markdown";
 import { MessageView, type MessageActions } from "./MessageView";
 import { PictureViewer } from "./PictureViewer";
 import { activePath, versionsOf } from "./tree";
+import { goToCard } from "./Quoted";
 import type { Message } from "./types";
 import { IconButton, Picture, useMedia } from "./ui";
 import { SignIn } from "./Users";
@@ -70,7 +71,7 @@ function SharedChat({ copy, look, onNotice }: { copy: Copy & { kind: "chat" }; l
     const no = () => onNotice("This is a copy to read. Nothing in it reaches the model."), never = async () => { no(); return false; };
     return {
       edit: never, regenerate: no, resume: no, undoContinue: no, branch: no, remove: no, setEditing: no, decide: never, send: never, plugin: never, share: no, summarise: never, pin: no, openPanel: no, compose: no,
-      activate: (id) => setLeaf(endOf(messages, id)), history: () => path, notify: onNotice,
+      activate: (id) => setLeaf(endOf(messages, id)), history: () => path, notify: onNotice, goToCard: (about) => goToCard(about, () => {}),
       openLink: (url) => {
         let target: URL | null = null;
         try { target = new URL(url); } catch { /* handled below */ }

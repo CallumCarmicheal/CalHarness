@@ -3,7 +3,7 @@ import { MessageView, type MessageActions } from "./MessageView";
 import { Icon } from "./icons";
 import { activePath, versionsOf } from "./tree";
 import type { Appearance } from "./appearance";
-import type { Model, Plugin } from "./types";
+import type { ContextPart, Model, Plugin } from "./types";
 import { IconButton } from "./ui";
 import { useChat } from "./useChat";
 
@@ -12,7 +12,7 @@ const NONE: string[] = [];
 /** A small chat that knows the open one as it was when it was asked. It is only in memory. */
 export function AsideView({ id, base, look, models, plugins, onSend, onStop, onKeep, onEnd, onGone, onNotice }: {
   id: string; /** What the buttons do in the open chat. Some do something else here. */ base: MessageActions; look: Appearance; models: Model[]; plugins: Plugin[];
-  onSend: (text: string, context?: string) => Promise<boolean>; onStop: () => void; onKeep: () => void; onEnd: () => void; onGone: () => void; onNotice: (text: string) => void;
+  onSend: (text: string, context?: string, about?: ContextPart["about"]) => Promise<boolean>; onStop: () => void; onKeep: () => void; onEnd: () => void; onGone: () => void; onNotice: (text: string) => void;
 }) {
   const { state } = useChat(id, { onNotice, onGone, onChange: () => {} });
   const [editing, setEditing] = useState<string | null>(null);
@@ -27,18 +27,18 @@ export function AsideView({ id, base, look, models, plugins, onSend, onStop, onK
   useEffect(() => { box.current?.focus(); following.current = true; }, [id]);
   useLayoutEffect(() => { if (following.current && list.current) list.current.scrollTop = list.current.scrollHeight; }, [path]);
   useLayoutEffect(() => { const el = box.current!; el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; }, [text]);
-  const send = async (said: string, context?: string) => {
+  const send = async (said: string, context?: string, about?: ContextPart["about"]) => {
     if (!said.trim() || running) return;
     following.current = true;
     if (!context) setText("");
-    if (!(await onSend(said, context)) && !context) setText(said);
+    if (!(await onSend(said, context, about)) && !context) setText(said);
   };
   const sendRef = useRef(send);
   sendRef.current = send;
   const all = useRef(path);
   all.current = path;
   const actions = useMemo<MessageActions>(() => ({
-    ...base, history: () => all.current, setEditing, send: async (said, context) => { await sendRef.current(said, context); return true; }, compose: (said) => { setText(said); box.current?.focus(); },
+    ...base, history: () => all.current, setEditing, send: async (said, context, about) => { await sendRef.current(said, context, about); return true; }, compose: (said) => { setText(said); box.current?.focus(); },
     openPanel: () => onNotice("Keep this chat first to open it at the side."),
   }), [base]);
   return (

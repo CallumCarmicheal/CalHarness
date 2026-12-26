@@ -109,6 +109,8 @@ export default ({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBl
 - `block.live` is true while the reply is written. Arguments can be missing or cut off then, so expect that.
 - `block.run(action, { text, title, source, data })` calls `run(job)` with `job.block.text`, `job.block.label` as the title, and `job.data`. The user can have
   changed the text, so it need not be in the reply. `block.results(source)` are the jobs that this component started, with their `status`.
+- `block.send(text, context, { title, text, source })` shows what the message is about as a quote above it, with the last picture made for `source`. A click on it leads back to the element with
+  `data-card` set to that title. The model gets `context`, so put in it what it needs to know of the card.
 - `block.send(text, context)` sends a message as the user, `block.compose(text)` only puts it in the message box, `block.settings` are the plugin's settings.
 - `block.earlier("Draft")` gives the same component in earlier replies, newest first, each with `props` and what the user `saved`. Forge marks changes with it.
 - A child is drawn with `renderNode(child)`. Refer to its type with `Child.ref` in `props`.

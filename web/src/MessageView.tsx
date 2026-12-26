@@ -1,5 +1,6 @@
 import { Fragment, lazy, memo, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { FromChat } from "./ChatLinks";
+import { olderQuote, Quoted } from "./Quoted";
 import { MenuContext } from "./ContextMenu";
 import type { Appearance } from "./appearance";
 import { Asked } from "./Asked";
@@ -14,7 +15,7 @@ import { Reply } from "./Reply";
 import { Steps } from "./Steps";
 import { Thinking } from "./Thinking";
 import { plainText } from "./tree";
-import type { Attachment, FileChange, Message, Model, Part, Plugin, TextPart, ToolPart } from "./types";
+import type { Attachment, ContextPart, FileChange, Message, Model, Part, Plugin, TextPart, ToolPart } from "./types";
 import { isQuestion, ToolCard, type Answer } from "./ToolCard";
 import { CopyButton, IconButton, Menu, Picture } from "./ui";
 
@@ -31,7 +32,9 @@ export type MessageActions = {
   remove: (m: Message) => void;
   setEditing: (id: string | null) => void;
   decide: (chatId: string, callId: string, answer: Answer) => Promise<boolean>;
-  send: (text: string, context?: string) => Promise<boolean>;
+  send: (text: string, context?: string, about?: ContextPart["about"]) => Promise<boolean>;
+  /** Scrolls to the card that a message is about. */
+  goToCard: (about: NonNullable<ContextPart["about"]>) => void;
   plugin: (messageId: string, body: { plugin: string; action: string; text: string } & ({ label: string } | { title: string; source: string; data?: Record<string, unknown> })) => Promise<boolean>;
   /** The messages of the open path, for components that look back. */
   history: () => Message[];
@@ -147,7 +150,8 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
   const show = (part: Part, i: number): ReactNode => {
     if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} summary={part.summary} live={live && i === lastPart && part.seconds === undefined} look={thinking} />;
     if (part.type === "context" && part.from) return <FromChat key={i} from={part.from} />;
-    if (part.type === "context" && !part.at && !part.quiet) return <details key={i} className="aside"><summary>{part.title ?? "Sent with the button"}</summary><div>{part.text}</div></details>;
+    if (part.type === "context" && part.about) return <Quoted key={i} about={part.about} onGo={actions.goToCard} />;
+    if (part.type === "context" && !part.at && !part.quiet) return <Quoted key={i} about={olderQuote(part, message.parent_id ?? "")} onGo={actions.goToCard} />;
     if (part.type === "tool") {
       const card = <ToolCard key={i} part={part} onDecide={(call, answer) => actions.decide(message.chat_id, call, answer)} onCompose={actions.compose} />;
       const shown = part.data?.show;

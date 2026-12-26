@@ -668,7 +668,7 @@ class Api:
 
             def work(c):
                 parent = body["parent_id"] if "parent_id" in body else store.get_chat(c, chat_id)["active_leaf_id"]
-                return self._compose(c, chat_id, text, files, parent, extra if isinstance(extra, str) else "")
+                return self._compose(c, chat_id, text, files, parent, extra if isinstance(extra, str) else "", store.quote(c, chat_id, body.get("about")))
 
             return await self._begin(await self.db.run(work))
 
@@ -699,12 +699,12 @@ class Api:
 
         return await self.db.run(work)
 
-    def _compose(self, c, chat_id: str, text: str, files: list[dict[str, Any]], parent: str | None, extra: str = "") -> dict[str, Any]:
+    def _compose(self, c, chat_id: str, text: str, files: list[dict[str, Any]], parent: str | None, extra: str = "", about: dict[str, Any] | None = None) -> dict[str, Any]:
         """Saves a message of the user and the empty reply to it."""
         files = [q for p in files for q in (store.attach_extra(c, p["message"], p["extra"]) if p["type"] == "made" else [p])]
         parts = context.turn_context(store.settings_for(c, chat_id), store.path_to(c, parent))
-        if extra.strip():
-            parts.append({"type": "context", "text": extra.strip()})
+        if extra.strip() or about:
+            parts.append({"type": "context", "text": extra.strip() or f"This is about “{about['title']}”:\n{about['text']}", **({"about": about} if about else {})})
         chat = store.get_chat(c, chat_id)
         if chat["temporary"] == "aside" and parent == chat["starts_after"]:
             parts.append({"type": "context", "text": temporary.NOTE, "quiet": True})
@@ -1143,7 +1143,9 @@ class Api:
         def work(c):
             if store.get_chat(c, chat_id)["active_leaf_id"] != message_id:
                 return None
-            user = store.add_message(c, chat_id, message_id, "user", [*store.attach_extra(c, message_id, extra_id), {"type": "context", "text": question, "title": title}])
+            made = next((e for e in store.get_message(c, message_id)["extras"] or [] if e["id"] == extra_id), None)
+            about = {"message": message_id, "title": made["label"][:200], "text": title} if made else None  # The picture itself is in the message.
+            user = store.add_message(c, chat_id, message_id, "user", [*store.attach_extra(c, message_id, extra_id), {"type": "context", "text": question, "title": title, **({"about": about} if about else {})}])
             return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
 
         # A tool can start something that is finished before the reply that called it.

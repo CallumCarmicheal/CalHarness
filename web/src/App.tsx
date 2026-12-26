@@ -43,7 +43,8 @@ import { Thread } from "./Thread";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
-import type { Message, Attachment, Chat, ChatSize, FileChange, ChatFolder, MadePart, Settings, Status, Mount, Plugin, PluginList, Workspace } from "./types";
+import { goToCard } from "./Quoted";
+import type { ContextPart, Message, Attachment, Chat, ChatSize, FileChange, ChatFolder, MadePart, Settings, Status, Mount, Plugin, PluginList, Workspace } from "./types";
 import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
 import { ChatsContext } from "./ChatLinks";
 import { LibraryContext, LibraryView } from "./LibraryView";
@@ -309,7 +310,8 @@ export function App() {
     }),
     setEditing,
     decide: (chat, call_id, answer) => attempt(api("POST", `/chats/${chat}/approve`, { call_id, ...answer })),
-    send: (text, context) => sendRef.current(text, [], context),
+    send: (text, context, about) => sendRef.current(text, [], context, false, about),
+    goToCard: (about) => { setFollowing(false); goToCard(about, () => void openHitRef.current(about.message)); },
     openPanel: (block) => {
       if (block) setPanel(block);
       setView((now) => (block ? "visual" : now === "visual" ? null : now));
@@ -329,14 +331,14 @@ export function App() {
     notify: setNotice,
   }), [attempt, open]);
 
-  const send = async (text: string, attachments: (Attachment | MadePart)[], context?: string, queue = false) => {
+  const send = async (text: string, attachments: (Attachment | MadePart)[], context?: string, queue = false, about?: ContextPart["about"]) => {
     if (mustChoose) { setAskModel((n) => n + 1); return fail(new Error("Several models are loaded. Choose the one that should answer.")); }
     setFollowing(true);
     setMark(null);
     try {
       let id = chatId;
       if (!id) id = (await api<Chat>("POST", "/chats", { ...(newModel ? { model: newModel } : {}), ...(temporary ? { temporary } : {}), ...(workspace ? { workspace_id: workspace.id } : {}), ...newPlace, ...(me.computer ? { access: newAccess } : {}), ...(newApproval ? { overrides: { approval: newApproval } } : {}) })).id;
-      await api("POST", `/chats/${id}/send`, { text, context, attachments, queue });
+      await api("POST", `/chats/${id}/send`, { text, context, about, attachments, queue });
       if (!chatId) open(id);
       return true;
     } catch (error) {
@@ -396,6 +398,9 @@ export function App() {
     if (message) setFollowing(false);
     setTarget(message ?? null);
   };
+  /** To a message of this chat, also one in a version that is not in view. */
+  const openHitRef = useRef<(id: string) => unknown>(() => {});
+  openHitRef.current = (id) => (path.some((m) => m.id === id) ? goTo(id) : openHit(chatId!, id));
   useEffect(() => {
     const el = target && document.querySelector(`[data-message-id="${target}"]`);
     if (!el) return;
@@ -793,7 +798,7 @@ export function App() {
             {shownView === "queue" && (state ? <QueuePanel chat={state.chat} queue={state.queue} running={running} onError={setNotice} /> : <p className="page hint">A queue belongs to one chat.</p>)}
             {shownView === "aside" && (aside ? (
               <AsideView key={aside} id={aside} base={actions} look={look} models={models} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} onNotice={setNotice} onGone={() => forgetAside(chatId!)}
-                onSend={(text, context) => attempt(api("POST", `/chats/${aside}/send`, { text, context }))} onStop={() => void attempt(api("POST", `/chats/${aside}/stop`))} onKeep={() => endAside(true)} onEnd={() => endAside(false)} />
+                onSend={(text, context, about) => attempt(api("POST", `/chats/${aside}/send`, { text, context, about }))} onStop={() => void attempt(api("POST", `/chats/${aside}/stop`))} onKeep={() => endAside(true)} onEnd={() => endAside(false)} />
             ) : <p className="page hint">Type /aside and a question to ask something without adding it to the chat.</p>)}
             {shownView === "settings" && allProps && <SettingsDialog docked start={place.current.start} scope={place.current.scope} onClose={() => setView(null)} {...allProps} />}
             {shownView === "appearance" && <AppearancePage look={look} onChange={changeLook} onAll={() => openSettings("Colours and theme")} />}

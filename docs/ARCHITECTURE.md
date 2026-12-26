@@ -105,6 +105,9 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
 
 See PLUGINS.md. `server/plugins.py` loads them, results live in `messages.extras`, and `Code.tsx` shows the buttons.
 
+**Quotes**: a message sent from a card or a button holds a `context` part with `about`: the message, the title, the start of the text, and the last picture made from it (`store.quote`). `Quoted.tsx` shows it above the message and
+goes back to the element with that `data-card`. The model gets the part's text only. Branches and imports have new ids, which `store.relinked` puts in. Older messages without `about` lead to the reply above them.
+
 ## Security rules
 
 - Bind to 127.0.0.1. Check `Host`. State changes need same-origin `Origin` + JSON.

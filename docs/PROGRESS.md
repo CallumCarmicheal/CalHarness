@@ -118,3 +118,4 @@
       Forge: detectors, batches, variation and running again. The tool and "Review and Attach" only against the stand-in.
 - [x] Settings over the whole window (26 Dec 2026), remembered by the browser.
 - [x] Starting again without a new window (26 Dec 2026): Ctrl+R in the terminal, or a button under About.
+- [x] Quotes (26 Dec 2026): a message sent from a card or a button shows what it is about, with the last picture made from it, and a click leads back there. Links to a heading of the same text work.

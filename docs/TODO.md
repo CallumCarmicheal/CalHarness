@@ -269,7 +269,8 @@ A. The editor
 - [ ] Room to work: a button that opens the text large, over the whole window, with the list of versions beside it. The box in the side panel stays for small changes and fills the height that is left.
 - [ ] Markdown with colours for headings, links, lists and code, and code files with the colours of `Code`. Numbers of the lines for code.
 - [ ] Beside it, or in turn in a narrow window: what it looks like, scrolling along.
-- [ ] The headings as a list to jump to. Links to a heading of the same text (`[Genre](#02--genre-and-visual-identity)`) work, in the view and in the editor.
+- [x] Links to a heading of the same text (`[Genre](#02--genre-and-visual-identity)`) lead there, in the view and in replies. Before, they opened CalHarness once more (fixed on 26 Dec 2026).
+- [ ] The headings as a list to jump to, in the view and in the editor.
 - [ ] Find and replace, a bar with the usual markdown buttons, characters and words, and about how many tokens it costs the model.
 - [ ] The name and the folder as two fields, so that a long path does not hide the name.
 - [ ] Unsaved text: marked as such, kept in the browser until it is saved, and a question before it is lost. If the model changed the item meanwhile, both are shown in place of writing over it.

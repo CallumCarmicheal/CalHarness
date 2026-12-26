@@ -3,6 +3,7 @@ import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { localImageUrl, localPath } from "./localImages";
 import { Code } from "./Code";
+import { goToHeading } from "./headings";
 import { MenuContext } from "./ContextMenu";
 import { tableMenu } from "./dataMenu";
 import { AskContext } from "./look";
@@ -31,9 +32,10 @@ function DataTable({ children }: ComponentPropsWithoutRef<"table">) {
 
 const components = {
   pre: Pre,
-  a: ({ href, children }: ComponentPropsWithoutRef<"a">) => (
-    <a href={href} title={href} target="_blank" rel="noopener noreferrer">{children}</a>
-  ),
+  // One with only a # leads to a place in the same text. The address of the page stays as it is: it says which chat is open.
+  a: ({ href, children, id }: ComponentPropsWithoutRef<"a">) => href?.startsWith("#")
+    ? <a id={id} href={href} onClick={(e) => { e.preventDefault(); goToHeading(e.currentTarget, href); }}>{children}</a>
+    : <a href={href} title={href} target="_blank" rel="noopener noreferrer">{children}</a>,
   img: Picture,
   table: DataTable,
 };

@@ -160,6 +160,13 @@ def _tool(p: dict, folder: Path) -> dict[str, Any]:
     return out
 
 
+def _about(about: Any) -> dict[str, Any]:
+    """The card a message is about. Its picture stays behind, as an address from outside is not to be trusted."""
+    if not isinstance(about, dict) or not all(isinstance(about.get(k), str) for k in ("message", "title", "text")):
+        return {}
+    return {"about": {"message": about["message"][:64], "title": about["title"][:200], "text": about["text"][:400], **({"card": about["card"][:300]} if isinstance(about.get("card"), str) else {})}}
+
+
 def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
     kind = p.get("type") if isinstance(p, dict) else None
     if kind == "text" and isinstance(p.get("text"), str):
@@ -169,7 +176,7 @@ def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
     if role == "assistant" and kind == "tool":
         return _tool(p, folder)
     if role == "user" and kind == "context" and isinstance(p.get("text"), str):
-        return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}), **({"quiet": True} if p.get("quiet") is True else {})}
+        return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}), **({"quiet": True} if p.get("quiet") is True else {}), **_about(p.get("about"))}
     if role == "user" and kind == "image":
         try:
             return attachments.clean(folder, p)
@@ -257,7 +264,7 @@ def save(c: sqlite3.Connection, fields: dict, messages: list[dict], active: str 
         c.execute("UPDATE chats SET title_auto = 2 WHERE id = ?", (chat["id"],))
     ids = {m["id"]: store.new_id() for m in messages}
     for m in messages:
-        store.insert_message(c, {**m, "id": ids[m["id"]], "chat_id": chat["id"], "parent_id": ids.get(m["parent_id"]),
+        store.insert_message(c, {**m, "parts": store.relinked(m["parts"], ids), "id": ids[m["id"]], "chat_id": chat["id"], "parent_id": ids.get(m["parent_id"]),
                                  "selected_child_id": ids.get(m["selected_child_id"]) if isinstance(m["selected_child_id"], str) else None})
     leaf = ids.get(active) or (ids[messages[-1]["id"]] if messages else None)
     c.execute("UPDATE chats SET active_leaf_id = ? WHERE id = ?", (leaf, chat["id"]))

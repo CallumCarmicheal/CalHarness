@@ -513,3 +513,51 @@ def test_the_overview(page, client, forge_on, forge):
     page.screenshot(path=SHOTS / "generated.png")
     view.locator("figure").get_by_role("button", name="hello").first.click()
     expect(page.get_by_role("region", name="Night walk", exact=True)).to_be_in_viewport()
+
+
+def test_a_change_quotes_its_prompt(page, client, forge_on, requests):
+    visual(page, client, FOX)
+    chat = client.call("GET", "/api/chats")[0]["id"]
+    first = last(page).get_attribute("data-message-id")
+    card = page.get_by_role("region", name="Portrait")
+    card.get_by_role("textbox", name="Change").fill("make it snow")
+    card.get_by_role("button", name="Ask").click()
+    finished(page, "make it snow")
+    quote = page.get_by_role("button", name="Go to the original: Portrait")
+    expect(quote).to_contain_text("1girl, solo, blonde hair")
+    expect(page.get_by_text("Sent with the button")).to_have_count(0)
+    assert "Start from this version" in str(requests[-1]["messages"][-1]) and "blonde hair" in str(requests[-1]["messages"][-1])
+    page.wait_for_timeout(400)
+    quote.scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "quote.png")
+    # Far away, where a long chat does not draw what is not in view.
+    for n in range(24):
+        parent = client.state(chat)["chat"]["active_leaf_id"]
+        client.call("POST", f"/api/chats/{chat}/send", {"text": f"filler {n}", "parent_id": parent})
+        client.wait(chat)
+    last_quote = {"message": first, "title": "Portrait", "text": "1girl, solo", "source": "Portrait"}
+    client.call("POST", f"/api/chats/{chat}/send", {"text": "the far one", "about": last_quote})
+    finished(page, "the far one")
+    expect(card).not_to_be_in_viewport()
+    page.get_by_role("button", name="Go to the original: Portrait").last.click()
+    expect(page.get_by_role("region", name="Portrait").first).to_be_in_viewport()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "quote-original.png")
+
+
+def test_buttons_quote_their_block(page, client, forge_on):
+    """What a button sends along is shown as a quote of its block, also in messages from before there were quotes."""
+    visual(page, client, 'root = Card([h, t, b])\nh = CardHeader("Weekend plans", "Two days outside")\nt = TextContent("A long walk by the sea.")\nb = Buttons([Button("Plan it", Action([@ToAssistant("Plan the weekend", "for two people")]))])')
+    chat = client.call("GET", "/api/chats")[0]["id"]
+    page.get_by_role("button", name="Plan it").click()
+    finished(page, "Plan the weekend")
+    quote = page.get_by_role("button", name="Go to the original: Weekend plans")
+    expect(quote).to_contain_text("A long walk by the sea")
+    client.call("POST", f"/api/chats/{chat}/send", {"text": "an older one", "context": "The block in question:\n<title>Old card</title>"})
+    finished(page, "an older one")
+    old = page.get_by_role("button", name="Go to the original: From the reply above")
+    expect(old).to_contain_text("Old card")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "quote-button.png")
+    quote.click()
+    expect(page.get_by_role("region", name="Visual reply").first).to_be_in_viewport()

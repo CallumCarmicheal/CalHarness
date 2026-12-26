@@ -267,11 +267,11 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const refine = () => {
       const asked = [...wishes, wish.trim()].filter(Boolean);
       if (!asked.length) return input.current?.focus();
-      void block.send(`Change the image prompt “${title}”${id ? ` (${id})` : ""}: ${asked.join("; ")}.`, edited ? `I changed this prompt myself. Start from it as it is now:\n${text}${negative ? `\n\nKept out of the image:\n${negative}` : ""}` : undefined);
+      void block.send(`Change the image prompt “${title}”${id ? ` (${id})` : ""}: ${asked.join("; ")}.`, `${edited ? "I changed this prompt myself. Start from it as it is now" : "Start from this version of the prompt, which can be older than the last one"}:\n${text}${negative ? `\n\nKept out of the image:\n${negative}` : ""}`, { title, text, source: title });
       setWishes([]);
       setWish("");
     };
-    return h("section", { className: "forge-prompt", "aria-label": title },
+    return h("section", { className: "forge-prompt", "aria-label": title, "data-card": title },
       h("header", null, h(IconButton, { icon: folded ? "right" : "down", size: 15, label: `${folded ? "Unfold" : "Fold"} ${title}`, "aria-expanded": !folded, onClick: () => setFolded(!folded) }), h("h4", null, title, id && h("small", { title: "Under this name the model finds this prompt again, also much later in the chat" }, id)),
         !folded && edited && h("button", { type: "button", className: "link", onClick: () => { setOwn(null); setOwnNegative(null); setOwnType(null); setPicked(null); } }, "Undo my changes"),
         !folded && before && !writing && h(IconButton, { icon: "layers", size: 15, label: showOld ? "Hide what changed" : "Show what changed", "aria-pressed": showOld, onClick: () => setShowOld(!showOld) }),
