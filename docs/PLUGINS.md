@@ -138,6 +138,8 @@ async def run(job: Job) -> Result:
 - `Result(note, images, data)`: the note is shown to the user, images are `(bytes, media type)`, and `data` holds facts such as
   `{"Seed": 42}`. Facts and the time taken are shown below the images. The model gets all of it once the result is shared with it.
 - `"overview": true` in plugin.json gives what plugins made a view on the right: all of a chat or of the workspace, with how far the running ones are.
+- What runs has a "Stop". It cuts `run` off. If there is something to tell the program first, write `"stop": true` in plugin.json: then only `job.stopping` is set, an `asyncio.Event`, and `run` ends itself, by
+  raising `Stopped` or with what is finished.
 - `job.tell(share=0.4, note="about 12 s left", picture="data:image/jpeg;base64,…")` says how far a long job is. All three are optional. It is kept in memory only.
 - Raise `PluginError` for problems worth reading. Other errors are logged and shown as a general failure.
 - `run` must be async. Use `asyncio.to_thread` for slow blocking work, or the whole server waits. A job may take an hour.

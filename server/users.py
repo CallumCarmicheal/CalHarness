@@ -295,7 +295,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("POST", f"{_C}/approve"): ("chat", INTERACT), ("POST", f"{_C}/command"): ("chat", INTERACT, "computer"), ("PATCH", f"{_C}/queue"): ("chat", INTERACT),
     ("PATCH", _Q): ("queue", INTERACT), ("DELETE", _Q): ("queue", INTERACT), ("POST", f"{_Q}/send"): ("queue", INTERACT),
     ("PATCH", _M): ("message", INTERACT), ("DELETE", _M): ("message", FULL), ("PUT", f"{_M}/pin"): ("message", INTERACT),
-    ("PATCH", f"{_M}/compact"): ("message", FULL), ("DELETE", f"{_M}/compact"): ("message", FULL), ("POST", f"{_M}/plugin"): ("message", INTERACT, "computer"),
+    ("PATCH", f"{_M}/compact"): ("message", FULL), ("DELETE", f"{_M}/compact"): ("message", FULL), ("POST", f"{_M}/plugin"): ("message", INTERACT, "computer"), ("POST", f"{_M}/extras/{{extra}}/stop"): ("message", INTERACT, "computer"),
     ("PATCH", f"{_M}/extras/{{extra}}"): ("message", INTERACT), ("POST", f"{_M}/summarise"): ("message", INTERACT), ("PUT", f"{_M}/form-state"): ("message", INTERACT),
     ("POST", f"{_M}/regenerate"): ("message", INTERACT), ("POST", f"{_M}/continue"): ("message", INTERACT), ("POST", f"{_M}/undo-continue"): ("message", INTERACT),
     ("POST", f"{_M}/files"): ("message", FULL, "computer"), ("GET", "/api/file-changes"): "admin", ("DELETE", "/api/file-changes"): "admin",

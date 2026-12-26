@@ -54,8 +54,8 @@ E. - [x] The list of key features of an agent harness, below under "Features of 
 - [ ] In "Generated": what else Forge is busy with, use a prompt again, and choose by preset.
 - [ ] Types of models that change a picture (Klein, Qwen edit, PiD): they need a picture to start from, through `/sdapi/v1/img2img`.
 - [ ] Tell the model whether the preset wants tags (SDXL, Anima) or sentences (Flux, Qwen, Z-Image).
-- [ ] Seed: always random for now. Using the same seed again would help to compare two prompts or presets.
-- [ ] A button to stop a picture. Forge's own stops whatever runs, also what was started elsewhere, so it must know whose it is.
+- [x] Seed: random unless one is given in the card or the preset. "Keep the last seed" compares two prompts or presets.
+- [x] A button to stop a picture.
 
 ### 8. A patch tool, and no writing over changes the model has not seen (built on 26 Dec 2026)
 How it works is in ARCHITECTURE.md, "Changing files".

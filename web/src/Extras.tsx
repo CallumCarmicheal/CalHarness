@@ -31,11 +31,14 @@ function useProgress(message: string, extra: string): Progress | null {
 
 export function Running({ message, extra }: { message: string; extra: Extra }) {
   const now = useProgress(message, extra.id);
+  const [stopping, setStopping] = useState(false), [problem, setProblem] = useState("");
+  const stop = () => { setStopping(true); api("POST", `/messages/${message}/extras/${extra.id}/stop`).then(() => setProblem(""), (e: Error) => { setStopping(false); setProblem(e.message); }); };
   const share = typeof now?.share === "number" ? Math.min(1, Math.max(0, now.share)) : null;
   return (
     <div className="making">
       {now?.picture?.startsWith("data:image/") && <img src={now.picture} alt="How it looks so far" />}
-      <p role="status"><span className="shimmer">{extra.title}…</span>{now?.note && <small>{now.note}</small>}{share !== null && <small>{Math.round(share * 100)}%</small>}</p>
+      <p role="status"><span className="shimmer">{extra.title}…</span>{now?.note && <small>{now.note}</small>}{share !== null && <small>{Math.round(share * 100)}%</small>}<button type="button" className="link" disabled={stopping} onClick={stop}>{stopping ? "Stopping…" : "Stop"}</button></p>
+      {problem && <p className="failed" role="alert">{problem}</p>}
       {share !== null && <progress value={share} aria-label={extra.title} />}
     </div>
   );
@@ -49,7 +52,7 @@ export function Extras({ message, extras, titled = true, onShare }: { message: s
     return (
       <section key={e.id} className="extra" aria-label={e.title}>
         {e.status === "running" ? <Running message={message} extra={e} />
-          : (e.note || !e.images.length) && <p className={e.status === "error" ? "failed" : "hint"} role={e.status === "error" ? "alert" : undefined}>{e.note || "Finished."}</p>}
+          : (e.note || !e.images.length) && <p className={e.status === "error" && !e.stopped ? "failed" : "hint"} role={e.status === "error" ? (e.stopped ? "status" : "alert") : undefined}>{e.note || "Finished."}</p>}
         {titled && e.source && e.status === "done" && <p className="hint">{e.label}</p>}
         {e.images.length > 0 && <div className="tool-images">{e.images.map((url) => <Picture key={url} src={url} alt={`Made from ${e.label}`} />)}</div>}
         {e.status === "done" && (facts.length > 0 || (onShare && e.images.length > 0)) && (

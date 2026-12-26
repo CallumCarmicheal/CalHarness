@@ -167,10 +167,12 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const pick = [saved, lastPick()].find((id) => id !== null && known(id)) ?? presets[0]?.id ?? "";
     const preset = settled(presets.find((p) => p.id === pick), block.fields.find((f) => f.key === "presets"));
     const deaf = negative && (preset?.cfg ?? block.settings.cfg) <= 1;
+    const [seed, setSeed] = useSaved(`${title}: seed`, "");
+    const last = block.results(title).filter((e) => e.status === "done" && e.data?.Seed !== undefined).at(-1)?.data.Seed;
     const [sent, setSent] = useState(false);
     const go = async (action) => {
       setSent(true);
-      await block.run(action, { text, title, source: title, data: { negative, type: type ?? "append", edited, preset: pick } });
+      await block.run(action, { text, title, source: title, data: { negative, type: type ?? "append", edited, preset: pick, ...(seed === "" ? {} : { seed: Number(seed) }) } });
       setSent(false);
     };
     return h(React.Fragment, null,
@@ -178,6 +180,11 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         presets.length > 0 && h("select", { "aria-label": `Preset for ${title}`, title: "Preset", value: pick, disabled: block.live, onChange: (e) => { setSaved(e.target.value); try { localStorage.setItem(LAST, e.target.value); } catch { /* Then only here. */ } } },
           presets.map((p) => h("option", { key: p.id, value: p.id }, p.name)), h("option", { value: "" }, "No preset")),
         block.actions.map((a, i) => h("button", { key: a.id, type: "button", className: i ? "" : "primary", title: a.hint, disabled: block.live || sent || !text.trim(), onClick: () => void go(a.id) }, a.label)),
+        h("span", { className: "forge-seed" },
+          h("input", { type: "text", inputMode: "numeric", "aria-label": `Seed for ${title}`, title: "The same seed gives the same picture again, so you see what a change does.", placeholder: `Seed: ${preset?.seed ?? "random"}`, value: seed, disabled: block.live,
+            onChange: (e) => { const typed = e.target.value.replace(/\D/g, "").slice(0, 10); setSeed(typed && String(Math.min(Number(typed), 4294967295))); } }),
+          seed !== "" ? h(IconButton, { icon: "close", size: 13, label: "Back to a random seed", onClick: () => setSeed("") })
+            : last !== undefined && h("button", { type: "button", className: "link", title: `Seed ${last}: keeps the picture alike while you change the prompt or the preset`, onClick: () => setSeed(String(last)) }, "Keep the last seed")),
         h("span", { className: "forge-state" }, summary(preset, block.settings), deaf && " · At CFG 1, what to keep out does nothing")),
       h(Made, { plugin: "forge", source: title }));
   }

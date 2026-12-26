@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 import httpx2
 
-from server.plugins import Job, Look, PluginError, Reading, Result
+from server.plugins import Job, Look, PluginError, Reading, Result, Stopped
 
 BUILT_IN = "Built into the checkpoint"
 NO_API = "Forge is running without its API. Start it with --api. If that is set in webui-user.bat, start that file and not webui.bat."
@@ -95,6 +95,12 @@ def rounded(value: float) -> int:
     return math.floor(value / 64 + 0.5) * 64
 
 
+def seed_of(job: Job, preset: dict) -> int:
+    """The one given at the block, or that of the preset. Otherwise -1: Forge takes another one each time."""
+    given = job.data.get("seed")
+    return given if isinstance(given, int) and not isinstance(given, bool) and 0 <= given < 2**32 else int(preset.get("seed", -1))
+
+
 def request_body(job: Job) -> dict:
     s, preset = job.settings, preset_of(job)
     get = lambda key: preset.get(key, s.get(key, ""))  # noqa: E731
@@ -107,7 +113,7 @@ def request_body(job: Job) -> dict:
         kind = "append"  # Nothing is no reason to throw the user's own away.
     body = {
         "prompt": with_positive(preset.get("positive", s["prefix"]), wrote), "negative_prompt": with_negative(get("negative"), told, kind),
-        "width": int(get("width")), "height": int(get("height")), "steps": int(get("steps")), "cfg_scale": get("cfg"), "seed": -1,
+        "width": int(get("width")), "height": int(get("height")), "steps": int(get("steps")), "cfg_scale": get("cfg"), "seed": seed_of(job, preset),
         "save_images": True, "send_images": True,
     }
     for key, name in (("sampler", "sampler_name"), ("scheduler", "scheduler")):
@@ -238,6 +244,29 @@ async def choices(settings: dict) -> dict[str, list[str]]:
     return found
 
 
+async def interrupt(client: httpx2.AsyncClient, url: str, task: str) -> str:
+    """Stops this one if it is the one being made: "stopped". Forge's own stop hits whatever it is busy with, also what was started elsewhere, so it is asked first."""
+    with suppress(httpx2.HTTPError, ValueError):
+        now = (await client.post(f"{url}/internal/progress", json={"id_task": task, "live_preview": False})).json()
+        if now.get("active"):
+            await client.post(f"{url}/sdapi/v1/interrupt")
+            return "stopped"
+        return "over" if now.get("completed") else "queued" if now.get("queued") else "unknown"
+    return "unknown"
+
+
+_dropping: set[asyncio.Task] = set()
+
+
+async def drop(url: str, task: str) -> None:
+    """Forge cannot take a waiting picture out of its queue, so it is stopped once its turn comes."""
+    unknown = 0
+    async with client_for(10) as client:
+        while unknown < 10 and (how := await interrupt(client, url, task)) not in ("stopped", "over"):
+            unknown = unknown + 1 if how == "unknown" else 0
+            await asyncio.sleep(0.5)
+
+
 async def watch(job: Job, url: str, task: str) -> None:
     """Tells how far Forge is, with its preview if it makes one."""
     seen = -1
@@ -280,23 +309,43 @@ def size_of(body: dict) -> str:
 async def run(job: Job) -> Result:
     url, body, task = address(job.settings), request_body(job), f"task(calharness-{uuid.uuid4().hex[:12]})"
     watcher = asyncio.create_task(watch(job, url, task))
-    try:
+
+    async def make() -> tuple[str, httpx2.Response]:
         # Forge works through waiting requests one after another, so this can take as long as its queue.
         async with client_for(None) as client:
             note = await settle(client, url, body)
-            answer = await client.post(f"{url}/sdapi/v1/txt2img", json={**body, "force_task_id": task})
+            return note, await client.post(f"{url}/sdapi/v1/txt2img", json={**body, "force_task_id": task})
+
+    made, stop = asyncio.create_task(make()), asyncio.create_task(job.stopping.wait())
+    try:
+        await asyncio.wait({made, stop}, return_when=asyncio.FIRST_COMPLETED)
+        if not made.done():
+            async with client_for(10) as client:
+                if await interrupt(client, url, task) == "stopped":
+                    await asyncio.wait({made}, timeout=30)  # It still hands over what it has.
+            if not made.done():
+                _dropping.add(late := asyncio.create_task(drop(url, task)))
+                late.add_done_callback(_dropping.discard)
+                raise Stopped()
+        note, answer = await made
     except httpx2.ConnectError:
         raise PluginError(f"Forge is not answering at {url}. Is it running?") from None
     except (httpx2.HTTPError, httpx2.InvalidURL) as error:
         raise PluginError(f"The connection to Forge broke: {error}") from None
     finally:
-        watcher.cancel()
+        for one in (watcher, made, stop):
+            one.cancel()
     if answer.status_code == 404:
         raise PluginError(NO_API)
     if answer.status_code != 200:
         raise PluginError(f"Forge refused this: {answer.text[:300]}")
     found = answer.json()
     images = [base64.b64decode(i.split(",", 1)[-1]) for i in found.get("images") or []]
+    if job.stopping.is_set():
+        images = images[:-body.get("batch_size", 1)]  # The last one is not finished.
+        if not images:
+            raise Stopped()
+        note = "Stopped before the rest was made."
     if not images:
         raise PluginError("Forge returned no image.")
     if (count := body.get("batch_size", 1)) > 1 and len(images) % count == 0:

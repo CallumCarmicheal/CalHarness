@@ -1093,6 +1093,10 @@ class Api:
         await self.agent.publish_state(await self._chat_of(message_id))
         return JSONResponse({"ok": True})
 
+    async def stop_extra(self, request: Request) -> Response:
+        self.plugins.stop(request.path_params["id"], request.path_params["extra"])
+        return JSONResponse({"ok": True}, status_code=202)
+
     async def _review(self, chat_id: str, message_id: str, question: str) -> None:
         """Lets the model look at what a plugin just made, if the chat still ends there. Otherwise it goes with the next message."""
         def work(c):
@@ -1288,6 +1292,7 @@ class Api:
             Route("/api/chats/{id}/made", self.made), Route("/api/workspaces/{id}/made", self.made),
             Route("/api/messages/{id}/progress", self.plugin_progress),
             Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]),
+            Route("/api/messages/{id}/extras/{extra}/stop", self.stop_extra, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}", self.share_extra, methods=["PATCH"]),
             Route("/api/media/{name}", self.media_file),
             Route("/api/messages/{id}", self.edit, methods=["PATCH"]),

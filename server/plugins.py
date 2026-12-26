@@ -36,6 +36,10 @@ class PluginError(Exception):
     """A problem to show the user as it is written."""
 
 
+class Stopped(PluginError):
+    """The user stopped it, and there is nothing to show."""
+
+
 @dataclass
 class Block:
     label: str
@@ -51,6 +55,7 @@ class Job:
     after: list[Block]  # The plugin's other blocks that follow, up to the next one with the same label.
     settings: dict[str, Any]
     data: dict[str, Any] = field(default_factory=dict)  # What a component of the plugin sent along. Check it, since it comes from the page.
+    stopping: asyncio.Event = field(default_factory=asyncio.Event)  # Set when the user wants it to stop. Only for plugins with "stop": true. Others are cut off.
     tell: Callable[..., None] = lambda *_, **__: None  # tell(share=0.4, note="Step 12 of 30", picture="data:image/jpeg;base64,...") while it runs.
 
 
@@ -258,6 +263,7 @@ class Plugins:
         self.all: dict[str, Plugin] = {}
         self.saved: dict[str, dict[str, Any]] = {}  # id -> {"enabled": bool, "settings": {...}}
         self.jobs: set[asyncio.Task] = set()
+        self.stops: dict[str, tuple[str, Callable[[], None]]] = {}  # Result -> (message, how to stop it).
         self.running: dict[str, tuple[str, dict[str, Any]]] = {}  # Result -> (message, how far it is). Only in memory: it changes every second.
 
     # --- list and settings ------------------------------------------------
@@ -388,6 +394,12 @@ class Plugins:
     def progress(self, message_id: str) -> dict[str, Any]:
         return {id: told for id, (message, told) in self.running.items() if message == message_id}
 
+    def stop(self, message_id: str, extra_id: str) -> None:
+        """Stops something that runs. When it is over already, nothing happens."""
+        message, stop = self.stops.get(extra_id, ("", None))
+        if stop and message == message_id:
+            stop()
+
     # --- buttons ----------------------------------------------------------
 
     async def start(self, message_id: str, plugin_id: str, action_id: str, label: str, text: str) -> None:
@@ -446,6 +458,14 @@ class Plugins:
         }
         await self._save(message, extra)
         task = asyncio.create_task(self._work(plugin, job, message, extra, action.get("review", "")))
+        def stop() -> None:
+            asked = job.stopping.is_set()
+            job.stopping.set()
+            if not asked and plugin.manifest.get("stop") is not True:
+                task.cancel()
+
+        self.stops[extra["id"]] = (message["id"], stop)
+        task.add_done_callback(lambda _: self.stops.pop(extra["id"], None))
         self.jobs.add(task)
         task.add_done_callback(self.jobs.discard)
 
@@ -470,7 +490,10 @@ class Plugins:
             extra = {**extra, "status": "done", "title": plugin.name, "note": result.note, "images": [url for url in images if url],
                      "data": dict(result.data), "seconds": round(time.monotonic() - started, 1)}
         except asyncio.CancelledError:
-            extra = {**extra, "status": "error", "title": plugin.name, "note": "CalHarness closed before this finished."}
+            stopped = job.stopping.is_set()
+            extra = {**extra, "status": "error", "title": plugin.name, "note": "Stopped." if stopped else "CalHarness closed before this finished.", **({"stopped": True} if stopped else {})}
+        except Stopped as error:
+            extra = {**extra, "status": "error", "title": plugin.name, "note": str(error) or "Stopped.", "stopped": True}
         except TimeoutError:
             extra = {**extra, "status": "error", "title": plugin.name, "note": "This took more than an hour, so CalHarness stopped waiting."}
         except PluginError as error:
@@ -481,7 +504,7 @@ class Plugins:
         finally:
             self.running.pop(extra["id"], None)
         await self._save(message, extra)
-        if review and extra["status"] == "done" and self.review:
+        if review and extra["status"] == "done" and self.review and not job.stopping.is_set():
             await self.review(message["chat_id"], message["id"], review)
 
     async def close(self) -> None:

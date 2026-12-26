@@ -48,7 +48,7 @@ export type Part = WorkedPart | TextPart | ToolPart | Attachment | ContextPart;
 
 /** Something a plugin made from a reply. */
 export type Extra = { id: string; plugin: string; /** The component of a plugin that asked for it. */ source?: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[];
-  /** How it was made. */ data?: Record<string, string | number>; seconds?: number | null; started?: number; /** The model gets it too. */ shared?: boolean };
+  /** How it was made. */ data?: Record<string, string | number>; seconds?: number | null; started?: number; /** By the user. */ stopped?: boolean; /** The model gets it too. */ shared?: boolean };
 
 export type PluginSetting = { key: string; /** Of a list: for a choice, what is usual for each of its options. */ usual?: Record<string, Record<string, Record<string, unknown>>>; /** Shown only for these options of a choice. "" is none. */ only?: Record<string, string[]>; /** A heading above it. */ group?: string; label: string; type: "text" | "long" | "url" | "number" | "switch" | "choice" | "names" | "list"; default?: unknown; /** These are for numbers. */ min?: number; max?: number; step?: number; whole?: boolean; /** A bar to drag. */ bar?: boolean; hint?: string; options?: string[];
   /** Which of the plugin's `choices` to offer. */ from?: string;

@@ -18,13 +18,22 @@ def create_forge() -> Starlette:
     async def txt2img(request: Request) -> JSONResponse:
         body = await request.json()
         app.state.requests.append(body)
-        if "slow" in body["prompt"]:
-            await asyncio.sleep(1.5)
+        task, state = body.get("force_task_id"), app.state
+        state.waiting.append(task)
+        while state.busy or state.now:  # One at a time. `busy` is with a picture someone else started.
+            await asyncio.sleep(0.02)
+        state.waiting.remove(task)
+        state.now, state.interrupted = task, False
+        end = asyncio.get_running_loop().time() + 1.5 * ("slow" in body["prompt"])
+        while asyncio.get_running_loop().time() < end and not state.interrupted:
+            await asyncio.sleep(0.02)
+        state.now = None
+        state.over.append(task)
         if "refuse" in body["prompt"]:
             return JSONResponse({"detail": "Sampler not found"}, status_code=404 if "missing" in body["prompt"] else 422)
         picture = base64.b64encode(png((60, 120, 200), (320, 200))).decode()
         return JSONResponse({"images": [picture] if body["send_images"] else [], "parameters": {}, "info": json.dumps({
-            "seed": 4242, "steps": body["steps"], "cfg_scale": body["cfg_scale"], "sampler_name": "Euler a", "width": body["width"], "height": body["height"],
+            "seed": 4242 if body["seed"] < 0 else body["seed"], "steps": body["steps"], "cfg_scale": body["cfg_scale"], "sampler_name": "Euler a", "width": body["width"], "height": body["height"],
             "sd_model_name": "fake-xl"})})
 
     def names(key: str, *values: str):
@@ -36,16 +45,23 @@ def create_forge() -> Starlette:
         return JSONResponse({"ad_model": ["face_yolov8n.pt", "hand_yolov8n.pt"]} if app.state.adetailer else {"detail": "Not Found"}, status_code=200 if app.state.adetailer else 404)
 
     async def progress(request: Request) -> JSONResponse:
-        app.state.asked.append(await request.json())
+        app.state.asked.append(asked := await request.json())
+        if (task := asked["id_task"]) != app.state.now:
+            return JSONResponse({"active": False, "queued": task in app.state.waiting, "completed": task in app.state.over, "id_live_preview": -1})
         return JSONResponse({"active": True, "queued": False, "completed": False, "progress": 0.4, "eta": 11.2, "live_preview": "data:image/png;base64," + base64.b64encode(png((9, 9, 9), (64, 40))).decode(), "id_live_preview": 3})
+
+    async def interrupt(_: Request) -> JSONResponse:
+        app.state.interrupts.append(app.state.now or "someone else")
+        app.state.interrupted = True
+        return JSONResponse({})
 
     api = "/sdapi/v1"
     app = Starlette(routes=[
-        Route(f"{api}/txt2img", txt2img, methods=["POST"]), Route("/internal/progress", progress, methods=["POST"]), Route("/adetailer/v1/ad_model", detectors),
+        Route(f"{api}/txt2img", txt2img, methods=["POST"]), Route("/internal/progress", progress, methods=["POST"]), Route(f"{api}/interrupt", interrupt, methods=["POST"]), Route("/adetailer/v1/ad_model", detectors),
         Route(f"{api}/sd-models", names("title", "Anima\\anima-x.safetensors [0123456789]", "xl.safetensors")), Route(f"{api}/sd-modules", names("model_name", "qwen_vae.safetensors", "qwen_te.safetensors")),
         Route(f"{api}/samplers", names("name", "Euler a", "ER SDE")), Route(f"{api}/schedulers", names("label", "Simple")),
         Route(f"{api}/upscalers", names("name", "None", "ESRGAN")), Route(f"{api}/latent-upscale-modes", names("name", "Latent")),
     ])
     app.state.asked, app.state.adetailer = [], True
-    app.state.requests = []
+    app.state.requests, app.state.interrupts, app.state.waiting, app.state.over, app.state.now, app.state.busy, app.state.interrupted = [], [], [], [], None, False, False
     return app

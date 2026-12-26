@@ -249,3 +249,61 @@ def test_an_overview_of_what_was_made(forged, forge):
     assert [e["id"] for e in every["items"]] == [later["id"]] and every["more"]
     assert len(forged.call("GET", f"/api/chats/{chat}/made")["items"]) == 1
     assert forged.call("GET", "/api/workspaces/none/made")["items"] == []
+
+
+def settled(client, chat, message):
+    end = time.monotonic() + 8
+    while (extra := client.message(chat, message)["extras"][-1])["status"] == "running":
+        assert time.monotonic() < end
+        time.sleep(0.03)
+    return extra
+
+
+def begin(client, message, action="generate", text="slow", **more):
+    r = client.http.post(f"/api/messages/{message}/plugin", json={"plugin": "forge", "action": action, "label": "forgeui", "text": text, **more}, headers={"Origin": client.base})
+    assert r.status_code == 202
+
+
+def test_stopping_hits_only_ones_own_picture(forged, forge):
+    state = forge.app.state
+    state.interrupts.clear()
+    chat, message = reply_with(forged, "```forgeui\nslow\n```")
+    stop = lambda: forged.call("POST", f"/api/messages/{message}/extras/{forged.message(chat, message)['extras'][-1]['id']}/stop")  # noqa: E731
+    begin(forged, message, "review")
+    while not state.now:
+        time.sleep(0.02)
+    mine = state.now
+    stop()
+    done = settled(forged, chat, message)
+    assert (done["status"], done["note"], done["stopped"], done["images"], state.interrupts) == ("error", "Stopped.", True, [], [mine])
+    assert len(forged.call("GET", f"/api/chats/{chat}")["messages"]) == 2  # No review of nothing.
+    stop()  # It is over, so nothing happens.
+    # One that waits behind someone else's is given up at once. Theirs goes on, and this one stops when its turn comes.
+    state.busy = True
+    try:
+        begin(forged, message)
+        while not state.waiting:
+            time.sleep(0.02)
+        waiting = state.waiting[0]
+        stop()
+        assert settled(forged, chat, message)["note"] == "Stopped." and len(state.interrupts) == 1
+    finally:
+        state.busy = False
+    end = time.monotonic() + 5
+    while len(state.interrupts) < 2 and time.monotonic() < end:
+        time.sleep(0.05)
+    assert state.interrupts == [mine, waiting]
+
+
+def test_seeds(forged, forge):
+    chat, message = reply_with(forged, "```forgeui\na fox\n```")
+    sent = []
+    for data in ({}, {"seed": 77}, {"seed": -5}, {"seed": "9"}, {"seed": True}):
+        begin(forged, message, text="a fox", title="Fox", source="Fox", data=data)
+        made = settled(forged, chat, message)
+        sent.append((forge.app.state.requests[-1]["seed"], made["data"]["Seed"]))
+    assert sent == [(-1, 4242), (77, 77), (-1, 4242), (-1, 4242), (-1, 4242)]
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [{"id": "a", "name": "A", "seed": 5}]}})
+    begin(forged, message, text="a fox")
+    settled(forged, chat, message)
+    assert forge.app.state.requests[-1]["seed"] == 5

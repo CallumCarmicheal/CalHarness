@@ -44,6 +44,9 @@
 .forge-wish input { flex: 1; min-width: 0; padding: 3px 10px; font-size: var(--small); }
 .forge-wish button { padding: 2px 12px; }
 .forge-prompt > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; }
+.forge-seed { display: inline-flex; align-items: center; gap: 6px; }
+.forge-seed input { width: 13ch; font-variant-numeric: tabular-nums; }
+.forge-seed .link { font-size: var(--small); }
 .forge-state { color: var(--muted); font-size: var(--small); }
 .forge-set { display: grid; gap: 10px; }
 .forge-set > .link { justify-self: start; }
