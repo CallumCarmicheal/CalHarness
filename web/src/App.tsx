@@ -10,7 +10,7 @@ import { Composer } from "./Composer";
 import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
 import { Icon } from "./icons";
-import { accessName } from "./Access";
+import { accessName, inherited } from "./Access";
 import { ImportDialog, readChatFile, type ChatFile } from "./ImportDialog";
 import { Inspector, Rail, VIEWS, type View } from "./Inspector";
 import { useAttention } from "./attention";
@@ -437,8 +437,9 @@ export function App() {
     remoteImages.current ??= settings.load_remote_images;
     if (!allSettings && !docked && settings.load_remote_images !== remoteImages.current) location.reload();
   }, [settings, allSettings, docked]);
+  const home = state && inherited(workspaces.find((w) => w.id === state.chat.workspace_id), state.chat, "system_prompt");
   const allProps = settings && {
-    settings, models, look, onLook: changeLook, plugins, onPlugins: setPlugins, chatPlugins, onChatPlugins: setChatPlugins, chat: state?.chat ?? null, onMove: onPlace,
+    settings, models, look, onLook: changeLook, plugins, onPlugins: setPlugins, chatPlugins, onChatPlugins: setChatPlugins, chat: state?.chat ?? null, home, onMove: onPlace,
     onSaveChat: async (changes: Partial<Chat>) => { await api("PATCH", `/chats/${state!.chat.id}`, changes); },
     onSave: async (changes: Partial<Settings>) => { setSettings(await api<Settings>("PATCH", "/settings", changes)); loadStatus(); },
   };
@@ -778,7 +779,7 @@ export function App() {
             )}
             {shownView === "chat" && (state && !mayChange ? <p className="page hint">Only someone with full access to this chat can change its settings.</p> : state ? (
               settings && <ChatView key={state.chat.id} models={models} look={look} onLook={changeLook} plugins={chatPlugins} general={plugins} onPlugins={setChatPlugins} onAll={() => openSettings()}
-                level={{ settings, chat: state.chat, here: true, onSave: () => {}, onSaveChat: (changes) => void attempt(api("PATCH", `/chats/${state.chat.id}`, changes)) }} />
+                level={{ settings, chat: state.chat, home, here: true, onSave: () => {}, onSaveChat: (changes) => void attempt(api("PATCH", `/chats/${state.chat.id}`, changes)) }} />
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
             {shownView === "notes" && <NotesPanel live={state?.compacting ?? null} message={path.find((m) => m.id === shownNotes && m.compact) ?? path.findLast((m) => m.compact)} onStop={running ? undefined : stopNotes} onGoTo={goTo} />}
             {shownView === "library" && workspace?.owner && <div className="page"><p className="hint">This workspace belongs to {workspace.owner}, and only they see its Library. Yours are in your own workspaces.</p></div>}
@@ -808,7 +809,7 @@ export function App() {
           onOpenChat={(id, message) => { setAllSettings(null); void openHit(id, message); }} onSetting={(section, label) => openSettings(`${section}\n${label}`)}
           settings={settings && (
             <>
-              <SettingsGroups level={{ settings, chat: null, here: false, onSave: () => {}, onSaveChat: () => {} }} models={models} look={look} onLook={() => {}} />
+              <SettingsGroups level={{ settings, chat: null, home: null, here: false, onSave: () => {}, onSaveChat: () => {} }} models={models} look={look} onLook={() => {}} />
               <AppearanceGroups look={look} onChange={() => {}} /><MonitorSettings settings={settings} onSave={() => {}} /><PluginGroups list={plugins} onList={() => {}} />
             </>
           )} />

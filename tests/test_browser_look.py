@@ -405,7 +405,7 @@ def test_themes_of_ones_own(page, client):
     open_view(page, "Appearance")
     box = page.get_by_role("complementary", name="Appearance")
     # Nine at first. The chosen one stays when the rest is hidden again.
-    themes = box.get_by_role("radiogroup", name="Theme", exact=True)
+    themes = box.get_by_role("radiogroup", name="Colours", exact=True)
     expect(themes.get_by_role("radio")).to_have_count(9)
     page.screenshot(path=SHOTS / "themes-few.png")
     themes.get_by_role("button", name="Show all").click()
@@ -413,7 +413,7 @@ def test_themes_of_ones_own(page, client):
     themes.get_by_role("button", name="Show fewer").click()
     expect(themes.get_by_role("radio")).to_have_count(9)
     expect(themes.get_by_role("radio", name="Sakura")).to_be_checked()
-    box.get_by_role("switch", name="Another theme when it is dark").click()
+    box.get_by_role("switch", name="Separate themes for light and dark").click()
     box.get_by_role("radiogroup", name="Theme when it is dark").get_by_role("radio", name="Your own").click()
     box.get_by_label("Start from").select_option("ocean")
     own = box.get_by_role("group", name="Your own theme")
@@ -491,7 +491,7 @@ def test_the_light_behind_the_chat_goes_after_the_mouse(page, client):
     box = view(page, "Appearance")
     switch = box.get_by_role("switch", name="Follow the mouse")
     expect(switch).to_have_count(0)  # Nothing is behind the chat.
-    for kind in ("Dots", "Grid", "Lines", "Weave", "Glow"):
+    for kind in ("Dots", "Grid", "Lines", "Weave", "Rings", "Scales", "Glow"):
         box.get_by_role("radio", name=kind, exact=True).check(force=True)
         if kind == "Dots":
             expect(page.locator(".mouse-light")).to_have_count(0)  # Only for those who want it.
@@ -594,3 +594,25 @@ def test_the_library_of_the_workspace_at_hand(page, client):
     page.reload()
     for name in ("home.md", "work.md"):
         expect(box.get_by_text(name)).to_be_visible()
+
+
+def test_a_chat_is_compared_with_the_prompt_of_its_place(page, client):
+    client.call("PATCH", "/api/settings", {"system_prompt": "You are general."})
+    choose_model(page, "fake-good")
+    say(page, "hello")
+    finished(page, "You said: hello")
+    client.call("PATCH", f"/api/workspaces/{client.call('GET', '/api/workspaces')['workspaces'][0]['id']}", {"system_prompt": "You are of this place."})
+    page.reload()
+    dialog = settings(page, "Model and prompt")
+    names = dialog.get_by_role("navigation").locator("h3").all_inner_texts()
+    assert [n.lower() for n in names[-3:]] == ["appearance", "plugins", "calharness"]
+    dialog.get_by_role("radio", name="This chat").check()
+    box = dialog.get_by_label("System prompt")
+    expect(box).to_have_value("You are of this place.")
+    expect(dialog.get_by_text("This is the one of")).to_be_visible()
+    box.fill("Mine.")
+    page.keyboard.press("Tab")
+    expect(dialog.get_by_text("Only in this chat. In “")).to_contain_text("You are of this place.")
+    page.screenshot(path=SHOTS / "settings-place.png")
+    dialog.get_by_role("button", name="Use that of").click()
+    expect(box).to_have_value("You are of this place.")

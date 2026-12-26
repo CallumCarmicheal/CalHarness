@@ -154,3 +154,22 @@ def test_the_model_is_told_when_it_is_on(page, client, requests):
     say(page, "two")
     finished(page, "You said: two")
     assert "html-live" not in str(requests[-1]["messages"][0])
+
+
+def test_the_light_follows_over_a_live_view_and_a_visual_block(page, client):
+    client.call("PATCH", "/api/settings", {"appearance": {"backdrop": "dots", "follow": True}})
+    page.reload()
+    show(page, client, CLOCK)
+    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": CLOCK + '\n\n```openui-lang\nroot = Card([title, text])\ntitle = CardHeader("Sales")\ntext = TextContent("Some words")\n```'}})
+    at = "() => { const l = document.querySelector('.mouse-light'), r = l.getBoundingClientRect(), m = new DOMMatrix(getComputedStyle(l.children[0]).transform); return [m.e + r.left, m.f + r.top]; }"
+    for block in ("iframe.live-view", ".openui-block"):
+        target = page.locator(block).last
+        target.scroll_into_view_if_needed()
+        page.wait_for_timeout(300)
+        box = target.bounding_box()
+        for share in (0.3, 0.7):
+            x, y = box["x"] + box["width"] * share, box["y"] + min(box["height"], 150) * 0.6
+            page.mouse.move(x, y, steps=4)
+            assert any(abs(page.evaluate(at)[0] - x) + abs(page.evaluate(at)[1] - y) < 4 or page.wait_for_timeout(100) for _ in range(40)), (block, share)
+        page.wait_for_timeout(500)
+        page.screenshot(path=SHOTS / f"follow-over{block.replace('.', '-').split()[0]}.png")

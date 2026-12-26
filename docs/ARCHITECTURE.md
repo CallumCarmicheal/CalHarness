@@ -69,7 +69,7 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
   popover, with the colours the user keeps (`appearance.colours`). Patterns behind the chat are CSS on `main`, by `data-backdrop`.
   Code (`Code.tsx`, `highlight.ts`), OpenUI's CodeBlock and its charts (`look.ts`) take their colours from the same place.
 - The accent can go round the wheel (`rainbow.ts`): every tenth degree is made readable for the theme, what lies between is mixed, and the variables are set on the page. Light behind the chat that
-  follows the mouse is `Follow.tsx`. Both stand still without animations, and the rainbow while the page is hidden.
+  follows the mouse is `Follow.tsx`. A live view is a frame and keeps the mouse for itself, so `live.html` reports where it is and `LiveBlock` passes that on as `mouse-in-frame`. Both stand still without animations, and the rainbow while the page is hidden.
 - `SectionNav.tsx` shows where the reader is in a view of the sidebar. It reads `data-section` and `data-part` off the page, so a view only needs `Group` and `Part`.
 - The right sidebar is `Inspector.tsx`. A new view is a line in `VIEWS`, and what it shows in `App.tsx`. A visual reply opened
   beside the chat uses the same place. Dialogs are for the settings, confirming, large pictures, new titles and "What the model sees".

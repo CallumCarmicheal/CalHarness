@@ -77,10 +77,10 @@ function settingIn(root: HTMLElement, section: string, label: string): HTMLEleme
 }
 
 /** All settings, as a large window or, `docked`, in the sidebar beside the chat. */
-export function SettingsDialog({ start, scope: first = "general", docked = false, onMove, onClose, settings, models, onSave, chat, onSaveChat, look, onLook, plugins, onPlugins, chatPlugins, onChatPlugins, onDock }: {
+export function SettingsDialog({ start, scope: first = "general", docked = false, onMove, onClose, settings, models, onSave, chat, home, onSaveChat, look, onLook, plugins, onPlugins, chatPlugins, onChatPlugins, onDock }: {
   start: string | null; scope?: Place["scope"]; docked?: boolean; /** Hears the place whenever it changes. */ onMove?: (place: Place) => void; /** Puts the window in the sidebar. */ onDock?: () => void; onClose: () => void;
   /** The open chat, and how to change it. */
-  chat: Chat | null; onSaveChat: (changes: Partial<Chat>) => Promise<void>; chatPlugins: PluginList | null; onChatPlugins: (list: PluginList) => void;
+  chat: Chat | null; home: Level["home"]; onSaveChat: (changes: Partial<Chat>) => Promise<void>; chatPlugins: PluginList | null; onChatPlugins: (list: PluginList) => void;
   settings: Settings; models: Model[]; onSave: (changes: Partial<Settings>) => Promise<void>;
   look: Appearance; onLook: (next: Appearance) => void;
   plugins: PluginList | null; onPlugins: (list: PluginList) => void;
@@ -177,7 +177,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
     if (now) setCurrent(now.dataset.section!);
   };
   const tell = (work: Promise<void>) => void work.then(() => setError(""), (e: Error) => setError(e.message));
-  const level: Level = { settings, chat, here, onSave: (changes) => tell(onSave(changes)), onSaveChat: (changes) => tell(onSaveChat(changes)) };
+  const level: Level = { settings, chat, home, here, onSave: (changes) => tell(onSave(changes)), onSaveChat: (changes) => tell(onSaveChat(changes)) };
   const own = useMemo(() => (chat ? ownSections(chat, chatPlugins) : new Map<string, number>()), [chat, chatPlugins]);
   const total = [...own.values()].reduce((a, b) => a + b, 0);
   /** Goes to the next thing this chat does its own way, and around to the first. */
@@ -230,8 +230,8 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
       <div>
         {error && <p className="outcome error" role="alert">{error}</p>}
         {(admin || here) && <SettingsGroups key={scope} level={level} models={models} look={look} onLook={onLook} tools={here ? <ChatTools level={level} /> : <Group title="Tools"><ServersView /></Group>} />}
-        {here ? <PluginGroups key="plugins-chat" list={chatPlugins} onList={onChatPlugins} chat={chat!.id} general={plugins} /> : admin && <PluginGroups key="plugins-general" list={plugins} onList={onPlugins} />}
         {!here && <AppearanceGroups look={look} onChange={onLook} />}
+        {here ? <PluginGroups key="plugins-chat" list={chatPlugins} onList={onChatPlugins} chat={chat!.id} general={plugins} /> : admin && <PluginGroups key="plugins-general" list={plugins} onList={onPlugins} />}
         {!here && admin && <MonitorSettings settings={settings} onSave={level.onSave} />}
         {!here && <UsersGroup />}
         {!here && <LinksGroup />}

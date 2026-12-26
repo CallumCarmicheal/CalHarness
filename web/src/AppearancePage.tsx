@@ -96,8 +96,8 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
       <Group title="Colours and theme" action={restore("Colours and theme")}>
         <Part of="Colours and theme" name="Theme" />
         <Choice label="Light or dark" options={MODES} value={look.mode} onChange={set("mode")} />
-        <Themes label={look.darkTheme ? "Theme when it is light" : "Theme"} value={look.theme} look={look} only={look.darkTheme ? "light" : undefined} onPick={(theme) => onChange({ ...look, theme, accent: "" })} />
-        <Switch label="Another theme when it is dark" checked={!!look.darkTheme} onChange={(on) => set("darkTheme")(on ? look.theme : "")} />
+        <Themes label={look.darkTheme ? "Theme when it is light" : "Colours"} value={look.theme} look={look} only={look.darkTheme ? "light" : undefined} onPick={(theme) => onChange({ ...look, theme, accent: "" })} />
+        <Switch label="Separate themes for light and dark" checked={!!look.darkTheme} onChange={(on) => set("darkTheme")(on ? look.theme : "")} />
         {look.darkTheme && <Themes label="Theme when it is dark" value={look.darkTheme} look={look} only="dark" onPick={(darkTheme) => onChange({ ...look, darkTheme, accent: "" })} />}
         {(look.theme === "own" || look.darkTheme === "own") && <OwnTheme look={look} onChange={onChange} />}
         <Part of="Colours and theme" name="Accent" />
@@ -130,7 +130,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
         </Field>
         <Choice label="Contrast" options={CONTRASTS} value={look.contrast} onChange={set("contrast")} />
         <Part of="Colours and theme" name="Behind the chat" />
-        <Choice label="Behind the chat" options={BACKDROPS} value={look.backdrop} onChange={set("backdrop")} />
+        <Choice label="Pattern" options={BACKDROPS} value={look.backdrop} onChange={set("backdrop")} />
         {look.backdrop !== "none" && <Switch label="Follow the mouse" hint={still(look) ? STILL(look) : look.backdrop === "glow" ? "The glow drifts after your mouse." : "The pattern lights up around your mouse."} checked={look.follow} onChange={set("follow")} />}
       </Group>
       <Group title="Fonts and text" action={restore("Fonts and text")}>
@@ -163,7 +163,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
       </Group>
       <Group title="Message display" action={restore("Message display")}>
         <Part of="Message display" name="Your messages" />
-        <Choice label="Your messages" options={MESSAGES} value={look.messages} onChange={set("messages")} />
+        <Choice label="Shown as" options={MESSAGES} value={look.messages} onChange={set("messages")} />
         {look.messages === "plain" && (
           <>
             <Choice label="How they stand out" options={PLAIN_LOOKS} value={look.plainLook} onChange={set("plainLook")} />

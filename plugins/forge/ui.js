@@ -181,6 +181,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
           presets.map((p) => h("option", { key: p.id, value: p.id }, p.name)), h("option", { value: "" }, "No preset")),
         block.actions.map((a, i) => h("button", { key: a.id, type: "button", className: i ? "" : "primary", title: a.hint, disabled: block.live || sent || !text.trim(), onClick: () => void go(a.id) }, a.label)),
         h("span", { className: "forge-seed" },
+          seed !== "" && h("span", { className: "hint", "aria-hidden": true }, "Seed"),
           h("input", { type: "text", inputMode: "numeric", "aria-label": `Seed for ${title}`, title: "The same seed gives the same picture again, so you see what a change does.", placeholder: `Seed: ${preset?.seed ?? "random"}`, value: seed, disabled: block.live,
             onChange: (e) => { const typed = e.target.value.replace(/\D/g, "").slice(0, 10); setSeed(typed && String(Math.min(Number(typed), 4294967295))); } }),
           seed !== "" ? h(IconButton, { icon: "close", size: 13, label: "Back to a random seed", onClick: () => setSeed("") })

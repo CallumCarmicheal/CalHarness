@@ -92,14 +92,6 @@ A mix of how ChatGPT and Claude remember. ChatGPT shows only a summary and hides
       (has one: `summary_model`), compaction, the judge of auto-approve, summaries of the Library, the text of a Knowledge Base, memories.
 - [ ] Say what it costs: a second model needs its own VRAM, and LM Studio may load it when it is asked for. Summaries of the Library never load one.
 
-### 8e. Another pass on the settings (asked for on 26 Dec 2026, after 8c and 8d)
-- [ ] The Appearance page grew with 31 themes, themes of one's own, a dark theme beside the light one and backgrounds: see whether the list of themes should fold.
-- [ ] The system prompt in a chat's settings is compared with the general one, not with that of its folder, mount or workspace.
-- [ ] Move "Plugins" to the second last section. With many plugins it gets long and pushes Appearance out of sight.
-- [ ] Not important: in the appearance settings, "Another theme when it is dark" should say something like "Separate themes for light and dark".
-- [ ] Not important: more backgrounds behind the chat that follow the mouse, beside the light there is now.
-- [ ] The light stops following while the mouse is over a live view (an iframe) or an OpenUI block. Look into it: a frame gets the mouse for itself, so it would have to pass the moves on to the page. Why it fails over OpenUI blocks, which are no frames, is not known yet.
-
 ### 8f. Useful tools out of the box (asked for on 26 Dec 2026)
 **First, research**, from the programs' own docs and code, written down in a document of its own before anything is built:
 - [ ] What other harnesses and chat apps bring along as tools (such as Open WebUI, LibreChat, Jan, AnythingLLM, Msty, Cherry Studio, Goose, OpenCode, Claude, ChatGPT): which tools, what

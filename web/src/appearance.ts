@@ -24,7 +24,7 @@ export const FONTS = {
   custom: { name: "Another installed font", css: "" },
 };
 /** Behind the chat. */
-export const BACKDROPS = { none: "Empty", glow: "Glow", dots: "Dots", grid: "Grid", lines: "Lines", weave: "Weave" };
+export const BACKDROPS = { none: "Empty", glow: "Glow", dots: "Dots", grid: "Grid", lines: "Lines", weave: "Weave", rings: "Rings", scales: "Scales" };
 const ANY = { ...THEMES, own: true };
 export const CONTRASTS = { soft: "Soft", normal: "Normal", high: "High" };
 export const DENSITIES = { compact: "Compact", normal: "Normal", roomy: "Roomy" };

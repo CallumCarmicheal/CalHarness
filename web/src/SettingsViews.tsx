@@ -19,6 +19,8 @@ export type Level = {
   settings: Settings;
   /** The open chat, if there is one. */
   chat: Chat | null;
+  /** The system prompt that its folder, mount or workspace gives it, if one of them has its own. */
+  home: { value: string; from: string } | null;
   /** Show and change that chat instead of the general settings. */
   here: boolean;
   onSave: (changes: Partial<Settings>) => void;
@@ -73,15 +75,17 @@ function PerChat<K extends ChatKey>({ of: key, level, show = plain, children }: 
 }) {
   const { settings, chat, here } = level;
   const own = chat ? ownValue(chat, key) : undefined;
-  const changed = own !== undefined;
+  const changed = own !== undefined, home = here && key === "system_prompt" ? level.home : null;
+  const usual = (home ? home.value : settings[key]) as Settings[K];
   const set = (value: Settings[K]) => (here ? level.onSaveChat(chatChange(key, value)) : level.onSave({ [key]: value }));
   return (
     <div className={`own ${here ? "here" : "general"} ${changed ? "changed" : ""}`}>
-      {children(here && changed ? own : settings[key], set)}
+      {children(here && changed ? own : usual, set)}
+      {!changed && home && <p className="level">This is the one of “{home.from}”. A change counts only for this chat.</p>}
       {changed && (
         <p className="level">
-          {here ? <>Only in this chat. In general: <b>{show(settings[key])}</b></> : <>The open chat has its own: <b>{show(own)}</b></>}
-          <button type="button" className="link" onClick={() => level.onSaveChat(chatChange(key, null))}>{here ? "Use general" : "Remove it there"}</button>
+          {here ? <>Only in this chat. {home ? `In “${home.from}”` : "In general"}: <b>{show(usual)}</b></> : <>The open chat has its own: <b>{show(own)}</b></>}
+          <button type="button" className="link" onClick={() => level.onSaveChat(chatChange(key, null))}>{here ? (home ? `Use that of “${home.from}”` : "Use general") : "Remove it there"}</button>
         </p>
       )}
     </div>

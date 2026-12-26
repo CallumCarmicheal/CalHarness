@@ -41,6 +41,13 @@
       tell({ type: "link", url: link.href.baseVal ?? link.href });
     });
     addEventListener("submit", (e) => e.preventDefault(), true);
+    // For the light behind the chat, at most once for each picture on the screen.
+    let mouse = null;
+    addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
+      if (!mouse) requestAnimationFrame(() => { tell({ type: "mouse", ...mouse }); mouse = null; });
+      mouse = { x: e.clientX, y: e.clientY };
+    }, { passive: true, capture: true });
     addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) || e.key === "Escape") tell({ type: "key", key: e.key, code: e.code, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey }); });
 
     let height = 0;

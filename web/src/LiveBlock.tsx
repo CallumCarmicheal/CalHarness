@@ -26,7 +26,7 @@ for (const kind of ["pointerdown", "pointerup", "keydown", "touchend"]) window.a
 const clickedInside = () => navigator.userActivation?.isActive && performance.now() - here > REMEMBERED;
 
 type FromFrame = { live: true } & (
-  { type: "ready" } | { type: "height"; height: number } | { type: "error"; text: string } | { type: "send"; text: string } | { type: "link"; url: string } | { type: "picture"; src: string }
+  { type: "ready" } | { type: "height"; height: number } | { type: "error"; text: string } | { type: "send"; text: string } | { type: "link"; url: string } | { type: "picture"; src: string } | { type: "mouse"; x: number; y: number }
   | { type: "key"; key: string; code: string; ctrl: boolean; shift: boolean; alt: boolean });
 
 /** The part that is a picture or a page. While it is written, a line that is not finished would flicker as text. */
@@ -75,6 +75,10 @@ export function LiveView({ code, done, label, fill = false, onSend, onCompose, o
         setHeight(Math.min(TALLEST, Math.max(0, m.height)));
         setTall(m.height > TALLEST);
       } else if (m.type === "error") handlers.current.onError?.(String(m.text).slice(0, 500));
+      else if (m.type === "mouse") {
+        const box = frame.current.getBoundingClientRect(), x = box.left + Number(m.x), y = box.top + Number(m.y);
+        if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) frame.current.dispatchEvent(new CustomEvent("mouse-in-frame", { bubbles: true, detail: { x, y } }));
+      }
       else if (m.type === "picture") void picture(String(m.src));
       else if (m.type === "link") handlers.current.onLink(String(m.url));
       // Only as the answer to a click or a key in the frame, never by itself. When that is not certain, the user sends it.

@@ -22,16 +22,16 @@ export const SECTIONS: Record<string, SectionInfo[]> = {
     { title: "Files", icon: "folder", words: "undo revert restore ssd disk clean up library summary summaries tags describe idle", chat: true, about: "Taking back what the model changed, and what happens to files nothing uses." },
     { title: "Limits", icon: "gauge", words: "timeout steps", chat: true, about: "How far the tools may go in one reply." },
   ],
-  /** Each plugin that is on follows with a section of its own. */
-  Plugins: [
-    { title: "Plugins", icon: "plugin", words: "extensions", chat: true, about: "Turn plugins on and off. Each one that is on gets a section of its own below." },
-  ],
   Appearance: [
-    { title: "Colours and theme", icon: "palette", words: "color palette dark light own custom background backdrop pattern dots grid glow", all: true, parts: ["Theme", "Accent", "Code and contrast", "Behind the chat"], about: "The look of the app, its code blocks and its charts." },
+    { title: "Colours and theme", icon: "palette", words: "color palette dark light own custom background backdrop pattern dots grid glow rings scales mouse light", all: true, parts: ["Theme", "Accent", "Code and contrast", "Behind the chat"], about: "The look of the app, its code blocks and its charts." },
     { title: "Fonts and text", icon: "text", words: "typography", all: true, about: "Typefaces, and how large everything is." },
     { title: "Size and layout", icon: "sidebar", words: "spacing", all: true, parts: ["Chat", "Text box", "Chat list", "Shape"], about: "How much room the chat and the text box take." },
     { title: "Message display", icon: "eye", all: true, parts: ["Your messages", "Marks", "Replies", "Writing", "Movement"], about: "What is shown around each message, and how you send one." },
     { title: "Custom styles", icon: "code", words: "advanced", all: true, about: "Your own CSS, and the way back to the original look." },
+  ],
+  /** Each plugin that is on follows with a section of its own. */
+  Plugins: [
+    { title: "Plugins", icon: "plugin", words: "extensions", chat: true, about: "Turn plugins on and off. Each one that is on gets a section of its own below." },
   ],
   CalHarness: [
     { title: "Monitor", icon: "pulse", words: "gpu speed log", about: "What the monitor page may read, and how often it measures." },
