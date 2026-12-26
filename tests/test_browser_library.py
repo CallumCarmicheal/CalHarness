@@ -69,6 +69,10 @@ def test_adding_finding_attaching_and_deleting(lib, client):
     rows = panel.get_by_role("list", name="Library").get_by_role("listitem")
     expect(rows).to_have_count(3)
     page.screenshot(path=SHOTS / "library.png")
+    panel.get_by_role("button", name="Open the search").click()
+    expect(panel.get_by_label("Search the Library")).to_be_focused()
+    page.wait_for_timeout(350)
+    assert panel.get_by_label("Search the Library").bounding_box()["width"] > 180
     panel.get_by_label("Search the Library").fill("marmalade")
     hits = panel.get_by_role("list", name="Found in the Library").get_by_role("listitem")
     expect(hits).to_have_count(1)
@@ -84,7 +88,8 @@ def test_adding_finding_attaching_and_deleting(lib, client):
     say(page, "look at these")
     finished(page, "You said: look at these")
     assert len(client.call("GET", "/api/library")["items"]) == 3
-    panel.get_by_label("Search the Library").fill("")
+    panel.get_by_label("Search the Library").press("Escape")
+    expect(panel.get_by_label("Search the Library")).to_have_count(0)
     panel.get_by_role("button", name=re.compile("^x.py")).click()
     expect(panel.locator(".code-block")).to_contain_text("def lamp")
     panel.get_by_role("button", name="Delete").click()
@@ -225,3 +230,29 @@ def test_links_to_a_heading(page, client):
     last(page).get_by_role("link", name="Genre").click()
     expect(last(page).get_by_role("heading", name="02 — Genre and identity")).to_be_in_viewport()
     assert page.url == where and len(page.context.pages) == 1
+
+
+def test_the_header_stays_and_the_list_can_be_asked_for_again(lib, client):
+    page = lib
+    for n in range(30):
+        client.call("POST", "/api/library", {"name": f"note {n:02}.md", "text": "x"})
+    page.get_by_role("button", name="Library", exact=True).click()
+    panel = page.get_by_role("complementary", name="Library")
+    rows = panel.get_by_role("list", name="Library").get_by_role("listitem")
+    expect(rows).to_have_count(30)
+    rows.last.scroll_into_view_if_needed()
+    expect(panel.get_by_role("button", name="Open the search")).to_be_in_viewport()
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "library-scrolled.png")
+    with page.expect_response(lambda r: "/api/library?" in r.url) as answer:
+        panel.get_by_role("button", name="Refresh the list").click()
+    assert answer.value.ok
+    expect(panel.get_by_role("button", name="Refresh the list")).to_be_enabled()
+    panel.get_by_role("button", name="Open the search").click()
+    page.keyboard.type("note 07")
+    expect(panel.get_by_role("list", name="Found in the Library").get_by_role("listitem")).to_have_count(1)
+    page.wait_for_timeout(350)
+    page.screenshot(path=SHOTS / "library-searching.png")
+    box, turn = panel.get_by_label("Search the Library").bounding_box(), panel.get_by_role("button", name="Refresh the list").bounding_box()
+    assert box["x"] + box["width"] <= turn["x"] and turn["x"] + turn["width"] < panel.bounding_box()["x"] + panel.bounding_box()["width"]
+    assert panel.locator(".library-top").evaluate("e => getComputedStyle(e).backgroundColor") == panel.evaluate("e => getComputedStyle(e).backgroundColor")

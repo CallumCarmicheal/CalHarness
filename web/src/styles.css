@@ -410,6 +410,20 @@ dl { display: grid; gap: 7px; margin: 0; }
 .library-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .library-bar button:not(.icon-button) { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: var(--small); }
 .library-bar > .link { margin-left: auto; }
+/* Stays while the list scrolls. The search grows over the buttons beside it. */
+.library-page { container-type: inline-size; background: inherit; } /* For the header above the list, which must not let it shine through. */
+.library-top { position: sticky; top: -8px; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: -8px -18px 0; padding: 8px 18px; background: inherit; }
+.library-top > .library-bar { flex-wrap: nowrap; gap: 4px; }
+.library-search { display: flex; flex: 0.0001 1 0; align-items: center; min-width: 32px; transition: flex-grow 0.22s ease; }
+.library-search input { flex: 1; min-width: 0; padding-block: 5px; }
+.library-acts { display: flex; flex: 1 1 0; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; transition: flex-grow 0.22s ease, opacity 0.15s; }
+.library-acts button { flex: none; }
+.searching > .library-search { flex-grow: 1; }
+.searching > .library-acts { flex-grow: 0.0001; opacity: 0; }
+.turning svg { animation: turning 0.7s linear infinite; }
+@keyframes turning { to { rotate: 360deg; } }
+@container (max-width: 400px) { .library-acts button span { display: none; } }
+@media (prefers-reduced-motion: reduce) { .library-search, .library-acts { transition: none; } .turning svg { animation: none; } }
 .library-tools { display: flex; margin-left: auto; }
 .library-new { display: flex; gap: 7px; }
 .library-new input { flex: 1; min-width: 0; }

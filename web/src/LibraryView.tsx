@@ -47,7 +47,8 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
   const api = useMemo(() => about(workspace.id), [workspace.id]);
   const [all, setAll] = useState<All | null>(null);
   const [folder, setFolder] = useState("");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(""), [searching, setSearching] = useState(false);
+  const [fresh, setFresh] = useState(false), [again, setAgain] = useState(0); // The list is asked for again.
   const [found, setFound] = useState<{ query: string; hits: Hit[]; more: boolean } | null>(null);
   const [gone, setGone] = useState(false);
   const [asking, setAsking] = useState<"folder" | "text" | null>(null);
@@ -63,6 +64,7 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
 
   const load = useCallback(() => api<All>("GET", "/library").then(setAll, (e: Error) => onError(e.message)), [api, onError]);
   useEffect(() => { void load(); }, [load, stamp]);
+  const refresh = () => { setFresh(true); setAgain((n) => n + 1); void Promise.all([load(), new Promise((done) => setTimeout(done, 500))]).then(() => setFresh(false)); }; // Long enough to see that something happened.
   // Descriptions come in one by one, also while nobody does anything.
   const left = useRef(-1);
   useEffect(() => {
@@ -87,7 +89,7 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
     const timer = setTimeout(() => void api<{ found: Hit[]; more: boolean }>("GET", `/library/search?q=${encodeURIComponent(words)}`)
       .then((r) => { if (!late) setFound({ query: words, hits: r.found, more: r.more }); }, (e: Error) => onError(e.message)), 180);
     return () => { late = true; clearTimeout(timer); };
-  }, [api, words, stamp, onError]);
+  }, [api, words, stamp, again, onError]);
 
   /** Does it, then shows how things are now. */
   const act = async (work: Promise<unknown>) => {
@@ -228,13 +230,28 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
   const off = chat?.overrides.knowledge_off ?? [];
   return (
     <div className={`page library-page ${over ? "over" : ""}`} {...drop}>
-      <input type="search" aria-label="Search the Library" placeholder="Search names, tags and contents" value={query} onChange={(e) => setQuery(e.target.value)} />
-      <div className="library-bar">
-        <button type="button" onClick={() => picker.current!.click()}><Icon name="upload" size={14} />Add files</button>
-        <button type="button" onClick={() => setAsking("text")}><Icon name="plus" size={14} />Text</button>
-        <button type="button" onClick={() => setAsking("folder")}><Icon name="folder" size={14} />Folder</button>
-        <button type="button" className="link" onClick={() => setGone(true)}>Deleted{all.deleted.length ? ` (${all.deleted.length})` : ""}</button>
-        <input ref={picker} type="file" multiple hidden aria-label="Files for the Library" onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+      <div className="library-top">
+        <div className={`library-bar ${searching ? "searching" : ""}`}>
+          <div className="library-search">
+            <IconButton icon="search" size={16} label={searching ? "Close the search" : "Search the Library"} aria-expanded={searching} aria-label={searching ? "Close the search" : "Open the search"} onClick={() => { setSearching(!searching); setQuery(""); }} />
+            {searching && <input type="search" autoFocus aria-label="Search the Library" placeholder="Search names, tags and contents" value={query} onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setSearching(false); setQuery(""); } }} />}
+          </div>
+          <div className="library-acts" inert={searching}>
+            <button type="button" aria-label="Add files" data-hint="Add files to this folder" onClick={() => picker.current!.click()}><Icon name="upload" size={14} /><span>Add files</span></button>
+            <button type="button" aria-label="Text" data-hint="Write a new text" onClick={() => setAsking("text")}><Icon name="plus" size={14} /><span>Text</span></button>
+            <button type="button" aria-label="Folder" data-hint="Make a new folder" onClick={() => setAsking("folder")}><Icon name="folder" size={14} /><span>Folder</span></button>
+          </div>
+          <IconButton icon="retry" size={16} label="Refresh the list" className={fresh ? "turning" : ""} disabled={fresh} onClick={refresh} />
+          <IconButton icon="trash" size={16} label={`Deleted${all.deleted.length ? ` (${all.deleted.length})` : ""}`} onClick={() => setGone(true)} />
+          <input ref={picker} type="file" multiple hidden aria-label="Files for the Library" onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+        </div>
+        {!words && !!trail.length && (
+          <nav className="library-trail" aria-label="Folder">
+            <button type="button" className="link" onClick={() => setFolder("")}>Library</button>
+            {trail.map((name, n) => <span key={n}><Icon name="right" size={11} />{n === trail.length - 1 ? <b>{name}</b> : <button type="button" className="link" onClick={() => setFolder(trail.slice(0, n + 1).join("/"))}>{name}</button>}</span>)}
+          </nav>
+        )}
       </div>
       {asking && (
         <form className="library-new" onSubmit={(e) => {
@@ -250,12 +267,6 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
         </form>
       )}
       {busy > 0 && <p className="hint" role="status">Adding {plural(busy, "file")}…</p>}
-      {!words && !!trail.length && (
-        <nav className="library-trail" aria-label="Folder">
-          <button type="button" className="link" onClick={() => setFolder("")}>Library</button>
-          {trail.map((name, n) => <span key={n}><Icon name="right" size={11} />{n === trail.length - 1 ? <b>{name}</b> : <button type="button" className="link" onClick={() => setFolder(trail.slice(0, n + 1).join("/"))}>{name}</button>}</span>)}
-        </nav>
-      )}
       {!words && !!here && (above ? <p className="hint">This is in the Knowledge Base {above.path}.</p> : (
         <section className={`knowledge ${base ? "on" : ""}`} aria-label="Knowledge Base">
           <Switch label="Knowledge Base" hint={base ? undefined : "The model can then search the texts in this folder, and looks here first."} checked={!!base} onChange={(on) => mark({ on })} />
