@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { api } from "./api";
 import { Area, Input } from "./fields";
 import { Flags } from "./Access";
+import { atLeast, useMe, WorkspacePassword } from "./Users";
 import { Icon } from "./icons";
 import { MountDialog } from "./MountDialog";
 import type { Chat, Workspace } from "./types";
@@ -39,6 +40,7 @@ export function WorkspaceDialog({ workspace, general, onWorkspaces, onConfirm, o
 }) {
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
+  const { computer } = useMe(), own = workspace.level === "own";
   const attempt = (method: string, path: string, body?: unknown) =>
     api<{ workspaces: Workspace[] }>(method, path, body).then((r) => { onWorkspaces(r.workspaces); setError(""); return ""; }, (e: Error) => e.message);
   const now = (method: string, path: string, body?: unknown) => void attempt(method, path, body).then(setError);
@@ -46,7 +48,7 @@ export function WorkspaceDialog({ workspace, general, onWorkspaces, onConfirm, o
     <Dialog title="Workspace" className="workspace-dialog" wide onClose={onClose}>
       {error && <p className="outcome error" role="alert">{error}</p>}
       <Field label="Name"><Input maxLength={100} value={workspace.name} onSave={(name) => now("PATCH", `/workspaces/${workspace.id}`, { name })} /></Field>
-      <Group title="Mounts" icon="disk" about="Folders of this computer that the model can work in. Only chats of this workspace can use them.">
+      {own && computer && <Group title="Mounts" icon="disk" about="Folders of this computer that the model can work in. Only chats of this workspace can use them.">
         {workspace.mounts.length > 0 && (
           <ul className="mounts">
             {workspace.mounts.map((m) => (
@@ -64,13 +66,14 @@ export function WorkspaceDialog({ workspace, general, onWorkspaces, onConfirm, o
         {workspace.mounts.length > 0 ? <p className="hint">Each chat keeps the access it started with. Change it for one chat below its message box.</p> : <p className="hint">None yet.</p>}
         <button type="button" onClick={() => setAdding(true)}><Icon name="plus" size={14} />Add a mount</button>
         {workspace.mounts.some((m) => m.access.includes("x")) && <p className="hint">You are asked about every command. A command can reach everything on this computer that you can, not only this folder.</p>}
-      </Group>
+      </Group>}
       <Group title="System prompt" icon="text" about="For all chats of this workspace, in place of the general one.">
         {workspace.system_prompt === null ? <button type="button" onClick={() => now("PATCH", `/workspaces/${workspace.id}`, { system_prompt: general })}>Give it its own</button> : <>
           <Area aria-label="System prompt of this workspace" rows={6} value={workspace.system_prompt} onSave={(system_prompt) => now("PATCH", `/workspaces/${workspace.id}`, { system_prompt })} />
           <button type="button" className="link" onClick={() => now("PATCH", `/workspaces/${workspace.id}`, { system_prompt: null })}>Use the general one</button></>}
       </Group>
-      {workspace.id !== FIRST && <footer><button type="button" className="danger" onClick={() => onConfirm({
+      {own && <WorkspacePassword workspace={workspace} onSaved={() => now("GET", "/workspaces")} />}
+      {workspace.id !== FIRST && own && <footer><button type="button" className="danger" onClick={() => onConfirm({
         title: `Remove ${workspace.name}?`, action: "Remove", text: "Its chats are kept and move to the first workspace. Nothing in its mounts on this computer changes.",
         run: () => void attempt("DELETE", `/workspaces/${workspace.id}`).then((problem) => (problem ? setError(problem) : onRemoved())),
       })}>Remove this workspace</button></footer>}
@@ -88,7 +91,7 @@ export function MoveDialog({ chat, workspaces, onMove, onClose }: { chat: Chat; 
   return (
     <Dialog title={`Move “${chat.title}”`} onClose={onClose}>
       <ul className="places">
-        {workspaces.map((w) => {
+        {workspaces.filter((w) => !w.locked && atLeast(w.level, "full")).map((w) => {
           const below = (mount: string | null, parent: string | null, deep: number): ReactNode[] => w.folders.filter((f) => f.mount_id === mount && f.parent_id === parent)
             .flatMap((f) => [row(f.id, f.name, "folder", deep, { workspace_id: w.id, mount_id: mount, folder_id: f.id }), ...below(mount, f.id, deep + 1)]);
           return [row(w.id, w.name, "chats", 0, { workspace_id: w.id }), ...below(null, null, 1), ...w.mounts.flatMap((m) => [row(m.id, m.name, "disk", 1, { workspace_id: w.id, mount_id: m.id }), ...below(m.id, null, 2)])];

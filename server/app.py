@@ -28,7 +28,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, chat_tools, context, judge, library, lmstudio_chat, mcp_config, media, models, outbox, store, temporary, transfer, variables, workspaces
+from . import attachments, chat_tools, context, judge, library, lmstudio_chat, mcp_config, media, models, outbox, store, temporary, transfer, users, variables, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -63,6 +63,13 @@ SAMPLING_RANGES = {
 WHOLE = {"top_k", "max_tokens", "seed"}
 SAMPLING_TYPES = {"stop": (str, list)}  # The others are numbers.
 RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "attach_limit": (attachments.START, attachments.TEXT_LIMIT), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95), "answer_limit": (0, 86_400)}
+
+
+def may_open(who: users.Who, access: Any, body: dict[str, Any]) -> None:
+    """What a chat may do on this computer is only for those to change who may use it. Its owner may be the next one to write in it."""
+    own = body.get("overrides") if isinstance(body.get("overrides"), dict) else {}
+    if (access or "servers" in body or own.keys() & {"approval", "tool_policy"}) and not who.computer:
+        raise users.Forbidden("You may not use the files of this computer. The person who runs CalHarness can allow it.")
 
 
 async def body_of(request: Request) -> dict[str, Any]:
@@ -130,6 +137,8 @@ class Api:
         self.library = LibraryApi(self.db, config, body_of, self.tidy)
         self.workspaces = workspaces.WorkspacesApi(self.db, body_of)
         self.models = models.Models(self.agent, body_of)
+        self.users = users.Users(self.db, body_of, config.port)
+        self.outbox.who = lambda id: self.users.who(id or users.FIRST)
         self.drafts: Counter[str] = Counter()  # Images that were added to a message which is not sent yet.
 
     # --- files nothing uses any more --------------------------------------
@@ -194,8 +203,12 @@ class Api:
     async def get_settings(self, request: Request) -> Response:
         return JSONResponse(self._shown(await self.db.run(store.get_settings)))
 
-    @staticmethod
-    def _shown(settings: dict[str, Any]) -> dict[str, Any]:
+    def _shown(self, settings: dict[str, Any]) -> dict[str, Any]:
+        who = users.current()
+        if who.id != users.FIRST and (own := self.users.rows[who.id]["appearance"]):
+            settings = {**settings, "appearance": json.loads(own)}
+        if not who.admin:  # Nothing about the computer of someone else.
+            return {**settings, **dict.fromkeys((*HIDDEN, "judge_url", "judge_rules"), ""), "image_folders": []}
         return {**settings, **{k: mcp_config.MASK if settings[k] else "" for k in HIDDEN}}
 
     async def patch_settings(self, request: Request) -> Response:
@@ -224,6 +237,13 @@ class Api:
             raise HTTPException(400, "The time to answer must be a whole number of seconds up to one day")
         if len(json.dumps(body.get("appearance"))) > 200_000:
             raise HTTPException(400, "The appearance settings are too large")
+        if (who := users.current()).id != users.FIRST:
+            if body.keys() - {"appearance"} and not who.admin:
+                raise users.Forbidden("Only the person who runs CalHarness can change this setting.")
+            if "appearance" in body:
+                if not isinstance(body["appearance"], dict):
+                    raise HTTPException(400, "Wrong type for appearance")
+                await self.users.appearance(who, body.pop("appearance"))
         for key in HIDDEN:
             if body.get(key) == mcp_config.MASK:
                 del body[key]  # Left as it was.
@@ -258,7 +278,8 @@ class Api:
 
     async def list_chats(self, request: Request) -> Response:
         saved, in_memory = await self.db.run_both(store.list_chats)
-        chats = [*(c for c in in_memory if c["temporary"] == "chat"), *saved]
+        who = users.current()
+        chats = await self.db.run(lambda c: users.Access(c, who).all([*(chat for chat in in_memory if chat["temporary"] == "chat"), *saved]))
         return JSONResponse([
             {**c, "running": c["id"] in self.agent.runs, "needs_answer": bool(waits := self.agent.waits_for(c["id"])), "waits_for": waits} for c in chats
         ])
@@ -266,10 +287,16 @@ class Api:
     async def create_chat(self, request: Request) -> Response:
         body = await body_of(request)
         ghost, place, access = body.pop("temporary", False) is True, workspaces.take(body), body.pop("access", {})
+        who = users.current()
 
         def work(c):
+            if not any(place.values()):
+                place["workspace_id"] = users.Access(c, who).home()
+            workspaces.may_put(c, who, place)
             chat = temporary.create(c, body) if ghost else store.create_chat(c, **body)
+            c.execute("UPDATE chats SET made_by = ? WHERE id = ?", (who.id, chat["id"]))
             workspaces.put(c, chat["id"], place)
+            may_open(who, access, body)
             workspaces.start_access(c, chat["id"])
             workspaces.set_access(c, chat["id"], access)
             return store.get_chat(c, chat["id"])
@@ -287,7 +314,8 @@ class Api:
         if not path:
             raise store.Invalid("This chat has no messages yet. Ask in the chat itself.")
         with unsaved():
-            aside = await self.db.run(temporary.aside, chat, path)
+            aside, who = await self.db.run(temporary.aside, chat, path), users.current()
+            await self.db.run(lambda c: c.execute("UPDATE chats SET made_by = ? WHERE id = ?", (who.id, aside["id"])) and None)
             old = (await self.db.run(temporary.asides))[:-temporary.ASIDES]
             for id in old:
                 if id not in self.agent.runs:
@@ -303,6 +331,8 @@ class Api:
             self.agent.ensure_idle(chat_id)
             if not await self.db.is_unsaved(chat_id):
                 raise store.Invalid("This chat is saved already")
+            who = users.current()
+            await self.db.run(lambda c: workspaces.may_put(c, who, {k: store.get_chat(c, chat_id)[k] for k in workspaces.KEYS}))
             await self.agent.background.give_up(chat_id)
             self.agent.background.stop(chat_id)
             with unsaved():
@@ -312,7 +342,7 @@ class Api:
                 await self.db.run(temporary.keep, chat_id)
         with unsaved(False):
             for id in (chat_id, *agents):
-                await self.db.run(library.adopt_chat, self.config.library_dir, self.config.media_dir, id)
+                await self.db.run(lambda c, id=id: library.belongs_here(c, id) and library.adopt_chat(c, self.config.library_dir, self.config.media_dir, id))
             await self.agent.publish_state(chat_id)
             return JSONResponse(await self.db.run(store.get_chat, chat_id))
 
@@ -321,10 +351,13 @@ class Api:
 
     async def patch_chat(self, request: Request) -> Response:
         chat_id, body = request.path_params["id"], await body_of(request)
-        place, access = workspaces.take(body), body.pop("access", {})
+        place, access, who = workspaces.take(body), body.pop("access", {}), users.current()
         check_chat(body)
 
         def work(c):
+            if place:
+                workspaces.may_put(c, who, place, chat_id)
+            may_open(who, access, body)
             store.update_chat(c, chat_id, body)
             workspaces.put(c, chat_id, place)
             workspaces.set_access(c, chat_id, access) if access else None
@@ -413,7 +446,13 @@ class Api:
     # --- search, files in and out -----------------------------------------
 
     async def search(self, request: Request) -> Response:
-        return JSONResponse(await self.db.run(search, request.query_params.get("q", "")[:200], request.query_params.get("workspace", "")))
+        words, where, who = request.query_params.get("q", "")[:200], request.query_params.get("workspace", ""), users.current()
+
+        def work(c):
+            access = users.Access(c, who)
+            return [hit for hit in search(c, words, where) if access.seen(store.get_chat(c, hit["chat_id"]))]
+
+        return JSONResponse(await self.db.run(work))
 
     async def attach(self, request: Request) -> Response:
         body = await body_of(request)
@@ -466,7 +505,7 @@ class Api:
 
     async def import_chat(self, request: Request) -> Response:
         """A chat exported from here, or a conversation of LM Studio."""
-        data = await body_of(request)
+        data, who = await body_of(request), users.current()
 
         def read():
             given = lmstudio_chat.convert(data, transfer.FORMAT, transfer.VERSION)[0] if lmstudio_chat.is_one(data) else data
@@ -474,8 +513,9 @@ class Api:
 
         def save(c, *given):
             chat = transfer.save(c, *given)
-            library.adopt_chat(c, self.config.library_dir, self.config.media_dir, chat["id"])
-            workspaces.start_access(c, chat["id"])
+            workspaces.put(c, chat["id"], {"workspace_id": users.Access(c, who).home()})
+            if who.id == users.FIRST:
+                library.adopt_chat(c, self.config.library_dir, self.config.media_dir, chat["id"])
             return store.get_chat(c, chat["id"])
 
         return JSONResponse(await self.db.run(save, *await asyncio.to_thread(read)), status_code=201)
@@ -484,8 +524,20 @@ class Api:
         chat_id = request.path_params["id"]
         await self.db.run(store.get_chat, chat_id)
 
+        who = users.current()
+
         async def stream():
+            looked = time.monotonic()
             async for event in self.agent.subscribe(chat_id):
+                if time.monotonic() - looked > 2:  # It may not be shared any more, or its workspace was locked.
+                    looked = time.monotonic()
+                    try:
+                        if not self.users.still(who):
+                            return
+                        if event["type"] != "deleted":
+                            await self.db.run(lambda c: users.Access(c, who).need("chat", chat_id, users.READ))
+                    except (users.Locked, store.NotFound):
+                        return
                 yield {"data": json.dumps(event, ensure_ascii=False)}
 
         return EventSourceResponse(stream(), ping=15)
@@ -602,7 +654,10 @@ class Api:
         chat = store.get_chat(c, chat_id)
         if chat["temporary"] == "aside" and parent == chat["starts_after"]:
             parts.append({"type": "context", "text": temporary.NOTE, "quiet": True})
-        if not chat["temporary"]:
+        if not library.belongs_here(c, chat_id):
+            if any(f["type"] == "file" and len(f.get("text", "")) > store.settings_for(c, chat_id)["attach_limit"] for f in files):
+                raise store.Invalid("This text is too long. Long texts need the Library, which only the person who runs CalHarness has for now.")
+        elif not chat["temporary"]:
             library.adopt(c, self.config.library_dir, self.config.media_dir, files, chat_id)
             files = library.shortened(c, files, chat_id)
         user = store.add_message(c, chat_id, parent, "user", [*parts, *files, *([{"type": "text", "text": text}] if text.strip() else [])])
@@ -760,7 +815,14 @@ class Api:
         return JSONResponse({"ok": True})
 
     async def branch(self, request: Request) -> Response:
-        return JSONResponse(await self.db.run(store.branch_chat, request.path_params["id"]), status_code=201)
+        id, who = request.path_params["id"], users.current()
+
+        def work(c):
+            chat = store.get_chat(c, store.get_message(c, id)["chat_id"])
+            workspaces.may_put(c, who, {k: chat[k] for k in workspaces.KEYS})
+            return store.branch_chat(c, id)
+
+        return JSONResponse(await self.db.run(work), status_code=201)
 
     async def delete_message(self, request: Request) -> Response:
         message_id = request.path_params["id"]
@@ -781,13 +843,31 @@ class Api:
             raise HTTPException(400, "The arguments must be one JSON object")
         if not isinstance(reason, str) or len(reason) > 2000:
             raise HTTPException(400, "The reason must be text of at most 2,000 characters")
+        await self._may_decide(request.path_params["id"], body)
         await self.agent.decide(request.path_params["id"], text_of(body, "call_id"), body["decision"], args, reason.strip(), body.get("answers"))
         return JSONResponse({"ok": True})
+
+    async def _may_decide(self, chat_id: str, body: dict[str, Any]) -> None:
+        """Anyone who may use the chat can say no, or yes once. What lasts is up to those who may change it, and the computer to those who may use it."""
+        who, decision, given = users.current(), body["decision"], body.get("answers") if isinstance(body.get("answers"), dict) else {}
+        if decision in ("deny", "hold"):
+            return
+        part = next((p for p in getattr(self.agent.runs.get(chat_id), "parts", []) if p.get("call_id") == body.get("call_id")), None)
+        if part and not who.may_use(part["server"]):
+            raise users.Forbidden("You may not allow this, because it uses files or programs of this computer. You can only deny it.")
+        lasting = given.get("access") if part and (part.get("ask") or {}).get("kind") != "question" else None
+        if (decision in ("always", "always_server") or lasting == "always") and not who.admin:
+            raise users.Forbidden("Only the person who runs CalHarness can allow this in every chat.")
+        if decision == "always_chat" or lasting == "chat":
+            await self.db.run(lambda c: users.Access(c, who).need("chat", chat_id, users.FULL))
 
     # --- tool servers -----------------------------------------------------
 
     async def list_servers(self, request: Request) -> Response:
-        return JSONResponse(await self.sources.describe())
+        found = await self.sources.describe()
+        if not (who := users.current()).admin:  # Not how they are started.
+            found = {**found, "file": "", "problem": "", "servers": [{**s, "config": None, "output": "", "error": ""} for s in found["servers"] if who.may_use(s["id"])]}
+        return JSONResponse(found)
 
     async def add_servers(self, request: Request) -> Response:
         """Adds pasted JSON. Refuses names that exist, so nothing is replaced by accident."""
@@ -967,7 +1047,17 @@ class Api:
         return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
     async def local_image(self, request: Request) -> Response:
-        folders = await self.db.run(store.image_folders)  # The page does not say which chat it is for.
+        who = users.current()
+
+        def read(c):
+            """The page does not say which chat it is for."""
+            if self.users.alone:
+                return store.image_folders(c)
+            access = users.Access(c, who)
+            mine = [r["path"] for r in c.execute("SELECT * FROM mounts") if access.workspace(r["workspace_id"]) and "r" in r["access"]]
+            return [*(store.get_settings(c)["image_folders"] if who.admin else []), *mine]
+
+        folders = await self.db.run(read)
         try:
             path, kind = await asyncio.to_thread(find_image, request.query_params.get("path", ""), folders)
         except Refused as error:
@@ -1001,7 +1091,8 @@ class Api:
         return FileResponse(path, headers={"Cache-Control": cache})
 
     def routes(self) -> list[Route]:
-        return [
+        return self.users.guard([
+            *self.users.routes(),
             Route("/", self.index),
             Route("/live", self.live),
             Route("/api/status", self.status),
@@ -1071,7 +1162,7 @@ class Api:
             Route("/api/local-image", self.local_image),
             *self.library.routes(),
             Route("/{path:path}", self.asset),
-        ]
+        ])
 
 
 class WhereItLives:
@@ -1104,6 +1195,7 @@ def create_app(config: Config) -> Starlette:
     @asynccontextmanager
     async def lifespan(app: Starlette):
         await api.db.open()
+        await api.users.load()
         await api.db.run(store.mark_interrupted)
         await api.db.run(store.forget_folders)
         await api.db.run(first_library, config)
@@ -1131,9 +1223,9 @@ def create_app(config: Config) -> Starlette:
             await api.llm.close()
             await api.db.close()
 
-    def failure(status: int):
+    def failure(status: int, text: str = ""):
         async def handle(request: Request, error: Exception) -> Response:
-            return JSONResponse({"error": str(error)}, status_code=status)
+            return JSONResponse({"error": text or str(error)}, status_code=status)
         return handle
 
     async def http_error(request: Request, error: HTTPException) -> Response:
@@ -1141,9 +1233,9 @@ def create_app(config: Config) -> Starlette:
 
     app = Starlette(
         routes=api.routes(),
-        middleware=[Middleware(LocalOnly, port=config.port), Middleware(WhereItLives, db=api.db)],
+        middleware=[Middleware(LocalOnly, port=config.port), Middleware(users.WhoIsThere, users=api.users), Middleware(WhereItLives, db=api.db)],
         exception_handlers={
-            store.NotFound: failure(404), store.Invalid: failure(400), ConfigError: failure(400), PluginError: failure(400),
+            store.NotFound: failure(404), store.Invalid: failure(400), users.SignIn: failure(401, "Sign in first"), users.Forbidden: failure(403), users.Locked: failure(423), ConfigError: failure(400), PluginError: failure(400),
             attachments.Rejected: failure(400), transfer.BadFile: failure(400), Busy: failure(409), LLMError: failure(502), HTTPException: http_error,
         },
         lifespan=lifespan,
@@ -1155,7 +1247,7 @@ def create_app(config: Config) -> Starlette:
 
 def already_running(url: str) -> bool:
     try:
-        return httpx2.get(f"{url}/api/settings", timeout=2, trust_env=False).status_code == 200
+        return httpx2.get(f"{url}/api/me", timeout=2, trust_env=False).status_code == 200
     except httpx2.HTTPError:
         return False
 

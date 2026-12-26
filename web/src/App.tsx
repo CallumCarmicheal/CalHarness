@@ -24,6 +24,7 @@ import { ChatView, MonitorSettings, SettingsGroups } from "./SettingsViews";
 import { THEMES } from "./themes";
 import { setSystemCurrency } from "./money";
 import { AccessButton, ApprovalButton } from "./Access";
+import { atLeast, ShareDialog, Unlock, useMe } from "./Users";
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
 import { QueueBar, QueuePanel } from "./QueueView";
@@ -85,7 +86,8 @@ export function App() {
   /** What the next new chat may do in the mounts, where that differs from them. */
   const [newApproval, setNewApproval] = useState<"ask" | "auto" | null>(null);
   const [newAccess, setNewAccess] = useState<Record<string, string>>({});
-  const [placing, setPlacing] = useState<{ title: string; start?: string; action: string; save: (name: string) => void } | "settings" | "mount" | { chat: Chat } | null>(null);
+  const [placing, setPlacing] = useState<{ title: string; start?: string; action: string; save: (name: string) => void } | "settings" | "mount" | { chat: Chat } | { share: "workspace" | "folder" | "chat"; id: string; name: string } | null>(null);
+  const me = useMe();
   const [status, setStatus] = useState<Status | null>(null);
   const [newModel, setNewModel] = useState("");
   /** The next new chat is not saved. */
@@ -157,6 +159,7 @@ export function App() {
     const mine = ++newest.current;
     api<Chat[]>("GET", "/chats").then((list) => { if (mine === newest.current) setChats(list); }, () => {});
   }, []);
+  const loadWorkspaces = useCallback(() => { api<{ workspaces: Workspace[] }>("GET", "/workspaces").then((r) => setWorkspaces(r.workspaces), () => {}); }, []);
   const loadStatus = useCallback(() => { api<Status>("GET", "/status").then((s) => { setSystemCurrency(s.currency ?? ""); setStatus(s); }, () => {}); }, []);
 
   const { state, online, visible } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); } });
@@ -181,7 +184,7 @@ export function App() {
     const timer = setInterval(() => !document.hidden && loadStatus(), status?.connected ? 15000 : 5000);
     return () => clearInterval(timer);
   }, [loadStatus, status?.connected]);
-  useEffect(() => { api<PluginList>("GET", "/plugins").then(setPlugins, () => {}); api<{ workspaces: Workspace[] }>("GET", "/workspaces").then((r) => setWorkspaces(r.workspaces), () => {}); }, []);
+  useEffect(() => { api<PluginList>("GET", "/plugins").then(setPlugins, () => {}); loadWorkspaces(); }, [loadWorkspaces]);
   // A window made narrow puts away what would lie over the chat, and a wider one brings it back.
   const putAway = useRef({ sidebar: false, view: null as View | "visual" | null });
   const isOpen = useRef({ sidebarOpen, view });
@@ -309,7 +312,7 @@ export function App() {
     setMark(null);
     try {
       let id = chatId;
-      if (!id) id = (await api<Chat>("POST", "/chats", { ...(newModel ? { model: newModel } : {}), ...(temporary ? { temporary } : {}), ...(workspace ? { workspace_id: workspace.id } : {}), ...newPlace, access: newAccess, ...(newApproval ? { overrides: { approval: newApproval } } : {}) })).id;
+      if (!id) id = (await api<Chat>("POST", "/chats", { ...(newModel ? { model: newModel } : {}), ...(temporary ? { temporary } : {}), ...(workspace ? { workspace_id: workspace.id } : {}), ...newPlace, ...(me.computer ? { access: newAccess } : {}), ...(newApproval ? { overrides: { approval: newApproval } } : {}) })).id;
       await api("POST", `/chats/${id}/send`, { text, context, attachments, queue });
       if (!chatId) open(id);
       return true;
@@ -499,7 +502,12 @@ export function App() {
   const placed = (method: string, path: string, body?: unknown) => api<{ workspaces: Workspace[]; id?: string }>(method, path, body).then((r) => { setWorkspaces(r.workspaces); return r.id; });
   const chooseWorkspace = (id: string) => { if (id !== workspace?.id) { open(null); setWorkspaceId(id); } };
   const moveChat = (c: Chat, where: Where) => void attempt(api("PATCH", `/chats/${c.id}`, where).then(loadChats));
+  /** What this user may do here: with the open chat, or in the place where a new one would go. */
+  const levelHere = chatId ? chats.find((c) => c.id === chatId)?.level : newPlace?.folder_id ? workspace?.folders.find((f) => f.id === newPlace.folder_id)?.level : workspace?.level;
+  const mayWrite = atLeast(levelHere, chatId ? "interact" : "full"), mayChange = atLeast(levelHere, "full");
   const places = {
+    share: (share: "workspace" | "folder" | "chat", id: string, name: string) => setPlacing({ share, id, name }),
+    lock: () => void attempt(api("POST", `/workspaces/${workspace!.id}/lock`).then(() => { open(null); loadWorkspaces(); loadChats(); })),
     choose: chooseWorkspace, move: moveChat, unmountChat: (c: Chat) => moveChat(c, { workspace_id: c.workspace_id, mount_id: null, folder_id: null }), moveTo: (chat: Chat) => setPlacing({ chat }), settings: () => setPlacing("settings"), mount: () => setPlacing("mount"),
     explore: (m: Mount) => void attempt(api("POST", `/mounts/${m.id}/open`)),
     copyPath: (m: Mount) => void navigator.clipboard.writeText(m.path).then(() => setNotice("Copied"), () => setNotice(m.path)),
@@ -629,14 +637,15 @@ export function App() {
               </>
             )}
             <h1>{state?.chat.title ?? (loading ? "" : temporary ? "New temporary chat" : "New chat")}</h1>
-            {nowAt && !mother && <button type="button" className="from-chat" title={state ? "Move this chat" : "Where the new chat goes. Click to sort it nowhere."} onClick={() => (state ? setPlacing({ chat: state.chat }) : setNewPlace(null))}><Icon name={(state ? state.chat : newPlace)?.mount_id ? "disk" : "folder"} size={14} /><span>{nowAt}</span></button>}
+            {nowAt && !mother && <button type="button" className="from-chat" title={state ? "Move this chat" : "Where the new chat goes. Click to sort it nowhere."} onClick={() => (state ? mayChange && setPlacing({ chat: state.chat }) : setNewPlace(null))}><Icon name={(state ? state.chat : newPlace)?.mount_id ? "disk" : "folder"} size={14} /><span>{nowAt}</span></button>}
             {mother && <button type="button" className="from-chat" title="An agent that works for this chat" onClick={() => open(mother.id)}><Icon name="robot" size={14} /><span>Agent of {mother.title}</span></button>}
             {state?.chat.temporary && <span className="unsaved" title="This chat is gone when CalHarness closes"><Icon name="ghost" size={14} />Not saved<button type="button" disabled={running} onClick={() => void keepChat(state.chat.id)}>Keep</button></span>}
             {!chatId && <IconButton icon="ghost" size={17} label="Temporary chat, not saved" className="ghost" aria-pressed={temporary} onClick={() => { setTemporary(!temporary); document.getElementById("composer")?.focus(); }} />}
             {state && <Menu icon="more" label="Chat menu" size={18} items={[
               { label: "What the model sees", icon: "eye", onSelect: () => setDialog("context") },
-              { label: "Regenerate smart title", icon: "retry", onSelect: () => setRetitling(state.chat) },
-              { label: "Move to…", icon: "folder", disabled: !!mother, onSelect: () => setPlacing({ chat: state.chat }) },
+              ...(!me.alone && levelHere === "own" && !state.chat.temporary ? [{ label: "Share…", icon: "user" as const, onSelect: () => setPlacing({ share: "chat", id: state.chat.id, name: state.chat.title }) }] : []),
+              { label: "Regenerate smart title", icon: "retry", disabled: !mayChange, onSelect: () => setRetitling(state.chat) },
+              { label: "Move to…", icon: "folder", disabled: !!mother || !mayChange, onSelect: () => setPlacing({ chat: state.chat }) },
               "line",
               { label: "Export as Markdown, to read", icon: "save", onSelect: () => exportChat(state.chat.id, "md") },
               { label: "Export as JSON, to import again", icon: "save", onSelect: () => exportChat(state.chat.id, "json") },
@@ -644,7 +653,7 @@ export function App() {
           </header>
       <main>
         <ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
-        <div className="conversation">
+        <div className={`conversation ${mayWrite ? "" : "only-read"} ${mayChange ? "" : "no-change"}`}>
           {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}
           {online && status && !status.connected && (
             <div className="banner" role="status">{status.error} <button type="button" onClick={loadStatus}>Check again</button></div>
@@ -672,7 +681,7 @@ export function App() {
               {!running && !!path.at(-1)?.suggestions?.length && editing !== path.at(-1)!.id && (
                 <Suggestions items={path.at(-1)!.suggestions!} onSend={(text) => void send(text, [])} onEdit={composerText} />
               )}
-              {!path.length && !loading && (
+              {!chatId && workspace?.locked ? <Unlock key={workspace.id} workspace={workspace} onOpen={() => { loadWorkspaces(); loadChats(); }} /> : !path.length && !loading && (
                 <Welcome temporary={temporary} chats={chats.filter((c) => !workspace || c.workspace_id === workspace.id)} model={status?.connected ? activeModel : undefined} onPick={composerText} onOpen={(id) => void openHit(id)} />
               )}
             </div>
@@ -685,13 +694,13 @@ export function App() {
             )}
             {state && plan && <PlanBar plan={plan} running={running} />}
             {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
-            <Composer commands={commands} onChatText={importText} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
+            {!mayWrite || (!chatId && workspace?.locked) ? <p className="no-writing">{workspace?.locked ? "" : chatId ? "You can read this chat, but not write in it." : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}</p> : <Composer commands={commands} onChatText={importText} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
               sendKey={look.sendKey} size={sizeNow} blind={activeModel?.vision === false}>
-              <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus} onManage={() => setManaging(true)}
-                onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />
-              <AccessButton workspace={workspace} chat={state?.chat ?? null} home={(state ? state.chat.mount_id : newPlace?.mount_id) ?? null} chosen={newAccess} onSettings={() => setPlacing("settings")}
-                onChange={(mount, access) => (chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { access: { [mount]: access } })) : setNewAccess((old) => ({ ...old, [mount]: access })))} />
-              {settings && <ApprovalButton value={state ? state.chat.overrides.approval ?? settings.approval : newApproval ?? settings.approval} onSettings={() => openSettings("Approval of tool calls")}
+              {mayChange && <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus} onManage={() => setManaging(true)}
+                onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />}
+              {mayChange && me.computer && <AccessButton workspace={workspace} chat={state?.chat ?? null} home={(state ? state.chat.mount_id : newPlace?.mount_id) ?? null} chosen={newAccess} onSettings={() => setPlacing("settings")}
+                onChange={(mount, access) => (chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { access: { [mount]: access } })) : setNewAccess((old) => ({ ...old, [mount]: access })))} />}
+              {settings && mayChange && me.computer && <ApprovalButton value={state ? state.chat.overrides.approval ?? settings.approval : newApproval ?? settings.approval} onSettings={() => openSettings("Approval of tool calls")}
                 onChange={(approval) => (chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { overrides: { approval } })) : setNewApproval(approval))} />}
               {state?.working && (
                 <span className="working" role="status">
@@ -700,7 +709,7 @@ export function App() {
                   <IconButton icon="close" size={13} label="Stop this work in the background" onClick={() => void attempt(api("DELETE", `/chats/${chatId}/post-process`))} />
                 </span>
               )}
-            </Composer>
+            </Composer>}
           </div>
         </div>
 
@@ -714,7 +723,7 @@ export function App() {
               <SessionView chat={state?.chat ?? null} path={path} model={activeModel} size={sizeNow} onDetails={() => setDialog("context")} onCompact={compact} onTools={() => openSettings("Tools")} onGoTo={goTo} onUnpin={actions.pin}
                 onSave={(changes) => attempt(api("PATCH", `/chats/${chatId}`, changes))} />
             )}
-            {shownView === "chat" && (state ? (
+            {shownView === "chat" && (state && !mayChange ? <p className="page hint">Only someone with full access to this chat can change its settings.</p> : state ? (
               settings && <ChatView key={state.chat.id} models={models} look={look} onLook={changeLook} plugins={chatPlugins} general={plugins} onPlugins={setChatPlugins} onAll={() => openSettings()}
                 level={{ settings, chat: state.chat, here: true, onSave: () => {}, onSaveChat: (changes) => void attempt(api("PATCH", `/chats/${state.chat.id}`, changes)) }} />
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
@@ -754,6 +763,7 @@ export function App() {
       {!!importing.length && <ImportDialog files={importing} onImport={(chats, post) => void runImport(chats, post)} onClose={() => setImporting([])} />}
       {placing === "settings" ? workspace && <WorkspaceDialog key={workspace.id} workspace={workspace} general={settings?.system_prompt ?? ""} onWorkspaces={(all) => { setWorkspaces(all); loadChats(); }} onConfirm={setConfirm} onRemoved={() => { setPlacing(null); setWorkspaceId(FIRST); loadChats(); }} onClose={() => setPlacing(null)} />
         : placing === "mount" ? workspace && <MountDialog workspace={workspace} onDone={setWorkspaces} onClose={() => setPlacing(null)} />
+        : placing && "share" in placing ? <ShareDialog kind={placing.share} id={placing.id} name={placing.name} onClose={() => setPlacing(null)} />
         : placing && "chat" in placing ? <MoveDialog chat={placing.chat} workspaces={workspaces} onMove={(where) => moveChat(placing.chat, where)} onClose={() => setPlacing(null)} />
         : placing && <NameDialog key={placing.title} title={placing.title} start={placing.start} action={placing.action} onSave={placing.save} onClose={() => setPlacing((now) => (now === placing ? null : now))} />}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}

@@ -288,6 +288,11 @@ def _files_in(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [p for p in parts if p.get("type") in ("file", "image") and p.get("id")]
 
 
+def belongs_here(c: Conn, chat_id: str) -> bool:
+    """The Library is that of the user who runs the app. What others attach in their workspaces stays in their chats."""
+    return bool(c.execute("SELECT 1 FROM chats c JOIN workspaces w ON w.id = c.workspace_id WHERE c.id = ? AND w.user_id = 'first'", (chat_id,)).fetchone())
+
+
 def adopt(c: Conn, folder: Path, media_dir: Path, parts: list[dict[str, Any]], chat_id: str) -> None:
     """Files of a message that was just written also go here. The message keeps its own copy, so it always stays as it was sent."""
     for part in _files_in(parts):

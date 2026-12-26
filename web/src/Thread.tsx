@@ -40,6 +40,7 @@ export function Thread({ path, scroller, look, keep, following, message }: {
   const touched = useRef<string[]>([]);
   const views = useRef(new Map<string, ReactNode>()).current;
   const refresh = useRef<(() => void) | null>(null);
+  const correct = useRef<(() => void) | null>(null);
   const width = useCallback(() => root.current?.clientWidth ?? 760, []);
 
   useLayoutEffect(() => {
@@ -58,6 +59,11 @@ export function Thread({ path, scroller, look, keep, following, message }: {
     let held: { id: string; top: number; at: number } | null = null;
     const hold = (first = false) => {
       const list = articles(), view = el.getBoundingClientRect();
+      // As long as nobody scrolls, the place asked for first counts. Measured anew each time, what is lost in rounding would add up and the text would creep away.
+      if (held && !first && el.scrollTop === held.at) {
+        const old = box.querySelector<HTMLElement>(`[data-message-id="${held.id}"]`), at = old?.getBoundingClientRect();
+        if (at && old!.dataset.away === undefined && at.bottom > view.top && at.top < view.bottom) return;
+      }
       // The first one in view that has been drawn, or else the first in view.
       const from = firstWhere(list.length, (i) => list[i].getBoundingClientRect().bottom > view.top);
       let one = list[from];
@@ -65,11 +71,13 @@ export function Thread({ path, scroller, look, keep, following, message }: {
       held = one ? { id: one.dataset.messageId!, top: one.getBoundingClientRect().top - view.top, at: el.scrollTop } : null;
     };
     const putBack = () => {
-      if (now.current.following) {
-        if (el.scrollTop < last - 1) return; // The reader is on the way up, and it was not reported yet.
+      // Unless the reader is on the way up, which was not reported yet. At the end it is only lower because the chat got shorter.
+      if (now.current.following && (el.scrollTop >= last - 1 || el.scrollHeight - el.scrollTop - el.clientHeight < 2)) {
         el.scrollTop = el.scrollHeight;
         last = el.scrollTop;
+        hold();
       }
+      else if (held && Math.abs(el.scrollTop - held.at) > el.clientHeight) held = null; // A leap that was not reported yet: nothing of before is in view.
       else if (held) {
         const one = box.querySelector(`[data-message-id="${held.id}"]`);
         const by = one ? one.getBoundingClientRect().top - el.getBoundingClientRect().top - (held.top - (el.scrollTop - held.at)) : 0; // A scroll that was not reported yet is not taken back.
@@ -172,6 +180,7 @@ export function Thread({ path, scroller, look, keep, following, message }: {
     const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") drawAll(); };
 
     const frame = requestAnimationFrame(onScroll);
+    correct.current = () => { if (!now.current.following) putBack(); };
     refresh.current = () => { clearTimeout(rest); rest = window.setTimeout(settle, 0); };
     el.addEventListener("scroll", onScroll, { passive: true });
     box.addEventListener("pointerdown", touch, true);
@@ -188,7 +197,7 @@ export function Thread({ path, scroller, look, keep, following, message }: {
     sizes.observe(box);
     return () => {
       closed = true;
-      refresh.current = null;
+      refresh.current = correct.current = null;
       cancelAnimationFrame(frame);
       clearTimeout(rest);
       cancelAnimationFrame(filling);
@@ -202,6 +211,8 @@ export function Thread({ path, scroller, look, keep, following, message }: {
     };
   }, [long, scroller]);
   useEffect(() => refresh.current?.(), [look, path.length]);
+  // A new picture of the page can move what is above. This is made up for at once: a scroll that is still to be reported would take the wrong place for the right one.
+  useLayoutEffect(() => correct.current?.());
 
   return (
     <div className={long ? "messages long" : "messages"} ref={root}>

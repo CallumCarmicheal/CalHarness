@@ -1,0 +1,301 @@
+"""Users, signing in, sharing, and passwords of workspaces."""
+
+from __future__ import annotations
+
+import json
+import time
+
+import httpx2
+import pytest
+
+from server import users
+from server.store import Invalid
+
+from server.app import create_app
+from server.config import Config
+
+from .conftest import Client, Served, free_port
+from .test_asking import answer, asked, call
+from .test_workspaces import every, make
+
+ADMIN = users.Who("first", "Me", True, True)
+
+
+def visitor(client, name=None, password="", **more):
+    """Someone with a browser of their own. With a name they are added and signed in."""
+    other = Client(client.served.port)
+    if name:
+        other.id = client.call("POST", "/api/users", {"name": name, "password": password, **more})["id"]
+        other.call("POST", "/api/session", {"user": other.id, "password": password})
+    return other
+
+
+def share(client, kind, id, other, level):
+    client.call("PUT", f"/api/shares/{kind}/{id}", {"user": other.id, "level": level})
+
+
+def home(client):
+    return next(w["id"] for w in client.call("GET", "/api/workspaces")["workspaces"] if w["owner"] is None)
+
+
+def test_alone_nobody_signs_in(client):
+    me = client.call("GET", "/api/me")
+    assert me["alone"] and me["user"]["admin"] and me["user"]["computer"] and not client.http.cookies
+    assert client.call("GET", "/api/workspaces")["workspaces"][0]["level"] == "own"
+
+
+def test_signing_in(client):
+    bob = visitor(client, "Bob", "sesame")
+    assert client.call("GET", "/api/me")["user"]["id"] == "first"  # Whoever added the user stays signed in.
+    stranger = visitor(client)
+    r = stranger.http.get("/api/me")
+    assert r.json()["user"] is None and [u["name"] for u in r.json()["users"]] == ["Me", "Bob"] and "scrypt" not in r.text and "computer" not in r.text
+    stranger.call("GET", "/api/chats", expect=401)
+    r = bob.http.post("/api/session", json={"user": bob.id, "password": "sesame"})
+    cookie = r.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie
+    bob.call("DELETE", "/api/session")
+    bob.call("GET", "/api/chats", expect=401)
+    client.call("POST", "/api/users", {"name": "bob"}, expect=400)
+    client.call("POST", "/api/users", {"name": " "}, expect=400)
+
+
+def test_guessing_gets_slow(client):
+    bob, stranger = visitor(client, "Bob", "sesame"), visitor(client)
+    said = [stranger.http.post("/api/session", json={"user": bob.id, "password": "wrong"}).json()["error"] for _ in range(6)]
+    assert said[0] == "This is not the password." and "Too many" in said[-1]
+    # The right one has to wait too. Else the answer would give it away.
+    assert "Too many" in stranger.call("POST", "/api/session", {"user": bob.id, "password": "sesame"}, expect=403)["error"]
+
+
+def test_a_new_password_ends_other_sessions(client):
+    bob = visitor(client, "Bob", "one")
+    again = visitor(client)
+    again.call("POST", "/api/session", {"user": bob.id, "password": "one"})
+    bob.call("PATCH", f"/api/users/{bob.id}", {"password": "two", "current": "bad"}, expect=403)
+    bob.call("PATCH", f"/api/users/{bob.id}", {"password": "two", "current": "one"})
+    bob.call("GET", "/api/chats")
+    again.call("GET", "/api/chats", expect=401)
+    # The admin can give a new one, without the old one.
+    client.call("PATCH", f"/api/users/{bob.id}", {"password": "three"})
+    bob.call("GET", "/api/chats", expect=401)
+    # Nobody makes themself more than they are.
+    bob.call("POST", "/api/session", {"user": bob.id, "password": "three"})
+    bob.call("PATCH", f"/api/users/{bob.id}", {"computer": True}, expect=403)
+    bob.call("PATCH", "/api/users/first", {"name": "Bobs"}, expect=403)
+
+
+def test_sessions_outlive_a_restart(client, tmp_path):
+    bob = visitor(client, "Bob", "x")
+    kept = [c.value for c in bob.http.cookies.jar]
+    client.served.stop()
+    port = free_port()
+    later = Served(create_app(Config(data_dir=tmp_path, port=port, lm_home=tmp_path / "lm-studio")), port)
+    try:  # The cookie is named after the port, which is another one in this test.
+        other = Client(port)
+        other.http.cookies.set(f"calharness_{port}", kept[0])
+        assert other.call("GET", "/api/me")["user"]["name"] == "Bob"
+    finally:
+        later.stop()
+
+
+def fill(path, ids):
+    for name, value in ids.items():
+        path = path.replace("{" + name + "}", value)
+    return path
+
+
+def test_every_route_is_guarded(client):
+    """Somebody else's things look as if they were not there, on every route."""
+    chat = client.new_chat()
+    client.send(chat, "the secret plan")
+    message = client.state(chat)["messages"][-1]["id"]
+    folder = make(client, "workspaces/default/folders", {"name": "Mine"})
+    bob, stranger = visitor(client, "Bob"), visitor(client)
+    ids = {"chat": chat, "message": message, "workspace": "default", "folder": folder, "queue": "none", "mount": "none"}
+    tried = 0
+    for (method, path), rule in users.RULES.items():
+        if rule == "open":
+            continue
+        kind = rule[0] if isinstance(rule, tuple) else ""
+        kinds = ("workspace", "folder", "chat") if "{kind}" in path else (kind,)
+        for k in kinds:
+            where = fill(path, {"id": ids.get(k, "none"), "kind": k if "/shares/" in path else "md", "name": "none", "extra": "none", "file": "none", "path:path": ""})
+            r = stranger.http.request(method, where, json={})
+            assert r.status_code == 401, (method, where, r.status_code)
+            if rule == "user":
+                continue
+            r = bob.http.request(method, where, json={})
+            assert r.status_code == (404 if isinstance(rule, tuple) and len(rule) == 2 else 403), (method, where, r.status_code, r.text)
+            tried += 1
+    assert tried > 60
+    # What is filtered instead.
+    assert bob.call("GET", "/api/chats") == [] and [w["name"] for w in bob.call("GET", "/api/workspaces")["workspaces"]] == ["My chats"]
+    assert not bob.call("GET", "/api/search?q=secret")["results"] if isinstance(bob.call("GET", "/api/search?q=secret"), dict) else not bob.call("GET", "/api/search?q=secret")
+    for path in ("status", "servers", "plugins", "settings", "variables"):
+        bob.http.get(f"/api/{path}?chat={chat}").status_code == 404 or pytest.fail(path)
+    assert client.state(chat)["chat"]["title"]
+
+
+def test_levels_of_a_chat(client):
+    chat, other = client.new_chat(), client.new_chat()
+    client.send(chat, "hello")
+    message = client.state(chat)["messages"][0]["id"]
+    bob = visitor(client, "Bob")
+    listed = lambda: {c["id"]: c["level"] for c in bob.call("GET", "/api/chats")}  # noqa: E731
+    share(client, "chat", chat, bob, "read")
+    assert listed() == {chat: "read"}
+    row = bob.call("GET", "/api/workspaces")["workspaces"][1]
+    assert (row["level"], row["owner"], row["mounts"], row["folders"]) == ("", "Me", [], [])
+    assert bob.state(chat)["messages"]
+    bob.call("POST", f"/api/chats/{chat}/send", {"text": "no"}, expect=403)
+    bob.call("PUT", f"/api/messages/{message}/pin", {"pinned": True}, expect=403)
+    share(client, "chat", chat, bob, "interact")
+    bob.send(chat, "hello from Bob")
+    for method, path, body in (("PATCH", f"chats/{chat}", {"title": "x"}), ("DELETE", f"chats/{chat}", None), ("DELETE", f"messages/{message}", None), ("POST", f"messages/{message}/branch", None)):
+        bob.call(method, f"/api/{path}", body, expect=403)
+    share(client, "chat", chat, bob, "full")
+    bob.call("PATCH", f"/api/chats/{chat}", {"title": "Ours"})
+    # Full access is not ownership: no sharing on, no taking it away, and nothing that the owner's computer would do later.
+    bob.call("PUT", f"/api/shares/chat/{chat}", {"user": bob.id, "level": "full"}, expect=403)
+    assert bob.http.patch(f"/api/chats/{chat}", json={"workspace_id": home(bob)}).status_code in (403, 404)
+    for loose in ({"overrides": {"approval": "auto"}}, {"overrides": {"tool_policy": {"files": {"run": "allow"}}}}, {"servers": None}, {"access": {"C:/": "rwx"}}):
+        bob.call("PATCH", f"/api/chats/{chat}", loose, expect=403)
+    assert client.state(chat)["chat"]["workspace_id"] == "default"
+    share(client, "chat", chat, bob, None)
+    assert listed() == {}
+    bob.call("GET", f"/api/chats/{chat}", expect=404)
+    assert client.state(other)
+
+
+def test_levels_of_folders_and_workspaces(client):
+    outer = make(client, "workspaces/default/folders", {"name": "Outer"})
+    inner = make(client, "workspaces/default/folders", {"name": "Inner", "parent_id": outer})
+    deep, top = client.new_chat(folder_id=inner), client.new_chat()
+    bob = visitor(client, "Bob")
+    share(client, "folder", outer, bob, "interact")
+    assert [(c["id"], c["level"], c["folder_id"]) for c in bob.call("GET", "/api/chats")] == [(deep, "interact", inner)]
+    bob.call("GET", f"/api/chats/{top}", expect=404)
+    bob.send(deep, "in there")
+    bob.call("POST", "/api/chats", {"folder_id": inner}, expect=403)  # Chats that are there, but no new ones.
+    share(client, "folder", inner, bob, "full")
+    mine = bob.new_chat(folder_id=inner)
+    assert client.state(mine)["chat"]["made_by"] == bob.id
+    bob.call("POST", "/api/chats", {"folder_id": outer}, expect=403)
+    share(client, "workspace", "default", bob, "read")
+    assert {c["id"]: c["level"] for c in bob.call("GET", "/api/chats")} == {deep: "full", top: "read", mine: "full"}
+    bob.call("POST", "/api/chats", {"workspace_id": "default"}, expect=403)
+    share(client, "workspace", "default", bob, "full")
+    bob.new_chat(workspace_id="default")
+    bob.call("DELETE", "/api/workspaces/default", expect=403)
+    bob.call("PUT", "/api/workspaces/default/password", {"password": "x"}, expect=403)
+    client.call("PUT", f"/api/shares/chat/{top}", {"user": "first", "level": "read"}, expect=404)
+    client.call("PUT", f"/api/shares/chat/{top}", {"user": bob.id, "level": "own"}, expect=400)
+
+
+def test_what_is_not_saved_is_private(client):
+    bob = visitor(client, "Bob")
+    share(client, "workspace", "default", bob, "full")
+    ghost = client.new_chat(temporary=True)
+    assert ghost not in [c["id"] for c in bob.call("GET", "/api/chats")]
+    bob.call("GET", f"/api/chats/{ghost}", expect=404)
+    his = bob.new_chat(temporary=True, workspace_id="default")
+    client.call("GET", f"/api/chats/{his}", expect=404)
+    chat = client.new_chat()
+    client.send(chat, "hi")
+    aside = bob.call("POST", f"/api/chats/{chat}/aside", {"text": "between us"})["id"]
+    client.call("GET", f"/api/chats/{aside}", expect=404)
+    bob.wait(aside)
+
+
+def test_no_longer_shared_ends_what_is_open(client):
+    chat, bob = client.new_chat(), visitor(client, "Bob")
+    share(client, "chat", chat, bob, "read")
+    with httpx2.Client(base_url=client.base, cookies=bob.http.cookies, timeout=20, trust_env=False) as http, http.stream("GET", f"/api/chats/{chat}/events") as r:
+        lines = r.iter_lines()
+        next(line for line in lines if line.startswith("data:"))
+        share(client, "chat", chat, bob, None)
+        time.sleep(2.2)
+        client.send(chat, "only for me")
+        assert "only for me" not in "".join(lines)  # It ends.
+
+
+def test_a_workspace_with_a_password(client):
+    work = make(client, "workspaces", {"name": "Work"})
+    chat = client.new_chat(workspace_id=work)
+    client.send(chat, "about salaries")
+    client.call("PUT", f"/api/workspaces/{work}/password", {"password": "pw"})
+    client.state(chat)  # Open for whoever set it.
+    client.call("POST", f"/api/workspaces/{work}/lock")
+    row = every(client)["Work"]
+    assert row["locked"] and row["has_password"] and "password" not in row and row["mounts"] == row["folders"] == []
+    client.call("GET", f"/api/chats/{chat}", expect=423)
+    client.call("DELETE", f"/api/workspaces/{work}", expect=423)
+    client.call("POST", "/api/chats", {"workspace_id": work}, expect=423)
+    assert client.call("GET", "/api/chats") == [] and "salaries" not in json.dumps(client.call("GET", "/api/search?q=salaries"))
+    client.call("POST", f"/api/workspaces/{work}/unlock", {"password": "no"}, expect=403)
+    client.call("POST", f"/api/workspaces/{work}/unlock", {"password": "pw"})
+    assert len(client.call("GET", "/api/chats")) == 1
+    # Each user opens it for themself.
+    bob = visitor(client, "Bob")
+    share(client, "workspace", work, bob, "read")
+    bob.call("GET", f"/api/chats/{chat}", expect=423)
+    bob.call("POST", f"/api/workspaces/{work}/unlock", {"password": "pw"})
+    bob.state(chat)
+    client.call("PUT", f"/api/workspaces/{work}/password", {"password": None, "current": "bad"}, expect=403)
+    client.call("PUT", f"/api/workspaces/{work}/password", {"password": None, "current": "pw"})
+    assert not every(client)["Work"]["has_password"]
+
+
+def test_the_computer_is_a_right_of_its_own(client, requests, tmp_path):
+    """Whatever is shared, tools that use this computer are neither offered to nor allowed by someone who may not use it."""
+    client.call("PATCH", "/api/servers/files", {"enabled": True, "loading": "always"})
+    client.call("PATCH", "/api/servers/plan", {"enabled": True, "loading": "always"})
+    mount, bob = make(client, "workspaces/default/mounts", {"path": str(tmp_path)}), visitor(client, "Bob")
+    share(client, "workspace", "default", bob, "full")
+    names = lambda: {t["function"]["name"] for t in requests[-1].get("tools", [])}  # noqa: E731
+    bob.send(bob.new_chat(mount_id=mount), "hi")
+    assert names() and not any("read" in n or "run" in n for n in names())
+    client.call("PATCH", f"/api/users/{bob.id}", {"computer": True})
+    bob.send(bob.new_chat(mount_id=mount), "hi")
+    assert any("read" in n for n in names())
+
+
+def test_who_may_allow_a_call(client, tmp_path):
+    client.call("PATCH", "/api/servers/files", {"enabled": True, "loading": "always"})
+    mount = make(client, "workspaces/default/mounts", {"path": str(tmp_path), "access": "rw"})
+    chat = client.new_chat(mount_id=mount)
+    bob = visitor(client, "Bob")
+    share(client, "chat", chat, bob, "full")
+    part = asked(client, chat, call("files__write", path=f"{tmp_path.name}/a.txt", text="x"))
+    answer(bob, chat, part, "once", expect=403)
+    answer(bob, chat, part, "deny")
+    client.wait(chat)
+    assert not (tmp_path / "a.txt").exists()
+
+
+def test_removing_a_user_keeps_their_chats(client):
+    bob = visitor(client, "Bob")
+    chat = bob.new_chat()
+    client.call("GET", f"/api/chats/{chat}", expect=404)
+    client.call("DELETE", "/api/users/first", expect=400)
+    client.call("DELETE", f"/api/users/{bob.id}")
+    assert client.state(chat) and "My chats (Bob)" in every(client)
+    bob.call("GET", "/api/chats", expect=200)  # Only one user again, so nobody signs in.
+    assert client.call("GET", "/api/me")["alone"]
+
+
+def test_each_user_has_a_look_of_their_own(client):
+    bob = visitor(client, "Bob")
+    client.call("PATCH", "/api/settings", {"appearance": {"theme": "dark"}})
+    bob.call("PATCH", "/api/settings", {"appearance": {"theme": "light"}})
+    assert client.call("GET", "/api/settings")["appearance"]["theme"] == "dark" and bob.call("GET", "/api/settings")["appearance"]["theme"] == "light"
+    bob.call("PATCH", "/api/settings", {"default_model": "x"}, expect=403)
+
+
+def test_passwords():
+    kept = users.hashed("a")
+    assert users.matches("a", kept) and not users.matches("b", kept) and not users.matches(None, kept) and kept != users.hashed("a")
+    for bad in ("", None, 5, "x" * 201):
+        with pytest.raises(Invalid):
+            users.hashed(bad)

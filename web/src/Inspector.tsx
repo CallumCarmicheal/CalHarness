@@ -1,3 +1,4 @@
+import { useMe } from "./Users";
 import { useState, type ReactNode } from "react";
 import type { IconName } from "./icons";
 import { IconButton, Menu, useMedia } from "./ui";
@@ -51,7 +52,8 @@ export function Rail({ view, visual, monitor, queued, aside, notes, onView, onVi
   /** A question on the side is open. */ aside: boolean;
   /** The monitor page is open. */ monitor: boolean; onMonitor: () => void; onPalette: () => void;
 }) {
-  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue") && (id !== "aside" || aside));
+  const { admin } = useMe();
+  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (admin || id !== "library") && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue") && (id !== "aside" || aside));
   // On a phone the strip would take width from the chat, so it is one button in the top bar.
   if (useMedia("(max-width: 720px)")) {
     return (
@@ -60,7 +62,7 @@ export function Rail({ view, visual, monitor, queued, aside, notes, onView, onVi
           ...(visual ? [{ label: "Visual reply", icon: "panel" as const, onSelect: () => (view === "visual" ? onView(null) : onVisual()) }] : []),
           ...views.map((id) => ({ label: id === "queue" ? `Queue (${queued})` : VIEWS[id].title, icon: VIEWS[id].icon, onSelect: () => onView(!monitor && view === id ? null : id) })),
           "line",
-          { label: monitor ? "Close the monitor" : "Monitor", icon: "pulse", onSelect: onMonitor },
+          ...(admin ? [{ label: monitor ? "Close the monitor" : "Monitor", icon: "pulse" as const, onSelect: onMonitor }] : []),
           { label: "Commands", icon: "search", onSelect: onPalette },
           { label: "Settings", icon: "gear", onSelect: onSettings },
         ]} />
@@ -74,7 +76,7 @@ export function Rail({ view, visual, monitor, queued, aside, notes, onView, onVi
         <IconButton key={id} icon={VIEWS[id].icon} size={18} label={VIEWS[id].title} className={id === "notes" && notes === "writing" ? "at-work" : ""} aria-pressed={!monitor && view === id} onClick={() => onView(view === id ? null : id)} />
       ))}
       <IconButton icon="search" size={18} label="Commands (Ctrl+Shift+P)" className="apart" onClick={onPalette} />
-      <IconButton icon="pulse" size={18} label="Monitor" aria-pressed={monitor} onClick={onMonitor} />
+      {admin && <IconButton icon="pulse" size={18} label="Monitor" aria-pressed={monitor} onClick={onMonitor} />}
       <IconButton icon="gear" size={18} label="Settings" aria-pressed={!monitor && view === "settings"} onClick={onSettings} />
     </div>
   );

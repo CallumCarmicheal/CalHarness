@@ -10,6 +10,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
     throw new Error("CalHarness is not responding. Check that its window is still open.");
   }
   const data = await response.json().catch(() => null);
+  if (response.status === 401) window.dispatchEvent(new Event("signed-out"));
   if (!response.ok) throw new Error(data?.error ?? `The request failed (${response.status}).`);
   return data as T;
 }

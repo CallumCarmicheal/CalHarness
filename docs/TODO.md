@@ -32,12 +32,13 @@ C. Auto-approve
 - [x] Without one, the chat's model is asked in a request of its own.
 
 D. Users
-- [ ] Users, each with workspaces of their own.
-- [ ] Share a workspace, a folder or a single chat with another user.
-- [ ] Three levels: read only; read and interact (use the chats that are there, not make new ones); full access.
-- [ ] A password for a workspace. Nothing is encrypted: it is a check before it opens.
+- [x] Users, each with workspaces of their own.
+- [x] Share a workspace, a folder or a single chat with another user.
+- [x] Three levels: read only; read and interact (use the chats that are there, not make new ones); full access.
+- [x] A password for a workspace. Nothing is encrypted: it is a check before it opens.
+- [ ] Left for later: a Library for each user (now it belongs to the first one), the name of the writer beside a message in a shared chat.
 
-E. - [ ] The list of key features of an agent harness, below under "Features of an agent harness".
+E. - [x] The list of key features of an agent harness, below under "Features of an agent harness".
 
 ### 8. A patch tool, and no writing over changes the model has not seen (asked for on 26 Dec 2026)
 Today `edit` finds one text and replaces it, and `write` replaces a whole file. The user wants something like `files_apply_patch`, which is nicer for the model, and
@@ -75,6 +76,36 @@ Asked for on 26 Dec 2026, not needed soon.
   are loaded and their context length, loading and unloading, how far the prompt was read, statistics of a reply, its server log in the monitor, taking
   over its tool servers and chats. Where the context length is not told, the user types it in, because compaction and the meter depend on it.
 - How: one small class per program with a list of what it can do. The rest of the app asks that list and never the name of the program.
+
+## Features of an agent harness
+
+What programs of this kind usually have, and how far this one is. **Bold** is what I would build first, because the parts it needs are there. My order, not asked for.
+
+| Feature | Here |
+|---|---|
+| Tools for files, search and commands, with a difference shown first | There |
+| MCP servers, approvals per tool, per chat and per mount, auto-approve | There |
+| Plan of steps, questions to the user, sub-agents, chats that reach each other | There |
+| Compaction, pins, message queue, branches, "What the model sees" | There |
+| Skills | Partly: a Knowledge Base takes SKILL.md files. No scripts, and none that come with a project |
+| **Patch tool and a guard against stale writes** | Section 8 |
+| **Undo of file changes**: a copy of each file before the model changes it, and "back to this message" for files as well as text | Missing. Commands can change files unseen, so it can only promise what went through its own tools |
+| **Project instructions**: read `AGENTS.md` (or `CLAUDE.md`) of the mount a chat is in, shown in "What the model sees" | Missing. It has to be read once per chat, or it costs the prompt cache |
+| **Plan first**: a mode in which nothing can be changed until the user accepts a plan | Missing. The flags of a chat can already be set to read only by hand |
+| **Commands in the background**: start, look at the output, stop | Missing. A command holds the turn until it ends or its time is up |
+| Sandbox for commands | Missing. A command can do what the user can. On Windows: a restricted account, a container or WSL. This also decides how far auto-approve can go |
+| JavaScript in a sandbox | Section 9 |
+| Web search and fetching pages | Only through an MCP server. Of its own it needs a guard against addresses in the home network |
+| Memory across chats | Partly: the Library and the Knowledge Base, when the user or model writes there. Nothing is kept by itself |
+| Git: changes of a chat, commit, worktree for each agent | Only through commands |
+| Agents side by side, each with a model of its own | One after another. One graphics card answers one at a time |
+| Hooks: a program of the user before or after a tool call | Missing. The plugin interface is the place for it |
+| Scheduled tasks and goals that go on by themselves | Missing. Needs limits first: turns, time and electricity |
+| Limits for a task: steps, time, cost | Partly: steps and time per tool, the cost of electricity is shown |
+| Errors of linters and language servers after an edit | Missing |
+| Trying again and measuring: a set of recorded tasks and tool calls, to compare models, prompts and the judge of auto-approve | Missing. A few hundred judged calls would show how good auto-approve is |
+| A log of what tools did, across chats | Partly: in each chat and the monitor |
+| Use from other devices | Missing on purpose: it listens on 127.0.0.1 only. Needs HTTPS and a password for every user |
 
 ## Not tried yet
 

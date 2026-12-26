@@ -13,6 +13,7 @@ from .knowledge import Knowledge
 from .library_tools import LibraryTools
 from .mcp_host import McpHost
 from .plan import Plan
+from . import users
 from .tools import Options, Source, api_names, definition, size
 
 
@@ -46,11 +47,11 @@ class Sources:
         return any(s.id == source for s, _ in self.for_chat(options, chat)) and self.policy(permissions, chat, source, tool) != "deny"
 
     def for_chat(self, options: dict[str, Any], chat: dict[str, Any]) -> list[tuple[Source, Options]]:
-        """The sources a chat uses: its own choice, or else those on by default."""
-        chosen, out = chat.get("servers"), []
+        """The sources a chat uses: its own choice, or else those on by default. Only those that the user at hand may use."""
+        chosen, out, who = chat.get("servers"), [], users.current()
         for id, source in {**self.builtin, **self.host.servers}.items():
             mine = Options.of(options.get(id))
-            if mine.enabled and (mine.by_default if chosen is None else id in chosen):
+            if mine.enabled and who and who.may_use(id) and (mine.by_default if chosen is None else id in chosen):
                 out.append((source, mine))
         return out
 

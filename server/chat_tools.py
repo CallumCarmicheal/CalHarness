@@ -12,7 +12,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any
 
-from . import store, temporary, workspaces
+from . import store, temporary, users, workspaces
 from .agent import Agent
 from .asking import Call
 from .db import unsaved
@@ -36,14 +36,15 @@ QUESTION = (
 )
 
 
-def reachable(c: sqlite3.Connection, chat: dict[str, Any]) -> set[str]:
-    """The saved chats this chat may know of. A workspace is the border, and this is the one place for it."""
-    return {r["id"] for r in c.execute("SELECT id FROM chats WHERE workspace_id = ?", (workspaces.of_chat(c, chat),))} - {chat["id"]}
+def reachable(c: sqlite3.Connection, chat: dict[str, Any], who: users.Who | None, level: int = users.READ) -> set[str]:
+    """The saved chats this chat may know of. A workspace is the border, and what the user may see of it. This is the one place for it."""
+    access = users.Access(c, who)
+    return {r["id"] for r in c.execute("SELECT * FROM chats WHERE workspace_id = ?", (workspaces.of_chat(c, chat),)) if access.chat(dict(r)) >= level} - {chat["id"]}
 
 
-def _find(c: sqlite3.Connection, caller: dict[str, Any], id: Any) -> dict[str, Any]:
+def _find(c: sqlite3.Connection, caller: dict[str, Any], id: Any, who: users.Who | None, level: int = users.READ) -> dict[str, Any]:
     id = str(id or "").strip().lower()
-    found = [known for known in reachable(c, caller) if known.startswith(id)] if len(id) >= 8 else []
+    found = [known for known in reachable(c, caller, who, level) if known.startswith(id)] if len(id) >= 8 else []
     if len(found) != 1:
         raise ToolError(f"There is no chat with the id {id or '(none)'}. Look for it with the tool that finds chats.")
     return store.get_chat(c, found[0])
@@ -112,11 +113,11 @@ class ChatTools:
             return await {"find": self._find_chats, "ask": self._ask, "send": self._send}[call.tool](call, chat, origin)
 
     async def _find_chats(self, call: Call, chat: dict[str, Any], origin: dict[str, Any]) -> ToolResult:
-        query = _text(call, "query")
+        query, who = _text(call, "query"), users.current()
 
         def read(c):
             family = {r["id"] for r in c.execute("SELECT id FROM chats WHERE parent_id IN (?, ?) OR id = ?", (chat["id"], chat["parent_id"], chat["parent_id"]))}
-            allowed = reachable(c, chat) - family  # They hold these words because of this very search.
+            allowed = reachable(c, chat, who) - family  # They hold these words because of this very search.
             return [hit for hit in search(c, query[:200], workspaces.of_chat(c, chat)) if hit["chat_id"] in allowed][:FOUND]
 
         found = await self.db.run(read)
@@ -128,10 +129,10 @@ class ChatTools:
         ]) for hit in found))
 
     async def _ask(self, call: Call, chat: dict[str, Any], origin: dict[str, Any]) -> ToolResult:
-        question = _text(call, "question")
+        question, who = _text(call, "question"), users.current()
 
         def read(c):
-            other = _find(c, chat, call.args.get("chat"))
+            other = _find(c, chat, call.args.get("chat"), who)
             path = store.path_to(c, other["active_leaf_id"])
             while path and (path[-1]["role"] == "user" or path[-1]["status"] == "streaming"):
                 path.pop()  # Not a question that has no answer yet.
@@ -157,7 +158,8 @@ class ChatTools:
         text, hops = _text(call, "message"), origin.get("hops", 0) + 1
         if hops > HOPS:
             raise ToolError("Chats have sent each other messages several times without the user. Stop here and tell the user what is left.")
-        other = await self.db.run(lambda c: _find(c, chat, call.args.get("chat")))
+        who = users.current()
+        other = await self.db.run(lambda c: _find(c, chat, call.args.get("chat"), who, users.INTERACT))
         note = {"type": "context", "text": MESSAGE.format(title=chat["title"], id=chat["id"][:8]), "from": {"chat": chat["id"], "title": chat["title"], "kind": "chat", "hops": hops}}
         async with self.agent.locks[other["id"]]:
             await self.outbox.add(other["id"], text, [note])
@@ -190,7 +192,7 @@ class ChatTools:
                 fields = {k: chat[k] for k in ("system_prompt", "sampling", "servers", "overrides")}
                 fields = {**fields, "overrides": {**fields["overrides"], "live_html": False}, "ui_mode": "off", "title": title}
                 child = temporary.create(c, fields) if chat["temporary"] else store.create_chat(c, **fields)
-            c.execute("UPDATE chats SET parent_id = ?, workspace_id = ?, mount_id = ?, folder_id = ?, access = ? WHERE id = ?", (chat["id"], *(chat[k] for k in workspaces.KEYS), json.dumps(chat["access"]), child["id"]))
+            c.execute("UPDATE chats SET parent_id = ?, workspace_id = ?, mount_id = ?, folder_id = ?, access = ?, made_by = ? WHERE id = ?", (chat["id"], *(chat[k] for k in workspaces.KEYS), json.dumps(chat["access"]), chat["made_by"], child["id"]))
             store.update_chat(c, child["id"], {"model": run.message["model"]})
             reply = self.outbox.compose(c, child["id"], task, [note])
             # Its task is never forgotten, however long it works.

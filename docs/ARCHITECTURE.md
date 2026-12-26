@@ -369,6 +369,27 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - Pictures in a mount can be shown and looked at in chats of that workspace. `image_folders` in the settings still counts for all.
 - These tables are on the shared side of the database, so a chat that is not saved is in a workspace as well.
 
+## Users
+
+`server/users.py`, migration 020, `web/src/Users.tsx`.
+
+- **What it is for:** keeping the chats of several people at one computer apart. It does not protect against someone who can open the files of this Windows
+  account, and nothing is encrypted, also not in a workspace with a password.
+- With one user and no password nobody signs in. The first other user, or a password, brings the sign-in page. Whoever did it stays signed in.
+- `WhoIsThere` puts the user of a request into a context variable (`users.current()`), which the tasks of a reply inherit. `RULES` names **every** route and what it
+  takes. A route that is missing there stops the start. Lists, search and events are filtered where they are made, with `Access`, the one place that decides.
+- Levels: *read*, *interact* (write in chats that are there), *full* (also make, change and delete), and *own*. The highest that applies counts: workspace, any folder
+  above, chat, or the chat an agent works for. Only the owner shares, sets a password, changes mounts or gives a chat away. What someone may not see is answered
+  with 404, as if it did not exist.
+- **The computer is a right of its own** (`computer`). Without it no file, command, image or MCP tool is offered to a user, whatever is shared, and they can allow no such
+  call, change no access and no auto-approve, not even where they have full access: the owner may be the next to write there.
+- Settings of the app, plugins, tool servers, the monitor and the Library belong to the first user. Everyone has a look of their own.
+- Temporary chats and questions on the side are only for who made them. A queued message is sent as the user who wrote it.
+- Open pages: events look every two seconds whether the chat is still shared and the workspace open.
+- Passwords: scrypt. After five wrong ones the wait doubles, up to five minutes. Sessions last 90 days, the database holds only the hash of the cookie's value.
+- Removing a user gives their workspaces to the first user, so no chat is lost.
+- A workspace opened with its password stays open for that session until it is locked or CalHarness restarts. The monitor of the first user also shows requests made in it.
+
 ## Files and commands
 
 `server/files.py`, source `files`. A chat whose workspace has no mounts gets no tools from it.

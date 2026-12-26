@@ -1,0 +1,573 @@
+"""Users, signing in, and who may do what.
+
+CalHarness only listens on this computer, so this separates people who share it. **It is no protection against someone who can open the
+files of this Windows account**: the database is a plain file.
+
+- With one user and no password nobody signs in, and everything is as if there were no users.
+- A workspace belongs to a user. A workspace, a folder for chats or a single chat can be shared at a level: *read*, *interact* (use the chats that
+  are there) or *full*. The highest of all that apply counts. Only the owner can share, set a password for the workspace or remove it.
+- `RULES` names every route of the app and what it takes. A route that is missing there keeps the app from starting.
+- What touches the computer itself (files, commands, images on it, tool servers) also takes the right `computer`, whatever is shared.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+import time
+from collections.abc import Iterable
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from typing import Any
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from . import store
+from .store import Invalid, NotFound
+
+Conn = sqlite3.Connection
+FIRST = "first"
+READ, INTERACT, FULL, OWN = 1, 2, 3, 4
+LEVELS = {"read": READ, "interact": INTERACT, "full": FULL, "own": OWN}
+NAMES = {v: k for k, v in LEVELS.items()}
+KINDS = ("workspace", "folder", "chat")
+SESSION_DAYS = 90
+# Tools that touch nothing but the chats themselves. The Library belongs to whoever runs the app. All others take the right `computer`.
+HARMLESS, ADMINS = {"user", "plan", "chats"}, {"library", "knowledge"}
+
+
+class Forbidden(Exception):
+    pass
+
+
+class Locked(Exception):
+    pass
+
+
+@dataclass
+class Who:
+    """The user a request or a reply is for."""
+
+    id: str
+    name: str
+    admin: bool
+    computer: bool
+    key: str = ""  # Of the session. Empty when nobody has to sign in.
+    unlocked: set[str] = field(default_factory=set)  # Workspaces whose password was given.
+
+    def may_use(self, source: str) -> bool:
+        return source in HARMLESS or (self.admin if source in ADMINS else self.computer)
+
+
+_who: ContextVar[Who | None] = ContextVar("who", default=None)
+
+
+def current() -> Who | None:
+    """Tasks inherit it from the request that started them. Nobody, and so nothing but harmless tools, when it is not known."""
+    return _who.get()
+
+
+@contextmanager
+def acting(who: Who | None):
+    before = _who.set(who)
+    try:
+        yield
+    finally:
+        _who.reset(before)
+
+
+# --- passwords ------------------------------------------------------------
+
+def hashed(password: Any) -> str:
+    if not isinstance(password, str) or not 1 <= len(password) <= 200:
+        raise Invalid("A password needs 1 to 200 characters")
+    salt = os.urandom(16)
+    return f"{salt.hex()}:{hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1).hex()}"
+
+
+def matches(password: Any, kept: str | None) -> bool:
+    if not kept:
+        return True
+    if not isinstance(password, str) or len(password) > 200:
+        return False
+    salt, expected = kept.split(":")
+    return hmac.compare_digest(hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex(), expected)
+
+
+class Tries:
+    """Makes guessing slow: after a few wrong passwords for the same thing, each one takes twice as long to be looked at."""
+
+    FREE, MOST = 5, 300
+
+    def __init__(self) -> None:
+        self.wrong: dict[str, tuple[int, float]] = {}
+
+    def check(self, what: str) -> None:
+        count, until = self.wrong.get(what, (0, 0.0))
+        if (left := until - time.monotonic()) > 0:
+            raise Forbidden(f"Too many wrong passwords. Try again in {int(left) + 1} seconds.")
+
+    def note(self, what: str, right: bool) -> None:
+        if right:
+            self.wrong.pop(what, None)
+            return
+        count = self.wrong.get(what, (0, 0.0))[0] + 1
+        self.wrong[what] = (count, time.monotonic() + (min(self.MOST, 2 ** (count - self.FREE)) if count >= self.FREE else 0))
+
+
+# --- who may do what ------------------------------------------------------
+
+class Access:
+    """What one user may do, as it is in the database now. The one place that decides it."""
+
+    def __init__(self, c: Conn, who: Who | None):
+        self.c, self.who, me = c, who, who.id if who else ""
+        self.workspaces = {r["id"]: dict(r) for r in c.execute("SELECT * FROM workspaces")}
+        self.folders = {r["id"]: dict(r) for r in c.execute("SELECT * FROM folders")}
+        self.shared = {(r["kind"], r["target"]): LEVELS[r["level"]] for r in c.execute("SELECT kind, target, level FROM shares WHERE user_id = ?", (me,))}
+        self.me = me
+
+    def locked(self, workspace: str) -> bool:
+        w = self.workspaces.get(workspace)
+        return bool(w and w["password"] and not (self.who and workspace in self.who.unlocked))
+
+    def workspace(self, id: str) -> int:
+        w = self.workspaces.get(id)
+        return 0 if not w or not self.me else OWN if w["user_id"] == self.me else self.shared.get(("workspace", id), 0)
+
+    def folder(self, id: str | None) -> int:
+        f = self.folders.get(id or "")
+        if not f:
+            return 0
+        best, seen = self.workspace(f["workspace_id"]), set()
+        while f and f["id"] not in seen:
+            seen.add(f["id"])
+            best = max(best, self.shared.get(("folder", f["id"]), 0))
+            f = self.folders.get(f["parent_id"] or "")
+        return best
+
+    def chat(self, chat: dict[str, Any]) -> int:
+        if not self.me:
+            return 0
+        workspace = self.workspaces.get(chat["workspace_id"])
+        if chat.get("temporary"):
+            return OWN if (chat["made_by"] or (workspace or {}).get("user_id")) == self.me else 0
+        best = max(self.workspace(chat["workspace_id"]), self.folder(chat["folder_id"]), self.shared.get(("chat", chat["id"]), 0))
+        if best < FULL and chat["parent_id"] and (above := self.c.execute("SELECT * FROM chats WHERE id = ?", (chat["parent_id"],)).fetchone()):
+            best = max(best, self.chat(dict(above)))
+        return best
+
+    def seen(self, chat: dict[str, Any]) -> dict[str, Any] | None:
+        """A chat for the list, or None. A place this user does not see is left out."""
+        level = 0 if self.locked(chat["workspace_id"]) else self.chat(chat)
+        if not level:
+            return None
+        whole = self.workspace(chat["workspace_id"])
+        return {**chat, "level": NAMES[level], "folder_id": chat["folder_id"] if whole or self.folder(chat["folder_id"]) else None, "mount_id": chat["mount_id"] if whole else None}
+
+    def all(self, chats: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [shown for chat in chats if (shown := self.seen(chat))]
+
+    def listed(self) -> list[dict[str, Any]]:
+        """The workspaces this user has a part in, with only what they may see of them."""
+        chats = {r["workspace_id"] for r in self.c.execute("SELECT workspace_id FROM chats c JOIN shares s ON s.kind = 'chat' AND s.target = c.id WHERE s.user_id = ?", (self.me,))}
+        owners, out = {r["id"]: r["name"] for r in self.c.execute("SELECT id, name FROM users")}, []
+        for w in sorted(self.workspaces.values(), key=lambda w: (w["user_id"] != self.me, w["position"], w["created_at"])):
+            level = self.workspace(w["id"])
+            folders = [f for f in self.folders.values() if f["workspace_id"] == w["id"] and self.folder(f["id"])]
+            if not level and not folders and w["id"] not in chats:
+                continue
+            shown = {k: v for k, v in w.items() if k not in ("password", "user_id")}
+            row = {**shown, "level": NAMES.get(level, ""), "owner": None if w["user_id"] == self.me else owners.get(w["user_id"], "?"), "has_password": bool(w["password"]), "locked": self.locked(w["id"]), "mounts": [], "folders": []}
+            if row["locked"]:
+                row["system_prompt"] = None
+            else:
+                ids = {f["id"] for f in folders}
+                row["folders"] = [{**f, "level": NAMES[self.folder(f["id"])], "parent_id": f["parent_id"] if f["parent_id"] in ids else None, "mount_id": f["mount_id"] if level else None} for f in sorted(folders, key=lambda f: f["position"])]
+                row["mounts"] = [dict(m) for m in self.c.execute("SELECT * FROM mounts WHERE workspace_id = ? ORDER BY position", (w["id"],))] if level else []
+                if level < FULL:
+                    row["system_prompt"] = None
+            out.append(row)
+        return out
+
+    # --- by the id in an address ---
+
+    def of(self, kind: str, id: Any) -> tuple[int, str]:
+        """The level for this thing, and the workspace it is in."""
+        if kind == "message":
+            row = self.c.execute("SELECT chat_id FROM messages WHERE id = ?", (id,)).fetchone()
+        elif kind == "queue":
+            row = self.c.execute("SELECT chat_id FROM queue WHERE id = ?", (id,)).fetchone()
+        else:
+            row = None
+        if kind in ("message", "queue"):
+            return self.of("chat", row["chat_id"]) if row else (0, "")
+        if kind == "chat":
+            found = self.c.execute("SELECT * FROM chats WHERE id = ?", (id,)).fetchone()
+            return (self.chat(dict(found)), found["workspace_id"]) if found else (0, "")
+        if kind == "workspace":
+            return self.workspace(id), str(id)
+        if kind == "folder":
+            return self.folder(id), self.folders.get(id, {}).get("workspace_id", "")
+        found = self.c.execute("SELECT workspace_id FROM mounts WHERE id = ?", (id,)).fetchone()
+        return (self.workspace(found["workspace_id"]), found["workspace_id"]) if found else (0, "")
+
+    def need(self, kind: str, id: Any, level: int, locked: bool = False) -> int:
+        """Something that this user may not even see is answered like something that is not there."""
+        has, workspace = self.of(kind, id)
+        if not has:
+            raise NotFound(f"There is no such {'queued message' if kind == 'queue' else kind}")
+        if self.locked(workspace) and not locked:
+            raise Locked("This workspace has a password. Open it first.")
+        if has < level:
+            raise Forbidden({INTERACT: "You can only read this.", FULL: "You can use this, but not change it.", OWN: "Only the owner can do this."}[level])
+        return has
+
+    def home(self) -> str:
+        """Where a new chat goes when no place is named."""
+        own = [w for w in self.workspaces.values() if w["user_id"] == self.me]
+        if not own:
+            raise Forbidden("You have no workspace of your own")
+        return min(own, key=lambda w: (w["position"], w["created_at"]))["id"]
+
+
+# Every route. "open": also without signing in. "user": anyone signed in; what they get is filtered where it is made. "admin" and "computer": see above.
+# Otherwise what the id in the address is, and the level it takes.
+_C, _M, _Q, _W, _F = "/api/chats/{id}", "/api/messages/{id}", "/api/queue/{id}", "/api/workspaces/{id}", "/api/folders/{id}"
+RULES: dict[tuple[str, str], Any] = {
+    ("GET", "/"): "open", ("GET", "/live"): "open", ("GET", "/{path:path}"): "open",
+    ("GET", "/api/me"): "open", ("POST", "/api/session"): "open", ("DELETE", "/api/session"): "user",
+    ("GET", "/api/users"): "user", ("POST", "/api/users"): "admin", ("PATCH", "/api/users/{id}"): "user", ("DELETE", "/api/users/{id}"): "admin",
+    ("GET", "/api/shares/{kind}/{id}"): ("", OWN), ("PUT", "/api/shares/{kind}/{id}"): ("", OWN),
+    ("GET", "/api/status"): "user", ("GET", "/api/variables"): "user", ("GET", "/api/about"): "user",
+    ("POST", "/api/models/load"): "admin", ("POST", "/api/models/unload"): "admin",
+    ("GET", "/api/settings"): "user", ("PATCH", "/api/settings"): "user", ("POST", "/api/judge/try"): "admin",
+    ("GET", "/api/workspaces"): "user", ("POST", "/api/workspaces"): "user", ("PATCH", _W): ("workspace", FULL), ("DELETE", _W): ("workspace", OWN),
+    ("PUT", f"{_W}/password"): ("workspace", OWN), ("POST", f"{_W}/unlock"): ("workspace", "locked"), ("POST", f"{_W}/lock"): ("workspace", "locked"),
+    ("POST", f"{_W}/mounts"): ("workspace", OWN, "computer"), ("POST", f"{_W}/folders"): "user",
+    ("PATCH", "/api/mounts/{id}"): ("mount", OWN, "computer"), ("DELETE", "/api/mounts/{id}"): ("mount", OWN), ("POST", "/api/mounts/{id}/open"): ("mount", READ, "computer"),
+    ("GET", "/api/browse"): "computer", ("PATCH", _F): ("folder", FULL), ("DELETE", _F): ("folder", FULL),
+    ("GET", "/api/chats"): "user", ("POST", "/api/chats"): "user", ("POST", "/api/chats/import"): "user", ("POST", "/api/chats/convert"): "user",
+    ("GET", _C): ("chat", READ), ("PATCH", _C): ("chat", FULL), ("DELETE", _C): ("chat", FULL), ("GET", f"{_C}/events"): ("chat", READ),
+    ("POST", f"{_C}/aside"): ("chat", INTERACT), ("POST", f"{_C}/keep"): ("chat", FULL), ("GET", f"{_C}/context"): ("chat", READ), ("GET", f"{_C}/card"): ("chat", READ),
+    ("GET", f"{_C}/size"): ("chat", READ), ("GET", f"{_C}/export.{{kind}}"): ("chat", READ), ("POST", f"{_C}/send"): ("chat", INTERACT),
+    ("POST", f"{_C}/suggest-title"): ("chat", FULL), ("POST", f"{_C}/compact"): ("chat", FULL), ("DELETE", f"{_C}/compact"): ("chat", FULL),
+    ("POST", f"{_C}/post-process"): ("chat", FULL), ("DELETE", f"{_C}/post-process"): ("chat", FULL), ("POST", f"{_C}/stop"): ("chat", INTERACT),
+    ("POST", f"{_C}/approve"): ("chat", INTERACT), ("POST", f"{_C}/command"): ("chat", INTERACT, "computer"), ("PATCH", f"{_C}/queue"): ("chat", INTERACT),
+    ("PATCH", _Q): ("queue", INTERACT), ("DELETE", _Q): ("queue", INTERACT), ("POST", f"{_Q}/send"): ("queue", INTERACT),
+    ("PATCH", _M): ("message", INTERACT), ("DELETE", _M): ("message", FULL), ("PUT", f"{_M}/pin"): ("message", INTERACT),
+    ("PATCH", f"{_M}/compact"): ("message", FULL), ("DELETE", f"{_M}/compact"): ("message", FULL), ("POST", f"{_M}/plugin"): ("message", INTERACT, "computer"),
+    ("PATCH", f"{_M}/extras/{{extra}}"): ("message", INTERACT), ("POST", f"{_M}/summarise"): ("message", INTERACT), ("PUT", f"{_M}/form-state"): ("message", INTERACT),
+    ("POST", f"{_M}/regenerate"): ("message", INTERACT), ("POST", f"{_M}/continue"): ("message", INTERACT), ("POST", f"{_M}/undo-continue"): ("message", INTERACT),
+    ("POST", f"{_M}/activate"): ("message", INTERACT), ("POST", f"{_M}/branch"): ("message", FULL),
+    ("GET", "/api/search"): "user", ("POST", "/api/attachments"): "user", ("DELETE", "/api/attachments/{name}"): "user",
+    ("GET", "/api/media/{name}"): "user",  # Its name is a hash of the picture, so only who has seen it knows it.
+    ("GET", "/api/local-image"): "computer",
+    ("GET", "/api/servers"): "user", ("POST", "/api/servers"): "admin", ("GET", "/api/servers/import"): "admin", ("POST", "/api/servers/import"): "admin",
+    ("PUT", "/api/servers/{name}"): "admin", ("PATCH", "/api/servers/{name}"): "admin", ("DELETE", "/api/servers/{name}"): "admin", ("POST", "/api/servers/{name}/restart"): "admin",
+    ("PUT", "/api/permissions"): "admin", ("GET", "/api/monitor/events"): "admin",
+    ("GET", "/api/plugins"): "user", ("POST", "/api/plugins/reload"): "admin", ("PATCH", "/api/plugins/{id}"): "admin", ("GET", "/api/plugins/{id}/ui/{file}"): "user",
+    **{(m, p): "admin" for m, p in (
+        ("GET", "/api/library"), ("POST", "/api/library"), ("GET", "/api/library/search"), ("POST", "/api/library/restore"), ("POST", "/api/library/remove"),
+        ("POST", "/api/library/folders"), ("PATCH", "/api/library/folders"), ("DELETE", "/api/library/folders"), ("PUT", "/api/library/knowledge"),
+        ("GET", "/api/library/{id}"), ("PATCH", "/api/library/{id}"), ("DELETE", "/api/library/{id}"), ("POST", "/api/library/{id}/attach"), ("GET", "/api/library/{id}/file"))},
+}
+
+
+# --- the users themselves -------------------------------------------------
+
+def _name(value: Any) -> str:
+    name = " ".join(value.split()) if isinstance(value, str) else ""
+    if not 1 <= len(name) <= 60:
+        raise Invalid("A name needs 1 to 60 characters")
+    return name
+
+
+def _user(c: Conn, id: str) -> dict[str, Any]:
+    row = c.execute("SELECT * FROM users WHERE id = ?", (id,)).fetchone()
+    if not row:
+        raise NotFound("There is no such user")
+    return dict(row)
+
+
+def _free_name(c: Conn, name: Any, but: str = "") -> str:
+    name = _name(name)
+    if c.execute("SELECT 1 FROM users WHERE name = ? AND id != ?", (name, but)).fetchone():
+        raise Invalid("There is a user with this name already")
+    return name
+
+
+def add(c: Conn, name: Any, password: str | None, computer: bool) -> str:
+    id = store.new_id()
+    c.execute("INSERT INTO users(id, name, password, computer, created_at) VALUES (?, ?, ?, ?, ?)", (id, _free_name(c, name), password, int(computer), store.now()))
+    c.execute("INSERT INTO workspaces(id, name, position, created_at, user_id) VALUES (?, 'My chats', (SELECT max(position) + 1 FROM workspaces), ?, ?)", (store.new_id(), store.now(), id))
+    return id
+
+
+def remove(c: Conn, id: str) -> None:
+    """No chat is lost: the workspaces go to the first user."""
+    user = _user(c, id)
+    if id == FIRST:
+        raise Invalid("The first user runs the app, so they stay")
+    c.execute("UPDATE workspaces SET user_id = ?, password = NULL, name = name || ' (' || ? || ')' WHERE user_id = ?", (FIRST, user["name"], id))
+    for table, column in (("shares", "user_id"), ("sessions", "user_id"), ("users", "id")):
+        c.execute(f"DELETE FROM {table} WHERE {column} = ?", (id,))
+    c.execute("DELETE FROM shares WHERE user_id = ? AND kind = 'workspace' AND target IN (SELECT id FROM workspaces WHERE user_id = ?)", (FIRST, FIRST))
+
+
+def shares_of(c: Conn, kind: str, target: str) -> list[dict[str, Any]]:
+    """Every other user, and what they were given here."""
+    workspace = target if kind == "workspace" else c.execute(f"SELECT workspace_id FROM {kind}s WHERE id = ?", (target,)).fetchone()["workspace_id"]
+    owner = c.execute("SELECT user_id FROM workspaces WHERE id = ?", (workspace,)).fetchone()["user_id"]
+    given = {r["user_id"]: r["level"] for r in c.execute("SELECT * FROM shares WHERE kind = ? AND target = ?", (kind, target))}
+    return [{"id": r["id"], "name": r["name"], "level": given.get(r["id"])} for r in c.execute("SELECT id, name FROM users ORDER BY created_at") if r["id"] != owner]
+
+
+def share(c: Conn, kind: str, target: str, user: Any, level: Any) -> None:
+    if user not in {u["id"] for u in shares_of(c, kind, target)}:
+        raise NotFound("There is no such user")
+    if level is None:
+        c.execute("DELETE FROM shares WHERE kind = ? AND target = ? AND user_id = ?", (kind, target, user))
+    elif level in ("read", "interact", "full"):
+        c.execute("INSERT OR REPLACE INTO shares(kind, target, user_id, level) VALUES (?, ?, ?, ?)", (kind, target, user, level))
+    else:
+        raise Invalid("A level is read, interact or full")
+
+
+def _key(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class Users:
+    """Knows who is there, and checks each request."""
+
+    def __init__(self, db, body_of, port: int):
+        self.db, self.body_of = db, body_of
+        self.cookie = f"calharness_{port}"  # Cookies do not tell ports apart.
+        self.rows: dict[str, dict[str, Any]] = {}
+        self.sessions: dict[str, str] = {}
+        self.unlocked: dict[str, set[str]] = {}
+        self.tries = Tries()
+
+    async def load(self) -> None:
+        def read(c: Conn):
+            c.execute("DELETE FROM sessions WHERE created_at < ?", (store.now() - SESSION_DAYS * 86_400_000,))
+            return {r["id"]: dict(r) for r in c.execute("SELECT * FROM users ORDER BY created_at")}, {r["key"]: r["user_id"] for r in c.execute("SELECT * FROM sessions")}
+        self.rows, self.sessions = await self.db.run(read)
+
+    @property
+    def alone(self) -> bool:
+        """Nobody has to sign in."""
+        return len(self.rows) == 1 and not self.rows[FIRST]["password"]
+
+    def who(self, id: str | None, key: str = "") -> Who | None:
+        row = self.rows.get(id or "")
+        return Who(row["id"], row["name"], bool(row["admin"]), bool(row["admin"] or row["computer"]), key, self.unlocked.setdefault(key, set())) if row else None
+
+    def of_request(self, request: Request) -> Who | None:
+        if self.alone:
+            return self.who(FIRST)
+        key = _key(request.cookies.get(self.cookie, ""))
+        return self.who(self.sessions.get(key), key)
+
+    def still(self, who: Who | None) -> bool:
+        """Whether a page that has been open for a while may go on."""
+        return who is not None and who.id in self.rows and (self.alone if not who.key else self.sessions.get(who.key) == who.id)
+
+    # --- each request ---
+
+    def guard(self, routes: Iterable[Route]) -> list[Route]:
+        out = []
+        for route in routes:
+            methods = set(route.methods or ()) - {"HEAD"}
+            if missing := [m for m in methods if (m, route.path) not in RULES]:
+                raise RuntimeError(f"server/users.py does not say who may use {', '.join(missing)} {route.path}")
+            out.append(Route(route.path, self._checked(route.path, route.endpoint), methods=sorted(methods)))
+        return out
+
+    def _checked(self, path: str, endpoint):
+        async def handle(request: Request) -> Response:
+            await self.check(request, RULES[request.method if request.method != "HEAD" else "GET", path])
+            return await endpoint(request)
+        return handle
+
+    async def check(self, request: Request, rule: Any) -> None:
+        if rule == "open":
+            return
+        who = current()
+        if who is None:
+            raise SignIn
+        if chat := request.query_params.get("chat"):  # Some routes answer for a chat that is named there.
+            await self.db.run(lambda c: Access(c, who).need("chat", chat, READ))
+        if rule == "user":
+            return
+        if rule in ("admin", "computer"):
+            if not getattr(who, rule):
+                raise Forbidden("Only the person who runs CalHarness can do this." if rule == "admin" else "You may not use the files and programs of this computer. The person who runs CalHarness can allow it.")
+            return
+        kind, level, *more = rule
+        if more and not who.computer:
+            raise Forbidden("You may not use the programs of this computer. The person who runs CalHarness can allow it.")
+        kind = kind or request.path_params["kind"]
+        if kind not in (*KINDS, "message", "queue", "mount"):
+            raise NotFound("Not found")
+        await self.db.run(lambda c: Access(c, who).need(kind, request.path_params["id"], READ if level == "locked" else level, level == "locked"))
+
+    # --- routes ---
+
+    def _shown(self, row: dict[str, Any]) -> dict[str, Any]:
+        return {"id": row["id"], "name": row["name"], "admin": bool(row["admin"]), "computer": bool(row["admin"] or row["computer"]), "has_password": bool(row["password"])}
+
+    async def me(self, request: Request) -> Response:
+        who = current()
+        return JSONResponse({"user": self._shown(self.rows[who.id]) if who else None, "alone": self.alone, "users": [{k: v for k, v in self._shown(r).items() if k in ("id", "name", "has_password")} for r in self.rows.values()]})
+
+    async def _open_session(self, id: str, response: Response) -> Response:
+        token = secrets.token_urlsafe(32)
+        await self.db.run(lambda c: c.execute("INSERT INTO sessions(key, user_id, created_at) VALUES (?, ?, ?)", (_key(token), id, store.now())) and None)
+        self.sessions[_key(token)] = id
+        if (who := current()) and who.id == id:  # What was open when nobody had to sign in stays open.
+            self.unlocked[_key(token)] = set(who.unlocked)
+        response.set_cookie(self.cookie, token, max_age=SESSION_DAYS * 86_400, httponly=True, samesite="strict", path="/")
+        return response
+
+    async def _verify(self, what: str, password: Any, kept: str | None) -> None:
+        self.tries.check(what)
+        right = await asyncio.to_thread(matches, password, kept)
+        self.tries.note(what, right)
+        if not right:
+            raise Forbidden("This is not the password.")
+
+    async def sign_in(self, request: Request) -> Response:
+        body = await self.body_of(request)
+        row = self.rows.get(str(body.get("user")))
+        if not row:
+            raise NotFound("There is no such user")
+        await self._verify(f"user {row['id']}", body.get("password"), row["password"])
+        return await self._open_session(row["id"], JSONResponse({"ok": True}))
+
+    async def sign_out(self, request: Request) -> Response:
+        key = current().key
+        await self.db.run(lambda c: c.execute("DELETE FROM sessions WHERE key = ?", (key,)) and None)
+        self.sessions.pop(key, None)
+        self.unlocked.pop(key, None)
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(self.cookie, path="/")
+        return response
+
+    async def list(self, request: Request) -> Response:
+        return JSONResponse({"users": [self._shown(r) for r in self.rows.values()]})
+
+    async def add(self, request: Request) -> Response:
+        body, before = await self.body_of(request), self.alone
+        password = await asyncio.to_thread(hashed, body["password"]) if body.get("password") else None
+        id = await self.db.run(add, body.get("name"), password, body.get("computer") is True)
+        await self.load()
+        response = JSONResponse({"id": id, "users": [self._shown(r) for r in self.rows.values()]}, status_code=201)
+        # From now on there is a sign-in page, but not for the one who is here.
+        return await self._open_session(FIRST, response) if before else response
+
+    async def change(self, request: Request) -> Response:
+        body, id, who, before = await self.body_of(request), request.path_params["id"], current(), self.alone
+        if id != who.id and not who.admin:
+            raise Forbidden("Only the person who runs CalHarness can change another user.")
+        row = self.rows.get(id)
+        if not row:
+            raise NotFound("There is no such user")
+        if "computer" in body and not who.admin:
+            raise Forbidden("Only the person who runs CalHarness can allow this.")
+        fields: dict[str, Any] = {}
+        if "password" in body:
+            if id == who.id:
+                await self._verify(f"user {id}", body.get("current"), row["password"])
+            fields["password"] = await asyncio.to_thread(hashed, body["password"]) if body["password"] else None
+        if "computer" in body:
+            fields["computer"] = int(body["computer"] is True)
+
+        def work(c: Conn) -> None:
+            if "name" in body:
+                fields["name"] = _free_name(c, body["name"], id)
+            for key, value in fields.items():
+                c.execute(f"UPDATE users SET {key} = ? WHERE id = ?", (value, id))
+            if "password" in fields:  # Whoever is signed in with the old one is not any more.
+                c.execute("DELETE FROM sessions WHERE user_id = ? AND key != ?", (id, who.key))
+
+        await self.db.run(work)
+        await self.load()
+        response = JSONResponse({"users": [self._shown(r) for r in self.rows.values()]})
+        return await self._open_session(id, response) if before and not self.alone else response
+
+    async def remove(self, request: Request) -> Response:
+        await self.db.run(remove, request.path_params["id"])
+        await self.load()
+        return await self.list(request)
+
+    async def shares(self, request: Request) -> Response:
+        kind, target = request.path_params["kind"], request.path_params["id"]
+        if request.method == "PUT":
+            body = await self.body_of(request)
+            await self.db.run(share, kind, target, body.get("user"), body.get("level"))
+        return JSONResponse({"users": await self.db.run(shares_of, kind, target)})
+
+    async def set_lock(self, request: Request) -> Response:
+        body, id = await self.body_of(request), request.path_params["id"]
+        kept = (await self.db.run(lambda c: c.execute("SELECT password FROM workspaces WHERE id = ?", (id,)).fetchone()))["password"]
+        await self._verify(f"workspace {id}", body.get("current"), kept)
+        new = await asyncio.to_thread(hashed, body["password"]) if body.get("password") else None
+        await self.db.run(lambda c: c.execute("UPDATE workspaces SET password = ? WHERE id = ?", (new, id)) and None)
+        for some in self.unlocked.values():
+            some.discard(id)
+        current().unlocked.add(id)
+        return JSONResponse({"ok": True})
+
+    async def unlock(self, request: Request) -> Response:
+        body, id = await self.body_of(request), request.path_params["id"]
+        kept = (await self.db.run(lambda c: c.execute("SELECT password FROM workspaces WHERE id = ?", (id,)).fetchone()))["password"]
+        await self._verify(f"workspace {id}", body.get("password"), kept)
+        current().unlocked.add(id)
+        return JSONResponse({"ok": True})
+
+    async def lock(self, request: Request) -> Response:
+        current().unlocked.discard(request.path_params["id"])
+        return JSONResponse({"ok": True})
+
+    async def appearance(self, who: Who, value: Any) -> None:
+        text = None if value is None else json.dumps(value, ensure_ascii=False)
+        await self.db.run(lambda c: c.execute("UPDATE users SET appearance = ? WHERE id = ?", (text, who.id)) and None)
+        self.rows[who.id]["appearance"] = text
+
+    def routes(self) -> list[Route]:
+        return [
+            Route("/api/me", self.me), Route("/api/session", self.sign_in, methods=["POST"]), Route("/api/session", self.sign_out, methods=["DELETE"]),
+            Route("/api/users", self.list), Route("/api/users", self.add, methods=["POST"]),
+            Route("/api/users/{id}", self.change, methods=["PATCH"]), Route("/api/users/{id}", self.remove, methods=["DELETE"]),
+            Route("/api/shares/{kind}/{id}", self.shares), Route("/api/shares/{kind}/{id}", self.shares, methods=["PUT"]),
+            Route("/api/workspaces/{id}/password", self.set_lock, methods=["PUT"]), Route("/api/workspaces/{id}/unlock", self.unlock, methods=["POST"]),
+            Route("/api/workspaces/{id}/lock", self.lock, methods=["POST"]),
+        ]
+
+
+class SignIn(Exception):
+    pass
+
+
+class WhoIsThere:
+    """Finds out whose request it is. Whether they may do it is checked by `Users.check` for each route."""
+
+    def __init__(self, app: ASGIApp, users: Users):
+        self.app, self.users = app, users
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        with acting(self.users.of_request(Request(scope))):
+            await self.app(scope, receive, send)

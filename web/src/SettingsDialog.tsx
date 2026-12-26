@@ -5,7 +5,8 @@ import { Icon } from "./icons";
 import { AboutGroup } from "./About";
 import { PluginGroups, pluginParts, pluginSection } from "./PluginsView";
 import { ServersView } from "./ServersView";
-import { SECTIONS, sectionInfo, type SectionInfo } from "./sections";
+import { UsersGroup, useMe } from "./Users";
+import { OPEN_TO_ALL, SECTIONS, sectionInfo, type SectionInfo } from "./sections";
 import { ChatTools, countOwn, MonitorSettings, SettingsGroups, type Level } from "./SettingsViews";
 import type { Chat, Model, PluginList, Settings } from "./types";
 import { Choice, Group, IconButton } from "./ui";
@@ -159,11 +160,12 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   const show = (next: "general" | "chat") => {
     wanted.current = null;
     setScope(next);
-    setCurrent(next === "chat" ? "Model and prompt" : "LM Studio connection");
+    setCurrent(next === "chat" ? "Model and prompt" : admin ? "LM Studio connection" : "Colours and theme");
     content.current!.scrollTop = 0;
   };
 
-  const groups = Object.entries(SECTIONS).map(([name, fixed]) => {
+  const { admin } = useMe();
+  const groups = Object.entries(SECTIONS).filter(([name]) => admin || here || OPEN_TO_ALL.includes(name)).map(([name, fixed]) => {
     const sections: Entry[] = fixed.filter((s) => !here || s.chat).map((s) => ({ ...s, id: s.title }));
     if (name === "Plugins") {
       for (const p of (here ? chatPlugins : plugins)?.plugins.filter((p) => p.enabled) ?? []) {
@@ -186,9 +188,10 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
     <div className="settings-content" ref={content} onScroll={spy}>
       <div>
         {error && <p className="outcome error" role="alert">{error}</p>}
-        <SettingsGroups key={scope} level={level} models={models} look={look} onLook={onLook} />
-        {here ? <ChatTools level={level} /> : <><AppearanceGroups look={look} onChange={onLook} /><Group title="Tools"><ServersView /></Group><MonitorSettings settings={settings} onSave={level.onSave} /></>}
-        {here ? <PluginGroups key="plugins-chat" list={chatPlugins} onList={onChatPlugins} chat={chat!.id} general={plugins} /> : <PluginGroups key="plugins-general" list={plugins} onList={onPlugins} />}
+        {(admin || here) && <SettingsGroups key={scope} level={level} models={models} look={look} onLook={onLook} />}
+        {here ? <ChatTools level={level} /> : <><AppearanceGroups look={look} onChange={onLook} />{admin && <><Group title="Tools"><ServersView /></Group><MonitorSettings settings={settings} onSave={level.onSave} /></>}</>}
+        {here ? <PluginGroups key="plugins-chat" list={chatPlugins} onList={onChatPlugins} chat={chat!.id} general={plugins} /> : admin && <PluginGroups key="plugins-general" list={plugins} onList={onPlugins} />}
+        {!here && <UsersGroup />}
         {!here && <AboutGroup />}
         {found?.size === 0 && <p className="hint nothing" role="status">No setting matches “{query.trim()}”.</p>}
       </div>

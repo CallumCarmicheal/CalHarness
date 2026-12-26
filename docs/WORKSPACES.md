@@ -1,7 +1,7 @@
 # Users, workspaces, folders and nested chats
 
 **Status: workspaces, mounts, folders for chats, nested chats, tools for files and commands, and chats that reach each other are built (26 Dec 2026).
-ARCHITECTURE.md describes them as they are. Users and signing in are not built. The rest of this file is the plan as it was.**
+Users, sharing and passwords for workspaces were built the same day. ARCHITECTURE.md describes all of it as it is. The rest of this file is the plan as it was.**
 The user asked for this on 26 Dec 2026 as a new stage before the last one. The parts marked "suggestion" are mine and
 open to change; the rest is what the user described.
 
@@ -142,8 +142,8 @@ Only the `workspace_id` column has to be right from step 1.
 
 ## Questions for the user
 
-- Is sign-in for several people on this computer, for other devices at home, or for keeping things apart by yourself?
-- Should a workspace be shared between users, or belong to one?
+- Answered: a workspace belongs to one user, who can share it, a folder or a chat at three levels.
+- Is sign-in only for people at this computer (as built, since CalHarness listens on 127.0.0.1 only), or also for other devices at home?
 - Can one directory be mounted in two workspaces? (I would allow it.)
 - Should a child chat's messages count as the user's in search and exports?
 

@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from . import store
+from . import store, users
 from .agent import Agent, Busy
 
 log = logging.getLogger("calharness")
@@ -60,16 +60,19 @@ def _remove(c: sqlite3.Connection, chat_id: str, item: str) -> None:
 class Outbox:
     def __init__(self, agent: Agent, compose: Compose):
         self.agent, self.db, self.compose = agent, agent.db, compose
+        self.who: Callable[[str | None], users.Who | None] = lambda id: users.current()  # Set by the app.
         self.editing: dict[str, float] = {}  # Until when, by message.
         self._timers: dict[str, asyncio.Task] = {}
 
     async def add(self, chat_id: str, text: str, files: list[dict[str, Any]]) -> None:
         """The caller holds the chat's lock."""
+        who = users.current()
+
         def work(c):
             store.get_chat(c, chat_id)
             last = c.execute("SELECT coalesce(max(position), -1) FROM queue WHERE chat_id = ?", (chat_id,)).fetchone()[0]
-            c.execute("INSERT INTO queue(id, chat_id, position, text, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                      (store.new_id(), chat_id, last + 1, text, json.dumps(files, ensure_ascii=False), store.now()))
+            c.execute("INSERT INTO queue(id, chat_id, position, text, attachments, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                      (store.new_id(), chat_id, last + 1, text, json.dumps(files, ensure_ascii=False), store.now(), who.id if who else None))
 
         await self.db.run(work)
         await self.agent.publish_state(chat_id)
@@ -162,11 +165,12 @@ class Outbox:
         def work(c):
             row = _get(c, item)
             _remove(c, chat_id, item)
-            return self.compose(c, chat_id, row["text"], row["attachments"])
+            return self.compose(c, chat_id, row["text"], row["attachments"]), row["user_id"]
 
-        reply = await self.db.run(work)
+        reply, sender = await self.db.run(work)
         self.editing.pop(item, None)
-        self.agent.start(reply)
+        with users.acting(self.who(sender)):  # The reply is for whoever wrote the message, not for whoever wrote the one before it.
+            self.agent.start(reply)
         await self.agent.publish_state(chat_id)
 
     def _later(self, chat_id: str, seconds: float) -> None:

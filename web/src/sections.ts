@@ -30,9 +30,14 @@ export const SECTIONS: Record<string, SectionInfo[]> = {
   Plugins: [
     { title: "Plugins", icon: "plugin", words: "extensions", chat: true, about: "Turn plugins on and off. Each one that is on gets a section of its own below." },
   ],
+  People: [
+    { title: "Users", icon: "user", words: "sign in account password share permission", about: "Who uses CalHarness on this computer." },
+  ],
   About: [
     { title: "About CalHarness", icon: "info", words: "version commit hash release build", about: "Which version is running, and where it keeps your data." },
   ],
 };
+/** What there is for someone who does not run the app. */
+export const OPEN_TO_ALL = ["Appearance", "People", "About"];
 const ALL = new Map(Object.values(SECTIONS).flat().map((s) => [s.title, s]));
 export const sectionInfo = (title: string) => ALL.get(title);

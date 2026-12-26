@@ -23,7 +23,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import store
+from . import store, users
 from .store import Invalid, NotFound
 
 Conn = sqlite3.Connection
@@ -61,7 +61,9 @@ def every(c: Conn) -> list[dict[str, Any]]:
 
 def of_chat(c: Conn, chat: dict[str, Any]) -> str:
     """The workspace may have gone while the chat was only in memory."""
-    return chat["workspace_id"] if c.execute("SELECT 1 FROM workspaces WHERE id = ?", (chat["workspace_id"],)).fetchone() else FIRST
+    if c.execute("SELECT 1 FROM workspaces WHERE id = ?", (chat["workspace_id"],)).fetchone():
+        return chat["workspace_id"]
+    return c.execute("SELECT id FROM workspaces WHERE user_id = ? ORDER BY position LIMIT 1", (chat.get("made_by") or users.FIRST,)).fetchone()["id"]
 
 
 def mounts_of(c: Conn, chat: dict[str, Any]) -> list[dict[str, Any]]:
@@ -84,9 +86,9 @@ def own_folder(others: list[dict[str, Any]], path: str, access: str = "") -> dic
 
 # --- workspaces -----------------------------------------------------------
 
-def add(c: Conn, name: Any) -> dict[str, Any]:
+def add(c: Conn, name: Any, user: str = users.FIRST) -> dict[str, Any]:
     id = store.new_id()
-    c.execute("INSERT INTO workspaces(id, name, position, created_at) VALUES (?, ?, ?, ?)", (id, _name(name), _next(c, "workspaces"), store.now()))
+    c.execute("INSERT INTO workspaces(id, name, position, created_at, user_id) VALUES (?, ?, ?, ?, ?)", (id, _name(name), _next(c, "workspaces"), store.now(), user))
     return _get(c, "workspaces", id)
 
 
@@ -102,11 +104,12 @@ def change(c: Conn, id: str, body: dict[str, Any]) -> None:
 
 
 def remove(c: Conn, id: str) -> None:
-    """Its chats go to the first workspace that is left. Nothing on the disk changes."""
-    _get(c, "workspaces", id)
-    if id == FIRST:
+    """Its chats go to the first workspace of its owner. Nothing on the disk changes."""
+    owner = _get(c, "workspaces", id)["user_id"]
+    first = c.execute("SELECT id FROM workspaces WHERE user_id = ? ORDER BY position, created_at LIMIT 1", (owner,)).fetchone()["id"]
+    if id in (FIRST, first):
         raise Invalid("This workspace is where chats go when another one is removed, so it stays")
-    c.execute("UPDATE chats SET workspace_id = ?, mount_id = NULL, folder_id = NULL WHERE workspace_id = ?", (FIRST, id))
+    c.execute("UPDATE chats SET workspace_id = ?, mount_id = NULL, folder_id = NULL WHERE workspace_id = ?", (first, id))
     for table, column in (("mounts", "workspace_id"), ("folders", "workspace_id"), ("workspaces", "id")):
         c.execute(f"DELETE FROM {table} WHERE {column} = ?", (id,))
 
@@ -281,6 +284,23 @@ def take(body: dict[str, Any]) -> dict[str, Any]:
     return given
 
 
+def may_put(c: Conn, who: users.Who, given: dict[str, Any], chat_id: str = "") -> None:
+    """Whether this user may put something in this place."""
+    access = users.Access(c, who)
+    if given.get("folder_id"):
+        access.need("folder", given["folder_id"], users.FULL)
+    elif given.get("mount_id"):
+        access.need("mount", given["mount_id"], users.FULL)
+    else:
+        access.need("workspace", given.get("workspace_id") or (store.get_chat(c, chat_id)["workspace_id"] if chat_id else None), users.FULL)
+    if chat_id:
+        chat = store.get_chat(c, chat_id)
+        place = _place(c, given.get("workspace_id") or chat["workspace_id"], given.get("mount_id"), given.get("folder_id"))
+        owner = lambda id: access.workspaces.get(id, {}).get("user_id")  # noqa: E731
+        if owner(chat["workspace_id"]) != owner(place["workspace_id"]):
+            access.need("chat", chat_id, users.OWN)  # Giving it away, or taking it, is up to its owner.
+
+
 def put(c: Conn, chat_id: str, given: dict[str, Any]) -> None:
     """Agents go where their chat goes."""
     if not given:
@@ -346,22 +366,40 @@ class WorkspacesApi:
         self.db, self.body_of = db, body_of
 
     async def _all(self, status: int = 200, **more: Any) -> Response:
-        return JSONResponse({"workspaces": await self.db.run(every), **more}, status_code=status)
+        who = users.current()
+        return JSONResponse({"workspaces": await self.db.run(lambda c: users.Access(c, who).listed()), **more}, status_code=status)
 
     async def all(self, request: Request) -> Response:
         return await self._all()
 
     async def add(self, request: Request) -> Response:
         body = await self.body_of(request)
-        return await self._all(201, id=(await self.db.run(add, body.get("name")))["id"])
+        return await self._all(201, id=(await self.db.run(add, body.get("name"), users.current().id))["id"])
 
     async def add_mount(self, request: Request) -> Response:
         body = await self.body_of(request)
         return await self._all(201, id=(await self.db.run(mount, request.path_params["id"], body.get("path"), body.get("name"), body.get("access", "r")))["id"])
 
     async def add_folder(self, request: Request) -> Response:
-        body = await self.body_of(request)
-        return await self._all(201, id=(await self.db.run(add_folder, request.path_params["id"], body.get("name"), body.get("mount_id"), body.get("parent_id")))["id"])
+        body, who = await self.body_of(request), users.current()
+
+        def work(c):
+            # In a folder that was shared alone, the folder is what counts.
+            users.Access(c, who).need(*(("folder", body["parent_id"]) if body.get("parent_id") else ("workspace", request.path_params["id"])), users.FULL)
+            return add_folder(c, request.path_params["id"], body.get("name"), body.get("mount_id"), body.get("parent_id"))
+
+        return await self._all(201, id=(await self.db.run(work))["id"])
+
+    async def change_folder(self, request: Request) -> Response:
+        body, id, who = await self.body_of(request), request.path_params["id"], users.current()
+
+        def work(c):
+            if "parent_id" in body or "mount_id" in body:
+                may_put(c, who, {"workspace_id": _get(c, "folders", id)["workspace_id"], "mount_id": body.get("mount_id"), "folder_id": body.get("parent_id")})
+            change_folder(c, id, body)
+
+        await self.db.run(work)
+        return await self._all()
 
     async def browse(self, request: Request) -> Response:
         return JSONResponse(await asyncio.to_thread(browse, request.query_params.get("path", "").strip()))
@@ -390,5 +428,5 @@ class WorkspacesApi:
             Route("/api/workspaces/{id}/mounts", self.add_mount, methods=["POST"]), Route("/api/workspaces/{id}/folders", self.add_folder, methods=["POST"]),
             Route("/api/mounts/{id}", self._change(change_mount), methods=["PATCH"]), Route("/api/mounts/{id}", self._remove(unmount), methods=["DELETE"]),
             Route("/api/mounts/{id}/open", self.open, methods=["POST"]), Route("/api/browse", self.browse),
-            Route("/api/folders/{id}", self._change(change_folder), methods=["PATCH"]), Route("/api/folders/{id}", self._remove(remove_folder), methods=["DELETE"]),
+            Route("/api/folders/{id}", self.change_folder, methods=["PATCH"]), Route("/api/folders/{id}", self._remove(remove_folder), methods=["DELETE"]),
         ]

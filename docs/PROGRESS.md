@@ -80,3 +80,6 @@
       commands, a real Jev was not.
 - [x] Folders on request (26 Dec 2026): a chat in no mount starts without access and asks for a folder when it needs one. Dragging stays within a mount, the menu has "Unmount",
       and a slider shows the chats by folders or by last use. Tested against the fake LM Studio in Edge only.
+- [x] Users (26 Dec 2026): sign-in, workspaces of their own, sharing of workspaces, folders and chats at three levels, a right for the computer itself, and passwords for
+      workspaces. One person without a password notices nothing of it. Tested against the fake LM Studio in Edge only.
+- [x] A long chat stays where it is read when a reply arrives (26 Dec 2026). Rounding made the text creep away, and a scroll that was not reported yet could make it jump.

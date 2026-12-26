@@ -15,7 +15,7 @@ MIGRATIONS = Path(__file__).parent / "migrations"
 T = TypeVar("T")
 # Settings and the like. Chats that are not saved use the same ones as all others.
 SHARED = ("settings", "tool_permissions", "requests", "energy", "library_versions", "library_items", "library_folders",
-          "knowledge", "knowledge_indexed", "knowledge_sections", "workspaces", "mounts", "folders")
+          "knowledge", "knowledge_indexed", "knowledge_sections", "workspaces", "mounts", "folders", "users", "sessions", "shares")
 # Whether the work at hand is about a chat that is only in memory. Tasks inherit it from the request that started them.
 _unsaved: ContextVar[bool] = ContextVar("unsaved", default=False)
 

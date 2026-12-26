@@ -8,6 +8,7 @@ import type { Where } from "./Workspaces";
 import { ChatCard, PlaceCard, useChatCard } from "./ChatCard";
 import { Icon } from "./icons";
 import { IconButton } from "./ui";
+import { atLeast, useMe } from "./Users";
 
 /** The list is already in this order: pinned first, then by last use. */
 function groupOf(chat: Chat): string {
@@ -37,7 +38,7 @@ export function chatAge(at: number): string {
 export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onKeep, onSettings, onRetitle, onExport, connection, onMonitor, grouped, models, workspaces, workspace, places }: {
   workspaces: Workspace[]; workspace: Workspace | undefined;
   places: {
-    choose: (workspace: string) => void; make: () => void; settings: () => void; /** To choose a folder of this computer. */ mount: () => void; explore: (mount: Mount) => void; copyPath: (mount: Mount) => void; renameMount: (mount: Mount) => void; unmount: (mount: Mount) => void; /** Takes a chat out of its mount. */ unmountChat: (chat: Chat) => void; move: (chat: Chat, where: Where) => void; moveTo: (chat: Chat) => void; newChat: (where: Where) => void;
+    choose: (workspace: string) => void; make: () => void; settings: () => void; /** To choose a folder of this computer. */ mount: () => void; explore: (mount: Mount) => void; copyPath: (mount: Mount) => void; renameMount: (mount: Mount) => void; unmount: (mount: Mount) => void; share: (kind: "workspace" | "folder" | "chat", id: string, name: string) => void; lock: () => void; /** Takes a chat out of its mount. */ unmountChat: (chat: Chat) => void; move: (chat: Chat, where: Where) => void; moveTo: (chat: Chat) => void; newChat: (where: Where) => void;
     addFolder: (where: Where) => void; rename: (folder: ChatFolder) => void; remove: (folder: ChatFolder) => void;
   };
   models: Model[]; chats: Chat[]; current: string | null; onOpen: (id: string, messageId?: string) => void; onNew: () => void;
@@ -47,6 +48,8 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
   const [renaming, setRenaming] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const openMenu = useContext(MenuContext);
+  const me = useMe();
+  const whole = atLeast(workspace?.level, "full") && !workspace?.locked, own = workspace?.level === "own" && !workspace.locked;
   const { card, cardOf, hideCard } = useChatCard();
   const [, tick] = useState(0);
   useEffect(() => {
@@ -80,19 +83,19 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
   };
   const row = ({ chat, inner }: { chat: Chat; inner: boolean }, deep = 0, drop: object = {}) => (
           <li key={chat.id} className={`${chat.id === current ? "current" : ""} ${inner ? "agent" : ""} ${deep ? "in-place" : ""}`} style={deep ? { marginLeft: deep * 14 + (inner ? 16 : 0) } : undefined} {...cardOf(chat)} {...drop}
-            draggable={!inner && view === "places" && renaming !== chat.id} onDragEnd={() => { setHeld(null); setOver(""); }} onDragStart={(e) => { hideCard(); setTimeout(() => setHeld(chat)); e.dataTransfer.setData("application/x-chat", chat.id); e.dataTransfer.effectAllowed = "move"; }} onContextMenu={(e) => { hideCard(); openMenu(e, [
+            draggable={!inner && atLeast(chat.level, "full") && view === "places" && renaming !== chat.id} onDragEnd={() => { setHeld(null); setOver(""); }} onDragStart={(e) => { hideCard(); setTimeout(() => setHeld(chat)); e.dataTransfer.setData("application/x-chat", chat.id); e.dataTransfer.effectAllowed = "move"; }} onContextMenu={(e) => { hideCard(); openMenu(e, [
             { label: "Open", icon: "chats", onSelect: () => onOpen(chat.id) },
-            chat.temporary ? { label: "Keep this chat", icon: "save", onSelect: () => onKeep(chat) } : { label: chat.pinned ? "Unpin" : "Pin", icon: "pin", onSelect: () => onPin(chat) },
-            "line",
-            { label: "Rename", icon: "edit", onSelect: () => setRenaming(chat.id) },
-            { label: "Regenerate smart title", icon: "retry", onSelect: () => onRetitle(chat) },
-            { label: "Move to…", icon: "folder", disabled: inner, onSelect: () => places.moveTo(chat) },
-            ...(chat.mount_id && !inner ? [{ label: "Unmount", icon: "disk" as const, onSelect: () => places.unmountChat(chat) }] : []),
+            ...(!atLeast(chat.level, "full") ? [] : [chat.temporary ? { label: "Keep this chat", icon: "save" as const, onSelect: () => onKeep(chat) } : { label: chat.pinned ? "Unpin" : "Pin", icon: "pin" as const, onSelect: () => onPin(chat) },
+            "line" as const,
+            { label: "Rename", icon: "edit" as const, onSelect: () => setRenaming(chat.id) },
+            { label: "Regenerate smart title", icon: "retry" as const, onSelect: () => onRetitle(chat) },
+            { label: "Move to…", icon: "folder" as const, disabled: inner, onSelect: () => places.moveTo(chat) },
+            ...(chat.mount_id && !inner ? [{ label: "Unmount", icon: "disk" as const, onSelect: () => places.unmountChat(chat) }] : [])]),
+            ...(!me.alone && chat.level === "own" && !chat.temporary ? [{ label: "Share…", icon: "user" as const, onSelect: () => places.share("chat", chat.id, chat.title) }] : []),
             "line",
             { label: "Export as Markdown", icon: "save", onSelect: () => onExport(chat, "md") },
             { label: "Export as JSON", icon: "save", onSelect: () => onExport(chat, "json") },
-            "line",
-            { label: "Delete", icon: "trash", danger: true, onSelect: () => onDelete(chat) },
+            ...(atLeast(chat.level, "full") ? ["line" as const, { label: "Delete", icon: "trash" as const, danger: true, onSelect: () => onDelete(chat) }] : []),
           ]); }}>
             {renaming === chat.id ? (
               <input aria-label="Chat title" defaultValue={chat.title} autoFocus onFocus={(e) => e.target.select()}
@@ -104,7 +107,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
             ) : (
               <>
                 <button type="button" className="chat-link" aria-current={chat.id === current ? "page" : undefined}
-                  aria-describedby={card?.id === chat.id ? "chat-card" : undefined} onClick={() => onOpen(chat.id)} onDoubleClick={() => setRenaming(chat.id)}>
+                  aria-describedby={card?.id === chat.id ? "chat-card" : undefined} onClick={() => onOpen(chat.id)} onDoubleClick={() => atLeast(chat.level, "full") && setRenaming(chat.id)}>
                   {chat.running && <span className={chat.needs_answer ? "running-dot asks" : "spinner"} role="img"
                     aria-label={chat.needs_answer ? "Needs your answer" : "Replying"} />}
                   {inner && !chat.running && <Icon name="robot" size={14} />}
@@ -113,12 +116,12 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
                 <time dateTime={new Date(chat.updated_at).toISOString()}>{chatAge(chat.updated_at)}</time>
                 {chat.temporary && <span className="pin-mark"><Icon name="ghost" size={14} /></span>}
                 {chat.pinned && <span className="pin-mark"><Icon name="pin" size={13} /></span>}
-                <span className="chat-tools">
+                {atLeast(chat.level, "full") && <span className="chat-tools">
                   {chat.temporary ? <IconButton icon="save" size={14} label={`Keep ${chat.title}`} onClick={() => onKeep(chat)} /> : <IconButton icon="pin" size={14} className={chat.pinned ? "pinned" : ""} aria-pressed={chat.pinned}
                     label={`${chat.pinned ? "Unpin" : "Pin"} ${chat.title}`} onClick={() => onPin(chat)} />}
                   <IconButton icon="edit" size={14} label={`Rename ${chat.title}`} onClick={() => setRenaming(chat.id)} />
                   <IconButton icon="trash" size={14} label={`Delete ${chat.title}`} onClick={() => onDelete(chat)} />
-                </span>
+                </span>}
               </>
             )}
           </li>
@@ -138,30 +141,31 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
   const countIn = (id: string): number => (at.get(id) ?? []).filter((r) => !r.inner).length
     + (workspace?.folders ?? []).filter((f) => (f.parent_id ?? f.mount_id) === id).reduce((n, f) => n + countIn(f.id), 0);
   const heading = (id: string, name: string, icon: "folder" | "disk", deep: number, where: Where, menu: MenuItem[], path?: string) => {
-    const open = !closed.includes(id);
+    const open = !closed.includes(id), may = icon === "disk" ? whole : atLeast(workspace?.folders.find((f) => f.id === id)?.level, "full");
     return (
-      <li key={id} className={`place ${over === id ? "over" : ""} ${held && !takes(where) ? "closed-to" : ""}`} style={{ marginLeft: deep * 14 }} {...target(id, where)} {...cardOf({ id })} onContextMenu={(e) => { hideCard(); openMenu(e, [{ label: "New chat here", icon: "compose", onSelect: () => places.newChat(where) }, { label: "New folder in it", icon: "folder", onSelect: () => places.addFolder(where) }, "line", ...menu]); }}>
+      <li key={id} className={`place ${over === id ? "over" : ""} ${held && !takes(where) ? "closed-to" : ""}`} style={{ marginLeft: deep * 14 }} {...target(id, where)} {...cardOf({ id })} onContextMenu={(e) => { hideCard(); openMenu(e, [...(may ? [{ label: "New chat here", icon: "compose" as const, onSelect: () => places.newChat(where) }, { label: "New folder in it", icon: "folder" as const, onSelect: () => places.addFolder(where) }, "line" as const] : []), ...menu]); }}>
         <button type="button" className="chat-link" aria-expanded={open} aria-label={name} aria-describedby={card?.id === id ? "chat-card" : undefined} onClick={() => setClosed(open ? [...closed, id] : closed.filter((c) => c !== id))}>
           <Icon name={open ? "down" : "right"} size={12} /><Icon name={icon} size={15} /><span>{name}{path && <small><bdi>{path}</bdi></small>}</span></button>
         {!!countIn(id) && <span className="place-count">{countIn(id)}</span>}
-        <span className="chat-tools"><IconButton icon="plus" size={14} label={`New chat in ${name}`} onClick={() => places.newChat(where)} /></span>
+        {may && <span className="chat-tools"><IconButton icon="plus" size={14} label={`New chat in ${name}`} onClick={() => places.newChat(where)} /></span>}
       </li>
     );
   };
   const folders = (mount: string | null, parent: string | null, deep: number): ReactNode[] => (workspace?.folders ?? []).filter((f) => f.mount_id === mount && f.parent_id === parent).sort((a, b) => a.name.localeCompare(b.name)).flatMap((f) => [
     heading(f.id, f.name, "folder", deep, { mount_id: mount, folder_id: f.id }, [
-      { label: "Rename", icon: "edit", onSelect: () => places.rename(f) }, { label: "Remove the folder", icon: "trash", danger: true, onSelect: () => places.remove(f) }]),
+      ...(atLeast(f.level, "full") ? [{ label: "Rename", icon: "edit" as const, onSelect: () => places.rename(f) }, { label: "Remove the folder", icon: "trash" as const, danger: true, onSelect: () => places.remove(f) }] : []),
+      ...(!me.alone && own ? [{ label: "Share…", icon: "user" as const, onSelect: () => places.share("folder", f.id, f.name) }] : [])]),
     ...(closed.includes(f.id) ? [] : [...folders(mount, f.id, deep + 1), ...(at.get(f.id) ?? []).map((r) => row(r, deep + 1, target(f.id, { mount_id: mount, folder_id: f.id })))]),
   ]);
   const mounted = (m: Mount) => (
     <li key={m.id} className={`mount-box ${held && !takes({ mount_id: m.id }) ? "closed-to" : ""}`}><ul aria-label={`Mount ${m.name}`}>
       {heading(m.id, m.name, "disk", 0, { mount_id: m.id }, [
-        { label: "Open in file explorer", icon: "popOut", onSelect: () => places.explore(m) },
+        ...(me.computer ? [{ label: "Open in file explorer", icon: "popOut" as const, onSelect: () => places.explore(m) }] : []),
         { label: "Copy its path", icon: "copy", onSelect: () => places.copyPath(m) },
-        "line",
-        { label: "Rename", icon: "edit", onSelect: () => places.renameMount(m) },
-        { label: "Access and settings", icon: "gear", onSelect: places.settings },
-        { label: "Take out of the workspace", icon: "trash", danger: true, onSelect: () => places.unmount(m) },
+        ...(own && me.computer ? ["line" as const,
+          { label: "Rename", icon: "edit" as const, onSelect: () => places.renameMount(m) },
+          { label: "Access and settings", icon: "gear" as const, onSelect: places.settings },
+          { label: "Take out of the workspace", icon: "trash" as const, danger: true, onSelect: () => places.unmount(m) }] : []),
       ], m.path)}
       {!closed.includes(m.id) && [...folders(m.id, null, 1), ...(at.get(m.id) ?? []).map((r) => row(r, 1, target(m.id, { mount_id: m.id })))]}
     </ul></li>
@@ -171,8 +175,8 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
   return (
     <nav className="sidebar" aria-label="Chats" onContextMenu={(e) => openMenu(e, [
       { label: "New chat", icon: "compose", onSelect: onNew },
-      { label: "New folder", icon: "folder", onSelect: () => places.addFolder({}) },
-      { label: "Add a mount", icon: "disk", onSelect: places.mount },
+      ...(whole ? [{ label: "New folder", icon: "folder" as const, onSelect: () => places.addFolder({}) }] : []),
+      ...(own && me.computer ? [{ label: "Add a mount", icon: "disk" as const, onSelect: places.mount }] : []),
       { label: "Import a chat", icon: "upload", onSelect: () => picker.current!.click() },
       { label: "Hide chats", icon: "sidebar", onSelect: onHide },
     ])}>
@@ -185,13 +189,15 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
       {workspaces.length > 0 && (
         <button type="button" className="workspace-button" aria-haspopup="menu" title="Workspace" onClick={(e) => openMenu(e, [
           { heading: "Workspaces" },
-          ...workspaces.map((w) => ({ label: w.name, checked: w.id === workspace?.id, onSelect: () => places.choose(w.id) })),
+          ...workspaces.map((w) => ({ label: w.owner ? `${w.name} · ${w.owner}` : w.name, icon: w.locked ? ("lock" as const) : undefined, checked: w.id === workspace?.id, onSelect: () => places.choose(w.id) })),
           "line",
-          { label: "New folder", icon: "folder", onSelect: () => places.addFolder({}) },
-          { label: "Add a mount", icon: "disk", onSelect: places.mount },
-          { label: "Mounts and settings", icon: "gear", onSelect: places.settings },
+          ...(whole ? [{ label: "New folder", icon: "folder" as const, onSelect: () => places.addFolder({}) }] : []),
+          ...(own && me.computer ? [{ label: "Add a mount", icon: "disk" as const, onSelect: places.mount }] : []),
+          ...(whole ? [{ label: "Mounts and settings", icon: "gear" as const, onSelect: places.settings }] : []),
+          ...(own && !me.alone ? [{ label: "Share this workspace…", icon: "user" as const, onSelect: () => places.share("workspace", workspace.id, workspace.name) }] : []),
+          ...(workspace?.has_password && !workspace.locked ? [{ label: "Lock it now", icon: "lock" as const, onSelect: places.lock }] : []),
           { label: "New workspace", icon: "plus", onSelect: places.make },
-        ], "Workspaces")}><Icon name="layers" size={15} /><span>{workspace?.name}</span><Icon name="down" size={12} /></button>
+        ], "Workspaces")}><Icon name={workspace?.locked ? "lock" : "layers"} size={15} /><span>{workspace?.name}{workspace?.owner && <small>{workspace.owner}</small>}</span><Icon name="down" size={12} /></button>
       )}
       <div className="search"><Icon name="search" size={15} />
       <input type="search" aria-label="Search chats" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)}
@@ -208,9 +214,9 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
         })}
         {!recent.length && <li className="group-name">No chats yet</li>}
       </ul> : <ul key="places">
-        {!!workspace?.mounts.length && <li className="group-name">Mounts<IconButton icon="plus" size={13} label="Add a mount" onClick={places.mount} /></li>}
+        {!!workspace?.mounts.length && <li className="group-name">Mounts{own && me.computer && <IconButton icon="plus" size={13} label="Add a mount" onClick={places.mount} />}</li>}
         {workspace?.mounts.map(mounted)}
-        {workspace?.folders.some((f) => !f.mount_id && !f.parent_id) && <li className="group-name">Folders<IconButton icon="plus" size={13} label="New folder" onClick={() => places.addFolder({})} /></li>}
+        {workspace?.folders.some((f) => !f.mount_id && !f.parent_id) && <li className="group-name">Folders{whole && <IconButton icon="plus" size={13} label="New folder" onClick={() => places.addFolder({})} />}</li>}
         {folders(null, null, 0)}
         {sorted && (!grouped || !loose.length) && looseName("Other chats", "other")}
         {loose.map((r, i) => {
@@ -225,7 +231,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
       })()}
       <footer>
         <IconButton icon="gear" size={17} label="App settings" onClick={onSettings} />
-        {connection && <button type="button" className="connection" title="Open the monitor" onClick={onMonitor}><i className={connection.ok ? "on" : ""} />{connection.text}</button>}
+        {connection && <button type="button" className="connection" title={me.admin ? "Open the monitor" : undefined} disabled={!me.admin} onClick={onMonitor}><i className={connection.ok ? "on" : ""} />{connection.text}</button>}
       </footer>
       <input ref={picker} type="file" accept=".json,application/json" hidden aria-label="Chat file to import"
         onChange={(e) => { if (e.target.files?.[0]) onImport(e.target.files[0]); e.target.value = ""; }} />

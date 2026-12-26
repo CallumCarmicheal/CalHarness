@@ -108,13 +108,19 @@ export type Policy = "allow" | "ask" | "deny";
 /** A folder of this computer that belongs to a workspace. `access` is any of the letters r, w and x, and what new chats start with. */
 export type Mount = { id: string; name: string; path: string; access: string };
 /** Only sorts chats. */
-export type ChatFolder = { id: string; mount_id: string | null; parent_id: string | null; name: string };
-export type Workspace = { id: string; name: string; system_prompt: string | null; mounts: Mount[]; folders: ChatFolder[] };
+/** What a user may do with something. */
+export type Level = "read" | "interact" | "full" | "own";
+export type Person = { id: string; name: string; /** Runs the app. */ admin: boolean; /** May use its files, programs and tool servers. */ computer: boolean; has_password: boolean };
+export type ChatFolder = { level?: Level; id: string; mount_id: string | null; parent_id: string | null; name: string };
+export type Workspace = {
+  /** Empty when only something in it is shared. */ level: Level | ""; /** Null when it is yours. */ owner: string | null; has_password: boolean; /** Its password was not given yet. */ locked: boolean;
+  id: string; name: string; system_prompt: string | null; mounts: Mount[]; folders: ChatFolder[] };
 
 export type Chat = {
   id: string;
   /** Only in memory: a chat of its own, or a question on the side of another one. */
   temporary: "" | "chat" | "aside";
+  /** Only in the list. */ level?: Level;
   /** Of an agent: the chat it works for. */ parent_id: string | null;
   workspace_id: string; mount_id: string | null; folder_id: string | null;
   created_at: number;
