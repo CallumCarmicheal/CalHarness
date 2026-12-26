@@ -1,6 +1,6 @@
 # Users, workspaces, folders and nested chats
 
-**Status: workspaces, mounts, folders for chats, nested chats, tools for files and commands, and chats that reach each other are built (27 Dec 2026).
+**Status: workspaces, mounts, folders for chats, nested chats, tools for files and commands, and chats that reach each other are built (26 Dec 2026).
 ARCHITECTURE.md describes them as they are. Users and signing in are not built. The rest of this file is the plan as it was.**
 The user asked for this on 26 Dec 2026 as a new stage before the last one. The parts marked "suggestion" are mine and
 open to change; the rest is what the user described.
@@ -149,7 +149,7 @@ Only the `workspace_id` column has to be right from step 1.
 
 ## Chats that reach each other
 
-Built on 27 Dec 2026, see ARCHITECTURE.md. The border is `reachable` in `server/chat_tools.py`, which looks at the workspace.
+Built on 26 Dec 2026, see ARCHITECTURE.md. The border is `reachable` in `server/chat_tools.py`, which looks at the workspace.
 
 | Tool | Takes | Gives |
 |---|---|---|

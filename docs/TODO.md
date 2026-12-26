@@ -6,7 +6,7 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 ## Next
 
 ### 7. Users (needs answers first)
-Workspaces, their folders and the tools for files and commands are built (27 Dec 2026, see ARCHITECTURE.md). What is left are users and signing in.
+Workspaces, their folders and the tools for files and commands are built (26 Dec 2026, see ARCHITECTURE.md). What is left are users and signing in.
 WORKSPACES.md has the questions for the user under "Questions for the user". Without a second person it brings nothing, so it waits for those answers.
 
 ### 8. Other programs than LM Studio (stretch goal, the last part)
@@ -29,5 +29,5 @@ Work that is finished but was only tested against stand-ins:
 - Automatic compaction at 80% on the real model. Only the "Compact" button was tried there.
 - The message queue, long pastes and the minimum length for summaries on the real model.
 - A real phone (only a small window), more than one graphics card, a card that is not from NVIDIA, LM Studio on another computer.
-- The Library and the plan were tried on the real model once each (27 Dec 2026), without images and without a long text.
+- The Library and the plan were tried on the real model once each (26 Dec 2026), without images and without a long text.
 - The user's own MCP servers, an SSE server, `npx`, `start.sh`.

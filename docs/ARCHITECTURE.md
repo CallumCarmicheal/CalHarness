@@ -371,7 +371,7 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 
 `server/files.py`, source `files`. A chat whose workspace has no mounts gets no tools from it.
 
-How others do it (read on 27 Dec 2026: the pages on permissions and security of Claude Code and Codex, and that on MCP of LM Studio; the page of OpenCode was not
+How others do it (read on 26 Dec 2026: the pages on permissions and security of Claude Code and Codex, and that on MCP of LM Studio; the page of OpenCode was not
 found): Claude Code reads inside its folders without asking, asks for changes and commands, checks both the path and where a link leads, and has protected paths
 that are asked about even when edits are allowed. Codex relies on a sandbox of the operating system. We have no sandbox, so commands follow the strict way.
 
