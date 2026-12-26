@@ -505,7 +505,7 @@ def tool(wish: Wish) -> Reply:
                        *([f"<preset>{preset}</preset>"] if preset else []), *([f"<seed>{seed}</seed>"] if seed is not None else [])])
     if way == "show":
         return Reply("The user sees the prompt with buttons to change it and to start the image. Nothing is generated yet. Do not write the prompt again.", ("forgeui", block))
-    data = {"negative": negative, "type": "append", "preset": preset, **({"seed": seed} if seed is not None else {})}
+    data = {"negative": negative, "type": "append", "preset": preset, **({"id": name} if name else {}), **({"seed": seed} if seed is not None else {})}
     return Reply("It is queued. The image appears in the chat by itself when it is finished, " + ("and you are then asked to review it. " if way == "review" else "for the user only. ")
                  + "You cannot see it yet, so do not describe it. Do not write the prompt again. Say in one short sentence what you changed or made.",
                  ("forgeui", block), Start(way, positive, title, title, data))

@@ -52,7 +52,7 @@ import { PlanBar, planOf } from "./PlanBar";
 import { MadeView } from "./MadeView";
 import { PictureViewer } from "./PictureViewer";
 import { WriteContext } from "./Extras";
-import { WriteDialog } from "./WriteDialog";
+import { MadeContext, madeIn, usePicture } from "./tags";
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
 import { Welcome } from "./Welcome";
@@ -134,8 +134,6 @@ export function App() {
   const [askModel, setAskModel] = useState(0);
   /** The command palette: what it starts with, and the text that was marked when it opened. */
   /** The picture a message is being written about. */
-  const [writing, setWriting] = useState<{ message: string; extra: string } | null>(null);
-  const writeAbout = useCallback((message: string, extra: string) => setWriting({ message, extra }), []);
   const [palette, setPalette] = useState<{ start: Mode; marked: string } | null>(null);
   /** The monitor covers the chat, which stays open behind it. */
   const [monitor, setMonitor] = useState(monitorInUrl);
@@ -289,7 +287,8 @@ export function App() {
   const loaded = models.filter((m) => m.loaded !== false);
   const lastModel = path.findLast((m) => m.model)?.model;
   const activeModel = models.find((m) => m.id === wantedModel) ?? (wantedModel ? undefined : loaded.find((m) => m.id === lastModel) ?? (loaded.length === 1 ? loaded[0] : undefined));
-  const mustChoose = !wantedModel && !activeModel && loaded.length > 1;
+  // Until the settings are here, only the server knows the usual model.
+  const mustChoose = !!settings && !wantedModel && !activeModel && loaded.length > 1;
   const loading = !!chatId && !state;
   const noneLoaded = status?.connected && models.length > 0 && models.every((m) => m.loaded === false);
 
@@ -318,7 +317,7 @@ export function App() {
     },
     pin: (m) => void attempt(api("PUT", `/messages/${m.id}/pin`, { pinned: !m.pinned })),
     summarise: (id) => attempt(api("POST", `/messages/${id}/summarise`)),
-    plugin: (id, body) => attempt(api<{ extra: string; attach: boolean }>("POST", `/messages/${id}/plugin`, body).then((begun) => { if (begun.attach) setWriting({ message: id, extra: begun.extra }); })),
+    plugin: (id, body) => attempt(api<{ extra: string; tag: string; attach: boolean | "reference" }>("POST", `/messages/${id}/plugin`, body).then((begun) => { if (begun.attach) usePicture({ message: id, extra: begun.extra, tag: begun.tag, as: begun.attach === "reference" ? "reference" : "image" }); })),
     share: (id, extra, shared) => void attempt(api("PATCH", `/messages/${id}/extras/${extra}`, { shared })),
     compose: composerText,
     openLink: (url) => {
@@ -398,6 +397,8 @@ export function App() {
     if (message) setFollowing(false);
     setTarget(message ?? null);
   };
+  const madeAll = useMemo(() => madeIn(messages ?? []), [messages]);
+  const madeHere = useMemo(() => ({ all: madeAll, go: (m: { message: string; label: string }) => { setFollowing(false); goToCard({ message: m.message, title: m.label, text: "" }, () => void openHitRef.current(m.message)); } }), [madeAll]);
   /** To a message of this chat, also one in a version that is not in view. */
   const openHitRef = useRef<(id: string) => unknown>(() => {});
   openHitRef.current = (id) => (path.some((m) => m.id === id) ? goTo(id) : openHit(chatId!, id));
@@ -716,7 +717,7 @@ export function App() {
           </header>
       <main>
         {look.follow && look.backdrop !== "none" && !still(look) && <Follow glow={look.backdrop === "glow"} />}
-        <WriteContext.Provider value={mayWrite ? writeAbout : null}><ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
+        <WriteContext.Provider value={mayWrite ? usePicture : null}><MadeContext.Provider value={madeHere}><ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
         <div className={`conversation ${mayWrite ? "" : "only-read"} ${mayChange ? "" : "no-change"}`}>
           {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}
           {online && status && !status.connected && (
@@ -758,7 +759,7 @@ export function App() {
             )}
             {state && plan && <PlanBar plan={plan} running={running} />}
             {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
-            {!mayWrite || (!chatId && workspace?.locked) ? <p className="no-writing">{workspace?.locked ? "" : chatId ? "You can read this chat, but not write in it." : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}</p> : <Composer commands={commands} onChatText={importText} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
+            {!mayWrite || (!chatId && workspace?.locked) ? <p className="no-writing">{workspace?.locked ? "" : chatId ? "You can read this chat, but not write in it." : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}</p> : <Composer commands={commands} onChatText={importText} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} made={madeHere.all} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
               sendKey={look.sendKey} size={sizeNow} blind={activeModel?.vision === false}>
               {mayChange && <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus} onManage={() => setManaging(true)}
                 onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />}
@@ -777,7 +778,7 @@ export function App() {
           </div>
         </div>
 
-        </LibraryContext.Provider></AskContext.Provider></ChatsContext.Provider></WriteContext.Provider>
+        </LibraryContext.Provider></AskContext.Provider></ChatsContext.Provider></MadeContext.Provider></WriteContext.Provider>
 
         {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={() => setView(null)} />}
         {shownView && (
@@ -808,8 +809,6 @@ export function App() {
       </div>}
       <Rail made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
-      {writing && state && <WriteDialog key={writing.extra} {...writing} extras={state.messages.find((m) => m.id === writing.message)?.extras ?? []} enter={look.sendKey === "enter"} blind={activeModel?.vision === false}
-        onSend={(text, made) => send(text, made ? [made] : [], undefined, true)} onClose={() => setWriting(null)} />}
       <PictureViewer blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} />
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {allSettings && allProps && (

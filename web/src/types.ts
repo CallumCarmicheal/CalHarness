@@ -36,20 +36,20 @@ export type ToolPart = {
 } & Worked;
 export type ImagePart = { type: "image"; url: string; name?: string; /** What a plugin made, and below which reply. */ made?: { message: string; extra: string } };
 /** What a plugin still makes, for a message that waits for it. */
-export type MadePart = { type: "made"; message: string; extra: string; name?: string; status?: Extra["status"]; images?: string[] };
+export type MadePart = { type: "made"; message: string; extra: string; /** Only named in the text by its id. */ ref?: boolean; tag?: string; name?: string; status?: Extra["status"]; images?: string[] };
 export type FilePart = { type: "file"; name: string; text: string; /** Characters of the whole text, when this is only its start. The rest is in the Library. */ size?: number };
 export type Attachment = (ImagePart | FilePart) & { /** Stays the same for good. Older files have none. */ id?: string };
 export type AskControl = { id: string; kind: "choice" | "choices" | "text" | "switch"; label: string; options: { value: string; label: string; hint?: string }[]; other: boolean; default: unknown; required: boolean };
 /** A message that waits for the reply before it. */
 export type Queued = { id: string; text: string; attachments: (Attachment | MadePart)[]; created_at: number; /** The chat whose model wrote it. */ from?: ContextPart["from"] | null };
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
-export type ContextPart = { type: "context"; text: string; /** The button that asked. */ title?: string; at?: number; /** Only for the model. */ quiet?: boolean; /** The card in an earlier message that this is about. */ about?: { message: string; title: string; text: string; /** Its `data-card`, when that is not the title. */ card?: string; source?: string; image?: string }; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat" } };
+export type ContextPart = { type: "context"; text: string; /** The button that asked. */ title?: string; at?: number; /** Only for the model. */ quiet?: boolean; /** The picture that the text names. */ tag?: string; /** The card in an earlier message that this is about. */ about?: { message: string; title: string; text: string; /** Its `data-card`, when that is not the title. */ card?: string; source?: string; image?: string }; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat" } };
 /** In a copy: one line for all the work, or only the pictures it made. */
 export type WorkedPart = { type: "worked"; text: string; images: string[] };
 export type Part = WorkedPart | TextPart | ToolPart | Attachment | ContextPart;
 
 /** Something a plugin made from a reply. */
-export type Extra = { id: string; plugin: string; /** The component of a plugin that asked for it. */ source?: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[];
+export type Extra = { id: string; plugin: string; /** Its id in this chat, such as `forge:fox-snow-2`. */ tag?: string; /** The component of a plugin that asked for it. */ source?: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[];
   /** How it was made. */ data?: Record<string, string | number>; seconds?: number | null; started?: number; /** By the user. */ stopped?: boolean; /** The model gets it too. */ shared?: boolean; /** It went into a message of the user. */ attached?: boolean; /** Kept until it is finished, to run it again as it was. */ again?: { saved?: { body?: { seed?: number } } } | null };
 
 export type PluginSetting = { key: string; /** Of a list: for a choice, what is usual for each of its options. */ usual?: Record<string, Record<string, Record<string, unknown>>>; /** Shown only for these options of a choice. "" is none. */ only?: Record<string, string[]>; /** A heading above it. */ group?: string; label: string; type: "text" | "long" | "url" | "number" | "switch" | "choice" | "names" | "list"; default?: unknown; /** These are for numbers. */ min?: number; max?: number; step?: number; whole?: boolean; /** A bar to drag. */ bar?: boolean; hint?: string; options?: string[];

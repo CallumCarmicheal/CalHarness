@@ -129,17 +129,31 @@ export function EntryList({ plugin, setting: s, value, general, choices, onSave 
     }
   };
   const move = (at: number, by: number) => { const next = [...now.current]; next.splice(at + by, 0, ...next.splice(at, 1)); save(next); };
+  /** By their handles, within this list. A list in an entry of another one has its own. */
+  const [dragged, setDragged] = useState<string | null>(null), [over, setOver] = useState<string | null>(null);
+  const drop = (to: string) => {
+    const all = now.current, from = all.findIndex((e) => e.id === dragged), at = all.findIndex((e) => e.id === to);
+    if (from >= 0 && at >= 0 && from !== at) move(from, at - from);
+  };
   return (
     <div className="entries">
       {s.hint && <p className="hint">{s.hint}</p>}
       {value.map((e, i) => { const title = called(e, i); return (
-        <section key={e.id} aria-label={title} className={`${open === e.id ? "open" : ""} ${e.off === true ? "off" : ""}`}>
+        <section key={e.id} aria-label={title} className={`${open === e.id ? "open" : ""} ${e.off === true ? "off" : ""} ${dragged === e.id ? "dragged" : ""} ${over === e.id && dragged !== e.id ? "over" : ""}`}
+          onDragOver={(d) => { if (dragged) { d.preventDefault(); d.stopPropagation(); setOver(e.id); } }}
+          onDrop={(d) => { if (dragged) { d.preventDefault(); d.stopPropagation(); drop(e.id); setDragged(null); setOver(null); } }}>
           <header>
+            {value.length > 1 && <span className="grip" draggable title={`Drag to move ${title}`} onDragStart={(d) => {
+              d.stopPropagation(); d.dataTransfer.effectAllowed = "move"; d.dataTransfer.setData("application/x-entry", e.id);
+              d.dataTransfer.setDragImage(d.currentTarget.closest("section")!, 12, 20); setDragged(e.id); }} onDragEnd={() => { setDragged(null); setOver(null); }}><Icon name="grip" size={15} /></span>}
             <button type="button" className="entry-name" aria-expanded={open === e.id} onClick={() => setOpen(open === e.id ? null : e.id)}>
               <Icon name="down" size={14} /><span>{s.by ? <><i>{i + 1}</i>{String(e[s.by] ?? "") || `New ${what}`}</> : e.name}{!s.by && i === 0 && value.length > 1 && <em>Default</em>}</span>
               {open !== e.id && s.summary && <small>{summary(s, e, general)}</small>}
             </button>
-            {i > 0 && <IconButton icon="up" size={14} label={`Move ${title} up`} onClick={() => move(i, -1)} />}
+            {value.length > 1 && <>
+              <IconButton icon="up" size={14} label={`Move ${title} up`} disabled={!i} onClick={() => move(i, -1)} />
+              <IconButton icon="down" size={14} label={`Move ${title} down`} disabled={i === value.length - 1} onClick={() => move(i, 1)} />
+            </>}
             <IconButton icon="copy" size={14} label={`Copy ${title}`} onClick={() => add(e)} />
             <IconButton icon="trash" size={14} label={`Delete ${title}`} onClick={() => { save(now.current.filter((x) => x.id !== e.id)); setGone({ entry: e, at: i }); }} />
           </header>

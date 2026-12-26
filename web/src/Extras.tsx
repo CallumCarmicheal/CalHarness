@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
+import type { Use } from "./tags";
 import type { Extra, MadePart, Message } from "./types";
 import { IconButton, Picture } from "./ui";
 
@@ -29,7 +30,7 @@ function useProgress(message: string, extra: string): Progress | null {
   return now;
 }
 
-export function Running({ message, extra, writing = true }: { message: string; extra: Extra; /** Offers to write a message to go with it. */ writing?: boolean }) {
+export function Running({ message, extra, }: { message: string; extra: Extra }) {
   const now = useProgress(message, extra.id);
   const [stopping, setStopping] = useState(false), [problem, setProblem] = useState("");
   const write = useContext(WriteContext);
@@ -38,15 +39,15 @@ export function Running({ message, extra, writing = true }: { message: string; e
   return (
     <div className="making">
       {now?.picture?.startsWith("data:image/") && <img src={now.picture} alt="How it looks so far" />}
-      <p role="status"><span className="shimmer">{extra.title}…</span>{now?.note && <small>{now.note}</small>}{share !== null && <small>{Math.round(share * 100)}%</small>}<button type="button" className="link" disabled={stopping} onClick={stop}>{stopping ? "Stopping…" : "Stop"}</button>{write && writing && <button type="button" className="link" onClick={() => write(message, extra.id)}>Write about it</button>}</p>
+      <p role="status"><span className="shimmer">{extra.title}…</span>{now?.note && <small>{now.note}</small>}{share !== null && <small>{Math.round(share * 100)}%</small>}<button type="button" className="link" disabled={stopping} onClick={stop}>{stopping ? "Stopping…" : "Stop"}</button>{write && extra.tag && <><IconButton icon="clip" size={14} label="Attach to your message" onClick={() => write({ message, extra: extra.id, tag: extra.tag!, as: "image" })} /><IconButton icon="hash" size={14} label={`Name it in your message: #${extra.tag}`} onClick={() => write({ message, extra: extra.id, tag: extra.tag!, as: "reference" })} /></>}</p>
       {problem && <p className="failed" role="alert">{problem}</p>}
       {share !== null && <progress value={share} aria-label={extra.title} />}
     </div>
   );
 }
 
-/** Opens a window to write a message that goes with something a plugin made or still makes. Missing where the user may not write. */
-export const WriteContext = createContext<((message: string, extra: string) => void) | null>(null);
+/** Puts something a plugin made or still makes in the message box. Missing where the user may not write. */
+export const WriteContext = createContext<((use: Use) => void) | null>(null);
 
 /** Which results are folded, kept in this browser. */
 const FOLDED = "folded-pictures";
@@ -65,7 +66,7 @@ export function Extras({ message, extras, titled = true, onShare }: { message: s
   };
   const pictures = extras.reduce((n, e) => n + e.images.length, 0), running = extras.filter((e) => e.status === "running").length;
   const told = extras.find((e) => e.id === about);
-  const factsOf = (e: Extra) => [...(e.seconds ? [["Time", `${e.seconds} s`]] : []), ...Object.entries(e.data ?? {})];
+  const factsOf = (e: Extra) => [...(e.tag ? [["Id", `#${e.tag}`]] : []), ...(e.seconds ? [["Time", `${e.seconds} s`]] : []), ...Object.entries(e.data ?? {})];
   return (
     <div className="extras">
       {pictures > 0 && (
@@ -79,7 +80,7 @@ export function Extras({ message, extras, titled = true, onShare }: { message: s
           return (
             <section key={e.id} className={`extra ${e.status}`} aria-label={e.title}>
               {e.status === "running" ? <Running message={message} extra={e} />
-                : (e.note || !e.images.length) && <p className={e.status === "error" && !e.stopped ? "failed" : "hint"} role={e.status === "error" ? (e.stopped ? "status" : "alert") : undefined}>{e.note || "Finished."}</p>}
+                : (e.note || !e.images.length) && <div className="told"><p className={e.status === "error" && !e.stopped ? "failed" : "hint"} role={e.status === "error" ? (e.stopped ? "status" : "alert") : undefined}>{e.note || "Finished."}</p>{e.status === "error" && onShare && <Dismiss message={message} extra={e} />}</div>}
               {e.images.length > 0 && <div className="tool-images">{e.images.map((url) => <Picture key={url} src={url} alt={`Made from ${e.label}`} />)}</div>}
               {e.status === "error" && e.again && onShare && <Again message={message} extra={e} />}
               {titled && e.source && e.status === "done" && <p className="hint">{e.label}</p>}
@@ -88,7 +89,10 @@ export function Extras({ message, extras, titled = true, onShare }: { message: s
                   {factsOf(e).length > 0 && <button type="button" className="link" aria-expanded={about === e.id} title="How it was made" onClick={() => setAbout(about === e.id ? null : e.id)}>{[e.seconds && `${e.seconds} s`, e.data?.Seed !== undefined && `Seed ${e.data.Seed}`].filter(Boolean).join(" · ") || "Details"}</button>}
                   {onShare && e.images.length > 0 && (e.attached ? <span className="hint" title="It went with a message of yours, or with the question to review it.">The model has it</span>
                     : <IconButton icon="eye" size={15} aria-pressed={shared} label={shared ? "Hide from the model" : "Show to the model"} onClick={() => onShare(e.id, !shared)} />)}
-                  {onShare && write && e.images.length > 0 && <IconButton icon="edit" size={15} label="Write a message about it" onClick={() => write(message, e.id)} />}
+                  {onShare && write && e.tag && e.images.length > 0 && <>
+                    <IconButton icon="clip" size={15} label="Attach to your message" onClick={() => write({ message, extra: e.id, tag: e.tag!, as: "image" })} />
+                    <IconButton icon="hash" size={15} label={`Name it in your message: #${e.tag}`} onClick={() => write({ message, extra: e.id, tag: e.tag!, as: "reference" })} />
+                  </>}
                 </div>
               )}
             </section>
@@ -98,6 +102,13 @@ export function Extras({ message, extras, titled = true, onShare }: { message: s
       {!folded && told && <dl className="made-facts" aria-label="How it was made">{factsOf(told).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
     </div>
   );
+}
+
+/** Takes away what went wrong. */
+function Dismiss({ message, extra }: { message: string; extra: Extra }) {
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
+  const drop = () => { setBusy(true); api("DELETE", `/messages/${message}/extras/${extra.id}`).catch((e: Error) => { setBusy(false); setProblem(e.message); }); };
+  return <><IconButton icon="close" size={14} label="Remove this note" disabled={busy} onClick={drop} />{problem && <span className="failed" role="alert">{problem}</span>}</>;
 }
 
 /** For something that was cut off or went wrong. */

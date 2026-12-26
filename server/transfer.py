@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import attachments, media, plan, store
+from . import attachments, media, plan, store, tags
 from .llm import SAMPLING_KEYS
 
 FORMAT, VERSION = "calharness-chat", 1
@@ -53,7 +53,7 @@ def _pictures(parts: list[dict]) -> list[str]:
 
 
 def _extras(m: dict) -> list[dict]:
-    return [{k: e[k] for k in ("title", "label", "note", "images", "data", "seconds", "shared") if k in e} for e in m["extras"] or [] if e["status"] == "done"]
+    return [{k: e[k] for k in ("title", "label", "note", "images", "data", "seconds", "shared", "tag") if k in e} for e in m["extras"] or [] if e["status"] == "done"]
 
 
 def _read_extras(given: Any, folder: Path) -> list[dict] | None:
@@ -64,6 +64,7 @@ def _read_extras(given: Any, folder: Path) -> list[dict] | None:
                 "id": store.new_id(), "plugin": "", "status": "done", "title": _text(e.get("title"), 100) or "", "label": _text(e.get("label"), 100) or "",
                 "note": _text(e.get("note")) or "", "started": 0, "shared": e.get("shared") is not False,
                 "data": {k[:60]: v for k, v in list(e["data"].items())[:30] if type(v) in (int, float) or isinstance(v, str) and len(v) <= 500} if isinstance(e.get("data"), dict) else {},
+                **({"tag": e["tag"]} if isinstance(e.get("tag"), str) and tags.TAG.fullmatch(f"#{e['tag']}") else {}),
                 "seconds": e["seconds"] if type(e.get("seconds")) in (int, float) else None,
                 "images": [u for u in e["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))],
             })
@@ -167,6 +168,20 @@ def _about(about: Any) -> dict[str, Any]:
     return {"about": {"message": about["message"][:64], "title": about["title"][:200], "text": about["text"][:400], **({"card": about["card"][:300]} if isinstance(about.get("card"), str) else {})}}
 
 
+def _named(p: dict[str, Any], folder: Path) -> dict[str, Any]:
+    """The pictures a message names, as far as they came along."""
+    images, ids = p.get("images"), p.get("ids")
+    if not isinstance(p.get("tag"), str) or not isinstance(p.get("about"), dict) or not isinstance(images, list) or not isinstance(ids, list):
+        return {}
+    kept = []
+    for url, tag in zip(images[:64], ids, strict=False):
+        try:
+            kept.append((attachments.clean(folder, {"type": "image", "url": url})["url"], str(tag)[:100]))
+        except attachments.Rejected:
+            continue
+    return {"tag": p["tag"][:100], "images": [u for u, _ in kept], "ids": [t for _, t in kept]} if kept else {}
+
+
 def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
     kind = p.get("type") if isinstance(p, dict) else None
     if kind == "text" and isinstance(p.get("text"), str):
@@ -176,7 +191,7 @@ def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
     if role == "assistant" and kind == "tool":
         return _tool(p, folder)
     if role == "user" and kind == "context" and isinstance(p.get("text"), str):
-        return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}), **({"quiet": True} if p.get("quiet") is True else {}), **_about(p.get("about"))}
+        return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}), **({"quiet": True} if p.get("quiet") is True else {}), **_about(p.get("about")), **_named(p, folder)}
     if role == "user" and kind == "image":
         try:
             return attachments.clean(folder, p)

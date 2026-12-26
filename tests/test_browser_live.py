@@ -159,6 +159,7 @@ def test_the_model_is_told_when_it_is_on(page, client, requests):
 def test_the_light_follows_over_a_live_view_and_a_visual_block(page, client):
     client.call("PATCH", "/api/settings", {"appearance": {"backdrop": "dots", "follow": True}})
     page.reload()
+    choose_model(page, "fake-good")  # A new chat forgets it with the page.
     show(page, client, CLOCK)
     client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": CLOCK + '\n\n```openui-lang\nroot = Card([title, text])\ntitle = CardHeader("Sales")\ntext = TextContent("Some words")\n```'}})
     at = "() => { const l = document.querySelector('.mouse-light'), r = l.getBoundingClientRect(), m = new DOMMatrix(getComputedStyle(l.children[0]).transform); return [m.e + r.left, m.f + r.top]; }"

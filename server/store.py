@@ -9,7 +9,7 @@ import time
 import uuid
 from typing import Any
 
-from . import project, prompt
+from . import project, prompt, tags
 from .config import CHAT_LEVEL, DEFAULT_SETTINGS
 
 Conn = sqlite3.Connection
@@ -366,11 +366,14 @@ def update_message(c: Conn, message_id: str, **fields: Any) -> dict[str, Any]:
     return get_message(c, message_id)
 
 
-def put_extra(c: Conn, message_id: str, extra: dict[str, Any]) -> None:
-    """Adds what a plugin made, or replaces it by id."""
-    extras = get_message(c, message_id)["extras"] or []
-    known = any(e["id"] == extra["id"] for e in extras)
+def put_extra(c: Conn, message_id: str, extra: dict[str, Any]) -> str:
+    """Adds what a plugin made, or replaces it by id. Gives back the name it has in this chat."""
+    message = get_message(c, message_id)
+    extras = message["extras"] or []
+    known = next((e for e in extras if e["id"] == extra["id"]), None)
+    extra = {**extra, "tag": extra.get("tag") or (known or {}).get("tag") or tags.new(c, message["chat_id"], extra)}
     update_message(c, message_id, extras=[extra if e["id"] == extra["id"] else e for e in extras] if known else [*extras, extra])
+    return extra["tag"]
 
 
 def attach_extra(c: Conn, message_id: str, extra_id: str) -> list[dict[str, Any]]:
@@ -383,7 +386,7 @@ def attach_extra(c: Conn, message_id: str, extra_id: str) -> list[dict[str, Any]
         return []
     put_extra(c, message_id, {**extra, "shared": True, "attached": True})
     made = {"message": message_id, "extra": extra_id}
-    return [{"type": "image", "url": url, "name": extra["label"][:200], "id": new_id()[:12], "made": made, **({"about": prompt.about(extra)} if not i else {})} for i, url in enumerate(extra["images"])]
+    return [{"type": "image", "url": url, "name": extra["label"][:200], "id": new_id()[:12], "made": made, "tag": tags.of_images(extra)[i], **({"about": prompt.about(extra)} if not i else {})} for i, url in enumerate(extra["images"])]
 
 
 def share_extra(c: Conn, message_id: str, extra_id: str, shared: bool) -> None:
@@ -392,6 +395,14 @@ def share_extra(c: Conn, message_id: str, extra_id: str, shared: bool) -> None:
     if not extra:
         raise NotFound("This result is not there")
     put_extra(c, message_id, {**extra, "shared": shared})
+
+
+def drop_extra(c: Conn, message_id: str, extra_id: str) -> None:
+    """Takes away what went wrong. What was made stays."""
+    extras = get_message(c, message_id)["extras"] or []
+    if not any(e["id"] == extra_id and e["status"] == "error" for e in extras):
+        raise NotFound("There is no failed result to take away")
+    update_message(c, message_id, extras=[e for e in extras if e["id"] != extra_id] or None)
 
 
 def put_summary(c: Conn, message_id: str, index: int, seen: dict[str, Any], found: dict[str, Any]) -> bool:

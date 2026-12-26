@@ -105,6 +105,10 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
 
 See PLUGINS.md. `server/plugins.py` loads them, results live in `messages.extras`, and `Code.tsx` shows the buttons.
 
+**Ids and tags**: each result has a `tag`, such as `forge:fox-snow-2`: the plugin, the name of its prompt and a number that is free in this chat (`tags.new`). `#forge:fox-snow-2` in a message adds a `context` part with `tag`, `images` and `ids`
+(`tags.parts`). `build_messages` sends those pictures only when nothing else in the request brings them, so this is right for every request, also after compaction or when the oldest messages are left out. A picture that is still being made puts a `made`
+part with `ref` in the queue, only to wait for it: when the message is sent, its text is read again.
+
 **Quotes**: a message sent from a card or a button holds a `context` part with `about`: the message, the title, the start of the text, and the last picture made from it (`store.quote`). `Quoted.tsx` shows it above the message and
 goes back to the element with that `data-card`. The model gets the part's text only. Branches and imports have new ids, which `store.relinked` puts in. Older messages without `about` lead to the reply above them.
 
@@ -199,7 +203,7 @@ Each plugin that is on gets its own section; `group` on a setting in `plugin.jso
   from a stopped or failed reply and from a restart, so nothing is sent on top of a chat that went wrong. An empty queue has no pause.
 - While a message is edited the page renews a lease every 10 s. If the page is closed, it runs out after 25 s and the message is sent as it was.
 - **Send now** (`send_now`) stops the reply that is being written, keeps it, and sends that message next. The rest goes on after it, unless the user had paused the queue.
-- **A message can wait for a picture** ("Review and Attach"). It holds a part `{"type": "made", "message", "extra"}`. `go_on` leaves it until the job is done and then puts the pictures in its place. If the job
+- **A message can wait for a picture** ("Review and Attach"). The picture stands in the message box while it is made, and a message sent before that holds a part `{"type": "made", "message", "extra"}`. `go_on` leaves it until the job is done and then puts the pictures in its place. If the job
   failed, the queue pauses with the reason `made`: "Go on" sends the message without them, and "Run it again" makes it wait once more.
 - The queue is part of the chat's `state` event. It is not exported and not copied to branches. Its pictures count as in use.
 - Pasted text above `pasteLimit` (appearance settings) goes through the normal upload and becomes a `file` part. New file and image parts have

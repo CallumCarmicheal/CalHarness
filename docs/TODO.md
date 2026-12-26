@@ -5,6 +5,9 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
+The order the user set on 26 Dec 2026: Forge as it is being built now (ids, `#forge:`, pictures in the message box), then what is missing on the page for users and workspaces (7D), then the rest of 8k with all it needs first, such as
+"Pictures the model was shown" in 8i.
+
 ### 7. Mounts, permissions, auto-approve, users (asked for on 26 Dec 2026)
 In this order. A box is ticked when it is built and tested.
 
@@ -222,16 +225,20 @@ Sources: [Pi](https://pi.dev/docs/latest/compaction), [OpenCode](https://opencod
 
 So that it is always clear which picture is meant, for the user and for the model. In this order:
 
+Built on 26 Dec 2026 for what plugins make: `server/tags.py`, `web/src/tags.ts`. Results have ids (`forge:fox-snow-2`, and `.3` for the third picture of a batch), kept in branches and exports. A picture can be attached to the message box
+or named in the text with `#forge:`, also while it is being made. The model gets a named picture again when nothing else in the request brings it. Tags are coloured in the box and are small pictures in the chat, also when the model writes them.
+Decided: the box stays a text field with a layer below it that colours the tags, so undo, spell checking and phones work as before.
+
 A. Ids
-- [ ] Each picture in a chat has a short id that stays: sent by the user, made by a plugin, or from a tool. A picture made with Forge is `forge:fox-snow-2`, from the id of its prompt and a number. One that was attached is `img:7`. Kept with the picture, also in branches
+- [ ] Forge has them. The ones from users and tools are missing. Each picture in a chat has a short id that stays: sent by the user, made by a plugin, or from a tool. A picture made with Forge is `forge:fox-snow-2`, from the id of its prompt and a number. One that was attached is `img:7`. Kept with the picture, also in branches
       and exports. Chats from before get them when they are opened.
-- [ ] The model reads the id right before each picture, and is told to use it. The page shows it at the picture, with copy.
-- [ ] When the model writes `[#forge:fox-snow-2]`, the page makes it a link with a small picture that leads there.
+- [x] The model reads the id right before each picture, and is told to use it. The page shows it at the picture, with copy.
+- [x] When the model writes `[#forge:fox-snow-2]`, the page makes it a link with a small picture that leads there.
 
 B. Attach to the message being written, as buttons at every picture (chat, "Generated", the large view)
-- [ ] **Attach as image**: the picture itself goes along, as if it was uploaded. Nothing is copied on the disk.
-- [ ] **Attach as reference**: only the id goes along, as a tag in the text. It costs a few tokens, for a picture the model still has.
-- [ ] If a reference names a picture the model does not have any more (compacted, left out, hidden), CalHarness sends the picture itself with that message and says so before sending. The model needs no tool for it.
+- [ ] (In the chat: built. Missing in "Generated" and the large view.) **Attach as image**: the picture itself goes along, as if it was uploaded. Nothing is copied on the disk.
+- [ ] (The same.) **Attach as reference**: only the id goes along, as a tag in the text. It costs a few tokens, for a picture the model still has.
+- [x] If a reference names a picture the model does not have any more (compacted, left out, hidden), CalHarness sends the picture itself with that message and says so before sending. The model needs no tool for it.
 - [ ] A model that cannot see gets the id, the name and how the picture was made, and the user is told.
 
 C. Tags in the message box
@@ -255,7 +262,7 @@ C. Tags in the message box
 - [ ] The long and the short form are the same and turn into one chip. A prefix has one meaning only: `#file:` is always the disk, `#attachment:` always this chat, `#lib:` always the Library.
 - [ ] A kind with nothing in it is not listed, such as `#forge:` in a chat without pictures from it. `/` does something, `#` names something: no command becomes a tag.
 - [ ] A source says itself what can be tagged (`prefixes`, `find(text)`, `resolve(id)`), like `in_chat` today, so that tool sources and plugins can add theirs.
-- [ ] A chosen tag is a chip with a small picture or the icon of the file. Backspace takes it out as a whole, a click shows it large. The box is a plain text field today, so this needs either a layer above it or an
+- [x] A chosen tag is a chip with a small picture or the icon of the file. Backspace takes it out as a whole, a click shows it large. The box is a plain text field today, so this needs either a layer above it or an
       editor of its own: decide that first, with undo, pasting, spell checking and phones in mind.
 - [ ] A `#lib:` tag hands over the file as the paperclip does now: short texts in full, long ones with their start and the id to read on. Who may see what is checked by the server when it is sent, not by the page.
 - [ ] The prefix `forge` comes from the plugin (a key in its plugin.json), so other plugins that make something can bring their own. A plugin cannot take a prefix that is in use.

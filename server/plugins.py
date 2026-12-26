@@ -230,8 +230,8 @@ class Plugin:
                 raise PluginError("each action needs an id and a label")
             if not isinstance(a.get("review", ""), str):
                 raise PluginError("the review of an action is what to ask the model, as text")
-            if not isinstance(a.get("attach", False), bool):
-                raise PluginError("attach of an action must be true or false")
+            if a.get("attach", False) not in (True, False, "reference"):
+                raise PluginError('attach of an action must be true, false or "reference"')
 
     def ui_file(self, name: str) -> Path | None:
         """One of the two files the page may load, once the plugin runs."""
@@ -595,10 +595,11 @@ class Plugins:
         extra = {
             "id": extra_id or store.new_id(), "plugin": plugin.id, "title": action.get("running") or plugin.name, "label": job.block.label or (job.block.text.strip()[:80] if action.get("input") else "") or action["label"],
             "status": "running", "note": "", "images": [], "data": {}, "shared": bool(action.get("review")), "started": store.now(),
+            **({"named": str(job.data["id"])[:60]} if (job.data or {}).get("id") else {}),  # What its id in the chat starts with.
             **({"source": source} if source else {}),  # The component that asked for it.
             "again": {"action": action, "job": job.action, "blocks": [asdict(b) for b in (job.block, *job.after)], "data": job.data, "saved": job.saved},
         }
-        await self._save(message, extra)
+        extra["tag"] = await self._save(message, extra)
         task = asyncio.create_task(self._work(plugin, job, message, extra, action))
         def stop() -> None:
             asked = job.stopping.is_set()
@@ -610,14 +611,15 @@ class Plugins:
         task.add_done_callback(lambda _: self.stops.pop(extra["id"], None))
         self.jobs.add(task)
         task.add_done_callback(self.jobs.discard)
-        return {"extra": extra["id"], "attach": action.get("attach") is True}
+        return {"extra": extra["id"], "tag": extra["tag"], "attach": action.get("attach", False)}
 
-    async def _save(self, message: dict[str, Any], extra: dict[str, Any]) -> None:
+    async def _save(self, message: dict[str, Any], extra: dict[str, Any]) -> str | None:
         try:
-            await self.db.run(store.put_extra, message["id"], extra)
+            tag = await self.db.run(store.put_extra, message["id"], extra)
             await self._publish(message["chat_id"])
+            return tag
         except store.NotFound:
-            pass  # The message was deleted meanwhile.
+            return None  # The message was deleted meanwhile.
 
     async def _work(self, plugin: Plugin, job: Job, message: dict[str, Any], extra: dict[str, Any], action: dict[str, Any]) -> None:
         closing = False

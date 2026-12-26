@@ -8,7 +8,8 @@ import type { Command } from "./commands";
 import { readSlash, takesMore } from "./slash";
 import { dropFile, upload } from "./upload";
 import { ATTACH } from "./LibraryView";
-import type { Attachment, ChatSize } from "./types";
+import { cutTags, partOf, readTag, USE, type Made, type Use } from "./tags";
+import type { Attachment, ChatSize, MadePart } from "./types";
 import { IconButton } from "./ui";
 
 const CHARS_PER_TOKEN = 3.7;
@@ -52,17 +53,17 @@ function Meter({ size, draft, onDetails, onCompact }: { size: ChatSize | null; d
   );
 }
 
-function savedFiles(key: string): Attachment[] {
+function savedFiles(key: string): (Attachment | MadePart)[] {
   try {
-    return JSON.parse(sessionStorage.getItem(key) ?? "[]") as Attachment[];
+    return JSON.parse(sessionStorage.getItem(key) ?? "[]") as (Attachment | MadePart)[];
   } catch {
     return [];
   }
 }
 
-export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onCompact, onChatText, commands, onLook }: {
-  chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
-  sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; onCompact?: () => void; /** A chat was dropped or pasted, to open it. */ onChatText: (text: string) => void; /** For a slash at the start. */ commands: () => Command[]; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
+export function Composer({ made, chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onCompact, onChatText, commands, onLook }: {
+  /** What can be attached or named here. */ made: Made[]; chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
+  sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: (Attachment | MadePart)[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; onCompact?: () => void; /** A chat was dropped or pasted, to open it. */ onChatText: (text: string) => void; /** For a slash at the start. */ commands: () => Command[]; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
 }) {
   const openMenu = useContext(MenuContext);
   const key = `draft:${chatId ?? "new"}`;
@@ -71,7 +72,7 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
   const [uploading, setUploading] = useState(0);
   const [dragging, setDragging] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLInputElement>(null), under = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const el = box.current!;
@@ -120,11 +121,31 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
   useEffect(() => {
     const take = (e: Event) => {
       const part = (e as CustomEvent<Attachment>).detail;
-      setFiles((old) => (old.some((f) => f.id === part.id) ? old : [...old, part]));
+      setFiles((old) => (old.some((f) => f.type !== "made" && f.id === part.id) ? old : [...old, part]));
       box.current?.focus();
     };
     window.addEventListener(ATTACH, take);
     return () => window.removeEventListener(ATTACH, take);
+  }, []);
+
+  const [cursor, setCursor] = useState(0);
+  const write = useRef((_from: number, _to: number, _text: string) => {});
+  /** Through the box itself, so that Ctrl+Z takes it back. */
+  write.current = (from, to, put) => {
+    const el = box.current!;
+    el.focus();
+    el.setSelectionRange(from, to);
+    if (!document.execCommand("insertText", false, put)) { el.setRangeText(put, from, to, "end"); el.dispatchEvent(new Event("input", { bubbles: true })); }
+  };
+  useEffect(() => {
+    const take = (e: Event) => {
+      const { as, message, extra, tag } = (e as CustomEvent<Use>).detail, el = box.current!;
+      if (as === "image") { setFiles((old) => (old.some((f) => f.type === "made" && f.extra === extra) ? old : [...old, { type: "made", message, extra, tag }])); return el.focus(); }
+      const at = el.selectionEnd, before = el.value.slice(0, at), after = el.value.slice(at);
+      write.current(at, at, `${before && !/\s$/.test(before) ? " " : ""}#${tag}${/^\s/.test(after) ? "" : " "}`);
+    };
+    window.addEventListener(USE, take);
+    return () => window.removeEventListener(USE, take);
   }, []);
 
   // Files can be dropped anywhere. Without this the browser would leave the app to open them.
@@ -173,6 +194,24 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
     setFiles(files.filter((_, i) => i !== index));
     box.current!.focus();
   };
+  // --- pictures of this chat ---
+  /** As they are right now. The box only keeps which ones they are. */
+  const now = files.map((f) => { const one = f.type === "made" && made.find((m) => m.extra === f.extra); return one ? partOf(one) : f; });
+  const pieces = cutTags(text, made);
+  const names = [...new Map(pieces.flatMap((p) => (p.made ? [[p.made.extra, partOf(p.made, true)] as const] : []))).values()];
+  const lost = now.some((f) => f.type === "made" && f.status !== "running" && !f.images?.length && made.length > 0);
+  const waits = [...now, ...names].some((f) => f.type === "made" && f.status === "running");
+  const remove = (index: number) => {
+    if (index < files.length) { const file = files[index]; if (file.type !== "made") dropFile(file); return setFiles(files.filter((_, i) => i !== index)); }
+    const gone = names[index - files.length].extra;
+    change(pieces.filter((p) => p.made?.extra !== gone).map((p) => p.text).join("").replace(/ {2,}/g, " ").trimStart());
+  };
+  const [tagAt, setTagAt] = useState(0), [tagClosed, setTagClosed] = useState<string | null>(null);
+  const tagging = tagClosed === text || text.startsWith("/") ? null : readTag(text, cursor, made);
+  const tagChosen = tagging?.items[Math.min(tagAt, tagging.items.length - 1)];
+  useEffect(() => setTagAt(0), [text]);
+  useEffect(() => { document.getElementById("tag-at")?.scrollIntoView({ block: "nearest" }); }, [tagChosen]);
+  const pickTag = (m: Made) => write.current(tagging!.from, cursor, `#${m.tag}${/^\s/.test(text.slice(cursor)) ? "" : " "}`);
   // --- slash commands ---
   const slash = readSlash(text, commands);
   const [at, setAt] = useState(0);
@@ -189,12 +228,12 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
     else { change(""); c.run?.(); }
     box.current!.focus();
   };
-  const ready = (command ? !command.off && (items ? !!chosen : !!slash && slash.state === "rest" && !!slash.rest.trim()) : items?.length ? !chosen?.off : !!text.trim() || files.length > 0) && !uploading;
+  const ready = (command ? !command.off && (items ? !!chosen : !!slash && slash.state === "rest" && !!slash.rest.trim()) : items?.length ? !chosen?.off : !!text.trim() || files.length > 0) && !uploading && !lost;
   const send = async () => {
     if (!ready) return;
     if (items?.length) return pick(chosen);
     if (command?.ask && slash?.state === "rest") {
-      const given = command.ask.files ? files : [];
+      const given = command.ask.files ? files.filter((f) => f.type !== "made") : [];
       change("");
       if (command.ask.files) setFiles([]);
       return command.ask.run(slash.rest.trim(), given);
@@ -208,14 +247,15 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
     }
   };
   const draft = text.length / CHARS_PER_TOKEN
-    + files.reduce((n, f) => n + (f.type === "image" ? IMAGE_TOKENS : f.text.length / CHARS_PER_TOKEN), 0);
+    + files.reduce((n, f) => n + (f.type !== "file" ? IMAGE_TOKENS : f.text.length / CHARS_PER_TOKEN), 0);
 
-  const submitLabel = command ? `Run /${command.slash![0]}` : items?.length ? `Choose ${chosen!.title}` : `${running ? "Add to the queue" : "Send"} (${sendKey === "enter" ? "Enter" : "Ctrl+Enter"})`;
+  const submitLabel = command ? `Run /${command.slash![0]}` : items?.length ? `Choose ${chosen!.title}` : `${running || waits ? "Add to the queue" : "Send"} (${sendKey === "enter" ? "Enter" : "Ctrl+Enter"})`;
 
   return (
       <form className={`composer ${dragging ? "dragging" : ""} ${running ? "queueing" : ""}`} onContextMenu={(e) => openMenu(e, onLook)} onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <Attachments files={files} onRemove={(at) => { dropFile(files[at]); setFiles(files.filter((_, i) => i !== at)); }} onPutBack={putBack} />
-        {blind && files.some((f) => f.type === "image") && <p className="hint">This model cannot see images. It is only told their names.</p>}
+        <Attachments files={[...now, ...names]} onRemove={remove} onPutBack={putBack} />
+        {lost ? <p className="hint" role="status">There is no picture to send. Take it out, or run it again where it was made.</p> : waits && <p className="hint" role="status">What you send now waits in the queue until the picture is finished.</p>}
+        {blind && [...now, ...names].some((f) => f.type !== "file") && <p className="hint">This model cannot see images. It is only told their names.</p>}
         {uploading > 0 && <p className="hint" role="status">Adding {uploading === 1 ? "a file" : `${uploading} files`}…</p>}
         {items && (
           <div className="slash-list" id="slash-list" role="listbox" aria-label={command ? command.title.replace(/…$/, "") : "Commands"}>
@@ -233,11 +273,25 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
             {!!items.length && <p className="palette-foot"><kbd>↑↓</kbd> choose <kbd>Tab</kbd> complete <kbd>Enter</kbd> {chosen && takesMore(chosen) ? "go on" : "run"} <kbd>Esc</kbd> close</p>}
           </div>
         )}
+        {tagging && (
+          <div className="slash-list tag-list" id="tag-list" role="listbox" aria-label="Pictures in this chat">
+            {tagging.items.map((m, i) => (
+              <div key={m.extra} id={m === tagChosen ? "tag-at" : undefined} role="option" aria-selected={m === tagChosen} onPointerMove={() => m !== tagChosen && setTagAt(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickTag(m)}>
+                {m.images[0] ? <img src={m.images[0]} alt="" /> : <Icon name="picture" size={18} />}<span>{m.label}</span><small>#{m.tag}</small>
+              </div>
+            ))}
+            <p className="palette-foot"><kbd>↑↓</kbd> choose <kbd>Enter</kbd> name it <kbd>Esc</kbd> close</p>
+          </div>
+        )}
         <div className="composer-text">
         {command && <span className="slash-chip" title={command.off ?? command.title}>/{command.slash![0]}</span>}
+        <div className="composer-box">
+        {/* Colours the tags. The words themselves are those of the box above it, so writing, undo and spell checking stay as they are. */}
+        {names.length > 0 && !command && <div className="composer-tags" ref={under} aria-hidden="true">{pieces.map((p) => (p.made ? <mark key={p.at}>{p.text}</mark> : p.text))}{"\n"}</div>}
         <textarea ref={box} id="composer" rows={1} value={slash?.state === "rest" ? slash.rest : text} autoFocus aria-label="Message" aria-autocomplete="list" aria-controls={items ? "slash-list" : undefined} aria-activedescendant={chosen ? "slash-at" : undefined}
           placeholder={command ? command.off ?? command.ask?.placeholder ?? "Type to find one" : dragging ? "Drop to attach" : running ? "Write the next message. It is sent when this reply is done." : "Write a message, or / for commands"}
-          onChange={(e) => change(command ? `/${command.slash![0]} ${e.target.value}` : e.target.value)}
+          onScroll={(e) => { if (under.current) under.current.scrollTop = e.currentTarget.scrollTop; }} onSelect={(e) => setCursor(e.currentTarget.selectionEnd)}
+          onChange={(e) => { setCursor(e.target.selectionEnd); change(command ? `/${command.slash![0]} ${e.target.value}` : e.target.value); }}
           onPaste={(e) => {
             // Copied cells and pages come with a picture of themselves; their text is what is wanted.
             const pasted = e.clipboardData.getData("text/plain");
@@ -251,6 +305,18 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
             if (e.nativeEvent.isComposing) return;
             const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
             const taken = () => { e.preventDefault(); e.stopPropagation(); };
+            if (tagging && plain) {
+              const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+              if (move) { taken(); return setTagAt((Math.min(tagAt, tagging.items.length - 1) + move + tagging.items.length) % tagging.items.length); }
+              if (e.key === "Escape") { taken(); return setTagClosed(text); }
+              if (e.key === "Tab" || e.key === "Enter") { taken(); return pickTag(tagChosen!); }
+            }
+            // A tag goes as a whole. The browser itself deletes what is selected.
+            if (plain && (e.key === "Backspace" || e.key === "Delete") && !command && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) {
+              const at = e.currentTarget.selectionEnd;
+              const tag = pieces.find((p) => p.made && (e.key === "Backspace" ? p.at < at && at <= p.at + p.text.length : p.at <= at && at < p.at + p.text.length));
+              if (tag) e.currentTarget.setSelectionRange(tag.at, tag.at + tag.text.length);
+            }
             if (items && plain) {
               const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
               if (move && items.length) { taken(); return setAt((Math.min(at, items.length - 1) + move + items.length) % items.length); }
@@ -270,10 +336,11 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
             }
           }} />
         </div>
+        </div>
         <div className="composer-row">
           <input ref={picker} type="file" multiple hidden aria-label="Files to attach"
             onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
-          <IconButton icon="clip" label="Attach images or text files" title={undefined} data-tip="Attach images or text files" className="attach" onClick={() => picker.current!.click()} />
+          <IconButton icon="clip" label="Attach images or text files" data-tip="Attach images or text files" className="attach" onClick={() => picker.current!.click()} />
           {children}
           <Meter size={size} draft={Math.round(draft)} onDetails={onDetails} onCompact={onCompact} />
           {/* Both stay on the page, so that they can glide in and out. */}

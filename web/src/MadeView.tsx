@@ -55,7 +55,7 @@ export function MadeView({ chat, workspace, path, onGoTo }: { chat: string | nul
       {running.map((e) => (
         <section key={e.id} className="made-now" aria-label={`Working on ${e.label}`}>
           <header><b>{e.label}</b>{where(e)}</header>
-          <Running message={e.message} extra={e} writing={false} />
+          <Running message={e.message} extra={e} />
         </section>
       ))}
       {pictures > 0 && <p className="hint">{pictures} {pictures === 1 ? "picture" : "pictures"}{times.length > 0 && `, about ${Math.round(times.reduce((a, b) => a + b, 0) / times.length)} s each time`}</p>}

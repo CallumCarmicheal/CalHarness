@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { applyAppearance, MODES, rememberedAppearance, type Appearance } from "./appearance";
 import { Themes } from "./AppearancePage";
@@ -63,9 +63,13 @@ function Server({ onNext }: { onNext: () => void }) {
   const [state, setState] = useState<Status | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
-  const look = useCallback(() => api<Status>("GET", "/status").then((s) => { setState(s); setError(""); }, (e: Error) => setError(e.message)).finally(() => setBusy(false)), []);
-  useEffect(() => { void api<Settings>("GET", "/settings").then((s) => setAddress(s.lmstudio_url), () => {}); void look(); }, [look]);
-  const check = () => { setBusy(true); api("PATCH", "/settings", { lmstudio_url: address.trim() }).then(look, (e: Error) => { setError(e.message); setBusy(false); }); };
+  const asked = useRef(0); // Only the newest check counts: an older one may answer last.
+  const look = useCallback(() => {
+    const mine = ++asked.current, newest = (then: () => void) => { if (mine === asked.current) { then(); setBusy(false); } };
+    return api<Status>("GET", "/status").then((s) => newest(() => { setState(s); setError(""); }), (e: Error) => newest(() => setError(e.message)));
+  }, []);
+  useEffect(() => { void api<Settings>("GET", "/settings").then((s) => setAddress((typed) => typed || s.lmstudio_url), () => {}); void look(); }, [look]);
+  const check = () => { asked.current++; setBusy(true); api("PATCH", "/settings", { lmstudio_url: address.trim() }).then(look, (e: Error) => { setError(e.message); setBusy(false); }); };
   const loaded = state?.models.filter((m) => m.loaded) ?? [];
   return (
     <form onSubmit={(e) => { e.preventDefault(); check(); }}>

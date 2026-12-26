@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import attachments, context, library, media, project, store, undo, users, workspaces
+from . import attachments, context, library, media, project, store, tags, undo, users, workspaces
 from .background import Background
 from .asking import BadAnswer, Call, checked, lasted, limit_for
 from .compaction import ROUNDS, Compactor, Earlier, Failed, files, latest, note, numbered, pin_parts
@@ -193,6 +193,7 @@ class Agent:
 
         def read(c):
             messages = store.list_messages(c, chat_id)
+            tags.give(c, chat_id, messages)
             return store.get_chat(c, chat_id), messages, self.queue_of(c, chat_id), undo.shown(c, chat_id, messages)
 
         chat, messages, queue, changes = await self.db.run(read)

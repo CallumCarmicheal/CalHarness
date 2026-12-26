@@ -1,5 +1,7 @@
 /* It looks like the message box: one flat surface, quiet controls and one button that stands out. */
 .forge-prompt { --prompt: #22c55e; --out: #ef4444; container-type: inline-size; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.3); background: var(--raised); }
+.forge-fold { cursor: pointer; }
+.forge-prompt > header:has(> .forge-fold:hover) > .icon-button:first-child { background: var(--hover); color: var(--text); }
 .forge-prompt h4 small { margin-left: 9px; color: var(--muted); font-size: var(--small); font-weight: 400; }
 .forge-texts { margin: 0 6px; }
 .forge-body > span, .forge-negative > span { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: var(--small); }
@@ -13,7 +15,6 @@
 .forge-chip { padding: 2px 11px; border-radius: 99px; background: none; color: var(--muted); font-size: var(--small); }
 .forge-wish { display: flex; flex: 1 1 170px; gap: 6px; min-width: 0; }
 .forge-wish input { flex: 1; min-width: 0; padding: 3px 4px; border-width: 0 0 1px; border-radius: 0; background: none; font-size: var(--small); }
-.forge-wish button { padding: 2px 12px; }
 .forge-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: auto 6px 0; padding: 8px 0 0; border-top: 1px solid var(--line); }
 .forge-fields label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: var(--small); }
 .forge-fields input { width: 5ch; padding: 2px 4px; border-color: transparent; background: none; color: var(--text); font-size: inherit; font-variant-numeric: tabular-nums; }
@@ -69,14 +70,17 @@
 .forge-negative .forge-text { font-size: inherit; }
 .forge-negative .forge-text > * { color: var(--muted); }
 .forge-tools > .hint { align-self: center; margin: 0; }
-.forge-tools { display: flex; flex-wrap: wrap; gap: 6px; }
-.forge-tools button { padding: 2px 10px; }
+.forge-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 0 6px; }
+.forge-tools > .hint { margin-right: 6px; }
 .forge-write, .forge-write label { display: flex; flex-direction: column; gap: 8px; }
 .forge-write label { gap: 4px; color: var(--muted); font-size: var(--small); }
 .forge-write textarea { width: 100%; min-height: 60px; font: 0.95rem/1.6 var(--code-font); resize: vertical; }
 .forge-write label.forge-type { flex-direction: row; align-items: center; }
 .forge-type select { width: auto; }
-.forge-prompt > .extra { margin: 0; }
+/* In line with the arrow and the title above them. */
+.forge-prompt > .extras { margin: 0 6px; }
+.forge-prompt > .extras > .fold-pictures { gap: 11px; margin-left: 0; padding-inline: 0; }
+.forge-prompt > .extras > .fold-pictures > svg { width: 15px; }
 .forge-chip:is([aria-pressed="true"], [aria-checked="true"]) { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--text); }
 .forge-set { display: grid; gap: 10px; }
 .forge-set > .link { justify-self: start; }
@@ -84,3 +88,4 @@
 .forge-option { margin: 0 6px; display: flex; align-items: baseline; gap: 10px; }
 .forge-option > span { flex: none; width: 84px; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
 .forge-option > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.forge-go .forge-refer { flex: none; margin-left: -8px; padding: 5px 7px; }

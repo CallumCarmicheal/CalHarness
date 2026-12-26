@@ -141,7 +141,10 @@ class Outbox:
             if not paused and store.get_chat(c, chat_id)["queue_paused"] == "made" and (first := next(iter(listed(c, chat_id)), None)):
                 # The user knows that there is no picture, and goes on without it.
                 left = [p for p in first["attachments"] if state_of(c, [p]) != "lost"]
-                c.execute("UPDATE queue SET attachments = ? WHERE id = ?", (json.dumps(left, ensure_ascii=False), first["id"]))
+                if left or first["text"].strip():
+                    c.execute("UPDATE queue SET attachments = ? WHERE id = ?", (json.dumps(left, ensure_ascii=False), first["id"]))
+                else:
+                    _remove(c, chat_id, first["id"])  # It was only the picture.
             _pause(c, chat_id, "user" if paused and listed(c, chat_id) else "")
 
         await self.db.run(work)

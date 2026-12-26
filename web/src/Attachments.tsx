@@ -15,7 +15,7 @@ export function Attachments({ files, onRemove, onPutBack }: { files: (Attachment
   return (
     <ul className="attachments" aria-label="Attached files">
       {files.map((file, i) => file.type === "made" ? (
-        <li key={file.extra} className="image"><MadePreview part={file} />{onRemove && <IconButton icon="close" size={12} label={`Remove ${file.name || "image"}`} onClick={() => onRemove(i)} />}</li>
+        <li key={`${file.extra}${file.ref ?? ""}`} className="image" title={file.tag && `#${file.tag}`}><MadePreview part={file} />{file.ref && <small className="named-only"><Icon name="hash" size={12} />Reference</small>}{onRemove && <IconButton icon="close" size={12} label={`Remove ${file.name || "image"}`} onClick={() => onRemove(i)} />}</li>
       ) : (
         <li key={file.id ?? i} className={file.type} title={onRemove && file.type === "image" ? file.name : undefined}>
           {file.type === "image"

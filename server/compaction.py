@@ -14,7 +14,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
-from . import context, plan, store
+from . import context, plan, store, tags
 from .attachments import with_id
 from .llm import LLMError
 from .prompt import build_messages
@@ -70,6 +70,10 @@ def files(covered: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [p for m in covered for p in m["parts"] if p["type"] == "file" and p.get("id")]
 
 
+def named(tag: str | None) -> str:
+    return f", its id is #{tag}" if tag else ""
+
+
 def _listed(covered: list[dict[str, Any]], ids: bool) -> list[str]:
     out = []
     for m in covered:
@@ -78,10 +82,10 @@ def _listed(covered: list[dict[str, Any]], ids: bool) -> list[str]:
                 start = " ".join(p["text"][:400].split())[:100]
                 out.append(f"- Attached text {p['id']}: {p['name']}, {p.get('size') or len(p['text']):,} characters. It starts with: {start}")
             elif p["type"] == "image":
-                out.append(f"- Image {p['id'] + ', address ' if ids and p.get('id') else ''}{p['url']}: {p.get('name') or 'unnamed'}, sent by the user")
+                out.append(f"- Image {p['id'] + ', address ' if ids and p.get('id') else ''}{p['url']}: {p.get('name') or 'unnamed'}, sent by the user{named(p.get('tag'))}")
         for e in m.get("extras") or []:
             if e.get("shared", True) and not e.get("attached") and e["status"] == "done":
-                out += [f"- Image {url}: made with {e['title']}" for url in e["images"]]
+                out += [f"- Image {url}: made with {e['title']}{named(tag)}" for url, tag in zip(e["images"], tags.of_images(e), strict=True)]
     return out[-LISTED:]
 
 

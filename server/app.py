@@ -31,7 +31,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, chat_tools, context, judge, library, links, lmstudio_chat, mcp_config, media, models, outbox, project, seen, store, temporary, transfer, undo, users, variables, workspaces
+from . import attachments, chat_tools, context, judge, library, links, lmstudio_chat, mcp_config, media, models, outbox, project, seen, store, tags, temporary, transfer, undo, users, variables, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -678,14 +678,13 @@ class Api:
         text = str(body.get("text") or "") if given else text_of(body, "text")
         if not isinstance(given, list) or len(given) > attachments.COUNT_LIMIT:
             raise HTTPException(400, f"A message can hold at most {attachments.COUNT_LIMIT} files")
-        made = [await self._made_part(chat_id, p) for p in given if isinstance(p, dict) and p.get("type") == "made"]
-        if made and not text.strip():
-            raise HTTPException(400, "Write something to go with the picture")
+        made = [await self._made_part(chat_id, p) for p in given if isinstance(p, dict) and p.get("type") == "made" and not p.get("ref")]
         files = [*made, *(attachments.clean(self.config.media_dir, part) for part in given if not (isinstance(part, dict) and part.get("type") == "made"))]
         if (names := media.shown_in(files)) - await self.pictures_for(names):
             raise attachments.Rejected("An attachment is damaged. Remove it and add it again.")
         self._not_draft(names)
-        return text, files
+        waits = await self.db.run(tags.waits_for, chat_id, text) if chat_id else []
+        return text, [*files, *(w for w in waits if not any(f["type"] == "made" and f["extra"] == w["extra"] for f in files))]
 
     async def _made_part(self, chat_id: str | None, part: dict[str, Any]) -> dict[str, Any]:
         """Something a plugin made in this chat, or is still making."""
@@ -701,7 +700,7 @@ class Api:
 
     def _compose(self, c, chat_id: str, text: str, files: list[dict[str, Any]], parent: str | None, extra: str = "", about: dict[str, Any] | None = None) -> dict[str, Any]:
         """Saves a message of the user and the empty reply to it."""
-        files = [q for p in files for q in (store.attach_extra(c, p["message"], p["extra"]) if p["type"] == "made" else [p])]
+        files = [q for p in files if not p.get("ref") for q in (store.attach_extra(c, p["message"], p["extra"]) if p["type"] == "made" else [p])]
         parts = context.turn_context(store.settings_for(c, chat_id), store.path_to(c, parent))
         if extra.strip() or about:
             parts.append({"type": "context", "text": extra.strip() or f"This is about “{about['title']}”:\n{about['text']}", **({"about": about} if about else {})})
@@ -711,7 +710,7 @@ class Api:
         if not chat["temporary"]:
             library.adopt(c, self.config.library_dir, self.config.media_dir, files, chat_id)
             files = library.shortened(c, files, chat_id)
-        user = store.add_message(c, chat_id, parent, "user", [*parts, *files, *([{"type": "text", "text": text}] if text.strip() else [])])
+        user = store.add_message(c, chat_id, parent, "user", [*parts, *tags.parts(c, chat_id, text), *files, *([{"type": "text", "text": text}] if text.strip() else [])])
         store.auto_title(c, chat_id, text if text.strip() else files[0]["name"] or "Image")
         return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
 
@@ -1128,6 +1127,12 @@ class Api:
         await self.agent.publish_state(await self._chat_of(message_id))
         return JSONResponse({"ok": True})
 
+    async def drop_extra(self, request: Request) -> Response:
+        message_id = request.path_params["id"]
+        await self.db.run(store.drop_extra, message_id, request.path_params["extra"])
+        await self.agent.publish_state(await self._chat_of(message_id))
+        return JSONResponse({"ok": True})
+
     async def stop_extra(self, request: Request) -> Response:
         self.plugins.stop(request.path_params["id"], request.path_params["extra"])
         return JSONResponse({"ok": True}, status_code=202)
@@ -1342,6 +1347,7 @@ class Api:
             Route("/api/messages/{id}/extras/{extra}/again", self.extra_again, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}/stop", self.stop_extra, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}", self.share_extra, methods=["PATCH"]),
+            Route("/api/messages/{id}/extras/{extra}", self.drop_extra, methods=["DELETE"]),
             Route("/api/media/{name}", self.media_file),
             Route("/api/messages/{id}", self.edit, methods=["PATCH"]),
             Route("/api/messages/{id}", self.delete_message, methods=["DELETE"]),

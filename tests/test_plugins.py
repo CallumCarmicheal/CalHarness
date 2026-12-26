@@ -7,6 +7,8 @@ import time
 
 import pytest
 
+from server.prompt import build_messages
+
 from server.plugins import blocks_in
 
 from .conftest import Served, free_port, path_of
@@ -351,10 +353,9 @@ def test_a_message_waits_for_its_picture(forged, requests):
     begun = start(forged, message, "slow tower")
     assert begun["attach"]
     files = about(message, begun["extra"])
-    assert forged.http.post(f"/api/chats/{chat}/send", json={"text": " ", "attachments": files}, headers={"Origin": forged.base}).status_code == 400
     assert forged.call("POST", f"/api/chats/{chat}/send", {"text": "make it taller", "attachments": files})["queued"]
     [waiting] = forged.state(chat)["queue"]
-    assert waiting["attachments"] == [{**files[0], "name": "Tower", "status": "running", "images": []}]
+    assert waiting["attachments"] == [{**files[0], "name": "Tower", "status": "running", "images": []}] and begun["tag"] == "forge:tower-1"
     assert forged.http.post(f"/api/queue/{waiting['id']}/send", json={}, headers={"Origin": forged.base}).status_code == 400  # There is nothing to send yet.
     forged.call("PATCH", f"/api/queue/{waiting['id']}", {"text": "make it wider", "attachments": waiting["attachments"]})
     assert len(finished(forged, chat)) == 4
@@ -470,3 +471,59 @@ def test_a_quote_goes_with_a_copy(forged, client):
     for wrong in ({"message": first, "title": ""}, {"message": "nothing", "title": "Fox"}):
         client.call("POST", f"/api/chats/{chat}/send", {"text": "x", "about": wrong}, expect=404 if wrong["title"] else 400)
     client.call("POST", f"/api/chats/{brought['id']}/send", {"text": "x", "about": {"message": first, "title": "Fox"}}, expect=400)
+
+
+def test_pictures_have_ids(forged, forge, requests):
+    chat, message = reply_with(forged, "Here")
+    tags = [start(forged, message, "tower", id=name)["tag"] for name in ("Old_Tower", "old-tower", "")]
+    assert tags == ["forge:old-tower-1", "forge:old-tower-2", "forge:tower-1"]
+    deadline = time.time() + 10
+    while any(e["status"] == "running" for e in forged.message(chat, message)["extras"]):
+        assert time.time() < deadline
+        time.sleep(0.03)
+    # Named for the first time, so the model gets the picture itself, with its id.
+    forged.send(chat, "make #forge:old-tower-2 taller, not #forge:none-1")
+    sent = requests[-1]["messages"][-1]["content"]
+    assert [p["type"] for p in sent].count("image_url") == 1 and "Its id: #forge:old-tower-2." in str(sent)
+    asked = path_of(forged.state(chat))[2]["parts"]
+    [named] = [p for p in asked if p.get("tag")]
+    assert named["about"]["message"] == message and named["images"] == forged.message(chat, message)["extras"][1]["images"]
+    # It still has that one, so now the id is enough.
+    forged.send(chat, "and #forge:old-tower-2 wider")
+    assert "image_url" not in str(requests[-1]["messages"][-1]["content"]) and "means the picture with that id" in str(requests[-1]["messages"][-1])
+    assert str(requests[-1]["messages"]).count("'image_url':") == 1
+    # The ids stay in a branch and an import, and go on counting there.
+    end = path_of(forged.state(chat))[-1]["id"]
+    branch = forged.call("POST", f"/api/messages/{end}/branch")["id"]
+    brought = forged.call("POST", "/api/chats/import", forged.call("GET", f"/api/chats/{chat}/export.json"))["id"]
+    for copy in (branch, brought):
+        reply = path_of(forged.state(copy))[1]
+        assert [e["tag"] for e in reply["extras"]] == tags
+        assert start(forged, reply["id"], "tower", id="old-tower")["tag"] == "forge:old-tower-3"
+
+
+def test_a_named_picture_is_sent_again_after_compaction():
+    def load(url, side):
+        return f"data:{url}"
+
+    extra = {"status": "done", "shared": True, "images": ["/api/media/a.png"], "tag": "forge:fox-1", "label": "Fox", "title": "Forge", "note": "", "data": {}}
+    old = [{"role": "user", "parts": [{"type": "text", "text": "a fox"}]}, {"role": "assistant", "parts": [{"type": "text", "text": "Here"}], "extras": [extra]}]
+    ref = {"type": "context", "text": "#forge:fox-1 means it", "tag": "forge:fox-1", "images": ["/api/media/a.png"], "ids": ["forge:fox-1"], "about": {"title": "Fox"}}
+    new = [{"role": "user", "parts": [ref, {"type": "text", "text": "darker"}]}]
+    assert str(build_messages([*old, *new], "", True, load)).count("data:/api/media/a.png") == 1
+    after = build_messages(new, "", True, load)
+    assert str(after).count("data:/api/media/a.png") == 1 and "Its id: #forge:fox-1." in str(after)
+
+
+def test_a_failed_result_can_be_taken_away(forged):
+    chat, message = reply_with(forged, "Here")
+    begun = start(forged, message, "slow tower")
+    address = f"/api/messages/{message}/extras/{begun['extra']}"
+    forged.call("DELETE", address, expect=404)  # It is still being made.
+    forged.call("POST", f"{address}/stop")
+    deadline = time.time() + 8
+    while forged.message(chat, message)["extras"][0]["status"] == "running":
+        assert time.time() < deadline
+        time.sleep(0.03)
+    forged.call("DELETE", address)
+    assert not forged.message(chat, message)["extras"]

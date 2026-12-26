@@ -119,3 +119,5 @@
 - [x] Settings over the whole window (26 Dec 2026), remembered by the browser.
 - [x] Starting again without a new window (26 Dec 2026): Ctrl+R in the terminal, or a button under About.
 - [x] Quotes (26 Dec 2026): a message sent from a card or a button shows what it is about, with the last picture made from it, and a click leads back there. Links to a heading of the same text work.
+- [x] Pictures in the message box (26 Dec 2026): "Review and Attach" puts the picture in the box while it is made, in place of a window. `#forge:` names one anywhere in the text. Failed ones can be cleared, and self-explanatory buttons of the card are icons.
+- [x] Smaller things (26 Dec 2026): tooltips that show at once on every button with only an icon (`web/src/tips.ts`), a click on the title folds an image prompt, detectors and presets can be dragged, and the model writes new ideas for every version of a prompt.

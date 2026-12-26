@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable
 from typing import Any
 
+from . import tags
 from .llm import SAMPLING_KEYS
 
 # From the address in the app and the longest edge to an address the model can read, or None if it cannot see it.
@@ -75,7 +76,8 @@ def _user_part(part: dict, load_image: LoadImage) -> list[dict]:
         about = [{"type": "text", "text": f"<context>\n{part['about']}\n</context>"}] if part.get("about") else []
         data = load_image(part["url"], ATTACHED_SIDE)
         # The address lets the model show the image again in its reply.
-        label = f"[Image: {part.get('name') or 'unnamed'}. Its address for an openui-lang block: {part['url']}]"
+        named = f" Its id: #{part['tag']}." if part.get("tag") else ""
+        label = f"[Image: {part.get('name') or 'unnamed'}.{named} Its address for an openui-lang block: {part['url']}]"
         if not data:
             return [*about, {"type": "text", "text": f"{label} (You cannot see this image.)"}]
         return [*about, {"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": data}}]
@@ -105,7 +107,7 @@ def about(extra: dict) -> str:
 def _made(extra: dict) -> list[dict]:
     """What a plugin made, for the model: how it was made, then the images."""
     how = about(extra)
-    return [*([{"type": "context", "text": how}] if how else []), *({"type": "image", "url": url, "name": f"made from the {extra['label']} block above"} for url in extra["images"])]
+    return [*([{"type": "context", "text": how}] if how else []), *({"type": "image", "url": url, "name": f"made from the {extra['label']} block above", "tag": tag} for url, tag in zip(extra["images"], tags.of_images(extra), strict=True))]
 
 
 def build_messages(
@@ -114,6 +116,20 @@ def build_messages(
     out: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] if system_prompt.strip() else []
     attached = {p["url"] for m in path if m["role"] == "user" for p in m["parts"] if p["type"] == "image"}  # The model gets those with that message.
     made: list[dict] = []  # Images from plugins. A reply cannot hold images, so the next question brings them.
+    # A picture that a message names is sent with it again when nothing else in this request brings it, such as after compaction.
+    here = attached | {url for m in path for e in m.get("extras") or [] if e.get("shared", True) and e["status"] == "done" for url in e["images"]}
+
+    def named(parts: list[dict]) -> list[dict]:
+        out = []
+        for part in parts:
+            out.append(part)
+            if part["type"] == "context" and part.get("tag"):
+                for url, tag in zip(part.get("images", []), part.get("ids", []), strict=False):
+                    if url not in here:
+                        here.add(url)
+                        out.append({"type": "image", "url": url, "tag": tag, "name": part["about"]["title"]})
+        return out
+
     for message in path:
         if message["role"] == "assistant":
             out.extend(assistant_messages(message["parts"], load_image, thoughts))
@@ -121,7 +137,7 @@ def build_messages(
                 if extra.get("shared", True) and extra["status"] == "done" and not (extra["images"] and attached.issuperset(extra["images"])):
                     made += _made(extra)
             continue
-        content = user_content([*made, *message["parts"]], context, load_image)
+        content = user_content([*made, *named(message["parts"])], context, load_image)
         made = []
         if not content:
             continue

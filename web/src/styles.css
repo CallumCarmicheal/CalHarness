@@ -551,6 +551,8 @@ dl { display: grid; gap: 7px; margin: 0; }
 .collage.many { --tall: 150px; }
 .extra { min-width: 0; max-width: 100%; }
 .extra.error { flex-basis: 100%; }
+.told { display: flex; align-items: center; gap: 4px; margin: 0 0 6px; }
+.extra .told p { margin: 0; }
 .extra p { max-width: 60ch; margin: 0 0 6px; }
 .extra .tool-images { gap: 6px; margin: 0 0 4px; }
 .extra .tool-images img, .collage .making img { width: auto; max-width: 100%; height: var(--tall); max-height: none; object-fit: contain; border-radius: calc(var(--radius) * 0.7); }
@@ -568,20 +570,7 @@ dl { display: grid; gap: 7px; margin: 0; }
 .queued .waits { color: var(--accent); }
 .made-from { align-self: flex-end; font-size: var(--small); }
 .made-from .link { display: inline-flex; align-items: center; gap: 5px; }
-dialog.write-dialog { width: min(1080px, calc(100vw - 32px)); }
-.write-dialog form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 18px; min-height: min(520px, 66dvh); }
-.write-picture { display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 10px; border-radius: var(--radius); background: var(--side); }
-.write-picture img { max-width: 100%; max-height: min(500px, 60dvh); border-radius: calc(var(--radius) * 0.7); }
-.write-picture .picture:not(:only-child) img { max-height: min(240px, 29dvh); }
-.write-picture .making { width: 100%; justify-items: center; }
-.write-picture .making img { width: auto; max-width: 100%; object-position: center; }
-.write-text { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.write-text textarea { flex: 1; width: 100%; min-height: 160px; padding: 12px 14px; line-height: 1.6; resize: none; }
-.write-text footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 0; }
-.write-text footer .hint { flex: 1 1 200px; }
 @media (max-width: 700px) {
-  .write-dialog form { grid-template-columns: minmax(0, 1fr); min-height: 0; }
-  .write-picture :is(img, .making img) { max-height: 30dvh; }
   .collage, .collage.single { --tall: 160px; }
 }
 .making { display: grid; justify-items: start; gap: 6px; }
@@ -1397,7 +1386,18 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 
 .composer { position: relative; }
 .composer-text { display: flex; align-items: flex-start; }
-.composer-text textarea { flex: 1; min-width: 0; }
+.composer-text .composer-box { position: relative; flex: 1; min-width: 0; }
+.composer-box textarea { position: relative; }
+/* Lies exactly below the text, so nothing here may change the width of a letter. */
+.composer-tags { position: absolute; inset: 0; padding: 5px 9px 9px; overflow: hidden; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
+.composer-tags mark { border-radius: 4px; background: color-mix(in oklab, var(--accent) 22%, transparent); box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 22%, transparent); color: transparent; }
+.slash-list.tag-list [role="option"] { align-items: center; padding-block: 4px; }
+.tag-list img { flex: none; width: 34px; height: 34px; border-radius: 5px; object-fit: cover; }
+.tag-list [role="option"] > svg { width: 34px; }
+.tag-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 1px 7px 1px 3px; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--accent) 14%, transparent); color: inherit; font-size: 0.93em; line-height: 1.4; vertical-align: middle; translate: 0 -1px; }
+.tag-chip:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 26%, transparent); }
+.markdown .tag-chip img { flex: none; width: 1.35em; height: 1.35em; margin: 0; border-radius: 4px; object-fit: cover; cursor: inherit; }
+.named-only { padding-right: 10px; display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: var(--small); }
 .slash-chip { flex: none; margin: 4px 0 0 7px; padding: 1px 8px; border-radius: calc(var(--radius) * 0.6); background: color-mix(in oklab, var(--accent) 15%, transparent); color: var(--accent); font-weight: 600; }
 .slash-list { position: absolute; right: 0; bottom: calc(100% + 6px); left: 0; z-index: 6; max-height: min(420px, 50dvh); padding: 5px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.2); background: var(--raised); box-shadow: 0 8px 28px rgb(0 0 0 / 0.16); }
 .slash-list [role="option"] { display: flex; align-items: baseline; gap: 12px; padding: 6px 10px; border-radius: calc(var(--radius) * 0.7); cursor: pointer; }
@@ -1611,6 +1611,7 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .confirm-check input { flex: none; width: auto; margin-top: 4px; accent-color: var(--accent); }
 .confirm-check small { display: block; margin-top: 2px; }
 /* Tips above the controls of the message box. The first line is the name. */
+.tip { position: fixed; inset: auto; width: max-content; max-width: min(320px, 90vw); margin: 0; padding: 5px 10px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.7); background: var(--raised); color: var(--text); box-shadow: 0 4px 16px rgb(0 0 0 / 0.22); font-size: var(--small); line-height: 1.45; overflow-wrap: anywhere; pointer-events: none; }
 .composer-row [data-tip] { position: relative; }
 .composer-row [data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 9px); left: 0; z-index: 25; width: max-content; max-width: min(300px, 70vw); padding: 7px 11px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.8); background: var(--raised); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / 0.28); font: 400 0.82rem/1.45 var(--font, inherit); text-align: left; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; opacity: 0; visibility: hidden; }
 .composer-row .meter[data-tip]::after { right: 0; left: auto; }
@@ -1844,6 +1845,10 @@ input.shade::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px;
 .entries > section > header { display: flex; align-items: center; gap: 2px; padding: 3px 6px 3px 3px; }
 .entries > section > header:hover .entry-name { color: var(--text); }
 .entries > .open > header { border-bottom: 1px solid var(--line); }
+.entries .grip svg { stroke-width: 3; }
+.entries .grip { display: grid; place-items: center; margin-left: 4px; }
+.entries > .dragged { opacity: 0.45; }
+.entries > .over { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .entry-name { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1px 9px; flex: 1; min-width: 0; padding: 7px 9px; border: 0; background: none; text-align: left; font-weight: 500; overflow-wrap: anywhere; }
 .entry-name:hover:not(:disabled) { background: none; }
 .entry-name > svg { rotate: -90deg; color: var(--muted); transition: rotate 0.15s; }
@@ -1853,10 +1858,12 @@ input.shade::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px;
 /* What a part is about on the left, its fields on the right, four numbers or two names in a row. */
 .entry { padding: 0 16px; }
 .entry-part { --ink: color-mix(in oklab, var(--part, var(--text)) 62%, var(--text)); display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 14px 20px; margin: 0 -16px; padding: 16px; }
-.entry-part[style] > :first-child::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--part); vertical-align: 1px; }
+.entry-part[style] > :first-child:not(.switch-row)::before, .entry-part[style] > .switch-row:first-child > label::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--part); vertical-align: 1px; }
 .entry-part + .entry-part { border-top: 1px solid var(--line); }
 .entry-part > :is(h5, .switch-row) label, .entry-part > h5 { margin: 0; color: var(--ink); font-size: inherit; font-weight: 600; }
-.entry-part > .switch-row { grid-column: 1 / -1; }
+.entry-part > .switch-row { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr); }
+.entry-part > .switch-row > input { justify-self: start; }
+.entry-part > .switch-row > small { grid-column: 1 / -1; }
 .entry-part:has(> .entry-fields > .list) > .entry-fields { grid-column: 1 / -1; }
 details.entry-part { display: block; }
 details.entry-part > summary { display: flex; align-items: center; gap: 8px; margin: -16px; padding: 12px 16px; cursor: pointer; list-style: none; }

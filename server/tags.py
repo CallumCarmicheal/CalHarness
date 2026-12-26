@@ -1,0 +1,82 @@
+"""Ids of what plugins made, such as `forge:fox-snow-2`, and `#forge:fox-snow-2` in a message, which means that picture.
+
+An id stays with its result for good, also in branches and exports. The first part is the plugin, so each one has its own names.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from typing import Any
+
+TAG = re.compile(r"(?<![\w/#&])#([a-z][\w-]*):([^\W_][\w-]*)(?:\.(\d{1,3})(?!\w))?")
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[\W_]+", "-", name.lower()).strip("-")[:40].strip("-") or "picture"
+
+
+def _all(c: sqlite3.Connection, chat_id: str) -> list[tuple[str, dict[str, Any]]]:
+    """Every result in a chat with its message, oldest first."""
+    rows = c.execute("SELECT id, extras FROM messages WHERE chat_id = ? AND extras IS NOT NULL ORDER BY seq", (chat_id,))
+    return [(r["id"], e) for r in rows for e in json.loads(r["extras"]) or []]
+
+
+def new(c: sqlite3.Connection, chat_id: str, extra: dict[str, Any]) -> str:
+    """The next free id for the name of its prompt."""
+    base = f"{extra['plugin']}:{_slug(str(extra.get('named') or extra.get('label') or ''))}"
+    taken = {e.get("tag") for _, e in _all(c, chat_id)}
+    return next(tag for n in range(1, len(taken) + 2) if (tag := f"{base}-{n}") not in taken)
+
+
+def give(c: sqlite3.Connection, chat_id: str, messages: list[dict[str, Any]]) -> None:
+    """Results from before there were ids get theirs."""
+    for message in messages:
+        if any(e.get("plugin") and e["images"] and not e.get("tag") for e in message["extras"] or []):
+            for extra in message["extras"]:
+                if extra.get("plugin") and extra["images"] and not extra.get("tag"):
+                    extra["tag"] = new(c, chat_id, extra)
+                    c.execute("UPDATE messages SET extras = ? WHERE id = ?", (json.dumps(message["extras"], ensure_ascii=False), message["id"]))
+
+
+def of_images(extra: dict[str, Any]) -> list[str]:
+    """The id of each picture. Several from one start are numbered."""
+    tag, images = extra.get("tag"), extra["images"]
+    return [""] * len(images) if not tag else [tag] if len(images) == 1 else [f"{tag}.{i}" for i in range(1, len(images) + 1)]
+
+
+def meant(c: sqlite3.Connection, chat_id: str, text: str) -> list[dict[str, Any]]:
+    """The results a text names, once each: the tag, the message, the result and the pictures that are meant."""
+    found: dict[str, tuple[str, str | None]] = {}
+    for m in TAG.finditer(text):
+        found.setdefault(m[0][1:].lower(), (f"{m[1]}:{m[2]}".lower(), m[3]))
+    if not found:
+        return []
+    known = {e["tag"]: (id, e) for id, e in _all(c, chat_id) if e.get("tag")}
+    out = []
+    for tag, (whole, number) in found.items():
+        if whole not in known:
+            continue
+        message_id, extra = known[whole]
+        images = list(zip(of_images(extra), extra["images"], strict=True))
+        if number and images:
+            images = [i for i in images if i[0] == tag]
+            if not images:
+                continue
+        out.append({"tag": tag, "message": message_id, "extra": extra, "images": images})
+    return out
+
+
+def waits_for(c: sqlite3.Connection, chat_id: str, text: str) -> list[dict[str, Any]]:
+    """Pictures a text names that are still being made. The message waits for them like for attached ones."""
+    return [{"type": "made", "ref": True, "message": m["message"], "extra": m["extra"]["id"], "name": m["extra"]["label"][:200]} for m in meant(c, chat_id, text) if m["extra"]["status"] == "running"]
+
+
+def parts(c: sqlite3.Connection, chat_id: str, text: str) -> list[dict[str, Any]]:
+    """What goes with a message that names pictures. The pictures themselves are only sent where the model has them no more, see prompt.py."""
+    return [{
+        "type": "context", "text": f"#{m['tag']} means the picture with that id, made from “{m['extra']['label'][:200]}”.", "tag": m["tag"],
+        "images": [url for _, url in m["images"]], "ids": [tag for tag, _ in m["images"]],
+        "about": {"message": m["message"], "title": m["extra"]["label"][:200], "text": f"#{m['tag']}", "image": m["images"][0][1]},
+    } for m in meant(c, chat_id, text) if m["images"]]

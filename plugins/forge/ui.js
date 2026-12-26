@@ -187,7 +187,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
   const lastPick = () => { try { return localStorage.getItem(LAST); } catch { return null; } };
 
   /** The presets, the buttons that start Forge, and what came of it. */
-  function Start({ text, negative, type, title, edited, folded, wanted, firstSeed }) {
+  function Start({ id, text, negative, type, title, edited, folded, wanted, firstSeed }) {
     const block = useBlock("forge");
     const presets = block.settings.presets ?? [];
     const [saved, setSaved] = useSaved(`${title}: preset`, null);
@@ -208,7 +208,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const [sent, setSent] = useState(false);
     const go = async (action) => {
       setSent(true);
-      await block.run(action, { text, title, source: title, data: { negative, type: type ?? "append", edited, preset: pick, ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies } });
+      await block.run(action, { text, title, source: title, data: { ...(id ? { id } : {}), negative, type: type ?? "append", edited, preset: pick, ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies } });
       setSent(false);
     };
     const made = h(Made, { plugin: "forge", source: title });
@@ -220,7 +220,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
             h("input", { type: "text", inputMode: "numeric", "aria-label": `Seed for ${title}`, placeholder: String(preset?.seed ?? "random"), value: seed, disabled: block.live,
               onChange: (e) => { const typed = e.target.value.replace(/\D/g, "").slice(0, 10); setSeed(typed && String(Math.min(Number(typed), 4294967295))); } })),
           seed !== "" ? h(IconButton, { icon: "close", size: 13, label: "Back to a random seed", onClick: () => setSeed("") })
-            : last !== undefined && h("button", { type: "button", className: "link", title: `Seed ${last}: keeps the picture alike while you change the prompt or the preset`, onClick: () => setSeed(String(last)) }, "Keep the last seed")),
+            : last !== undefined && h(IconButton, { icon: "lock", size: 13, label: `Keep the last seed (${last}), so the picture stays alike while you change the prompt or the preset`, "aria-label": "Keep the last seed", onClick: () => setSeed(String(last)) })),
         h("label", { title: "Mixes in the noise of a second seed, from 0 to 1. For models that give much the same picture for every seed." }, "Variation", h("input", {
           type: "text", inputMode: "decimal", "aria-label": `Variation for ${title}`, placeholder: String(preset?.variation ?? 0), value: vary, disabled: block.live,
           onChange: (e) => { const typed = e.target.value.replace(",", ".").replace(/[^\d.]/g, "").slice(0, 4); setVary(Number(typed) > 1 ? "1" : typed); },
@@ -230,7 +230,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       h("footer", null,
         presets.length > 0 && h("select", { "aria-label": `Preset for ${title}`, title: "Preset", value: pick, disabled: block.live, onChange: (e) => { setSaved(e.target.value); try { localStorage.setItem(LAST, e.target.value); } catch { /* Then only here. */ } } },
           presets.map((p) => h("option", { key: p.id, value: p.id }, p.name)), h("option", { value: "" }, "No preset")),
-        h("span", { className: "forge-go" }, [...block.actions.slice(1), ...block.actions.slice(0, 1)].map((a) => h("button", { key: a.id, type: "button", className: a === block.actions[0] ? "primary" : "", title: a.hint, disabled: block.live || sent || !text.trim(), onClick: () => void go(a.id) }, a.label)))),
+        h("span", { className: "forge-go" }, [...block.actions.slice(1), ...block.actions.slice(0, 1)].map((a) => a.attach === "reference" ? h(IconButton, { key: a.id, icon: "hash", size: 15, label: `${a.label}: ${a.hint}`, "aria-label": a.label, className: "forge-refer", disabled: block.live || sent || !text.trim(), onClick: () => void go(a.id) }) : h("button", { key: a.id, type: "button", className: a === block.actions[0] ? "primary" : "", title: a.hint, disabled: block.live || sent || !text.trim(), onClick: () => void go(a.id) }, a.label)))),
       h("p", { className: "forge-state" }, facts({ ...preset, ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies }, block.settings).map(([of, text]) => h("span", { key: text, className: of }, text)), deaf && h("em", null, "At CFG 1, what to keep out does nothing")),
       made);
   }
@@ -272,8 +272,8 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       setWish("");
     };
     return h("section", { className: "forge-prompt", "aria-label": title, "data-card": title },
-      h("header", null, h(IconButton, { icon: folded ? "right" : "down", size: 15, label: `${folded ? "Unfold" : "Fold"} ${title}`, "aria-expanded": !folded, onClick: () => setFolded(!folded) }), h("h4", null, title, id && h("small", { title: "Under this name the model finds this prompt again, also much later in the chat" }, id)),
-        !folded && edited && h("button", { type: "button", className: "link", onClick: () => { setOwn(null); setOwnNegative(null); setOwnType(null); setPicked(null); } }, "Undo my changes"),
+      h("header", null, h(IconButton, { icon: folded ? "right" : "down", size: 15, label: `${folded ? "Unfold" : "Fold"} ${title}`, "aria-expanded": !folded, onClick: () => setFolded(!folded) }), h("h4", { className: "forge-fold", onClick: () => setFolded(!folded) }, title, id && h("small", { title: "Under this name the model finds this prompt again, also much later in the chat" }, id)),
+        !folded && edited && h(IconButton, { icon: "undo", size: 15, label: "Undo my changes", onClick: () => { setOwn(null); setOwnNegative(null); setOwnType(null); setPicked(null); } }),
         !folded && before && !writing && h(IconButton, { icon: "layers", size: 15, label: showOld ? "Hide what changed" : "Show what changed", "aria-pressed": showOld, onClick: () => setShowOld(!showOld) }),
         !folded && h(IconButton, { icon: writing ? "check" : "edit", size: 15, label: writing ? "Done" : "Edit the text", onClick: () => { setWriting(!writing); setPicked(null); } }),
         h(CopyButton, { label: "Copy the prompt", text: () => text })),
@@ -287,10 +287,10 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
             negative && h("div", { className: "forge-negative" }, h("span", { title: `Goes ${TYPES[type]} own` }, type === "set" ? "Only kept out" : "Kept out"), h(Viewer, { text: negative, label: "Kept out of the image" }))),
           piece && !piece.gap && h("div", { className: "forge-tools", role: "toolbar", "aria-label": `Change ${piece.text}` },
             h("span", { className: "hint" }, "Selected part:"),
-            h("button", { type: "button", onClick: () => swap(weigh(piece.text, 0.1)) }, "Stronger"),
-            h("button", { type: "button", onClick: () => swap(weigh(piece.text, -0.1)) }, "Weaker"),
-            h("button", { type: "button", onClick: () => { change(without(pieces, picked)); setPicked(null); } }, "Remove"),
-            h("button", { type: "button", onClick: () => { setWish(`change “${piece.text}” to `); setPicked(null); input.current?.focus(); } }, "Change to…")),
+            h(IconButton, { icon: "plus", size: 15, label: "Stronger", onClick: () => swap(weigh(piece.text, 0.1)) }),
+            h(IconButton, { icon: "minus", size: 15, label: "Weaker", onClick: () => swap(weigh(piece.text, -0.1)) }),
+            h(IconButton, { icon: "trash", size: 15, label: "Remove", onClick: () => { change(without(pieces, picked)); setPicked(null); } }),
+            h(IconButton, { icon: "edit", size: 15, label: "Change to…", onClick: () => { setWish(`change “${piece.text}” to `); setPicked(null); input.current?.focus(); } })),
           changes && (changes.added.size > 0 || left.length > 0) && h("p", { className: "forge-gone" }, h("span", null, "Since the last version: "), changes.added.size > 0 && [h("ins", { key: "new" }, "new"), left.length > 0 && ", "],
             left.length > 0 && h("span", null, "taken out "), left.map((t, i) => [i > 0 && ", ", h("del", { key: i }, t)])))),
       !folded && h("form", { className: "forge-refine", onSubmit: (e) => { e.preventDefault(); refine(); } },
@@ -299,8 +299,8 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         }, idea)),
         h("span", { className: "forge-wish" },
           h("input", { ref: input, value: wish, "aria-label": `What to change in ${title}`, placeholder: wishes.length ? "And…" : "Change something…", disabled: block.live, onChange: (e) => setWish(e.target.value) }),
-          (wishes.length > 0 || wish.trim()) && h("button", { type: "submit" }, "Ask"))),
-      h(Start, { text, negative, type, title, edited, folded, wanted: props.preset, firstSeed: props.seed }));
+          (wishes.length > 0 || wish.trim()) && h(IconButton, { type: "submit", icon: "send", size: 15, label: "Ask" }))),
+      h(Start, { id, text, negative, type, title, edited, folded, wanted: props.preset, firstSeed: props.seed }));
   }
 
   const ImagePrompt = define({

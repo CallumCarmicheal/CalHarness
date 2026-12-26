@@ -7,7 +7,7 @@ type IconButtonProps = { icon: IconName; label: string; size?: number } & Button
 
 export function IconButton({ icon, label, size, className = "", ...rest }: IconButtonProps) {
   return (
-    <button type="button" className={`icon-button ${className}`} aria-label={label} title={label} {...rest}>
+    <button type="button" className={`icon-button ${className}`} aria-label={label} data-hint={"data-tip" in rest ? undefined : label} {...rest}>
       <Icon name={icon} size={size} />
     </button>
   );

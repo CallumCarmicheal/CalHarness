@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import re
+
 import pytest
 
 from .conftest import path_of
@@ -359,12 +361,15 @@ def test_write_while_the_picture_is_made(page, client, forge_on, forge):
     card.get_by_label("Batch size for Night walk").fill("2")
     expect(card.locator(".forge-state")).to_contain_text("2 × 2 pictures")
     card.get_by_role("button", name="Review and Attach").click()
-    window = page.get_by_role("dialog", name="Night walk")
-    expect(window.get_by_alt_text("How it looks so far")).to_be_visible()
+    # It goes in the message box, where it grows while the message is written.
+    composer = page.locator("form.composer")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(composer.get_by_alt_text("How it looks so far")).to_be_visible()
+    expect(composer).to_contain_text("waits in the queue until the picture is finished")
+    page.keyboard.type("Make the coat longer")
     page.screenshot(path=SHOTS / "forge-write.png")
-    window.get_by_label("Message about the picture").fill("Make the coat longer")
-    window.get_by_role("button", name="Send when finished").click()
-    expect(window).to_have_count(0)
+    page.keyboard.press("Enter")
+    expect(composer.locator(".attachments")).to_have_count(0)
     queue = page.get_by_role("region", name="Queue")
     expect(queue).to_contain_text("Sent as soon as the picture is finished")
     expect(queue.get_by_alt_text("How it looks so far")).to_be_visible()
@@ -390,12 +395,16 @@ def test_write_while_the_picture_is_made(page, client, forge_on, forge):
     page.screenshot(path=SHOTS / "forge-folded.png")
     page.reload()
     expect(card.get_by_role("button", name="Unfold Night walk")).to_be_visible()
+    card.get_by_role("heading", name="Night walk").click()  # The whole title does the same as the arrow.
+    expect(card.locator(".forge-body")).to_be_visible()
+    card.get_by_role("heading", name="Night walk").click()
+    expect(card.locator(".forge-body")).to_have_count(0)
     expect(card.locator(".collage")).to_have_count(0)
     # About one that is there already.
     card.get_by_role("button", name="8 pictures").click()
-    card.get_by_role("button", name="Write a message about it").last.click()
-    window.get_by_label("Message about the picture").fill("And this?")
-    window.get_by_role("button", name="Send", exact=True).click()
+    card.get_by_role("button", name="Attach to your message").last.click()
+    page.keyboard.type("And this?")
+    page.keyboard.press("Enter")
     finished(page, "You said: And this?")
 
 
@@ -425,6 +434,18 @@ def test_detectors_of_a_preset(page, client, forge_on, forge):
     page.screenshot(path=SHOTS / "forge-detectors.png")
     got = client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"][1]
     assert len(got["detectors"]) == 8 and {k: v for k, v in got["detectors"][0].items() if k != "id"} == {"model": "face_yolov8n.pt", "confidence": 0.45}
+    # Down by a button, and back up by dragging.
+    faces = lambda: [d["model"][:4] for d in client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"][1]["detectors"]]  # noqa: E731
+    box.get_by_role("button", name="Move Detector 1 down").click()
+    page.wait_for_timeout(300)
+    assert faces()[:3] == ["hand", "face", "hand"]
+    expect(box.get_by_role("button", name="Move Detector 8 down")).to_be_disabled()
+    box.get_by_title("Drag to move Detector 2").drag_to(box.get_by_role("region", name="Detector 1"), target_position={"x": 200, "y": 15})
+    page.wait_for_timeout(300)
+    assert faces()[:3] == ["face", "hand", "hand"]
+    box.get_by_role("switch", name="ADetailer").scroll_into_view_if_needed()
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "forge-order.png")
 
 
 def test_presets_and_tags_make_the_request():
@@ -561,3 +582,94 @@ def test_buttons_quote_their_block(page, client, forge_on):
     page.screenshot(path=SHOTS / "quote-button.png")
     quote.click()
     expect(page.get_by_role("region", name="Visual reply").first).to_be_in_viewport()
+
+
+def test_pictures_named_in_a_message(page, client, forge_on, forge):
+    """#forge:… in the text: a list while writing, a chip in the box and in the chat, and a way back to the picture."""
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}"}})
+    say(page, "hello")
+    finished(page, "You said")
+    message, chat = last(page).get_attribute("data-message-id"), client.call("GET", "/api/chats")[0]["id"]
+    client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": BLOCK.replace("night city", "night city, very slow")}})
+    card = page.get_by_role("region", name="Night walk", exact=True)
+    card.get_by_role("button", name="Generate as a reference").click()
+    box, composer = page.get_by_label("Message", exact=True), page.locator("form.composer")
+    expect(box).to_have_value(re.compile(r"^#forge:[\w-]+-1 $"))
+    tag = box.input_value().strip()
+    expect(composer.locator(".composer-tags mark")).to_have_text(tag)
+    expect(composer.locator(".attachments")).to_contain_text("Reference")
+    page.keyboard.type("is too dark")
+    page.screenshot(path=SHOTS / "tag-running.png")
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("region", name="Queue")).to_contain_text("Sent as soon as the picture is finished")
+    expect(page.get_by_role("region", name="Queue")).to_have_count(0, timeout=20000)
+    finished(page, "is too dark")
+    asked = page.locator("article.user").last
+    expect(asked.locator(".tag-chip img")).to_be_visible()
+    expect(asked.locator(".quoted")).to_have_count(0)  # Once is enough.
+    # Anywhere in the text, picked from the list.
+    box.fill("Compare  with the sea")
+    for _ in range(len(" with the sea")):
+        page.keyboard.press("ArrowLeft")
+    page.keyboard.type("#nig")
+    choices = page.get_by_role("listbox", name="Pictures in this chat")
+    expect(choices.get_by_role("option")).to_have_count(1)
+    page.screenshot(path=SHOTS / "tag-list.png")
+    page.keyboard.press("Enter")
+    expect(box).to_have_value(f"Compare {tag} with the sea")
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "tag-box.png")
+    page.keyboard.press("Backspace")  # As a whole, and back again.
+    expect(box).to_have_value("Compare  with the sea")
+    page.keyboard.press("Control+z")
+    expect(box).to_have_value(f"Compare {tag} with the sea")
+    composer.get_by_role("button", name=re.compile("^Remove")).click()
+    expect(box).to_have_value("Compare with the sea")
+    # The list is not in the way of other text.
+    box.fill("")
+    page.keyboard.type("# Heading #123")
+    expect(choices).to_have_count(0)
+    box.fill("")
+    asked.locator(".tag-chip").click()
+    expect(card).to_be_in_viewport()
+    # The model can write one too.
+    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": f"I would keep **{tag}**, not #forge:none-1."}})
+    expect(last(page).locator(".tag-chip")).to_have_text(tag)
+    page.wait_for_timeout(300)
+    last(page).scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "tag-chat.png")
+
+
+def test_a_failed_picture_can_be_cleared(page, client, forge_on):
+    say(page, "hello")
+    finished(page, "You said")
+    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": BLOCK}})
+    card = page.get_by_role("region", name="Night walk", exact=True)
+    card.get_by_role("button", name="Generate", exact=True).click()  # No Forge runs at this address.
+    expect(card.get_by_role("alert")).to_be_visible(timeout=10000)
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-failed.png")
+    card.get_by_role("button", name="Remove this note").click()
+    expect(card.get_by_role("alert")).to_have_count(0)
+    page.reload()
+    expect(card).to_be_visible()
+    expect(card.locator(".extras")).to_have_count(0)
+
+
+def test_icons_say_what_they_do(page, client, forge_on):
+    visual(page, client, FOX)
+    card, tip = page.get_by_role("region", name="Portrait"), page.locator(".tip")
+    expect(tip).to_be_hidden()
+    card.get_by_role("button", name="Edit the text").hover()
+    expect(tip).to_have_text("Edit the text")
+    expect(tip).to_be_visible()
+    card.get_by_role("button", name="Copy the prompt").hover()
+    expect(tip).to_have_text("Copy the prompt")
+    page.screenshot(path=SHOTS / "tip.png")
+    page.mouse.move(700, 700)
+    expect(tip).to_be_hidden()
+    page.get_by_role("button", name="Settings", exact=True).first.click()  # Also above a dialog.
+    page.get_by_role("dialog").get_by_role("button", name="Full screen").hover()
+    expect(tip).to_have_text("Full screen")
+    expect(tip).to_be_visible()
+    page.screenshot(path=SHOTS / "tip-dialog.png")
