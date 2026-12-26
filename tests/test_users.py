@@ -267,6 +267,7 @@ def test_who_may_allow_a_call(client, tmp_path):
     chat = client.new_chat(mount_id=mount)
     bob = visitor(client, "Bob")
     share(client, "chat", chat, bob, "full")
+    client.call("PUT", "/api/permissions", {"server": "files", "tool": "write", "policy": "ask"})
     part = asked(client, chat, call("files__write", path=f"{tmp_path.name}/a.txt", text="x"))
     answer(bob, chat, part, "once", expect=403)
     answer(bob, chat, part, "deny")

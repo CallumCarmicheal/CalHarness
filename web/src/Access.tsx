@@ -8,8 +8,8 @@ import type { Chat, Mount, ServerList, Workspace } from "./types";
 type Flag = "r" | "w" | "x";
 export const FLAGS: Record<Flag, { name: string; icon: IconName; hint: string }> = {
   r: { name: "Read", icon: "eye", hint: "List folders, read files and search in them" },
-  w: { name: "Write", icon: "edit", hint: "Create and change files. You see each change first" },
-  x: { name: "Execute", icon: "terminal", hint: "Run commands. They can reach everything on this computer that you can" },
+  w: { name: "Write", icon: "edit", hint: "Create and change files without asking. You are still asked about deleting, and about files such as .env" },
+  x: { name: "Execute", icon: "terminal", hint: "Run commands without asking. They can reach everything on this computer that you can, also outside this folder. You are still asked about risky ones, such as deleting" },
 };
 const EACH = Object.keys(FLAGS) as Flag[];
 
@@ -54,7 +54,7 @@ export function AccessButton({ workspace, chat, home, chosen, onChange, onSettin
   return (
     <div className="access" ref={ref} onKeyDown={(e) => { if (open && e.key === "Escape") { e.stopPropagation(); setOpen(false); ref.current?.querySelector("button")?.focus(); } }}>
       <button type="button" className="access-button" aria-expanded={open} aria-label={`Access to mounts: ${words}`}
-        title={given.map((m) => `${m.name}: ${accessName(m.access)}`).join("\n") || "This chat has no access yet. The model asks you when it needs a folder."} onClick={() => setOpen(!open)}>
+        data-tip={given.length ? `What this chat may do\n${given.map((m) => `${m.name}: ${accessName(m.access)}`).join("\n")}` : "This chat has no access yet. The model asks you when it needs a folder."} onClick={() => setOpen(!open)}>
         <Icon name="disk" size={15} /><span>{words}</span>
         <i aria-hidden="true">{EACH.map((f) => <b key={f} className={given.some((m) => m.access.includes(f)) ? "on" : ""}>{f}</b>)}</i>
       </button>
@@ -85,7 +85,7 @@ export function ApprovalButton({ value, onChange, onSettings }: { value: "ask" |
   const auto = value === "auto";
   return (
     <button type="button" className={`access-button ${auto ? "auto" : ""}`} aria-haspopup="menu" aria-label={`Tool calls: ${auto ? "Auto-approve" : "Ask me"}`}
-      title={auto ? "What is clearly harmless and wanted runs without asking you" : "You are asked about tool calls"}
+      data-tip={auto ? "Auto-approve\nCalls that would ask you run by themselves when they are clearly harmless and wanted" : "Ask me\nYou are asked about calls that are not allowed yet"}
       onClick={(e) => openMenu(e, [
         { heading: "Tool calls in this chat" },
         { label: "Ask me", checked: !auto, onSelect: () => onChange("ask") },

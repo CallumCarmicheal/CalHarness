@@ -33,24 +33,25 @@ class LocalImages:
     def tools(self) -> list[Tool]:
         return [Tool(self.id, "list_images", (
             "List image files on the user's computer, newest first. For a folder outside those they "
-            "allowed, by default their Pictures folder, the user is asked first. Each path can be used as an image address in an openui-lang block."
+            "allowed the user is asked first. Their mounts that this chat may read are allowed. Each path can be used as an image address in an openui-lang block."
         ), {"type": "object", "properties": {
             "folder": {"type": "string", "description": "Full path, or a path below an allowed folder. Leave out to start at the top."},
             "include_subfolders": {"type": "boolean", "description": "Also look in the folders below. Default false."},
             "limit": {"type": "integer", "description": f"How many to list, at most 200. Default {PAGE}."},
             "offset": {"type": "integer", "description": "How many to skip, for the next page. Default 0."},
-        }}), Tool(self.id, "view_images", (
+        }}, free=True), Tool(self.id, "view_images", (
             f"Look at up to {VIEW_LIMIT} images, to describe, compare or choose them. A file name does not tell what an image shows. "
             "Takes full paths and addresses that start with /api/media/. The user is asked first about a file outside the folders they allowed."
         ), {"type": "object", "required": ["paths"], "properties": {
             "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": VIEW_LIMIT},
-        }}, needs_vision=True)]
+        }}, needs_vision=True, free=True)]
 
     def notes(self) -> str:
         return ""
 
     async def ask(self, call: Call) -> Ask | None:
-        found = await asyncio.to_thread(outside, await self._folders(call.chat_id), call.tool, call.args)
+        folders = await self._folders(call.chat_id)
+        found = await asyncio.to_thread(outside, folders, call.tool, named(folders, call.args))
         if not found:
             return None
         real = sorted(set(found.values()))
@@ -67,7 +68,8 @@ class LocalImages:
         )
 
     async def run(self, call: Call) -> ToolResult:
-        folders, args = await self._folders(call.chat_id), call.args
+        folders = await self._folders(call.chat_id)
+        args = named(folders, call.args)
         if call.ask:
             granted = call.ask["keep"]
             # The paths are resolved again, so a link that changed since the question leads nowhere.
@@ -79,6 +81,18 @@ class LocalImages:
         if call.tool == "view_images":
             return await asyncio.to_thread(view_images, folders, self._media_dir, args)
         return ToolResult(await asyncio.to_thread(list_images, folders, args))
+
+
+def named(allowed: list[str], args: dict[str, Any]) -> dict[str, Any]:
+    """The file tools give paths that start with the name of a folder, so these are understood here too."""
+    def full(path: Any) -> Any:
+        if not isinstance(path, str) or os.path.isabs(path) or path.startswith("/"):
+            return path
+        first, _, rest = path.replace("\\", "/").partition("/")
+        folder = next((f for f in allowed if first and os.path.basename(os.path.normpath(f)).lower() == first.lower()), None)
+        return os.path.join(folder, rest) if folder else path
+
+    return {**args, **({"folder": full(args["folder"])} if "folder" in args else {}), **({"paths": [full(p) for p in args["paths"]]} if isinstance(args.get("paths"), list) else {})}
 
 
 def _paths(args: dict[str, Any]) -> list[str]:

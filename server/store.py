@@ -9,6 +9,7 @@ import time
 import uuid
 from typing import Any
 
+from . import project
 from .config import CHAT_LEVEL, DEFAULT_SETTINGS
 
 Conn = sqlite3.Connection
@@ -550,6 +551,7 @@ def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title
         copy = add_message(c, chat["id"], parent, old["role"], settle(old["parts"]), status=status, model=old["model"])
         update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"], extras=[e for e in old["extras"] or [] if e["status"] == "done"] or None, compact=old["compact"], pinned=old["pinned"])
         parent = copy["id"]
+    project.copy(c, source["id"], chat["id"], next((m["id"] for m in reversed(path_to(c, parent)) if m["compact"]), ""))
     return get_chat(c, chat["id"])
 
 

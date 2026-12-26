@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import attachments, context, library, media, store, workspaces
+from . import attachments, context, library, media, project, store, undo, users, workspaces
 from .background import Background
 from .asking import BadAnswer, Call, checked, lasted, limit_for
 from .compaction import ROUNDS, Compactor, Earlier, Failed, files, latest, note, numbered, pin_parts
@@ -26,7 +26,9 @@ from .sources import Sources
 from .tools import Options, Source, Toolbox, ToolError, cut, parse_args
 
 log = logging.getLogger("calharness")
-SAVE_INTERVAL = 0.5
+# A reply that is being written is saved whole each time, so a long one is saved less often: about this many characters a second. What is lost by
+# pulling the plug is a few seconds of text. The page does not depend on it, for it gets every word by itself.
+SAVE_EVERY, SAVE_MOST, SAVE_RATE = 2.0, 30.0, 20_000
 QUEUE_LIMIT = 5000
 SIZE_EVERY = 1.0
 
@@ -37,6 +39,12 @@ class Busy(Exception):
 
 def last_data(parts: list[dict[str, Any]], source: str) -> Any:
     return next((p["data"] for p in reversed(parts) if p["type"] == "tool" and p.get("server") == source and p.get("data") is not None), None)
+
+
+def in_context(run: Run, request: Request, source: str) -> list[Any]:
+    """What this source of tools gave with its results, of all that the model still gets to see."""
+    parts = [*(p for m in request.path[run.left_out:] for p in m["parts"]), *run.parts]
+    return [p["data"] for p in parts if p["type"] == "tool" and p.get("server") == source and p.get("data") is not None]
 
 
 def kept_data(path: list[dict[str, Any]]) -> dict[str, Any]:
@@ -59,7 +67,7 @@ class Run:
         self.reading: dict[str, Any] | None = None  # How far the model is with the prompt.
         self.task: asyncio.Task | None = None
         self.stopping = False
-        self.saved_at = 0.0
+        self.saved_at, self.save_after = 0.0, SAVE_EVERY
         self.thinking_since: float | None = None
         self.apart = False  # What comes next starts a new block, also when it is of the same kind.
         self.left_out = 0  # Old messages that no longer fit.
@@ -184,15 +192,16 @@ class Agent:
         """The whole chat, with the live reply laid over the last saved one."""
 
         def read(c):
-            return store.get_chat(c, chat_id), store.list_messages(c, chat_id), self.queue_of(c, chat_id)
+            messages = store.list_messages(c, chat_id)
+            return store.get_chat(c, chat_id), messages, self.queue_of(c, chat_id), undo.shown(c, chat_id, messages)
 
-        chat, messages, queue = await self.db.run(read)
+        chat, messages, queue, changes = await self.db.run(read)
         run = self.runs.get(chat_id)
         if run:
             for message in messages:
                 if message["id"] == run.message_id:
                     message.update(parts=[dict(p) for p in run.parts], status="streaming", phase=run.phase, **({"reading": run.reading} if run.reading else {}), **({"size": run.size} if run.size else {}))
-        return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None, "queue": queue, "compacting": self.compactor.watched(chat_id), "working": self.background.work_of(chat_id)}
+        return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None, "queue": queue, "compacting": self.compactor.watched(chat_id), "working": self.background.work_of(chat_id), "changes": changes}
 
     def publish(self, chat_id: str, event: dict[str, Any]) -> None:
         for queue in self.subscribers.get(chat_id, ()):
@@ -352,9 +361,14 @@ class Agent:
         return tell
 
     async def _save(self, run: Run) -> None:
-        if time.monotonic() - run.saved_at >= SAVE_INTERVAL:
-            run.saved_at = time.monotonic()
-            await self.db.run(store.update_message, run.message_id, parts=run.parts)
+        if time.monotonic() - run.saved_at >= run.save_after:
+            await self._save_now(run)
+
+    async def _save_now(self, run: Run) -> None:
+        run.saved_at = time.monotonic()
+        size = sum(len(p.get("text") or p.get("result") or "") for p in run.parts)
+        run.save_after = min(SAVE_MOST, max(SAVE_EVERY, size / SAVE_RATE))
+        await self.db.run(store.update_message, run.message_id, parts=run.parts)
 
     async def list_models(self, settings: dict[str, Any]) -> list[dict[str, Any]]:
         models = await self.llm.models(settings["lmstudio_url"])
@@ -388,7 +402,7 @@ class Agent:
         gives = [*({} if in_library else {p["id"]: p for p in files(path[:covered])}).values(), *([] if offered else long)]
         own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"], gives, self._whole_text)} if covered or gives else {}
         toolbox, known = await self.toolbox(settings, chat, model, own), await self.model(settings, model)
-        sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"), model)), toolbox.definitions()
+        sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"), model, project.section(await self.project_of(settings, chat, path, known.get("context_length"))))), toolbox.definitions()
         body = {"model": model, **sampling_params(settings["sampling"])}
         if tools:
             body["tools"] = tools
@@ -397,6 +411,21 @@ class Agent:
             context_length=known.get("context_length"), vision=known.get("vision") is not False,
             scale=context.scale(path), toolbox=toolbox, settings=settings,
         ), sections
+
+    async def project_of(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], context_length: int | None, save: bool = False) -> dict[str, Any] | None:
+        """What the project says to the model in this chat. The file is only looked at where the model has to read from the start anyway."""
+        if not settings["project_notes"]:
+            return None
+        row, mounts = await self.db.run(lambda c: (project.kept(c, chat["id"]), workspaces.mounts_of(c, chat)))
+        below = next((m["id"] for m in reversed(path) if m.get("compact")), "")
+        begins = not row and not any(m["role"] == "assistant" for m in path) and not chat["parent_id"]
+        who = users.current()
+        if not (begins or row and row["below"] != below) or not (who and who.computer):
+            return row
+        found = await asyncio.to_thread(project.look, mounts, chat, context_length)
+        if save and (found or row):
+            await self.db.run(project.keep, chat["id"], found, below)
+        return found
 
     async def _whole_text(self, id: str) -> str | None:
         return await self.db.run(library.text_of, self.sources.builtin[LIBRARY].folder, id)
@@ -443,6 +472,7 @@ class Agent:
         if model != message["model"]:
             message["model"] = model
             await self.db.run(store.update_message, message["id"], model=model)
+        await self.project_of(settings, chat, path, (await self.model(settings, model)).get("context_length"), save=True)
         request, sections = await self.prepare(settings, chat, path, model)
         new = context.fingerprint(sections, request.body.get("tools", []))
         sent = await self.db.run(store.swap_baseline, chat["id"], new)
@@ -535,8 +565,9 @@ class Agent:
     async def _show(self, run: Run, part: dict[str, Any]) -> None:
         index = next(i for i, p in enumerate(run.parts) if p is part)
         self.publish(run.chat_id, {"type": "part", "message_id": run.message_id, "index": index, "part": dict(part)})
-        run.saved_at = time.monotonic()
-        await self.db.run(store.update_message, run.message_id, parts=run.parts)
+        # That a call begins is not worth writing. What it did is, and so is a question to the user.
+        if part["type"] != "tool" or part["status"] not in ("waiting", "running"):
+            await self._save_now(run)
 
     def _part(self, toolbox: Toolbox, call: dict[str, str], step: int) -> dict[str, Any]:
         """What is stored and shown for a call. `args` is what the model sent, `input` what the tool gets."""
@@ -604,9 +635,9 @@ class Agent:
             return None
         try:
             async with asyncio.timeout(10):  # It may look at a drive that sleeps or is gone.
-                ask = await source.ask(Call(part["tool"], part["input"], run.chat_id))
+                ask = await source.ask(Call(part["tool"], part["input"], run.chat_id, context=in_context(run, request, part["server"])))
         except ToolError as error:
-            part.update(status="error", result=f"Error: {error}")
+            part.update(status="error", result=f"Error: {error}", **({"data": error.data} if error.data is not None else {}))
             return None
         except Exception:
             log.exception("A tool could not say what it wants to ask")
@@ -625,12 +656,12 @@ class Agent:
                 path = store.path_to(c, parent["active_leaf_id"])  # An agent works on what the user wanted there.
             asked = next((m for m in reversed(own) if m["role"] == "user"), None)
             task = "\n".join(p["text"] for p in asked["parts"] if p["type"] == "text") if asked and any(p["type"] == "context" and p.get("from") for p in asked["parts"]) else ""
-            return store.settings_for(c, run.chat_id), said_by_user(path), task, workspaces.mounts_of(c, chat) if part["server"] == "files" else []
+            return store.settings_for(c, run.chat_id), said_by_user(path), task, workspaces.mounts_of(c, chat) if part["server"] == "files" else [{"path": f, "access": "r"} for f in store.image_folders(c, run.chat_id)] if part["server"] == "images" else []
 
         async def decide() -> Verdict:
             settings, said, task, mounts = await self.db.run(read)
             about = next((t.description for t in request.toolbox.all.values() if (t.source, t.name) == (part["server"], part["tool"])), "")
-            return await self.judge.decide(settings, run.message["model"], case(part, said, task, about, mounts, settings["judge_rules"]))
+            return await self.judge.decide(settings, run.message["model"], await asyncio.to_thread(case, part, said, task, about, mounts, settings["judge_rules"]))
 
         still = lambda c: store.settings_for(c, run.chat_id)["approval"] == "auto"  # noqa: E731
         await self._set_phase(run, "checking")
@@ -710,7 +741,7 @@ class Agent:
                 raise ToolError(f"The server {part['server']} was turned off.")
             async with asyncio.timeout(None if getattr(source, "patient", False) else seconds):
                 if hasattr(source, "run"):
-                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}, lambda: self._room(run, request), tell, last_data(run.parts, part["server"]) or request.data.get(part["server"])))
+                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}, lambda: self._room(run, request), tell, in_context(run, request, part["server"]), run.message_id, part["call_id"], last_data(run.parts, part["server"]) or request.data.get(part["server"])))
                 else:
                     result = await source.call(part["tool"], part["input"])
             whole = result.whole
@@ -730,6 +761,8 @@ class Agent:
             text, status = f"Error: The tool did not finish within {seconds} seconds and was stopped.", "error"
         except ToolError as error:
             text, status = f"Error: {error}", "error"
+            if error.data is not None:
+                part["data"] = error.data
         except Exception:
             log.exception("A tool failed")
             text, status = "Error: The tool failed inside CalHarness.", "error"

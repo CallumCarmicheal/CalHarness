@@ -12,7 +12,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any
 
-from . import store, temporary, users, workspaces
+from . import project, store, temporary, users, workspaces
 from .agent import Agent
 from .asking import Call
 from .db import unsaved
@@ -194,6 +194,8 @@ class ChatTools:
                 child = temporary.create(c, fields) if chat["temporary"] else store.create_chat(c, **fields)
             c.execute("UPDATE chats SET parent_id = ?, workspace_id = ?, mount_id = ?, folder_id = ?, access = ?, made_by = ? WHERE id = ?", (chat["id"], *(chat[k] for k in workspaces.KEYS), json.dumps(chat["access"]), chat["made_by"], child["id"]))
             store.update_chat(c, child["id"], {"model": run.message["model"]})
+            if not with_context:
+                project.copy(c, chat["id"], child["id"])
             reply = self.outbox.compose(c, child["id"], task, [note])
             # Its task is never forgotten, however long it works.
             store.update_message(c, reply["parent_id"], pinned=True)

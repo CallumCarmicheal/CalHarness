@@ -92,6 +92,11 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
     return () => clearTimeout(timer);
   }, [response, writing, waiting, showCode]);
 
+  // The library knows no keys for its pictures. `PictureViewer` takes the click and the key.
+  useEffect(() => {
+    if (!writing) for (const img of view.current?.querySelectorAll("img") ?? []) if (!img.closest("a, button")) img.tabIndex = 0;
+  }, [parsed, writing]);
+
   const crashed = crash?.code === response ? crash.text : null;
   const problems = [
     ...broken,

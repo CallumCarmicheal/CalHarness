@@ -28,7 +28,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, chat_tools, context, judge, library, lmstudio_chat, mcp_config, media, models, outbox, store, temporary, transfer, users, variables, workspaces
+from . import attachments, chat_tools, context, judge, library, lmstudio_chat, mcp_config, media, models, outbox, project, seen, store, temporary, transfer, undo, users, variables, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -62,7 +62,7 @@ SAMPLING_RANGES = {
 }
 WHOLE = {"top_k", "max_tokens", "seed"}
 SAMPLING_TYPES = {"stop": (str, list)}  # The others are numbers.
-RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "attach_limit": (attachments.START, attachments.TEXT_LIMIT), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95), "answer_limit": (0, 86_400)}
+RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "attach_limit": (attachments.START, attachments.TEXT_LIMIT), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95), "answer_limit": (0, 86_400), "undo_mb": (1, 1000)}
 
 
 def may_open(who: users.Who, access: Any, body: dict[str, Any]) -> None:
@@ -135,7 +135,7 @@ class Api:
         self.agent.plugin_prompts = self.plugins.prompts
         self.plugins.review = self._review
         self.library = LibraryApi(self.db, config, body_of, self.tidy)
-        self.workspaces = workspaces.WorkspacesApi(self.db, body_of)
+        self.workspaces = workspaces.WorkspacesApi(self.db, body_of, self._delete_chat)
         self.models = models.Models(self.agent, body_of)
         self.users = users.Users(self.db, body_of, config.port)
         self.outbox.who = lambda id: self.users.who(id or users.FIRST)
@@ -368,7 +368,11 @@ class Api:
         return JSONResponse(chat)
 
     async def delete_chat(self, request: Request) -> Response:
-        chat_id = request.path_params["id"]
+        await self._delete_chat(request.path_params["id"])
+        return JSONResponse({"ok": True})
+
+    async def _delete_chat(self, chat_id: str) -> None:
+        """With its agents and what was asked on the side, and the files that nothing uses any more."""
         await self.agent.stop(chat_id)  # So that it starts no new agent.
         for agent in await self.db.run(chat_tools.children, chat_id):
             await self._end_chat(agent)
@@ -376,7 +380,6 @@ class Api:
         with unsaved():
             for aside in await self.db.run(temporary.asides, chat_id):
                 await self._end_chat(aside)
-        return JSONResponse({"ok": True})
 
     async def _end_chat(self, chat_id: str) -> None:
         gone = await self.db.is_unsaved(chat_id)
@@ -814,6 +817,60 @@ class Api:
         await self.agent.publish_state(chat_id)
         return JSONResponse({"ok": True})
 
+    # --- files the model changed ------------------------------------------
+
+    async def undo_files(self, request: Request) -> Response:
+        """Takes back what a call, a reply or a whole part of the chat changed in files, or does it again. With `look` it only says what would happen."""
+        id, body = request.path_params["id"], await body_of(request)
+        chat_id = await self._chat_of(id)
+        async with self.agent.locks[chat_id], self.sources.builtin["files"].changing:
+            self.agent.ensure_idle(chat_id)
+            rows = await self.db.run(undo.chosen, id, body.get("call_id"), body.get("below") is True, body.get("again") is True)
+            for agent in {r["chat_id"] for r in rows} - {chat_id}:
+                self.agent.ensure_idle(agent)
+            if not rows:
+                raise store.Invalid("Nothing is kept of these changes")
+            try:
+                told, after = await asyncio.to_thread(undo.go, rows, seen.mark, body.get("look") is True)
+            except OSError as error:
+                raise store.Invalid(f"The files could not be written: {error.strerror or error}. Nothing was changed.") from None
+            if body.get("look") is not True:
+                await self.db.run(undo.settle, after)
+        await self.agent.publish_state(chat_id)
+        return JSONResponse(told)
+
+    async def file_changes(self, request: Request) -> Response:
+        return JSONResponse(await self.db.run(undo.used))
+
+    async def forget_changes(self, request: Request) -> Response:
+        await self.db.run(undo.forget_all)
+        return JSONResponse(await self.db.run(undo.used))
+
+    async def _project(self, chat_id: str, read: bool) -> dict[str, Any]:
+        """What the project says in this chat, and whether the file says something else by now."""
+        def look(c):
+            chat = store.get_chat(c, chat_id)
+            return chat, project.kept(c, chat_id), workspaces.mounts_of(c, chat), store.path_to(c, chat["active_leaf_id"]), store.settings_for(c, chat_id)
+
+        chat, row, mounts, path, settings = await self.db.run(look)
+        found = await asyncio.to_thread(project.look, mounts, chat, (self.agent.models.get(chat["model"] or settings["default_model"]) or {}).get("context_length")) if users.current().computer else None
+        if read:
+            await self.db.run(project.keep, chat_id, found, next((m["id"] for m in reversed(path) if m["compact"]), ""))
+            row = found
+        return {
+            "on": settings["project_notes"], "used": row["shown"] if row else None, "there": found["shown"] if found else None,
+            "changed": bool(found and (not row or row["mark"] != found["mark"])) or bool(row and row["text"] and not found and users.current().computer),
+        }
+
+    async def project(self, request: Request) -> Response:
+        return JSONResponse(await self._project(request.path_params["id"], False))
+
+    async def read_project(self, request: Request) -> Response:
+        chat_id = request.path_params["id"]
+        async with self.agent.locks[chat_id]:
+            self.agent.ensure_idle(chat_id)
+            return JSONResponse(await self._project(chat_id, True))
+
     async def branch(self, request: Request) -> Response:
         id, who = request.path_params["id"], users.current()
 
@@ -1158,6 +1215,9 @@ class Api:
             Route("/api/messages/{id}/continue", self.resume, methods=["POST"]),
             Route("/api/messages/{id}/undo-continue", self.undo_continue, methods=["POST"]),
             Route("/api/messages/{id}/activate", self.activate, methods=["POST"]),
+            Route("/api/messages/{id}/files", self.undo_files, methods=["POST"]),
+            Route("/api/file-changes", self.file_changes), Route("/api/file-changes", self.forget_changes, methods=["DELETE"]),
+            Route("/api/chats/{id}/project", self.project), Route("/api/chats/{id}/project", self.read_project, methods=["POST"]),
             Route("/api/messages/{id}/branch", self.branch, methods=["POST"]),
             Route("/api/local-image", self.local_image),
             *self.library.routes(),

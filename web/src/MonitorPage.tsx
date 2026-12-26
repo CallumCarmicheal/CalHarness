@@ -196,6 +196,40 @@ function ContextCard({ live }: { live: Live }) {
 
 const TONES = ["var(--accent)", "var(--f)", "var(--n)", "var(--s)", "var(--k)", "var(--t)"];
 
+type Held = { key: string; name: string; bytes: number; tone: string; /** The rows of the table it stands for. */ of: string[]; note?: string };
+
+/** One kind of memory as a bar. Each part says what it is, lights up its row in the table, and can be picked. */
+function MemoryBar({ name, parts, used, total, over, picked, onOver, onPick }: { name: string; parts: Held[]; used: number; total: number; over: string | null; picked: string | null; onOver: (program: string | null) => void; onPick: (program: string) => void }) {
+  const [at, setAt] = useState<string | null>(null);
+  const told = sum(parts.map((p) => p.bytes)) ?? 0;
+  const rest = Math.max(0, used - told), free = Math.max(0, total - Math.max(used, told));
+  const all: Held[] = [...parts,
+    ...(rest > total * 0.004 ? [{ key: " rest", name: "Not told apart", bytes: rest, tone: "", of: [], note: "The system, drivers and what programs share" }] : []),
+    { key: " free", name: "Free", bytes: free, tone: "", of: [] }];
+  const whole = sum(all.map((p) => p.bytes)) || 1;
+  const share = (bytes: number) => `${((bytes / whole) * 100).toFixed(1)}%`;
+  const spot = at ? all.findIndex((p) => p.key === at) : -1, tip = all[spot];
+  const lit = over ?? picked;
+  return (
+    <div className="memory-bar" role="group" aria-label={`${name} by program`}>
+      <p><span>{name}</span><b>{gb(used)} / {gb(total)} GB</b><small>{share(used)}</small></p>
+      <div className="map" onPointerLeave={() => { setAt(null); onOver(null); }}>
+        {all.map((p) => (
+          <button key={p.key} type="button" disabled={p.of.length !== 1} className={`${p.key.trim()} ${lit && !p.of.includes(lit) ? "dim" : ""} ${picked && p.of.includes(picked) ? "at" : ""}`}
+            aria-label={`${p.name}: ${gb(p.bytes)} GB, ${share(p.bytes)}`} aria-pressed={p.of.length === 1 ? p.of[0] === picked : undefined}
+            style={{ flexGrow: p.bytes / whole, background: p.tone || undefined }}
+            onPointerEnter={() => { setAt(p.key); onOver(p.of.length === 1 ? p.of[0] : null); }} onFocus={() => { setAt(p.key); onOver(p.of[0] ?? null); }} onBlur={() => { setAt(null); onOver(null); }} onClick={() => onPick(p.of[0])} />
+        ))}
+        {tip && (
+          <div className="tip" style={{ left: `clamp(110px, ${((sum(all.slice(0, spot).map((p) => p.bytes)) ?? 0) + tip.bytes / 2) / whole * 100}%, calc(100% - 110px))` }}>
+            <b>{tip.name}</b><span>{tip.bytes < 0.1 * GB ? `${mb(tip.bytes)} MB` : `${gb(tip.bytes)} GB`} · {share(tip.bytes)}</span>{tip.note && <span>{tip.note}</span>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** What each program holds, with LM Studio and the ones of plugins first. Picking one also makes the memory tiles about it. */
 function ProgramsCard({ live, only, onOnly }: { live: Live; only: string | null; onOnly: (name: string | null) => void }) {
   const programs = live.programs ?? [];
@@ -206,7 +240,18 @@ function ProgramsCard({ live, only, onOnly }: { live: Live; only: string | null;
   const picked = programs.find((p) => p.name === only);
   const FEW = 4;
   const rows = picked ? [picked] : every ? programs : [...known, ...others.slice(0, FEW)];
-  const share = (p: ProgramUse) => (total && p.vram ? `${(p.vram / total) * 100}%` : "0%");
+  const [over, setOver] = useState<string | null>(null);
+  const ram = live.hardware?.ram;
+  /** Every program big enough to point at, and the small ones as one. */
+  const held = (of: (p: ProgramUse) => number | null, whole: number): Held[] => {
+    const own = programs.filter((p) => (of(p) ?? 0) > 0), small = own.filter((p) => !p.known && of(p)! < whole * 0.006);
+    return [
+      ...own.filter((p) => !small.includes(p) || small.length === 1).map((p) => ({ key: `${p.known}${p.name}`, name: p.name, bytes: of(p)!, tone: tone(p), of: [p.name], note: p.count > 1 ? `${p.count} processes` : undefined })),
+      ...(small.length > 1 ? [{ key: " small", name: `${small.length} small programs`, bytes: sum(small.map(of))!, tone: "color-mix(in oklab, var(--muted) 30%, var(--raised))", of: small.map((p) => p.name) }] : []),
+    ];
+  };
+  const pick = (name: string) => onOnly(picked?.name === name ? null : name);
+  const bar = { over, picked: picked?.name ?? null, onOver: setOver, onPick: pick };
   const size = (bytes: number | null) => (bytes === null ? <span className="none">–</span> : bytes < 0.1 * GB ? `${mb(bytes)} MB` : `${gb(bytes)} GB`);
   return (
     <section className="card programs" aria-label="Memory by program">
@@ -214,17 +259,16 @@ function ProgramsCard({ live, only, onOnly }: { live: Live; only: string | null;
         <div className="filter" role="group" aria-label="Show one program">
           {[null, ...known.map((p) => p.name)].map((name) => <button key={name ?? ""} type="button" aria-pressed={(picked?.name ?? null) === name} onClick={() => onOnly(name)}>{name ?? "All"}</button>)}
         </div></header>
-      {total !== null && total > 0 && (
-        <div className="vram-bar" role="img" aria-label="Graphics memory by program">
-          {programs.filter((p) => p.vram).map((p) => <i key={`${p.known}${p.name}`} title={`${p.name}: ${gb(p.vram!)} GB`} style={{ width: share(p), background: tone(p), opacity: picked && picked !== p ? 0.25 : 1 }} />)}
-        </div>
-      )}
+      <div className="memory-bars">
+        {total !== null && total > 0 && <MemoryBar {...bar} name="VRAM" total={total} used={sum((live.hardware?.gpus ?? []).map((g) => g.memory?.used)) ?? 0} parts={held((p) => p.vram, total)} />}
+        {ram && <MemoryBar {...bar} name="Memory" total={ram.total} used={ram.used} parts={held((p) => p.ram, ram.total)} />}
+      </div>
       <div className="table-scroll" tabIndex={0}><table>
         <thead><tr><th>Program</th><th>VRAM</th><th>RAM</th><th>Processes</th></tr></thead>
         <tbody>{rows.map((p) => (
           <Fragment key={`${p.known}${p.name}`}>
-            <tr className={p.known ? "" : "other"}>
-              <td><i style={{ background: tone(p) }} /><b>{p.name}</b>
+            <tr className={`${p.known ? "" : "other"} ${over === p.name ? "lit" : ""}`} onPointerEnter={() => setOver(p.name)} onPointerLeave={() => setOver(null)}>
+              <td><i style={{ background: tone(p) }} /><button type="button" className="pick" aria-pressed={p === picked} onClick={() => pick(p.name)}>{p.name}</button>
                 {(p.note || p.data) && <small>{[p.note, ...Object.entries(p.data ?? {}).map(([k, v]) => `${k}: ${v}`)].filter(Boolean).join(" · ")}</small>}</td>
               {p.count ? <><td>{size(p.vram)}</td><td>{size(p.ram)}</td><td>{p.count}</td></> : <td colSpan={3} className="none">Not running</td>}
             </tr>

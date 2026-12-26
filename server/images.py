@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 
 TYPES = {
@@ -14,20 +13,6 @@ TYPES = {
 
 class Refused(Exception):
     pass
-
-
-def pictures_folder() -> str:
-    """The real Pictures folder: Windows users often have it moved, for example into OneDrive."""
-    if sys.platform == "win32":
-        import winreg
-
-        try:
-            key = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
-                return os.path.normpath(os.path.expandvars(winreg.QueryValueEx(handle, "My Pictures")[0]))
-        except OSError:
-            pass
-    return str(Path.home() / "Pictures")
 
 
 def contains(folder: str, path: str) -> bool:

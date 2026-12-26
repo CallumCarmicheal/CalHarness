@@ -27,7 +27,7 @@ export type Level = {
 
 /** These are older than the other settings of a chat, and have their own place in it. */
 const COLUMNS = { system_prompt: "system_prompt", ui_mode: "ui_mode", default_model: "model", sampling: "sampling" } as const;
-type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "live_html" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit" | "attach_limit" | "answer_limit" | "approval";
+type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "live_html" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit" | "attach_limit" | "answer_limit" | "approval" | "undo_files" | "project_notes";
 const isColumn = (key: ChatKey): key is keyof typeof COLUMNS => key in COLUMNS;
 
 /** What a chat sets for itself, or undefined where it follows the general setting. */
@@ -107,8 +107,39 @@ const SAMPLING: { key: string; label: string; range: NumberRange; bar?: boolean;
 const samplingText = (s: Sampling) => SAMPLING.filter(({ key }) => s[key] !== undefined).map(({ key, label }) => `${label} ${s[key]}`).join(", ") || "LM Studio's values";
 const Options = ({ of }: { of: Record<string, string> }) => Object.entries(of).map(([id, name]) => <option key={id} value={id}>{name}</option>);
 
+/** How much is kept to undo changes of files. */
+function Kept({ settings, onSave }: { settings: Settings; onSave: (changes: Partial<Settings>) => void }) {
+  const [used, setUsed] = useState<{ changes: number; bytes: number } | null>(null);
+  useEffect(() => { api<typeof used>("GET", "/file-changes").then(setUsed, () => {}); }, [settings.undo_mb]);
+  if (!settings.undo_files && !used?.changes) return null;
+  return (
+    <>
+      <Field label="At most this many MB for all chats" hint="Above it, the oldest changes can no longer be undone."><NumberBox min={1} max={1000} whole value={settings.undo_mb} onSave={(v) => onSave({ undo_mb: v! })} /></Field>
+      {used && <p className="level">{used.changes ? <>Kept now: <b>{used.changes.toLocaleString()} {used.changes === 1 ? "change" : "changes"}, {used.bytes < 100_000 ? `${Math.max(1, Math.round(used.bytes / 1000))} KB` : `${(used.bytes / 1e6).toFixed(1)} MB`}</b>
+        <button type="button" className="link" onClick={() => void api<typeof used>("DELETE", "/file-changes").then(setUsed, () => {})}>Forget them</button></> : "Nothing is kept now."}</p>}
+    </>
+  );
+}
+
+/** Which instructions this chat has, and whether the file says something else by now. */
+function ProjectNotes({ chat }: { chat: Chat }) {
+  type Notes = { on: boolean; used: string | null; there: string | null; changed: boolean };
+  const [notes, setNotes] = useState<Notes | null>(null);
+  const [failed, setFailed] = useState("");
+  const look = (method: "GET" | "POST") => void api<Notes>(method, `/chats/${chat.id}/project`).then((n) => { setNotes(n); setFailed(""); }, (e: Error) => setFailed(e.message));
+  useEffect(() => look("GET"), [chat.id, chat.updated_at, chat.mount_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!notes?.on) return null;
+  return (
+    <p className="level">
+      {notes.used ? <>This chat follows <b>{notes.used}</b>.{notes.changed && (notes.there ? " It has changed since." : " It is gone now.")}</> : notes.there ? <><b>{notes.there}</b> is not used in this chat yet.</> : "There is no AGENTS.md or CLAUDE.md in this mount."}
+      {notes.changed && <button type="button" className="link" title="The model has to read the whole chat again" onClick={() => look("POST")}>{notes.used ? "Read it again" : "Use it"}</button>}
+      {failed && <span role="alert"> {failed}</span>}
+    </p>
+  );
+}
+
 /** All settings but looks, tools and plugins. For one chat, only those it can change. */
-export function SettingsGroups({ level, models, look, onLook }: { level: Level; models: Model[]; look: Appearance; onLook: (next: Appearance) => void }) {
+export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goes between what is about replies and what is about tools. */ tools?: ReactNode; level: Level; models: Model[]; look: Appearance; onLook: (next: Appearance) => void }) {
   const { settings, here, onSave } = level;
   const set = <K extends keyof Settings>(key: K) => (value: Settings[K]) => onSave({ [key]: value });
   const [notices, setNotices] = useState(wantsNotice);
@@ -139,6 +170,10 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
         <PerChat of="turn_context" level={level}>
           {(value, save) => <Switch label="Tell the model the date and time" hint="Added to your message when an hour has passed or the day has changed." checked={value} onChange={save} />}
         </PerChat>
+        <PerChat of="project_notes" level={level}>
+          {(value, save) => <Switch label="Give the model the instructions of the project" hint="AGENTS.md, or else CLAUDE.md, at the top of the mount a chat is in. It is read when a chat begins and then stays the same, so that the model need not read the chat again." checked={value} onChange={save} />}
+        </PerChat>
+        {here && level.chat?.mount_id && <ProjectNotes key={level.chat.id} chat={level.chat} />}
       </Group>
       <Group title="Sampling">
         <PerChat of="sampling" level={level} show={samplingText}>
@@ -160,22 +195,25 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
           }}
         </PerChat>
       </Group>
-      <Group title="Thinking and tool calls">
-        {!here && <StepsSettings look={look} onChange={onLook} />}
-        <PerChat of="summaries" level={level}>
-          {(value, save) => <Switch label="Generate summaries for “Worked” sections" hint="After a reply, each longer thought gets a sentence and the whole section a short headline. This happens in the background and stops when you send a message." checked={value} onChange={save} />}
-        </PerChat>
-        <PerChat of="summary_model" level={level} show={modelName("Same model")}>
+      <Group title="Long chats">
+        <PerChat of="send_thoughts" level={level} show={(v) => THOUGHTS[v]}>
           {(value, save) => (
-            <Field label="Model for summaries" hint="Also used when you ask for a new title. A model that is not loaded is loaded by LM Studio first, which takes memory.">
-              <ModelPicker value={value} models={models} empty="Same model" onChange={save} />
+            <Field label="Thoughts the model gets again" hint="Its earlier thoughts help it to stay on course, and take up context. Some models leave out old ones by themselves. A change makes the model read the chat again.">
+              <select value={value} onChange={(e) => save(e.target.value as Settings["send_thoughts"])}>
+                {Object.entries(THOUGHTS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
             </Field>
           )}
         </PerChat>
-        {number("summary_min", "Summarise thoughts longer than", 0, 100000, "In characters. A shorter thought is shown as it is. 0 summarises every thought.")}
-        {number("summary_tokens", "Tokens read per summary", 500, 32000, "A longer thought is cut in the middle, so its beginning and its conclusion are read. More is slower.")}
+        <PerChat of="compact" level={level}>
+          {(value, save) => <Switch label="Shorten long chats for the model" hint="Before the context is full, the model writes notes on the older messages and gets those in their place. You keep every message, and attached texts can still be read. When off, the oldest messages are left out once nothing else fits." checked={value} onChange={save} />}
+        </PerChat>
+        <PerChat of="compact_at" level={level} show={(v) => `${v}%`}>
+          {(value, save) => <Dial label="Shorten when this full, in percent" hint="Of the model's context. About a fifth of the context stays as the newest messages." min={30} max={95} whole bar value={value} onSave={(v) => save(v!)} />}
+        </PerChat>
+        {number("attach_limit", "Characters of an attached text", 4000, 5_000_000, "Of a longer one the model gets the start, and reads the parts it needs in the Library.")}
       </Group>
-      <Group title="Replies">
+      <Group title="Visual replies">
         <PerChat of="ui_mode" level={level} show={(v) => UI_MODES[v]}>
           {(value, save) => (
             <Field label="Visual replies" hint="Auto lets the model choose. Always makes every reply visual. Off tells it nothing about OpenUI.">
@@ -193,6 +231,18 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
         <PerChat of="live_html" level={level}>
           {(value, save) => <Switch label="Live HTML and SVG" hint="The model may draw, or build something small that works, right in the chat. It runs closed off from your chats, your files and the network. Only when visual replies are on Auto." checked={value} onChange={save} />}
         </PerChat>
+        {!here && (
+          <Switch label="Load remote images" hint="An image address can carry text from your chat to the site that hosts it. The page reloads for this when you close the settings."
+            checked={settings.load_remote_images} onChange={set("load_remote_images")} />
+        )}
+        {!here && (
+          <Field label="Image folders" hint="Replies may show images from these folders and the folders in them, and the model can ask to look at them. One full path per line. When empty, it asks you for a folder, or uses the mounts of the chat.">
+            <Area rows={3} className="code" spellCheck={false} value={settings.image_folders.join("\n")}
+              onSave={(v) => onSave({ image_folders: v.split("\n").map((f) => f.trim()).filter(Boolean) })} />
+          </Field>
+        )}
+      </Group>
+      <Group title="After a reply">
         <PerChat of="suggestions" level={level}>
           {(value, save) => <Switch label="Suggest follow-up messages" hint="After a reply, the model writes up to four things you could say next. This does not slow down your next message." checked={value} onChange={save} />}
         </PerChat>
@@ -209,28 +259,25 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
               checked={settings.recaps} onChange={set("recaps")} />
             <Switch label="Smart chat titles" hint="After the first reply, the model is asked for a short title. Titles you typed yourself are never changed."
               checked={settings.smart_titles} onChange={set("smart_titles")} />
-            <Switch label="Load remote images" hint="An image address can carry text from your chat to the site that hosts it. The page reloads for this when you close the settings."
-              checked={settings.load_remote_images} onChange={set("load_remote_images")} />
           </>
         )}
       </Group>
-      <Group title="Long chats">
-        <PerChat of="send_thoughts" level={level} show={(v) => THOUGHTS[v]}>
+      <Group title="Thinking and tool calls">
+        {!here && <StepsSettings look={look} onChange={onLook} />}
+        <PerChat of="summaries" level={level}>
+          {(value, save) => <Switch label="Generate summaries for “Worked” sections" hint="After a reply, each longer thought gets a sentence and the whole section a short headline. This happens in the background and stops when you send a message." checked={value} onChange={save} />}
+        </PerChat>
+        <PerChat of="summary_model" level={level} show={modelName("Same model")}>
           {(value, save) => (
-            <Field label="Thoughts the model gets again" hint="Its earlier thoughts help it to stay on course, and take up context. Some models leave out old ones by themselves. A change makes the model read the chat again.">
-              <select value={value} onChange={(e) => save(e.target.value as Settings["send_thoughts"])}>
-                {Object.entries(THOUGHTS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-              </select>
+            <Field label="Model for summaries" hint="Also used when you ask for a new title. A model that is not loaded is loaded by LM Studio first, which takes memory.">
+              <ModelPicker value={value} models={models} empty="Same model" onChange={save} />
             </Field>
           )}
         </PerChat>
-        <PerChat of="compact" level={level}>
-          {(value, save) => <Switch label="Shorten long chats for the model" hint="Before the context is full, the model writes notes on the older messages and gets those in their place. You keep every message, and attached texts can still be read. When off, the oldest messages are left out once nothing else fits." checked={value} onChange={save} />}
-        </PerChat>
-        <PerChat of="compact_at" level={level} show={(v) => `${v}%`}>
-          {(value, save) => <Dial label="Shorten when this full, in percent" hint="Of the model's context. About a fifth of the context stays as the newest messages." min={30} max={95} whole bar value={value} onSave={(v) => save(v!)} />}
-        </PerChat>
+        {number("summary_min", "Summarise thoughts longer than", 0, 100000, "In characters. A shorter thought is shown as it is. 0 summarises every thought.")}
+        {number("summary_tokens", "Tokens read per summary", 500, 32000, "A longer thought is cut in the middle, so its beginning and its conclusion are read. More is slower.")}
       </Group>
+      {tools}
       <Group title="Approval of tool calls">
         <PerChat of="approval" level={level} show={(v) => APPROVAL[v]}>
           {(value, save) => <Field label="Calls that would ask you" hint="Auto-approve only lets through what is clearly harmless and wanted. You are still asked about the rest, and always about deleting, passwords, system settings, publishing and the like. What you turned off stays off."><select value={value} onChange={(e) => save(e.target.value as Settings["approval"])}><Options of={APPROVAL} /></select></Field>}
@@ -250,20 +297,19 @@ export function SettingsGroups({ level, models, look, onLook }: { level: Level; 
           {(value, save) => <Field label="Seconds a tool waits for your answer" hint="0 waits for as long as you need. Without an answer in time the call is not allowed, and the model is told so. Under Tools each tool can have its own."><NumberBox min={0} max={86400} whole value={value} onSave={(v) => save(v!)} /></Field>}
         </PerChat>
       </Group>
-      <Group title="Limits and images">
-        {!here && (
-          <Field label="Image folders" hint="Replies may show images from these folders and the folders in them, and the model can ask to look at them. One full path per line.">
-            <Area rows={3} className="code" spellCheck={false} value={settings.image_folders.join("\n")}
-              onSave={(v) => onSave({ image_folders: v.split("\n").map((f) => f.trim()).filter(Boolean) })} />
-          </Field>
-        )}
+      <Group title="Files">
+        <PerChat of="undo_files" level={level}>
+          {(value, save) => <Switch label="Be able to undo what the model changes in files" hint="Each reply then has a button that puts its files back. Only the lines that were replaced are kept, compressed, in CalHarness's own database: no copies of your files. When off, nothing is written for this. What a command changes cannot be undone." checked={value} onChange={save} />}
+        </PerChat>
+        {!here && <Kept settings={settings} onSave={onSave} />}
         {!here && (
           <Switch label="Delete files that nothing uses any more" hint="When you take away an image, a message or a chat, its files are deleted too, also from the Library, unless something else still uses them. A file you moved out of the folder Attached, described or changed always stays. When off, everything stays."
             checked={settings.delete_unused_files} onChange={(v) => onSave({ delete_unused_files: v })} />
         )}
+      </Group>
+      <Group title="Limits">
         {number("max_steps", "Tool steps per reply", 1, 200)}
         {number("tool_timeout", "Seconds per tool call", 1, 3600)}
-        {number("attach_limit", "Characters of an attached text", 4000, 5_000_000, "Of a longer one the model gets the start, and reads the parts it needs in the Library.")}
         {number("tool_result_limit", "Characters per tool result", 1000, 1000000, "Longer results are cut before the model gets them.")}
       </Group>
     </>
@@ -317,8 +363,7 @@ export function ChatView({ level, models, look, onLook, plugins, general, onPlug
   return (
     <div className="page chat-settings">
       <p className="hint">What you change here counts for this chat only. Everything else follows the <button type="button" className="link" onClick={onAll}>general settings</button>.</p>
-      <SettingsGroups level={level} models={models} look={look} onLook={onLook} />
-      <ChatTools level={level} />
+      <SettingsGroups level={level} models={models} look={look} onLook={onLook} tools={<ChatTools level={level} />} />
       <PluginGroups list={plugins} onList={onPlugins} chat={level.chat!.id} general={general} />
     </div>
   );

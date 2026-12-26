@@ -15,7 +15,8 @@ Off by default. The switch is below the message box (Ask / Auto) and in Settings
 
 While the judge thinks, the user can already answer, and the first answer counts. After three calls in a row in one reply that were not approved, the rest of that reply goes to the user at once.
 
-**The judge sees** the last six messages of the user, the call, what the tool says about itself, and where it runs. **It never sees** what the model wrote or what tools gave back.
+**The judge sees** the last six messages of the user, the call, what the tool says about itself, and where it runs. For files and images also which folders are open, and whether each path is inside them, which the app
+works out itself. **It never sees** what the model wrote or what tools gave back.
 A web page that talks the model into something would otherwise talk to the judge as well. Messages that another chat sent do not count as the user's words. An agent is judged by the words
 of the user in the chat it belongs to, and its task is marked as written by a model.
 

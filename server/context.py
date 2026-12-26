@@ -48,9 +48,10 @@ n.oninput = draw; draw();
 </script>
 ```
 
-- Everything goes in the one block, with its styles and scripts. Nothing can be loaded: no libraries, fonts, web addresses, storage or requests.
+- Everything goes in the one block, with its styles and scripts. Nothing can be loaded: no libraries, fonts, web addresses, storage or requests, and no alert, prompt or new windows.
+- Pictures of the user's computer are the exception. Name them by their full path with forward slashes, as src="N:/folder/picture.png", also in scripts and in url("...") in styles. The app hands them over in full size. It only does so for folders the user has opened. Use paths that you know from the user or from a tool, never invented ones; a script cannot list a folder.
 - It lies on the chat's own background and already has the app's font, colours and form controls. Do not set a page background, a frame or a heading for the whole. Colours: var(--text), var(--muted), var(--line), var(--accent), var(--raised), var(--hover), and var(--chart-1) to var(--chart-5) for data. They fit light and dark.
-- It is as wide as the chat, 300 to 1000 pixels, and as high as its content, so avoid heights in vh.
+- It is as wide as the chat, 300 to 1000 pixels, and as high as its content, so avoid heights in vh and position: fixed. For a large view, use a part of the page itself, not a layer over the window.
 - chat.send("text") in a click handler sends that text as the user's message."""
 TOOL_RULES = """## Tools
 
@@ -79,6 +80,7 @@ class Source:
     toolbox: Toolbox | None = None
     plugins: str = ""
     model: str = ""
+    project: str = ""
 
     @property
     def ui_mode(self) -> str:
@@ -139,6 +141,7 @@ SECTIONS: list[tuple[str, str, Callable[[Source], str]]] = [
     ("notes", "Notes from tool servers", _notes),
     ("catalogue", "Tools on demand", _catalogue),
     ("plugins", "Plugins", lambda source: source.plugins),
+    ("project", "Project instructions", lambda source: source.project),
     ("user", "Your system prompt", lambda source: source.user_prompt.strip()),
 ]
 
@@ -220,7 +223,7 @@ def request_tokens(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
 
 def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], total: int, thoughts: bool = False) -> list[dict[str, Any]]:
     """What fills a request, largest groups named as the user knows them. The parts add up to the total."""
-    names = {"user": "Your system prompt", "openui": "Visual instructions", "live": "Live HTML and SVG", "notes": "Notes from tool servers", "catalogue": "Tools", "plugins": "Plugins"}
+    names = {"user": "Your system prompt", "openui": "Visual instructions", "live": "Live HTML and SVG", "notes": "Notes from tool servers", "catalogue": "Tools", "plugins": "Plugins", "project": "Project instructions"}
     amounts: dict[str, float] = {}
 
     def add(name: str, tokens: float) -> None:

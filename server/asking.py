@@ -55,6 +55,9 @@ class Call:
     answers: dict[str, Any] = field(default_factory=dict)
     room: Callable[[], int | None] | None = None  # About how many tokens still fit in the context, if that is known.
     tell: Callable[[Any], Awaitable[None]] | None = None  # Shows data for the page while the call still runs.
+    context: list[Any] = field(default_factory=list)  # The `data` of all results of this source that the model still has before it, oldest first.
+    message_id: str = ""  # The reply this call is in.
+    call_id: str = ""
     data: Any = None  # What the last call of this source above this one kept, see `ToolResult.data`.
 
 

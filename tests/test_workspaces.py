@@ -131,3 +131,39 @@ def test_opening_a_mount(client, tmp_path, monkeypatch):
     client.call("POST", f"/api/mounts/{mount}/open", {"path": "C:/Windows"})  # The page cannot name one.
     assert opened == [os.path.realpath(tmp_path)]
     client.call("POST", "/api/mounts/nope/open", expect=404)
+
+
+def test_a_folder_with_or_without_its_chats(client):
+    import base64
+
+    folder = make(client, "workspaces/default/folders", {"name": "Old"})
+    deep = make(client, "workspaces/default/folders", {"name": "Older", "parent_id": folder})
+    keep = make(client, "workspaces/default/folders", {"name": "Kept", "parent_id": folder})
+    text, shared = (client.call("POST", "/api/attachments", {"name": n, "data": base64.b64encode(n.encode()).decode()}, expect=201) for n in ("only.txt", "shared.txt"))
+    gone, temporary, other = client.new_chat(folder_id=deep), client.new_chat(folder_id=deep, temporary=True), client.new_chat()
+    client.send(gone, "look", attachments=[text, shared])
+    client.send(other, "look", attachments=[shared])
+    # Without it, what is inside goes one level up.
+    stays = client.new_chat(folder_id=keep)
+    client.call("DELETE", f"/api/folders/{keep}")
+    assert of(client, stays)[2] == folder
+    client.call("PATCH", f"/api/chats/{stays}", {"folder_id": None, "mount_id": None})
+    client.call("DELETE", f"/api/folders/{folder}", {"chats": True})
+    assert {c["id"] for c in client.call("GET", "/api/chats")} == {other, stays} and every(client)["My chats"]["folders"] == []
+    client.call("GET", f"/api/chats/{temporary}", expect=404)
+    # The file that only this chat had is gone too, the other is still used.
+    assert [i["id"] for i in client.call("GET", "/api/library")["items"]] == [shared["id"]]
+
+
+def test_a_folder_takes_its_chats_to_another_mount(client, tmp_path):
+    mounts = []
+    for name in ("One", "Two"):
+        (tmp_path / name).mkdir()
+        mounts.append(make(client, "workspaces/default/mounts", {"path": str(tmp_path / name), "access": "r" if name == "One" else "rw"}))
+    outer, inner = (make(client, "workspaces/default/folders", {"name": n, "mount_id": mounts[0]}) for n in ("Outer", "Inner"))
+    chat = client.new_chat(folder_id=inner)
+    client.call("PATCH", f"/api/folders/{inner}", {"parent_id": outer, "mount_id": mounts[0]})
+    client.call("PATCH", f"/api/folders/{outer}", {"parent_id": inner, "mount_id": mounts[0]}, expect=400)
+    client.call("PATCH", f"/api/folders/{outer}", {"parent_id": None, "mount_id": mounts[1]})
+    assert of(client, chat) == ("default", mounts[1], inner)
+    assert client.state(chat)["chat"]["access"] == {mounts[1]: "rw"}  # And none in the one it left.

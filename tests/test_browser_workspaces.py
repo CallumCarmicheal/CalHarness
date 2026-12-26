@@ -30,7 +30,8 @@ def test_workspaces(page, client):
     folder.click()
     # A new chat goes where it was started.
     folder.hover()
-    side.get_by_role("button", name="New chat in Ideas").click()
+    side.get_by_role("button", name="Add to Ideas").click()
+    page.get_by_role("menuitem", name="New chat").click()
     say(page, "second thought")
     finished(page, "second thought")
     folder_id = every(client)["My chats"]["folders"][0]["id"]
@@ -100,7 +101,13 @@ def test_a_folder_to_work_in(page, client, tmp_path):
     side.get_by_role("button", name="Garden", exact=True).hover()
     expect(page.locator("#chat-card")).to_contain_text(os.path.realpath(root))
     expect(page.locator("#chat-card")).to_contain_text("0 chats")
-    side.get_by_role("button", name="New chat in Garden").click()
+    side.get_by_role("button", name="Add to Garden").click()
+    page.get_by_role("menuitem", name="New chat").click()
+    say(page, "what is in the garden?")
+    finished(page, "what is in the garden?")
+    client.send(page.url.rsplit("/", 1)[1], call("files__read", path="Garden/plan.txt"))
+    for tool in ("edit", "run"):  # As someone who wants to be asked although the mount is open.
+        client.call("PUT", "/api/permissions", {"server": "files", "tool": tool, "policy": "ask"})
     say(page, call("files__edit", path="Garden/plan.txt", find="Tulips", replace="Daisies"))
     ask = page.locator(".tool-ask")
     expect(ask.locator(".diff .added")).to_have_text("+Daisies")
@@ -108,14 +115,14 @@ def test_a_folder_to_work_in(page, client, tmp_path):
     page.screenshot(path=SHOTS / "workspace-change.png")
     ask.get_by_role("button", name="Proceed").click()
     expect(ask).to_have_count(0)
-    assert (root / "plan.txt").read_bytes() == b"Roses\nDaisies\nLilies\n"
     expect(page.get_by_role("button", name="Stop")).to_have_count(0)
+    assert (root / "plan.txt").read_bytes() == b"Roses\nDaisies\nLilies\n"
     done = last(page).get_by_role("region", name="Tool call: edit")
     expect(done.locator(".brief")).to_have_text("Garden/plan.txt")
     expect(done.locator(".line-counts")).to_have_text("+1 −1")
     say(page, call("files__run", command="echo grown"))
     expect(page.locator(".ask-command")).to_have_text("echo grown")
-    expect(page.locator(".tool-ask .ask-always")).to_have_count(0)
+    expect(page.locator(".tool-ask .ask-always")).to_have_count(1)
     page.screenshot(path=SHOTS / "workspace-command.png")
     page.get_by_role("button", name="Deny", exact=False).first.click()
     expect(page.get_by_role("button", name="Stop")).to_have_count(0)
@@ -141,7 +148,8 @@ def test_a_folder_to_work_in(page, client, tmp_path):
     # A new chat starts with what the mount says, unless something else is chosen first.
     side.get_by_role("button", name="New chat (Alt+N)").click()
     expect(page.get_by_role("button", name="Access to mounts: Asks for access")).to_be_visible()
-    side.get_by_role("button", name="New chat in Yard").click()
+    side.get_by_role("button", name="Add to Yard").click()
+    page.get_by_role("menuitem", name="New chat").click()
     page.get_by_role("button", name="Access to mounts: Read, Write, Execute").click()
     page.get_by_role("group", name="Access to Yard").get_by_role("button", name="Execute").click()
     page.keyboard.press("Escape")
@@ -159,13 +167,13 @@ def test_tools_of_one_chat(page, client):
     finished(page, "hello")
     page.get_by_role("button", name="Tools of Files in mounts").click()
     choice = page.get_by_label("write in this chat")
-    expect(choice.locator("option").first).to_have_text("General: Ask first")
-    choice.select_option("allow")
+    expect(choice.locator("option").first).to_have_text("General: Allowed")
+    choice.select_option("ask")
     page.get_by_label("run in this chat").select_option("deny")
     expect(page.locator(".chat-server", has_text="Files in mounts")).to_contain_text("2 set here")
     page.screenshot(path=SHOTS / "chat-tools.png")
     own = lambda: client.call("GET", "/api/chats")[0]["overrides"].get("tool_policy")  # noqa: E731
-    assert own() == {"files": {"write": "allow", "run": "deny"}}
+    assert own() == {"files": {"write": "ask", "run": "deny"}}
     page.get_by_label("All tools of Files in mounts in this chat").select_option("")
     expect(page.locator(".chat-server", has_text="Files in mounts")).not_to_contain_text("set here")
     assert own() is None

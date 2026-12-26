@@ -9,6 +9,7 @@ import { Composer } from "./Composer";
 import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
 import { Icon } from "./icons";
+import { accessName } from "./Access";
 import { ImportDialog, readChatFile, type ChatFile } from "./ImportDialog";
 import { Inspector, Rail, VIEWS, type View } from "./Inspector";
 import { useAttention } from "./attention";
@@ -39,15 +40,16 @@ import { Thread } from "./Thread";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
-import type { Message, Attachment, Chat, ChatSize, Settings, Status, Mount, Plugin, PluginList, Workspace } from "./types";
+import type { Message, Attachment, Chat, ChatSize, FileChange, ChatFolder, Settings, Status, Mount, Plugin, PluginList, Workspace } from "./types";
 import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
 import { ChatsContext } from "./ChatLinks";
 import { LibraryContext, LibraryView } from "./LibraryView";
 import { PlanBar, planOf } from "./PlanBar";
+import { PictureViewer } from "./PictureViewer";
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
 import { Welcome } from "./Welcome";
-import { FIRST, MoveDialog, NameDialog, placeName, WorkspaceDialog, type Where } from "./Workspaces";
+import { FIRST, MoveDialog, NameDialog, placeName, WorkspaceDialog, type Moved, type Where } from "./Workspaces";
 
 const monitorInUrl = () => location.hash === "#/monitor";
 const chatInUrl = () => location.hash.match(/^#\/chat\/(\w+)$/)?.[1] ?? null;
@@ -73,6 +75,11 @@ function composerText(text: string) {
   box.focus();
 }
 
+/** How long someone has to be away from a chat for the "New" line. */
+const AWAY = 3 * 60_000;
+/** How long the "New" line stays once the end of the chat was in view. */
+const LINE_STAYS = 10_000;
+
 export function App() {
   const [chatId, setChatId] = useState(chatInUrl);
   const [chats, setChats] = useState<Chat[]>([]);
@@ -86,7 +93,7 @@ export function App() {
   /** What the next new chat may do in the mounts, where that differs from them. */
   const [newApproval, setNewApproval] = useState<"ask" | "auto" | null>(null);
   const [newAccess, setNewAccess] = useState<Record<string, string>>({});
-  const [placing, setPlacing] = useState<{ title: string; start?: string; action: string; save: (name: string) => void } | "settings" | "mount" | { chat: Chat } | { share: "workspace" | "folder" | "chat"; id: string; name: string } | null>(null);
+  const [placing, setPlacing] = useState<{ title: string; start?: string; action: string; save: (name: string) => void } | "settings" | "mount" | { what: Moved; move: (where: Where) => void } | { share: "workspace" | "folder" | "chat"; id: string; name: string } | null>(null);
   const me = useMe();
   const [status, setStatus] = useState<Status | null>(null);
   const [newModel, setNewModel] = useState("");
@@ -169,6 +176,11 @@ export function App() {
   useEffect(() => { if (inWorkspace) setWorkspaceId(inWorkspace); }, [inWorkspace, state?.chat.id]);
   const chatsForLinks = useMemo(() => ({ chats, open: (id: string) => open(id), reload: loadChats }), [chats, loadChats]);
   // Only the reply that is being written can have a question.
+  const changes = useMemo(() => {
+    const byMessage = new Map<string, FileChange[]>();
+    for (const c of state?.changes ?? []) byMessage.set(c.message_id, [...(byMessage.get(c.message_id) ?? []), c]);
+    return byMessage;
+  }, [state?.changes]);
   const asks = state?.running ? state.messages.find((m) => m.id === state.running)?.parts.find((p) => p.type === "tool" && p.status === "approval" && !p.checking) : undefined;
   useAttention(chats, chatId, asks?.type === "tool" ? asks.call_id : null, settings?.attention_sound ?? false, (id) => void openHit(id));
 
@@ -212,7 +224,8 @@ export function App() {
   }, []);
   const wrapRef = useRef((_: boolean) => {});
   wrapRef.current = (wrapCode) => changeLook({ ...look, wrapCode });
-  const seenLine = useMemo(() => ({ at: seenAt, onDismiss: () => { setMark(null); if (chatId) saveSeen(chatId, seenIn(pathNow.current)); } }), [seenAt, chatId]);
+  const [lineLeaving, setLineLeaving] = useState(false);
+  const seenLine = useMemo(() => ({ at: seenAt, leaving: lineLeaving, onDismiss: () => { setMark(null); if (chatId) saveSeen(chatId, seenIn(pathNow.current)); } }), [seenAt, chatId, lineLeaving]);
   const lookForScripts = useMemo(() => ({ chartColours: charts(look), dark: isDark(look), wrapCode: look.wrapCode, setWrapCode: (on: boolean) => wrapRef.current(on) }), [look, systemDark]);
   // A reply in another chat finishes without an event here.
   const mother = chats.find((c) => c.id === state?.chat.parent_id);
@@ -440,7 +453,8 @@ export function App() {
     const id = visible && !monitor ? state?.chat.id ?? null : null;
     if (id && id !== reading.current) {
       const seen = readSeen(id);
-      setMark(markFor(path, seen));
+      // Someone who only looked elsewhere for a moment knows where they were.
+      setMark(seen?.at && Date.now() - seen.at < AWAY ? null : markFor(path, seen));
       setSeenAt(seen?.at);
     }
     reading.current = id;
@@ -455,6 +469,12 @@ export function App() {
     window.addEventListener("pagehide", note);
     return () => { clearInterval(timer); window.removeEventListener("pagehide", note); note(); };
   }, [inView]);
+  // Read to the end, the line has done its work: it goes a while later, as long as the chat stays in view.
+  useEffect(() => {
+    if (!mark || !inView || !following) return;
+    const timers = [setTimeout(() => setLineLeaving(true), LINE_STAYS), setTimeout(() => setMark(null), LINE_STAYS + 400)];
+    return () => { timers.forEach(clearTimeout); setLineLeaving(false); };
+  }, [mark, inView, following]);
   useLayoutEffect(() => {
     const el = scroller.current;
     const line = mark && el?.querySelector(".new-line");
@@ -501,14 +521,22 @@ export function App() {
 
   const placed = (method: string, path: string, body?: unknown) => api<{ workspaces: Workspace[]; id?: string }>(method, path, body).then((r) => { setWorkspaces(r.workspaces); return r.id; });
   const chooseWorkspace = (id: string) => { if (id !== workspace?.id) { open(null); setWorkspaceId(id); } };
-  const moveChat = (c: Chat, where: Where) => void attempt(api("PATCH", `/chats/${c.id}`, where).then(loadChats));
+  /** Another mount means other rights, so that is said. */
+  const arrived = (from: string | null, to: string | null | undefined) => {
+    const mounts = workspaces.flatMap((w) => w.mounts), there = mounts.find((m) => m.id === to), left = mounts.find((m) => m.id === from);
+    if (there && to !== from) setNotice(`Moved to ${there.name}. What it may do there: ${accessName(there.access)}`);
+    else if (left && !to) setNotice(`Moved out of ${left.name}. It has no access there any more.`);
+  };
+  const moveChat = (c: Chat, where: Where) => void attempt(api("PATCH", `/chats/${c.id}`, where).then(() => { loadChats(); arrived(c.mount_id, where.mount_id); }));
+  const moveFolder = (f: ChatFolder, where: Where) => void attempt(placed("PATCH", `/folders/${f.id}`, { mount_id: where.mount_id ?? null, parent_id: where.folder_id ?? null }).then(() => { loadChats(); arrived(f.mount_id, where.mount_id); }));
   /** What this user may do here: with the open chat, or in the place where a new one would go. */
   const levelHere = chatId ? chats.find((c) => c.id === chatId)?.level : newPlace?.folder_id ? workspace?.folders.find((f) => f.id === newPlace.folder_id)?.level : workspace?.level;
   const mayWrite = atLeast(levelHere, chatId ? "interact" : "full"), mayChange = atLeast(levelHere, "full");
   const places = {
     share: (share: "workspace" | "folder" | "chat", id: string, name: string) => setPlacing({ share, id, name }),
     lock: () => void attempt(api("POST", `/workspaces/${workspace!.id}/lock`).then(() => { open(null); loadWorkspaces(); loadChats(); })),
-    choose: chooseWorkspace, move: moveChat, unmountChat: (c: Chat) => moveChat(c, { workspace_id: c.workspace_id, mount_id: null, folder_id: null }), moveTo: (chat: Chat) => setPlacing({ chat }), settings: () => setPlacing("settings"), mount: () => setPlacing("mount"),
+    choose: chooseWorkspace, move: moveChat, unmountChat: (c: Chat) => moveChat(c, { workspace_id: c.workspace_id, mount_id: null, folder_id: null }), moveTo: (c: Chat) => setPlacing({ what: c, move: (where) => moveChat(c, where) }),
+    moveFolder, moveFolderTo: (f: ChatFolder) => setPlacing({ what: { title: f.name, workspace_id: workspace!.id, mount_id: f.mount_id, folder_id: f.parent_id, folder: f.id }, move: (where) => moveFolder(f, where) }), settings: () => setPlacing("settings"), mount: () => setPlacing("mount"),
     explore: (m: Mount) => void attempt(api("POST", `/mounts/${m.id}/open`)),
     copyPath: (m: Mount) => void navigator.clipboard.writeText(m.path).then(() => setNotice("Copied"), () => setNotice(m.path)),
     renameMount: (m: Mount) => setPlacing({ title: "Rename the mount", start: m.name, action: "Rename", save: (name) => void attempt(placed("PATCH", `/mounts/${m.id}`, { name })) }),
@@ -517,7 +545,16 @@ export function App() {
     newChat: (where: Where) => { if (narrow()) setSidebarOpen(false); newChat(); setNewPlace(where); },
     addFolder: (where: Where) => setPlacing({ title: "New folder", action: "Create", save: (name) => void attempt(placed("POST", `/workspaces/${workspace!.id}/folders`, { name, mount_id: where.mount_id, parent_id: where.folder_id })) }),
     rename: (f: Workspace["folders"][number]) => setPlacing({ title: "Rename the folder", start: f.name, action: "Rename", save: (name) => void attempt(placed("PATCH", `/folders/${f.id}`, { name })) }),
-    remove: (f: Workspace["folders"][number]) => setConfirm({ title: `Remove ${f.name}?`, action: "Remove", text: "Only the folder goes. The chats in it move one level up.", run: () => void attempt(placed("DELETE", `/folders/${f.id}`).then(loadChats)) }),
+    remove: (f: ChatFolder) => {
+      const inside = new Set([f.id]);
+      for (const _ of workspace!.folders) for (const g of workspace!.folders) if (g.parent_id && inside.has(g.parent_id)) inside.add(g.id);
+      const count = chats.filter((c) => !c.parent_id && c.folder_id && inside.has(c.folder_id)).length;
+      setConfirm({
+        title: `Remove ${f.name}?`, action: "Remove", text: `What is in it moves one level up${count ? ", unless you delete it too" : ""}.`,
+        check: count ? { label: count === 1 ? "Also delete the chat in it" : `Also delete the ${count} chats in it`, hint: `${inside.size > 1 ? "Also those in the folders inside, which go too. " : ""}${settings?.delete_unused_files ? "Files that nothing else uses are deleted as well. " : ""}This cannot be undone.` } : undefined,
+        run: (all) => void attempt(placed("DELETE", `/folders/${f.id}`, { chats: all }).then(loadChats)),
+      });
+    },
   };
   const nowAt = placeName(workspace, state ? state.chat : newPlace);
   const removeChat = (c: Chat) => setConfirm({
@@ -576,7 +613,7 @@ export function App() {
       { id: "settings", slash: ["settings", "config"], group, title: "Settings", icon: "gear", run: () => openSettings() },
       { id: "settings-side", group, title: "Settings beside the chat", icon: "panel", words: "dock sidebar", quiet: true, run: show("settings") },
       { id: "chat-list", group, title: sidebarOpen ? "Hide the chat list" : "Show the chat list", icon: "sidebar", words: "sidebar", quiet: true, run: bare(() => setSidebarOpen(!sidebarOpen)) },
-      { id: "import", slash: ["import"], group, title: "Import a chat…", icon: "upload", words: "lm studio conversation open json", quiet: true, run: () => {
+      { id: "import", slash: ["import"], group, title: "Import a chat…", icon: "import", words: "lm studio conversation open json", quiet: true, run: () => {
         const input = Object.assign(document.createElement("input"), { type: "file", accept: ".json,application/json" });
         input.onchange = () => { if (input.files?.[0]) { setAllSettings(null); importChat(input.files[0]); } };
         input.click();
@@ -592,7 +629,7 @@ export function App() {
           off: compact ? undefined : running ? "Wait for the reply" : state.compacting ? "It is being done" : "Nothing to shorten yet", run: compact && inChat(compact) },
         { id: "fork", slash: ["fork", "branch"], group: "This chat", title: "Fork this chat", icon: "branch" as const, words: "branch copy duplicate", hint: "A copy to go on with", quiet: true, off: !last ? "It is still empty" : running ? "Wait for the reply" : undefined, run: () => last && actions.branch(last) },
         { id: "rename", slash: ["rename", "title"], group: "This chat", title: "Rename this chat", icon: "edit" as const, words: "title name", quiet: true, ask: { placeholder: "New title", run: (text: string) => rename(chat, text) } },
-        { id: "move", slash: ["move"], group: "This chat", title: "Move this chat…", icon: "folder" as const, words: "folder workspace project", quiet: true, off: mother ? "It moves with the chat it works for" : undefined, run: bare(() => setPlacing({ chat })) },
+        { id: "move", slash: ["move"], group: "This chat", title: "Move this chat…", icon: "folder" as const, words: "folder workspace project", quiet: true, off: mother ? "It moves with the chat it works for" : undefined, run: bare(() => places.moveTo(chat)) },
         { id: "export", slash: ["export"], group: "This chat", title: "Export this chat…", icon: "save" as const, quiet: true, list: () => [
           { id: "export-md", group: "", title: "Markdown", hint: "To read", icon: "save" as const, run: () => exportChat(chat.id, "md") }, { id: "export-json", group: "", title: "JSON", hint: "To import again", icon: "save" as const, run: () => exportChat(chat.id, "json") }] },
         { id: "chat-settings", slash: ["chat"], group: "This chat", title: "Settings for this chat", icon: "sliders" as const, words: "prompt sampling", run: show("chat") },
@@ -637,7 +674,7 @@ export function App() {
               </>
             )}
             <h1>{state?.chat.title ?? (loading ? "" : temporary ? "New temporary chat" : "New chat")}</h1>
-            {nowAt && !mother && <button type="button" className="from-chat" title={state ? "Move this chat" : "Where the new chat goes. Click to sort it nowhere."} onClick={() => (state ? mayChange && setPlacing({ chat: state.chat }) : setNewPlace(null))}><Icon name={(state ? state.chat : newPlace)?.mount_id ? "disk" : "folder"} size={14} /><span>{nowAt}</span></button>}
+            {nowAt && !mother && <button type="button" className="from-chat" title={state ? "Move this chat" : "Where the new chat goes. Click to sort it nowhere."} onClick={() => (state ? mayChange && places.moveTo(state.chat) : setNewPlace(null))}><Icon name={(state ? state.chat : newPlace)?.mount_id ? "disk" : "folder"} size={14} /><span>{nowAt}</span></button>}
             {mother && <button type="button" className="from-chat" title="An agent that works for this chat" onClick={() => open(mother.id)}><Icon name="robot" size={14} /><span>Agent of {mother.title}</span></button>}
             {state?.chat.temporary && <span className="unsaved" title="This chat is gone when CalHarness closes"><Icon name="ghost" size={14} />Not saved<button type="button" disabled={running} onClick={() => void keepChat(state.chat.id)}>Keep</button></span>}
             {!chatId && <IconButton icon="ghost" size={17} label="Temporary chat, not saved" className="ghost" aria-pressed={temporary} onClick={() => { setTemporary(!temporary); document.getElementById("composer")?.focus(); }} />}
@@ -645,7 +682,7 @@ export function App() {
               { label: "What the model sees", icon: "eye", onSelect: () => setDialog("context") },
               ...(!me.alone && levelHere === "own" && !state.chat.temporary ? [{ label: "Share…", icon: "user" as const, onSelect: () => setPlacing({ share: "chat", id: state.chat.id, name: state.chat.title }) }] : []),
               { label: "Regenerate smart title", icon: "retry", disabled: !mayChange, onSelect: () => setRetitling(state.chat) },
-              { label: "Move to…", icon: "folder", disabled: !!mother || !mayChange, onSelect: () => setPlacing({ chat: state.chat }) },
+              { label: "Move to…", icon: "folder", disabled: !!mother || !mayChange, onSelect: () => places.moveTo(state.chat) },
               "line",
               { label: "Export as Markdown, to read", icon: "save", onSelect: () => exportChat(state.chat.id, "md") },
               { label: "Export as JSON, to import again", icon: "save", onSelect: () => exportChat(state.chat.id, "json") },
@@ -670,7 +707,7 @@ export function App() {
                 message={(m, i, slot) => (
                 <Fragment key={m.id}>
                 {mark && "before" in mark && mark.before === m.id && <NewLine />}
-                {slot(<MessageView news={inside?.inside === m.id ? inside : null} message={m} found={found === m.id} versions={versions.get(m.id) ?? NO_VERSIONS} isLast={i === path.length - 1}
+                {slot(<MessageView news={inside?.inside === m.id ? inside : null} message={m} found={found === m.id} versions={versions.get(m.id) ?? NO_VERSIONS} isLast={i === path.length - 1} changes={changes.get(m.id)}
                   busy={running} editing={editing === m.id} models={models} actions={actions} thinking={look.thinking} steps={look.steps} showModel={look.showModel}
                   plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} panel={panelBlock?.message === m.id ? panelBlock.id : null} />)}
                 {m.compact && <NotesLine message={m} current={m.id === notesAt} busy={running} attempt={attempt} onNotice={setNotice} onSide={() => { setShownNotes(m.id); setView("notes"); }} />}
@@ -742,6 +779,7 @@ export function App() {
       </div>}
       <Rail aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
+      <PictureViewer blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} />
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {allSettings && allProps && (
         <SettingsDialog key={allSettings.start} start={allSettings.start} scope={allSettings.scope} onClose={() => setAllSettings(null)} {...allProps}
@@ -764,7 +802,7 @@ export function App() {
       {placing === "settings" ? workspace && <WorkspaceDialog key={workspace.id} workspace={workspace} general={settings?.system_prompt ?? ""} onWorkspaces={(all) => { setWorkspaces(all); loadChats(); }} onConfirm={setConfirm} onRemoved={() => { setPlacing(null); setWorkspaceId(FIRST); loadChats(); }} onClose={() => setPlacing(null)} />
         : placing === "mount" ? workspace && <MountDialog workspace={workspace} onDone={setWorkspaces} onClose={() => setPlacing(null)} />
         : placing && "share" in placing ? <ShareDialog kind={placing.share} id={placing.id} name={placing.name} onClose={() => setPlacing(null)} />
-        : placing && "chat" in placing ? <MoveDialog chat={placing.chat} workspaces={workspaces} onMove={(where) => moveChat(placing.chat, where)} onClose={() => setPlacing(null)} />
+        : placing && "what" in placing ? <MoveDialog what={placing.what} workspaces={workspaces} onMove={placing.move} onClose={() => setPlacing(null)} />
         : placing && <NameDialog key={placing.title} title={placing.title} start={placing.start} action={placing.action} onSave={placing.save} onClose={() => setPlacing((now) => (now === placing ? null : now))} />}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}
       {dialog === "context" && state && (

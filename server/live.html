@@ -50,6 +50,90 @@
     };
     new ResizeObserver(measure).observe(view);
 
+    // --- Pictures. This page may load none, so the chat page fetches those that the user's folders or the chat hold, and hands them over. ---
+    const OURS = /^(?:file:|[a-z]:[\\/]|(?:https?:\/\/[^/]*)?\/api\/(?:local-image|media\/))/i;
+    const IN_CSS = /url\(\s*(["']?)((?:file:|[a-z]:[\\/]|(?:https?:\/\/[^/"')]*)?\/api\/(?:local-image|media\/))[^"')]*)\1\s*\)/gi;
+    const pictures = new Map(); // By the address that was written: { url, wait, done }.
+    const picture = (src) => {
+      let p = pictures.get(src);
+      if (!p) {
+        pictures.set(src, p = {});
+        p.wait = new Promise((done) => { p.done = done; });
+        tell({ type: "picture", src });
+      }
+      return p;
+    };
+    const setAttribute = Element.prototype.setAttribute;
+    const waits = new WeakMap(); // Which picture an element waits for.
+    const put = (el, src) => {
+      const name = el instanceof HTMLImageElement ? "src" : "href", p = picture(src);
+      waits.set(el, src);
+      if (p.url) return setAttribute.call(el, name, p.url);
+      el.removeAttribute(name);
+      if (p.failed) return fail(el);
+      void p.wait.then(() => {
+        if (waits.get(el) !== src) return;
+        if (p.url) setAttribute.call(el, name, p.url); else fail(el);
+      });
+    };
+    const fail = (el) => setTimeout(() => el.dispatchEvent(new Event("error")));
+    const isPicture = (el) => el instanceof HTMLImageElement || el instanceof SVGImageElement;
+    /** Before the browser tries by itself, when a script sets the address. */
+    const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+    Object.defineProperty(HTMLImageElement.prototype, "src", { ...src, set(value) { if (OURS.test(value)) put(this, String(value)); else { waits.delete(this); src.set.call(this, value); } } });
+    Element.prototype.setAttribute = function (name, value) {
+      if (isPicture(this) && /^(?:src|href)$/i.test(name) && OURS.test(value)) return put(this, String(value));
+      if (isPicture(this) && /^(?:src|href)$/i.test(name)) waits.delete(this);
+      return setAttribute.call(this, name, value);
+    };
+    /** Styles with a picture in them: in a style element, or on an element itself. */
+    const dress = (text, set) => {
+      const found = [...text.matchAll(IN_CSS)].map((m) => m[2]);
+      if (!found.length) return;
+      const fill = () => set(text.replace(IN_CSS, (whole, _, at) => { const p = pictures.get(at); return p?.url ? `url("${p.url}")` : "none"; }));
+      fill();
+      for (const at of found) { const p = picture(at); if (!p.url && !p.failed) void p.wait.then(fill); }
+    };
+    /** On its way into the page an element would load what it names, so the address waits in another place. */
+    const keep = (node) => {
+      if (!(node instanceof Element)) return;
+      for (const el of [node, ...node.querySelectorAll("img, image")]) for (const name of ["src", "href", "xlink:href"]) {
+        const at = isPicture(el) && el.getAttribute(name);
+        if (at && OURS.test(at)) { el.removeAttribute(name); setAttribute.call(el, "data-picture", at); }
+      }
+      for (const el of [node, ...node.querySelectorAll("style, [style]")]) {
+        const css = el.localName === "style" ? el.textContent : el.getAttribute("style");
+        if (!css?.match(IN_CSS)) continue;
+        setAttribute.call(el, "data-dress", css);
+        const bare = css.replace(IN_CSS, "none");
+        if (el.localName === "style") el.textContent = bare; else setAttribute.call(el, "style", bare);
+      }
+    };
+    const look1 = (el) => {
+      if (isPicture(el) && el.dataset.picture) { const at = el.dataset.picture; delete el.dataset.picture; put(el, at); }
+      if (isPicture(el)) {
+        const at = el.getAttribute("src") ?? el.getAttribute("href") ?? el.getAttribute("xlink:href") ?? "";
+        if (OURS.test(at)) put(el, at);
+        if (/[a-z]:[\\/]|\/api\//i.test(el.getAttribute("srcset") ?? "")) el.removeAttribute("srcset");
+      }
+      const kept = el.dataset?.dress ?? "";
+      if (kept) delete el.dataset.dress;
+      const sheet = el instanceof HTMLStyleElement ? kept || el.textContent : "";
+      if (sheet.match(IN_CSS)) dress(sheet, (now) => { if (el.textContent !== now) el.textContent = now; });
+      const own = el instanceof HTMLStyleElement ? "" : kept || el.getAttribute("style");
+      if (own?.match(IN_CSS)) dress(own, (now) => { if (el.getAttribute("style") !== now) setAttribute.call(el, "style", now); });
+    };
+    const lookIn = (node) => {
+      if (!(node instanceof Element)) return node.parentElement instanceof HTMLStyleElement ? look1(node.parentElement) : undefined;
+      look1(node);
+      for (const el of node.querySelectorAll("img, image, style, [style]")) look1(el);
+    };
+    new MutationObserver((all) => {
+      for (const m of all) m.type === "attributes" ? look1(m.target) : m.addedNodes.forEach(lookIn);
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["src", "href", "style"] });
+    // The browser's own try is refused at once. Nobody should hear of that while the picture is on its way.
+    addEventListener("error", (e) => { if (waits.has(e.target) && e.isTrusted && !pictures.get(waits.get(e.target))?.url) e.stopImmediatePropagation(); }, true);
+
     /** Whole documents work too: what is in their head comes first. */
     const parts = (code) => {
       const doc = new DOMParser().parseFromString(code, "text/html");
@@ -74,9 +158,18 @@
         document.documentElement.style.colorScheme = e.data.scheme;
         dispatchEvent(new Event("lookchange"));
       }
+      if (e.data.picture) {
+        const p = pictures.get(e.data.picture);
+        if (!p) return;
+        if (e.data.blob) p.url = URL.createObjectURL(e.data.blob); else p.failed = true;
+        return p.done();
+      }
       document.documentElement.classList.toggle("tall", !!e.data.tall);
       if (typeof e.data.code !== "string") return;
-      view.replaceChildren(...parts(e.data.code).map((n) => document.importNode(n, true)));
+      const made = parts(e.data.code);
+      made.forEach(keep);
+      view.replaceChildren(...made.map((n) => document.importNode(n, true)));
+      lookIn(view); // At once, so that nothing flickers while it is written.
       if (e.data.done) void run();
       measure();
     });

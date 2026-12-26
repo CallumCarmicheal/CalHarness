@@ -184,6 +184,9 @@ export type Settings = {
   tool_timeout: number;
   tool_result_limit: number;
   attach_limit: number;
+  /** Keep how to take back what the model changed in files. */ undo_files: boolean;
+  undo_mb: number;
+  /** Give the model AGENTS.md of the mount a chat is in. */ project_notes: boolean;
   /** Seconds a tool waits for the user. 0 waits for as long as it takes. */ answer_limit: number;
   /** Whether a judge looks at a call before the user is asked. */ approval: "ask" | "auto";
   judge_url: string;
@@ -196,6 +199,9 @@ export type Settings = {
   monitor_log: boolean;
   monitor_seconds: number;
 };
+
+/** One file the model changed, that can be put back. */
+export type FileChange = { message_id: string; call_id: string | null; path: string; undone: boolean };
 
 export type Server = {
   id: string;
@@ -252,7 +258,7 @@ export type LiveNotes = {
 };
 
 export type ServerEvent =
-  | { type: "state"; chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; /** The notes that are being written. */ compacting: Omit<LiveNotes, "at"> | null; working: Working | null }
+  | { type: "state"; chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; changes: FileChange[]; /** The notes that are being written. */ compacting: Omit<LiveNotes, "at"> | null; working: Working | null }
   | { type: "working"; working: Working | null }
   | { type: "delta"; message_id: string; index: number; kind: "text" | "reasoning"; text: string }
   | { type: "part"; message_id: string; index: number; part: Part }

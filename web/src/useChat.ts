@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { applyDelta } from "./tree";
-import type { Chat, LiveNotes, Message, Queued, ServerEvent, Working } from "./types";
+import type { Chat, FileChange, LiveNotes, Message, Queued, ServerEvent, Working } from "./types";
 
-export type ChatState = { chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; compacting: LiveNotes | null; working: Working | null };
+export type ChatState = { chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; compacting: LiveNotes | null; working: Working | null; changes: FileChange[] };
 
 type Handlers = { onNotice: (text: string) => void; onGone: () => void; onChange: () => void };
 
@@ -51,6 +51,7 @@ export function useChat(chatId: string | null, handlers: Handlers) {
             running: event.running,
             queue: event.queue,
             working: event.working,
+            changes: event.changes,
             compacting: event.compacting && { ...event.compacting, at: Date.now(), reading: event.compacting.reading && { ...event.compacting.reading, at: Date.now() } },
             // Keep unchanged messages as the same objects, so only real changes re-render.
             messages: event.messages.map((message) => {

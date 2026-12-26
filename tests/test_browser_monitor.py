@@ -82,6 +82,7 @@ def test_monitor_page(page, client, tmp_path):
     expect(monitor.locator(".energy")).to_contain_text("£0.27 per kWh")
     expect(monitor.locator("[data-tile=cpu] .number")).to_contain_text("%")
     page.wait_for_timeout(5000)
+    monitor.locator("[data-tile=cpu] .line").scroll_into_view_if_needed()
     box = monitor.locator("[data-tile=cpu] .line").bounding_box()
     page.mouse.move(box["x"] + box["width"] - 3, box["y"] + 20)
     expect(monitor.locator("[data-tile=cpu] .tip")).to_contain_text("%")
@@ -94,7 +95,17 @@ def test_monitor_page(page, client, tmp_path):
     page.screenshot(path=SHOTS / "monitor-dark-2.png")
     programs = monitor.get_by_role("region", name="Memory by program")
     expect(programs.get_by_role("row", name="LM Studio")).to_be_visible(timeout=20000)
-    programs.get_by_role("button", name="CalHarness").click()
+    # Both kinds of memory are a bar. A part says what it is, lights up its row, and can be picked like the row.
+    ram = programs.get_by_role("group", name="Memory by program")
+    ram.get_by_role("button", name="CalHarness:").hover()
+    expect(ram.locator(".tip")).to_contain_text("CalHarness")
+    expect(programs.locator("tr.lit")).to_contain_text("CalHarness")
+    page.screenshot(path=SHOTS / "monitor-bars.png")
+    ram.get_by_role("button", name="CalHarness:").click()
+    expect(programs.locator("tr.process").first).to_be_visible()
+    ram.get_by_role("button", name="CalHarness:").click()
+    expect(programs.locator("tr.process")).to_have_count(0)
+    programs.get_by_role("group", name="Show one program").get_by_role("button", name="CalHarness").click()
     expect(programs.locator("tr.process").first).to_be_visible()
     expect(monitor.locator("[data-tile=ram]")).to_contain_text("Memory · CalHarness")
     programs.scroll_into_view_if_needed()
@@ -122,6 +133,10 @@ def test_monitor_page(page, client, tmp_path):
     expect(page.locator("article")).to_have_count(2)
 
 
+def away(page, minutes):
+    page.evaluate("m => { const all = JSON.parse(localStorage.seen); for (const s of Object.values(all)) s.at -= m * 60000; localStorage.seen = JSON.stringify(all); }", minutes)
+
+
 def test_line_above_what_is_new(page, client):
     say(page, "slow story")
     expect(last(page)).to_contain_text("lighthouse", ignore_case=True)
@@ -134,10 +149,11 @@ def test_line_above_what_is_new(page, client):
     expect(page.locator(".sidebar .spinner")).to_be_visible()
     client.wait(chat)
     expect(page.locator(".sidebar .spinner")).to_have_count(0)
+    away(page, 4)
     page.locator(".chat-link").first.click()
     line = page.get_by_role("button", name="New since you were last here")
     expect(line).to_be_in_viewport()
-    expect(line).to_contain_text("New · Seen just now")
+    expect(line).to_contain_text("New · Seen 4 minutes ago")
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "new-line.png")
     # A click takes it away for good, wherever the reader is.
@@ -158,15 +174,24 @@ def test_line_above_what_is_new(page, client):
     expect(page.locator("article")).to_have_count(2)
     page.wait_for_timeout(200)
     expect(line).to_have_count(0)
+    # Someone who was gone for only a moment sees no line.
+    page.keyboard.press("Alt+n")
+    client.send(chat, "a quick one")
+    away(page, 2)
+    page.locator(".chat-link").first.click()
+    expect(page.locator("article")).to_have_count(4)
+    page.wait_for_timeout(200)
+    expect(line).to_have_count(0)
     # A whole new message gets the line above it.
     page.keyboard.press("Alt+n")
     client.send(chat, "written elsewhere")
-    page.evaluate("""() => { const all = JSON.parse(localStorage.seen); for (const s of Object.values(all)) s.at -= 3 * 86400000; localStorage.seen = JSON.stringify(all); }""")
+    away(page, 3 * 1440)
     page.locator(".chat-link").first.click()
     expect(line).to_contain_text("Seen 3 days ago")
-    say(page, "and here")
-    finished(page, "You said: and here")
-    expect(line).to_have_count(0)
+    # Read to the end, it goes by itself after a while.
+    page.wait_for_timeout(3000)
+    expect(line).to_be_visible()
+    expect(line).to_have_count(0, timeout=12000)
 
 
 def test_settings_in_the_sidebar(page, client):
@@ -193,8 +218,8 @@ def test_settings_in_the_sidebar(page, client):
     assert right["x"] > left["x"] + 200 and right["width"] < left["width"]
     panel.get_by_role("slider", name="Space around them").fill("60")
     assert page.locator(".message.user").evaluate("e => getComputedStyle(e).marginBottom") == "60px"
-    panel.get_by_label("Settings section").select_option("Replies")
-    expect(panel.get_by_role("heading", name="Replies")).to_be_in_viewport()
+    panel.get_by_label("Settings section").select_option("Visual replies")
+    expect(panel.get_by_role("heading", name="Visual replies")).to_be_in_viewport()
     panel.get_by_role("radio", name="This chat").check()
     panel.get_by_label("Search settings").fill("steps")
     expect(panel.get_by_label("Tool steps per reply")).to_be_visible()

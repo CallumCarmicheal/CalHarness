@@ -175,7 +175,8 @@ what was sent last. `ContextDialog.tsx` draws the parts in the order they are se
 ## What is new since the reader left
 
 `unread.ts` keeps, in this browser, where each chat's end was when it was last in view. `App.tsx` turns that into a `Mark` when the chat comes back
-into view, and `Reply.tsx` cuts the text at the start of a paragraph for the line. A hidden tab still takes in text (`useChat.ts`), without drawing frames.
+into view after three minutes or more, and `Reply.tsx` cuts the text at the start of a paragraph for the line. A hidden tab still takes in text (`useChat.ts`), without drawing frames.
+The line goes with a click, with a message of the reader, or by itself ten seconds after the end of the chat came into view.
 
 ## Settings in the sidebar
 
@@ -264,6 +265,7 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - `server/programs.py`. NVIDIA's library gives no numbers per program on Windows, so they come from Windows' counter "GPU Process Memory", "Local Usage".
   Task Manager's "Dedicated Usage" counts too much: together it gave 24.9 GB while the card held 16.4 GB.
 - A program is found by folder, file name or port, with everything it started: LM Studio's model runs in `llama-server.exe`, and Forge's `python.exe` starts another one.
+- `MemoryBar` shows VRAM and memory as one bar each. What the programs do not account for is a part of its own, and very small programs are one part.
 - A process counts once, for the first program that has it. Measured every two seconds, and only while the monitor is open.
 - Plugins add their own with `monitor(look)` (PLUGINS.md). Each runs on its own thread, and one that hangs holds up nothing.
 
@@ -298,6 +300,7 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - `server/asking.py`. A source of tools may have `ask(call)` and `run(call)` in place of `call(tool, args)`. `ask` returns a text with controls (one choice,
   several, a text, a switch) or None. The prompt shows them, `run` gets the answers, and the model sees neither. It is asked even when the tool is always
   allowed. If the user edits the arguments, `ask` is called again, and a different question has to be answered too.
+- **Inside them** the tools for images run without asking, like `list` and `read` of the files. No folder is allowed at first. Mounts the chat may read count as allowed.
 - **Folders outside the list** (`LocalImages.ask`): once, for the chat (`chat_folders` in the settings table) or for good (`image_folders`). The real path is
   shown, resolved again when the call runs, and has to be the same. Network paths and what does not exist are refused without a question.
 - **`ask_user`** (`AskUser`) is only a question: `kind="question"` hides the arguments and "always allow". Its answer stands in the open, not among the steps.
@@ -396,7 +399,7 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 
 How others do it (read on 26 Dec 2026: the pages on permissions and security of Claude Code and Codex, and that on MCP of LM Studio; the page of OpenCode was not
 found): Claude Code reads inside its folders without asking, asks for changes and commands, checks both the path and where a link leads, and has protected paths
-that are asked about even when edits are allowed. Codex relies on a sandbox of the operating system. We have no sandbox, so commands follow the strict way.
+that are asked about even when edits are allowed. Codex relies on a sandbox of the operating system. We have no sandbox, so risky commands are asked about even where commands are allowed.
 
 - **Paths** start with the name of the mount. `resolve` refuses `..`, network paths, streams and device names, follows all links and then checks that the end is
   inside the mount. A mount whose own path has become a link is left out. Walking through folders follows no links or junctions.
@@ -407,18 +410,44 @@ that are asked about even when edits are allowed. Codex relies on a sandbox of t
   or for this chat. A full path outside all mounts can be asked for in the same way; the folder of the file is then opened, and kept in `chats.access` by its path. The tools and
   the text about mounts do not change with the flags, so a yes in the middle of a chat does not make the model read everything again. Taken out of a mount, or moved to another
   one, a chat loses what it could do in the first (`workspaces._moved`).
-- **Dragging** only sorts a chat inside its mount, or among the chats in none. To another mount or out of one it goes with the right-click menu, because that changes what it may do.
+- **Dragging** moves chats and folders anywhere in the workspace, a folder with all that is in it, but not into itself. A chat that comes into another mount starts with the flags of
+  that mount and loses those of the old one, and the page says so. Resting on a folded part opens it.
+- **The list** has parts that fold: each mount, the folders, and the other chats by age. What is folded is kept in the browser.
+- **Removing a folder** moves what is in it one level up. With the box ticked its chats are deleted instead, each the same way as alone, so files that nothing uses any more go too.
 - **Choosing a folder**: `GET /api/browse` lists the folders in a folder, without files, hidden ones or network paths. `POST /api/mounts/{id}/open` opens the file explorer
   at the path in the database; the page cannot name one.
 - **Secrets**: `.env`, keys and the like are left out of a search, and reading one asks each time.
-- **Changes** show a difference first (`Ask.diff`). `keep.seen` has the hash of the file, and it is not written when the file is another one by then. The user can
-  always allow them (`Ask.needed=False`), but not in `.git`, `.vscode`, `.github` and others that programs run things from. A file keeps its encoding and line ends,
-  and is replaced in one step.
-- **Commands** are asked about every time, word for word, whatever the policy is. **They are not kept in the folder**: the page says so. They run in PowerShell or
+- **The flags are the permission.** Where a chat has the flag, the tool runs without a question (`Tool.free`), unless the user set the tool to ask. Still asked about each time
+  (`Ask.needed`): deleting a file, files in `.git`, `.vscode`, `.github` and others that programs run things from, files that hold secrets, and commands that `judge.risky` knows
+  by their words (deleting, admin rights, passwords, publishing, this app's own address …) or that are very long. `run` refuses such a call that nobody was asked about.
+- **Changes** that are asked about show a difference (`Ask.diff`). `keep.seen` has the hash of the file, and it is not written when the file is another one by then. A file keeps its
+  encoding and line ends, and is replaced in one step.
+- **Commands are not kept in the folder**, and a list of words cannot catch every harmful one. The Execute flag says so where it is given. They run in PowerShell or
   bash without input or a window, with a time limit, and end with all they started when the time is over or the reply is stopped. Something that a command
   deliberately leaves running is reported, not stopped.
 
 - **Auto-approve**: see AUTO-APPROVE.md. `agent._judged` runs beside the question to the user, and the first answer counts. `Ask.auto` says that a question may be answered this way.
+
+## Changing files (`files.py`, `seen.py`, `patch.py`, `undo.py`, `project.py`)
+**Only what was seen is changed.** Each result of a file tool carries hashes of its files in `data.seen`. A change needs the hash of the file as it is now to be the last one that is *still in the
+context of the model*. So it works by itself after compaction, on another branch and in agents, and nothing is stored for it. To replace a whole file, all of it must have been read. When something
+else changed the file, the refusal says what (the older text is kept in memory only, 16 MB at most), and that counts as having seen it.
+
+**Patches** have the format of Codex. All files are worked out in memory first, and written all or none. Lines are found by what is in them. Spaces at line ends and one same wrong indentation
+are let pass, everything else is refused with the nearest real lines. Deleting a file is always asked about. All files of one patch are in one mount.
+
+**Undo** is off unless it is turned on (`undo_files`, also per chat).
+- There are **no copies of files**: one row per change with the replaced lines, compressed, and the hashes before and after. All rows together have a limit (`undo_mb`), the oldest go first.
+- Going back over many changes is worked out in memory and writes each file once at most. A file that something else changed since is left alone, and the page says so.
+- What a command changed is not known, so it is not covered.
+- Others keep more: [Cline](https://docs.cline.bot/core-workflows/checkpoints) commits to a hidden Git repository after each tool, [OpenCode](https://opencode.ai/docs/snapshots/) keeps an internal
+  Git store, and [Claude Code](https://code.claude.com/docs/en/checkpointing) covers only its own file tools too.
+
+**Writes to the disk.** A reply that is being written is saved every 2 to 30 seconds, by its length, instead of twice a second, and not each time a tool call merely begins. A crash of the
+computer can cost those seconds of text. In a test (20 seconds of text below 200 KB of tool results) the program wrote 0.5 MB, where it was 10.5 MB before.
+
+**Project instructions:** `AGENTS.md`, else `CLAUDE.md`, at the top of the mount a chat is in. The text goes into the start of the prompt, so it is kept with the chat (`project_notes`) and read
+again only when the chat is compacted, moves to another place, or the user asks for it in the settings of the chat. It is worded as a file of the project that cannot allow anything.
 
 ## Documents and long texts
 
@@ -476,12 +505,20 @@ requests, energy) are removed there and found in the file, which is attached as 
 `web/src/pluginUi.ts` loads the script of each plugin that is on from `/api/plugins/{id}/ui/{file}`, hands it the kit and extends the OpenUI library with what it gives
 back. The server only hands out the two files named in plugin.json, and only while the plugin runs. How to write one is in PLUGINS.md.
 
+## Pictures over the whole window
+
+`PictureViewer.tsx` takes clicks on pictures in replies, attachments, tool results and the Library before anyone else does, so visual components need nothing of their own. It shows the
+file as it is: `/api/local-image` never makes pictures smaller. "Follow up" uploads the picture and sends it with the text; for a file of this computer its path goes along as context.
+Pictures that are a link or part of another button, and those smaller than 48 pixels, are left alone. Live blocks are closed frames, so clicks in them stay there.
+
 ## Live blocks
 
 A block labelled `html-live`, or `svg` with a drawing in it, is shown by `LiveBlock.tsx`. Plain `html` stays code. The model hears of it through the "live" section
 in context.py, when visual replies are on Auto and "Live HTML and SVG" is on.
 - The frame shows `server/live.html`, which gets the code in a message. Its policy (`LIVE` in security.py) gives it no origin and lets it load nothing. That it
   cannot go to another address itself is up to `frame-src` in the policy of the page around it.
+- Pictures: the frame asks the chat page for each picture it names, by a path or by `/api/local-image` or `/api/media`. The page fetches it (`shownPicture`, so the same folders
+  as everywhere) and hands over the bytes, which the frame shows from its own memory. The policy stays as strict as it was, and nothing of this is in the chat or goes to the model.
 - It looks like part of the chat: clear background, the height of its content, and the colours, font and size of the look, also when that changes.
 - `chat.send(text)` in a block sends a message only after a click or key inside the frame. Browsers do not say where the user clicked, so for five seconds after
   the user did something in the page itself, the text goes to the message box instead.

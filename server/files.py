@@ -14,7 +14,6 @@ import base64
 import difflib
 import fnmatch
 import functools
-import hashlib
 import os
 import re
 import shutil
@@ -30,7 +29,8 @@ from typing import Any
 import psutil
 import regex
 
-from . import store, workspaces
+from . import patch, seen, store, undo, workspaces
+from .judge import LONGEST, risky
 from .asking import Ask, Call, Control
 from .attachments import decode
 from .db import Database
@@ -51,7 +51,8 @@ LIVE = {".git", ".vscode", ".idea", ".claude", ".husky", ".github"}
 RESERVED = re.compile(r"(?i)^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(\..*)?$")
 RUN_SECONDS, RUN_MOST = 120, 1800
 # What a chat must be allowed for each tool. An edit finds out what is in a file, so it needs both.
-NEEDS = {"list": "r", "read": "r", "search": "r", "write": "w", "edit": "rw", "run": "x"}
+NEEDS = {"list": "r", "read": "r", "search": "r", "write": "w", "edit": "rw", "patch": "rw", "run": "x"}
+CHANGES = ("write", "edit", "patch")
 FLAGS = {"r": "read", "w": "write", "x": "execute"}
 KEPT = 200_000  # Characters of what a command writes.
 
@@ -111,7 +112,7 @@ def _other_folder(mounts: list[dict[str, Any]], tool: str, given: Any) -> str:
     if real.startswith(("\\\\", "//")) or any(contains(m["path"], real) for m in mounts):
         return ""
     folder = real if os.path.isdir(real) else os.path.dirname(real)
-    while tool == "write" and not os.path.isdir(folder) and folder != os.path.dirname(folder):
+    while tool in ("write", "patch") and not os.path.isdir(folder) and folder != os.path.dirname(folder):
         folder = os.path.dirname(folder)
     if not os.path.isdir(folder):
         raise ToolError(f"There is no folder {Path(folder).as_posix()}.")
@@ -138,17 +139,6 @@ def _bytes(place: Place) -> bytes:
     if place.path.stat().st_size > FILE_LIMIT:
         raise ToolError(f"{place.shown} has {place.path.stat().st_size:,} bytes, which is too large. The limit is {FILE_LIMIT:,}.")
     return place.path.read_bytes()
-
-
-def _text(place: Place) -> str:
-    text = decode(_bytes(place))
-    if text is None:
-        raise ToolError(f"{place.shown} is not a text file.")
-    return text
-
-
-def _mark(data: bytes | None) -> str:
-    return hashlib.sha256(data).hexdigest() if data is not None else ""
 
 
 def _encoded(old: bytes | None, text: str) -> bytes:
@@ -234,11 +224,14 @@ def list_files(mounts: list[dict[str, Any]], args: dict[str, Any]) -> str:
     return f"{place.shown}/\n" + ("\n".join(lines) or ("Nothing has this name." if pattern else "(empty)"))
 
 
-def read_file(mounts: list[dict[str, Any]], args: dict[str, Any], page: int) -> str:
+def read_file(mounts: list[dict[str, Any]], args: dict[str, Any], page: int) -> ToolResult:
     place = resolve(mounts, args.get("path"))
     if place.path.suffix.lower() in TYPES and place.path.is_file():
         raise ToolError(f"{place.shown} is an image. Its full path for the tools for images is {place.path.as_posix()}")
-    lines = _text(place).split("\n")
+    data = _bytes(place)
+    if (text := decode(data)) is None:
+        raise ToolError(f"{place.shown} is not a text file.")
+    lines = text.split("\n")
     first, count = _number(args, "from_line", 1, 1, 10**9), _number(args, "lines", LINES, 1, LINES)
     if first > len(lines):
         raise ToolError(f"{place.shown} has only {len(lines):,} lines.")
@@ -251,10 +244,11 @@ def read_file(mounts: list[dict[str, Any]], args: dict[str, Any], page: int) -> 
         size += len(shown) + 1
         at += 1
     where = f"{place.shown}, lines {first:,} to {at - 1:,} of {len(lines):,}. The number and the tab before each line are not part of it."
-    return where + ("" if at > len(lines) else f" For more, use from_line {at}.") + "\n\n" + "\n".join(out)
+    seen.remember(m := seen.mark(data), text)
+    return ToolResult(where + ("" if at > len(lines) else f" For more, use from_line {at}.") + "\n\n" + "\n".join(out), data={"seen": [seen.read(place.path, m, first, at - 1, len(lines))]})
 
 
-def search_files(mounts: list[dict[str, Any]], args: dict[str, Any], page: int) -> str:
+def search_files(mounts: list[dict[str, Any]], args: dict[str, Any], page: int) -> ToolResult:
     words = args.get("text")
     if not isinstance(words, str) or not words or len(words) > 500:
         raise ToolError("text must be what to look for, at most 500 characters.")
@@ -264,7 +258,7 @@ def search_files(mounts: list[dict[str, Any]], args: dict[str, Any], page: int) 
     except regex.error as error:
         raise ToolError(f"This pattern cannot be used: {error}") from None
     names, until = str(args.get("name") or "*").lower(), time.monotonic() + SEARCH_SECONDS * 2
-    out, size, hits, files, stopped = [], 0, 0, 0, ""
+    out, size, hits, stopped, looked = [], 0, 0, "", []
     for place in places:
         if place.path.is_file():
             found: Iterator[tuple[str, str, Path]] = iter([(place.path.name, place.shown, place.path)])
@@ -279,7 +273,7 @@ def search_files(mounts: list[dict[str, Any]], args: dict[str, Any], page: int) 
             if not fnmatch.fnmatch(name.lower(), names) or (path != place.path and _hides(tuple(shown.split("/")))):
                 continue
             try:
-                if path.stat().st_size > FILE_LIMIT or (text := decode(path.read_bytes())) is None:
+                if path.stat().st_size > FILE_LIMIT or (text := decode(data := path.read_bytes())) is None:
                     continue
                 lines = []
                 for number, line in enumerate(text.split("\n"), 1):
@@ -291,7 +285,7 @@ def search_files(mounts: list[dict[str, Any]], args: dict[str, Any], page: int) 
             except (OSError, TimeoutError):
                 continue
             if lines:
-                files += 1
+                looked.append(seen.found(os.path.realpath(path), seen.mark(data)))
                 hits += len(lines)
                 out.append(f"{shown}\n" + "\n".join(lines))
                 size += len(out[-1])
@@ -300,42 +294,114 @@ def search_files(mounts: list[dict[str, Any]], args: dict[str, Any], page: int) 
                     break
         if stopped:
             break
-    return "\n\n".join([*out, stopped] if stopped else out) or "Found nowhere."
+    return ToolResult("\n\n".join([*out, stopped] if stopped else out) or "Found nowhere.", data={"seen": looked} if looked else None)
 
 
-def planned(mounts: list[dict[str, Any]], tool: str, args: dict[str, Any]) -> tuple[Place, bytes | None, str, str]:
-    """What a write or edit comes to: where, the file as it is, its text and the new text. Nothing is changed yet."""
-    place = resolve(mounts, args.get("path"))
+@dataclass(frozen=True)
+class Change:
+    """What becomes of one file. Nothing has happened yet."""
+
+    place: Place
+    old: bytes | None  # None: there is no such file.
+    before: str
+    after: str | None  # None: it goes.
+    came_from: Place | None = None  # It is moved as well.
+
+    @property
+    def places(self) -> list[Place]:
+        return [self.place, *([self.came_from] if self.came_from else [])]
+
+
+def planned(mounts: list[dict[str, Any]], tool: str, args: dict[str, Any], context: list[Any]) -> list[Change]:
+    """What a write, an edit or a patch comes to. All of it is checked here, so that it happens whole or not at all."""
+    known = seen.known(context)
+    if tool != "patch":
+        place = resolve(mounts, args.get("path"))
+        old, before = _there(place, new=tool == "write")
+        if tool == "write":
+            if not isinstance(after := args.get("text"), str):
+                raise ToolError("text must be the whole new text of the file.")
+            _must_know(place, old, before, known, whole=True)
+        else:
+            find, replace = args.get("find"), args.get("replace")
+            if not isinstance(find, str) or not find or not isinstance(replace, str):
+                raise ToolError("find and replace must be texts, and find cannot be empty.")
+            _must_know(place, old, before, known)
+            find, count = find.replace("\r\n", "\n"), before.count(find.replace("\r\n", "\n"))
+            if not count:
+                raise ToolError(f"This text is not in {place.shown}. It must be exactly as in the file, spaces too, without the line numbers.")
+            if count > 1 and args.get("all") is not True:
+                raise ToolError(f"This text is in {place.shown} {count} times. Give more of what is around it, or set all to true.")
+            after = before.replace(find, replace)
+        return [_change(place, old, before, after)]
+    try:
+        steps, out, taken = patch.parse(args.get("patch")), [], set()
+        for step in steps:
+            place = resolve(mounts, step.path)
+            old, before = _there(place, new=step.kind == "add")
+            target = resolve(mounts, step.to) if step.to else place
+            for p in {place.path, target.path}:
+                if p in taken:
+                    raise ToolError(f"{step.path} is in this patch more than once. Put all its hunks in one part.")
+                taken.add(p)
+            if step.kind == "add" and old is not None:
+                raise ToolError(f"There is a file {place.shown} already. Change it with *** Update File:.")
+            if target is not place and (target.path.exists() or not target.below):
+                raise ToolError(f"There is something at {target.shown} already.")
+            if step.kind != "add":
+                _must_know(place, old, before, known)
+            if step.kind == "delete":
+                out.append(Change(place, old, before, None))
+            elif target is not place:
+                out.append(Change(target, old, before, patch.apply(before, step), place))
+            else:
+                out.append(_change(place, old, before, step.text if step.kind == "add" else patch.apply(before, step)))
+    except patch.PatchError as error:
+        raise ToolError(f"{error}\nNothing was changed.") from None
+    if len({c.place.mount["id"] for c in out} | {c.came_from.mount["id"] for c in out if c.came_from}) > 1:
+        raise ToolError("All files of one patch must be in the same mount. Make one patch for each.")
+    return out
+
+
+def _there(place: Place, new: bool) -> tuple[bytes | None, str]:
     if not place.below or place.path.is_dir():
         raise ToolError(f"{place.shown} is a folder.")
-    there = place.path.exists()
-    old = _bytes(place) if there else None
-    before = decode(old) if old is not None else ""
-    if before is None:
+    if not place.path.exists():
+        if not new:
+            raise ToolError(f"There is no file {place.shown}.")
+        return None, ""
+    old = _bytes(place)
+    if (before := decode(old)) is None:
         raise ToolError(f"{place.shown} is not a text file.")
-    if tool == "write":
-        text = args.get("text")
-        if not isinstance(text, str):
-            raise ToolError("text must be the whole new text of the file.")
-        after = text
-    else:
-        if not there:
-            raise ToolError(f"There is no file {place.shown}. Make it with write.")
-        find, replace = args.get("find"), args.get("replace")
-        if not isinstance(find, str) or not find or not isinstance(replace, str):
-            raise ToolError("find and replace must be texts, and find cannot be empty.")
-        find, count = find.replace("\r\n", "\n"), before.count(find.replace("\r\n", "\n"))
-        if not count:
-            raise ToolError(f"This text is not in {place.shown}. It must be exactly as in the file, spaces too, without the line numbers.")
-        if count > 1 and args.get("all") is not True:
-            raise ToolError(f"This text is in {place.shown} {count} times. Give more of what is around it, or set all to true.")
-        after = before.replace(find, replace)
+    return old, before
+
+
+def _change(place: Place, old: bytes | None, before: str, after: str) -> Change:
     after = after.replace("\r\n", "\n")
     if len(after) > FILE_LIMIT:
         raise ToolError("The new text is too long.")
-    if there and after == before:
-        raise ToolError("Nothing would change.")
-    return place, old, before, after
+    if old is not None and after == before:
+        raise ToolError(f"Nothing would change in {place.shown}.")
+    return Change(place, old, before, after)
+
+
+def _must_know(place: Place, old: bytes | None, before: str, known: dict[str, seen.Known], whole: bool = False) -> None:
+    """The model may only change what it has seen as it is now."""
+    if old is None:
+        return
+    has, now = known.get(seen.name(place.path)), seen.mark(old)
+    if not has:
+        raise ToolError(f"You have not read {place.shown}, or can no longer see what you read. Read it first, then change it.")
+    if has.mark != now[:16]:
+        was = seen.text_of(has.mark)
+        diff = difference(was, before, place.shown) if was is not None else ""
+        if not diff or len(diff) > 6000:
+            raise ToolError(f"{place.shown} is not as you last saw it: something else changed it. Read it again before you change it.")
+        seen.remember(now, before)
+        raise ToolError(f"{place.shown} is not as you last saw it: something else changed it. Nothing was written. This is what changed:\n\n{diff}\n\nMake your change again so that it keeps this.",
+                        data={"seen": [seen.became(place.path, has.mark, now)]})
+    if whole and not has.whole:
+        raise ToolError(f"You have only seen a part of {place.shown}, and write replaces all of it. Change that part with patch or edit, or read the rest first.")
 
 
 def difference(before: str, after: str, name: str) -> str:
@@ -345,28 +411,72 @@ def difference(before: str, after: str, name: str) -> str:
     return "\n".join(lines[:2000]) + (f"\n[{len(lines) - 2000:,} more lines]" if len(lines) > 2000 else "")
 
 
+def differences(changes: list[Change]) -> str:
+    """For the user. With several files, each has a line with its name."""
+    out = []
+    for c in changes:
+        if len(changes) > 1 or c.came_from or c.after is None:
+            out.append(f"=== {c.place.shown}" + (f" (was {c.came_from.shown})" if c.came_from else " (deleted)" if c.after is None else " (new)" if c.old is None else ""))
+        if c.after is None:
+            out += [f"-{line}" for line in c.before.removesuffix("\n").split("\n")[:2000]]
+        elif c.after != c.before:
+            out.append(difference(c.before, c.after, c.place.shown))
+    return "\n".join(out)
+
+
+def names(changes: list[Change]) -> str:
+    return changes[0].place.shown if len(changes) == 1 else f"{len(changes)} files"
+
+
+def _marks(changes: list[Change]) -> dict[str, str]:
+    return {str((c.came_from or c.place).path): seen.mark(c.old) for c in changes}
+
+
 _written: dict[Path, str] = {}  # What the model left in each file, as a hash.
 
 
-def write_file(mounts: list[dict[str, Any]], tool: str, args: dict[str, Any], seen: str | None) -> ToolResult:
-    place, old, before, after = planned(mounts, tool, args)
-    # Several edits of one file can be asked about together. Those before this one are no surprise.
-    if seen is not None and seen != f"{place.path}\n{_mark(old)}" and not (tool == "edit" and seen.startswith(f"{place.path}\n") and _written.get(place.path) == _mark(old)):
-        raise ToolError(f"{place.shown} was changed by something else while the user looked at this. Read it again.")
-    place.path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = place.path.with_name(f".{place.path.name}.{os.getpid()}.tmp")
+def write_changes(changes: list[Change], asked: dict[str, str] | None, tool: str) -> ToolResult:
+    """Blocking, and under `undo.writing`. `asked` is what the files were when the user was asked."""
+    new = [None if c.after is None else _encoded(c.old, c.after) for c in changes]
+    for c in changes:
+        path, now = (c.came_from or c.place).path, seen.mark(c.old)
+        # Several edits of one file can be asked about together. Those before this one are no surprise.
+        if asked is not None and asked.get(str(path)) != now and not (tool != "write" and str(path) in asked and _written.get(path) == now):
+            raise ToolError(f"{c.place.shown} was changed by something else while the user looked at this. Read it again.")
+    first: dict[str, bytes | None] = {}
+    after: dict[str, bytes | None] = {}
+    for c, data in zip(changes, new):
+        if c.came_from:
+            first[str(c.came_from.path)], after[str(c.came_from.path)] = c.old, None
+            first[str(c.place.path)] = None
+        else:
+            first[str(c.place.path)] = c.old
+        after[str(c.place.path)] = data
     try:
-        temporary.write_bytes(new := _encoded(old, after))
-        if old is not None:
-            shutil.copymode(place.path, temporary)
-        os.replace(temporary, place.path)  # Whole or not at all.
-        _written[place.path] = _mark(new)
+        undo.write_all(first, after)
     except OSError as error:
-        temporary.unlink(missing_ok=True)
-        raise ToolError(f"{place.shown} could not be written: {error.strerror or error}") from None
-    diff = difference(before, after, place.shown)
-    added, gone = (sum(line.startswith(s) for line in diff.split("\n")) for s in "+-")
-    return ToolResult(f"{'Changed' if old is not None else 'Created'} {place.shown}: lines added: {added}, removed: {gone}.", data={"diff": diff, "path": place.shown})
+        raise ToolError(f"{names(changes)} could not be written: {error.strerror or error}. Nothing was changed.") from None
+    told, knows = [], []
+    for c, data in zip(changes, new):
+        now = seen.mark(data)
+        _written[c.place.path] = now
+        if c.after is None:
+            told.append(f"Deleted {c.place.shown}.")
+            continue
+        seen.remember(now, c.after)
+        knows.append(seen.wrote(c.place.path, now) if tool == "write" or c.old is None else seen.became(c.place.path, seen.mark(c.old), now))
+        if c.came_from:  # Known under its old name until now.
+            knows.append(seen.found(c.place.path, now))
+        lines = difference(c.before, c.after, c.place.shown).split("\n")
+        added, gone = (sum(line.startswith(s) for line in lines) for s in "+-")
+        told.append(f"{f'Moved {c.came_from.shown} to' if c.came_from else 'Changed' if c.old is not None else 'Created'} {c.place.shown}: lines added: {added}, removed: {gone}.")
+    return ToolResult("\n".join(told), data={"diff": differences(changes), "path": names(changes), "seen": knows})
+
+
+def write_file(mounts: list[dict[str, Any]], tool: str, args: dict[str, Any], asked: dict[str, str] | None, context: list[Any] = ()) -> ToolResult:
+    """Without keeping anything to go back with."""
+    with undo.writing:
+        return write_changes(planned(mounts, tool, args, list(context)), asked, tool)
 
 
 # --- commands -------------------------------------------------------------
@@ -447,12 +557,39 @@ async def run_command(place: Place, text: str, seconds: int) -> ToolResult:
 
 # --- the source -----------------------------------------------------------
 
+PATCH = """Change one or several files, all of them or none. Read them first. Format:
+*** Begin Patch
+*** Update File: Project/src/main.py
+@@ def hello():
+ a line that stays, with a space before it
+-a line that goes
++a line that comes
+*** Add File: Project/new.txt
++every line of it
+*** Delete File: Project/old.txt
+*** End Patch
+Give two or three lines that stay around each change, exactly as in the file, without line numbers. @@ and a line above the change are only needed when the same lines are there several times. To rename: *** Move to: Project/new_name.py right below *** Update File."""
+
+
+def _why_ask(command: str) -> str | None:
+    """The Execute flag of a mount is the user's yes to commands, but not to these."""
+    return "It is very long." if len(command) > LONGEST else risky(command)
+
+
+def _first_path(args: dict[str, Any]) -> str:
+    try:
+        return patch.parse(args.get("patch"))[0].path
+    except patch.PatchError as error:
+        raise ToolError(f"{error}\nNothing was changed.") from None
+
+
 class Files:
     id, title = ID, "Files in mounts"
     patient = True  # It keeps its own time.
 
     def __init__(self, db: Database):
         self.db = db
+        self.changing = asyncio.Lock()
 
     def tools(self) -> list[Tool]:
         path = {"type": "string", "description": "Such as Project/src/main.py. It starts with the name of a mount, or is a full path. The user is asked about folders that are not open to this chat."}
@@ -464,12 +601,13 @@ class Files:
                 "path": path, "from_line": {"type": "integer"}, "lines": {"type": "integer"}}}, free=True),
             Tool(ID, "search", "Find text in the files of the mounts. Gives file, line number and line.", {"type": "object", "required": ["text"], "properties": {
                 "text": {"type": "string"}, "path": where, "name": {"type": "string", "description": "Only in files with names like this, such as *.ts"}, "pattern": {"type": "boolean", "description": "text is a regular expression"}}}, free=True),
-            Tool(ID, "write", "Make a text file, or replace all of one. To change a part, use edit. The user sees the difference first.", {"type": "object", "required": ["path", "text"], "properties": {
-                "path": path, "text": {"type": "string", "description": "The whole text"}}}),
-            Tool(ID, "edit", "Replace a text in a file. Read the file first. The user sees the difference first.", {"type": "object", "required": ["path", "find", "replace"], "properties": {
-                "path": path, "find": {"type": "string", "description": "Exactly as in the file, and only there once"}, "replace": {"type": "string"}, "all": {"type": "boolean", "description": "Replace it everywhere in the file"}}}),
-            Tool(ID, "run", f"Run a command in {shell()[1]} on the user's computer, who is always asked first. It gets no input. Use the other tools to read and change files.", {"type": "object", "required": ["command"], "properties": {
-                "command": {"type": "string"}, "path": {"type": "string", "description": "The folder it runs in. Default: the first mount."}, "seconds": {"type": "integer", "description": f"When to stop it. Default {RUN_SECONDS}, at most {RUN_MOST}."}}}),
+            Tool(ID, "write", "Make a text file, or replace all of one. To change a part, use edit or patch. Read a file before you replace it.", {"type": "object", "required": ["path", "text"], "properties": {
+                "path": path, "text": {"type": "string", "description": "The whole text"}}}, free=True),
+            Tool(ID, "edit", "Replace a text in a file. Read the file first.", {"type": "object", "required": ["path", "find", "replace"], "properties": {
+                "path": path, "find": {"type": "string", "description": "Exactly as in the file, and only there once"}, "replace": {"type": "string"}, "all": {"type": "boolean", "description": "Replace it everywhere in the file"}}}, free=True),
+            Tool(ID, "patch", PATCH, {"type": "object", "required": ["patch"], "properties": {"patch": {"type": "string"}}}, free=True),
+            Tool(ID, "run", f"Run a command in {shell()[1]} on the user's computer. It gets no input. Use the other tools to read and change files.", {"type": "object", "required": ["command"], "properties": {
+                "command": {"type": "string"}, "path": {"type": "string", "description": "The folder it runs in. Default: the first mount."}, "seconds": {"type": "integer", "description": f"When to stop it. Default {RUN_SECONDS}, at most {RUN_MOST}."}}}, free=True),
         ]
 
     def notes(self) -> str:
@@ -486,14 +624,14 @@ class Files:
 
     @staticmethod
     def _look(mounts: list[dict[str, Any]], call: Call) -> tuple[list[dict[str, Any]], dict[str, Any] | None, str]:
-        needs, path = NEEDS[call.tool], call.args.get("path")
+        needs, path = NEEDS[call.tool], call.args.get("path") if call.tool != "patch" else _first_path(call.args)
         # The folder is looked up again: a link in its place would lead elsewhere.
         there = [m for m in mounts if os.path.normcase(os.path.realpath(m["path"])) == os.path.normcase(m["path"]) and os.path.isdir(m["path"])]
         if path and (other := _other_folder(there, call.tool, path)):
             there.append(workspaces.own_folder(there, other))
         if not there:
             raise ToolError("The mounts of this workspace are not there right now." if mounts else "This workspace has no mounts.")
-        if path or call.tool in ("run", "write", "edit"):
+        if path or call.tool in ("run", *CHANGES):
             asked = resolve(there, path or there[0]["name"]).mount
         elif len(there) == 1:
             asked = there[0]
@@ -509,8 +647,8 @@ class Files:
         ask = await self._ask(mounts, call)
         if not closed:
             return ask
-        place = await asyncio.to_thread(resolve, mounts, call.args.get("path") or closed["name"])
-        if call.tool != "write" and not place.path.exists():
+        place = await asyncio.to_thread(resolve, mounts, (call.args.get("path") if call.tool != "patch" else _first_path(call.args)) or closed["name"])
+        if call.tool not in ("write", "patch") and not place.path.exists():
             raise ToolError(f"There is nothing at {place.shown}.")  # Nobody is asked for nothing.
         may = " and ".join(FLAGS[f] for f in missing)
         child = (await self.db.run(store.get_chat, call.chat_id))["parent_id"]  # An agent only has what its chat has.
@@ -525,13 +663,16 @@ class Files:
     async def _ask(self, mounts: list[dict[str, Any]], call: Call) -> Ask | None:
         if call.tool == "run":
             place, text, _ = self._run_args(mounts, call.args)
-            return Ask("Run this command? It can do everything on this computer that you can, not only in this folder.", kind="command", details=[place.path.as_posix()], code=text, keep={"cwd": str(place.path)}, always=False, auto=True)
-        if call.tool in ("write", "edit"):
-            place, old, before, after = await asyncio.to_thread(planned, mounts, call.tool, call.args)
-            careful = _live(place) or _secret(place)
-            text = f"{'Change' if old is not None else 'Create'} {place.shown}?" + (" Other programs may run or trust what is in this file." if careful else "")
-            keep = {"seen": f"{place.path}\n{_mark(old)}"}
-            return Ask(text, kind="change", details=[place.path.as_posix()], diff=await asyncio.to_thread(difference, before, after, place.shown), keep=keep, always=not careful, needed=careful, auto=not careful)
+            why = _why_ask(text)
+            return Ask(f"Run this command? {f'{why} ' if why else ''}It can do everything on this computer that you can, not only in this folder.",
+                       kind="command", details=[place.path.as_posix()], code=text, keep={"cwd": str(place.path)}, always=not why, needed=bool(why), auto=True)
+        if call.tool in CHANGES:
+            changes = await asyncio.to_thread(planned, mounts, call.tool, call.args, call.context)
+            careful, gone = any(_live(p) or _secret(p) for c in changes for p in c.places), [c for c in changes if c.after is None]
+            verb = "Delete" if len(gone) == len(changes) else "Create" if all(c.old is None for c in changes) else "Move" if all(c.came_from for c in changes) else "Change"
+            text = f"{verb} {names(changes)}?" + (f" {len(gone)} of them would be deleted." if gone and len(changes) > len(gone) else "") + (" Other programs may run or trust what is in this file." if careful else "")
+            # A file that goes is asked about each time: there may be no way back.
+            return Ask(text, kind="change", details=[c.place.path.as_posix() for c in changes], diff=await asyncio.to_thread(differences, changes), keep={"seen": _marks(changes)}, always=not careful and not gone, needed=careful or bool(gone), auto=not careful and not gone)
         if call.tool in ("read", "search") and call.args.get("path") and _secret(place := await asyncio.to_thread(resolve, mounts, call.args["path"])):
             return Ask("Files like this often hold passwords or keys. The model would see what is in it.", details=[place.path.as_posix()], always=False, keep={"secret": str(place.path)})
         return None
@@ -561,18 +702,40 @@ class Files:
         page = (await self.db.run(store.settings_for, call.chat_id))["tool_result_limit"]
         if call.tool == "run":
             place, text, seconds = self._run_args(mounts, args)
-            if not call.ask or call.ask["keep"].get("cwd") != str(place.path):
+            if call.ask["keep"].get("cwd") != str(place.path) if call.ask else _why_ask(text):
                 raise ToolError("The user was not asked about this command.")
             return await run_command(place, text, seconds)
-        if call.tool in ("write", "edit"):
-            if not call.ask and (_live(place := await asyncio.to_thread(resolve, mounts, args.get("path"))) or _secret(place)):
-                raise ToolError("The user was not asked about this file.")
-            return await asyncio.to_thread(write_file, mounts, call.tool, args, call.ask["keep"]["seen"] if call.ask else None)
+        if call.tool in CHANGES:
+            return await self._change(mounts, call)
         if call.tool == "list":
             return ToolResult(await asyncio.to_thread(list_files, mounts, args))
         if args.get("path") and _secret(place := await asyncio.to_thread(resolve, mounts, args["path"])) and (not call.ask or call.ask["keep"].get("secret") != str(place.path)):
             raise ToolError("The user was not asked about this file.")
-        return ToolResult(await asyncio.to_thread(read_file if call.tool == "read" else search_files, mounts, args, page))
+        return await asyncio.to_thread(read_file if call.tool == "read" else search_files, mounts, args, page)
+
+    async def _change(self, mounts: list[dict[str, Any]], call: Call) -> ToolResult:
+        settings = await self.db.run(store.settings_for, call.chat_id)
+        async with self.changing:
+            changes = await asyncio.to_thread(planned, mounts, call.tool, call.args, call.context)
+            if not call.ask and any(c.after is None or _live(p) or _secret(p) for c in changes for p in c.places):
+                raise ToolError("The user was not asked about this file.")
+            rows: list[int] = []
+            if settings["undo_files"] and call.message_id:
+                # Written down first, so that there is no change without a way back.
+                done = [undo.Done(str(c.place.path), c.place.shown, c.old, None if c.after is None else _encoded(c.old, c.after), str(c.came_from.path) if c.came_from else "") for c in changes]
+                kept = await asyncio.to_thread(undo.prepare, done, seen.mark)
+                rows = await self.db.run(undo.keep, call.chat_id, call.message_id, call.call_id, kept, settings["undo_mb"] * 1_000_000)
+            try:
+                return await asyncio.to_thread(self._write, changes, call)
+            except BaseException:
+                if rows:
+                    await self.db.run(undo.forget, rows)
+                raise
+
+    @staticmethod
+    def _write(changes: list[Change], call: Call) -> ToolResult:
+        with undo.writing:
+            return write_changes(changes, call.ask["keep"].get("seen") if call.ask else None, call.tool)
 
 
 class _InChat:
@@ -593,5 +756,5 @@ class _InChat:
         if not self.mounts:
             return ""
         shown = [m for m in self.mounts if not os.path.isabs(m["id"])]
-        return "Mounts: folders of the user's computer that belong to this workspace. Paths start with their names. Look at the files before you say what is in them. The user is asked by the app when you use a folder that is not open to this chat.\n" + "\n".join(
+        return "Mounts: folders of the user's computer that belong to this workspace. Paths start with their names. Look at the files before you say what is in them. What you may do in each is up to the user. The app asks them about the rest by itself.\n" + "\n".join(
             f"- {m['name']}{' (this chat belongs to it)' if m['id'] == self.home else ''}: {Path(m['path']).as_posix()}" for m in shown)

@@ -37,15 +37,17 @@ export function Dialog({ title, onClose, children, wide, className = "" }: {
   );
 }
 
-export type ConfirmRequest = { title: string; text: string; action: string; safe?: boolean; run: () => void };
+export type ConfirmRequest = { title: string; text: string; action: string; safe?: boolean; /** Something more to do with it, off at first. */ check?: { label: string; hint: string }; run: (checked: boolean) => void };
 
 export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose: () => void }) {
+  const [checked, setChecked] = useState(false);
   return (
     <Dialog title={request.title} onClose={onClose}>
       <p className="confirm-text">{request.text}</p>
+      {request.check && <label className="confirm-check"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} /><span>{request.check.label}<small>{request.check.hint}</small></span></label>}
       <footer>
         <button type="button" autoFocus onClick={onClose}>Cancel</button>
-        <button type="button" className={request.safe ? "primary" : "danger"} onClick={() => { onClose(); request.run(); }}>{request.action}</button>
+        <button type="button" className={request.safe ? "primary" : "danger"} onClick={() => { onClose(); request.run(checked); }}>{request.action}</button>
       </footer>
     </Dialog>
   );
@@ -140,13 +142,7 @@ export function Slider({ label, value, min, max, step = 1, show, onChange }: {
   );
 }
 
-/** An image that opens large. */
+/** An image that opens large: `PictureViewer` takes the click. */
 export function Picture({ src, alt }: { src: string; alt: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" className="picture" title="Open large" onClick={() => setOpen(true)}><img src={src} alt={alt} /></button>
-      {open && <Dialog title={alt} onClose={() => setOpen(false)} wide><img className="large" src={src} alt={alt} /></Dialog>}
-    </>
-  );
+  return <button type="button" className="picture" title="Open large"><img src={src} alt={alt} /></button>;
 }

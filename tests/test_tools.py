@@ -286,6 +286,7 @@ def test_image_tool_in_a_chat(client, tmp_path):
     client.call("PATCH", "/api/settings", {"image_folders": [str(tmp_path / "p")]})
     client.call("PATCH", "/api/servers/images", {"enabled": True})
     chat = client.new_chat()
+    client.call("PUT", "/api/permissions", {"server": "images", "tool": "list_images", "policy": "ask"})
     reply = client.send(chat, "call images__list_images {}", wait=False)
     part = wait_part(client, chat, reply, "approval")
     client.call("POST", f"/api/chats/{chat}/approve", {"call_id": part["call_id"], "decision": "once"})

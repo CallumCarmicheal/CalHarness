@@ -20,7 +20,7 @@ function Picture({ src, alt }: ComponentPropsWithoutRef<"img">) {
     if (!localPath(src)) return setFailed("It could not be loaded.");
     fetch(src).then((r) => r.json()).then((r) => setFailed(r.error), () => setFailed("It could not be loaded."));
   };
-  return <img src={src} alt={alt ?? ""} loading="lazy" onError={onError} />;
+  return <img src={src} alt={alt ?? ""} loading="lazy" tabIndex={0} title="Open large" onError={onError} />;
 }
 
 function DataTable({ children }: ComponentPropsWithoutRef<"table">) {

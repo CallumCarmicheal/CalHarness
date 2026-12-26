@@ -16,7 +16,11 @@ CHARS_PER_TOKEN = 3.7
 
 
 class ToolError(Exception):
-    """A failure the model should be told about."""
+    """A failure the model should be told about. `data` is kept with the call, as `ToolResult.data` is."""
+
+    def __init__(self, text: str = "", data: Any = None):
+        super().__init__(text)
+        self.data = data
 
 
 @dataclass(frozen=True)

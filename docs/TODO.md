@@ -23,7 +23,7 @@ B. How mounts and folders look and behave
 - [x] Hovering shows the path and the number of chats. The same for folders.
 - [x] A browser to choose the directory of a mount: a list of the folders inside, opened step by step.
 
-- [x] Dragging a chat keeps it in its mount. The right-click menu moves it to another mount or unmounts it.
+- [x] Chats and folders are dragged anywhere, also into a mount and out of it (at first only within one; changed at the user's wish).
 - [x] A slider above the chats: sorted by folders, or one list by last use (today, this week, this month, earlier).
 
 C. Auto-approve
@@ -40,20 +40,19 @@ D. Users
 
 E. - [x] The list of key features of an agent harness, below under "Features of an agent harness".
 
-### 8. A patch tool, and no writing over changes the model has not seen (asked for on 26 Dec 2026)
-Today `edit` finds one text and replaces it, and `write` replaces a whole file. The user wants something like `files_apply_patch`, which is nicer for the model, and
-a guard so that it does not write from what it remembers after a file changed.
+### 8. A patch tool, and no writing over changes the model has not seen (built on 26 Dec 2026)
+How it works is in ARCHITECTURE.md, "Changing files".
+- [x] The guard, the patch tool, undo (off by default) and project instructions.
+- [ ] Measure on the real model which form it gets right most often: `patch`, `edit` or `write`. Until then all three are there.
+- [ ] Read Aider's, OpenCode's and Codex's own code for what they do when a hunk does not fit. Only their descriptions were read.
+- [ ] `AGENTS.md` in folders below the top of a mount.
 
-What is there: a file that changes between the question to the user and the write is noticed (`_mark` and `keep.seen` in `files.py`).
-**What is missing:** nothing notices a file that changed after the model *read* it. `edit` only fails if its text is gone, and `write` simply replaces everything.
-- [ ] First look at how others do it safely: the patch format of Codex (`apply_patch`, with context lines instead of line numbers), Claude Code (a file must have been read, and
-      is refused when it changed since), Aider (search and replace blocks, unified diffs, what it does when a block does not fit), OpenCode, Cline, Strata. Write down what each does about: several
-      files in one patch, a hunk that does not fit, loose matching of spaces, line ends and encodings, creating, renaming and deleting files.
-- [ ] Remember per chat the mark of each file as the model last saw it (read, search, its own write). A `write` or patch of a file that is different now, or was never read, is refused, and the answer
-      says what changed so that the model can go on without reading all of it again.
-- [ ] What counts after the chat was compacted, branched, edited or handed to an agent: only what is still in the model's context counts as seen.
-- [ ] `apply_patch`: all or nothing over all files, checked in memory first, shown as one change per file, written through a temporary file, with the same limits as `edit` (mounts, flags, careful files).
-- [ ] Measure on the real model which form it gets right most often before `edit` is replaced or kept beside it.
+### 8b. Import as a dialog of its own (asked for on 26 Dec 2026)
+The icon is done: it no longer looks like the one for export.
+- [ ] A wide dialog that goes step by step: where the chat comes from (LM Studio, or a file exported here), choosing the file (also by dropping it), what comes along, done.
+- [ ] LM Studio: offer its conversations to choose from, not only a file. Its folder is only read when the user asks for that.
+- [ ] A chat exported as **Markdown** can be imported too. Today only JSON can. Thoughts, tool calls and other versions are not all in the Markdown, so the dialog says what is missing.
+- [ ] The choosing of messages, thoughts and tool calls is the one that is there for LM Studio (`Picker` in `ImportDialog.tsx`), for every source.
 
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in
@@ -88,9 +87,9 @@ What programs of this kind usually have, and how far this one is. **Bold** is wh
 | Plan of steps, questions to the user, sub-agents, chats that reach each other | There |
 | Compaction, pins, message queue, branches, "What the model sees" | There |
 | Skills | Partly: a Knowledge Base takes SKILL.md files. No scripts, and none that come with a project |
-| **Patch tool and a guard against stale writes** | Section 8 |
-| **Undo of file changes**: a copy of each file before the model changes it, and "back to this message" for files as well as text | Missing. Commands can change files unseen, so it can only promise what went through its own tools |
-| **Project instructions**: read `AGENTS.md` (or `CLAUDE.md`) of the mount a chat is in, shown in "What the model sees" | Missing. It has to be read once per chat, or it costs the prompt cache |
+| **Patch tool and a guard against stale writes** | Built, see ARCHITECTURE.md "Changing files" |
+| **Undo of file changes** | Built, off by default. Only for the app's own file tools: what a command changes is not covered |
+| **Project instructions** (`AGENTS.md` or `CLAUDE.md` of the mount) | Built. Only at the top of a mount |
 | **Plan first**: a mode in which nothing can be changed until the user accepts a plan | Missing. The flags of a chat can already be set to read only by hand |
 | **Commands in the background**: start, look at the output, stop | Missing. A command holds the turn until it ends or its time is up |
 | Sandbox for commands | Missing. A command can do what the user can. On Windows: a restricted account, a container or WSL. This also decides how far auto-approve can go |

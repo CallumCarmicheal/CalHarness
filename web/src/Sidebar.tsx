@@ -38,7 +38,7 @@ export function chatAge(at: number): string {
 export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onKeep, onSettings, onRetitle, onExport, connection, onMonitor, grouped, models, workspaces, workspace, places }: {
   workspaces: Workspace[]; workspace: Workspace | undefined;
   places: {
-    choose: (workspace: string) => void; make: () => void; settings: () => void; /** To choose a folder of this computer. */ mount: () => void; explore: (mount: Mount) => void; copyPath: (mount: Mount) => void; renameMount: (mount: Mount) => void; unmount: (mount: Mount) => void; share: (kind: "workspace" | "folder" | "chat", id: string, name: string) => void; lock: () => void; /** Takes a chat out of its mount. */ unmountChat: (chat: Chat) => void; move: (chat: Chat, where: Where) => void; moveTo: (chat: Chat) => void; newChat: (where: Where) => void;
+    choose: (workspace: string) => void; make: () => void; settings: () => void; /** To choose a folder of this computer. */ mount: () => void; explore: (mount: Mount) => void; copyPath: (mount: Mount) => void; renameMount: (mount: Mount) => void; unmount: (mount: Mount) => void; share: (kind: "workspace" | "folder" | "chat", id: string, name: string) => void; lock: () => void; /** Takes a chat out of its mount. */ unmountChat: (chat: Chat) => void; move: (chat: Chat, where: Where) => void; moveFolder: (folder: ChatFolder, where: Where) => void; moveFolderTo: (folder: ChatFolder) => void; moveTo: (chat: Chat) => void; newChat: (where: Where) => void;
     addFolder: (where: Where) => void; rename: (folder: ChatFolder) => void; remove: (folder: ChatFolder) => void;
   };
   models: Model[]; chats: Chat[]; current: string | null; onOpen: (id: string, messageId?: string) => void; onNew: () => void;
@@ -59,9 +59,16 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
   const picker = useRef<HTMLInputElement>(null);
   const [closed, setClosed] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("closed-places") ?? "[]"); } catch { return []; } });
   useEffect(() => localStorage.setItem("closed-places", JSON.stringify(closed)), [closed]);
-  /** The place a chat is held over, and that chat. */
+  const fold = (id: string) => setClosed((old) => (old.includes(id) ? old.filter((c) => c !== id) : [...old, id]));
+  /** What is dragged, and the place it is held over. */
   const [over, setOver] = useState("");
-  const [held, setHeld] = useState<Chat | null>(null);
+  const [held, setHeld] = useState<{ chat: Chat } | { folder: ChatFolder } | null>(null);
+  // Resting on a folded place opens it, to reach what is inside.
+  useEffect(() => {
+    if (!held || !closed.includes(over)) return;
+    const timer = setTimeout(() => setClosed((old) => old.filter((c) => c !== over)), 700);
+    return () => clearTimeout(timer);
+  }, [held, over, closed]);
   const [view, setView] = useState<"places" | "recent">(() => (localStorage.getItem("chat-list") === "recent" ? "recent" : "places"));
   useEffect(() => localStorage.setItem("chat-list", view), [view]);
   const here = useMemo(() => chats.filter((c) => c.workspace_id === workspace?.id || !workspaces.some((w) => w.id === c.workspace_id)), [chats, workspace?.id, workspaces]);
@@ -81,9 +88,13 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
     setRenaming(null);
     if (value.trim() && value.trim() !== chat.title) onRename(chat, value.trim());
   };
+  const lift = (what: { chat: Chat } | { folder: ChatFolder }, id: string) => ({
+    onDragStart: (e: React.DragEvent) => { hideCard(); setTimeout(() => setHeld(what)); e.dataTransfer.setData("application/x-calharness", id); e.dataTransfer.effectAllowed = "move"; },
+    onDragEnd: () => { setHeld(null); setOver(""); },
+  });
   const row = ({ chat, inner }: { chat: Chat; inner: boolean }, deep = 0, drop: object = {}) => (
           <li key={chat.id} className={`${chat.id === current ? "current" : ""} ${inner ? "agent" : ""} ${deep ? "in-place" : ""}`} style={deep ? { marginLeft: deep * 14 + (inner ? 16 : 0) } : undefined} {...cardOf(chat)} {...drop}
-            draggable={!inner && atLeast(chat.level, "full") && view === "places" && renaming !== chat.id} onDragEnd={() => { setHeld(null); setOver(""); }} onDragStart={(e) => { hideCard(); setTimeout(() => setHeld(chat)); e.dataTransfer.setData("application/x-chat", chat.id); e.dataTransfer.effectAllowed = "move"; }} onContextMenu={(e) => { hideCard(); openMenu(e, [
+            draggable={!inner && atLeast(chat.level, "full") && view === "places" && renaming !== chat.id} {...lift({ chat }, chat.id)} onContextMenu={(e) => { hideCard(); openMenu(e, [
             { label: "Open", icon: "chats", onSelect: () => onOpen(chat.id) },
             ...(!atLeast(chat.level, "full") ? [] : [chat.temporary ? { label: "Keep this chat", icon: "save" as const, onSelect: () => onKeep(chat) } : { label: chat.pinned ? "Unpin" : "Pin", icon: "pin" as const, onSelect: () => onPin(chat) },
             "line" as const,
@@ -126,65 +137,105 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
             )}
           </li>
   );
-  /** Dragging only sorts a chat within its mount, or among those in none. What it can do in a folder never changes by a slip of the hand. */
-  const takes = (where: Where) => !!held && (where.mount_id ?? null) === (workspace?.mounts.some((m) => m.id === held.mount_id) ? held.mount_id : null);
+  const mayPut = (where: Where) => (where.folder_id ? atLeast(workspace?.folders.find((f) => f.id === where.folder_id)?.level, "full") : whole);
+  /** Everything goes everywhere, but a folder not into itself. */
+  const takes = (where: Where) => {
+    if (!held || !mayPut(where)) return false;
+    if ("folder" in held) for (let id = where.folder_id; id; id = workspace?.folders.find((f) => f.id === id)?.parent_id) if (id === held.folder.id) return false;
+    return true;
+  };
   const target = (key: string, where: Where) => ({
     onDragOver: (e: React.DragEvent) => { if (takes(where)) { e.preventDefault(); if (over !== key) setOver(key); } },
     onDragLeave: () => setOver(""),
     onDrop: (e: React.DragEvent) => {
       setOver("");
-      const chat = chats.find((c) => c.id === e.dataTransfer.getData("application/x-chat"));
-      if (chat && takes(where)) { e.preventDefault(); setHeld(null); if ((chat.folder_id ?? null) !== (where.folder_id ?? null)) places.move(chat, { workspace_id: workspace?.id, ...where }); }
+      if (!held || !takes(where)) return;
+      e.preventDefault();
+      setHeld(null);
+      const to = { workspace_id: workspace?.id, mount_id: where.mount_id ?? null, folder_id: where.folder_id ?? null };
+      if ("chat" in held) { if (held.chat.folder_id !== to.folder_id || held.chat.mount_id !== to.mount_id) places.move(held.chat, to); }
+      else if (held.folder.parent_id !== to.folder_id || held.folder.mount_id !== to.mount_id) places.moveFolder(held.folder, to);
     },
   });
   /** Of a place and all folders in it, without agents. */
   const countIn = (id: string): number => (at.get(id) ?? []).filter((r) => !r.inner).length
     + (workspace?.folders ?? []).filter((f) => (f.parent_id ?? f.mount_id) === id).reduce((n, f) => n + countIn(f.id), 0);
-  const heading = (id: string, name: string, icon: "folder" | "disk", deep: number, where: Where, menu: MenuItem[], path?: string) => {
-    const open = !closed.includes(id), may = icon === "disk" ? whole : atLeast(workspace?.folders.find((f) => f.id === id)?.level, "full");
+  const adds = (where: Where): MenuItem[] => [
+    { label: "New chat", icon: "compose", onSelect: () => places.newChat(where) },
+    { label: "New folder", icon: "folder", onSelect: () => places.addFolder(where) },
+  ];
+  const plus = (name: string, items: MenuItem[]) => <IconButton icon="plus" size={14} label={name} aria-haspopup="menu" onClick={(e) => openMenu(e, items, name)} />;
+  const folderRow = (f: ChatFolder, deep: number, where: Where) => {
+    const open = !closed.includes(f.id), may = atLeast(f.level, "full"), count = countIn(f.id);
+    const menu: MenuItem[] = [...(may ? [...adds(where), "line" as const] : []),
+      ...(may ? [{ label: "Rename", icon: "edit" as const, onSelect: () => places.rename(f) }, { label: "Move to…", icon: "forward" as const, onSelect: () => places.moveFolderTo(f) }] : []),
+      ...(!me.alone && own ? [{ label: "Share…", icon: "user" as const, onSelect: () => places.share("folder", f.id, f.name) }] : []),
+      ...(may ? ["line" as const, { label: "Remove the folder", icon: "trash" as const, danger: true, onSelect: () => places.remove(f) }] : [])];
     return (
-      <li key={id} className={`place ${over === id ? "over" : ""} ${held && !takes(where) ? "closed-to" : ""}`} style={{ marginLeft: deep * 14 }} {...target(id, where)} {...cardOf({ id })} onContextMenu={(e) => { hideCard(); openMenu(e, [...(may ? [{ label: "New chat here", icon: "compose" as const, onSelect: () => places.newChat(where) }, { label: "New folder in it", icon: "folder" as const, onSelect: () => places.addFolder(where) }, "line" as const] : []), ...menu]); }}>
-        <button type="button" className="chat-link" aria-expanded={open} aria-label={name} aria-describedby={card?.id === id ? "chat-card" : undefined} onClick={() => setClosed(open ? [...closed, id] : closed.filter((c) => c !== id))}>
-          <Icon name={open ? "down" : "right"} size={12} /><Icon name={icon} size={15} /><span>{name}{path && <small><bdi>{path}</bdi></small>}</span></button>
-        {!!countIn(id) && <span className="place-count">{countIn(id)}</span>}
-        {may && <span className="chat-tools"><IconButton icon="plus" size={14} label={`New chat in ${name}`} onClick={() => places.newChat(where)} /></span>}
+      <li key={f.id} className={`place ${over === f.id ? "over" : ""} ${held && !takes(where) ? "closed-to" : ""}`} style={{ marginLeft: deep * 14 }} draggable={may} {...lift({ folder: f }, f.id)} {...target(f.id, where)} {...cardOf(f)}
+        onContextMenu={(e) => { hideCard(); openMenu(e, menu); }}>
+        <button type="button" className="chat-link" aria-expanded={open} aria-label={f.name} aria-describedby={card?.id === f.id ? "chat-card" : undefined} onClick={() => fold(f.id)}>
+          <Icon name={open ? "down" : "right"} size={12} /><Icon name="folder" size={15} /><span>{f.name}</span></button>
+        {!!count && <span className="place-count">{count}</span>}
+        {may && <span className="chat-tools">{plus(`Add to ${f.name}`, adds(where))}</span>}
       </li>
     );
   };
-  const folders = (mount: string | null, parent: string | null, deep: number): ReactNode[] => (workspace?.folders ?? []).filter((f) => f.mount_id === mount && f.parent_id === parent).sort((a, b) => a.name.localeCompare(b.name)).flatMap((f) => [
-    heading(f.id, f.name, "folder", deep, { mount_id: mount, folder_id: f.id }, [
-      ...(atLeast(f.level, "full") ? [{ label: "Rename", icon: "edit" as const, onSelect: () => places.rename(f) }, { label: "Remove the folder", icon: "trash" as const, danger: true, onSelect: () => places.remove(f) }] : []),
-      ...(!me.alone && own ? [{ label: "Share…", icon: "user" as const, onSelect: () => places.share("folder", f.id, f.name) }] : [])]),
-    ...(closed.includes(f.id) ? [] : [...folders(mount, f.id, deep + 1), ...(at.get(f.id) ?? []).map((r) => row(r, deep + 1, target(f.id, { mount_id: mount, folder_id: f.id })))]),
-  ]);
-  const mounted = (m: Mount) => (
-    <li key={m.id} className={`mount-box ${held && !takes({ mount_id: m.id }) ? "closed-to" : ""}`}><ul aria-label={`Mount ${m.name}`}>
-      {heading(m.id, m.name, "disk", 0, { mount_id: m.id }, [
-        ...(me.computer ? [{ label: "Open in file explorer", icon: "popOut" as const, onSelect: () => places.explore(m) }] : []),
-        { label: "Copy its path", icon: "copy", onSelect: () => places.copyPath(m) },
-        ...(own && me.computer ? ["line" as const,
-          { label: "Rename", icon: "edit" as const, onSelect: () => places.renameMount(m) },
-          { label: "Access and settings", icon: "gear" as const, onSelect: places.settings },
-          { label: "Take out of the workspace", icon: "trash" as const, danger: true, onSelect: () => places.unmount(m) }] : []),
-      ], m.path)}
-      {!closed.includes(m.id) && [...folders(m.id, null, 1), ...(at.get(m.id) ?? []).map((r) => row(r, 1, target(m.id, { mount_id: m.id })))]}
-    </ul></li>
-  );
+  const folders = (mount: string | null, parent: string | null, deep: number): ReactNode[] => (workspace?.folders ?? []).filter((f) => f.mount_id === mount && f.parent_id === parent).sort((a, b) => a.name.localeCompare(b.name)).flatMap((f) => {
+    const where = { mount_id: mount, folder_id: f.id };
+    return [folderRow(f, deep, where), ...(closed.includes(f.id) ? [] : [...folders(mount, f.id, deep + 1), ...(at.get(f.id) ?? []).map((r) => row(r, deep + 1, target(f.id, where)))])];
+  });
+  /** One part of the list with its name above it. All of them fold. */
+  const section = (key: string, name: string, items: ReactNode[], { mount, add, where, count = 0 }: { mount?: Mount; add?: ReactNode; where?: Where; count?: number } = {}) => {
+    const open = !closed.includes(key);
+    return [
+      <li key={key} className={`group-name ${over === key ? "over" : ""}`} {...(where ? target(key, where) : {})} {...(mount ? { ...cardOf(mount), onContextMenu: (e: React.MouseEvent) => { hideCard(); openMenu(e, mountMenu(mount)); } } : {})}>
+        <button type="button" className="group-fold" aria-expanded={open} aria-describedby={mount && card?.id === mount.id ? "chat-card" : undefined} onClick={() => fold(key)}>
+          {mount && <Icon name="folder" size={14} />}<span>{name}</span><Icon name={open ? "down" : "right"} size={11} /></button>
+        {!open && !!count && <span className="place-count">{count}</span>}
+        {add}
+      </li>,
+      ...(open ? items : []),
+    ];
+  };
+  const mountMenu = (m: Mount): MenuItem[] => [
+    ...(whole ? [...adds({ mount_id: m.id }), "line" as const] : []),
+    ...(me.computer ? [{ label: "Open in file explorer", icon: "popOut" as const, onSelect: () => places.explore(m) }] : []),
+    { label: "Copy its path", icon: "copy", onSelect: () => places.copyPath(m) },
+    ...(own && me.computer ? ["line" as const,
+      { label: "Rename", icon: "edit" as const, onSelect: () => places.renameMount(m) },
+      { label: "Access and settings", icon: "gear" as const, onSelect: places.settings },
+      { label: "Take out of the workspace", icon: "trash" as const, danger: true, onSelect: () => places.unmount(m) }] : []),
+  ];
+  const mounted = (m: Mount) => {
+    const where = { mount_id: m.id }, items = [...folders(m.id, null, 0), ...(at.get(m.id) ?? []).map((r) => row(r, 0, target(m.id, where)))];
+    return section(m.id, m.name, items.length ? items : [<li key={`${m.id}-empty`} className="nothing" {...target(m.id, where)}>{held ? "Drop it here" : "Nothing here yet"}</li>],
+      { mount: m, where, count: countIn(m.id), add: whole && plus(`Add to ${m.name}`, adds(where)) });
+  };
   const loose = at.get("") ?? [], sorted = !!workspace && workspace.mounts.length + workspace.folders.length > 0;
-  const looseName = (name: string, key: string) => <li key={key} className={`group-name ${over === key ? "over" : ""}`} {...(sorted ? target(key, {}) : {})}>{name}</li>;
+  /** Chats that follow each other under the same name, agents with their chat. */
+  const parts = (list: typeof rows, nameOf: (chat: Chat) => string) => {
+    const found: { name: string; rows: typeof rows }[] = [];
+    for (const r of list) {
+      const name = r.inner && found.length ? found.at(-1)!.name : nameOf(r.chat);
+      if (found.at(-1)?.name === name) found.at(-1)!.rows.push(r); else found.push({ name, rows: [r] });
+    }
+    return found;
+  };
+  const outside = sorted ? {} : undefined;
   return (
     <nav className="sidebar" aria-label="Chats" onContextMenu={(e) => openMenu(e, [
       { label: "New chat", icon: "compose", onSelect: onNew },
       ...(whole ? [{ label: "New folder", icon: "folder" as const, onSelect: () => places.addFolder({}) }] : []),
       ...(own && me.computer ? [{ label: "Add a mount", icon: "disk" as const, onSelect: places.mount }] : []),
-      { label: "Import a chat", icon: "upload", onSelect: () => picker.current!.click() },
+      { label: "Import a chat", icon: "import", onSelect: () => picker.current!.click() },
       { label: "Hide chats", icon: "sidebar", onSelect: onHide },
     ])}>
       <header>
         <IconButton icon="sidebar" size={18} label="Hide chats" onClick={onHide} />
         <IconButton icon="compose" size={18} label="New chat (Alt+N)" onClick={onNew} />
         <span />
-        <IconButton icon="upload" label="Import a chat" onClick={() => picker.current!.click()} />
+        <IconButton icon="import" label="Import a chat" onClick={() => picker.current!.click()} />
       </header>
       {workspaces.length > 0 && (
         <button type="button" className="workspace-button" aria-haspopup="menu" title="Workspace" onClick={(e) => openMenu(e, [
@@ -208,23 +259,19 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
           <button key={id} type="button" role="radio" aria-checked={view === id} tabIndex={view === id ? 0 : -1} title={title} onClick={() => setView(id)}><Icon name={icon} size={14} />{name}</button>)}
       </div>}
       {query.trim() ? <SearchResults query={query.trim()} workspace={workspace?.id ?? ""} onOpen={onOpen} /> : view === "recent" ? <ul key="recent" aria-label="Recent chats">
-        {recent.map((r, i) => {
-          const name = usedOf(r.chat), last = i ? usedOf(recent.slice(0, i).findLast((x) => !x.inner)!.chat) : null;
-          return [!r.inner && name !== last && <li key={name} className="group-name">{name}</li>, row(r)];
-        })}
+        {parts(recent, usedOf).flatMap((p) => section(`recent:${p.name}`, p.name, p.rows.map((r) => row(r)), { count: p.rows.length }))}
         {!recent.length && <li className="group-name">No chats yet</li>}
       </ul> : <ul key="places">
-        {!!workspace?.mounts.length && <li className="group-name">Mounts{own && me.computer && <IconButton icon="plus" size={13} label="Add a mount" onClick={places.mount} />}</li>}
-        {workspace?.mounts.map(mounted)}
-        {workspace?.folders.some((f) => !f.mount_id && !f.parent_id) && <li className="group-name">Folders{whole && <IconButton icon="plus" size={13} label="New folder" onClick={() => places.addFolder({})} />}</li>}
-        {folders(null, null, 0)}
-        {sorted && (!grouped || !loose.length) && looseName("Other chats", "other")}
-        {loose.map((r, i) => {
-          const name = groupOf(r.chat);
-          return [grouped && !r.inner && name !== (i ? groupOf(loose.slice(0, i).findLast((x) => !x.inner)!.chat) : null) && looseName(name, name), row(r, 0, sorted ? target("other", {}) : {})];
+        {workspace?.mounts.flatMap(mounted)}
+        {sorted && section("folders", "Folders", folders(null, null, 0), {
+          where: {}, count: workspace.folders.filter((f) => !f.mount_id && !f.parent_id).length,
+          add: whole && plus("Add a folder or a mount", [{ label: "New folder", icon: "folder", onSelect: () => places.addFolder({}) }, ...(own && me.computer ? [{ label: "Add a mount", icon: "disk" as const, onSelect: places.mount }] : [])]),
         })}
+        {sorted && !loose.length ? null : sorted && !grouped ? section("other", "Other chats", loose.map((r) => row(r, 0, target("other", {}))), { where: {}, count: loose.length })
+          : grouped ? parts(loose, groupOf).flatMap((p) => section(`loose:${p.name}`, p.name, p.rows.map((r) => row(r, 0, outside && target(`loose:${p.name}`, outside))), { where: outside, count: p.rows.length }))
+          : loose.map((r) => row(r))}
       </ul>}
-      {card && !renaming && chats.some((c) => c.id === card.id) && <ChatCard key={card.id} place={card} chat={chats.find((c) => c.id === card.id)!} models={models} />}
+      {card && !renaming && chats.some((c) => c.id === card.id) && <ChatCard key={card.id} place={card} chat={chats.find((c) => c.id === card.id)!} models={models} workspace={workspaces.find((w) => w.id === chats.find((c) => c.id === card.id)!.workspace_id)} />}
       {card && workspace && (() => {
         const mount = workspace.mounts.find((m) => m.id === card.id), folder = workspace.folders.find((f) => f.id === card.id);
         return (mount || folder) && <PlaceCard key={card.id} place={card} mount={mount} folder={folder} chats={countIn(card.id)} />;

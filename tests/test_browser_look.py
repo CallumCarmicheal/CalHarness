@@ -356,13 +356,13 @@ def test_smart_title_reaches_the_list(page, client):
 def test_settings_of_one_chat(page, client):
     say(page, "hello")
     finished(page, "You said: hello")
-    dialog = settings(page, "Replies")
+    dialog = settings(page, "Visual replies")
     dialog.get_by_label("Visual replies").select_option("always")
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "settings-general.png")
     # The title stays in view while its settings scroll by.
     dialog.locator(".settings-content").evaluate("e => e.scrollBy(0, 260)")
-    title = dialog.get_by_role("heading", name="Replies").bounding_box()
+    title = dialog.get_by_role("heading", name="Visual replies").bounding_box()
     assert abs(title["y"] - dialog.locator(".settings-content").bounding_box()["y"]) < 40
     dialog.get_by_role("radio", name="This chat (1)").check()  # Its model was chosen.
     nav = dialog.get_by_role("navigation")
@@ -371,7 +371,7 @@ def test_settings_of_one_chat(page, client):
     box = dialog.get_by_label("Visual replies")
     expect(box).to_have_value("always")
     box.select_option("off")
-    replies = dialog.locator("[data-section=Replies]")
+    replies = dialog.locator("[data-section='Visual replies']")
     expect(replies.get_by_text("Only in this chat")).to_contain_text("In general: Always")
     dialog.get_by_label("Tool steps per reply").fill("5")
     page.keyboard.press("Tab")

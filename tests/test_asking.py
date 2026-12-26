@@ -111,6 +111,7 @@ def test_some_folders_are_refused_without_a_question(folders, folder):
 
 
 def test_always_allow_does_not_answer_for_other_folders(client, folders):
+    client.call("PUT", "/api/permissions", {"server": "images", "tool": "list_images", "policy": "ask"})
     chat = client.new_chat()
     part = asked(client, chat, call("images__list_images") + " >> " + call("images__list_images", folder=str(folders / "out")).removeprefix("call "))
     assert "ask" not in part

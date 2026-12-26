@@ -24,6 +24,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from . import store, users
+from .db import unsaved
 from .store import Invalid, NotFound
 
 Conn = sqlite3.Connection
@@ -136,6 +137,8 @@ def _moved(c: Conn, chat_id: str, mount_id: str | None) -> None:
         if mount_id:
             c.execute("UPDATE chats SET access = ? WHERE id = ?", (json.dumps({k: v for k, v in chat["access"].items() if k != mount_id}), chat_id))
         start_access(c, chat_id)
+        # What the old project said does not count here. This makes the next reply look for what the new one says, see project.py.
+        c.execute("INSERT OR REPLACE INTO project_notes(chat_id, path, shown, mark, text, below) VALUES (?, '', '', '', '', 'moved')", (chat_id,))
 
 
 def set_access(c: Conn, chat_id: str, given: Any) -> None:
@@ -362,8 +365,8 @@ def show_in_explorer(path: str) -> None:
 
 
 class WorkspacesApi:
-    def __init__(self, db, body_of):
-        self.db, self.body_of = db, body_of
+    def __init__(self, db, body_of, delete_chat):
+        self.db, self.body_of, self.delete_chat = db, body_of, delete_chat
 
     async def _all(self, status: int = 200, **more: Any) -> Response:
         who = users.current()
@@ -401,6 +404,26 @@ class WorkspacesApi:
         await self.db.run(work)
         return await self._all()
 
+    async def remove_folder(self, request: Request) -> Response:
+        """With `chats` all chats in it and in the folders below go as well, the same way as when each is deleted by itself."""
+        id = request.path_params["id"]
+        if (await self.body_of(request)).get("chats") is not True:
+            await self.db.run(remove_folder, id)
+            return await self._all()
+        inside = await self.db.run(_within, id)
+        marks = ", ".join("?" * len(inside))
+        both = await self.db.run_both(lambda c: [r["id"] for r in c.execute(f"SELECT id FROM main.chats WHERE folder_id IN ({marks}) AND parent_id IS NULL", inside)])
+        for in_memory, found in enumerate(both):
+            for chat in found:
+                try:
+                    with unsaved(bool(in_memory)):
+                        await self.delete_chat(chat)
+                except NotFound:
+                    pass  # Someone else was faster.
+        for folder in reversed(inside):  # A chat that came in meanwhile goes one level up.
+            await self.db.run(remove_folder, folder)
+        return await self._all()
+
     async def browse(self, request: Request) -> Response:
         return JSONResponse(await asyncio.to_thread(browse, request.query_params.get("path", "").strip()))
 
@@ -428,5 +451,5 @@ class WorkspacesApi:
             Route("/api/workspaces/{id}/mounts", self.add_mount, methods=["POST"]), Route("/api/workspaces/{id}/folders", self.add_folder, methods=["POST"]),
             Route("/api/mounts/{id}", self._change(change_mount), methods=["PATCH"]), Route("/api/mounts/{id}", self._remove(unmount), methods=["DELETE"]),
             Route("/api/mounts/{id}/open", self.open, methods=["POST"]), Route("/api/browse", self.browse),
-            Route("/api/folders/{id}", self.change_folder, methods=["PATCH"]), Route("/api/folders/{id}", self._remove(remove_folder), methods=["DELETE"]),
+            Route("/api/folders/{id}", self.change_folder, methods=["PATCH"]), Route("/api/folders/{id}", self.remove_folder, methods=["DELETE"]),
         ]

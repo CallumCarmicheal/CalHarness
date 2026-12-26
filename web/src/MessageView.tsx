@@ -5,6 +5,7 @@ import type { Appearance } from "./appearance";
 import { Asked } from "./Asked";
 import { Attachments } from "./Attachments";
 import { Icon } from "./icons";
+import { FileChanges } from "./FileChanges";
 import { Editor } from "./Editor";
 import { Extras } from "./Extras";
 import { NewLine } from "./NewLine";
@@ -12,7 +13,7 @@ import { Reply } from "./Reply";
 import { Steps } from "./Steps";
 import { Thinking } from "./Thinking";
 import { plainText } from "./tree";
-import type { Attachment, Message, Model, Part, Plugin, TextPart, ToolPart } from "./types";
+import type { Attachment, FileChange, Message, Model, Part, Plugin, TextPart, ToolPart } from "./types";
 import { isQuestion, ToolCard, type Answer } from "./ToolCard";
 import { CopyButton, IconButton, Menu } from "./ui";
 
@@ -45,6 +46,7 @@ type Props = {
   message: Message;
   versions: string[];
   isLast: boolean;
+  /** Files this reply changed, that can be put back. */ changes?: FileChange[];
   busy: boolean;
   /** It was just jumped to. */ found: boolean;
   editing: boolean;
@@ -112,7 +114,7 @@ function Stats({ message, showModel }: { message: Message; showModel: boolean })
   );
 }
 
-export const MessageView = memo(function MessageView({ message, versions, isLast, busy, found, editing, models, panel, thinking, steps, showModel, plugins, news, actions }: Props) {
+export const MessageView = memo(function MessageView({ message, versions, isLast, changes, busy, found, editing, models, panel, thinking, steps, showModel, plugins, news, actions }: Props) {
   const openMenu = useContext(MenuContext);
   const live = message.status === "streaming";
   const mine = message.role === "user";
@@ -182,6 +184,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
           {live && message.phase === "waiting" && message.reading ? <ReadingPrompt reading={message.reading} /> : live && (
             <div className="waiting" role="status"><span className="shimmer">{WAITING[message.phase ?? "waiting"]}</span></div>
           )}
+          {!live && !mine && changes && <FileChanges message={message.id} isLast={isLast} changes={changes} busy={busy} />}
           {!live && !mine && <Outcome message={message} />}
         </div>
       )}

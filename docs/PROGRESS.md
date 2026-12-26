@@ -83,3 +83,15 @@
 - [x] Users (26 Dec 2026): sign-in, workspaces of their own, sharing of workspaces, folders and chats at three levels, a right for the computer itself, and passwords for
       workspaces. One person without a password notices nothing of it. Tested against the fake LM Studio in Edge only.
 - [x] A long chat stays where it is read when a reply arrives (26 Dec 2026). Rounding made the text creep away, and a scroll that was not reported yet could make it jump.
+- [x] Changing files (26 Dec 2026): a patch tool, no writing over what the model has not seen, undo (off by default, no copies of files), and `AGENTS.md` of the mount in the prompt.
+      A reply is saved far less often while it is written. Tested against the fake LM Studio only.
+- [x] The chat list again (26 Dec 2026): each mount is a part of its own that folds, its plus offers a chat or a folder, chats and folders are dragged anywhere, a folder can go with its
+      chats, and the card of a chat says in which mount and folder it is.
+- [x] Settings sorted anew into Model, Replies, Tools and files, Plugins, Appearance and CalHarness (26 Dec 2026). No image folder is allowed at first.
+- [x] Pictures in a mount are listed and looked at without asking (26 Dec 2026). The judge had not been told which folders were open, and so called them outside.
+- [x] The flags of a mount are the permission (26 Dec 2026): writing, patching and commands run without a question where the chat has the flag, except deleting, secrets, files that
+      programs trust and risky commands. Tested against the fake LM Studio only.
+- [x] Smaller things (26 Dec 2026): tips and a shorter model name below the message box, bars for VRAM and memory in the monitor that can be pointed at and picked, and a "New" line that
+      needs three minutes away and goes by itself.
+- [x] Pictures open over the whole window (26 Dec 2026), with zoom, the others of the message, copying, saving and a follow-up. Live HTML can show pictures of the user's folders, and
+      the model is told how. Tested against the fake LM Studio only.

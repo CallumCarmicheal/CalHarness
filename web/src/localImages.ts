@@ -18,6 +18,15 @@ export function localImageUrl(path: string): string | null {
   return `/api/local-image?path=${encodeURIComponent(file)}`;
 }
 
+/** Where a picture that a live block names is: a file on this computer, or one of a chat. Null for everything else. */
+export function shownPicture(src: string): string | null {
+  const file = localImageUrl(src);
+  if (file) return file;
+  const url = new URL(src, location.href);
+  const path = url.pathname === "/api/local-image" ? url.searchParams.get("path") : null;
+  return path ? localImageUrl(path) : /^\/api\/media\/[\w.-]+$/.test(url.pathname) ? url.pathname : null;
+}
+
 /** The path behind such an address, for messages about it. */
 export function localPath(url: string): string | null {
   const { pathname, searchParams } = new URL(url, location.href);

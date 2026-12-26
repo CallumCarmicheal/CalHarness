@@ -4,7 +4,6 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .images import pictures_folder
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -78,7 +77,7 @@ DEFAULT_SETTINGS = {
     "continue_mode": "auto",
     "load_remote_images": True,
     "delete_unused_files": True,  # Images that no message, queue or draft uses any more.
-    "image_folders": [pictures_folder()],
+    "image_folders": [],  # None until the user names one.
     "lmstudio_token": "",
     "smart_titles": True,
     "suggestions": True,
@@ -95,6 +94,9 @@ DEFAULT_SETTINGS = {
     "tool_result_limit": 30000,
     "attach_limit": 60_000,  # Characters. Of a longer text only the start is sent, and the model reads the rest in the Library.
     "answer_limit": 0,  # Seconds a tool waits for the user. 0 waits for as long as it takes.
+    "undo_files": False,  # Keep how to take back what the model changed in files: the replaced lines, not whole files. See undo.py.
+    "undo_mb": 50,  # All of that together, for all chats.
+    "project_notes": True,  # AGENTS.md of the mount a chat is in. See project.py.
     "answer_limits": {"images/view_images": 30},  # Its own for a tool, by server and name.
     "approval": "ask",  # Or "auto": a judge looks at a call first, and the user is only asked when it does not say yes. See judge.py.
     "judge_url": "",  # A server with the System One API. Empty: the model decides.
@@ -115,5 +117,5 @@ DEFAULT_SETTINGS = {
 CHAT_LEVEL = {
     "openui_prompt", "live_html", "turn_context", "send_thoughts", "continue_mode", "suggestions", "summaries", "summary_model", "summary_tokens", "summary_min",
     "compact", "compact_at",
-    "max_steps", "tool_timeout", "tool_result_limit", "attach_limit", "answer_limit", "approval",
+    "max_steps", "tool_timeout", "tool_result_limit", "attach_limit", "answer_limit", "approval", "undo_files", "project_notes",
 }

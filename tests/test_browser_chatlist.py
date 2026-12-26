@@ -36,14 +36,16 @@ def test_dragging_and_unmounting(page, client, project):  # noqa: F811
     page.reload()
     link("Seeds").drag_to(link("Neighbour"))
     page.wait_for_function("id => fetch(`/api/chats/${id}`).then(r => r.json()).then(s => s.chat.folder_id === null)", arg=inside)
-    link("Seeds").drag_to(link("Ideas"))
+    # Anywhere else too: out of the mount, and into it.
+    where = "([id, mount, folder]) => fetch(`/api/chats/${id}`).then(r => r.json()).then(s => s.chat.mount_id === mount && !!s.chat.folder_id === folder)"
     link("Seeds").drag_to(link("Loose one"))
-    link("Loose one").drag_to(link("Project"))
+    page.wait_for_function(where, arg=[inside, None, False])
     link("Loose one").drag_to(link("Beds"))
-    page.wait_for_timeout(300)
-    assert place(inside) == {"mount_id": client.mount, "folder_id": None} and place(loose) == {"mount_id": None, "folder_id": None}
+    page.wait_for_function(where, arg=[loose, client.mount, True])
+    link("Seeds").drag_to(link("Neighbour"))
+    page.wait_for_function(where, arg=[inside, client.mount, False])
     link("Loose one").drag_to(link("Ideas"))
-    page.wait_for_function("id => fetch(`/api/chats/${id}`).then(r => r.json()).then(s => s.chat.folder_id !== null)", arg=loose)
+    page.wait_for_function(where, arg=[loose, None, True])
     # The menu takes it out of the mount, and with it goes what it could do there.
     link("Loose one").click(button="right")
     expect(page.get_by_role("menuitem", name="Unmount")).to_have_count(0)
@@ -89,5 +91,5 @@ def test_the_list_by_last_use(page, client, project, tmp_path):  # noqa: F811
     page.reload()
     expect(side.get_by_role("radio", name="Recent")).to_be_checked()
     side.get_by_role("radio", name="Recent").press("ArrowLeft")
-    expect(side.get_by_role("list", name="Mount Project")).to_be_visible()
+    expect(side.get_by_role("button", name="Project", exact=True)).to_be_visible()
     assert os.path.isdir(project)

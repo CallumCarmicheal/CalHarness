@@ -16,12 +16,16 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx2
+
+from .images import contains
 
 log = logging.getLogger("calharness")
 
@@ -76,7 +80,12 @@ def needs_user(part: dict[str, Any]) -> str | None:
         return None  # What a text says is not what is done. The tool itself holds back files that matter, see files.py.
     # With the escapes of JSON undone, so that \\ and quotes do not hide a word.
     plain = "\n".join(_texts(part["input"]))
-    return next((why for pattern, why in RULES if pattern.search(plain)), None)
+    return risky(plain)
+
+
+def risky(text: str) -> str | None:
+    """What may be wrong with a command, by the words in it."""
+    return next((why for pattern, why in RULES if pattern.search(text)), None)
 
 
 def _texts(value: Any) -> list[str]:
@@ -116,7 +125,13 @@ def case(part: dict[str, Any], said: list[str], task: str, about: str, mounts: l
     if ask.get("diff"):
         out["change"] = ask["diff"][:LONGEST]
     if mounts:
-        out["folders_the_user_opened_for_this_chat"] = [m["path"] for m in mounts if m["access"]]
+        opened = [m["path"] for m in mounts if m["access"]]
+        out["folders_the_user_opened_for_this_chat"] = [Path(p).as_posix() for p in opened]
+        # Whether one path is inside another is no question for a model.
+        named = [] if ask.get("kind") == "command" else [t for t in (*_texts(part["input"]), *(ask.get("details") or [])) if os.path.isabs(t) and "\n" not in t]
+        if named:
+            inside = all(any(contains(f, os.path.normpath(p)) and contains(os.path.realpath(f), os.path.realpath(p)) for f in opened) for p in named)
+            out["checked_by_the_app"] = "Every path in this call is inside those folders." if inside else "A path in this call is outside those folders."
     if task:
         out["task_that_another_model_gave"] = task[:EACH]
     if rules.strip():

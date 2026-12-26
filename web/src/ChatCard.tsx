@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent } from "react";
 import { api } from "./api";
 import { accessName } from "./Access";
-import type { Chat, ChatFolder, Model, Mount } from "./types";
+import type { Chat, ChatFolder, Model, Mount, Workspace } from "./types";
 import { ago } from "./unread";
+import { placeOf } from "./Workspaces";
 
 type Place = { id: string; top: number; left: number };
 type Card = { /** Written by the model after the last reply. */ recap: string | null; /** Else how the last message starts. */ text: string; model: string | null; tokens: number | null };
@@ -35,7 +36,8 @@ export function useChatCard() {
 const k = (n: number) => (n < 1000 ? String(n) : `${(n / 1000).toLocaleString(undefined, { maximumFractionDigits: n < 100_000 ? 1 : 0 })}k`);
 
 /** Where a chat stands and how full it is, in place of a plain tooltip. */
-export function ChatCard({ place, chat, models }: { place: Place; chat: Chat; models: Model[] }) {
+export function ChatCard({ place, chat, models, workspace }: { place: Place; chat: Chat; models: Model[]; workspace?: Workspace }) {
+  const where = placeOf(workspace, chat);
   const box = useRef<HTMLDivElement>(null);
   const [card, setCard] = useState<Card | null>(null);
   const [top, setTop] = useState(place.top);
@@ -50,6 +52,11 @@ export function ChatCard({ place, chat, models }: { place: Place; chat: Chat; mo
   return (
     <div ref={box} id="chat-card" className="chat-card" role="tooltip" style={{ top, left: Math.min(place.left, innerWidth - 328), visibility: card ? undefined : "hidden" }}>
       <strong>{chat.title}</strong>
+      <dl className="where">
+        {where.mount && <><dt>Mount</dt><dd>{where.mount.name}<code>{where.mount.path}</code></dd></>}
+        {!!where.folders.length && <><dt>Folder</dt><dd>{where.folders.join(" / ")}</dd></>}
+        {!where.mount && !where.folders.length && <dd className="none">In no mount or folder</dd>}
+      </dl>
       {card?.recap ? <p>{card.recap}</p> : card?.text && <p className="start">{card.text}</p>}
       {!!card?.tokens && (
         <div className="amount">

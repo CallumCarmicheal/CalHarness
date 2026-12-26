@@ -33,7 +33,7 @@ function Meter({ size, draft, onDetails, onCompact }: { size: ChatSize | null; d
     : near ? (size.live ? `${short(Math.max(0, size.context_length - used))} left` : "Almost full") : "";
   const label = `${size.live ? "Now about" : "About"} ${used.toLocaleString()} of ${size.context_length.toLocaleString()} tokens`;
   return (
-    <div className={`meter ${near ? "near" : ""}`} ref={ref}
+    <div className={`meter ${near ? "near" : ""}`} ref={ref} data-tip={`Context\n${label}. Click to see what fills it.`}
       onKeyDown={(e) => { if (open && e.key === "Escape") { e.stopPropagation(); setOpen(false); ref.current?.querySelector("button")?.focus(); } }}>
       <span role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={size.context_length} aria-valuenow={Math.min(used, size.context_length)} aria-valuetext={label}
         style={{ "--done": `${Math.min(100, (used / size.context_length) * 100)}%` } as React.CSSProperties} />
@@ -41,7 +41,7 @@ function Meter({ size, draft, onDetails, onCompact }: { size: ChatSize | null; d
         {warning && <span>{warning}</span>}
         <span>{short(used)} / {short(size.context_length)}</span>
       </small>
-      <button type="button" aria-label="Show what fills the context" title={`${label}. Click to see what fills it.`} aria-expanded={open} onClick={() => setOpen(!open)} />
+      <button type="button" aria-label="Show what fills the context" aria-expanded={open} onClick={() => setOpen(!open)} />
       {open && (
         <section className="popover" role="dialog" aria-label="Context">
           <h3>Context</h3>
@@ -273,7 +273,7 @@ export function Composer({ chatId, running, blind, size, sendKey, pasteLimit, ch
         <div className="composer-row">
           <input ref={picker} type="file" multiple hidden aria-label="Files to attach"
             onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
-          <IconButton icon="clip" label="Attach images or text files" className="attach" onClick={() => picker.current!.click()} />
+          <IconButton icon="clip" label="Attach images or text files" title={undefined} data-tip="Attach images or text files" className="attach" onClick={() => picker.current!.click()} />
           {children}
           <Meter size={size} draft={Math.round(draft)} onDetails={onDetails} onCompact={onCompact} />
           {/* Both stay on the page, so that they can glide in and out. */}

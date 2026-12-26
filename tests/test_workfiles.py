@@ -49,6 +49,12 @@ def allow(client, letters, chat=None):
     client.call("PATCH", f"/api/chats/{chat or client.chat}", {"access": {client.mount: letters}})
 
 
+def ask_first(client, *tools):
+    """As someone who wants to be asked although the mount is open."""
+    for tool in tools:
+        client.call("PUT", "/api/permissions", {"server": "files", "tool": tool, "policy": "ask"})
+
+
 def ask_of(client, name, /, chat=None, **args):
     client.send(chat or client.chat, call(f"files__{name}", **args), wait=False)
     return waiting(client, chat or client.chat)
@@ -72,7 +78,7 @@ def test_the_tools_stay_the_same(client, project, requests):
         client.send(client.chat, "x")
         return requests[-1].get("tools", []), requests[-1]["messages"][0]
     tools, system = start()
-    assert [t["function"]["name"] for t in tools] == [f"files__{n}" for n in ("edit", "list", "read", "run", "search", "write")] and "- Project (this chat belongs to it): " in system["content"]
+    assert [t["function"]["name"] for t in tools] == [f"files__{n}" for n in ("edit", "list", "patch", "read", "run", "search", "write")] and "- Project (this chat belongs to it): " in system["content"]
     for letters in ("", "x", "rwx"):
         allow(client, letters)
         assert start() == (tools, system)
@@ -208,7 +214,7 @@ def test_nothing_outside(tmp_path, project):
         with pytest.raises(ToolError):
             files.write_file(here, "write", {"path": path, "text": "x"}, None)
     assert (tmp_path / "outside.txt").read_text() == "not yours"
-    assert "not yours" not in files.search_files(here, {"text": "yours"}, 9000) and "outside" not in files.list_files(here, {"levels": 5})
+    assert "not yours" not in files.search_files(here, {"text": "yours"}, 9000).text and "outside" not in files.list_files(here, {"levels": 5})
     if WINDOWS:
         for path in ("notes.txt:hidden", "nul", "CON.txt", "notes.txt.", "src /x"):
             with pytest.raises(ToolError):
@@ -216,6 +222,10 @@ def test_nothing_outside(tmp_path, project):
 
 
 def test_a_change_is_shown_first(client, project):
+    ask_first(client, "edit")
+    result(client, "read", path="Project/src/main.py")
+    result(client, "search", text="nothing like it")
+    end(client, ask_of(client, "read", path="Project/.env"))
     client.send(client.chat, call("files__edit", path="Project/src/main.py", find="'hi'", replace="'ho'"), wait=False)
     part = waiting(client, client.chat)
     assert part["ask"]["kind"] == "change" and "-    return 'hi'\n+    return 'ho'" in part["ask"]["diff"] and b"'hi'" in (project / "src/main.py").read_bytes()
@@ -235,12 +245,14 @@ def test_a_change_is_shown_first(client, project):
 
 
 def test_a_file_that_changed_meanwhile(client, project):
+    ask_first(client, "write")
+    result(client, "read", path="notes.txt")
     client.send(client.chat, call("files__write", path="notes.txt", text="mine"), wait=False)
     part = waiting(client, client.chat)
     (project / "notes.txt").write_text("someone else")
     answer(client, client.chat, part, "once")
     client.wait(client.chat)
-    assert "changed by something else" in path_of(client.state(client.chat))[-1]["parts"][0]["result"] and (project / "notes.txt").read_text() == "someone else"
+    assert "something else changed it" in path_of(client.state(client.chat))[-1]["parts"][0]["result"] and (project / "notes.txt").read_text() == "someone else"
 
 
 def test_a_secret_is_asked_about(client, project):
@@ -256,21 +268,49 @@ def test_encodings_stay(project):
     here = mounts(project)
     for data, after in ((b"\xef\xbb\xbfa\r\nb", b"\xef\xbb\xbfa\r\nc"), ("ä\nb".encode("utf-16"), "ä\nc".encode("utf-16")), (b"\xe4\nb", b"\xe4\nc")):
         (project / "x.txt").write_bytes(data)
-        files.write_file(here, "edit", {"path": "x.txt", "find": "b", "replace": "c"}, None)
+        files.write_file(here, "edit", {"path": "x.txt", "find": "b", "replace": "c"}, None, [files.read_file(here, {"path": "x.txt"}, 9000).data])
         assert (project / "x.txt").read_bytes() == after
     assert not list(project.glob("*.tmp"))
 
 
 def test_a_command(client, project):
     allow(client, "rwx")
-    client.call("PUT", "/api/permissions", {"server": "files", "tool": "run", "policy": "allow"})
+    ask_first(client, "run")
     client.send(client.chat, call("files__run", command="echo hello; exit 3", path="Project/src"), wait=False)
-    part = waiting(client, client.chat)  # Asked even so.
-    assert part["ask"]["kind"] == "command" and part["ask"]["code"] == "echo hello; exit 3" and part["ask"]["always"] is False
+    part = waiting(client, client.chat)
+    assert part["ask"]["kind"] == "command" and part["ask"]["code"] == "echo hello; exit 3" and part["ask"]["always"] is True
     answer(client, client.chat, part, "once")
     client.wait(client.chat)
     part = path_of(client.state(client.chat))[-1]["parts"][0]
     assert "Exit code 3" in part["result"] and "hello" in part["result"] and part["status"] == "error"
+
+
+def test_the_flags_of_a_mount_are_a_yes(client, project):
+    """Reading, writing and commands go by the flags alone, except what cannot be taken back or gives something away."""
+    allow(client, "rwx")
+    assert "Created" in result(client, "write", path="new.txt", text="one")
+    assert "Changed" in result(client, "edit", path="new.txt", find="one", replace="two")
+    assert "Changed" in result(client, "patch", patch="*** Begin Patch\n*** Update File: Project/new.txt\n-two\n+three\n*** End Patch")
+    assert "hello" in result(client, "run", command="echo hello")
+    for name, args, said in (
+        ("run", {"command": "Remove-Item new.txt"}, "deletes something"),
+        ("run", {"command": "git push"}, "publishes"),
+        ("write", {"path": "Project/.git/config", "text": "x"}, "run or trust"),
+        ("patch", {"patch": "*** Begin Patch\n*** Delete File: Project/new.txt\n*** End Patch"}, "Delete Project/new.txt?"),
+    ):
+        part = ask_of(client, name, **args)
+        assert said in part["ask"]["text"] and part["ask"]["always"] is False, name
+        end(client, part, "deny")
+    assert (project / "new.txt").read_text() == "three"
+    # Without the flag it is asked for, as before.
+    allow(client, "r")
+    assert "may not write" in ask_of(client, "write", path="other.txt", text="x")["ask"]["text"]
+    client.call("POST", f"/api/chats/{client.chat}/stop")
+    client.wait(client.chat)
+    allow(client, "rw")
+    assert "may not execute" in ask_of(client, "run", command="echo hi")["ask"]["text"]
+    client.call("POST", f"/api/chats/{client.chat}/stop")
+    client.wait(client.chat)
 
 
 def test_a_command_ends(project):
@@ -311,6 +351,8 @@ def test_nobody_is_asked_for_nothing(client, project):
 
 
 def test_two_edits_of_one_file_at_once(client, project):
+    ask_first(client, "edit")
+    result(client, "read", path="notes.txt")
     client.send(client.chat, call("files__edit", path="notes.txt", find="a ", replace="the ") + " ;; " + call("files__edit", path="notes.txt", find="treasure", replace="map").removeprefix("call "), wait=False)
     waiting(client, client.chat)
     for part in [p for p in path_of(client.state(client.chat))[-1]["parts"] if p["type"] == "tool"]:

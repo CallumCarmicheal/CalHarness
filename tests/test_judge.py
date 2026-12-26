@@ -18,6 +18,9 @@ TOOLS = {"approval": "auto"}
 @pytest.fixture
 def auto(client, project, fake):  # noqa: F811
     client.call("PATCH", f"/api/chats/{client.chat}", {"access": {client.mount: "rwx"}, "overrides": TOOLS})
+    # As someone who wants to be asked: by itself, an open mount is a yes.
+    for tool in ("run", "write", "edit"):
+        client.call("PUT", "/api/permissions", {"server": "files", "tool": tool, "policy": "ask"})
     fake.app.state.judged.clear()
     fake.app.state.answers.clear()
     return client
@@ -77,6 +80,7 @@ def test_the_model_decides(auto, project, requests):  # noqa: F811
     # The model of the chat is not told.
     assert "You asked for this" not in json.dumps(requests[-1])
     # A change of a file too, but not one of a file that others trust.
+    auto.send(auto.chat, call("files__read", path="notes.txt"))
     auto.send(auto.chat, call("files__write", path="notes.txt", text="new"))
     assert part_of(auto)["auto"]["ok"] and (project / "notes.txt").read_text() == "new"
     before = len(judged(requests))
@@ -192,3 +196,25 @@ def test_an_agent_works_for_the_words_of_the_user(auto, requests):
     cases = judged(requests)
     assert any(c["call"].get("command") == "echo child" and c["messages_of_the_user"][0] == "kindly, not markdown" and "echo child" in c["task_that_another_model_gave"] for c in cases)
     assert text_of(path_of(auto.state(auto.chat))[-1])
+
+
+def test_pictures_in_a_mount(auto, project, requests):  # noqa: F811
+    """As it was reported: a folder of the mount was said to be outside, because nobody had told the judge of any folder."""
+    from .fake_mcp import png
+
+    (project / "pictures" / "deep").mkdir(parents=True)
+    (project / "pictures" / "deep" / "cat.png").write_bytes(png())
+    auto.call("PATCH", "/api/servers/images", {"enabled": True})
+    chat = auto.new_chat(mount_id=auto.mount)
+    auto.call("PATCH", f"/api/chats/{chat}", {"overrides": TOOLS})
+    for folder in ((project / "pictures").as_posix(), "Project/pictures"):  # Full, or as the file tools write it.
+        auto.send(chat, call("images__list_images", folder=folder, include_subfolders=True))
+        part = path_of(auto.state(chat))[-1]["parts"][0]
+        assert part["status"] == "done" and "cat.png" in part["result"] and "ask" not in part and "auto" not in part
+    assert judged(requests) == []
+    auto.send(chat, "kindly, not markdown")
+    # Someone who wants to be asked has a judge that knows the folders.
+    auto.call("PUT", "/api/permissions", {"server": "images", "tool": "list_images", "policy": "ask"})
+    auto.send(chat, call("images__list_images", folder=(project / "pictures").as_posix()))
+    [case] = judged(requests)
+    assert case["folders_the_user_opened_for_this_chat"] == [project.resolve().as_posix()] and case["checked_by_the_app"] == "Every path in this call is inside those folders."

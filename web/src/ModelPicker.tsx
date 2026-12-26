@@ -55,9 +55,9 @@ export function ModelPicker({ value, models, empty, placeholder = "Choose a mode
   const current = models.find((m) => m.id === value);
   const name = value ? current?.name ?? `${value} (not available)` : empty ?? placeholder;
   return (
-    <span className="model-picker">
-      <button ref={button} type="button" className={!value && !empty ? "unset" : ""} aria-label={label && `${label}: ${name}`} aria-haspopup="listbox" aria-expanded={open} title={value || undefined} onClick={show}>
-        {current && <i className={current.loaded ? "on" : ""} title={current.loaded === false ? "Not loaded yet" : undefined} />}
+    <span className="model-picker" data-tip={`Model\n${name}${current ? (current.loaded === false ? "\nNot loaded yet" : current.loaded ? "\nLoaded" : "") : ""}`}>
+      <button ref={button} type="button" className={!value && !empty ? "unset" : ""} aria-label={label && `${label}: ${name}`} aria-haspopup="listbox" aria-expanded={open} onClick={show}>
+        {current && <i className={current.loaded ? "on" : ""} />}
         <span>{name}</span><Icon name="down" size={13} />
       </button>
       <div ref={list} popover="auto" className="model-list" onToggle={(e) => setOpen(e.newState === "open")}>

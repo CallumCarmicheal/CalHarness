@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { LookContext } from "./look";
 import type { MessageActions } from "./MessageView";
+import { shownPicture } from "./localImages";
 import { CopyButton, IconButton } from "./ui";
 
 // HTML and SVG from the model, shown in a frame that has no access to this page, to the server or to the network. See docs/ARCHITECTURE.md, "Live blocks".
@@ -9,6 +10,8 @@ const PASSED = ["bg", "side", "raised", "hover", "line", "text", "muted", "accen
 const TALLEST = 4000;
 /** Content as high as its window grows for ever, so after this many equal steps in a row the frame stops following. */
 const STEPS = 6;
+/** So many different pictures one block can ask for. */
+const PICTURES = 500;
 const DRAW_EVERY = 200;
 
 /** Browsers remember for five seconds that the user did something, but not where. Clicks in a frame do not reach this page, so what does was not in the frame. */
@@ -18,7 +21,7 @@ for (const kind of ["pointerdown", "pointerup", "keydown", "touchend"]) window.a
 const clickedInside = () => navigator.userActivation?.isActive && performance.now() - here > REMEMBERED;
 
 type FromFrame = { live: true } & (
-  { type: "ready" } | { type: "height"; height: number } | { type: "error"; text: string } | { type: "send"; text: string } | { type: "link"; url: string }
+  { type: "ready" } | { type: "height"; height: number } | { type: "error"; text: string } | { type: "send"; text: string } | { type: "link"; url: string } | { type: "picture"; src: string }
   | { type: "key"; key: string; code: string; ctrl: boolean; shift: boolean; alt: boolean });
 
 /** The part that is a picture or a page. While it is written, a line that is not finished would flicker as text. */
@@ -38,7 +41,22 @@ export function LiveView({ code, done, label, onSend, onCompose, onLink, onError
   handlers.current = { onSend, onCompose, onLink, onError };
 
   useEffect(() => {
-    let last = 0, step = 0, same = 0;
+    let last = 0, step = 0, same = 0, asked = 0;
+    /** The frame may load nothing itself. It gets pictures only, and only from where replies may show them too. */
+    const picture = async (src: string) => {
+      const url = ++asked <= PICTURES ? shownPicture(src) : null;
+      try {
+        if (!url) throw new Error("Only pictures from folders of this computer can be shown.");
+        const answer = await fetch(url);
+        if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error ?? "It could not be loaded.");
+        const blob = await answer.blob();
+        if (!blob.type.startsWith("image/")) throw new Error("It is not a picture.");
+        post({ picture: src, blob });
+      } catch (error) {
+        post({ picture: src });
+        handlers.current.onError?.(`The picture ${src} was not shown. ${(error as Error).message}`.slice(0, 500));
+      }
+    };
     const listen = (e: MessageEvent<FromFrame>) => {
       if (!frame.current || e.source !== frame.current.contentWindow || !e.data?.live) return;
       const m = e.data;
@@ -51,6 +69,7 @@ export function LiveView({ code, done, label, onSend, onCompose, onLink, onError
         setHeight(Math.min(TALLEST, Math.max(0, m.height)));
         setTall(m.height > TALLEST);
       } else if (m.type === "error") handlers.current.onError?.(String(m.text).slice(0, 500));
+      else if (m.type === "picture") void picture(String(m.src));
       else if (m.type === "link") handlers.current.onLink(String(m.url));
       // Only as the answer to a click or a key in the frame, never by itself. When that is not certain, the user sends it.
       else if (m.type === "send" && String(m.text).trim() && document.activeElement === frame.current) {
