@@ -50,13 +50,16 @@ export type Part = WorkedPart | TextPart | ToolPart | Attachment | ContextPart;
 export type Extra = { id: string; plugin: string; /** The component of a plugin that asked for it. */ source?: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[];
   /** How it was made. */ data?: Record<string, string | number>; seconds?: number | null; /** The model gets it too. */ shared?: boolean };
 
-export type PluginSetting = { key: string; /** A heading above it. */ group?: string; label: string; type: "text" | "long" | "url" | "number" | "switch" | "choice"; default: unknown; /** These are for numbers. */ min?: number; max?: number; step?: number; whole?: boolean; /** A bar to drag. */ bar?: boolean; hint?: string; options?: string[] };
+export type PluginSetting = { key: string; /** Of a list: for a choice, what is usual for each of its options. */ usual?: Record<string, Record<string, Record<string, unknown>>>; /** Shown only for these options of a choice. "" is none. */ only?: Record<string, string[]>; /** A heading above it. */ group?: string; label: string; type: "text" | "long" | "url" | "number" | "switch" | "choice" | "names" | "list"; default?: unknown; /** These are for numbers. */ min?: number; max?: number; step?: number; whole?: boolean; /** A bar to drag. */ bar?: boolean; hint?: string; options?: string[];
+  /** Which of the plugin's `choices` to offer. */ from?: string;
+  /** For a list: what each entry has, what one is called, and the button that reads one from a file. */ fields?: PluginSetting[]; item?: string; read?: string;
+  /** For a field of a list: the setting that counts while it is empty, or what to say then, and the switch that must be on. */ general?: string; empty?: string; when?: string };
 export type Plugin = {
   id: string; name: string; description: string; bundled: boolean; enabled: boolean; ready: boolean; error: string;
   settings: PluginSetting[]; values: Record<string, unknown>; /** What the asked chat changes. */ own: { enabled?: boolean; settings?: Record<string, unknown> };
   blocks: { labels: string[]; title?: string; actions?: { id: string; label: string; hint?: string }[] }[];
   /** Components for visual replies. Without a script the plugin is off. */
-  ui: { script: string | null; style: string | null; components: string[]; actions: { id: string; label: string; hint?: string }[] } | null;
+  ui: { script: string | null; style: string | null; components: string[]; actions: { id: string; label: string; hint?: string }[]; /** Labels of code blocks it shows in a way of its own. */ views: string[] } | null;
   commands: { id: string; label: string; hint?: string; /** It works on a text. */ input?: boolean; placeholder?: string }[];
 };
 export type PluginList = { folder: string; plugins: Plugin[] };

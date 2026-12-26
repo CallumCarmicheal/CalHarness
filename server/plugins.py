@@ -26,7 +26,8 @@ from .db import Database
 log = logging.getLogger("calharness")
 UI_FILE = re.compile(r"[A-Za-z0-9_-]+\.(js|css)")
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}")
-TYPES = {"text": str, "long": str, "url": str, "number": (int, float), "switch": bool, "choice": str}
+TYPES = {"text": str, "long": str, "url": str, "number": (int, float), "switch": bool, "choice": str, "names": list, "list": list}
+LIST_LIMIT = 200  # Entries of a list, and names in one.
 JOB_LIMIT = 60 * 60  # Seconds. A queue can be long.
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`\n]*\n(.*?)^ {0,3}\1[`~]*[ \t]*$", re.M | re.S)
 
@@ -50,6 +51,7 @@ class Job:
     after: list[Block]  # The plugin's other blocks that follow, up to the next one with the same label.
     settings: dict[str, Any]
     data: dict[str, Any] = field(default_factory=dict)  # What a component of the plugin sent along. Check it, since it comes from the page.
+    tell: Callable[..., None] = lambda *_, **__: None  # tell(share=0.4, note="Step 12 of 30", picture="data:image/jpeg;base64,...") while it runs.
 
 
 @dataclass
@@ -80,6 +82,32 @@ class Reading:
     note: str = ""
 
 
+def fits(s: dict[str, Any], value: Any) -> bool:
+    """Whether a setting can have this value."""
+    if not isinstance(value, TYPES[s["type"]]) or (s["type"] != "switch" and isinstance(value, bool)):
+        return False
+    if s["type"] == "choice":
+        return value in s["options"]
+    if s["type"] == "url":
+        return value.startswith(("http://", "https://"))
+    if s["type"] == "number":
+        return s.get("min", value) <= value <= s.get("max", value) and (not s.get("whole") or value == int(value))
+    if s["type"] == "names":
+        return len(value) <= LIST_LIMIT and all(isinstance(v, str) and v.strip() for v in value)
+    return s["type"] != "list" or value == entries(s, value)
+
+
+def entries(s: dict[str, Any], value: list) -> list[dict[str, Any]]:
+    """The entries of a list without what does not fit, so that one bad value does not cost the user the rest."""
+    fields, out, seen = {f["key"]: f for f in s["fields"]}, [], set()
+    for entry in value[:LIST_LIMIT]:
+        if not isinstance(entry, dict) or not all(isinstance(entry.get(k), str) and entry[k].strip() for k in ("id", "name")) or entry["id"] in seen:
+            continue
+        seen.add(entry["id"])
+        out.append({k: v for k, v in entry.items() if k in ("id", "name") or (k in fields and fits(fields[k], v))})
+    return out
+
+
 class Plugin:
     def __init__(self, folder: Path, bundled: bool):
         self.id, self.folder, self.bundled = folder.name, folder, bundled
@@ -95,15 +123,7 @@ class Plugin:
     def _check(manifest: dict[str, Any]) -> None:
         if not isinstance(manifest.get("name"), str):
             raise PluginError("it needs a name")
-        for s in manifest.get("settings", []):
-            if s.get("type") not in TYPES or not isinstance(s["key"], str) or not isinstance(s["label"], str):
-                raise PluginError("each setting needs a key, a label and a known type")
-            if not isinstance(s.get("group", ""), str):
-                raise PluginError("the group of a setting must be text")
-            if not isinstance(s["default"], TYPES[s["type"]]):
-                raise PluginError(f"the default of {s['key']} has the wrong type")
-            if any(isinstance(s.get(k, 0), bool) or not isinstance(s.get(k, 0), (int, float)) for k in ("min", "max", "step")):
-                raise PluginError(f"min, max and step of {s['key']} must be numbers")
+        Plugin._check_settings(manifest.get("settings", []))
         for b in manifest.get("blocks", []):
             if not b["labels"] or not all(isinstance(x, str) for x in b["labels"]):
                 raise PluginError("each block needs labels")
@@ -113,6 +133,8 @@ class Plugin:
                 raise PluginError("ui needs a script, the name of a .js file in the plugin's folder")
             if not ui["components"] or not all(isinstance(n, str) and re.fullmatch(r"[A-Z]\w*", n) for n in ui["components"]):
                 raise PluginError("ui needs the names of its components")
+            if not isinstance(ui.get("views", []), list) or not all(isinstance(x, str) for x in ui.get("views", [])):
+                raise PluginError("views of ui are the labels of the blocks it shows itself")
             if not isinstance(ui.get("prompt", ""), str):
                 raise PluginError("the prompt of ui must be text")
             Plugin._check_actions(ui.get("actions", []))
@@ -124,6 +146,31 @@ class Plugin:
             if not all(isinstance(cmd.get(k, ""), str) for k in ("hint", "running", "placeholder", "review")) or not isinstance(cmd.get("input", False), bool):
                 raise PluginError(f"the command {cmd['id']} has a value of the wrong kind")
             seen.add(cmd["id"])
+
+    @staticmethod
+    def _check_settings(settings: list[dict[str, Any]], inner: bool = False) -> None:
+        for s in settings:
+            if s.get("type") not in TYPES or not isinstance(s["key"], str) or not isinstance(s["label"], str):
+                raise PluginError("each setting needs a key, a label and a known type")
+            if not isinstance(s.get("group", ""), str):
+                raise PluginError("the group of a setting must be text")
+            if s["type"] == "list":
+                if inner or not isinstance(s.get("fields"), list) or {"id", "name"} & {f.get("key") for f in s["fields"]}:
+                    raise PluginError(f"the list {s['key']} needs fields, which are no lists themselves and not called id or name")
+                Plugin._check_settings(s["fields"], inner=True)
+                choices = {f["key"]: f["options"] for f in s["fields"] if f["type"] == "choice"}
+                if not all(key in choices and isinstance(of, dict) and all(isinstance(v, dict) for v in of.values()) for key, of in s.get("usual", {}).items()):
+                    raise PluginError(f"usual of {s['key']} must name a choice, and the values for each of its options")
+                if not all(key in choices and isinstance(of, list) for f in s["fields"] for key, of in f.get("only", {}).items()):
+                    raise PluginError(f"only of a field in {s['key']} must name a choice, and a list of its options")
+            if s["type"] == "choice" and not isinstance(s.get("options"), list):
+                raise PluginError(f"{s['key']} needs options")
+            if inner and "default" not in s:
+                continue  # The fields of a list can be left empty.
+            if not isinstance(s["default"], TYPES[s["type"]]):
+                raise PluginError(f"the default of {s['key']} has the wrong type")
+            if any(isinstance(s.get(k, 0), bool) or not isinstance(s.get(k, 0), (int, float)) for k in ("min", "max", "step")):
+                raise PluginError(f"min, max and step of {s['key']} must be numbers")
 
     @staticmethod
     def _check_actions(actions: list[dict[str, Any]]) -> None:
@@ -148,7 +195,7 @@ class Plugin:
             path = self.ui_file(name) if name else None
             return f"/api/plugins/{self.id}/ui/{name}?v={path.stat().st_mtime_ns}" if path else None
 
-        return {"script": address(ui["script"]), "style": address(ui.get("style")), "components": ui["components"], "actions": ui.get("actions", [])}
+        return {"script": address(ui["script"]), "style": address(ui.get("style")), "components": ui["components"], "actions": ui.get("actions", []), "views": ui.get("views", [])}
 
     @property
     def name(self) -> str:
@@ -173,14 +220,9 @@ class Plugin:
         out = {}
         for s in self.manifest.get("settings", []):
             value = saved.get(s["key"], s["default"])
-            ok = isinstance(value, TYPES[s["type"]]) and (s["type"] == "switch" or not isinstance(value, bool))
-            if s["type"] == "choice":
-                ok = ok and value in s["options"]
-            elif s["type"] == "url":
-                ok = ok and value.startswith(("http://", "https://"))
-            elif s["type"] == "number":
-                ok = ok and s.get("min", value) <= value <= s.get("max", value) and (not s.get("whole") or value == int(value))
-            out[s["key"]] = value if ok else s["default"]
+            if s["type"] == "list" and isinstance(value, list):
+                value = entries(s, value)
+            out[s["key"]] = value if fits(s, value) else s["default"]
         return out
 
     def labels(self) -> set[str]:
@@ -216,6 +258,7 @@ class Plugins:
         self.all: dict[str, Plugin] = {}
         self.saved: dict[str, dict[str, Any]] = {}  # id -> {"enabled": bool, "settings": {...}}
         self.jobs: set[asyncio.Task] = set()
+        self.running: dict[str, tuple[str, dict[str, Any]]] = {}  # Result -> (message, how far it is). Only in memory: it changes every second.
 
     # --- list and settings ------------------------------------------------
 
@@ -319,6 +362,32 @@ class Plugins:
         if self.enabled(id) and not plugin.module and plugin.manifest:
             await asyncio.to_thread(plugin.load)
 
+    async def choices(self, id: str) -> dict[str, Any]:
+        """Names to offer in the settings, such as the models a program has. `note` says why there are none."""
+        plugin = self.all.get(id)
+        ask = getattr(plugin.module, "choices", None) if plugin and self.ready(plugin) else None
+        if not callable(ask):
+            return {"lists": {}, "note": ""}
+        try:
+            async with asyncio.timeout(15):
+                return {"lists": await ask(self.values(plugin)), "note": ""}
+        except PluginError as error:
+            return {"lists": {}, "note": str(error)}
+        except Exception as error:
+            log.warning("Plugin %s could not name its choices: %r", id, error)
+            return {"lists": {}, "note": f"The plugin could not say what there is: {type(error).__name__}"}
+
+    async def read(self, id: str, data: bytes) -> dict[str, Any]:
+        """A new entry for a list of the plugin, read from a file of the user."""
+        plugin = self.all.get(id)
+        reader = getattr(plugin.module, "read", None) if plugin and self.ready(plugin) else None
+        if not callable(reader):
+            raise PluginError("This plugin reads no files.")
+        return await asyncio.to_thread(reader, data)
+
+    def progress(self, message_id: str) -> dict[str, Any]:
+        return {id: told for id, (message, told) in self.running.items() if message == message_id}
+
     # --- buttons ----------------------------------------------------------
 
     async def start(self, message_id: str, plugin_id: str, action_id: str, label: str, text: str) -> None:
@@ -389,6 +458,9 @@ class Plugins:
 
     async def _work(self, plugin: Plugin, job: Job, message: dict[str, Any], extra: dict[str, Any], review: str) -> None:
         started = time.monotonic()
+        told: dict[str, Any] = {}
+        self.running[extra["id"]] = (message["id"], told)
+        job.tell = lambda **news: told.update({k: v for k, v in news.items() if v is not None})
         try:
             async with asyncio.timeout(JOB_LIMIT):
                 if not callable(getattr(plugin.module, "run", None)):
@@ -406,6 +478,8 @@ class Plugins:
         except Exception as error:
             log.exception("Plugin %s failed", plugin.id)
             extra = {**extra, "status": "error", "title": plugin.name, "note": f"The plugin failed: {type(error).__name__}"}
+        finally:
+            self.running.pop(extra["id"], None)
         await self._save(message, extra)
         if review and extra["status"] == "done" and self.review:
             await self.review(message["chat_id"], message["id"], review)

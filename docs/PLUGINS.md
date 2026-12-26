@@ -1,7 +1,7 @@
 # Writing a plugin
 
 A plugin puts buttons on code blocks with a certain label, and can tell the model when to write such blocks.
-`plugins/forge` is the example: a block labelled `forgeui.positive` gets "Generate" and "Generate and review".
+`plugins/forge` is the example: a block labelled `forgeui` is shown as a card with a list of presets, and gets "Generate" and "Generate and review".
 Start labels with the name of your plugin, so that two plugins for the same kind of work can be on together.
 
 Your own plugins go in `data/plugins/<id>/` (the Plugins view shows the full path); bundled ones are in `plugins/`. The id is the folder's name:
@@ -34,9 +34,32 @@ turn the plugin on, and the app never downloads plugins.
   "Show to the model".
 - A plugin that is on has its own section in the settings. `"group": "Prompts"` on a setting puts it under that heading.
 - A chat can turn a plugin on or off and change its settings for itself. `run` gets the values that count in that chat.
-- Setting types: `text`, `long`, `url`, `number`, `switch`, and `choice` with `options`. The Plugins view builds the form.
+- Setting types: `text`, `long`, `url`, `number`, `switch`, `choice` with `options`, `names` (several names) and `list`. The Plugins view builds the form.
 - A `number` can have `min`, `max`, `step` and `"whole": true`. With `min`, `max` and `"bar": true` it also gets a bar to drag. Values outside
   the range are refused, so `run` never sees one.
+
+### Lists in the settings
+
+A setting of the type `list` holds entries the user makes, each with a name and the same fields. The presets of Forge are one.
+
+```json
+{ "key": "presets", "label": "Presets", "type": "list", "default": [], "item": "preset", "read": "From a picture", "fields": [
+  { "key": "model", "label": "Model", "type": "text", "from": "models", "empty": "As in the program" },
+  { "key": "width", "group": "Image", "label": "Width", "type": "number", "min": 64, "max": 4096, "general": "width" },
+  { "key": "larger", "label": "Make it larger", "type": "switch" },
+  { "key": "by", "label": "By", "type": "number", "min": 1, "max": 4, "when": "larger" }
+] }
+```
+
+- `job.settings["presets"]` is a list of `{"id", "name", ...}`. **A field the user left empty is missing**, so use `.get`. `general` names the setting whose value is shown as the one that
+  counts then, `empty` is a text for the same place. `run` has to do what they say.
+- `when` shows a field only while a switch of the same entry is on.
+- `usual` of the list gives other values to an entry by a `choice` it made: `"usual": {"kind": {"Flux.1": {"steps": 20}}}`. They are shown as what counts when a field is empty. `only` shows a field for
+  some of the options: `"only": {"kind": ["", "Flux.1"]}`, where an empty text is no choice. As with `general`, the plugin has to do it: see `settled` in the Forge plugin.
+- `from` offers names. They come from `async def choices(settings) -> dict[str, list[str]]` in plugin.py, here `{"models": [...]}`. Other names can still be typed. It works for ordinary settings of
+  the type `text` too. A `PluginError` in there is shown above the list.
+- `read` adds a button to choose a file. `def read(data: bytes) -> dict` in plugin.py gives back the fields of a new entry.
+- Lists are the same for all chats.
 
 ### Components for visual replies
 
@@ -59,7 +82,7 @@ turn the plugin on, and the app never downloads plugins.
 The script is a plain JavaScript module the page loads without a build, so there is no JSX. It gets a kit and gives back its components:
 
 ```js
-export default ({ React, h, z, define, Icon, IconButton, CopyButton, useBlock, useSaved }) => [define({
+export default ({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBlock, useSaved }) => [define({
   name: "Draft", description: "A draft",
   props: z.object({ name: z.string(), text: z.string() }),
   component: function Draft({ props, renderNode }) {
@@ -72,6 +95,10 @@ export default ({ React, h, z, define, Icon, IconButton, CopyButton, useBlock, u
 ```
 
 - `useSaved(name, initial)` is `useState` that is kept with the message. The name must be one of a kind in the block.
+- `h(Made, { plugin, source })` shows what this component started: how far it is, the pictures and the facts. Without it that is shown below the reply.
+- `block.settings` has the values of the settings, and `block.fields` the settings as in plugin.json.
+- `views` in `ui` lists labels of code blocks the script shows itself, such as `["forgeui"]`. For that it also exports `view(label, text)`, which gives back openui-lang, or null to leave the block as code. It is
+  called again and again while the block is written, so text can be cut off anywhere. This also works in chats without visual replies.
 - `block.live` is true while the reply is written. Arguments can be missing or cut off then, so expect that.
 - `block.run(action, { text, title, source, data })` calls `run(job)` with `job.block.text`, `job.block.label` as the title, and `job.data`. The user can have
   changed the text, so it need not be in the reply. `block.results(source)` are the jobs that this component started, with their `status`.
@@ -110,6 +137,7 @@ async def run(job: Job) -> Result:
 - `job.after` holds the plugin's other blocks that follow in the same reply, up to the next one with the same label.
 - `Result(note, images, data)`: the note is shown to the user, images are `(bytes, media type)`, and `data` holds facts such as
   `{"Seed": 42}`. Facts and the time taken are shown below the images. The model gets all of it once the result is shared with it.
+- `job.tell(share=0.4, note="about 12 s left", picture="data:image/jpeg;base64,…")` says how far a long job is. All three are optional. It is kept in memory only.
 - Raise `PluginError` for problems worth reading. Other errors are logged and shown as a general failure.
 - `run` must be async. Use `asyncio.to_thread` for slow blocking work, or the whole server waits. A job may take an hour.
 

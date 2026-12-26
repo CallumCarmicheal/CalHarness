@@ -9,6 +9,7 @@ export type BlockPlace = {
   live: boolean;
   plugins: Plugin[];
   run?: (plugin: string, action: string, label: string, text: string) => Promise<boolean>;
+  /** Draws a block the way a plugin wants it, or `plain` if it cannot. */ view?: (label: string, code: string, plain: ReactNode) => ReactNode;
 };
 export const PlaceContext = createContext<BlockPlace>({ live: false, plugins: [] });
 
@@ -18,13 +19,13 @@ export const draw = (nodes: Node[]): ReactNode[] => nodes.map((n, i) =>
 export function Code({ code, label }: { code: string; label: string }) {
   const highlight = useHighlight();
   const { wrapCode, setWrapCode } = useContext(LookContext);
-  const { live, plugins, run } = useContext(PlaceContext);
+  const { live, plugins, run, view } = useContext(PlaceContext);
   const [sending, setSending] = useState(false);
   const lower = label.toLowerCase();
   const plugin = plugins.find((p) => p.ready && p.blocks.some((b) => b.labels.some((l) => l.toLowerCase() === lower)));
   const block = plugin?.blocks.find((b) => b.labels.some((l) => l.toLowerCase() === lower));
   const shown = useMemo(() => (block ? null : highlight?.(code, lower, !live) ?? null), [highlight, code, lower, live, block]);
-  return (
+  const plain = (
     <div className={`code-block ${wrapCode ? "wraps" : ""} ${block ? "claimed" : ""}`}>
       <div className="code-title">
         <span>{block?.title ?? (shown ? languageName(shown.language) : label ? languageName(label) : "Code")}</span>
@@ -41,4 +42,5 @@ export function Code({ code, label }: { code: string; label: string }) {
       <pre tabIndex={0}><code>{shown ? draw(shown.nodes) : code}</code></pre>
     </div>
   );
+  return plugin?.ui?.script && plugin.ui.views.includes(lower) && view ? view(lower, code, plain) : plain;
 }

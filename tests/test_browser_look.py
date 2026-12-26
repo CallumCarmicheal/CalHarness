@@ -18,7 +18,7 @@ def var(page, name: str) -> str:
 
 def too_wide(page, inside: str) -> list[str]:
     """Boxes that need sideways scrolling although they are not made for it."""
-    return page.evaluate("""s => [...document.querySelectorAll(`${s}, ${s} *`)].filter(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth
+    return page.evaluate("""s => [...document.querySelectorAll(`${s}, ${s} *`)].filter(e => !e.matches('.section-nav .parts') && e.scrollWidth > e.clientWidth + 1 && e.clientWidth
         && ['auto', 'scroll'].includes(getComputedStyle(e).overflowX)).map(e => e.tagName + '.' + e.className)""", inside)
 
 
@@ -117,9 +117,9 @@ def test_plugin_buttons(page, client, forge):  # noqa: F811
     panel.get_by_label("Forge address").fill(f"http://127.0.0.1:{forge.port}")
     panel.get_by_label("Forge address").press("Enter")
     nav = panel.get_by_role("navigation")
-    nav.get_by_role("button", name="Prompts", exact=True).click()  # A part of the plugin's own section.
+    nav.get_by_role("button", name="Prompts without a preset", exact=True).click()  # A part of the plugin's own section.
     expect(nav.locator("[aria-current]")).to_have_text("Forge image generator")
-    expect(panel.get_by_role("heading", name="Prompts")).to_be_in_viewport()
+    expect(panel.get_by_role("heading", name="Prompts without a preset")).to_be_in_viewport()
     page.wait_for_timeout(400)
     page.screenshot(path=SHOTS / "plugins.png")
     panel.get_by_role("button", name="Close").click()

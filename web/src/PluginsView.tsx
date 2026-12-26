@@ -1,6 +1,7 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { api } from "./api";
 import { Address, Area, Dial, Input, NumberBox } from "./fields";
+import { EntryList, Named, type Choices } from "./PluginEntries";
 import type { Plugin, PluginList, PluginSetting } from "./types";
 import { Field, Group, Part, Switch } from "./ui";
 
@@ -14,8 +15,9 @@ export const pluginSection = (p: Plugin) => `plugin:${p.id}`;
 /** The headings inside a plugin's section, in the order they first appear. */
 export const pluginParts = (p: Plugin) => [...new Set(p.settings.map((s) => s.group ?? ""))];
 
-function Control({ setting: s, value, onSave }: { setting: PluginSetting; value: unknown; onSave: (value: unknown) => void }) {
+function Control({ setting: s, value, plugin, choices, onSave }: { setting: PluginSetting; value: unknown; plugin: Plugin; choices: Choices; onSave: (value: unknown) => void }) {
   if (s.type === "switch") return <Switch label={s.label} hint={s.hint} checked={value === true} onChange={onSave} />;
+  if (s.type === "list") return <EntryList plugin={plugin.id} setting={s} value={value as never} general={plugin.values} choices={choices} onSave={onSave} />;
   const range = { min: s.min ?? -1e9, max: s.max ?? 1e9, step: s.step, whole: s.whole };
   if (s.type === "number" && s.min !== undefined && s.max !== undefined && s.bar) return <Dial label={s.label} hint={s.hint} {...range} bar value={Number(value)} onSave={onSave} />;
   return (
@@ -24,12 +26,52 @@ function Control({ setting: s, value, onSave }: { setting: PluginSetting; value:
         : s.type === "long" ? <Area rows={2} value={String(value)} onSave={onSave} />
           : s.type === "number" ? <NumberBox {...range} value={Number(value)} onSave={onSave} />
           : s.type === "url" ? <Address value={String(value)} onSave={onSave} />
-            : <Input value={String(value)} spellCheck={false} onSave={onSave} />}
+            : s.from ? <Named names={choices[s.from] ?? []} value={String(value)} onSave={onSave} /> : <Input value={String(value)} spellCheck={false} onSave={onSave} />}
     </Field>
   );
 }
 
 const said = (value: unknown) => (typeof value === "boolean" ? (value ? "On" : "Off") : String(value).trim() || "Empty");
+
+/** The names a plugin offers in its settings. Asked for once its section is there, and again with another address. */
+function useChoices(p: Plugin, wanted: boolean): { lists: Choices; note: string } {
+  const [found, setFound] = useState<{ lists: Choices; note: string }>({ lists: {}, note: "" });
+  const asks = wanted && p.ready && p.settings.some((s) => s.from || s.fields?.some((f) => f.from));
+  const url = p.settings.filter((s) => s.type === "url").map((s) => p.values[s.key]).join();
+  useEffect(() => {
+    let here = true;
+    if (asks) void api<{ lists: Choices; note: string }>("GET", `/plugins/${p.id}/choices`).then((r) => { if (here) setFound(r); }, () => {});
+    return () => { here = false; };
+  }, [asks, p.id, url]);
+  return found;
+}
+
+function PluginSettings({ plugin: p, chat, general, run }: { plugin: Plugin; chat?: string; general?: Plugin; run: (method: string, path: string, body?: object) => void }) {
+  const { lists, note } = useChoices(p, !chat);
+  return (
+    <Group id={pluginSection(p)} title={p.name} about={p.description} icon="plugin">
+      {pluginParts(p).filter((part) => !chat || p.settings.some((s) => (s.group ?? "") === part && s.type !== "list")).map((part) => (
+        <Fragment key={part}>
+          {part && <Part of={pluginSection(p)} name={part} />}
+          {!!note && p.settings.some((s) => (s.group ?? "") === part && s.type === "list") && <p className="hint" role="status">{note}</p>}
+          {p.settings.filter((s) => (s.group ?? "") === part && !(chat && s.type === "list")).map((s) => {
+            const changed = !!chat && p.own.settings?.[s.key] !== undefined;
+            return (
+              <div key={s.key} className={`own ${chat ? "here" : "general"} ${changed ? "changed" : ""}`}>
+                <Control setting={s} value={p.values[s.key]} plugin={p} choices={lists} onSave={(value) => run("PATCH", `/${p.id}`, { settings: { [s.key]: value } })} />
+                {changed && (
+                  <p className="level">Only in this chat. In general: <b>{said(general?.values[s.key])}</b>
+                    <button type="button" className="link" onClick={() => run("PATCH", `/${p.id}`, { settings: { [s.key]: null } })}>Use general</button></p>
+                )}
+              </div>
+            );
+          })}
+        </Fragment>
+      ))}
+      {!p.settings.length && <p className="hint">This plugin has no settings.</p>}
+    </Group>
+  );
+}
 
 /** The list of plugins to turn on and off, then a section for each one that is on. */
 export function PluginGroups({ list, onList, chat, general }: Props) {
@@ -59,26 +101,7 @@ export function PluginGroups({ list, onList, chat, general }: Props) {
         )}
       </Group>
       {list?.plugins.filter((p) => p.enabled).map((p) => (
-        <Group key={p.id} id={pluginSection(p)} title={p.name} about={p.description} icon="plugin">
-          {pluginParts(p).map((part) => (
-            <Fragment key={part}>
-              {part && <Part of={pluginSection(p)} name={part} />}
-              {p.settings.filter((s) => (s.group ?? "") === part).map((s) => {
-                const changed = !!chat && p.own.settings?.[s.key] !== undefined;
-                return (
-                  <div key={s.key} className={`own ${chat ? "here" : "general"} ${changed ? "changed" : ""}`}>
-                    <Control setting={s} value={p.values[s.key]} onSave={(value) => run("PATCH", `/${p.id}`, { settings: { [s.key]: value } })} />
-                    {changed && (
-                      <p className="level">Only in this chat. In general: <b>{said(inGeneral(p)?.values[s.key])}</b>
-                        <button type="button" className="link" onClick={() => run("PATCH", `/${p.id}`, { settings: { [s.key]: null } })}>Use general</button></p>
-                    )}
-                  </div>
-                );
-              })}
-            </Fragment>
-          ))}
-          {!p.settings.length && <p className="hint">This plugin has no settings.</p>}
-        </Group>
+        <PluginSettings key={p.id} plugin={p} chat={chat} general={inGeneral(p)} run={run} />
       ))}
     </>
   );

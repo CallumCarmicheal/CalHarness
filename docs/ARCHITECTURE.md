@@ -558,6 +558,23 @@ requests, energy) are removed there and found in the file, which is attached as 
 `web/src/pluginUi.ts` loads the script of each plugin that is on from `/api/plugins/{id}/ui/{file}`, hands it the kit and extends the OpenUI library with what it gives
 back. The server only hands out the two files named in plugin.json, and only while the plugin runs. How to write one is in PLUGINS.md.
 
+### Image prompts (the Forge plugin)
+
+- A `forgeui` block has `<positive>`, and if needed `<negative type="append|prepend|set">`, `<title>` and `<ideas>`. `parse` in `plugins/forge/ui.js` and in `plugin.py` read it alike: change both.
+  Blocks without tags and the labels `forgeui.positive` and `.negative` of older chats work as before.
+- The page makes an `ImagePrompt` of it (`PluginView.tsx`). Blocks in markdown have no number, so what the user changes in one is kept under a hash of its text (`blockId`).
+- A job belongs to a message (`extras`) and to the component that started it (`source`), so the picture comes back to its place, also when the page was closed. `Extras.tsx` leaves out
+  below the reply what a component shows itself (`ClaimContext`).
+- Progress and Forge's preview are asked for every second while a job is on screen, at `/api/messages/{id}/progress`. Nothing of it is saved.
+- **Forge's API has all a preset needs**, so there is no extension for Forge: checkpoint and modules through `override_settings`, which Forge puts back afterwards, and Shift as `distilled_cfg_scale`.
+  Forge silently leaves out names it does not know and uses another model. `settle` looks them up first and says so instead. With hires fix it needs `hr_additional_modules`, or it fails.
+- Types of models: `usual` and `only` in `plugin.json` hold what Forge's `modules_forge/presets.py` has for each of them. Forge finds out itself what a checkpoint is, so the type only fills empty
+  fields and hides others. PiD is not in the list, since Forge refuses to make a picture from text with it. **Only Anima and SDXL can be tried here. The others are from Forge's code.**
+- Wan: `batch_size` is the number of frames. The API sends each frame as a picture, and never the video, so `moving` puts them together. Its low noise model goes in as the refiner.
+- ADetailer has no route that runs it. It goes along as `alwayson_scripts: {"ADetailer": {"args": [on, skip the picture, {…}, {…}]}}`, with one object for each thing to find; what is left out of one has
+  its own default. `/adetailer/v1/ad_model` lists its models, also without `--api`. Where it does not answer, the step is left out and the result says so.
+- "From a picture made with Forge" reads the text Forge writes into its files. The prompt is left out, since it belongs to that picture.
+
 ## Pictures over the whole window
 
 `PictureViewer.tsx` takes clicks on pictures in replies, attachments, tool results and the Library before anyone else does, so visual components need nothing of their own. It shows the

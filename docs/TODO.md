@@ -46,27 +46,13 @@ D. Users
 
 E. - [x] The list of key features of an agent harness, below under "Features of an agent harness".
 
-### 7b. Forge: presets, a new block, and a good view of prompts (asked for on 26 Dec 2026, **the next task**)
-Presets
-- [ ] Presets with names, such as "Anima: Realistic", "Anima: pppAnima", "Illustrious: Calicome". Each can set: checkpoint, VAE and text encoder, positive and negative prompt,
-      sampler, schedule type, steps, width, height, CFG, Shift (for Anima), and hires fix. What a preset does not set stays as it is in Forge.
-- [ ] Hires fix has: on or off, upscaler, steps, denoising, upscale by or resize to a width and height, and a Shift and CFG of its own. The screen of Forge should say what size comes out ("from 960x1680 to 1920x3392").
-- [ ] Batch count, batch size and seed (-1 is random) are beside them in Forge: decide whether a preset holds them, or only the block in the chat.
-- [ ] A list of the presets right in the image prompt in the chat, to pick one there.
-- [ ] Look up what Forge's API tells and takes: the modules (VAE, text encoder) of a checkpoint, Shift, hires Shift and CFG. For what it lacks, an extension of our own for Forge
-      that adds it. It is nice to have, never required: without it, only what needs it is switched off, and says why.
-
-The block
-- [ ] A new form for ```` ```forgeui ````: `<positive>…</positive>`, and `<negative>…</negative>` if needed. The model is told to leave the negative out unless it is really required.
-- [ ] `<negative type="append|prepend|set">`: after the preset's negative prompt, before it, or instead of it. Decide what counts without a type (proposal: append).
-- [ ] Old blocks in chats that are there still work. While it is written, a block that is not closed yet looks right too.
-- [ ] Each picture knows the chat, message and block it was made for, so it comes back into the chat at its place, also when the page was closed or another chat was open.
-
-The view of a prompt
-- [ ] After `BooruTagViewer.tsx` of the user's DanTagGenTSX: tags coloured, commas pale, those with brackets in another colour. Make it look good and useful, in the colours of the theme.
-- [ ] That one splits at every comma, so `(red hair, blue eyes:1.2)` falls apart, and it does not wrap within a tag, so a sentence would run out of the box. Ours needs to know
-      brackets and weights, `<lora:…>`, BREAK, and natural language, which is shown as text. A prompt can mix both.
-- [ ] The user tests with the real Forge by hand; its automatic tests are not run.
+### 7b. Forge: presets, a new block, and a good view of prompts (built on 26 Dec 2026)
+- [x] Presets, the block with tags, the view of prompts, progress with a preview, and a preset made from a picture. No extension for Forge was needed, see ARCHITECTURE.md.
+- [ ] Try it on the real Forge: Anima (anime and realistic), Illustrious, hires fix, ADetailer, "Generate and review", the command, and the progress. It needs Forge started with `--api`.
+- [ ] Types of models that change a picture (Klein, Qwen edit, PiD): they need a picture to start from, through `/sdapi/v1/img2img`.
+- [ ] Tell the model whether the preset wants tags (SDXL, Anima) or sentences (Flux, Qwen, Z-Image).
+- [ ] Seed: always random for now. Using the same seed again would help to compare two prompts or presets.
+- [ ] A button to stop a picture. Forge's own stops whatever runs, also what was started elsewhere, so it must know whose it is.
 
 ### 8. A patch tool, and no writing over changes the model has not seen (built on 26 Dec 2026)
 How it works is in ARCHITECTURE.md, "Changing files".

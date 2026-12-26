@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -1056,6 +1057,20 @@ class Api:
             await self.plugins.change(id, body)
         return await self._plugins(request)
 
+    async def plugin_choices(self, request: Request) -> Response:
+        return JSONResponse(await self.plugins.choices(request.path_params["id"]))
+
+    async def plugin_read(self, request: Request) -> Response:
+        try:
+            data = base64.b64decode(text_of(await body_of(request), "data"), validate=True)
+        except ValueError:
+            raise HTTPException(400, "This file did not arrive whole") from None
+        return JSONResponse(await self.plugins.read(request.path_params["id"], data))
+
+    async def plugin_progress(self, request: Request) -> Response:
+        """How far the jobs of plugins below this message are."""
+        return JSONResponse(self.plugins.progress(request.path_params["id"]), headers={"Cache-Control": "no-store"})
+
     async def share_extra(self, request: Request) -> Response:
         message_id, shared = request.path_params["id"], (await body_of(request)).get("shared")
         if not isinstance(shared, bool):
@@ -1255,6 +1270,8 @@ class Api:
             Route("/api/plugins/reload", self.reload_plugins, methods=["POST"]),
             Route("/api/plugins/{id}", self.change_plugin, methods=["PATCH"]),
             Route("/api/plugins/{id}/ui/{file}", self.plugin_file),
+            Route("/api/plugins/{id}/choices", self.plugin_choices), Route("/api/plugins/{id}/read", self.plugin_read, methods=["POST"]),
+            Route("/api/messages/{id}/progress", self.plugin_progress),
             Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}", self.share_extra, methods=["PATCH"]),
             Route("/api/media/{name}", self.media_file),

@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useState, type ReactNode } from "react";
+import { memo, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { FromChat } from "./ChatLinks";
 import { MenuContext } from "./ContextMenu";
 import type { Appearance } from "./appearance";
@@ -8,7 +8,7 @@ import { Icon } from "./icons";
 import { Code } from "./Code";
 import { FileChanges } from "./FileChanges";
 import { Editor } from "./Editor";
-import { Extras } from "./Extras";
+import { ClaimContext, claimOf, Extras } from "./Extras";
 import { NewLine } from "./NewLine";
 import { Reply } from "./Reply";
 import { Steps } from "./Steps";
@@ -134,6 +134,12 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
   const mine = message.role === "user";
   const at = versions.indexOf(message.id);
   const lastPart = message.parts.length - 1;
+  const [claimed, setClaimed] = useState<string[]>([]);
+  const claim = useCallback((source: string) => {
+    setClaimed((all) => [...all, source]);
+    return () => setClaimed((all) => all.filter((_, i) => i !== all.indexOf(source)));
+  }, []);
+  const below = message.extras?.filter((e) => !claimed.includes(claimOf(e)));
 
   const show = (part: Part, i: number): ReactNode => {
     if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} summary={part.summary} live={live && i === lastPart && part.seconds === undefined} look={thinking} />;
@@ -197,8 +203,8 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
           )}
           {!!message.usage?.left_out && <div className="hint">The {message.usage.left_out} oldest messages no longer fit and were left out of this request.</div>}
           <Attachments files={message.parts.filter((p): p is Attachment => p.type === "image" || p.type === "file")} />
-          {body}
-          {!!message.extras?.length && <Extras extras={message.extras} onShare={copy ? undefined : (extra, shared) => actions.share(message.id, extra, shared)} />}
+          <ClaimContext.Provider value={claim}>{body}</ClaimContext.Provider>
+          {!!below?.length && <Extras message={message.id} extras={below} onShare={copy ? undefined : (extra, shared) => actions.share(message.id, extra, shared)} />}
           {live && message.phase === "waiting" && message.reading ? <ReadingPrompt reading={message.reading} /> : live && (
             <div className="waiting" role="status"><span className="shimmer">{WAITING[message.phase ?? "waiting"]}</span></div>
           )}

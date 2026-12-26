@@ -8,6 +8,7 @@ import pytest
 
 from .conftest import path_of
 from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say  # noqa: F401
+from .test_browser_look import settings
 
 MANIFEST = {
     "name": "Counter", "prompt": "Write drafts in a code block.",
@@ -114,7 +115,7 @@ def forge_on(client, page):
 
 def test_prompt_cards(page, client, forge_on, requests):
     visual(page, client, FOX)
-    assert "ImagePrompt(title" in str(requests[-1]["messages"])
+    assert "PromptSet(prompts" in str(requests[-1]["messages"])
     card = page.get_by_role("region", name="Portrait")
     expect(card.locator(".weighted")).to_have_text("(blue eyes:1.2)")
     card.get_by_role("button", name="red coat").click()
@@ -169,3 +170,152 @@ def test_what_forge_would_be_sent():
     body = request_body(Job("generate", Block("Sea", "a sea"), [], settings, {"negative": "people"}))
     assert (body["prompt"], body["negative_prompt"]) == ("best, a sea", "people, text")
     assert request_body(Job("generate", Block("Sea", "a sea"), [], settings, {"negative": 5}))["negative_prompt"] == "text"
+
+
+PRESETS = [
+    {"id": "a", "name": "Anima: Realistic", "checkpoint": "anima-x", "modules": ["qwen_vae.safetensors"], "positive": "masterpiece, {prompt}", "negative": "lowres", "width": 960, "height": 1680, "steps": 30, "cfg": 3, "shift": 3, "hires": True},
+    {"id": "b", "name": "Illustrious: Calicome", "width": 832, "height": 1216},
+]
+BLOCK = r"""Here it is.
+
+```forgeui
+<title>Night walk</title>
+<positive>
+masterpiece, 1girl, hatsune miku \(vocaloid\), (red coat:1.2), @wlop, night city, <lora:ink:0.8> BREAK
+She waits at a tram stop in the rain, seen from behind.
+</positive>
+<negative type="prepend">umbrella</negative>
+<ideas>Closer | Snow</ideas>
+
+```
+
+And more text."""
+
+
+def test_a_block_with_tags(page, client, forge_on, requests):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": PRESETS}})
+    fresh(page)
+    say(page, "hello")
+    finished(page, "You said")
+    assert "<positive>" in str(requests[-1]["messages"])
+    message = last(page).get_attribute("data-message-id")
+    client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": BLOCK}})
+    card = page.get_by_role("region", name="Night walk")
+    expect(card.locator(".subject")).to_have_text("1girl")
+    expect(card.locator(".break")).to_have_text("BREAK")
+    expect(card.locator(".forge-negative")).to_contain_text("umbrella")
+    preset = card.get_by_role("combobox", name="Preset for Night walk")
+    expect(preset).to_have_value("a")
+    expect(card.locator(".forge-state")).to_contain_text("960 × 1680 → 1920 × 3392")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-block.png")
+    preset.select_option(label="Illustrious: Calicome")
+    expect(card.locator(".forge-state")).to_contain_text("832 × 1216")
+    card.get_by_role("button", name="night city").click()
+    card.get_by_role("button", name="Stronger").click()
+    card.get_by_role("button", name="Generate", exact=True).click()  # Nothing answers at that address.
+    expect(card.get_by_role("alert")).to_contain_text("Is it running?")
+    expect(page.locator("section.extra")).to_have_count(1)  # In the card, and not below the reply too.
+    page.wait_for_timeout(700)
+    page.reload()
+    card = page.get_by_role("region", name="Night walk")
+    expect(card).to_contain_text("(night city:1.1)")
+    expect(card.get_by_role("combobox", name="Preset for Night walk")).to_have_value("b")
+    expect(card.get_by_role("alert")).to_contain_text("Is it running?")
+
+
+def test_presets_in_the_settings(page, client, forge_on, tmp_path):
+    from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    info.add_text("parameters", "a cat\nNegative prompt: x\nSteps: 32, Sampler: ER SDE, Schedule type: Simple, CFG scale: 4, Shift: 3.0, Seed: 5, Size: 896x1152, Model: anima-y, Module 1: qwen_vae")
+    Image.new("RGB", (8, 8)).save(tmp_path / "made.png", pnginfo=info)
+    page.set_viewport_size({"width": 1300, "height": 1000})
+    settings(page, "Forge image generator")
+    box = page.get_by_role("dialog")
+    box.get_by_role("button", name="New preset").click()
+    entry = box.get_by_role("region", name="New preset")
+    entry.get_by_label("Name").fill("Anima: Realistic")
+    entry.get_by_label("Name").press("Enter")
+    entry = box.get_by_role("region", name="Anima: Realistic")
+    expect(entry.get_by_label("Steps", exact=True)).to_have_attribute("placeholder", "25")
+    entry.get_by_label("Type of model").select_option("Wan 2.2")
+    expect(entry.get_by_label("Frames")).to_be_visible()
+    entry.get_by_label("Type of model").select_option("Anima")
+    expect(entry.get_by_label("Frames")).to_have_count(0)
+    expect(entry.get_by_label("Steps", exact=True)).to_have_attribute("placeholder", "32")
+    expect(entry.get_by_role("spinbutton", name="Shift").or_(entry.get_by_role("textbox", name="Shift")).first).to_have_attribute("placeholder", "3")
+    entry.get_by_label("Checkpoint").fill("anima-x")
+    entry.get_by_label("Add to VAE and text encoder").fill("qwen_vae")
+    entry.get_by_label("Add to VAE and text encoder").press("Enter")
+    entry.get_by_label("Width", exact=True).fill("960")
+    entry.get_by_label("Hires fix").click(force=True)
+    entry.get_by_label("Upscale by").fill("1.5")
+    entry.get_by_label("Upscale by").press("Enter")
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "forge-preset.png")
+    box.get_by_label("From a picture made with Forge").set_input_files(tmp_path / "made.png")
+    expect(box.get_by_role("region", name="made")).to_be_visible()
+    box.get_by_role("button", name="Copy made").click()
+    box.get_by_role("button", name="Delete made", exact=True).click()
+    box.get_by_role("button", name="Undo").click()
+    box.get_by_role("button", name="Move made up").click()
+    page.wait_for_timeout(400)
+    got = client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"]
+    assert [p["name"] for p in got] == ["made", "Anima: Realistic", "made 2"]
+    assert {k: v for k, v in got[1].items() if k != "id"} == {"name": "Anima: Realistic", "kind": "Anima", "checkpoint": "anima-x", "modules": ["qwen_vae"], "width": 960, "hires": True, "hires_scale": 1.5}
+    assert (got[0]["shift"], got[0]["sampler"], got[0]["modules"], got[0]["height"]) == (3, "ER SDE", ["qwen_vae"], 1152)
+    page.screenshot(path=SHOTS / "forge-presets.png")
+
+
+def test_presets_and_tags_make_the_request():
+    from pathlib import Path
+
+    from server.plugins import Block, Job, Plugin
+
+    plugin = Plugin(Path(__file__).parent.parent / "plugins" / "forge", True)
+    assert not plugin.error
+    from plugins.forge import plugin as forge
+
+    def body(text, **data):
+        return forge.request_body(Job("generate", Block("", text), [], plugin.values({"presets": PRESETS, "negative": "general"}), data))
+
+    one = body('<positive>a cat</positive><negative type="prepend">x</negative>')
+    assert (one["prompt"], one["negative_prompt"], one["distilled_cfg_scale"], forge.size_of(one)) == ("masterpiece, a cat", "x, lowres", 3, "1920 × 3392")
+    assert one["override_settings"] == {"sd_model_checkpoint": "anima-x", "forge_additional_modules": ["qwen_vae.safetensors"]} and one["hr_additional_modules"] == ["Use same choices"]
+    assert body("<positive>a</positive><negative>x</negative>")["negative_prompt"] == "lowres, x"
+    assert body('<positive>a</positive><negative type="set">x</negative>')["negative_prompt"] == "x"
+    assert body('<positive>a</positive><negative type="set"></negative>')["negative_prompt"] == "lowres"
+    two = body("a dog", preset="b")
+    assert (two["prompt"], two["width"], two["negative_prompt"], "override_settings" in two) == ("a dog", 832, "general", False)
+    assert body("a dog", preset="")["width"] == 1024
+    # Each type of model has its own usual values, and its own fields.
+    def of(**preset):
+        return forge.request_body(Job("generate", Block("", "x"), [], plugin.values({"presets": [{"id": "a", "name": "A", **preset}]}), {}))
+
+    flux, xl, wan = of(kind="Flux.1", clip_skip=2), of(kind="SDXL", steps=30, frames=81), of(kind="Wan 2.2", frames=80, refiner="low", hires=False)
+    assert (flux["cfg_scale"], flux["steps"], flux["sampler_name"], flux["distilled_cfg_scale"], "override_settings" in flux) == (1, 20, "Euler", 3, False)
+    assert (xl["cfg_scale"], xl["steps"], "distilled_cfg_scale" in xl, "batch_size" in xl) == (4.5, 30, False, False)
+    assert (wan["batch_size"], wan["refiner_checkpoint"], wan["refiner_switch_at"], wan["distilled_cfg_scale"]) == (77, "low", 0.875, 5)
+    assert of(kind="SD 1.5", clip_skip=2, low_bits="float8-e5m2")["override_settings"] == {"CLIP_stop_at_last_layers": 2, "forge_unet_storage_dtype": "float8-e5m2"}
+    assert forge.PRESETS["usual"]["kind"].keys() == set(next(f for f in forge.PRESETS["fields"] if f["key"] == "kind")["options"])
+    # What does not fit is left out, and costs nothing else.
+    kept = plugin.values({"presets": [{"id": "a", "name": "A", "width": "wide", "steps": 9, "more": 1}, {"id": "a", "name": "again"}, 5]})["presets"]
+    assert kept == [{"id": "a", "name": "A", "steps": 9}]
+
+
+def test_frames_become_a_moving_picture():
+    import io
+
+    from PIL import Image
+
+    from plugins.forge.plugin import moving
+
+    def frame(color):
+        out = io.BytesIO()
+        Image.new("RGB", (64, 32), color).save(out, "PNG")
+        return out.getvalue()
+
+    made = Image.open(io.BytesIO(moving([frame(c) for c in ("red", "green", "blue")])))
+    assert (made.format, made.n_frames, made.size) == ("WEBP", 3, (64, 32))

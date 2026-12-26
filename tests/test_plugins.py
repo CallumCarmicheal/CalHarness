@@ -80,7 +80,7 @@ def test_image_comes_back_and_the_model_sees_it_when_shared(forged, forge, reque
     assert groups["Images"] and groups["Plugins"] and abs(sum(groups.values()) - size["tokens"]) <= len(groups)
     forged.send(chat, "what is it")
     system, user = requests[-1]["messages"][0]["content"], requests[-1]["messages"][-1]["content"]
-    assert "forgeui.positive" in system and [p["type"] for p in user] == ["text", "text", "image_url", "text"]
+    assert "```forgeui" in system and [p["type"] for p in user] == ["text", "text", "image_url", "text"]
     assert "Seed: 4242" in user[0]["text"] and "Time taken" in user[0]["text"]
     assert "made from the imagegen.positive block above" in user[0]["text"]
     # It survives Continue, branching and export.
@@ -199,3 +199,39 @@ def test_a_command_puts_its_result_below_the_last_reply(forged, forge):
     assert "a red boat" in forge.app.state.requests[-1]["prompt"]
     empty = forged.new_chat()
     assert forged.http.post(f"/api/chats/{empty}/command", json={"plugin": "forge", "command": "generate", "text": "x"}, headers={"Origin": forged.base}).status_code == 400
+
+
+def test_a_preset_goes_to_forge(forged, forge):
+    lists = forged.call("GET", "/api/plugins/forge/choices")
+    assert lists["note"] == "" and lists["lists"]["modules"][0].startswith("Built into") and lists["lists"]["upscalers"] == ["Latent", "ESRGAN"] and "face_yolov8n.pt" in lists["lists"]["detectors"]
+    preset = {"id": "a", "name": "Anima", "checkpoint": "anima-x", "modules": ["qwen_te"], "shift": 3, "adetailer": True, "ad_model": "face_yolov8n", "ad_denoising": 0.3, "ad_model2": "hand_yolov8n.pt", "ad_size": 768}
+    use = lambda **more: forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [{**preset, **more}]}})  # noqa: E731
+    use()
+    text = '<positive>\na slow fox\n</positive>\n<negative type="set">fog</negative>'
+    chat, message = reply_with(forged, f"```forgeui\n{text}\n```")
+    r = forged.http.post(f"/api/messages/{message}/plugin", json={"plugin": "forge", "action": "generate", "text": "a slow fox", "title": "Fox", "source": "x/Fox", "data": {"negative": "fog", "type": "set", "preset": "a"}}, headers={"Origin": forged.base})
+    assert r.status_code == 202
+    time.sleep(1.4)
+    told = list(forged.call("GET", f"/api/messages/{message}/progress").values())
+    assert told and told[0]["share"] == 0.4 and told[0]["note"] == "about 12 s left" and told[0]["picture"].startswith("data:image/png")
+    while (extra := forged.message(chat, message)["extras"][-1])["status"] == "running":
+        time.sleep(0.05)
+    sent = forge.app.state.requests[-1]
+    assert (extra["source"], extra["data"]["Preset"], extra["data"]["Shift"], extra["data"]["ADetailer"]) == ("x/Fox", "Anima", 3, "face_yolov8n, hand_yolov8n")
+    assert sent["override_settings"] == {"sd_model_checkpoint": "Anima\\anima-x.safetensors [0123456789]", "forge_additional_modules": ["qwen_te.safetensors"]}
+    first, second = sent["alwayson_scripts"]["ADetailer"]["args"][2:]
+    assert (first["ad_model"], first["ad_denoising_strength"], first["ad_inpaint_width"], second["ad_model"]) == ("face_yolov8n.pt", 0.3, 768, "hand_yolov8n.pt") and "ad_denoising_strength" not in second
+    assert sent["negative_prompt"] == "fog" and forge.app.state.asked[-1]["id_task"] == sent["force_task_id"]
+    assert forged.call("GET", f"/api/messages/{message}/progress") == {}
+    # Without the extension its step is left out. A model that is not there is no reason to use another one.
+    forge.app.state.adetailer = False
+    try:
+        done = press(forged, chat, message, text=text, label="forgeui")
+    finally:
+        forge.app.state.adetailer = True
+    assert done["status"] == "done" and "no ADetailer" in done["note"] and "alwayson_scripts" not in forge.app.state.requests[-1]
+    count = len(forge.app.state.requests)
+    for wrong in ({"checkpoint": "other"}, {"modules": ["nope"]}, {"ad_model": "tail.pt"}):
+        use(**wrong)
+        assert "Change it in the preset" in press(forged, chat, message, text=text, label="forgeui")["note"]
+    assert len(forge.app.state.requests) == count

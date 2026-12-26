@@ -1,14 +1,14 @@
 import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 // @ts-ignore
-import { changesBetween, filled, isTags, piecesOf, weigh, without } from "../../plugins/forge/ui.js";
+import { changesBetween, filled, isTags, kindOf, parse, piecesOf, summary, view, weigh, without } from "../../plugins/forge/ui.js";
 
 const TAGS = "1girl, (red hair, long hair:1.2), <lora:ink:0.8>, night sky,\nmasterpiece";
 const PROSE = "A woman in a red coat, seen from behind. She waits at a tram stop at 2.5 degrees.";
 const texts = (t: string) => piecesOf(t).filter((p: any) => !p.gap).map((p: any) => p.text);
 
 test("pieces join to the same text", () => {
-  for (const t of [TAGS, PROSE, "", "  ,, a \\(b, c\\) ", "(open, bracket", "one.\n\ntwo!"]) expect(piecesOf(t).map((p: any) => p.text).join("")).toBe(t);
+  for (const t of [TAGS, PROSE, "a cat BREAK a dog,BREAK", "BREAKFAST at home", "", "  ,, a \\(b, c\\) ", "(open, bracket", "one.\n\ntwo!"]) expect(piecesOf(t).map((p: any) => p.text).join("")).toBe(t);
   expect(texts(TAGS)).toEqual(["1girl", "(red hair, long hair:1.2)", "<lora:ink:0.8>", "night sky", "masterpiece"]);
   expect(texts(PROSE)).toEqual(["A woman in a red coat", "seen from behind", "She waits at a tram stop at 2.5 degrees"]);
   expect([isTags(TAGS), isTags(PROSE)]).toEqual([true, false]);
@@ -26,4 +26,27 @@ test("what changed", () => {
   expect(changesBetween("a woman, blonde hair, night", "sunset over the sea, golden light, waves")).toBeNull();
   expect(changesBetween("A tall woman with blonde hair stands in the rain", "A tall woman with black hair stands in the rain")).not.toBeNull();
   expect(filled("a {hair} cat, {x}", { hair: "red" })).toBe("a red cat, {x}");
+});
+
+test("what stands in a block", () => {
+  expect(parse("a cat, <lora:ink:1>")).toBeNull();
+  expect(parse('<title>Fox</title>\n<positive>\na (fox:1.2), <lora:ink:0.8>\n</positive>\n<negative type="set">text</negative>\n<ideas>Snow | Rain</ideas>'))
+    .toEqual({ title: "Fox", positive: "a (fox:1.2), <lora:ink:0.8>", negative: "text", type: "set", ideas: ["Snow", "Rain"] });
+  expect(parse("<positive>x</positive><negative>y</negative>")).toMatchObject({ negative: "y", type: "append" });
+  // While it is written.
+  for (const [text, positive] of [["<", ""], ["<pos", ""], ["<positive>\na f", "a f"], ["<positive>a fox</posi", "a fox"], ["<positive>a fox</positive>\n<neg", "a fox"]]) expect(parse(text)).toMatchObject({ positive, negative: null });
+  expect(view("forgeui", '<positive>say "hi"\nnow</positive>')).toContain('ImagePrompt("Image prompt", "say \\"hi\\"\\nnow", null, [], "append")');
+});
+
+test("what a piece is", () => {
+  const kinds = { "1girl": "subject", "masterpiece": "quality", "score_9": "quality", "@wlop": "artist", "hatsune miku \\(vocaloid\\)": "named", "(red:1.2)": "weighted", "<lora:x:1>": "extra", "{red|blue} hair": "wild", "__hair__": "wild", "red hair": "plain",
+    "a woman waits at the tram stop": "sentence" };
+  expect(Object.fromEntries(Object.keys(kinds).map((k) => [k, kindOf(k)]))).toEqual(kinds);
+  expect(texts("a cat BREAK a dog")).toEqual(["a cat", "BREAK", "a dog"]);
+});
+
+test("a preset in a line", () => {
+  const general = { width: 1024, height: 1024, steps: 25, cfg: 6 };
+  expect(summary(undefined, general)).toBe("1024 × 1024 · 25 steps · CFG 6");
+  expect(summary({ checkpoint: "sub\\anima.safetensors [abc123]", width: 960, height: 1680, hires: true, cfg: 3, shift: 3 }, general)).toBe("anima · 960 × 1680 → 1920 × 3392 · 25 steps · CFG 3 · Shift 3");
 });

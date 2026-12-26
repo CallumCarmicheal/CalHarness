@@ -10,8 +10,17 @@
 .forge-text > [role="button"]:hover, .forge-text > [role="button"][aria-pressed="true"] { background: var(--hover); box-shadow: 0 0 0 3px var(--hover); }
 .forge-text > [role="button"][aria-pressed="true"] { color: var(--accent); }
 .forge-text > .gap { color: var(--muted); }
+/* Mixed with the colour of the text, so they can be read in every theme. */
+.forge-text > .plain { color: color-mix(in oklab, #84cc16 34%, var(--text)); }
 .forge-text > .weighted { color: color-mix(in oklab, #3b82f6 70%, var(--text)); }
-.forge-text > .extra { color: color-mix(in oklab, #a855f7 65%, var(--text)); }
+.forge-text > :is(.extra, .wild) { color: color-mix(in oklab, #a855f7 65%, var(--text)); }
+.forge-text > .quality { color: color-mix(in oklab, #eab308 52%, var(--text)); }
+.forge-text > .subject { color: color-mix(in oklab, #ec4899 60%, var(--text)); }
+.forge-text > .artist { color: color-mix(in oklab, #f97316 62%, var(--text)); }
+.forge-text > .named { color: color-mix(in oklab, #06b6d4 60%, var(--text)); }
+.forge-text.prose > .plain { color: inherit; }
+.forge-text > .break { padding: 0 6px; background: var(--hover); color: var(--muted); font: 600 0.8em/1.6 var(--code-font); }
+.forge-text.tags > .sentence { font-family: var(--font, inherit); font-size: 1.05em; }
 .forge-text > .added { text-decoration: underline 2px color-mix(in oklab, var(--accent) 60%, transparent); text-underline-offset: 4px; }
 .forge-gone, .forge-negative { margin: 0; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
 .forge-negative { display: flex; gap: 10px; }
@@ -24,6 +33,10 @@
 .forge-write, .forge-write label { display: flex; flex-direction: column; gap: 8px; }
 .forge-write label { gap: 4px; color: var(--muted); font-size: var(--small); }
 .forge-write textarea { width: 100%; min-height: 60px; font: 0.95rem/1.6 var(--code-font); resize: vertical; }
+.forge-write label.forge-type { flex-direction: row; align-items: center; }
+.forge-type select { width: auto; }
+.forge-prompt > footer select { width: auto; max-width: 100%; min-width: 0; }
+.forge-prompt > .extra { margin: 0; }
 .forge-refine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
 .forge-chip { padding: 2px 11px; border-radius: 99px; font-size: var(--small); }
 .forge-chip:is([aria-pressed="true"], [aria-checked="true"]) { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--text); }

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { createParser, defineComponent, useGetFieldValue, useIsStreaming, useSetFieldValue, type DefinedComponent } from "@openuidev/react-lang";
 import { z } from "zod/v4";
+import { Results } from "./Extras";
 import { Icon } from "./icons";
 import { withPlainStrings } from "./localImages";
 import { library as own } from "./openuiLibrary";
@@ -14,6 +15,7 @@ export type Earlier = { props: Record<string, any>; /** What the user changed in
 export type Block = {
   message: Message; live: boolean; plugins: Plugin[]; history: () => Message[];
   send: (text: string, context?: string) => Promise<boolean>; compose: (text: string) => void; notify: (text: string) => void;
+  share: (extra: string, shared: boolean) => void; /** Before the names of what this block started, where names can repeat in a message. */ scope: string;
   start: (plugin: string, body: { action: string; text: string; title: string; source: string; data?: Record<string, unknown> }) => Promise<boolean>;
 };
 export const BlockContext = React.createContext<Block | null>(null);
@@ -25,10 +27,11 @@ function useBlock(plugin: string) {
   return {
     /** The reply is still being written, so buttons should wait. */ live: useIsStreaming() || block.live,
     settings: mine?.values ?? {},
+    /** The settings as plugin.json has them, such as the fields of a list. */ fields: mine?.settings ?? [],
     /** The buttons of `ui.actions` in plugin.json. */ actions: mine?.ui?.actions ?? [],
     /** What runs or came back for this component, oldest first. */
-    results: (source: string): Extra[] => (block.message.extras ?? []).filter((e) => e.plugin === plugin && e.source === source),
-    run: (action: string, given: { text: string; title: string; source: string; data?: Record<string, unknown> }) => block.start(plugin, { action, ...given }),
+    results: (source: string): Extra[] => (block.message.extras ?? []).filter((e) => e.plugin === plugin && e.source === block.scope + source),
+    run: (action: string, given: { text: string; title: string; source: string; data?: Record<string, unknown> }) => block.start(plugin, { action, ...given, source: block.scope + given.source }),
     /** Sends a message as the user. The model also gets `context`, which the chat shows folded. */ send: block.send,
     /** Puts a text in the message box. */ compose: block.compose,
     notify: block.notify,
@@ -44,10 +47,18 @@ function useSaved<T>(name: string, initial: T): [T, (value: T) => void] {
   return [value ?? initial, (next) => set(undefined, "Saved", name, next)];
 }
 
-export const kit = { React, h: React.createElement, z, define: defineComponent, Icon, IconButton, CopyButton, useBlock, useSaved };
+/** What this component started, with how far it is and the finished pictures. Without this it is shown below the reply. */
+function Made({ plugin, source }: { plugin: string; source: string }) {
+  const block = React.useContext(BlockContext)!;
+  return React.createElement(Results, { message: block.message, plugin, source: block.scope + source, onShare: block.share });
+}
+
+export const kit = { Made, React, h: React.createElement, z, define: defineComponent, Icon, IconButton, CopyButton, useBlock, useSaved };
 
 const loading = new Map<string, Promise<void>>();
 const ready = new Map<string, DefinedComponent<any>[]>();
+/** A code block as the plugin's own components, in openui-lang. Null shows it as code. */
+const views = new Map<string, (label: string, text: string) => string | null>();
 const failed = new Map<string, string>();
 
 function load(plugin: Plugin): Promise<void> {
@@ -64,6 +75,7 @@ function load(plugin: Plugin): Promise<void> {
         if (plugin.ui!.style && !document.querySelector(`link[href="${plugin.ui!.style}"]`)) {
           document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: plugin.ui!.style }));
         }
+        if (typeof module.view === "function") views.set(address, module.view);
         ready.set(address, made);
       } catch (error) {
         console.error(error);
@@ -108,6 +120,25 @@ export function useLibrary(plugins: Plugin[]): { library: typeof own; waiting: b
 export const sleeping = (code: string, plugins: Plugin[]) =>
   plugins.filter((p) => !p.ready && p.ui?.components.some((name) => new RegExp(`\\b${name}\\s*\\(`).test(code)));
 
+export function viewOf(plugins: Plugin[], label: string, text: string): string | null {
+  const mine = withUi(plugins).find((p) => p.ui!.views.includes(label.toLowerCase()));
+  const make = mine && views.get(mine.ui!.script!);
+  try {
+    return make?.(label.toLowerCase(), text) ?? null;
+  } catch (error) {
+    console.error(error);
+    return null;
+  }
+}
+
+/** The name under which entries in a plugin's block are kept: by what it says, since blocks in markdown have no number. */
+export function blockId(label: string, text: string): string {
+  let hash = 5381;
+  for (const c of text.trim()) hash = (Math.imul(hash, 33) ^ c.codePointAt(0)!) >>> 0;
+  return `${label.toLowerCase()}:${hash.toString(36)}`;
+}
+
+const CODE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`\n]*\n([\s\S]*?)^ {0,3}\1[`~]*[ \t]*$/gm;
 const LOOK_BACK = 40;
 
 function earlier(component: string, before: string, path: Message[], plugins: Plugin[]): Earlier[] {
@@ -118,10 +149,14 @@ function earlier(component: string, before: string, path: Message[], plugins: Pl
     if (message.role !== "assistant") continue;
     const here: Earlier[] = [];
     message.parts.forEach((part, index) => {
-      if (part.type !== "text" || !part.text.includes(component)) return;
-      splitReply(part.text).forEach((segment, i) => {
-        if (segment.kind !== "openui") return;
-        const values = message.form_state?.[`${index}.${i}`] ?? {};
+      if (part.type !== "text") return;
+      const blocks = splitReply(part.text).flatMap((segment, i) => segment.kind === "openui" ? [{ id: `${index}.${i}`, text: segment.text }]
+        : segment.kind !== "markdown" ? [] : [...segment.text.matchAll(CODE)].flatMap(([, , label, body]) => {
+          const text = body.replace(/\n$/, ""), made = viewOf(plugins, label, text);
+          return made ? [{ id: blockId(label, text), text: made }] : [];
+        }));
+      blocks.filter((b) => b.text.includes(component)).forEach((segment) => {
+        const values = message.form_state?.[segment.id] ?? {};
         const saved = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, (v as any)?.value ?? v]));
         const walk = (node: any): void => {
           if (Array.isArray(node)) return node.forEach(walk);

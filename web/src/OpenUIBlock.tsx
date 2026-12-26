@@ -11,7 +11,7 @@ import type { MessageActions } from "./MessageView";
 import type { Message, Plugin } from "./types";
 import { CopyButton, IconButton, useShowCode } from "./ui";
 
-type Props = { message: Message; id: string; code: string; closed: boolean; actions: MessageActions; plugins: Plugin[]; inPanel?: boolean };
+type Props = { message: Message; id: string; code: string; closed: boolean; actions: MessageActions; plugins: Plugin[]; inPanel?: boolean; /** What the model wrote, if a plugin made `code` from it. */ source?: string };
 type FormState = Record<string, unknown>;
 
 /** Form values typed in this tab. The message in memory only has what the server sent earlier. */
@@ -63,13 +63,14 @@ function useFormState(message: Message, id: string) {
   return { initial, change, flush: () => save.current() };
 }
 
-export default function OpenUIBlock({ message, id, code, closed, actions, plugins, inPanel }: Props) {
+export default function OpenUIBlock({ message, id, code, closed, actions, plugins, inPanel, source }: Props) {
   const openMenu = useContext(MenuContext);
   const { library, waiting, problems: broken } = useLibrary(plugins);
   const block = useMemo<Block>(() => ({
     message, plugins, live: message.status === "streaming", history: actions.history, send: actions.send, compose: actions.compose, notify: actions.notify,
+    share: (extra, shared) => actions.share(message.id, extra, shared), scope: source === undefined ? "" : `${id}/`,
     start: (plugin, body) => actions.plugin(message.id, { plugin, ...body }),
-  }), [message, plugins, actions]);
+  }), [message, plugins, actions, id, source === undefined]);
   const off = useMemo(() => sleeping(code, plugins), [code, plugins]);
   const writing = message.status === "streaming" && !closed;
   const { block: frame, showCode, setShowCode } = useShowCode();
@@ -113,7 +114,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
   const fix = () => void actions.send(
     `Your OpenUI block ${failed ? "could not be shown" : "was only partly shown"}. ${problems.length ? `The renderer reported:\n${problems.map((p) => `- ${p}`).join("\n")}` : "It produced nothing visible."}`
     + "\n\nWrite the whole block again with this corrected.",
-    `The block in question:\n${code}`,
+    `The block in question:\n${source ?? code}`,
   );
 
   const onAction = (event: ActionEvent) => {
@@ -138,9 +139,9 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
   const menu = (e: React.MouseEvent) => {
     const target = e.target as Element;
     openMenu(e, target.closest("table") ? tableMenu(target, actions.compose) : partMenu(view.current!, target, actions.compose, [
-      { label: "Copy OpenUI code", icon: "code", onSelect: () => void navigator.clipboard.writeText(code).catch(() => {}) },
+      { label: source === undefined ? "Copy OpenUI code" : "Copy the block", icon: "code", onSelect: () => void navigator.clipboard.writeText(source ?? code).catch(() => {}) },
       { label: "View code", icon: "code", onSelect: () => setShowCode(true) },
-      ...(inPanel || !message.chat_id ? [] : [{ label: "Open in side panel", icon: "panel" as const, onSelect: () => { form.flush(); actions.openPanel({ message: message.id, id }); } }]),
+      ...(inPanel || source !== undefined || !message.chat_id ? [] : [{ label: "Open in side panel", icon: "panel" as const, onSelect: () => { form.flush(); actions.openPanel({ message: message.id, id }); } }]),
     ]));
   };
 
@@ -148,10 +149,10 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
     <section ref={frame} className={`openui-block ${writing ? "writing" : ""}`} aria-label="Visual reply">
       <div className="block-tools">
         <IconButton icon="code" label={showCode ? "View result" : "View code"} aria-pressed={showCode} onClick={() => setShowCode(!showCode)} />
-        {!inPanel && !!message.chat_id && <IconButton icon="panel" label="Open in side panel" onClick={() => { form.flush(); actions.openPanel({ message: message.id, id }); }} />}
-        <CopyButton label="Copy OpenUI code" text={() => code} />
+        {!inPanel && source === undefined && !!message.chat_id && <IconButton icon="panel" label="Open in side panel" onClick={() => { form.flush(); actions.openPanel({ message: message.id, id }); }} />}
+        <CopyButton label={source === undefined ? "Copy OpenUI code" : "Copy the block"} text={() => source ?? code} />
       </div>
-      {(showCode || failed) && <div className="code-block"><pre tabIndex={0}><code>{code}</code></pre></div>}
+      {(showCode || failed) && <div className="code-block"><pre tabIndex={0}><code>{source ?? code}</code></pre></div>}
       {/* Kept mounted behind the code, so nothing typed into a form is lost. */}
       <div ref={view} hidden={showCode || failed} onContextMenu={menu} onErrorCapture={(e) => void onImageError(e)}
         onClickCapture={(e) => {

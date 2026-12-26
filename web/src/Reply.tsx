@@ -1,4 +1,4 @@
-import { Fragment, lazy, memo, Suspense, useMemo } from "react";
+import { Fragment, lazy, memo, Suspense, useMemo, type ReactNode } from "react";
 import { PlaceContext } from "./Code";
 import { LiveBlock } from "./LiveBlock";
 import { Markdown } from "./Markdown";
@@ -10,6 +10,7 @@ import { cutAt } from "./unread";
 
 // OpenUI is most of the app's code, so it is loaded when the first block appears.
 const OpenUIBlock = lazy(() => import("./OpenUIBlock"));
+const PluginView = lazy(() => import("./PluginView"));
 
 /** One text part of a reply: markdown with OpenUI blocks in between. */
 export const Reply = memo(function Reply({ message, index, text, actions, panel, plugins, newAt }: {
@@ -30,7 +31,8 @@ export const Reply = memo(function Reply({ message, index, text, actions, panel,
   const live = message.status === "streaming";
   const place = useMemo(() => ({
     live, plugins, run: (plugin: string, action: string, label: string, code: string) => actions.plugin(message.id, { plugin, action, label, text: code }),
-  }), [live, plugins, actions, message.id]);
+    view: (label: string, code: string, plain: ReactNode) => <Suspense fallback={plain}><PluginView message={message} label={label} code={code} actions={actions} plugins={plugins}>{plain}</PluginView></Suspense>,
+  }), [live, plugins, actions, message]);
   return <PlaceContext.Provider value={place}>{segments.map((s, i) => s.kind === "markdown"
     ? news?.at === i ? <Fragment key={i}>{news.cut && <Markdown text={news.cut[0]} />}<NewLine /><Markdown text={news.cut ? news.cut[1] : s.text} /></Fragment> : <Markdown key={i} text={s.text} />
     : panel === `${index}.${i}` ? (
