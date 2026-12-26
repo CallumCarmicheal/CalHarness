@@ -20,10 +20,17 @@
 
 - Unloading a model mid-reply gives "Model unloaded by user or API request.", then "Model is unloaded."
 
-### Real-model results (partial, 25 Dec 2026, qwen3.8-27b q4_k_s)
+### Real-model results (26 Dec 2026, qwen3.8-27b q4_k_s, 82k context, 4 at a time, 9 min)
 
-Streaming, usage and separate reasoning work. Tool calling works. Prefill continued correctly in the one
-case that ran. The model was unloaded before the other Continue cases and the OpenUI cases.
+- Streaming, usage and separate reasoning work. 18.8 tokens per second alone.
+- Tool calling works, including using the result.
+- Prefill never restarted or came back empty (3 of 3), so it is right as the first method.
+- Instruction also carried on (3 of 3) but **drops the space between words** ("patient|eye"). It matters
+  only for models where prefill fails. Idea to test: have the model repeat the last few words, then trim
+  the overlap, which `join()` already does.
+- The compact prompt gave valid OpenUI for table, carousel, form, and chart in tabs, and plain text for a
+  plain question (5 of 5).
+- Models may write single-quoted strings. The real parser accepts them.
 
 ## OpenUI (react-lang 1.4.2, react-ui 0.20.8)
 

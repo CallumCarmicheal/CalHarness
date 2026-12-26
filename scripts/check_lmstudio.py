@@ -29,7 +29,7 @@ REPORT = ROOT / "data" / "lmstudio-check.txt"
 PARALLEL = 4  # Prompts at a time, unless --parallel says otherwise.
 TIMEOUT = 900  # Seconds per reply. Reasoning models on a busy GPU are slow.
 CONTINUE_CASES = {
-    "prose, cut inside a word": "Write a story of about 200 words about a lighthouse keeper. Only the story.",
+    "prose": "Write a story of about 200 words about a lighthouse keeper. Only the story.",
     "code block": "Write a Python function that parses a CSV line with quoted fields, with comments. Only the code block.",
     "OpenUI block": "Show a table of the eight planets with their diameter in km and number of known moons.",
 }
@@ -176,10 +176,9 @@ class Checker:
             if len(r["text"]) < 200:
                 self.result(name, f"{name}: skipped, the reply was too short")
                 return None
-            old = r["text"][:300].rstrip()
-            while len(old) > 150 and not old[-3:].isalpha():  # End inside a word where possible.
-                old = old[:-1]
-            return name, history, old
+            # Keep the text exactly as the stream left it. A real stop always falls between tokens, and
+            # cutting inside one makes the model misspell the join.
+            return name, history, r["text"]
 
         async def resume(case: tuple[str, str, list[dict], str]) -> tuple[str, bool]:
             label, method, history, old = case

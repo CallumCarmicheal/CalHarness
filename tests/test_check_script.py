@@ -16,6 +16,7 @@ ROOT = Path(__file__).parent.parent
     ('root = Card([t])\nt = TextContent("Hi")', None),
     ('root = Card([\n  TextContent("a \\"b\\""),\n])', None),
     ('root = Card([b])\nb = Button("Go", @ToAssistant("x", {id: 1}))', None),
+    ("""root = Card([TextContent('13" and it\\'s')])""", None),
     ('root = Card([t])', "t is used but not defined"),
     ('root = Card([])\nt = TextContent("Hi")', "t is defined but never used"),
     ('root = Card([Tabel([])])', "unknown component Tabel"),
