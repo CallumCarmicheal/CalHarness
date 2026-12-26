@@ -101,11 +101,17 @@ def pieces(text: str, room: int) -> list[str]:
     return [text[int(i * step):int(i * step) + room] for i in range(count)]
 
 
+def everywhere(work):
+    """This goes over the files of every Library."""
+    return lambda c, *args: library.within(c, "*", work, *args)
+
+
 class Describer:
     def __init__(self, agent: Agent, folder: Path, media_dir: Path):
         self.agent, self.db, self.folder, self.media_dir = agent, agent.db, folder, media_dir
         self.last = time.monotonic()  # When something else happened.
         self.tick, self.minute = TICK, 60.0  # Tests are in more of a hurry.
+        self.where = ""  # And in whose Library, by its workspace.
         self.now = ""  # The path of what is being described.
         self.wanted: list[str] = []  # Asked for by the user, so without waiting for a quiet time.
         self.pause = 0.0
@@ -185,11 +191,11 @@ class Describer:
             model = await self._model(settings)
             if not model:
                 raise LLMError("no_model", "No model is loaded.")
-            item = await self.db.run(self._choose, self.wanted, model)
+            item = await self.db.run(everywhere(self._choose), self.wanted, model)
             if not item:
                 self.wanted = []
                 return False
-            id, self.now = item["id"], item["path"]
+            id, self.now, self.where = item["id"], item["path"], item["workspace_id"]
             await self._describe(settings, model, item)
         except (LLMError, TimeoutError) as error:
             log.info("A file of the Library was not described: %s", error)
@@ -234,10 +240,10 @@ class Describer:
         old = c.execute("SELECT * FROM library_drafts WHERE item_id = ? AND version = ? AND model = ?", (item["id"], item["version"], model)).fetchone()
         c.execute("INSERT OR REPLACE INTO library_drafts(item_id, version, model, failed) VALUES (?, ?, ?, ?)", (item["id"], item["version"], model, (old["failed"] if old else 0) + 1))
 
-    async def state(self) -> dict[str, Any]:
+    async def state(self, shelf: str) -> dict[str, Any]:
         """For the page of the Library."""
-        settings, left = await self.db.run(lambda c: (store.get_settings(c), len(self._open(c))))
-        return {"on": settings["library_summaries"], "left": left, "now": self.now, "minutes": settings["library_idle"]}
+        settings, left = await self.db.run(lambda c: (store.get_settings(c), len(library.within(c, shelf, self._open))))
+        return {"on": settings["library_summaries"], "left": left, "now": self.now if self.where == shelf else "", "minutes": settings["library_idle"]}
 
     async def again(self, id: str) -> None:
         def forget(c):
@@ -246,15 +252,15 @@ class Describer:
             c.execute("DELETE FROM library_drafts WHERE item_id = ?", (item["id"],))
             return item["id"]
 
-        self.ask_for(await self.db.run(forget))
+        self.ask_for(await self.db.run(everywhere(forget)))
 
-    async def of_folder(self, path: str) -> str:
+    async def of_folder(self, shelf: str, path: str) -> str:
         """What the files in a folder are about together, by their names and descriptions."""
         def look(c):
             folder = library.known_folder(c, path)
             return store.get_settings(c), folder, library.listed(c, folder)
 
-        settings, folder, items = await self.db.run(look)
+        settings, folder, items = await self.db.run(library.within, shelf, look)
         if not items:
             raise library.Invalid("This folder is empty, so there is nothing to describe yet")
         model = await self._model(settings)

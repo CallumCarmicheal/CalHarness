@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import knowledge, library, media, pictures, store
+from . import knowledge, library, media, pictures, store, users
 from .asking import Ask, Call
 from .db import Database
 from .prompt import TOOL_SIDE
@@ -33,11 +34,38 @@ def _whole(args: dict[str, Any], key: str, default: int, least: int, most: int) 
         raise ToolError(f"{key} must be a whole number.") from None
 
 
+class _Closed:
+    """In a chat of someone else, whose Library is only for them."""
+
+    id, title = ID, "Library"
+
+    def tools(self) -> list[Tool]:
+        return []
+
+    def notes(self) -> str:
+        return ""
+
+
 class LibraryTools:
     id, title = ID, "Library"
 
     def __init__(self, db: Database, folder: Path, media_dir: Path):
         self.db, self.folder, self.media_dir = db, folder, media_dir
+
+    async def _on(self, call: Call, work: Callable[..., Any], *args: Any) -> Any:
+        """In the Library of the workspace this chat is in, and only for its owner."""
+        who = users.current()
+
+        def there(c):
+            with library.on(c, library.open_to(c, call.chat_id, who.id if who else "")):
+                return work(c, *args)
+
+        return await self.db.run(there)
+
+    async def in_chat(self, chat: dict[str, Any]) -> LibraryTools | _Closed:
+        who = users.current()
+        mine = await self.db.run(lambda c: library.owner_of(c, chat["workspace_id"]) == (who.id if who else ""))
+        return self if mine else _Closed()
 
     def tools(self) -> list[Tool]:
         def tool(name: str, description: str, needed: list[str], free: bool = True, vision: bool = False, **properties: dict[str, Any]) -> Tool:
@@ -72,16 +100,19 @@ class LibraryTools:
         ]
 
     def notes(self) -> str:
-        return ("The Library holds files that belong to this app: what the user attached to messages, what they put there, and what you wrote. It is shared by all chats and is not a folder on the computer. "
+        return ("The Library holds files that belong to this app: what the user attached to messages, what they put there, and what you wrote. It is shared by all chats of this workspace and is not a folder on the computer. "
                 "The user can open, change and download everything in it. After you wrote something there, name it in your reply and do not repeat the text.")
 
     async def ask(self, call: Call) -> Ask | None:
         if call.tool in ("write_item", "edit_item", "move_item", "describe_item"):
-            return await self.db.run(self._about_knowledge, call)
+            try:
+                return await self._on(call, self._about_knowledge, call)
+            except store.NotFound:
+                return None
         if call.tool != "delete_folder":
             return None
         try:
-            path, items = await self.db.run(lambda c: (path := library.known_folder(c, call.args.get("path")), library.listed(c, path)))
+            path, items = await self._on(call, lambda c: (path := library.known_folder(c, call.args.get("path")), library.listed(c, path)))
         except (store.NotFound, store.Invalid):
             return None  # The call itself says what is wrong.
         return Ask(f"This deletes the folder {path} of the Library with {len(items)} item{'s' * (len(items) != 1)}. You can restore them there.",
@@ -107,7 +138,7 @@ class LibraryTools:
             if call.tool in WRITES:
                 if (await self.db.run(store.get_chat, call.chat_id))["temporary"]:
                     raise ToolError("Nothing is saved from this chat, so you can only read in the Library. Give the text in your reply instead.")
-                return await self.db.run(self._write, call)
+                return await self._on(call, self._write, call)
             return await self._read(call)
         except (store.NotFound, store.Invalid) as error:
             raise ToolError(f"{str(error).rstrip('.')}.") from None
@@ -123,7 +154,7 @@ class LibraryTools:
                 folder = library.clean_path(args.get("folder") or "", empty=True)
                 return library.inside(c, folder and library.known_folder(c, folder))
 
-            below, items = await self.db.run(look)
+            below, items = await self._on(call, look)
             return ToolResult(self._listed(items, args, page, [f"- {path}/ (folder, {count} item{'s' * (count != 1)})" for path, count in below]))
 
         def choose(c) -> list[dict[str, Any]]:
@@ -136,7 +167,7 @@ class LibraryTools:
             folder, deleted = library.clean_path(args.get("folder") or "", empty=True), args.get("deleted") is True
             return library.listed(c, folder if deleted or not folder else library.known_folder(c, folder), deleted)
 
-        items = await self.db.run(choose)
+        items = await self._on(call, choose)
         if call.tool == "list_items":
             return ToolResult(self._listed(items, args, page))
         if call.tool == "search_items":

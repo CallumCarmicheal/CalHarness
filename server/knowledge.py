@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from . import library, store
+from . import library, store, users
 from .asking import Call
 from .db import Database
 from .store import now
@@ -85,19 +85,19 @@ def _pieces(text: str) -> list[str]:
 def bases(c: Conn) -> list[dict[str, Any]]:
     """The marked folders that are there. One that was deleted keeps its mark, for when it is restored."""
     known = {f.lower() for f in library.folders(c)}
-    return [{**dict(r), "listed": bool(r["listed"])} for r in c.execute("SELECT path, about, listed FROM knowledge ORDER BY path COLLATE NOCASE") if r["path"].lower() in known]
+    return [{**dict(r), "listed": bool(r["listed"])} for r in c.execute("SELECT path, about, listed FROM knowledge WHERE on_shelf(workspace_id) ORDER BY path COLLATE NOCASE") if r["path"].lower() in known]
 
 
 def mark(c: Conn, path: Any, on: bool, about: Any = None, listed: Any = None) -> None:
     path = library.known_folder(c, path)
     if not on:
-        c.execute("DELETE FROM knowledge WHERE path = ?", (path,))
+        c.execute("DELETE FROM knowledge WHERE workspace_id = here() AND path = ?", (path,))
         return
-    c.execute("INSERT OR IGNORE INTO knowledge(path, created_at) VALUES (?, ?)", (path, now()))
+    c.execute("INSERT OR IGNORE INTO knowledge(workspace_id, path, created_at) VALUES (here(), ?, ?)", (path, now()))
     if about is not None:
-        c.execute("UPDATE knowledge SET about = ? WHERE path = ?", (" ".join(str(about).split())[:library.ABOUT], path))
+        c.execute("UPDATE knowledge SET about = ? WHERE workspace_id = here() AND path = ?", (" ".join(str(about).split())[:library.ABOUT], path))
     if listed is not None:
-        c.execute("UPDATE knowledge SET listed = ? WHERE path = ?", (int(bool(listed)), path))
+        c.execute("UPDATE knowledge SET listed = ? WHERE workspace_id = here() AND path = ?", (int(bool(listed)), path))
 
 
 def of(path: str, among: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -113,10 +113,11 @@ def for_chat(c: Conn, chat: dict[str, Any]) -> list[dict[str, Any]]:
 # --- index ----------------------------------------------------------------
 
 def refresh(c: Conn, folder: Path) -> dict[str, dict[str, Any]]:
-    """Brings the index up to date and gives what is in it, by item."""
+    """Brings the index up to date for this Library and gives what is in it, by item."""
     marked = bases(c)
     there = {i["id"]: i for i in library.listed(c) if i["kind"] == "text" and of(i["path"], marked)} if marked else {}
-    known = {r["item_id"]: dict(r) for r in c.execute("SELECT * FROM knowledge_indexed")}
+    known = {r["item_id"]: dict(r) for r in c.execute(
+        "SELECT * FROM knowledge_indexed WHERE item_id NOT IN (SELECT id FROM library_items WHERE NOT on_shelf(workspace_id))")}
     for id, old in known.items():
         if id not in there or there[id]["version"] != old["version"] or there[id]["path"] != old["path"]:
             c.execute("DELETE FROM knowledge_sections WHERE item_id = ?", (id,))
@@ -133,7 +134,10 @@ def refresh(c: Conn, folder: Path) -> dict[str, dict[str, Any]]:
         text = front(text)[1]
         for heading, start, end in sections(text):
             c.executemany("INSERT INTO knowledge_sections(title, heading, text, item_id) VALUES (?, ?, ?, ?)", [(title, heading, piece, id) for piece in _pieces(text[start:end])])
-    return {r["item_id"]: {**dict(r), "about": there[r["item_id"]]["about"] or r["about"], "size": there[r["item_id"]]["size"]} for r in c.execute("SELECT * FROM knowledge_indexed")}
+    return {r["item_id"]: {**dict(r), "about": there[r["item_id"]]["about"] or r["about"], "size": there[r["item_id"]]["size"]} for r in c.execute("SELECT * FROM knowledge_indexed") if r["item_id"] in there}
+
+
+MINE = "item_id IN (SELECT id FROM library_items WHERE on_shelf(workspace_id))"
 
 
 def search(c: Conn, articles: dict[str, dict[str, Any]], words: str) -> list[dict[str, Any]]:
@@ -143,10 +147,10 @@ def search(c: Conn, articles: dict[str, dict[str, Any]], words: str) -> list[dic
     if not terms:
         return []
     select = "SELECT item_id, heading, text, snippet(knowledge_sections, 2, '', '', '…', 40) AS place FROM knowledge_sections"
-    rows = c.execute(f"{select} WHERE knowledge_sections MATCH ? ORDER BY bm25(knowledge_sections, 6, 4, 1) LIMIT 200", (" OR ".join(f'"{t}"' for t in terms),)).fetchall()
+    rows = c.execute(f"{select} WHERE knowledge_sections MATCH ? AND {MINE} ORDER BY bm25(knowledge_sections, 6, 4, 1) LIMIT 200", (" OR ".join(f'"{t}"' for t in terms),)).fetchall()
     if not rows:  # Parts of words, and languages that are written without spaces.
         fits = " OR ".join("instr(lower(title || ' ' || heading || ' ' || text), ?)" for _ in terms)
-        rows = [{**dict(r), "place": _around(r["text"], terms)} for r in c.execute(f"{select} WHERE {fits} LIMIT 200", terms)]
+        rows = [{**dict(r), "place": _around(r["text"], terms)} for r in c.execute(f"{select} WHERE ({fits}) AND {MINE} LIMIT 200", terms)]
     out, count, seen = [], Counter(), set()
     for r in rows:
         key = (r["item_id"], r["heading"])
@@ -193,8 +197,15 @@ class Knowledge:
 
     async def in_chat(self, chat: dict[str, Any]) -> _InChat:
         def read(c):
-            mine = for_chat(c, chat)
-            return mine, [(b, a) for a in (refresh(c, self.folder).values() if any(b["listed"] for b in mine) else []) if (b := of(a["path"], mine)) and b["listed"]]
+            try:
+                shelf = library.open_to(c, chat["id"], who.id if who else "")
+            except store.NotFound:  # A chat of someone else.
+                return [], []
+            with library.on(c, shelf):
+                mine = for_chat(c, chat)
+                return mine, [(b, a) for a in (refresh(c, self.folder).values() if any(b["listed"] for b in mine) else []) if (b := of(a["path"], mine)) and b["listed"]]
+
+        who = users.current()
 
         return _InChat(self, *await self.db.run(read))
 
@@ -214,7 +225,16 @@ class Knowledge:
                 articles = {id: a for id, a in articles.items() if of(a["path"], only)}
             return search(c, articles, query)
 
-        found = await self.db.run(read)
+        who = users.current()
+
+        def work(c):
+            with library.on(c, library.open_to(c, call.chat_id, who.id if who else "")):
+                return read(c)
+
+        try:
+            found = await self.db.run(work)
+        except store.NotFound as error:
+            raise ToolError(f"{error}.") from None
         if call.tool == "open":
             return self._open(found, await asyncio.to_thread(library.read, self.folder, found["version"]), call)
         if not found:

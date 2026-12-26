@@ -400,7 +400,7 @@ class Agent:
         offered = bool(covered or long) and await self.sources.offers(chat, LIBRARY, "view_item")
         in_library = offered and not chat["temporary"]
         gives = [*({} if in_library else {p["id"]: p for p in files(path[:covered])}).values(), *([] if offered else long)]
-        own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"], gives, self._whole_text)} if covered or gives else {}
+        own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"], gives, lambda id: self._whole_text(id, chat["id"]))} if covered or gives else {}
         toolbox, known = await self.toolbox(settings, chat, model, own), await self.model(settings, model)
         sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"), model, project.section(await self.project_of(settings, chat, path, known.get("context_length"))))), toolbox.definitions()
         body = {"model": model, **sampling_params(settings["sampling"])}
@@ -427,8 +427,8 @@ class Agent:
             await self.db.run(project.keep, chat["id"], found, below)
         return found
 
-    async def _whole_text(self, id: str) -> str | None:
-        return await self.db.run(library.text_of, self.sources.builtin[LIBRARY].folder, id)
+    async def _whole_text(self, id: str, chat_id: str) -> str | None:
+        return await self.db.run(library.text_of, self.sources.builtin[LIBRARY].folder, id, chat_id)
 
     def loader(self, request: Request) -> LoadImage:
         return (lambda url, side: attachments.data_url(self.media_dir, url, side)) if request.vision else no_images

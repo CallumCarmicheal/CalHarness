@@ -28,12 +28,16 @@ def sniff(data: bytes) -> str | None:
     return next((kind for start, kind in starts.items() if data.startswith(start)), None)
 
 
+def name_of(data: bytes, kind: str) -> str:
+    return f"{hashlib.sha256(data).hexdigest()[:32]}{EXTENSIONS[kind]}"
+
+
 def save(folder: Path, data: bytes, kind: str) -> str | None:
     """Its address in the app, or None if the browser could not show it."""
     extension = EXTENSIONS.get(kind.split(";")[0].strip().lower())
     if not extension or len(data) > LIMIT:
         return None
-    path = folder / f"{hashlib.sha256(data).hexdigest()[:32]}{extension}"
+    path = folder / name_of(data, kind.split(";")[0].strip().lower())
     with LOCK:
         if path.exists():
             os.utime(path)  # In use again, so it is not the moment to delete it.
@@ -57,6 +61,13 @@ def names_in_use(c: sqlite3.Connection) -> set[str]:
 
 def names_in(text: str) -> set[str]:
     return set(re.findall(r"/api/media/([0-9a-f]{32}\.[a-z]+)", text))
+
+
+def shown_in(parts: list[dict], extras: list[dict] | None = None) -> set[str]:
+    """Pictures that really belong to a message. An address that only stands in its text can be written by anyone."""
+    urls = [p["url"] for p in parts if p.get("type") == "image" and isinstance(p.get("url"), str)]
+    urls += [u for one in (*parts, *(extras or [])) if isinstance(one.get("images"), list) for u in one["images"] if isinstance(u, str)]
+    return names_in("\n".join(urls))
 
 
 def names_of_chat(c: sqlite3.Connection, chat_id: str) -> set[str]:

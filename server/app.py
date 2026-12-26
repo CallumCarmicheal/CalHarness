@@ -142,6 +142,9 @@ class Api:
         self.models = models.Models(self.agent, body_of)
         self.users = users.Users(self.db, body_of, config.port)
         self.outbox.who = lambda id: self.users.who(id or users.FIRST)
+        self.sources.visible = self.pictures_for
+        self.uploads: dict[str, set[str]] = {}  # The pictures each user brought since the app started. They may not be in a message yet.
+        self.seen: dict[tuple[str, str], float] = {}
         self.drafts: Counter[str] = Counter()  # Images that were added to a message which is not sent yet.
 
     # --- files nothing uses any more --------------------------------------
@@ -311,7 +314,7 @@ class Api:
     async def ask_aside(self, request: Request) -> Response:
         """A question on the side: a copy of the chat as it is now, in memory. The chat itself is not touched, also while a reply is written."""
         source, body = await self.agent.state(request.path_params["id"]), await body_of(request)
-        text, files = self._written(body)
+        text, files = await self._written(body)
         chat = source["chat"]
         path = [next(m for m in source["messages"] if m["id"] == p["id"]) for p in await self.db.run(store.path_to, chat["active_leaf_id"])]
         if not path:
@@ -345,7 +348,7 @@ class Api:
                 await self.db.run(temporary.keep, chat_id)
         with unsaved(False):
             for id in (chat_id, *agents):
-                await self.db.run(lambda c, id=id: library.belongs_here(c, id) and library.adopt_chat(c, self.config.library_dir, self.config.media_dir, id))
+                await self.db.run(library.adopt_chat, self.config.library_dir, self.config.media_dir, id)
             await self.agent.publish_state(chat_id)
             return JSONResponse(await self.db.run(store.get_chat, chat_id))
 
@@ -463,7 +466,8 @@ class Api:
     async def attach(self, request: Request) -> Response:
         body = await body_of(request)
         part = await asyncio.to_thread(attachments.receive, self.config.media_dir, text_of(body, "name"), str(body.get("data") or ""))
-        self.drafts.update(media.names_in(part.get("url") or ""))
+        self.drafts.update(names := media.names_in(part.get("url") or ""))
+        self.uploads.setdefault(users.current().id, set()).update(names)
         return JSONResponse(part, status_code=201)
 
     async def drop_attachment(self, request: Request) -> Response:
@@ -483,7 +487,7 @@ class Api:
 
     async def export_chat(self, request: Request) -> Response:
         chat, messages, path = await self.db.run(transfer.load, request.path_params["id"])
-        await self.db.run(library.whole, self.config.library_dir, [p for m in [*messages, *path] for p in m["parts"]])
+        await self.db.run(library.whole, self.config.library_dir, [p for m in [*messages, *path] for p in m["parts"]], chat["id"])
         token = (await self.db.run(store.get_settings))["lmstudio_token"]
         # A tool may have printed a server's secret.
         configs = [c for name, c in self.sources.host.config.items() if not self.sources.host.invalid(name)]
@@ -520,10 +524,15 @@ class Api:
         def save(c, *given):
             chat = transfer.save(c, *given)
             workspaces.put(c, chat["id"], {"workspace_id": users.Access(c, who).home()})
-            if who.id == users.FIRST:
-                library.adopt_chat(c, self.config.library_dir, self.config.media_dir, chat["id"])
+            library.adopt_chat(c, self.config.library_dir, self.config.media_dir, chat["id"])
             return store.get_chat(c, chat["id"])
 
+        # A file can name pictures that are here without bringing them. Those have to be ones this user may see.
+        text = json.dumps(data, ensure_ascii=False)
+        if hidden := (named := media.names_in(text)) - transfer.brought(data) - await self.pictures_for(named):
+            for name in hidden:
+                text = text.replace(f"/api/media/{name}", "/api/media/missing")
+            data = json.loads(text)
         return JSONResponse(await self.db.run(save, *await asyncio.to_thread(read)), status_code=201)
 
     async def events(self, request: Request) -> Response:
@@ -624,7 +633,7 @@ class Api:
     async def send(self, request: Request) -> Response:
         """Add a user message below parent_id (default: the current end) and start a reply. With `queue` it may wait for its turn."""
         chat_id, body = request.path_params["id"], await body_of(request)
-        text, files = self._written(body)
+        text, files = await self._written(body)
         extra = body.get("context")  # Set when a button in a reply was pressed.
         async with self.agent.locks[chat_id]:
             if body.get("queue") is True:
@@ -642,14 +651,16 @@ class Api:
 
             return await self._begin(await self.db.run(work))
 
-    def _written(self, body: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    async def _written(self, body: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
         """The text and files of a message, checked."""
         given = body.get("attachments") or []
         text = str(body.get("text") or "") if given else text_of(body, "text")
         if not isinstance(given, list) or len(given) > attachments.COUNT_LIMIT:
             raise HTTPException(400, f"A message can hold at most {attachments.COUNT_LIMIT} files")
         files = [attachments.clean(self.config.media_dir, part) for part in given]
-        self._not_draft({name for part in files for name in media.names_in(part.get("url") or "")})
+        if (names := media.shown_in(files)) - await self.pictures_for(names):
+            raise attachments.Rejected("An attachment is damaged. Remove it and add it again.")
+        self._not_draft(names)
         return text, files
 
     def _compose(self, c, chat_id: str, text: str, files: list[dict[str, Any]], parent: str | None, extra: str = "") -> dict[str, Any]:
@@ -660,10 +671,7 @@ class Api:
         chat = store.get_chat(c, chat_id)
         if chat["temporary"] == "aside" and parent == chat["starts_after"]:
             parts.append({"type": "context", "text": temporary.NOTE, "quiet": True})
-        if not library.belongs_here(c, chat_id):
-            if any(f["type"] == "file" and len(f.get("text", "")) > store.settings_for(c, chat_id)["attach_limit"] for f in files):
-                raise store.Invalid("This text is too long. Long texts need the Library, which only the person who runs CalHarness has for now.")
-        elif not chat["temporary"]:
+        if not chat["temporary"]:
             library.adopt(c, self.config.library_dir, self.config.media_dir, files, chat_id)
             files = library.shortened(c, files, chat_id)
         user = store.add_message(c, chat_id, parent, "user", [*parts, *files, *([{"type": "text", "text": text}] if text.strip() else [])])
@@ -680,7 +688,7 @@ class Api:
         body = await body_of(request)
         text = files = None
         if "text" in body or "attachments" in body:
-            text, files = self._written(body)
+            text, files = await self._written(body)
         before, editing = body.get("before"), body.get("editing")
         if not (before is None or isinstance(before, str)) or not (editing is None or isinstance(editing, bool)):
             raise HTTPException(400, "Invalid value")
@@ -1101,10 +1109,49 @@ class Api:
         return FileResponse(path, media_type=kind, headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
     async def media_file(self, request: Request) -> Response:
-        found = media.find(self.config.media_dir, request.path_params["name"])
-        if not found:
+        name = request.path_params["name"]
+        found = media.find(self.config.media_dir, name)
+        if not found or not await self.pictures_for({name}):
             raise HTTPException(404, "Not found")
-        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "private, max-age=31536000, immutable"})
+        # Someone else in the same browser has another cookie, and so does not get it from what the browser kept.
+        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "private, max-age=31536000, immutable", "Vary": "Cookie"})
+
+    async def pictures_for(self, names: set[str]) -> set[str]:
+        """Those that the user at hand may see: from their own Libraries, from chats they can read, and what they just brought.
+        The address alone is not enough."""
+        who, at = users.current(), time.monotonic()
+        if not names or who is None:
+            return set()
+        if self.users.alone:
+            return names
+        found = names & self.uploads.get(who.id, set())
+        found |= {n for n in names if at - self.seen.get((who.id, n), -1e9) < 20}
+
+        def look(c, name: str, everywhere: bool) -> bool:
+            access = users.Access(c, who)
+            if everywhere and any(access.workspace(r["workspace_id"]) == users.OWN and not access.locked(r["workspace_id"]) for r in c.execute(
+                    "SELECT i.workspace_id FROM library_versions v JOIN library_items i ON i.id = v.item_id WHERE v.media = ?", (name,))):
+                return True
+            checked: dict[str, bool] = {}
+            for r in c.execute("SELECT chat_id, parts, extras FROM messages WHERE instr(parts, ?1) OR instr(coalesce(extras, ''), ?1)"
+                               " UNION ALL SELECT chat_id, attachments, NULL FROM queue WHERE instr(attachments, ?1)", (name,)):
+                if r["chat_id"] not in checked:
+                    chat = store.get_chat(c, r["chat_id"])
+                    checked[r["chat_id"]] = bool(access.chat(chat)) and not access.locked(chat["workspace_id"])
+                if checked[r["chat_id"]] and name in media.shown_in(json.loads(r["parts"]), json.loads(r["extras"] or "null")):
+                    return True
+            return False
+
+        for name in names - found:
+            with unsaved(False):
+                ok = await self.db.run(look, name, True)
+            if not ok:
+                with unsaved():
+                    ok = await self.db.run(look, name, False)
+            if ok:
+                self.seen[who.id, name] = at
+                found.add(name)
+        return found
 
     async def local_image(self, request: Request) -> Response:
         who = users.current()

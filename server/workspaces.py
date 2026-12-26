@@ -23,7 +23,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import store, users
+from . import library, store, users
 from .db import unsaved
 from .store import Invalid, NotFound
 
@@ -102,13 +102,15 @@ def change(c: Conn, id: str, body: dict[str, Any]) -> None:
 
 
 def remove(c: Conn, id: str) -> None:
-    """Its chats go to the first workspace of its owner. Nothing on the disk changes."""
+    """Its chats and its Library go to the first workspace of its owner. Nothing on the disk changes."""
     owner = _get(c, "workspaces", id)["user_id"]
     first = c.execute("SELECT id FROM workspaces WHERE user_id = ? ORDER BY position, created_at LIMIT 1", (owner,)).fetchone()["id"]
     if id in (FIRST, first):
         raise Invalid("This workspace is where chats go when another one is removed, so it stays")
     c.execute("UPDATE chats SET workspace_id = ?, mount_id = NULL, folder_id = NULL WHERE workspace_id = ?", (first, id))
-    for table, column in (("mounts", "workspace_id"), ("folders", "workspace_id"), ("workspaces", "id")):
+    with library.on(c, id):
+        library.transfer(c, first, everything=True)
+    for table, column in (("mounts", "workspace_id"), ("folders", "workspace_id"), ("library_order", "workspace_id"), ("workspaces", "id")):
         c.execute(f"DELETE FROM {table} WHERE {column} = ?", (id,))
 
 

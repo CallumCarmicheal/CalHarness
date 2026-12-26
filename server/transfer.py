@@ -186,6 +186,19 @@ USAGE = {
 }
 
 
+def brought(data: dict[str, Any]) -> set[str]:
+    """The names under which the pictures in a file will be saved."""
+    out, files = set(), data.get("media") if isinstance(data, dict) else None
+    for encoded in files.values() if isinstance(files, dict) else []:
+        try:
+            picture = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError, TypeError):
+            continue
+        if (kind := media.sniff(picture)) in media.EXTENSIONS:
+            out.add(media.name_of(picture, kind))
+    return out
+
+
 def read_file(data: dict[str, Any], folder: Path) -> tuple[dict, list[dict], str | None]:
     """Checks everything and saves the images. The file can come from anywhere, so nothing is taken on trust."""
     if data.get("format") != FORMAT:

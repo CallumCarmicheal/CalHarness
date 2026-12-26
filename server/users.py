@@ -41,8 +41,8 @@ LEVELS = {"read": READ, "interact": INTERACT, "full": FULL, "own": OWN}
 NAMES = {v: k for k, v in LEVELS.items()}
 KINDS = ("workspace", "folder", "chat")
 SESSION_DAYS = 90
-# Tools that touch nothing but the chats themselves. The Library belongs to whoever runs the app. All others take the right `computer`.
-HARMLESS, ADMINS = {"user", "plan", "chats"}, {"library", "knowledge"}
+# Tools that touch nothing but the chats themselves and the Library of the user, see library.open_to. All others take the right `computer`.
+HARMLESS = {"user", "plan", "chats", "library", "knowledge"}
 
 
 class Forbidden(Exception):
@@ -65,7 +65,7 @@ class Who:
     unlocked: set[str] = field(default_factory=set)  # Workspaces whose password was given.
 
     def may_use(self, source: str) -> bool:
-        return source in HARMLESS or (self.admin if source in ADMINS else self.computer)
+        return source in HARMLESS or self.computer
 
 
 _who: ContextVar[Who | None] = ContextVar("who", default=None)
@@ -243,7 +243,7 @@ class Access:
         return min(own, key=lambda w: (w["position"], w["created_at"]))["id"]
 
 
-# Every route. "open": also without signing in. "user": anyone signed in; what they get is filtered where it is made. "admin" and "computer": see above.
+# Every route. "library": only the owner of the workspace the item is in, or that ?workspace= names. "open": also without signing in. "user": anyone signed in; what they get is filtered where it is made. "admin" and "computer": see above.
 # Otherwise what the id in the address is, and the level it takes.
 _C, _M, _Q, _W, _F = "/api/chats/{id}", "/api/messages/{id}", "/api/queue/{id}", "/api/workspaces/{id}", "/api/folders/{id}"
 RULES: dict[tuple[str, str], Any] = {
@@ -275,15 +275,15 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", f"{_C}/project"): ("chat", READ), ("POST", f"{_C}/project"): ("chat", FULL, "computer"),
     ("POST", f"{_M}/activate"): ("message", INTERACT), ("POST", f"{_M}/branch"): ("message", FULL),
     ("GET", "/api/search"): "user", ("POST", "/api/attachments"): "user", ("DELETE", "/api/attachments/{name}"): "user",
-    ("GET", "/api/media/{name}"): "user",  # Its name is a hash of the picture, so only who has seen it knows it.
+    ("GET", "/api/media/{name}"): "user",  # And only what they may see, see pictures_for.
     ("GET", "/api/local-image"): "computer",
     ("GET", "/api/servers"): "user", ("POST", "/api/servers"): "admin", ("GET", "/api/servers/import"): "admin", ("POST", "/api/servers/import"): "admin",
     ("PUT", "/api/servers/{name}"): "admin", ("PATCH", "/api/servers/{name}"): "admin", ("DELETE", "/api/servers/{name}"): "admin", ("POST", "/api/servers/{name}/restart"): "admin",
     ("PUT", "/api/permissions"): "admin", ("GET", "/api/monitor/events"): "admin",
     ("GET", "/api/plugins"): "user", ("POST", "/api/plugins/reload"): "admin", ("PATCH", "/api/plugins/{id}"): "admin", ("GET", "/api/plugins/{id}/ui/{file}"): "user",
-    **{(m, p): "admin" for m, p in (
+    **{(m, p): "library" for m, p in (
         ("GET", "/api/library"), ("POST", "/api/library"), ("GET", "/api/library/search"), ("POST", "/api/library/restore"), ("POST", "/api/library/remove"),
-        ("POST", "/api/library/folders"), ("PATCH", "/api/library/folders"), ("DELETE", "/api/library/folders"), ("PUT", "/api/library/knowledge"), ("POST", "/api/library/knowledge/suggest"), ("PUT", "/api/library/order"),
+        ("POST", "/api/library/folders"), ("PATCH", "/api/library/folders"), ("DELETE", "/api/library/folders"), ("PUT", "/api/library/knowledge"), ("POST", "/api/library/knowledge/suggest"), ("PUT", "/api/library/order"), ("POST", "/api/library/move"),
         ("GET", "/api/library/describing"), ("POST", "/api/library/{id}/describe"),
         ("GET", "/api/library/{id}"), ("PATCH", "/api/library/{id}"), ("DELETE", "/api/library/{id}"), ("POST", "/api/library/{id}/attach"), ("GET", "/api/library/{id}/file"))},
 }
@@ -420,6 +420,9 @@ class Users:
             if not getattr(who, rule):
                 raise Forbidden("Only the person who runs CalHarness can do this." if rule == "admin" else "You may not use the files and programs of this computer. The person who runs CalHarness can allow it.")
             return
+        if rule == "library":
+            request.state.shelf = await self.db.run(self._shelf, who, request.path_params.get("id"), request.query_params.get("workspace"))
+            return
         kind, level, *more = rule
         if more and not who.computer:
             raise Forbidden("You may not use the programs of this computer. The person who runs CalHarness can allow it.")
@@ -427,6 +430,19 @@ class Users:
         if kind not in (*KINDS, "message", "queue", "mount"):
             raise NotFound("Not found")
         await self.db.run(lambda c: Access(c, who).need(kind, request.path_params["id"], READ if level == "locked" else level, level == "locked"))
+
+    @staticmethod
+    def _shelf(c: Conn, who: Who, item: str | None, workspace: str | None) -> str:
+        """The Library a request is about. Nobody learns whether there is something in that of someone else."""
+        access = Access(c, who)
+        if item is not None:
+            row = c.execute("SELECT workspace_id FROM library_items WHERE id = ?", (item,)).fetchone()
+            workspace = row["workspace_id"] if row else ""
+            if access.workspace(workspace) != OWN:
+                raise NotFound(f"There is nothing called {item} in the Library")
+        workspace = workspace or access.home()
+        access.need("workspace", workspace, OWN)
+        return workspace
 
     # --- routes ---
 

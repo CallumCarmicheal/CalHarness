@@ -13,6 +13,32 @@ from typing import TypeVar
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 T = TypeVar("T")
+
+
+class Connection(sqlite3.Connection):
+    """`shelf` is the workspace whose Library the work at hand is about, or "*" for all of them. See library.on. Without one, no query
+    about the Library works, so that nobody sees what is not theirs because a check was forgotten."""
+
+    shelf: str | None = None
+
+
+def with_shelves(conn: sqlite3.Connection) -> sqlite3.Connection:
+    """Gives the queries of the Library their two functions."""
+    def here() -> str:
+        if not conn.shelf or conn.shelf == "*":
+            raise RuntimeError("Say whose Library this is about")
+        return conn.shelf
+
+    def on_shelf(workspace: str) -> bool:
+        if not conn.shelf:
+            raise RuntimeError("Say whose Library this is about")
+        return conn.shelf in ("*", workspace)
+
+    conn.create_function("here", 0, here)
+    conn.create_function("on_shelf", 1, on_shelf)
+    return conn
+
+
 # Settings and the like. Chats that are not saved use the same ones as all others.
 SHARED = ("settings", "tool_permissions", "requests", "energy", "library_versions", "library_items", "library_folders", "library_order", "library_drafts",
           "knowledge", "knowledge_indexed", "knowledge_sections", "workspaces", "mounts", "folders", "users", "sessions", "shares")
@@ -78,7 +104,7 @@ class Database:
 
     def _open(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self.path, isolation_level=None)
+        conn = with_shelves(sqlite3.connect(self.path, isolation_level=None, factory=Connection))
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA synchronous = NORMAL")
@@ -94,7 +120,7 @@ class Database:
     def _open_memory(self) -> sqlite3.Connection:
         """The same tables in memory, so that all the code for chats works there too. Names that are not in it, such as
         `settings`, are found in the file, which is attached as `disk`."""
-        conn = sqlite3.connect(":memory:", isolation_level=None)
+        conn = with_shelves(sqlite3.connect(":memory:", isolation_level=None, factory=Connection))
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA temp_store = MEMORY")
         migrate(conn, self.path)
@@ -127,6 +153,8 @@ class Database:
                 if conn.in_transaction:
                     conn.execute("ROLLBACK")
                 raise
+            finally:
+                conn.shelf = None
 
         return await asyncio.get_running_loop().run_in_executor(self._pool, work)
 

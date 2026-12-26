@@ -9,7 +9,7 @@ import sqlite3
 import pytest
 
 from server import library
-from server.db import migrate
+from server.db import Connection, migrate, with_shelves
 from server.store import Invalid, NotFound
 
 from .conftest import path_of, text_of
@@ -19,10 +19,11 @@ from .test_asking import answer, asked, call, end
 
 @pytest.fixture
 def c(tmp_path):
-    conn = sqlite3.connect(tmp_path / "chat.db", isolation_level=None)
+    conn = with_shelves(sqlite3.connect(tmp_path / "chat.db", isolation_level=None, factory=Connection))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     migrate(conn, tmp_path / "chat.db")
+    conn.shelf = "default"
     yield conn
     conn.close()
 

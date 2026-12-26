@@ -26,9 +26,10 @@ class LocalImages:
     id = "images"
     title = "Images on this computer"
 
-    def __init__(self, folders: Callable[[str], Awaitable[list[str]]], allow: Callable[[str, list[str]], Awaitable[None]], media_dir: Path):
-        """`folders` gives those a chat may use, and `allow` adds some, for good when no chat is named."""
+    def __init__(self, folders: Callable[[str], Awaitable[list[str]]], allow: Callable[[str, list[str]], Awaitable[None]], media_dir: Path, visible: Callable[[set[str]], Awaitable[set[str]]]):
+        """`visible` gives those pictures of the app that the user at hand may see. `folders` gives those a chat may use, and `allow` adds some, for good when no chat is named."""
         self._folders, self._allow, self._media_dir = folders, allow, media_dir
+        self._visible = visible
 
     def tools(self) -> list[Tool]:
         return [Tool(self.id, "list_images", (
@@ -79,6 +80,9 @@ class LocalImages:
             folders = [*folders, *found.values()]
             args = {**args, "folder": found.get(args.get("folder"), args.get("folder"))} if call.tool == "list_images" else {**args, "paths": [found.get(p, p) for p in _paths(args)]}
         if call.tool == "view_images":
+            wanted = media.names_in("\n".join(_paths(args)))
+            hidden = wanted - await self._visible(wanted)
+            args = {**args, "paths": ["/api/media/unknown" if media.names_in(p) & hidden else p for p in _paths(args)]}
             return await asyncio.to_thread(view_images, folders, self._media_dir, args)
         return ToolResult(await asyncio.to_thread(list_images, folders, args))
 
