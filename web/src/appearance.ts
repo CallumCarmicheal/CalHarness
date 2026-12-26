@@ -1,5 +1,6 @@
 /** Everything on the Appearance page, and how it reaches the page's styles. */
 
+import { hue, RAINBOWS, runRainbow } from "./rainbow";
 import { chartColours, colours, LEVELS, OLD, sideOf, THEMES, type AnyTheme, type Own, type OwnSide, type ThemeId } from "./themes";
 
 const pick = <T extends string>(value: unknown, options: Record<T, unknown>, fallback: T): T =>
@@ -37,7 +38,7 @@ export const JUMP_LIMITS = { count: "A fixed number", window: "As many as fit" }
 export const SEND_KEYS = { enter: "Enter", ctrl: "Ctrl+Enter" };
 
 export type Appearance = {
-  mode: keyof typeof MODES; theme: AnyTheme; /** Used when it is dark. Empty: the same one. */ darkTheme: AnyTheme | ""; own: Own; /** Colours the user keeps to choose from. */ colours: string[]; backdrop: keyof typeof BACKDROPS; codeTheme: ThemeId | ""; /** Empty uses the theme's own. */ accent: string; contrast: keyof typeof CONTRASTS;
+  mode: keyof typeof MODES; theme: AnyTheme; /** Used when it is dark. Empty: the same one. */ darkTheme: AnyTheme | ""; own: Own; /** Colours the user keeps to choose from. */ colours: string[]; backdrop: keyof typeof BACKDROPS; /** Light behind the chat that goes after the mouse. */ follow: boolean; /** The accent goes round the wheel in these colours. Empty: it stays. */ rainbow: keyof typeof RAINBOWS | ""; /** 0 to 100, see roundOf. */ rainbowSpeed: number; codeTheme: ThemeId | ""; /** Empty uses the theme's own. */ accent: string; contrast: keyof typeof CONTRASTS;
   font: keyof typeof FONTS; fontName: string; codeFont: string; size: number; density: keyof typeof DENSITIES; width: number; radius: number;
   messages: keyof typeof MESSAGES; plainSide: keyof typeof PLAIN_SIDES; plainLook: keyof typeof PLAIN_LOOKS; /** Room above and below, in px. */ plainSpace: number; plainName: boolean; thinking: keyof typeof THINKING; steps: keyof typeof STEPS_SHOWN; showModel: boolean; wrapCode: boolean; showStats: boolean; groupChats: boolean;
   composer: keyof typeof COMPOSERS; composerWidth: string; sidebar: number; sendKey: keyof typeof SEND_KEYS; /** Longer pasted text becomes a file. 0 turns that off. */ pasteLimit: number; motion: boolean; /** Marks beside the chat to jump between messages. */ jumpMarks: boolean; jumpLimit: keyof typeof JUMP_LIMITS; jumpCount: number; css: string;
@@ -54,6 +55,7 @@ export function readAppearance(saved: unknown): Appearance {
     mode: pick(s.mode, MODES, "system"), theme: pick(s.theme ?? OLD[String(s.palette)] ?? s.palette, ANY, "ember") as AnyTheme, darkTheme: s.darkTheme ? pick(s.darkTheme, ANY, "ember") as AnyTheme : "",
     own: { light: readSide((s.own as Own | undefined)?.light, false), dark: readSide((s.own as Own | undefined)?.dark, true) }, colours: [...new Set(Array.isArray(s.colours) ? s.colours.filter((c) => HEX.test(String(c))).map((c) => String(c).toLowerCase()) : [])].slice(0, 40), backdrop: pick(s.backdrop, BACKDROPS, "none"), codeTheme: s.codeTheme ? pick(s.codeTheme, THEMES, "ember") : "",
     accent: HEX.test(String(s.accent)) && (s.theme || s.accent !== ACCENTS.Teal) ? String(s.accent) : "",
+    follow: on("follow", false), rainbow: s.rainbow ? pick(s.rainbow, RAINBOWS, "classic") : "", rainbowSpeed: number(s.rainbowSpeed, 0, 100, 40),
     contrast: pick<keyof typeof LEVELS>(s.contrast, CONTRASTS, "normal"),
     font: pick(s.font, FONTS, "system"), fontName: text(s.fontName, 100), codeFont: text(s.codeFont, 100),
     size: number(s.size, 12, 22, 15), density: pick(s.density, DENSITIES, "normal"),
@@ -70,7 +72,7 @@ export const layoutOf = (a: Appearance) =>
 
 /** What belongs to each section of the settings, for "Restore defaults". */
 export const SECTION_KEYS = {
-  "Colours and theme": ["mode", "theme", "darkTheme", "own", "accent", "codeTheme", "contrast", "backdrop"],
+  "Colours and theme": ["mode", "theme", "darkTheme", "own", "accent", "rainbow", "rainbowSpeed", "codeTheme", "contrast", "backdrop", "follow"],
   "Fonts and text": ["font", "fontName", "codeFont", "size"],
   "Size and layout": ["width", "composerWidth", "composer", "sidebar", "radius", "density", "groupChats"],
   "Message display": ["messages", "plainLook", "plainSide", "plainSpace", "plainName", "showModel", "showStats", "wrapCode", "sendKey", "pasteLimit", "motion", "jumpMarks", "jumpLimit", "jumpCount"],
@@ -135,9 +137,12 @@ export function applyAppearance(a: Appearance) {
   sheet("appearance").textContent =
     `:root:root:root{${Object.entries(values).map(([k, v]) => `${k}:${v}`).join(";")};${radii};${openuiText(a.size)}}`;
   sheet("own-css").textContent = safe ? "" : a.css;
+  runRainbow(a);
 }
 
-const themeOn = (a: Pick<Appearance, "theme" | "darkTheme">, dark: boolean) => (dark && a.darkTheme) || a.theme;
+/** The colour for what is drawn once, such as charts. */
+const drawn = (a: Appearance) => (a.rainbow ? hue(a.rainbow, 210) : a.accent);
+export const themeOn = (a: Pick<Appearance, "theme" | "darkTheme">, dark: boolean) => (dark && a.darkTheme) || a.theme;
 
 /** Both sides of the theme at once, so the page follows the system without any script. */
 export function themeValues(a: Pick<Appearance, "theme" | "darkTheme" | "own" | "codeTheme" | "accent" | "contrast">): Record<string, string> {
@@ -145,8 +150,10 @@ export function themeValues(a: Pick<Appearance, "theme" | "darkTheme" | "own" | 
   return Object.fromEntries(Object.entries(light).map(([k, v]) => [`--${k}`, `light-dark(${v}, ${dark[k as keyof typeof dark]})`]));
 }
 
+/** Whether nothing may move, by this app's setting or the one of the system. */
+export const still = (a: Appearance) => !a.motion || matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const isDark = (a: Appearance) => (a.mode === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : a.mode === "dark");
-export const charts = (a: Appearance) => chartColours(themeOn(a, isDark(a)), isDark(a), a.accent, a.own);
+export const charts = (a: Appearance) => chartColours(themeOn(a, isDark(a)), isDark(a), drawn(a), a.own);
 
 /** The last look is kept in the browser, so the page does not flash while the settings load. */
 export function rememberedAppearance(): Appearance {
