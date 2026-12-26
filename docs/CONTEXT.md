@@ -39,7 +39,8 @@ because that chat was tiny: everything after the system prompt is reread, which 
   which it skips for contexts under 32,000 tokens. Has a separate very short prompt for tiny models.
 - **Open WebUI**: adds skills and MCP instructions into the system message on each request.
 
-All but the last converge on the same idea: **a fixed start, and changes appended at the end.**
+opencode, DeepSeek Harness, LibreChat and Goose share one idea: **a stable start, and changes appended at
+the end.** For Codex only the tool deferral code was read.
 
 ## Design
 
