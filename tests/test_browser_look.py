@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import SHOTS, browser, finished, last, page, say  # noqa: F401  (fixtures)
+from .test_browser import SHOTS, browser, choose_model, finished, last, page, say  # noqa: F401  (fixtures)
 from .test_plugins import forge  # noqa: F401
 from .tool_helpers import add, allow, config
 
@@ -162,6 +162,7 @@ def test_nothing_is_wider_than_its_box(page, client, width):
     page.set_viewport_size({"width": width, "height": 800})
     client.call("PATCH", "/api/plugins/forge", {"enabled": True})
     page.reload()
+    choose_model(page, "fake-good")
     for name in ("Chat settings", "Session", "Appearance"):
         if name == "Chat settings" and width == 1600:
             say(page, "hello")
@@ -239,6 +240,11 @@ def test_worked_section_with_summaries(page, client):
     page.emulate_media(color_scheme="dark")
     page.wait_for_timeout(250)
     page.screenshot(path=SHOTS / "worked-open.png")
+    thought = last(page).get_by_role("region", name="Thinking").first
+    thought.get_by_role("button").click()
+    expect(thought.get_by_role("heading")).to_have_text(["Summary", "Full thought"])
+    page.screenshot(path=SHOTS / "thought-open.png")
+    thought.get_by_role("button").click()
     worked.click(button="right")
     page.get_by_role("menuitem", name="Summarise again").click()
     expect(worked).to_contain_text("Echoed the words back")
@@ -286,5 +292,5 @@ def test_right_click_menus_and_new_title(page, client):
 def test_smart_title_reaches_the_list(page, client):
     client.call("PATCH", "/api/settings", {"smart_titles": True})
     say(page, "why do cats purr")
-    expect(page.get_by_role("heading", level=1)).to_have_text("A smart name")
-    expect(page.locator(".sidebar .current")).to_contain_text("A smart name")
+    expect(page.get_by_role("heading", level=1)).to_have_text("A fresh name")
+    expect(page.locator(".sidebar .current")).to_contain_text("A fresh name")

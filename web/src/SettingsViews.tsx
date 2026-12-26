@@ -2,20 +2,9 @@ import { useEffect, useRef, useState, type ChangeEvent, type ComponentPropsWitho
 import { api } from "./api";
 import type { Appearance } from "./appearance";
 import { StepsSettings } from "./AppearancePage";
+import { ModelPicker } from "./ModelPicker";
 import type { Chat, Model, Sampling, Server, ServerList, Settings } from "./types";
 import { Field, Group, Switch } from "./ui";
-
-export function ModelSelect({ value, models, empty, onChange, label }: {
-  value: string; models: Model[]; empty: string; onChange: (id: string) => void; label?: string;
-}) {
-  return (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{empty}</option>
-      {value && !models.some((m) => m.id === value) && <option value={value}>{value} (not available)</option>}
-      {models.map((m) => <option key={m.id} value={m.id}>{m.name}{m.loaded === false ? " (not loaded)" : ""}</option>)}
-    </select>
-  );
-}
 
 const UI_MODES: Record<string, string> = { auto: "Auto", always: "Always", off: "Off" };
 
@@ -59,12 +48,14 @@ export function SettingsGroups({ settings, models, onSave, look, onLook }: {
         <Field label="LM Studio API token" hint="Only needed if LM Studio asks for one. It is never shown again.">
           <Input type="password" autoComplete="off" value={settings.lmstudio_token} onSave={set("lmstudio_token")} />
         </Field>
-        <Field label="Default model" hint="For new chats."><ModelSelect value={settings.default_model} models={models} empty="Whichever is loaded" onChange={set("default_model")} /></Field>
+        <Field label="Default model" hint="For new chats."><ModelPicker value={settings.default_model} models={models} empty="Whichever is loaded" onChange={set("default_model")} /></Field>
       </Group>
       <Group title="Chats">
         <Field label="Default system prompt"><Area rows={5} value={settings.system_prompt} onSave={set("system_prompt")} /></Field>
         <Switch label="Smart chat titles" hint="After the first reply, the model is asked for a short title. Titles you typed yourself are never changed."
           checked={settings.smart_titles} onChange={set("smart_titles")} />
+        <Switch label="Suggest follow-up messages" hint="After a reply, the model writes up to four things you could say next. This does not slow down your next message."
+          checked={settings.suggestions} onChange={set("suggestions")} />
         <Switch label="Tell the model the date and time" hint="Added to your message when an hour has passed or the day has changed."
           checked={settings.turn_context} onChange={set("turn_context")} />
       </Group>
@@ -73,7 +64,7 @@ export function SettingsGroups({ settings, models, onSave, look, onLook }: {
         <Switch label="Generate summaries for “Worked” sections" hint="After a reply, each longer thought gets a sentence and the whole section a short headline. This happens in the background and stops when you send a message."
           checked={settings.summaries} onChange={set("summaries")} />
         <Field label="Model for summaries" hint="Also used when you ask for a new title. A model that is not loaded is loaded by LM Studio first, which takes memory.">
-          <ModelSelect value={settings.summary_model} models={models} empty="Same model" onChange={set("summary_model")} />
+          <ModelPicker value={settings.summary_model} models={models} empty="Same model" onChange={set("summary_model")} />
         </Field>
         <Field label="Tokens read per summary" hint="A longer thought is cut in the middle, so its beginning and its conclusion are read. More is slower.">{number("summary_tokens", 500, 32000)}</Field>
       </Group>

@@ -34,11 +34,17 @@ def page(browser, client):
     page.on("console", lambda m: problems.append(m.text) if m.type == "error" and "400 (Bad Request)" not in m.text else None)  # A refusal the user is shown.
     page.on("pageerror", lambda e: problems.append(str(e)))
     page.goto(client.base)
-    page.get_by_label("Model", exact=True).select_option("fake-good")
+    choose_model(page, "fake-good")
     yield page
     context.close()
     assert outside == [], "the app contacted another host"
     assert problems == []
+
+
+def choose_model(page, name: str):
+    page.get_by_role("button", name="Model: ").click()
+    page.get_by_role("combobox", name="Search models").fill(name)
+    page.keyboard.press("Enter")
 
 
 def say(page, text: str):

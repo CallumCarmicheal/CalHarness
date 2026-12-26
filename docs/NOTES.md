@@ -61,12 +61,19 @@
 - The browser already stops a GIF that is scrolled out of view, in the page and in a scrolling box like our chat: 12 frames
   decoded in 1.5 s on screen, 0 when scrolled away or never shown. So the app does nothing itself. Measured on a 900x600 GIF.
 
-## Summaries on the real model
+## Summaries, titles and suggestions on the real model
 
 - One reply with 5 thoughts and 4 tool calls took 14 s in the background (title, one thought, the headline). A title
   suggestion took 1.6 s.
-- They are other prompts than the chat. LM Studio had 4 slots, so they should not push the chat out of its cache. With a
-  single slot they may, and the next message would be read again from the start. Not measured.
+- LM Studio keeps up to 32 checkpoints in each slot and an 8 GB store of older prompts in memory. A side question therefore
+  does not cost the next message anything: 1.0 to 1.4 s to the first token with or without one, in chats of 3,700 and 7,100 tokens.
+- But the side question itself is only cheap with the same thinking mode as the chat. Qwen3.8's template writes that mode at the
+  very start: with thinking off only 3 of 3,707 tokens were shared, and the whole chat was read again (7.6 s and 14.5 s) into a
+  second copy that takes room in the 8 GB. Starting the answer for the model (prefill) counts as thinking off as well.
+- With thinking on, the model thought for 25 s or more about suggestions, whatever it was told, and often reached the token limit.
+  A JSON schema as `response_format` keeps the cache but does not stop the thinking (18 s without an answer).
+- A small separate request without thinking took 4 to 5 s for a title and four suggestions, however long the chat is.
+- So "Continue" by prefill should read a thinking chat again the first time too. Not measured in the app itself.
 
 ## Tests
 

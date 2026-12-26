@@ -285,12 +285,13 @@ class Agent:
                 pass  # The request itself will report it.
         return self.models.get(id) or {}
 
-    async def pick_model(self, settings: dict[str, Any]) -> str:
-        """The loaded model, for when none was chosen."""
+    async def pick_model(self, settings: dict[str, Any], path: list[dict[str, Any]]) -> str:
+        """A loaded model, for when none was chosen. The one this chat used last, if it is still loaded."""
         loaded = [m for m in await self.list_models(settings) if m["loaded"] is not False]
         if not loaded:
             raise LLMError("no_model", "No model is loaded in LM Studio. Load one, then try again.")
-        return loaded[0]["id"]
+        last = next((m["model"] for m in reversed(path) if m["model"]), None)
+        return last if any(m["id"] == last for m in loaded) else loaded[0]["id"]
 
     async def prepare(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], model: str) -> tuple[Request, list]:
         """The request for a reply below this path, and the sections of its system message."""
@@ -347,7 +348,7 @@ class Agent:
         settings, chat, path = await self.db.run(read)
         model = message["model"] or chat["model"] or settings["default_model"]
         if not model:
-            model = await self.pick_model(settings)
+            model = await self.pick_model(settings, path)
         if model != message["model"]:
             message["model"] = model
             await self.db.run(store.update_message, message["id"], model=model)

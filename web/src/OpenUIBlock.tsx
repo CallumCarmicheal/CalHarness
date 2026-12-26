@@ -1,7 +1,7 @@
 import { Component, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Renderer, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/react-lang";
 import { ThemeContext, useTheme } from "@openuidev/react-ui";
-import { LookContext } from "./look";
+import { AskContext, LookContext } from "./look";
 import { describeForm, formLabels } from "./formText";
 import { localPath, withLocalImages, withoutHalfAddress } from "./localImages";
 import { library } from "./openuiLibrary";
@@ -137,10 +137,12 @@ export default function OpenUIBlock({ message, id, code, closed, actions, inPane
           actions.openLink(link.getAttribute("href")!);
         }}>
         <Boundary code={response} onFail={(text) => setCrash({ code: response, text })}>
+          <AskContext.Provider value={actions.compose}>
           <ThemeContext.Provider value={themed}>
           <Renderer response={response} library={library} isStreaming={writing} initialState={form.initial} onStateUpdate={form.change}
             onAction={onAction} onError={setErrors} onParseResult={setParsed} />
           </ThemeContext.Provider>
+          </AskContext.Provider>
         </Boundary>
       </div>
       {(failed || partly) && (

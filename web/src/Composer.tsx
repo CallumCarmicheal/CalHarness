@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Attachments } from "./Attachments";
 import { ContextBreakdown, short } from "./ContextBreakdown";
+import { MenuContext, type MenuItem } from "./ContextMenu";
 import { upload } from "./upload";
 import type { Attachment, ChatSize } from "./types";
 import { IconButton } from "./ui";
@@ -51,10 +52,11 @@ function savedFiles(key: string): Attachment[] {
   }
 }
 
-export function Composer({ chatId, running, blind, size, sendKey, children, onSend, onStop, onError, onDetails }: {
+export function Composer({ chatId, running, blind, size, sendKey, children, onSend, onStop, onError, onDetails, onLook }: {
   chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
-  sendKey: "enter" | "ctrl"; onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; children: ReactNode;
+  sendKey: "enter" | "ctrl"; onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
 }) {
+  const openMenu = useContext(MenuContext);
   const key = `draft:${chatId ?? "new"}`;
   const [text, setText] = useState(() => sessionStorage.getItem(key) ?? "");
   const [files, setFiles] = useState(() => savedFiles(`files:${key}`));
@@ -137,7 +139,7 @@ export function Composer({ chatId, running, blind, size, sendKey, children, onSe
     + files.reduce((n, f) => n + (f.type === "image" ? IMAGE_TOKENS : f.text.length / CHARS_PER_TOKEN), 0);
 
   return (
-      <form className={`composer ${dragging ? "dragging" : ""}`} onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      <form className={`composer ${dragging ? "dragging" : ""}`} onContextMenu={(e) => openMenu(e, onLook)} onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <Attachments files={files} onRemove={(at) => setFiles(files.filter((_, i) => i !== at))} />
         {blind && files.some((f) => f.type === "image") && <p className="hint">This model cannot see images. It is only told their names.</p>}
         {uploading > 0 && <p className="hint" role="status">Adding {uploading === 1 ? "a file" : `${uploading} files`}…</p>}

@@ -1,8 +1,11 @@
-import { isValidElement, memo, useState, type ComponentPropsWithoutRef } from "react";
+import { isValidElement, memo, useContext, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { localImageUrl, localPath } from "./localImages";
 import { Code } from "./Code";
+import { MenuContext } from "./ContextMenu";
+import { tableMenu } from "./dataMenu";
+import { AskContext } from "./look";
 
 function Pre({ children }: ComponentPropsWithoutRef<"pre">) {
   const { className = "", children: code } = isValidElement<ComponentPropsWithoutRef<"code">>(children) ? children.props : {};
@@ -20,15 +23,19 @@ function Picture({ src, alt }: ComponentPropsWithoutRef<"img">) {
   return <img src={src} alt={alt ?? ""} loading="lazy" onError={onError} />;
 }
 
+function DataTable({ children }: ComponentPropsWithoutRef<"table">) {
+  const openMenu = useContext(MenuContext);
+  const ask = useContext(AskContext);
+  return <div className="table-scroll" tabIndex={0}><table onContextMenu={(e) => openMenu(e, tableMenu(e.target as Element, ask))}>{children}</table></div>;
+}
+
 const components = {
   pre: Pre,
   a: ({ href, children }: ComponentPropsWithoutRef<"a">) => (
     <a href={href} title={href} target="_blank" rel="noopener noreferrer">{children}</a>
   ),
   img: Picture,
-  table: ({ children }: ComponentPropsWithoutRef<"table">) => (
-    <div className="table-scroll" tabIndex={0}><table>{children}</table></div>
-  ),
+  table: DataTable,
 };
 const plugins = [remarkGfm];
 const urlTransform = (url: string, key: string) => (key === "src" && localImageUrl(url)) || defaultUrlTransform(url);

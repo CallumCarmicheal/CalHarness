@@ -42,6 +42,7 @@ DEFAULT_SETTINGS = {
     "image_folders": [pictures_folder()],
     "lmstudio_token": "",
     "smart_titles": True,
+    "suggestions": True,
     "summaries": True,
     "summary_model": "",  # Empty: the model that wrote the reply.
     "summary_tokens": 4000,

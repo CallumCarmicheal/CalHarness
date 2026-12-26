@@ -27,10 +27,10 @@ export function Thinking({ text, seconds, summary, live, look }: { text: string;
     <section className={`thinking ${peek ? "peek" : ""}`} aria-label="Thinking">
       <button type="button" className="fold-title" aria-expanded={open} title={live ? undefined : title} onClick={() => setChosen(!open)}>
         <Icon name={open ? "down" : "right"} size={14} />
-        {summary && !live ? <span className="brief">{summary}</span> : (
+        {summary && !live && !open ? <><span className="brief summed">{summary}</span><small className="hint">{time}</small></> : (
           <>
             <span className={live ? "shimmer" : "thought-title"}>{title}</span>
-            {!live && !open && <span className="brief">{text.trim().slice(0, 300)}</span>}
+            {!live && !open && <span className="brief raw">{text.trim().slice(0, 300).replace(/[*#`]+/g, "")}</span>}
           </>
         )}
       </button>
@@ -39,7 +39,7 @@ export function Thinking({ text, seconds, summary, live, look }: { text: string;
           const el = e.currentTarget;
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 12;
         }}>
-          {summary && !live && <p className="summary"><strong>{title}.</strong> {summary}</p>}
+          {summary && !live && <><div className="thought-summary"><h4>Summary</h4><p>{summary}</p></div><h4>Full thought</h4></>}
           <Markdown text={text.trim()} />
         </div>
       )}

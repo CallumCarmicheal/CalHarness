@@ -12,7 +12,7 @@ from .config import DEFAULT_SETTINGS
 
 Conn = sqlite3.Connection
 CHAT_FIELDS = {"title", "system_prompt", "model", "ui_mode", "sampling", "pinned", "servers"}
-JSON_FIELDS = {"parts", "usage", "form_state", "undo", "extras"}
+JSON_FIELDS = {"parts", "usage", "form_state", "undo", "extras", "suggestions"}
 
 
 class NotFound(Exception):

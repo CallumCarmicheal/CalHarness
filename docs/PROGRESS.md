@@ -20,6 +20,9 @@
 - [x] Third polish round (26 Dec 2026): large settings window with search and a list that follows the scrolling, background
   summaries of thoughts and of whole "Worked" sections, one-line steps, right-click menus, "Regenerate smart title".
   Summaries and titles were tried on the real model with "Same model" only, not with a second model.
+- [x] Fourth polish round (26 Dec 2026): visual replies keep to the chat's width, sizes for chat and text box, minimal text box,
+  model list with search, right-click menus on charts and tables, follow-up suggestions. Titles and suggestions were tried on
+  the real model. Not tried there: a model that cannot turn thinking off, and choosing between two models that are really loaded.
 - [ ] More refining of the interface with the user, until they like it.
 - [ ] Stage 6: users and workspaces. **Only described (WORKSPACES.md). Wait for the user.**
 - [ ] Stage 7. Already done early: `start.bat`, `start.sh`, Host/Origin/CSP checks.

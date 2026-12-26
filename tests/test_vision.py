@@ -43,23 +43,31 @@ def smart(client):
     return client
 
 
-def test_title_asks_inside_the_chat(smart, requests):
+def test_title_is_asked_apart_from_a_chat_that_thinks(smart, requests):
     chat = smart.new_chat(system_prompt="Be brief")
+    smart.send(chat, "why do cats purr")
+    assert titled(smart, chat, "A fresh name")
+    title = requests[-1]  # Turning thinking off inside the chat would make LM Studio read it all again.
+    assert title["reasoning_effort"] == "none" and "Be brief" not in str(title) and "why do cats purr" in str(title)
+
+
+def test_title_asks_inside_a_chat_that_does_not_think(smart, requests):
+    chat = smart.new_chat("fake-restart", system_prompt="Be brief")
     smart.send(chat, "why do cats purr")
     assert titled(smart, chat, "A smart name")
     reply, title = requests[-2:]
     assert title["messages"][:len(reply["messages"])] == reply["messages"]  # So the model has read it already.
-    assert title["messages"][-1]["content"] == titles.ASK and title["reasoning_effort"] == "none"
+    assert title["messages"][-1]["content"] == titles.ASK and "reasoning_effort" not in title  # That could change the start of the prompt.
     smart.send(chat, "and dogs?")
     time.sleep(0.2)
     assert len(requests) == 3 and "Write a title" not in str(requests[-1])  # Once, and never part of the chat.
 
 
 def test_title_is_left_alone(smart, requests):
-    chat = smart.new_chat()
+    chat = smart.new_chat("fake-restart")
     smart.call("PATCH", f"/api/chats/{chat}", {"title": "Mine"})
     smart.send(chat, "hello")
-    other = smart.new_chat()
+    other = smart.new_chat("fake-restart")
     smart.send(other, "untitled please")  # The model answers with nothing.
     time.sleep(0.3)
     assert smart.state(chat)["chat"]["title"] == "Mine" and smart.state(other)["chat"]["title"] == "untitled please"
@@ -68,7 +76,7 @@ def test_title_is_left_alone(smart, requests):
 
 
 def test_a_new_message_goes_before_the_title(smart, requests):
-    chat = smart.new_chat()
+    chat = smart.new_chat("fake-restart")
     for i in range(3):
         smart.send(chat, f"message {i}")
     assert titled(smart, chat, "A smart name") and len(path_of(smart.state(chat))) == 6

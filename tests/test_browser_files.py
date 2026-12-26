@@ -8,7 +8,7 @@ from playwright.sync_api import expect
 
 from .conftest import path_of, text_of
 from .fake_mcp import png
-from .test_browser import SHOTS, browser, finished, last, page, say  # noqa: F401  (fixtures)
+from .test_browser import SHOTS, browser, choose_model, finished, last, page, say  # noqa: F401  (fixtures)
 
 PNG = png((60, 120, 200), (600, 400))
 
@@ -37,6 +37,7 @@ def test_attach_by_button_paste_and_drop(page, client, requests):
     page.screenshot(path=SHOTS / "attach-draft.png")
     waiting.nth(3).get_by_role("button", name="Remove").click()
     page.reload()
+    choose_model(page, "fake-good")
     expect(waiting).to_have_count(3)
     say(page, "what do you see")
     finished(page, "I see 2 images.")

@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from server import summaries, titles
+from server import suggestions, summaries, titles
 
 from .conftest import path_of, text_of
 from .tool_helpers import allow, fake_server  # noqa: F401
@@ -114,3 +114,43 @@ def test_runs_and_shorten():
 ])
 def test_clean(text, expected):
     assert summaries.clean(text, 100) == expected
+
+
+def test_follow_ups_reuse_the_chat(client, requests):
+    client.call("PATCH", "/api/settings", {"suggestions": True})
+    chat = client.new_chat("fake-restart")
+    reply = client.send(chat, "hello")
+    deadline = time.time() + 5
+    while not (found := path_of(client.state(chat))[-1]["suggestions"]):
+        assert time.time() < deadline
+        time.sleep(0.02)
+    assert found == ["What else can you do?", "Tell me more", "Show it as a table"]
+    first, asked = requests
+    # Only the end may differ, or LM Studio reads the whole chat again.
+    assert asked["messages"][:len(first["messages"])] == first["messages"]
+    same = lambda r: {k: v for k, v in r.items() if k not in ("messages", "max_tokens")}  # noqa: E731
+    assert same(asked) == same(first)
+    client.send(chat, "next")
+    assert "Suggest 3" not in json.dumps(requests[2]["messages"])
+    client.call("PATCH", f"/api/messages/{reply}", {"texts": {"0": "changed"}})
+    assert client.state(chat)["messages"][1]["suggestions"] is None
+
+
+def test_follow_ups_are_left_out():
+    message = lambda text: {"status": "done", "parts": [{"type": "text", "text": text}]}  # noqa: E731
+    assert not suggestions.wanted(message('f = FollowUpBlock(["a"])')) and suggestions.wanted(message("hi"))
+    assert suggestions.clean("```openui-lang\nroot = Card([])\n```") == []
+    assert len(suggestions.clean("\n".join("abcdef"))) == 4
+
+
+def test_follow_ups_are_asked_apart_from_a_chat_that_thinks(client, requests):
+    client.call("PATCH", "/api/settings", {"suggestions": True})
+    chat = client.new_chat()
+    for text in ("first question", "second", "third"):
+        client.send(chat, text)
+    deadline = time.time() + 5
+    while not path_of(client.state(chat))[-1]["suggestions"]:
+        assert time.time() < deadline
+        time.sleep(0.02)
+    asked = requests[-1]
+    assert asked["reasoning_effort"] == "none" and "You said: third" in str(asked) and "first question" not in str(asked)

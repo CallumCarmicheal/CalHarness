@@ -11,7 +11,7 @@ import logging
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
-from . import store, summaries, titles
+from . import store, suggestions, summaries, titles
 from .llm import LLMError
 
 if TYPE_CHECKING:
@@ -36,7 +36,7 @@ class Background:
             task.cancel()
 
     async def _work(self, chat_id: str, message_id: str) -> None:
-        for job in (self._title, self._summaries):  # The title first: the chat is still in the model's cache.
+        for job in (self._title, self._suggest, self._summaries):  # Those that need the chat in the model's cache come first.
             try:
                 await job(chat_id, message_id)
             except (LLMError, TimeoutError, store.NotFound) as error:
@@ -60,6 +60,25 @@ class Background:
                 text += value if kind == "text" else ""
         return text
 
+    async def _ask_about(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], question: str, apart: list[dict[str, str]]) -> str:
+        """Asks something about a chat, the cheapest way. Nothing is saved.
+
+        If the chat runs without thinking, it is one more question at its end: the model has just read the rest.
+        If the chat thinks, that would take longer than the reply did. Turning thinking off for the question makes
+        LM Studio read the whole chat into a second copy, since models write that setting at the start of the prompt.
+        So then it is `apart`: a small request of its own without thinking, that costs the same however long the chat is.
+        """
+        model = path[-1]["model"]
+        request, _ = await self.agent.prepare(settings, chat, path, model)
+        if (await self.agent.model(settings, model)).get("can_skip_thinking") and request.body.get("reasoning_effort") != "none":
+            return await self._ask(settings, model, apart, 200)
+        await self.agent.fit(request, [])
+        body, text = {**request.body, "max_tokens": 1500, "messages": [*request.history, {"role": "user", "content": question}]}, ""
+        async with asyncio.timeout(SECONDS):
+            async for kind, value in self.agent.llm.stream(request.url, body):
+                text += value if kind == "text" else ""
+        return text
+
     # --- titles -----------------------------------------------------------
 
     async def _title(self, chat_id: str, message_id: str) -> None:
@@ -69,15 +88,19 @@ class Background:
         settings, chat, path, wanted = await self.db.run(read)
         if not wanted or not settings["smart_titles"] or len(path) > titles.LATEST:
             return
-        model, text = path[-1]["model"], ""
-        request, _ = await self.agent.prepare(settings, chat, path, model)
-        await self.agent.fit(request, [])
-        body = {**request.body, **await self._limits(settings, model, 60), "messages": [*request.history, {"role": "user", "content": titles.ASK}]}
-        async with asyncio.timeout(SECONDS):
-            async for kind, value in self.agent.llm.stream(request.url, body):
-                text += value if kind == "text" else ""
-        if title := titles.clean(text):
+        if title := titles.clean(await self._ask_about(settings, chat, path, titles.ASK, titles.ask_about(path, []))):
             await self.db.run(store.smart_title, chat_id, title)
+            await self.agent.publish_state(chat_id)
+
+    async def _suggest(self, chat_id: str, message_id: str) -> None:
+        def read(c):
+            return store.get_settings(c), store.get_chat(c, chat_id), store.path_to(c, message_id)
+
+        settings, chat, path = await self.db.run(read)
+        if not settings["suggestions"] or not suggestions.wanted(path[-1]):
+            return
+        if found := suggestions.clean(await self._ask_about(settings, chat, path, suggestions.ASK, suggestions.ask_about(path))):
+            await self.db.run(store.update_message, message_id, suggestions=found)
             await self.agent.publish_state(chat_id)
 
     async def suggest_title(self, chat_id: str, avoid: list[str]) -> AsyncIterator[dict[str, Any]]:
@@ -90,7 +113,7 @@ class Background:
             settings, path = await self.db.run(read)
             if not path:
                 raise store.Invalid("This chat has no messages yet")
-            model = settings["summary_model"] or next((m["model"] for m in reversed(path) if m["model"]), None) or await self.agent.pick_model(settings)
+            model = settings["summary_model"] or next((m["model"] for m in reversed(path) if m["model"]), None) or await self.agent.pick_model(settings, path)
             messages = titles.ask_about(path, avoid)
             yield {"type": "ask", "model": model, "messages": messages}
             body, text = {"model": model, "messages": messages, "temperature": 0.7, **await self._limits(settings, model, 60)}, ""

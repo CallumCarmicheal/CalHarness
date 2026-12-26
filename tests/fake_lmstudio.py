@@ -171,6 +171,8 @@ async def completions(request: Request):
 
     if messages[0]["role"] == "system" and "Write a title for it" in text_of(messages[0]["content"]):
         full = "A second name" if "did not like" in prompt else "A fresh name"
+    if prompt.startswith("Suggest 3 or 4 short messages") or (messages[0]["role"] == "system" and "Suggest 3 or 4" in text_of(messages[0]["content"])):
+        full = "Here are some:\n1. What else can you do?\n2. \"Tell me more\"\n- Show it as a table\n- tell me more"
     if prompt.startswith("Below is what the assistant was thinking"):
         full = 'Summary: "I worked out what the lamp is for."'
     if prompt.startswith("Below are the steps the assistant took"):
@@ -249,7 +251,7 @@ async def native_models(request: Request):
         {
             "type": "llm", "key": name, "display_name": name.replace("-", " ").title(),
             "loaded_instances": [{"id": name, "config": {"context_length": 8192}}],
-            "max_context_length": 32768, "capabilities": {"vision": True, "trained_for_tool_use": True, "reasoning": {"allowed_options": ["off", "on"]}},
+            "max_context_length": 32768, "capabilities": {"vision": True, "trained_for_tool_use": True, "reasoning": {"allowed_options": ["on"] if name == "fake-restart" else ["off", "on"]}},
         } for name in MODELS
     ] + [{"type": "embedding", "key": "embed", "display_name": "Embed", "loaded_instances": []}]})
 

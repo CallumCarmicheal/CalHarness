@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { AppearancePage } from "./AppearancePage";
-import { applyAppearance, charts, isDark, readAppearance, rememberedAppearance, type Appearance } from "./appearance";
+import { applyAppearance, charts, isDark, readAppearance, rememberedAppearance, type Appearance, COMPOSER_WIDTHS, COMPOSERS, WIDTHS } from "./appearance";
 import { Composer } from "./Composer";
 import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
 import { Inspector, Rail, VIEWS, type View } from "./Inspector";
-import { LookContext } from "./look";
+import { LookContext, AskContext } from "./look";
 import { SettingsDialog, type SectionTitle } from "./SettingsDialog";
 import { SessionView } from "./SessionView";
-import { ContextMenus } from "./ContextMenu";
+import { ContextMenus, type MenuItem } from "./ContextMenu";
 import { TitleDialog } from "./TitleDialog";
-import { ChatView, ModelSelect } from "./SettingsViews";
+import { ChatView } from "./SettingsViews";
+import { ModelPicker } from "./ModelPicker";
+import { Suggestions } from "./Suggestions";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
@@ -37,7 +39,16 @@ function savedView(): View | null {
 }
 
 /** Here the chat list lies over the chat, so it closes once a chat is chosen. */
+const NO_MODELS: Status["models"] = [];
 const narrow = () => innerWidth <= 720;
+
+/** Goes through the box's own input event, so its state and saved draft follow. */
+function composerText(text: string) {
+  const box = document.getElementById("composer") as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  box.focus();
+}
 
 export function App() {
   const [chatId, setChatId] = useState(chatInUrl);
@@ -60,6 +71,7 @@ export function App() {
   const [panel, setPanel] = useState<{ message: string; id: string } | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   const [size, setSize] = useState<ChatSize | null>(null);
+  const [askModel, setAskModel] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
 
   // --- navigation and data ---
@@ -138,12 +150,23 @@ export function App() {
 
   // --- messages ---
 
+  const models = status?.models ?? NO_MODELS;
+
   const messages = state?.messages;
   const path = useMemo(() => activePath(messages ?? [], state?.chat.active_leaf_id ?? null), [messages, state?.chat.active_leaf_id]);
   // Versions depend on the shape of the tree, not on text that changes with every token.
   const shape = messages?.map((m) => m.id).join() ?? "";
   const versions = useMemo(() => versionsOf(messages ?? []), [shape]);
   const running = !!state?.running;
+
+  // Without a chosen model this is what the server would use too: the default, the one that answered last, or the only one that is loaded.
+  const wantedModel = (state ? state.chat.model : newModel) || settings?.default_model || "";
+  const loaded = models.filter((m) => m.loaded !== false);
+  const lastModel = path.findLast((m) => m.model)?.model;
+  const activeModel = models.find((m) => m.id === wantedModel) ?? (wantedModel ? undefined : loaded.find((m) => m.id === lastModel) ?? (loaded.length === 1 ? loaded[0] : undefined));
+  const mustChoose = !wantedModel && !activeModel && loaded.length > 1;
+  const loading = !!chatId && !state;
+  const noneLoaded = status?.connected && models.length > 0 && models.every((m) => m.loaded === false);
 
   const actions = useMemo<MessageActions>(() => ({
     edit: (m, texts, regenerate) => attempt(api("PATCH", `/messages/${m.id}`, { texts, regenerate })),
@@ -166,6 +189,7 @@ export function App() {
     },
     summarise: (id) => attempt(api("POST", `/messages/${id}/summarise`)),
     plugin: (id, body) => attempt(api("POST", `/messages/${id}/plugin`, body)),
+    compose: composerText,
     openLink: (url) => {
       let target: URL | null = null;
       try { target = new URL(url); } catch { /* handled below */ }
@@ -177,6 +201,7 @@ export function App() {
   }), [attempt, open]);
 
   const send = async (text: string, attachments: Attachment[], context?: string) => {
+    if (mustChoose) { setAskModel((n) => n + 1); return fail(new Error("Several models are loaded. Choose the one that should answer.")); }
     setFollowing(true);
     try {
       let id = chatId;
@@ -276,18 +301,14 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [running, path, actions, stop, newChat]);
 
-  const models = status?.models ?? [];
-  const loading = !!chatId && !state;
-  const noneLoaded = status?.connected && models.length > 0 && models.every((m) => m.loaded === false);
-
-  const wantedModel = state ? state.chat.model : newModel;
-  const activeModel = models.find((m) => m.id === wantedModel) ?? models.find((m) => !wantedModel && m.loaded);
-  const composerText = (text: string) => {
-    const box = document.getElementById("composer") as HTMLTextAreaElement;
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-    box.focus();
-  };
+  const sizeMenu: MenuItem[] = [
+    { heading: "Text box size" },
+    ...["chat", ...Object.keys(WIDTHS)].map((id) => ({ label: COMPOSER_WIDTHS[id], checked: look.composerWidth === id, onSelect: () => changeLook({ ...look, composerWidth: id }) })),
+    { heading: "Text box style" },
+    ...(Object.keys(COMPOSERS) as Appearance["composer"][]).map((id) => ({ label: COMPOSERS[id], checked: look.composer === id, onSelect: () => changeLook({ ...look, composer: id }) })),
+    { heading: "Chat size" },
+    ...Object.entries(WIDTHS).map(([id, name]) => ({ label: name, checked: String(look.width) === id, onSelect: () => changeLook({ ...look, width: Number(id) }) })),
+  ];
 
   return (
     <LookContext.Provider value={lookForScripts}>
@@ -314,14 +335,16 @@ export function App() {
               </>
             )}
             <h1>{state?.chat.title ?? (loading ? "" : "New chat")}</h1>
-            {state && <Menu icon="more" label="Chat menu" size={18} below items={[
-              { label: "What the model sees", onSelect: () => setDialog("context") },
-              { label: "Regenerate smart title", onSelect: () => setRetitling(state.chat) },
-              { label: "Export as Markdown, to read", onSelect: () => exportChat(state.chat.id, "md") },
-              { label: "Export as JSON, to import again", onSelect: () => exportChat(state.chat.id, "json") },
+            {state && <Menu icon="more" label="Chat menu" size={18} items={[
+              { label: "What the model sees", icon: "eye", onSelect: () => setDialog("context") },
+              { label: "Regenerate smart title", icon: "retry", onSelect: () => setRetitling(state.chat) },
+              "line",
+              { label: "Export as Markdown, to read", icon: "save", onSelect: () => exportChat(state.chat.id, "md") },
+              { label: "Export as JSON, to import again", icon: "save", onSelect: () => exportChat(state.chat.id, "json") },
             ]} />}
           </header>
       <main>
+        <AskContext.Provider value={composerText}>
         <div className="conversation">
           {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}
           {online && status && !status.connected && (
@@ -337,6 +360,9 @@ export function App() {
                   busy={running} editing={editing === m.id} models={models} actions={actions} thinking={look.thinking} steps={look.steps} showModel={look.showModel}
                   plugins={plugins?.plugins ?? NO_PLUGINS} panel={panelBlock?.message === m.id ? panelBlock.id : null} />
               ))}
+              {!running && !!path.at(-1)?.suggestions?.length && editing !== path.at(-1)!.id && (
+                <Suggestions items={path.at(-1)!.suggestions!} onSend={(text) => void send(text, [])} onEdit={composerText} />
+              )}
               {!path.length && !loading && (
                 <div className="welcome">
                   <h2>What would you like to do?</h2>
@@ -350,13 +376,15 @@ export function App() {
             {!following && path.length > 0 && (
               <IconButton icon="toEnd" size={18} label="Jump to latest" className="to-end" onClick={() => setFollowing(true)} />
             )}
-            <Composer key={chatId ?? "new"} chatId={chatId} running={running} onSend={send} onStop={stop} onError={setNotice} onDetails={() => setDialog("context")}
+            <Composer onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} onSend={send} onStop={stop} onError={setNotice} onDetails={() => setDialog("context")}
               sendKey={look.sendKey} size={chatId ? size : null} blind={activeModel?.vision === false}>
-              <ModelSelect label="Model" models={models} empty="Loaded model" value={wantedModel ?? ""}
-                onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model: model || null })) : setNewModel(model)} />
+              <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus}
+                onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />
             </Composer>
           </div>
         </div>
+
+        </AskContext.Provider>
 
         {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} actions={actions} onClose={() => setView(null)} />}
         {shownView && (

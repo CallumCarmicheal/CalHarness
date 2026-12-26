@@ -320,7 +320,7 @@ class Api:
                 parts = store.edit_texts(message, texts)
                 if not regenerate:
                     # Undoing an earlier Continue would silently drop this edit.
-                    store.update_message(c, message_id, parts=parts, undo=None)
+                    store.update_message(c, message_id, parts=parts, undo=None, suggestions=None)
                     return None
                 if message["role"] != "user":
                     raise store.Invalid("Only your own messages can be saved and regenerated")

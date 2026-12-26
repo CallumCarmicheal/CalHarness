@@ -27,6 +27,8 @@ export type MessageActions = {
   plugin: (messageId: string, body: { plugin: string; action: string; label: string; text: string }) => Promise<boolean>;
   summarise: (messageId: string) => Promise<boolean>;
   openPanel: (block: { message: string; id: string } | null) => void;
+  /** Puts text in the message box, to finish by hand. */
+  compose: (text: string) => void;
   openLink: (url: string) => void;
   notify: (text: string) => void;
 };

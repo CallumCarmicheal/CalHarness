@@ -1,0 +1,91 @@
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Icon } from "./icons";
+import type { Model } from "./types";
+
+type Row = { id: string; name: string; detail: string; model?: Model; group: string };
+
+/** A short name is often shared by several versions, so the id is always shown too. */
+export function ModelPicker({ value, models, empty, placeholder = "Choose a model", label, onChange, onOpen, ask = 0 }: {
+  value: string; models: Model[]; /** The name of "no fixed model", if that can be chosen. */ empty?: string; placeholder?: string; label?: string;
+  onChange: (id: string) => void; onOpen?: () => void; /** Opens the list when it goes up. */ ask?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [at, setAt] = useState(0);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  const rows = useMemo(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const row = (group: string) => (m: Model): Row => ({ id: m.id, name: m.name, detail: m.id, model: m, group });
+    const all = [...models.filter((m) => m.loaded).map(row("Loaded")), ...models.map(row("All models"))];
+    const found = all.filter((r) => words.every((w) => `${r.name} ${r.id}`.toLowerCase().includes(w)));
+    return empty && !words.length ? [{ id: "", name: empty, detail: "", group: "" }, ...found] : found;
+  }, [models, query, empty]);
+
+  const show = () => {
+    const el = list.current!;
+    if (el.matches(":popover-open")) return el.hidePopover();
+    const box = button.current!.getBoundingClientRect();
+    const [above, below] = [box.top - 16, innerHeight - box.bottom - 16];
+    const up = above > below;
+    const width = Math.min(Math.max(box.width, 580), innerWidth - 24);
+    Object.assign(el.style, {
+      width: `${width}px`, maxHeight: `${Math.min(520, up ? above : below)}px`, left: `${Math.max(12, Math.min(box.left, innerWidth - width - 12))}px`,
+      top: up ? "auto" : `${box.bottom + 6}px`, bottom: up ? `${innerHeight - box.top + 6}px` : "auto",
+    });
+    setQuery("");
+    setAt(Math.max(0, rows.findIndex((r) => r.id === value)));
+    el.showPopover();
+    el.querySelector("input")?.focus();
+    onOpen?.();
+  };
+  const showNow = useRef(show);
+  showNow.current = show;
+  useEffect(() => { if (ask && !list.current!.matches(":popover-open")) showNow.current(); }, [ask]);
+  useEffect(() => { if (open) list.current!.querySelector(`[data-at="${at}"]`)?.scrollIntoView({ block: "nearest" }); }, [at, open]);
+
+  const choose = (row?: Row) => {
+    if (!row) return;
+    list.current!.hidePopover();
+    button.current!.focus();
+    if (row.id !== value) onChange(row.id);
+  };
+  const current = models.find((m) => m.id === value);
+  const name = value ? current?.name ?? `${value} (not available)` : empty ?? placeholder;
+  return (
+    <span className="model-picker">
+      <button ref={button} type="button" className={!value && !empty ? "unset" : ""} aria-label={label && `${label}: ${name}`} aria-haspopup="listbox" aria-expanded={open} title={value || undefined} onClick={show}>
+        {current && <i className={current.loaded ? "on" : ""} title={current.loaded === false ? "Not loaded yet" : undefined} />}
+        <span>{name}</span><Icon name="down" size={13} />
+      </button>
+      <div ref={list} popover="auto" className="model-list" onToggle={(e) => setOpen(e.newState === "open")}>
+        <input type="search" role="combobox" aria-label="Search models" aria-expanded aria-controls={id} aria-activedescendant={rows[at] ? `${id}-${at}` : undefined}
+          placeholder="Search models" value={query} onChange={(e) => { setQuery(e.target.value); setAt(0); }}
+          onKeyDown={(e) => {
+            const to = { ArrowDown: at + 1, ArrowUp: at - 1 }[e.key];
+            if (to !== undefined) setAt((to + rows.length) % Math.max(1, rows.length));
+            else if (e.key === "Enter") choose(rows[at]);
+            else return;
+            e.preventDefault();
+          }} />
+        <div role="listbox" id={id} aria-label="Models">
+          {rows.map((r, i) => (
+            <div key={`${r.group}${r.id}`} role="presentation">
+              {r.group && r.group !== rows[i - 1]?.group && <h4>{r.group}</h4>}
+              <div id={`${id}-${i}`} data-at={i} role="option" aria-selected={r.id === value} className={i === at ? "at" : ""} onPointerMove={() => i !== at && setAt(i)} onClick={() => choose(r)}>
+                {r.model && <i className={r.model.loaded ? "on" : ""} />}
+                <span><span>{r.name}</span>{r.detail && <small>{r.detail}</small>}</span>
+                {r.model?.vision && <small className="tag">Images</small>}
+                {!!r.model?.context_length && <small>{Math.round(r.model.context_length / 1000)}K</small>}
+                {r.id === value && <Icon name="check" size={14} />}
+              </div>
+            </div>
+          ))}
+          {!rows.length && <p className="hint">{models.length ? `No model matches “${query}”.` : "LM Studio has no models."}</p>}
+        </div>
+      </div>
+    </span>
+  );
+}

@@ -8,6 +8,11 @@ const number = (value: unknown, min: number, max: number, fallback: number) =>
   (typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback);
 const text = (value: unknown, limit: number) => (typeof value === "string" ? value.slice(0, limit) : "");
 
+export const FULL_WIDTH = 1800;
+export const WIDTHS = { 820: "Default", 1100: "Wide", 1400: "Wider", [FULL_WIDTH]: "Full" } as Record<string, string>;
+export const COMPOSER_WIDTHS: Record<string, string> = { chat: "Same as the chat", 820: "Default", 1100: "Wide", 1400: "Wider", [FULL_WIDTH]: "Full" };
+export const COMPOSERS = { box: "Box", line: "Minimal" };
+
 export const MODES = { system: "Match system", light: "Light", dark: "Dark" };
 export const ACCENTS = { Teal: "#2fa084", Blue: "#3f86d9", Violet: "#8a6fe0", Pink: "#d45c94", Red: "#d2574f", Orange: "#d9803a", Yellow: "#c9a227", Grey: "#8b8f8d" };
 export const FONTS = {
@@ -28,9 +33,8 @@ export type Appearance = {
   mode: keyof typeof MODES; theme: ThemeId; codeTheme: ThemeId | ""; /** Empty uses the theme's own. */ accent: string; contrast: keyof typeof CONTRASTS;
   font: keyof typeof FONTS; fontName: string; codeFont: string; size: number; density: keyof typeof DENSITIES; width: number; radius: number;
   messages: keyof typeof MESSAGES; thinking: keyof typeof THINKING; steps: keyof typeof STEPS_SHOWN; showModel: boolean; showStats: boolean; groupChats: boolean;
-  sidebar: number; sendKey: keyof typeof SEND_KEYS; motion: boolean; css: string;
+  composer: keyof typeof COMPOSERS; composerWidth: string; sidebar: number; sendKey: keyof typeof SEND_KEYS; motion: boolean; css: string;
 };
-export const FULL_WIDTH = 1800;
 
 /** The saved settings can be from another version, so each value is checked. */
 export function readAppearance(saved: unknown): Appearance {
@@ -45,7 +49,7 @@ export function readAppearance(saved: unknown): Appearance {
     width: number(s.width, 560, FULL_WIDTH, 820), radius: number(s.radius, 0, 24, 10),
     messages: pick(s.messages, MESSAGES, "bubbles"), thinking: pick(s.thinking, THINKING, "box"), steps: pick(s.steps, STEPS_SHOWN, "grouped"),
     showModel: on("showModel"), showStats: on("showStats"), groupChats: on("groupChats"),
-    sidebar: number(s.sidebar, 200, 480, 270), sendKey: pick(s.sendKey, SEND_KEYS, "enter"), motion: on("motion"), css: text(s.css, 100_000),
+    composer: pick(s.composer, COMPOSERS, "box"), composerWidth: pick(s.composerWidth, COMPOSER_WIDTHS, "chat"), sidebar: number(s.sidebar, 200, 480, 270), sendKey: pick(s.sendKey, SEND_KEYS, "enter"), motion: on("motion"), css: text(s.css, 100_000),
   };
 }
 
@@ -88,13 +92,14 @@ export function applyAppearance(a: Appearance) {
   const root = document.documentElement;
   if (a.mode === "system") delete root.dataset.openuiTheme;
   else root.dataset.openuiTheme = a.mode;
-  Object.assign(root.dataset, { messages: a.messages, motion: a.motion ? "on" : "off", stats: a.showStats ? "on" : "off" });
+  Object.assign(root.dataset, { messages: a.messages, composer: a.composer, motion: a.motion ? "on" : "off", stats: a.showStats ? "on" : "off" });
   const font = a.font === "custom" && a.fontName.trim() ? `${quoted(a.fontName)}, ${FONTS.system.css}` : FONTS[a.font].css || FONTS.system.css;
+  const wide = (width: number) => (width >= FULL_WIDTH ? "100%" : `${width}px`);
   const values: Record<string, string> = {
     ...themeValues(a), "--font": font,
     "--code-font": `${a.codeFont.trim() ? `${quoted(a.codeFont)}, ` : ""}"Cascadia Code", Consolas, monospace`,
     "--size": `${a.size}px`, "--gap": { compact: "0.7", normal: "1", roomy: "1.4" }[a.density],
-    "--read": a.width >= FULL_WIDTH ? "100%" : `${a.width}px`, "--radius": `${a.radius}px`, "--sidebar": `${a.sidebar}px`,
+    "--read": wide(a.width), "--write": wide(a.composerWidth === "chat" ? a.width : Number(a.composerWidth)), "--radius": `${a.radius}px`, "--sidebar": `${a.sidebar}px`,
   };
   const radii = Object.entries(STEPS).map(([step, share]) => `--openui-radius-${step}:${Math.round(a.radius * share)}px`).join(";");
   sheet("appearance").textContent =

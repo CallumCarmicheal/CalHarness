@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ACCENTS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, MESSAGES, MODES, readAppearance, SEND_KEYS, themeValues, THINKING, type Appearance } from "./appearance";
+import { ACCENTS, COMPOSER_WIDTHS, COMPOSERS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, MESSAGES, MODES, readAppearance, SEND_KEYS, themeValues, THINKING, WIDTHS, type Appearance } from "./appearance";
 import { THEMES, type ThemeId } from "./themes";
 import { Choice, Field, Group, Slider, Switch } from "./ui";
 
@@ -73,7 +73,14 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
         <Slider label="Text size" value={look.size} min={12} max={22} show={(v) => `${v} px`} onChange={set("size")} />
       </Group>
       <Group title="Layout">
-        <Slider label="Width of the chat" value={look.width} min={560} max={FULL_WIDTH} step={20} show={(v) => (v >= FULL_WIDTH ? "Full" : `${v} px`)} onChange={set("width")} />
+        <Choice label="Chat size" options={WIDTHS} value={String(look.width)} onChange={(v) => set("width")(Number(v))} />
+        <Field label="Text box size">
+          <select value={look.composerWidth} onChange={(e) => set("composerWidth")(e.target.value)}>
+            {["chat", ...Object.keys(WIDTHS)].map((id) => <option key={id} value={id}>{COMPOSER_WIDTHS[id]}</option>)}
+          </select>
+        </Field>
+        <Choice label="Text box style" options={COMPOSERS} value={look.composer} onChange={set("composer")} />
+        <Slider label="Exact width of the chat" value={look.width} min={560} max={FULL_WIDTH} step={20} show={(v) => (v >= FULL_WIDTH ? "Full" : `${v} px`)} onChange={set("width")} />
         <Slider label="Width of the chat list" value={look.sidebar} min={200} max={480} step={10} show={(v) => `${v} px`} onChange={set("sidebar")} />
         <Slider label="Rounded corners" value={look.radius} min={0} max={24} show={(v) => `${v} px`} onChange={set("radius")} />
         <Choice label="Spacing" options={DENSITIES} value={look.density} onChange={set("density")} />

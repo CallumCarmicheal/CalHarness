@@ -62,6 +62,8 @@ export type Message = {
   usage: Usage | null;
   undo: object | null;
   extras: Extra[] | null;
+  /** What the user could say next. */
+  suggestions: string[] | null;
   form_state: Record<string, Record<string, unknown>> | null;
   created_at: number;
   phase?: "waiting" | "thinking" | "writing" | "calling" | "approval" | "tool";
@@ -99,6 +101,7 @@ export type Settings = {
   image_folders: string[];
   lmstudio_token: string;
   smart_titles: boolean;
+  suggestions: boolean;
   summaries: boolean;
   summary_model: string;
   summary_tokens: number;

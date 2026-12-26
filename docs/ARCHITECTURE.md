@@ -78,9 +78,7 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
 
 ## Titles, thinking time, images for the model, edited results
 
-- `titles.py`: after a reply, the title is asked for as one more question at the end of the same chat, with thinking
-  off where the model allows it. LM Studio has the chat cached, so only that question is read. Pasting the texts into
-  a separate request would be read from the start and could push the chat out of the cache. The question and answer are
+- `titles.py`: after a reply, the title is asked for as described under "Background questions". The question and answer are
   not saved. A new message cancels a title in progress; it is tried again after the next reply, up to 6 messages.
   `chats.title_auto`: 1 no title, 2 first message used as the title, 0 named by the user or the model.
 - A reasoning part has `seconds` once it is finished.
@@ -116,6 +114,9 @@ No AI attribution in commits, ever. A global hook enforces it; never bypass it.
 
 - `background.py` asks a model small things outside the chat: titles and summaries. One task per chat, started after a
   finished reply, title first. A new reply in that chat cancels it, and what is missing is made after the next one.
+- `_ask_about()` picks how titles and `suggestions.py` ask about a chat. A chat without thinking gets one more question at its end,
+  which reuses the cache. A chat with thinking is asked apart: a small request with a few messages and thinking off. NOTES.md
+  has the measurements behind this. Suggestions are saved in `messages.suggestions` and shown below the last reply only.
 - `summaries.py` holds the prompts. Each thought longer than 240 characters gets `summary` on its part. A run of steps
   with a tool in it gets `worked: {text, steps}` on its first part, which only counts while the run has that many steps.
 - Only thoughts, tool names and arguments are read, never tool results. Summaries are never sent back with the chat.
@@ -132,3 +133,8 @@ No AI attribution in commits, ever. A global hook enforces it; never bypass it.
 - The sidebar's Appearance view reuses `AppearanceGroups` and `StepsSettings`, so both places always match.
 - `ContextMenu.tsx`: call the function from `MenuContext` with the event and the items. The browser's own menu stays for
   links, pictures, fields and selected text, and with Shift held.
+- Every menu, also those of buttons, is a `ContextMenu`. `dataMenu.ts` has the ones for tables and charts. `openuiLibrary.tsx`
+  wraps every OpenUI component whose name ends in "Chart", so its data comes from what the model wrote. What is under the pointer
+  is found by colour: each mark has the colour of its series, in the order of the data.
+- `ModelPicker.tsx` is the list of models. With no chosen model, page and server use the same rule: the default model, the one that
+  answered last in this chat if it is loaded, or the only loaded one. If that leaves several, the page asks before it sends.

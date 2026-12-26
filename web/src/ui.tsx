@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { MenuContext, type MenuItem } from "./ContextMenu";
 import { Icon, type IconName } from "./icons";
 
 type IconButtonProps = { icon: IconName; label: string; size?: number } & ButtonHTMLAttributes<HTMLButtonElement>;
@@ -49,44 +50,10 @@ export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose
   );
 }
 
-export function Menu({ icon, label, items, size = 12, below }: {
-  icon: IconName; label: string; size?: number; below?: boolean; items: { label: string; onSelect: () => void }[];
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    ref.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
-    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
-  }, [open]);
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!open) return;
-    const options = [...ref.current!.querySelectorAll<HTMLElement>("[role=menuitem]")];
-    const at = options.indexOf(document.activeElement as HTMLElement);
-    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (step) options[(at + step + options.length) % options.length]?.focus();
-    else if (e.key === "Escape") {
-      setOpen(false);
-      ref.current!.querySelector("button")?.focus();
-    } else return;
-    e.preventDefault();
-    e.stopPropagation();
-  };
-  return (
-    <span className={`menu ${below ? "below" : ""}`} ref={ref} onKeyDown={onKeyDown}>
-      <IconButton icon={icon} label={label} size={size} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
-      {open && (
-        <div role="menu" aria-label={label}>
-          {items.map((item) => (
-            <button key={item.label} type="button" role="menuitem"
-              onClick={() => { setOpen(false); item.onSelect(); }}>{item.label}</button>
-          ))}
-        </div>
-      )}
-    </span>
-  );
+/** A button that opens the same kind of menu as a right-click. */
+export function Menu({ icon, label, items, size = 12 }: { icon: IconName; label: string; size?: number; items: MenuItem[] }) {
+  const openMenu = useContext(MenuContext);
+  return <IconButton icon={icon} label={label} size={size} aria-haspopup="menu" onClick={(e) => openMenu(e, items, label)} />;
 }
 
 export function CopyButton({ text, label = "Copy" }: { text: () => string; label?: string }) {

@@ -314,3 +314,13 @@ the reasoning ones as a one-sentence summary):
 - Custom right-click menus. On a chat in the list, one option is "Regenerate smart title" from the first message, first
   response, latest message and latest response, in a dialog that shows the sub-agent chat asking it, and at the end asks
   "Do you want to rename to: ...".
+
+## Fourth request (26 Dec 2026)
+
+* Visual replies ran past the width of the chat. Fix it.
+* Sizes for the chat and for the text box: Default, Wide, Wider, Full. Two text box styles: the current one, and a minimal one with only a horizontal line and no background.
+* Model list with two sections: loaded models, and all models. If one model is loaded it is chosen by itself; with several loaded the user must choose.
+* The three-dots menu must mark the item under the pointer, and look like the right-click menu.
+* More right-click menus, for example on parts of a chart.
+* Three or four suggested follow-up messages below a reply, without spoiling the prompt cache.
+* Make clear what is the summary of a thought and what is the thought itself.
