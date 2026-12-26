@@ -33,7 +33,7 @@ export function AppearancePage({ look, onChange, onAll }: { look: Appearance; on
 /** How many themes show at first. The chosen one and one's own are always among them. */
 const FEW = 9;
 /** Pictures of the themes to pick from. */
-function Themes({ label, value, look, only, onPick }: { label: string; value: AnyTheme; look: Appearance; /** Shown in that light, whatever the page is in. */ only?: "light" | "dark"; onPick: (id: AnyTheme) => void }) {
+export function Themes({ label, value, look, only, onPick }: { label: string; value: AnyTheme; look: Appearance; /** Shown in that light, whatever the page is in. */ only?: "light" | "dark"; onPick: (id: AnyTheme) => void }) {
   const [whole, setWhole] = useState(false);
   const all = [...Object.keys(THEMES), "own"] as AnyTheme[], first = all.slice(0, FEW - 1);
   if (!first.includes(value) && value !== "own") first[FEW - 2] = value;

@@ -86,17 +86,18 @@ export function App() {
   const [chatId, setChatId] = useState(chatInUrl);
   const [chats, setChats] = useState<Chat[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const me = useMe();
+  const workspaceKey = me.id === "first" ? "workspace" : `workspace ${me.id}`;
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [workspaceId, setWorkspaceId] = useState(() => localStorage.getItem("workspace") ?? FIRST);
-  const workspace = workspaces.find((w) => w.id === workspaceId) ?? workspaces[0];
-  useEffect(() => localStorage.setItem("workspace", workspaceId), [workspaceId]);
+  const [workspaceId, setWorkspaceId] = useState(() => localStorage.getItem(workspaceKey) ?? FIRST);
+  const workspace = workspaces.find((w) => w.id === workspaceId) ?? workspaces.find((w) => !w.owner) ?? workspaces[0];
+  useEffect(() => localStorage.setItem(workspaceKey, workspaceId), [workspaceKey, workspaceId]);
   /** Where the next new chat goes. */
   const [newPlace, setNewPlace] = useState<Where | null>(null);
   /** What the next new chat may do in the mounts, where that differs from them. */
   const [newApproval, setNewApproval] = useState<"ask" | "auto" | null>(null);
   const [newAccess, setNewAccess] = useState<Record<string, string>>({});
   const [placing, setPlacing] = useState<{ title: string; start?: string; action: string; save: (name: string) => void } | "settings" | "mount" | { properties: string } | { what: Moved; move: (where: Where) => void } | { share: "workspace" | "folder" | "chat"; id: string; name: string } | null>(null);
-  const me = useMe();
   const [status, setStatus] = useState<Status | null>(null);
   const [newModel, setNewModel] = useState("");
   /** The next new chat is not saved. */
@@ -496,6 +497,10 @@ export function App() {
     setPalette({ start, marked: marked.trim().slice(0, 4000) });
   };
 
+  const chooseWorkspace = (id: string) => { if (id !== workspace?.id) { open(null); setWorkspaceId(id); } };
+  /** As in the menu: first those of this user. Alt and a number goes there. */
+  const inOrder = [...workspaces.filter((w) => !w.owner), ...workspaces.filter((w) => w.owner)];
+
   // --- keyboard ---
 
   useEffect(() => {
@@ -513,16 +518,16 @@ export function App() {
       const last = monitor ? undefined : path.at(-1);
       if (e.key.toLowerCase() === "n") newChat();
       else if (e.key.toLowerCase() === "r" && last && !running) actions.regenerate(last);
+      else if (/^Digit[1-9]$/.test(e.code) && inOrder[+e.code[5] - 1]) chooseWorkspace(inOrder[+e.code[5] - 1].id);
       else if (e.key === "ArrowUp" && !running) setEditing(path.findLast((m) => m.role === "user")?.id ?? null);
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [running, path, actions, stop, newChat, monitor, palette]);
+  }, [running, path, actions, stop, newChat, monitor, palette, workspaces, workspaceId]);
 
   const placed = (method: string, path: string, body?: unknown) => api<{ workspaces: Workspace[]; id?: string }>(method, path, body).then((r) => { setWorkspaces(r.workspaces); return r.id; });
-  const chooseWorkspace = (id: string) => { if (id !== workspace?.id) { open(null); setWorkspaceId(id); } };
   /** Another mount means other rights, so that is said. */
   const arrived = (from: string | null, to: string | null | undefined) => {
     const mounts = workspaces.flatMap((w) => w.mounts), there = mounts.find((m) => m.id === to), left = mounts.find((m) => m.id === from);
@@ -609,7 +614,7 @@ export function App() {
         if (chat) void attempt(api("PATCH", `/chats/${chat.id}`, { overrides: { approval: next } })); else setNewApproval(next);
       } },
       { id: "library", slash: ["library", "files"], group, title: "Open the Library", icon: "library", words: "files documents attachments notes", run: show("library") },
-      { id: "workspace", slash: ["workspace"], group, title: "Change the workspace…", icon: "layers", hint: workspace?.name, words: "project folder switch", list: () => workspaces.map((w) => ({ id: w.id, group: "Workspaces", title: w.name, on: w.id === workspace?.id || undefined, run: bare(() => chooseWorkspace(w.id)) })) },
+      { id: "workspace", slash: ["workspace"], group, title: "Switch workspace…", icon: "layers", hint: workspace?.name, words: "project folder switch", list: () => inOrder.map((w, i) => ({ id: w.id, group: w.owner ? "Shared with you" : "Workspaces", title: w.name, hint: w.owner ?? undefined, keys: i < 9 ? `Alt+${i + 1}` : undefined, on: w.id === workspace?.id || undefined, run: bare(() => chooseWorkspace(w.id)) })) },
       { id: "workspace-settings", slash: ["mounts"], group, title: "Mounts and settings of the workspace", icon: "disk", words: "folder project directory files access read write execute", quiet: true, run: bare(() => setPlacing("settings")) },
       { id: "models", slash: ["load", "unload"], group, title: "Load or unload models", icon: "box", words: "lm studio vram context length", run: () => setManaging(true) },
       { id: "settings", slash: ["settings", "config"], group, title: "Settings", icon: "gear", run: () => openSettings() },
@@ -659,7 +664,7 @@ export function App() {
     <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
       {sidebarOpen && (
         <Sidebar workspaces={workspaces} workspace={workspace} places={places} models={models} chats={chats} current={monitor ? null : chatId} onMonitor={toggleMonitor} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
-          onSettings={() => openSettings()} onRetitle={setRetitling} onFork={(c) => void attempt(api<Chat>("POST", `/messages/${c.active_leaf_id}/branch`).then((copy) => open(copy.id)))} onExport={(c, kind) => exportChat(c.id, kind)} connection={status && { ok: status.connected, text: status.connected ? "LM Studio" : "LM Studio is not connected" }}
+          onAccount={() => openSettings("Users")} onSettings={() => openSettings()} onRetitle={setRetitling} onFork={(c) => void attempt(api<Chat>("POST", `/messages/${c.active_leaf_id}/branch`).then((copy) => open(copy.id)))} onExport={(c, kind) => exportChat(c.id, kind)} connection={status && { ok: status.connected, text: status.connected ? "LM Studio" : "LM Studio is not connected" }}
           onOpen={(id, message) => { if (narrow()) setSidebarOpen(false); void openHit(id, message); }}
           onNew={() => { if (narrow()) setSidebarOpen(false); newChat(); }}
           onRename={rename}

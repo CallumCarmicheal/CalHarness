@@ -109,7 +109,7 @@ export type Policy = "allow" | "ask" | "deny";
 export type Mount = { id: string; name: string; path: string; access: string; /** Null: that of the workspace. */ system_prompt: string | null };
 /** What a user may do with something. */
 export type Level = "read" | "interact" | "full" | "own";
-export type Person = { id: string; name: string; /** Runs the app. */ admin: boolean; /** May use its files, programs and tool servers. */ computer: boolean; has_password: boolean };
+export type Person = { id: string; name: string; /** Only of oneself, and all of them for whoever runs the app. */ email: string | null; /** Runs the app. */ admin: boolean; /** May use its files, programs and tool servers. */ computer: boolean; has_password: boolean };
 /** Sorts chats. What is null comes from the folder around it, or else the mount, or else the workspace. */
 export type ChatFolder = { level?: Level; id: string; mount_id: string | null; parent_id: string | null; name: string; access: string | null; system_prompt: string | null };
 export type Workspace = {

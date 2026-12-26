@@ -51,7 +51,12 @@ def test_workspaces(page, client):
     expect(page.locator(".welcome .recent")).to_have_count(0)
     # Moved by the menu.
     side.locator(".workspace-button").click()
-    page.get_by_role("menuitemradio", name="My chats").click()
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "workspace-menu.png")
+    expect(page.get_by_role("menuitemradio", name="My chats")).to_contain_text("2 chats")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Alt+1")
+    expect(side.locator(".workspace-button")).to_contain_text("My chats")
     side.get_by_role("button", name="second thought", exact=True).click(button="right")
     page.get_by_role("menuitem", name="Move to…").click()
     page.get_by_role("dialog").get_by_role("button", name="Work").click()

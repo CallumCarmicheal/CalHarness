@@ -1,3 +1,5 @@
+import { MenuContext, type MenuItem } from "./ContextMenu";
+import { Setup } from "./Setup";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { Input } from "./fields";
@@ -7,7 +9,7 @@ import { Confirm, Dialog, Field, Group, IconButton, Switch, type ConfirmRequest 
 
 /** Whose page this is. `alone`: there are no other users and no password, so nothing of this shows. */
 export type Me = Person & { alone: boolean };
-export const MeContext = createContext<Me>({ id: "first", name: "Me", admin: true, computer: true, has_password: false, alone: true });
+export const MeContext = createContext<Me>({ id: "first", name: "Me", email: null, admin: true, computer: true, has_password: false, alone: true });
 export const useMe = () => useContext(MeContext);
 
 const RANK: Record<Level | "", number> = { "": 0, read: 1, interact: 2, full: 3, own: 4 };
@@ -19,13 +21,15 @@ export const LEVELS: Record<"read" | "interact" | "full", { name: string; hint: 
   full: { name: "Full access", hint: "Can also start, change and delete chats" },
 };
 
-type Answer = { user: Person | null; alone: boolean; users: { id: string; name: string; has_password: boolean }[] };
+type Answer = { user: Person | null; alone: boolean; /** Nothing was set up yet. */ new: boolean };
 
 /** Shows the app, or asks who is there first. */
 export function Gate({ children }: { children: ReactNode }) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [problem, setProblem] = useState("");
-  const look = useCallback(() => { api<Answer>("GET", "/me").then((a) => { setAnswer(a); setProblem(""); }, (e: Error) => setProblem(e.message)); }, []);
+  /** The welcome goes on after its first step made the account. */
+  const [welcome, setWelcome] = useState(false);
+  const look = useCallback(() => { api<Answer>("GET", "/me").then((a) => { setAnswer(a); if (a.new) setWelcome(true); setProblem(""); }, (e: Error) => setProblem(e.message)); }, []);
   useEffect(() => {
     look();
     window.addEventListener("signed-out", look);
@@ -33,37 +37,109 @@ export function Gate({ children }: { children: ReactNode }) {
     return () => { window.removeEventListener("signed-out", look); window.removeEventListener("users-changed", look); };
   }, [look]);
   if (!answer) return problem ? <div className="gate"><p role="alert">{problem}</p><button type="button" onClick={look}>Try again</button></div> : null;
-  if (!answer.user) return <SignIn users={answer.users} onDone={look} />;
-  return <MeContext.Provider value={{ ...answer.user, alone: answer.alone }}>{children}</MeContext.Provider>;
+  if (welcome) return <Setup onDone={() => { setWelcome(false); look(); }} />;
+  if (!answer.user) return <SignIn onDone={look} />;
+  return <MeContext.Provider key={answer.user.id} value={{ ...answer.user, alone: answer.alone }}>{children}</MeContext.Provider>;
 }
 
-function SignIn({ users, onDone }: { users: Answer["users"]; onDone: () => void }) {
-  const [user, setUser] = useState(() => users.find((u) => u.id === localStorage.getItem("signed-in-as"))?.id ?? "");
+type Known = { login: string; name: string };
+/** Who signed in with this browser before. The server tells nobody who its users are. */
+const known = (): Known[] => { try { const list = JSON.parse(localStorage.getItem("accounts") ?? "[]"); return Array.isArray(list) ? list.filter((k) => typeof k?.login === "string" && typeof k?.name === "string") : []; } catch { return []; } };
+export const remember = (who: Known) => localStorage.setItem("accounts", JSON.stringify([who, ...known().filter((k) => k.login.toLowerCase() !== who.login.toLowerCase())].slice(0, 12)));
+const forget = (login: string) => localStorage.setItem("accounts", JSON.stringify(known().filter((k) => k.login !== login)));
+
+/** The first letters of a name, on a colour of its own. */
+export function Avatar({ name, size = 30, place = false }: { name: string; size?: number; /** A workspace, not a person. */ place?: boolean }) {
+  const words = name.trim().split(/\s+/), letters = [words[0], words.length > 1 && !place ? words.at(-1)! : ""].map((w) => [...w][0] ?? "").join("").toUpperCase();
+  const hue = [...name].reduce((n, c) => (n * 31 + c.codePointAt(0)!) % 360, 7);
+  return <b className={place ? "avatar place" : "avatar"} aria-hidden="true" style={{ width: size, height: size, fontSize: size * (place ? 0.46 : 0.4), "--hue": hue } as React.CSSProperties}>{letters}</b>;
+}
+
+function SignIn({ onDone }: { onDone: () => void }) {
+  const [people, setPeople] = useState(known);
+  const [chosen, setChosen] = useState<Known | null>(() => known().find((k) => k.login === sessionStorage.getItem("switch-to")) ?? (known().length === 1 ? known()[0] : null));
+  const [other, setOther] = useState(!people.length);
+  const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const enter = (id: string, word: string) => {
-    api("POST", "/session", { user: id, password: word }).then(() => { localStorage.setItem("signed-in-as", id); onDone(); }, (e: Error) => { setError(e.message); setPassword(""); });
+  const [busy, setBusy] = useState(false);
+  const pick = (who: Known | null) => { setChosen(who); setOther(!who); setPassword(""); setError(""); };
+  const enter = async () => {
+    const as = chosen?.login ?? login.trim();
+    setBusy(true);
+    try {
+      await api("POST", "/session", { login: as, password });
+      const { user } = await api<Answer>("GET", "/me");
+      if (user) { forget(as); remember({ login: user.email ?? user.name, name: user.name }); }
+      sessionStorage.removeItem("switch-to");
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+      setPassword("");
+      setBusy(false);
+    }
   };
-  const chosen = users.find((u) => u.id === user && u.has_password);
   return (
     <main className="gate">
       <h1>CalHarness</h1>
-      <p className="hint">Who is there?</p>
-      <ul>
-        {users.map((u) => (
-          <li key={u.id}><button type="button" aria-pressed={chosen?.id === u.id} onClick={() => { setError(""); setPassword(""); if (u.has_password) setUser(u.id); else enter(u.id, ""); }}>
-            <Icon name="user" size={16} /><span>{u.name}</span>{u.has_password && <Icon name="lock" size={13} />}</button></li>
-        ))}
-      </ul>
-      {chosen && (
-        <form key={chosen.id} onSubmit={(e) => { e.preventDefault(); enter(chosen.id, password); }}>
-          <input type="password" aria-label={`Password of ${chosen.name}`} placeholder="Password" autoComplete="current-password" autoFocus value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} />
-          <button type="submit" className="primary" disabled={!password}>Sign in</button>
+      <p className="hint">{chosen ? "Welcome back" : people.length && !other ? "Who is there?" : "Sign in"}</p>
+      {!chosen && !other && (
+        <ul>
+          {people.map((k) => (
+            <li key={k.login}><button type="button" onClick={() => pick(k)}><Avatar name={k.name} /><span>{k.name}<small>{k.login !== k.name && k.login}</small></span></button>
+              <IconButton icon="close" size={12} label={`Forget ${k.name} in this browser`} onClick={() => { forget(k.login); setPeople(known()); if (!known().length) setOther(true); }} /></li>
+          ))}
+        </ul>
+      )}
+      {(chosen || other) && (
+        <form key={chosen?.login ?? ""} onSubmit={(e) => { e.preventDefault(); void enter(); }}>
+          {chosen ? <div className="chosen"><Avatar name={chosen.name} size={54} /><b>{chosen.name}</b><small>{chosen.login !== chosen.name && chosen.login}</small></div>
+            : <Field label="Email or name"><input autoFocus autoComplete="username" spellCheck={false} value={login} onChange={(e) => { setLogin(e.target.value); setError(""); }} /></Field>}
+          <Field label="Password"><input type="password" autoComplete="current-password" autoFocus={!!chosen} value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} /></Field>
+          {error && <p className="outcome error" role="alert">{error}</p>}
+          <button type="submit" className="primary" disabled={busy || (!chosen && !login.trim())}>Sign in</button>
         </form>
       )}
-      {error && <p className="outcome error" role="alert">{error}</p>}
+      {(chosen || (other && people.length > 0)) && <button type="button" className="link" onClick={() => (chosen && people.length < 2 ? pick(null) : (setChosen(null), setOther(false), setError("")))}>{chosen && people.length < 2 ? "Someone else" : "Back to the list"}</button>}
+      {!chosen && !other && <button type="button" className="link" onClick={() => pick(null)}>Someone else</button>}
     </main>
   );
+}
+
+export type Account = { name: string; email: string; password: string; again: string };
+/** What is wrong with it, or nothing. The server looks again. */
+export const checkAccount = (a: Account) => !a.name.trim() ? "Tell us your name." : !/^\S+@\S+$/.test(a.email.trim()) ? "Give an email address, such as sam@example.com." : a.password.length < 8 ? "The password needs at least 8 characters." : a.password !== a.again ? "The two passwords are not the same." : "";
+export function AccountFields({ value, onChange, other = false }: { value: Account; onChange: (next: Account) => void; /** It is for someone else. */ other?: boolean }) {
+  const field = (key: keyof Account, label: string, more: React.InputHTMLAttributes<HTMLInputElement>, hint?: string) => (
+    <Field label={label} hint={hint}><input value={value[key]} onChange={(e) => onChange({ ...value, [key]: e.target.value })} {...more} /></Field>
+  );
+  return (
+    <>
+      {field("name", "Full name", { autoFocus: true, maxLength: 60, autoComplete: other ? "off" : "name" })}
+      {field("email", "Email", { type: "email", maxLength: 200, autoComplete: other ? "off" : "email" }, other ? "They sign in with it. Nothing is sent to it." : "You sign in with it. Nothing is sent to it.")}
+      {field("password", "Password", { type: "password", autoComplete: "new-password" }, "At least 8 characters.")}
+      {field("again", "Password once more", { type: "password", autoComplete: "new-password" })}
+    </>
+  );
+}
+
+export const signOut = () => api("DELETE", "/session").then(() => { location.hash = "/"; location.reload(); });
+
+/** At the bottom of the chat list: who is signed in, and how to become someone else. */
+export function UserButton({ onSettings }: { onSettings: () => void }) {
+  const me = useMe();
+  const openMenu = useContext(MenuContext);
+  if (me.alone) return null;
+  const others = known().filter((k) => ![me.email?.toLowerCase(), me.name.toLowerCase()].includes(k.login.toLowerCase()));
+  const items: MenuItem[] = [
+    { heading: me.email ?? me.name },
+    { label: "Your account", icon: "user", onSelect: onSettings },
+    ...(others.length ? ["line" as const, ...others.slice(0, 6).map((k) => ({ label: `Switch to ${k.name}`, icon: "branch" as const, onSelect: () => { sessionStorage.setItem("switch-to", k.login); void signOut(); } }))] : []),
+    "line",
+    ...(others.length ? [] : [{ label: "Switch user", icon: "branch" as const, onSelect: () => void signOut() }]),
+    { label: "Sign out", icon: "lock", onSelect: () => void signOut() },
+  ];
+  return <button type="button" className="user-button" aria-haspopup="menu" title={me.name} aria-label={`Signed in as ${me.name}`} onClick={(e) => openMenu(e, items, "User")}><Avatar name={me.name} size={26} /><span>{me.name}</span></button>;
 }
 
 /** In place of the chats of a workspace whose password was not given yet. */
@@ -82,7 +158,7 @@ export function Unlock({ workspace, onOpen }: { workspace: Workspace; onOpen: ()
 }
 
 /** A new password, and the old one if there is one. */
-function PasswordDialog({ title, has, about, save, onClose }: { title: string; has: boolean; about: string; save: (current: string, password: string) => Promise<unknown>; onClose: () => void }) {
+function PasswordDialog({ title, has, keep = false, about, save, onClose }: { title: string; has: boolean; /** It cannot be taken away. */ keep?: boolean; about: string; save: (current: string, password: string) => Promise<unknown>; onClose: () => void }) {
   const [current, setCurrent] = useState("");
   const [first, setFirst] = useState("");
   const [again, setAgain] = useState("");
@@ -97,7 +173,7 @@ function PasswordDialog({ title, has, about, save, onClose }: { title: string; h
         <Field label="Once more"><input type="password" autoComplete="new-password" value={again} onChange={(e) => { setAgain(e.target.value); setError(""); }} /></Field>
         {error && <p className="outcome error" role="alert">{error}</p>}
         <footer>
-          {has && <button type="button" onClick={() => send("")}>Remove the password</button>}
+          {has && !keep && <button type="button" onClick={() => send("")}>Remove the password</button>}
           <button type="button" onClick={onClose}>Cancel</button>
           <button type="submit" className="primary" disabled={!first || !again || (has && !current)}>Save</button>
         </footer>
@@ -149,6 +225,7 @@ export function UsersGroup() {
   const [users, setUsers] = useState<Person[]>([]);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [password, setPassword] = useState<Person | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const changed = () => window.dispatchEvent(new Event("users-changed"));
@@ -162,10 +239,11 @@ export function UsersGroup() {
       <ul className="people">
         {shown.map((u) => (
           <li key={u.id}>
-            <Icon name="user" size={16} />
+            <Avatar name={u.name} />
             <span><Input aria-label={`Name of ${u.name}`} maxLength={60} value={u.name} onSave={(name) => now(api("PATCH", `/users/${u.id}`, { name }))} />
-              <small>{u.admin ? "Runs CalHarness: settings, tool servers, plugins and the Library" : ""}{u.id === me.id && !me.alone ? (u.admin ? ". This is you" : "This is you") : ""}</small></span>
-            <button type="button" onClick={() => setPassword(u)}>{u.has_password ? "Change password" : "Set a password"}</button>
+              {!me.alone && <Input aria-label={`Email of ${u.name}`} type="email" maxLength={200} placeholder="Email, to sign in with" value={u.email ?? ""} onSave={(email) => now(api("PATCH", `/users/${u.id}`, { email }))} />}
+              <small>{u.admin ? "Runs CalHarness: settings, tool servers and plugins" : ""}{u.id === me.id && !me.alone ? (u.admin ? ". This is you" : "This is you") : ""}</small></span>
+            {(u.has_password || !me.alone) && <button type="button" onClick={() => setPassword(u)}>{u.has_password ? "Change password" : "Set a password"}</button>}
             {me.admin && !u.admin && <IconButton icon="trash" size={15} label={`Remove ${u.name}`} onClick={() => setConfirm({
               title: `Remove ${u.name}?`, action: "Remove", text: "Their workspaces and chats are not deleted. They become yours.", run: () => now(api("DELETE", `/users/${u.id}`)),
             })} />}
@@ -173,30 +251,41 @@ export function UsersGroup() {
           </li>
         ))}
       </ul>
-      {me.admin && <button type="button" onClick={() => setAdding(true)}><Icon name="plus" size={14} />Add a user</button>}
-      {!me.alone && <button type="button" onClick={() => void api("DELETE", "/session").then(() => { location.hash = "/"; location.reload(); }, (e: Error) => setError(e.message))}>Sign out</button>}
+      {me.alone && (
+        <section className="finish">
+          <p><b>Finish your account</b><small>With an email and a password you can add other people, and each of you sees only their own chats and Library. Until then CalHarness opens without asking.</small></p>
+          <button type="button" className="primary" onClick={() => setFinishing(true)}>Set it up</button>
+        </section>
+      )}
+      {me.admin && !me.alone && <button type="button" onClick={() => setAdding(true)}><Icon name="plus" size={14} />Add a user</button>}
+      {!me.alone && <button type="button" onClick={() => void signOut().catch((e: Error) => setError(e.message))}>Sign out</button>}
       <p className="hint">Users keep the chats of several people on this computer apart. It is no protection against someone who can open the files of this Windows account.</p>
-      {adding && <AddUser onAdd={(body) => take(api("POST", "/users", body))} onClose={() => setAdding(false)} />}
-      {password && <PasswordDialog title={`Password of ${password.name}`} has={password.has_password && password.id === me.id} about={password.id === me.id ? "You are asked for it when you sign in." : `This replaces the password of ${password.name}, who then has to sign in again.`}
+      {adding && <AccountDialog title="Add a user" action="Add" other onSave={(body) => take(api("POST", "/users", body))} onClose={() => setAdding(false)} />}
+      {finishing && <AccountDialog title="Your account" action="Save" start={{ name: me.name === "Me" ? "" : me.name, email: me.email ?? "" }} onSave={(body) => take(api("PATCH", `/users/${me.id}`, body)).then(() => remember({ login: body.email, name: body.name }))} onClose={() => setFinishing(false)} />}
+      {password && <PasswordDialog title={`Password of ${password.name}`} has={password.has_password && password.id === me.id} keep={users.length > 1} about={password.id === me.id ? "You are asked for it when you sign in." : `This replaces the password of ${password.name}, who then has to sign in again.`}
         save={(current, word) => take(api("PATCH", `/users/${password.id}`, { current, password: word || null }))} onClose={() => setPassword(null)} />}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}
     </Group>
   );
 }
 
-function AddUser({ onAdd, onClose }: { onAdd: (body: object) => Promise<void>; onClose: () => void }) {
-  const me = useMe();
-  const [name, setName] = useState("");
-  const [password, setPassword] = useState("");
+function AccountDialog({ title, action, start, other = false, onSave, onClose }: {
+  title: string; action: string; start?: Partial<Account>; other?: boolean; onSave: (body: { name: string; email: string; password: string }) => Promise<void>; onClose: () => void;
+}) {
+  const [account, setAccount] = useState<Account>({ name: "", email: "", password: "", again: "", ...start });
   const [error, setError] = useState("");
   return (
-    <Dialog title="Add a user" onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); onAdd({ name, password }).then(onClose, (problem: Error) => setError(problem.message)); }}>
-        <Field label="Name"><input autoFocus maxLength={60} value={name} onChange={(e) => { setName(e.target.value); setError(""); }} /></Field>
-        <Field label="Password" hint="Without one, anyone at this computer can open their chats. They can change it later."><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
-        {me.alone && <p className="hint">From now on CalHarness asks who is there when it opens. You stay signed in here. Give yourself a password too if your chats should not be open to others.</p>}
+    <Dialog title={title} onClose={onClose}>
+      <form className="account-form" onSubmit={(e) => {
+        e.preventDefault();
+        const problem = checkAccount(account);
+        if (problem) return setError(problem);
+        const { again: _, ...body } = account;
+        onSave({ ...body, name: body.name.trim(), email: body.email.trim() }).then(onClose, (p: Error) => setError(p.message));
+      }}>
+        <AccountFields value={account} other={other} onChange={(v) => { setAccount(v); setError(""); }} />
         {error && <p className="outcome error" role="alert">{error}</p>}
-        <footer><button type="button" onClick={onClose}>Cancel</button><button type="submit" className="primary" disabled={!name.trim()}>Add</button></footer>
+        <footer><button type="button" onClick={onClose}>Cancel</button><button type="submit" className="primary">{action}</button></footer>
       </form>
     </Dialog>
   );

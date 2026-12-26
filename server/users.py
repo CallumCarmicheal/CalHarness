@@ -16,16 +16,18 @@ import asyncio
 import hashlib
 import hmac
 import json
-import os
+import re
 import secrets
 import sqlite3
 import time
+import unicodedata
 from collections.abc import Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
+import bcrypt
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
@@ -87,11 +89,28 @@ def acting(who: Who | None):
 
 # --- passwords ------------------------------------------------------------
 
-def hashed(password: Any) -> str:
-    if not isinstance(password, str) or not 1 <= len(password) <= 200:
-        raise Invalid("A password needs 1 to 200 characters")
-    salt = os.urandom(16)
-    return f"{salt.hex()}:{hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1).hex()}"
+ACCOUNT, ROUNDS = 8, 12  # The fewest characters for an account, and how slow bcrypt is made: about a fifth of a second.
+
+
+def _bytes(password: str) -> bytes:
+    return unicodedata.normalize("NFC", password).encode()
+
+
+def hashed(password: Any, least: int = 1) -> str:
+    """Only this is kept. It cannot be turned back into the password."""
+    if not isinstance(password, str) or len(password) < least:
+        raise Invalid(f"A password needs at least {least} character{'s' * (least != 1)}")
+    if len(_bytes(password)) > 72:  # bcrypt looks at no more than that.
+        raise Invalid("This password is too long. bcrypt takes 72 characters, or fewer with accents and emoji.")
+    return bcrypt.hashpw(_bytes(password), bcrypt.gensalt(ROUNDS)).decode()
+
+
+def is_old(kept: str | None) -> bool:
+    """From before bcrypt. It is replaced the next time the password is given."""
+    return bool(kept) and not kept.startswith("$2")
+
+
+NOBODY = "$2b$12$dXQGyDqYF4Mjf9F//bmEc.VocJ3qzKOCpjtmKt.2Eyy30YLjTQHum"  # For names that are not there, so that they take as long.
 
 
 def matches(password: Any, kept: str | None) -> bool:
@@ -99,6 +118,9 @@ def matches(password: Any, kept: str | None) -> bool:
         return True
     if not isinstance(password, str) or len(password) > 200:
         return False
+    if not is_old(kept):
+        given = _bytes(password)
+        return len(given) <= 72 and bcrypt.checkpw(given, kept.encode())
     salt, expected = kept.split(":")
     return hmac.compare_digest(hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex(), expected)
 
@@ -248,7 +270,8 @@ class Access:
 _C, _M, _Q, _W, _F = "/api/chats/{id}", "/api/messages/{id}", "/api/queue/{id}", "/api/workspaces/{id}", "/api/folders/{id}"
 RULES: dict[tuple[str, str], Any] = {
     ("GET", "/"): "open", ("GET", "/live"): "open", ("GET", "/{path:path}"): "open",
-    ("GET", "/api/me"): "open", ("POST", "/api/session"): "open", ("DELETE", "/api/session"): "user",
+    ("GET", "/api/me"): "open", ("POST", "/api/setup"): "open",  # Only until there is an account.
+    ("POST", "/api/session"): "open", ("DELETE", "/api/session"): "user",
     ("GET", "/api/users"): "user", ("POST", "/api/users"): "admin", ("PATCH", "/api/users/{id}"): "user", ("DELETE", "/api/users/{id}"): "admin",
     ("GET", "/api/shares/{kind}/{id}"): ("", OWN), ("PUT", "/api/shares/{kind}/{id}"): ("", OWN),
     ("GET", "/api/status"): "user", ("GET", "/api/variables"): "user", ("GET", "/api/about"): "user",
@@ -312,9 +335,18 @@ def _free_name(c: Conn, name: Any, but: str = "") -> str:
     return name
 
 
-def add(c: Conn, name: Any, password: str | None, computer: bool) -> str:
+def _free_email(c: Conn, email: Any, but: str = "") -> str:
+    email = email.strip() if isinstance(email, str) else ""
+    if len(email) > 200 or not re.fullmatch(r"[^\s@]+@[^\s@]+", email):
+        raise Invalid("Give an email address, such as sam@example.com. It is only used to sign in here, and nothing is sent to it.")
+    if c.execute("SELECT 1 FROM users WHERE email = ? AND id != ?", (email, but)).fetchone():
+        raise Invalid("There is a user with this email already")
+    return email
+
+
+def add(c: Conn, name: Any, email: Any, password: str, computer: bool) -> str:
     id = store.new_id()
-    c.execute("INSERT INTO users(id, name, password, computer, created_at) VALUES (?, ?, ?, ?, ?)", (id, _free_name(c, name), password, int(computer), store.now()))
+    c.execute("INSERT INTO users(id, name, email, password, computer, created_at) VALUES (?, ?, ?, ?, ?, ?)", (id, _free_name(c, name), _free_email(c, email), password, int(computer), store.now()))
     c.execute("INSERT INTO workspaces(id, name, position, created_at, user_id) VALUES (?, 'My chats', (SELECT max(position) + 1 FROM workspaces), ?, ?)", (store.new_id(), store.now(), id))
     return id
 
@@ -363,12 +395,20 @@ class Users:
         self.sessions: dict[str, str] = {}
         self.unlocked: dict[str, set[str]] = {}
         self.tries = Tries()
+        self.fresh = True  # See new_here.
 
     async def load(self) -> None:
         def read(c: Conn):
             c.execute("DELETE FROM sessions WHERE created_at < ?", (store.now() - SESSION_DAYS * 86_400_000,))
             return {r["id"]: dict(r) for r in c.execute("SELECT * FROM users ORDER BY created_at")}, {r["key"]: r["user_id"] for r in c.execute("SELECT * FROM sessions")}
         self.rows, self.sessions = await self.db.run(read)
+        self.fresh = self.fresh and self.alone
+
+    async def new_here(self) -> bool:
+        """Nothing was set or written yet, so the page starts with the welcome."""
+        if self.fresh:
+            self.fresh = await self.db.run(lambda c: not c.execute("SELECT 1 FROM settings WHERE key != 'library_filled' AND key NOT LIKE 'server_known:%' UNION ALL SELECT 1 FROM chats LIMIT 1").fetchone())
+        return self.fresh
 
     @property
     def alone(self) -> bool:
@@ -449,9 +489,34 @@ class Users:
     def _shown(self, row: dict[str, Any]) -> dict[str, Any]:
         return {"id": row["id"], "name": row["name"], "admin": bool(row["admin"]), "computer": bool(row["admin"] or row["computer"]), "has_password": bool(row["password"])}
 
+    def _whole(self, row: dict[str, Any]) -> dict[str, Any]:
+        """The email is for the user and for whoever runs the app."""
+        who = current()
+        return {**self._shown(row), "email": row["email"] if who and (who.admin or who.id == row["id"]) else None}
+
     async def me(self, request: Request) -> Response:
         who = current()
-        return JSONResponse({"user": self._shown(self.rows[who.id]) if who else None, "alone": self.alone, "users": [{k: v for k, v in self._shown(r).items() if k in ("id", "name", "has_password")} for r in self.rows.values()]})
+        # Who uses this computer is nobody's business before they signed in.
+        return JSONResponse({"user": self._whole(self.rows[who.id]) if who else None, "alone": self.alone, "new": await self.new_here()})
+
+    async def setup(self, request: Request) -> Response:
+        """The first account, or the wish to have none."""
+        body = await self.body_of(request)
+        if not await self.new_here():
+            raise Forbidden("CalHarness is set up already.")
+        if body.get("skip") is True:
+            await self.db.run(store.put_value, "set_up", True)
+            self.fresh = False
+            return JSONResponse({"ok": True})
+        password = await asyncio.to_thread(hashed, body.get("password"), ACCOUNT)
+
+        def work(c: Conn) -> None:
+            c.execute("UPDATE users SET name = ?, email = ?, password = ? WHERE id = ?", (_free_name(c, body.get("name"), FIRST), _free_email(c, body.get("email"), FIRST), password, FIRST))
+            store.put_value(c, "set_up", True)
+
+        await self.db.run(work)
+        await self.load()
+        return await self._open_session(FIRST, JSONResponse({"ok": True}, status_code=201))
 
     async def _open_session(self, id: str, response: Response) -> Response:
         token = secrets.token_urlsafe(32)
@@ -469,12 +534,26 @@ class Users:
         if not right:
             raise Forbidden("This is not the password.")
 
+    async def _renew(self, table: str, id: str, password: Any, kept: str | None) -> str | None:
+        """A password from before bcrypt is kept as bcrypt from now on."""
+        if not is_old(kept) or not isinstance(password, str) or len(_bytes(password)) > 72:
+            return kept
+        new = await asyncio.to_thread(hashed, password)
+        await self.db.run(lambda c: c.execute(f"UPDATE {table} SET password = ? WHERE id = ? AND password = ?", (new, id, kept)) and None)
+        return new
+
     async def sign_in(self, request: Request) -> Response:
+        """With the email, or the name. The answer never tells whether there is such a user."""
         body = await self.body_of(request)
-        row = self.rows.get(str(body.get("user")))
-        if not row:
-            raise NotFound("There is no such user")
-        await self._verify(f"user {row['id']}", body.get("password"), row["password"])
+        login = str(body.get("login") or "").strip().lower()[:200]
+        row = next((r for r in self.rows.values() if login and (r["email"] or "").lower() == login), None) or next((r for r in self.rows.values() if login and r["name"].lower() == login), None)
+        what = f"user {row['id'] if row else login}"
+        self.tries.check(what)
+        right = await asyncio.to_thread(matches, body.get("password"), row["password"] if row else NOBODY) and row is not None
+        self.tries.note(what, right)
+        if not right:
+            raise Forbidden("The email or the password is not right.")
+        row["password"] = await self._renew("users", row["id"], body.get("password"), row["password"])
         return await self._open_session(row["id"], JSONResponse({"ok": True}))
 
     async def sign_out(self, request: Request) -> Response:
@@ -487,16 +566,16 @@ class Users:
         return response
 
     async def list(self, request: Request) -> Response:
-        return JSONResponse({"users": [self._shown(r) for r in self.rows.values()]})
+        return JSONResponse({"users": [self._whole(r) for r in self.rows.values()]})
 
     async def add(self, request: Request) -> Response:
-        body, before = await self.body_of(request), self.alone
-        password = await asyncio.to_thread(hashed, body["password"]) if body.get("password") else None
-        id = await self.db.run(add, body.get("name"), password, body.get("computer") is True)
+        body = await self.body_of(request)
+        if self.alone:
+            raise Invalid("Give yourself an email and a password first. Without them the other user could open everything of yours.")
+        password = await asyncio.to_thread(hashed, body.get("password"), ACCOUNT)
+        id = await self.db.run(add, body.get("name"), body.get("email"), password, body.get("computer") is True)
         await self.load()
-        response = JSONResponse({"id": id, "users": [self._shown(r) for r in self.rows.values()]}, status_code=201)
-        # From now on there is a sign-in page, but not for the one who is here.
-        return await self._open_session(FIRST, response) if before else response
+        return JSONResponse({"id": id, "users": [self._whole(r) for r in self.rows.values()]}, status_code=201)
 
     async def change(self, request: Request) -> Response:
         body, id, who, before = await self.body_of(request), request.path_params["id"], current(), self.alone
@@ -511,13 +590,17 @@ class Users:
         if "password" in body:
             if id == who.id:
                 await self._verify(f"user {id}", body.get("current"), row["password"])
-            fields["password"] = await asyncio.to_thread(hashed, body["password"]) if body["password"] else None
+            if not body["password"] and len(self.rows) > 1:
+                raise Invalid("With more than one user, everyone needs a password")
+            fields["password"] = await asyncio.to_thread(hashed, body["password"], ACCOUNT) if body["password"] else None
         if "computer" in body:
             fields["computer"] = int(body["computer"] is True)
 
         def work(c: Conn) -> None:
             if "name" in body:
                 fields["name"] = _free_name(c, body["name"], id)
+            if "email" in body:
+                fields["email"] = _free_email(c, body["email"], id)
             for key, value in fields.items():
                 c.execute(f"UPDATE users SET {key} = ? WHERE id = ?", (value, id))
             if "password" in fields:  # Whoever is signed in with the old one is not any more.
@@ -525,7 +608,7 @@ class Users:
 
         await self.db.run(work)
         await self.load()
-        response = JSONResponse({"users": [self._shown(r) for r in self.rows.values()]})
+        response = JSONResponse({"users": [self._whole(r) for r in self.rows.values()]})
         return await self._open_session(id, response) if before and not self.alone else response
 
     async def remove(self, request: Request) -> Response:
@@ -555,6 +638,7 @@ class Users:
         body, id = await self.body_of(request), request.path_params["id"]
         kept = (await self.db.run(lambda c: c.execute("SELECT password FROM workspaces WHERE id = ?", (id,)).fetchone()))["password"]
         await self._verify(f"workspace {id}", body.get("password"), kept)
+        await self._renew("workspaces", id, body.get("password"), kept)
         current().unlocked.add(id)
         return JSONResponse({"ok": True})
 
@@ -569,7 +653,7 @@ class Users:
 
     def routes(self) -> list[Route]:
         return [
-            Route("/api/me", self.me), Route("/api/session", self.sign_in, methods=["POST"]), Route("/api/session", self.sign_out, methods=["DELETE"]),
+            Route("/api/me", self.me), Route("/api/setup", self.setup, methods=["POST"]), Route("/api/session", self.sign_in, methods=["POST"]), Route("/api/session", self.sign_out, methods=["DELETE"]),
             Route("/api/users", self.list), Route("/api/users", self.add, methods=["POST"]),
             Route("/api/users/{id}", self.change, methods=["PATCH"]), Route("/api/users/{id}", self.remove, methods=["DELETE"]),
             Route("/api/shares/{kind}/{id}", self.shares), Route("/api/shares/{kind}/{id}", self.shares, methods=["PUT"]),

@@ -1,0 +1,111 @@
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { api } from "./api";
+import { applyAppearance, MODES, rememberedAppearance, type Appearance } from "./appearance";
+import { Themes } from "./AppearancePage";
+import { Icon, type IconName } from "./icons";
+import type { Settings, Status } from "./types";
+import { Choice, Field } from "./ui";
+import { AccountFields, checkAccount, remember, type Account } from "./Users";
+
+const STEPS: { title: string; icon: IconName }[] = [{ title: "You", icon: "user" }, { title: "LM Studio", icon: "bolt" }, { title: "Look", icon: "palette" }, { title: "Ready", icon: "check" }];
+
+/** The first start of a new CalHarness: the first user, the model server, the look. Everything in it can be changed in the settings. */
+export function Setup({ onDone }: { onDone: () => void }) {
+  const [step, setStep] = useState(0);
+  const [name, setName] = useState("");
+  const next = () => setStep((n) => n + 1);
+  return (
+    <main className="gate setup">
+      <h1>{step === 0 ? "Welcome to CalHarness" : step === 3 ? (name ? `You are all set, ${name.split(" ")[0]}` : "You are all set") : STEPS[step].title}</h1>
+      <ol className="setup-steps" aria-label="Steps">
+        {STEPS.map((s, i) => <li key={s.title} className={i < step ? "past" : ""} aria-current={i === step ? "step" : undefined}><i><Icon name={i < step ? "check" : s.icon} size={13} /></i>{s.title}</li>)}
+      </ol>
+      <section key={step}>
+        {step === 0 && <You onNext={(who) => { setName(who); next(); }} />}
+        {step === 1 && <Server onNext={next} />}
+        {step === 2 && <Look onNext={next} />}
+        {step === 3 && <Ready onDone={onDone} />}
+      </section>
+    </main>
+  );
+}
+
+function You({ onNext }: { onNext: (name: string) => void }) {
+  const [account, setAccount] = useState<Account>({ name: "", email: "", password: "", again: "" });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const send = (body: object, name: string) => {
+    setBusy(true);
+    api("POST", "/setup", body).then(() => onNext(name), (e: Error) => { setError(e.message); setBusy(false); });
+  };
+  return (
+    <form onSubmit={(e) => {
+      e.preventDefault();
+      const problem = checkAccount(account);
+      if (problem) return setError(problem);
+      remember({ login: account.email.trim(), name: account.name.trim() });
+      send({ name: account.name, email: account.email, password: account.password }, account.name.trim());
+    }}>
+      <p className="hint">A private place to chat with the models on your own computer. First, who are you? You run this CalHarness, and can add other people later.</p>
+      <AccountFields value={account} onChange={(v) => { setAccount(v); setError(""); }} />
+      {error && <p className="outcome error" role="alert">{error}</p>}
+      <p className="hint">This stays on this computer. Nothing is sent to your email, and only a bcrypt hash of the password is kept. It cannot be read back, so choose one you will remember.</p>
+      <footer>
+        <button type="button" className="link" disabled={busy} onClick={() => send({ skip: true }, "")}>Go on without an account</button>
+        <button type="submit" className="primary" disabled={busy}>{busy ? "One moment…" : "Create my account"}</button>
+      </footer>
+    </form>
+  );
+}
+
+function Server({ onNext }: { onNext: () => void }) {
+  const [address, setAddress] = useState("");
+  const [state, setState] = useState<Status | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(true);
+  const look = useCallback(() => api<Status>("GET", "/status").then((s) => { setState(s); setError(""); }, (e: Error) => setError(e.message)).finally(() => setBusy(false)), []);
+  useEffect(() => { void api<Settings>("GET", "/settings").then((s) => setAddress(s.lmstudio_url), () => {}); void look(); }, [look]);
+  const check = () => { setBusy(true); api("PATCH", "/settings", { lmstudio_url: address.trim() }).then(look, (e: Error) => { setError(e.message); setBusy(false); }); };
+  const loaded = state?.models.filter((m) => m.loaded) ?? [];
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); check(); }}>
+      <p className="hint">The models run in LM Studio. Open it, go to its Developer page and start the server there. CalHarness finds it at this address:</p>
+      <Field label="LM Studio address"><input className="code" spellCheck={false} value={address} onChange={(e) => setAddress(e.target.value)} /></Field>
+      <p className={`setup-check ${busy ? "" : state?.connected && !error ? "good" : "bad"}`} role="status">
+        {busy ? <span className="spinner" /> : <Icon name={state?.connected && !error ? "check" : "close"} size={15} />}
+        <span>{busy ? "Looking for LM Studio…" : error || (!state?.connected ? state?.error || "LM Studio does not answer there." : !state.models.length ? "Connected, but LM Studio has no models yet. Download one there."
+          : `Connected. ${state.models.length} model${state.models.length === 1 ? "" : "s"}${loaded.length ? `, ${loaded[0].name} is loaded` : ", and none is loaded yet"}.`)}</span>
+      </p>
+      <footer><button type="submit" disabled={busy || !address.trim()}>Check again</button><button type="button" className="primary" onClick={onNext}>{state?.connected ? "Next" : "Do this later"}</button></footer>
+    </form>
+  );
+}
+
+function Look({ onNext }: { onNext: () => void }) {
+  const [look, setLook] = useState<Appearance>(rememberedAppearance);
+  const change = (next: Appearance) => { setLook(next); applyAppearance(next); localStorage.setItem("appearance", JSON.stringify(next)); };
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void api("PATCH", "/settings", { appearance: look }).then(onNext, onNext); }}>
+      <Choice label="Light or dark" options={MODES} value={look.mode} onChange={(mode) => change({ ...look, mode })} />
+      <Themes label="Theme" value={look.theme} look={look} onPick={(theme) => change({ ...look, theme, accent: "" })} />
+      <p className="hint">Your own colours, fonts and much more are under Appearance, at the right of the window.</p>
+      <footer><button type="submit" className="primary">Next</button></footer>
+    </form>
+  );
+}
+
+const Tip = ({ icon, title, children }: { icon: IconName; title: string; children: ReactNode }) => <li><Icon name={icon} size={17} /><span><b>{title}</b><small>{children}</small></span></li>;
+
+function Ready({ onDone }: { onDone: () => void }) {
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onDone(); }}>
+      <ul className="setup-tips">
+        <Tip icon="layers" title="Workspaces">Keep work, home and hobbies apart. Each has its own chats, folders and Library. Switch at the top left.</Tip>
+        <Tip icon="user" title="Other people">Add them in the settings under Users. Everyone sees only their own things, and what is shared with them.</Tip>
+        <Tip icon="disk" title="Your files">Mount a folder in a workspace, and choose what the model may do there. It asks before it changes anything.</Tip>
+        <Tip icon="search" title="Everything else">Ctrl+Shift+P finds every command, and / in the message box does too.</Tip>
+      </ul>
+      <footer><button type="submit" className="primary" autoFocus>Start chatting</button></footer>
+    </form>
+  );
+}

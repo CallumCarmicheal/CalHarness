@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import sqlite3
 import time
 
 import httpx2
@@ -23,12 +25,23 @@ from .test_workspaces import every, make
 ADMIN = users.Who("first", "Me", True, True)
 
 
-def visitor(client, name=None, password="", **more):
+PASSWORD = "open sesame"
+
+
+def account(client):
+    """The first user gets an email and a password. There can be others from then on."""
+    if client.call("GET", "/api/me")["alone"]:
+        client.call("PATCH", "/api/users/first", {"email": "me@example.com", "password": PASSWORD})
+
+
+def visitor(client, name=None, password=PASSWORD, **more):
     """Someone with a browser of their own. With a name they are added and signed in."""
     other = Client(client.served.port)
     if name:
-        other.id = client.call("POST", "/api/users", {"name": name, "password": password, **more})["id"]
-        other.call("POST", "/api/session", {"user": other.id, "password": password})
+        account(client)
+        other.mail = f"{name.lower()}@example.com"
+        other.id = client.call("POST", "/api/users", {"name": name, "email": other.mail, "password": password, **more})["id"]
+        other.call("POST", "/api/session", {"login": other.mail, "password": password})
     return other
 
 
@@ -47,48 +60,119 @@ def test_alone_nobody_signs_in(client):
 
 
 def test_signing_in(client):
-    bob = visitor(client, "Bob", "sesame")
+    bob = visitor(client, "Bob")
     assert client.call("GET", "/api/me")["user"]["id"] == "first"  # Whoever added the user stays signed in.
     stranger = visitor(client)
     r = stranger.http.get("/api/me")
-    assert r.json()["user"] is None and [u["name"] for u in r.json()["users"]] == ["Me", "Bob"] and "scrypt" not in r.text and "computer" not in r.text
+    assert r.json() == {"user": None, "alone": False, "new": False}  # Not even who uses this computer.
     stranger.call("GET", "/api/chats", expect=401)
-    r = bob.http.post("/api/session", json={"user": bob.id, "password": "sesame"})
+    r = bob.http.post("/api/session", json={"login": bob.mail, "password": PASSWORD})
     cookie = r.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie
     bob.call("DELETE", "/api/session")
     bob.call("GET", "/api/chats", expect=401)
-    client.call("POST", "/api/users", {"name": "bob"}, expect=400)
-    client.call("POST", "/api/users", {"name": " "}, expect=400)
+    client.call("POST", "/api/users", {"name": "bob", "email": "other@example.com", "password": PASSWORD}, expect=400)
+    for wrong in ({"name": " "}, {"email": "BOB@example.com"}, {"email": "nothing"}, {"password": "short"}, {"password": "x" * 73}, {"password": None}):
+        client.call("POST", "/api/users", {"name": "Ann", "email": "ann@example.com", "password": PASSWORD, **wrong}, expect=400)
+    # The name does too, for those from before there were emails, and neither cares for capitals.
+    for login in ("BOB", "Bob@Example.com "):
+        visitor(client).call("POST", "/api/session", {"login": login, "password": PASSWORD})
+    # The email of someone else is for the one who runs the app.
+    bob.call("POST", "/api/session", {"login": "bob", "password": PASSWORD})
+    assert [u["email"] for u in bob.call("GET", "/api/users")["users"]] == [None, "bob@example.com"]
+    assert [u["email"] for u in client.call("GET", "/api/users")["users"]] == ["me@example.com", "bob@example.com"]
+    # With others there, nobody goes without a password.
+    client.call("PATCH", "/api/users/first", {"password": None, "current": PASSWORD}, expect=400)
+
+
+def test_only_bcrypt_is_kept(client, tmp_path):
+    bob = visitor(client, "Bob")
+    client.call("PUT", "/api/workspaces/default/password", {"password": "my own words"})
+    db = sqlite3.connect(tmp_path / "chat.db")
+    kept = [r[0] for r in db.execute("SELECT password FROM users UNION ALL SELECT password FROM workspaces WHERE password IS NOT NULL")]
+    assert len(kept) == 3 and all(k.startswith("$2b$12$") and len(k) == 60 for k in kept)
+    for file in tmp_path.glob("chat.db*"):
+        assert b"open sesame" not in file.read_bytes() and b"my own words" not in file.read_bytes()
+    # One from before bcrypt still opens, and is replaced when it does.
+    salt = bytes(16)
+    old = f"{salt.hex()}:{hashlib.scrypt(b'from before', salt=salt, n=2**14, r=8, p=1).hex()}"
+    db.execute("UPDATE users SET password = ? WHERE id = ?", (old, bob.id))
+    db.commit()
+    client.served.app.state.api.users.rows[bob.id]["password"] = old
+    bob.call("POST", "/api/session", {"login": "bob", "password": "wrong"}, expect=403)
+    bob.call("POST", "/api/session", {"login": "bob", "password": "from before"})
+    new = db.execute("SELECT password FROM users WHERE id = ?", (bob.id,)).fetchone()[0]
+    assert new.startswith("$2b$") and users.matches("from before", new) and not users.matches("else", new)
+
+
+def test_an_unknown_name_is_answered_like_a_wrong_password(client):
+    visitor(client, "Bob")
+    stranger = visitor(client)
+    said = [stranger.call("POST", "/api/session", {"login": login, "password": "wrong"}, expect=403)["error"] for login in ("bob", "nobody", "", "me@example.com")]
+    assert set(said) == {"The email or the password is not right."}
+
+
+def test_the_first_start(tmp_path):
+    def start(folder):
+        port = free_port()
+        return Served(create_app(Config(data_dir=folder, port=port, lm_home=tmp_path / "lm-studio")), port), Client(port)
+
+    served, new = start(tmp_path / "one")
+    try:
+        assert new.call("GET", "/api/me")["new"]
+        first = {"name": "Sam Doe", "email": "sam@example.com", "password": PASSWORD}
+        new.call("POST", "/api/setup", {**first, "email": ""}, expect=400)
+        new.call("POST", "/api/setup", first)
+        me = new.call("GET", "/api/me")
+        assert not me["new"] and not me["alone"] and me["user"]["name"] == "Sam Doe" and me["user"]["admin"]
+        # Nobody else can do it again.
+        stranger = Client(served.port)
+        stranger.call("POST", "/api/setup", {**first, "password": "something else"}, expect=403)
+        stranger.call("POST", "/api/setup", {"skip": True}, expect=403)
+        stranger.call("GET", "/api/chats", expect=401)
+    finally:
+        served.stop()
+    served, new = start(tmp_path / "two")
+    try:
+        new.call("POST", "/api/setup", {"skip": True})
+        assert new.call("GET", "/api/me")["alone"] and not new.call("GET", "/api/me")["new"]
+        # Others only after the first one has a password.
+        assert "yourself" in new.call("POST", "/api/users", first, expect=400)["error"]
+    finally:
+        served.stop()
+
+
+def test_whoever_was_there_before_sees_no_welcome(client):
+    assert not client.call("GET", "/api/me")["new"]
 
 
 def test_guessing_gets_slow(client):
-    bob, stranger = visitor(client, "Bob", "sesame"), visitor(client)
-    said = [stranger.http.post("/api/session", json={"user": bob.id, "password": "wrong"}).json()["error"] for _ in range(6)]
-    assert said[0] == "This is not the password." and "Too many" in said[-1]
+    bob, stranger = visitor(client, "Bob"), visitor(client)
+    said = [stranger.http.post("/api/session", json={"login": bob.mail, "password": "wrong"}).json()["error"] for _ in range(6)]
+    assert said[0] == "The email or the password is not right." and "Too many" in said[-1]
     # The right one has to wait too. Else the answer would give it away.
-    assert "Too many" in stranger.call("POST", "/api/session", {"user": bob.id, "password": "sesame"}, expect=403)["error"]
+    assert "Too many" in stranger.call("POST", "/api/session", {"login": bob.mail, "password": PASSWORD}, expect=403)["error"]
 
 
 def test_a_new_password_ends_other_sessions(client):
-    bob = visitor(client, "Bob", "one")
+    bob = visitor(client, "Bob", "the first one")
     again = visitor(client)
-    again.call("POST", "/api/session", {"user": bob.id, "password": "one"})
-    bob.call("PATCH", f"/api/users/{bob.id}", {"password": "two", "current": "bad"}, expect=403)
-    bob.call("PATCH", f"/api/users/{bob.id}", {"password": "two", "current": "one"})
+    again.call("POST", "/api/session", {"login": bob.mail, "password": "the first one"})
+    bob.call("PATCH", f"/api/users/{bob.id}", {"password": "the second one", "current": "bad"}, expect=403)
+    bob.call("PATCH", f"/api/users/{bob.id}", {"password": "the second one", "current": "the first one"})
     bob.call("GET", "/api/chats")
     again.call("GET", "/api/chats", expect=401)
     # The admin can give a new one, without the old one.
-    client.call("PATCH", f"/api/users/{bob.id}", {"password": "three"})
+    client.call("PATCH", f"/api/users/{bob.id}", {"password": "the third one"})
     bob.call("GET", "/api/chats", expect=401)
     # Nobody makes themself more than they are.
-    bob.call("POST", "/api/session", {"user": bob.id, "password": "three"})
+    bob.call("POST", "/api/session", {"login": bob.mail, "password": "the third one"})
     bob.call("PATCH", f"/api/users/{bob.id}", {"computer": True}, expect=403)
     bob.call("PATCH", "/api/users/first", {"name": "Bobs"}, expect=403)
 
 
 def test_sessions_outlive_a_restart(client, tmp_path):
-    bob = visitor(client, "Bob", "x")
+    bob = visitor(client, "Bob")
     kept = [c.value for c in bob.http.cookies.jar]
     client.served.stop()
     port = free_port()
@@ -287,8 +371,7 @@ def test_removing_a_user_keeps_their_chats(client):
     client.call("DELETE", "/api/users/first", expect=400)
     client.call("DELETE", f"/api/users/{bob.id}")
     assert client.state(chat) and "My chats (Bob)" in every(client)
-    bob.call("GET", "/api/chats", expect=200)  # Only one user again, so nobody signs in.
-    assert client.call("GET", "/api/me")["alone"]
+    bob.call("GET", "/api/chats", expect=401)
 
 
 def test_each_user_has_a_look_of_their_own(client):

@@ -393,11 +393,17 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 
 ## Users
 
-`server/users.py`, migration 020, `web/src/Users.tsx`.
+`server/users.py`, migrations 020 and 025, `web/src/Users.tsx`, `web/src/Setup.tsx`.
 
 - **What it is for:** keeping the chats of several people at one computer apart. It does not protect against someone who can open the files of this Windows
   account, and nothing is encrypted, also not in a workspace with a password.
-- With one user and no password nobody signs in. The first other user, or a password, brings the sign-in page. Whoever did it stays signed in.
+- A user has a full name, an email and a password. The email is only what they sign in with, and nobody else but the first user sees it. The name works too, for
+  those from before there were emails.
+- With one user and no password nobody signs in. A password brings the sign-in page, and whoever set it stays signed in. Others can only be added after that.
+- **The welcome** (`Setup.tsx`): shown when nothing was set and no chat exists (`Users.new_here`), so never to someone who used CalHarness before. It makes the
+  first user, checks LM Studio, and lets one pick a look. `POST /api/setup` works only once.
+- **Switching**: the server tells nobody who its users are, not even whether a name exists (`POST /api/session` answers the same, and takes as long). The page
+  remembers who signed in with this browser (`accounts` in localStorage: name and email, no password) and offers them. Each user has a workspace that was open last.
 - `WhoIsThere` puts the user of a request into a context variable (`users.current()`), which the tasks of a reply inherit. `RULES` names **every** route and what it
   takes. A route that is missing there stops the start. Lists, search and events are filtered where they are made, with `Access`, the one place that decides.
 - Levels: *read*, *interact* (write in chats that are there), *full* (also make, change and delete), and *own*. The highest that applies counts: workspace, any folder
@@ -408,7 +414,8 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - Settings of the app, plugins, tool servers, and the monitor belong to the first user. Everyone has a look of their own.
 - Temporary chats and questions on the side are only for who made them. A queued message is sent as the user who wrote it.
 - Open pages: events look every two seconds whether the chat is still shared and the workspace open.
-- Passwords: scrypt. After five wrong ones the wait doubles, up to five minutes. Sessions last 90 days, the database holds only the hash of the cookie's value.
+- Passwords are kept only as bcrypt hashes (12 rounds), also those of workspaces. bcrypt looks at 72 bytes, so longer ones are refused, not cut. Hashes from before
+  (scrypt) still count and are replaced when the password is given. After five wrong ones the wait doubles, up to five minutes. Sessions last 90 days, the database holds only the hash of the cookie's value.
 - Removing a user gives their workspaces to the first user, so no chat is lost.
 - A workspace opened with its password stays open for that session until it is locked or CalHarness restarts. The monitor of the first user also shows requests made in it.
 
