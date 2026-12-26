@@ -316,7 +316,7 @@ class Plugins:
                 "id": p.id, "name": p.name, "description": str(p.manifest.get("description", "")), "bundled": p.bundled,
                 "enabled": self.enabled(p.id, chat), "ready": self.ready(p, chat), "error": p.error,
                 "settings": p.manifest.get("settings", []), "values": self.values(p, chat), "own": self._own(chat).get(p.id, {}),
-                "blocks": p.manifest.get("blocks", []), "commands": p.manifest.get("commands", []), "ui": p.ui(),
+                "blocks": p.manifest.get("blocks", []), "commands": p.manifest.get("commands", []), "ui": p.ui(), "overview": p.manifest.get("overview") is True,
             } for p in self.all.values()],
         }
 
@@ -440,7 +440,7 @@ class Plugins:
 
     async def _begin(self, plugin: Plugin, action: dict[str, Any], job: Job, message: dict[str, Any], source: str = "") -> None:
         extra = {
-            "id": store.new_id(), "plugin": plugin.id, "title": action.get("running") or plugin.name, "label": job.block.label or action["label"],
+            "id": store.new_id(), "plugin": plugin.id, "title": action.get("running") or plugin.name, "label": job.block.label or (job.block.text.strip()[:80] if action.get("input") else "") or action["label"],
             "status": "running", "note": "", "images": [], "data": {}, "shared": bool(action.get("review")), "started": store.now(),
             **({"source": source} if source else {}),  # The component that asked for it.
         }

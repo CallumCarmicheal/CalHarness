@@ -397,6 +397,16 @@ def drop_summaries(c: Conn, message_id: str) -> None:
     update_message(c, message_id, parts=[{k: v for k, v in p.items() if k not in ("summary", "worked")} for p in parts])
 
 
+def made(c: Conn, chats: list[dict[str, Any]], limit: int) -> dict[str, Any]:
+    """What plugins made in these chats, newest first."""
+    found = []
+    for chat in chats:
+        for row in c.execute("SELECT id, extras FROM messages WHERE chat_id = ? AND extras IS NOT NULL", (chat["id"],)):
+            found += [{**e, "message": row["id"], "chat_id": chat["id"], "chat_title": chat["title"]} for e in json.loads(row["extras"]) or []]
+    found.sort(key=lambda e: e.get("started") or 0, reverse=True)
+    return {"items": found[:limit], "more": len(found) > limit}
+
+
 def settle_extras(extras: list[dict] | None) -> list[dict] | None:
     note = "CalHarness closed before this finished."
     return [{**e, "status": "error", "note": note} if e["status"] == "running" else e for e in extras or []] or None

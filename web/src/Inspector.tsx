@@ -9,6 +9,7 @@ export const VIEWS = {
   chat: { title: "Chat settings", icon: "sliders" },
   notes: { title: "Compaction", icon: "layers" },
   library: { title: "Library", icon: "library" },
+  made: { title: "Generated", icon: "picture" },
   appearance: { title: "Appearance", icon: "palette" },
   queue: { title: "Queue", icon: "queue" },
   aside: { title: "On the side", icon: "aside" },
@@ -22,8 +23,8 @@ const [MIN, MAX] = [280, 900];
 /** The right sidebar: one view at a time, chosen on the strip beside it. */
 export function Inspector({ view, motion, onClose, onPopOut, children }: { view: View; motion: boolean; onClose: () => void; /** Back to a window of its own. */ onPopOut?: () => void; children: ReactNode }) {
   // The settings need more room than the others, so they remember their own width.
-  const key = view === "settings" || view === "library" ? `inspector-${view}` : "inspector";
-  const [width, setWidth] = useState(() => Number(localStorage.getItem(key)) || ({ settings: 460, library: 480 } as Partial<Record<View, number>>)[view] || 350);
+  const key = view === "settings" || view === "library" || view === "made" ? `inspector-${view}` : "inspector";
+  const [width, setWidth] = useState(() => Number(localStorage.getItem(key)) || ({ settings: 460, library: 480, made: 480 } as Partial<Record<View, number>>)[view] || 350);
   const resize = (to: number) => {
     const next = Math.round(Math.min(MAX, Math.max(MIN, to)));
     setWidth(next);
@@ -47,15 +48,16 @@ export function Inspector({ view, motion, onClose, onPopOut, children }: { view:
   );
 }
 
-export function Rail({ view, visual, monitor, queued, aside, notes, onView, onVisual, onSettings, onMonitor, onPalette }: {
+export function Rail({ view, visual, monitor, queued, aside, notes, made, onView, onVisual, onSettings, onMonitor, onPalette }: {
   view: View | "visual" | null; visual: boolean; onView: (view: View | null) => void; onVisual: () => void; onSettings: () => void;
   /** There are notes, or they are being written. */ notes: "none" | "there" | "writing";
+  /** A plugin makes things, and is at it in this chat. */ made: "none" | "there" | "working";
   /** How many messages wait. Without any, the queue has no button. */ queued: number;
   /** A question on the side is open. */ aside: boolean;
   /** The monitor page is open. */ monitor: boolean; onMonitor: () => void; onPalette: () => void;
 }) {
   const { admin } = useMe();
-  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue") && (id !== "aside" || aside));
+  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue") && (id !== "aside" || aside) && (id !== "made" || made !== "none" || view === "made"));
   // On a phone the strip would take width from the chat, so it is one button in the top bar.
   if (useMedia("(max-width: 720px)")) {
     return (
@@ -75,7 +77,7 @@ export function Rail({ view, visual, monitor, queued, aside, notes, onView, onVi
     <div className="rail" role="toolbar" aria-label="Right sidebar" aria-orientation="vertical">
       {visual && <IconButton icon="panel" size={18} label="Visual reply" aria-pressed={view === "visual"} onClick={() => (view === "visual" ? onView(null) : onVisual())} />}
       {views.map((id) => (
-        <IconButton key={id} icon={VIEWS[id].icon} size={18} label={VIEWS[id].title} className={id === "notes" && notes === "writing" ? "at-work" : ""} aria-pressed={!monitor && view === id} onClick={() => onView(view === id ? null : id)} />
+        <IconButton key={id} icon={VIEWS[id].icon} size={18} label={VIEWS[id].title} className={(id === "notes" && notes === "writing") || (id === "made" && made === "working") ? "at-work" : ""} aria-pressed={!monitor && view === id} onClick={() => onView(view === id ? null : id)} />
       ))}
       <IconButton icon="search" size={18} label="Commands (Ctrl+Shift+P)" className="apart" onClick={onPalette} />
       {admin && <IconButton icon="pulse" size={18} label="Monitor" aria-pressed={monitor} onClick={onMonitor} />}

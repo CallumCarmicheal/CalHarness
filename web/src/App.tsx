@@ -48,6 +48,7 @@ import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
 import { ChatsContext } from "./ChatLinks";
 import { LibraryContext, LibraryView } from "./LibraryView";
 import { PlanBar, planOf } from "./PlanBar";
+import { MadeView } from "./MadeView";
 import { PictureViewer } from "./PictureViewer";
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
@@ -622,6 +623,7 @@ export function App() {
       { id: "workspace-settings", slash: ["mounts"], group, title: "Mounts and settings of the workspace", icon: "disk", words: "folder project directory files access read write execute", quiet: true, run: bare(() => setPlacing("settings")) },
       { id: "models", slash: ["load", "unload"], group, title: "Load or unload models", icon: "box", words: "lm studio vram context length", run: () => setManaging(true) },
       { id: "settings", slash: ["settings", "config"], group, title: "Settings", icon: "gear", run: () => openSettings() },
+      ...(plugins?.plugins.some((p) => p.ready && p.overview) ? [{ id: "made", slash: ["generated"], group, title: "What was generated", icon: "picture" as const, words: "images pictures forge overview progress", run: show("made") }] : []),
       { id: "settings-side", group, title: "Settings beside the chat", icon: "panel", words: "dock sidebar", quiet: true, run: show("settings") },
       { id: "chat-list", group, title: sidebarOpen ? "Hide the chat list" : "Show the chat list", icon: "sidebar", words: "sidebar", quiet: true, run: bare(() => setSidebarOpen(!sidebarOpen)) },
       { id: "import", slash: ["import"], group, title: "Import a chat…", icon: "import", words: "lm studio conversation open json", quiet: true, run: () => {
@@ -768,7 +770,7 @@ export function App() {
 
         {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={() => setView(null)} />}
         {shownView && (
-          <Inspector motion={look.motion} key={shownView === "settings" || shownView === "library" ? shownView : "other"} view={shownView} onClose={() => setView(null)}
+          <Inspector motion={look.motion} key={shownView === "settings" || shownView === "library" || shownView === "made" ? shownView : "other"} view={shownView} onClose={() => setView(null)}
             onPopOut={shownView === "settings" ? () => { setAllSettings(place.current); setView(null); } : undefined}>
             {shownView === "session" && (
               <SessionView chat={state?.chat ?? null} path={path} model={activeModel} size={sizeNow} onDetails={() => setDialog("context")} onCompact={compact} onTools={() => openSettings("Tools")} onGoTo={goTo} onUnpin={actions.pin}
@@ -781,6 +783,7 @@ export function App() {
             {shownView === "notes" && <NotesPanel live={state?.compacting ?? null} message={path.find((m) => m.id === shownNotes && m.compact) ?? path.findLast((m) => m.compact)} onStop={running ? undefined : stopNotes} onGoTo={goTo} />}
             {shownView === "library" && workspace?.owner && <div className="page"><p className="hint">This workspace belongs to {workspace.owner}, and only they see its Library. Yours are in your own workspaces.</p></div>}
             {shownView === "library" && workspace?.owner === null && <LibraryView key={workspace.id} workspace={workspace} others={workspaces.filter((w) => w.owner === null && w.id !== workspace.id)} open={libraryItem} onOpen={setLibraryItem} stamp={libraryStamp} chat={state?.chat ?? null} onSaveChat={(changes) => void attempt(api("PATCH", `/chats/${chatId}`, changes))} onError={setNotice} onConfirm={setConfirm} onChat={(id) => { if (narrow()) setView(null); void openHit(id); }} />}
+            {shownView === "made" && <MadeView chat={state?.chat.id ?? null} workspace={state?.chat.temporary ? null : workspace?.id ?? null} path={path} onGoTo={(id, message) => { if (narrow()) setView(null); void openHit(id, message); }} />}
             {shownView === "queue" && (state ? <QueuePanel chat={state.chat} queue={state.queue} running={running} onError={setNotice} /> : <p className="page hint">A queue belongs to one chat.</p>)}
             {shownView === "aside" && (aside ? (
               <AsideView key={aside} id={aside} base={actions} look={look} models={models} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} onNotice={setNotice} onGone={() => forgetAside(chatId!)}
@@ -792,7 +795,7 @@ export function App() {
         )}
       </main>
       </div>}
-      <Rail aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
+      <Rail made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
       <PictureViewer blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} />
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}

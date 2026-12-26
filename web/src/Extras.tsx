@@ -29,7 +29,7 @@ function useProgress(message: string, extra: string): Progress | null {
   return now;
 }
 
-function Running({ message, extra }: { message: string; extra: Extra }) {
+export function Running({ message, extra }: { message: string; extra: Extra }) {
   const now = useProgress(message, extra.id);
   const share = typeof now?.share === "number" ? Math.min(1, Math.max(0, now.share)) : null;
   return (

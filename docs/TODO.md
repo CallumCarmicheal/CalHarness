@@ -48,7 +48,10 @@ E. - [x] The list of key features of an agent harness, below under "Features of 
 
 ### 7b. Forge: presets, a new block, and a good view of prompts (built on 26 Dec 2026)
 - [x] Presets, the block with tags, the view of prompts, progress with a preview, and a preset made from a picture. No extension for Forge was needed, see ARCHITECTURE.md.
-- [ ] Try it on the real Forge: Anima (anime and realistic), Illustrious, hires fix, ADetailer, "Generate and review", the command, and the progress. It needs Forge started with `--api`.
+- [x] Tried on the real Forge (26 Dec 2026): Anima anime and realistic, hires fix, Illustrious with two passes of ADetailer, "Generate and review" with a model that sees, `/generate`, progress and preview. Forge gets
+  its own settings back afterwards. The other types of models are only from Forge's code.
+- [x] "Generated" on the right: all pictures of this chat or of the workspace, and how far the running ones are.
+- [ ] In "Generated": what else Forge is busy with, use a prompt again, and choose by preset.
 - [ ] Types of models that change a picture (Klein, Qwen edit, PiD): they need a picture to start from, through `/sdapi/v1/img2img`.
 - [ ] Tell the model whether the preset wants tags (SDXL, Anima) or sentences (Flux, Qwen, Z-Image).
 - [ ] Seed: always random for now. Using the same seed again would help to compare two prompts or presets.

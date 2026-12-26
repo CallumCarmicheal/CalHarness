@@ -111,4 +111,4 @@
 - [x] Accounts (26 Dec 2026): full name, email and password, kept as bcrypt hashes, a welcome that makes the first user on a new install, and menus to switch users and workspaces.
 - [x] Share (26 Dec 2026): links to a chat or a file for anyone, signed-in users or with a password, and export as HTML and PDF. What is hidden is left out by the server.
 - [x] Live views open in the side panel or in a tab of their own, below a bar with the chat's name that can be hidden (26 Dec 2026).
-- [x] Forge (26 Dec 2026): presets for model, VAE, text encoder, prompts, size, Shift and hires fix, picked at each image prompt; a `forgeui` block with tags; coloured prompts; pictures and progress in the card. **Only tested against a stand-in so far.**
+- [x] Forge (26 Dec 2026): presets for model, VAE, text encoder, prompts, size, Shift and hires fix, picked at each image prompt; a `forgeui` block with tags; coloured prompts; pictures and progress in the card. ADetailer, types of models, and "Generated" as an overview. Tried on the real Forge with Anima and Illustrious.

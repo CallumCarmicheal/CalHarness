@@ -1071,6 +1071,20 @@ class Api:
         """How far the jobs of plugins below this message are."""
         return JSONResponse(self.plugins.progress(request.path_params["id"]), headers={"Cache-Control": "no-store"})
 
+    async def made(self, request: Request) -> Response:
+        """What plugins made in a chat, or in all chats of a workspace that this user sees."""
+        id, who, whole = request.path_params["id"], users.current(), request.url.path.startswith("/api/workspaces/")
+        given = request.query_params.get("limit", "60")
+        limit = min(max(int(given), 1), 2000) if given.isdecimal() else 60
+
+        def work(c):
+            if not whole:
+                return store.made(c, [store.get_chat(c, id)], limit)
+            access = users.Access(c, who)
+            return store.made(c, access.all([chat for chat in store.list_chats(c) if chat["workspace_id"] == id]), limit)
+
+        return JSONResponse(await self.db.run(work), headers={"Cache-Control": "no-store"})
+
     async def share_extra(self, request: Request) -> Response:
         message_id, shared = request.path_params["id"], (await body_of(request)).get("shared")
         if not isinstance(shared, bool):
@@ -1271,6 +1285,7 @@ class Api:
             Route("/api/plugins/{id}", self.change_plugin, methods=["PATCH"]),
             Route("/api/plugins/{id}/ui/{file}", self.plugin_file),
             Route("/api/plugins/{id}/choices", self.plugin_choices), Route("/api/plugins/{id}/read", self.plugin_read, methods=["POST"]),
+            Route("/api/chats/{id}/made", self.made), Route("/api/workspaces/{id}/made", self.made),
             Route("/api/messages/{id}/progress", self.plugin_progress),
             Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}", self.share_extra, methods=["PATCH"]),

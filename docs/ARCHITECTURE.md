@@ -566,6 +566,8 @@ back. The server only hands out the two files named in plugin.json, and only whi
 - A job belongs to a message (`extras`) and to the component that started it (`source`), so the picture comes back to its place, also when the page was closed. `Extras.tsx` leaves out
   below the reply what a component shows itself (`ClaimContext`).
 - Progress and Forge's preview are asked for every second while a job is on screen, at `/api/messages/{id}/progress`. Nothing of it is saved.
+- "Generated" (`MadeView.tsx`) shows the `extras` of a chat (`/api/chats/{id}/made`) or of all chats in the workspace the user sees (`/api/workspaces/{id}/made`). It asks again every few seconds, since
+  other chats tell the page nothing. An index holds the few messages that have some.
 - **Forge's API has all a preset needs**, so there is no extension for Forge: checkpoint and modules through `override_settings`, which Forge puts back afterwards, and Shift as `distilled_cfg_scale`.
   Forge silently leaves out names it does not know and uses another model. `settle` looks them up first and says so instead. With hires fix it needs `hr_additional_modules`, or it fails.
 - Types of models: `usual` and `only` in `plugin.json` hold what Forge's `modules_forge/presets.py` has for each of them. Forge finds out itself what a checkpoint is, so the type only fills empty

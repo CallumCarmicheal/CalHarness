@@ -299,6 +299,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("PATCH", f"{_M}/extras/{{extra}}"): ("message", INTERACT), ("POST", f"{_M}/summarise"): ("message", INTERACT), ("PUT", f"{_M}/form-state"): ("message", INTERACT),
     ("POST", f"{_M}/regenerate"): ("message", INTERACT), ("POST", f"{_M}/continue"): ("message", INTERACT), ("POST", f"{_M}/undo-continue"): ("message", INTERACT),
     ("POST", f"{_M}/files"): ("message", FULL, "computer"), ("GET", "/api/file-changes"): "admin", ("DELETE", "/api/file-changes"): "admin",
+    ("GET", f"{_C}/made"): ("chat", READ), ("GET", f"{_W}/made"): "user",  # Only of the chats they see.
     ("GET", f"{_C}/project"): ("chat", READ), ("POST", f"{_C}/project"): ("chat", FULL, "computer"),
     ("POST", f"{_M}/activate"): ("message", INTERACT), ("POST", f"{_M}/branch"): ("message", FULL),
     ("GET", "/api/search"): "user", ("POST", "/api/attachments"): "user", ("DELETE", "/api/attachments/{name}"): "user",

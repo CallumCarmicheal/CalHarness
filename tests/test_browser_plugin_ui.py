@@ -9,6 +9,7 @@ import pytest
 from .conftest import path_of
 from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say  # noqa: F401
 from .test_browser_look import settings
+from .test_plugins import forge  # noqa: F401
 
 MANIFEST = {
     "name": "Counter", "prompt": "Write drafts in a code block.",
@@ -200,7 +201,7 @@ def test_a_block_with_tags(page, client, forge_on, requests):
     assert "<positive>" in str(requests[-1]["messages"])
     message = last(page).get_attribute("data-message-id")
     client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": BLOCK}})
-    card = page.get_by_role("region", name="Night walk")
+    card = page.get_by_role("region", name="Night walk", exact=True)
     expect(card.locator(".subject")).to_have_text("1girl")
     expect(card.locator(".break")).to_have_text("BREAK")
     expect(card.locator(".forge-negative")).to_contain_text("umbrella")
@@ -218,7 +219,7 @@ def test_a_block_with_tags(page, client, forge_on, requests):
     expect(page.locator("section.extra")).to_have_count(1)  # In the card, and not below the reply too.
     page.wait_for_timeout(700)
     page.reload()
-    card = page.get_by_role("region", name="Night walk")
+    card = page.get_by_role("region", name="Night walk", exact=True)
     expect(card).to_contain_text("(night city:1.1)")
     expect(card.get_by_role("combobox", name="Preset for Night walk")).to_have_value("b")
     expect(card.get_by_role("alert")).to_contain_text("Is it running?")
@@ -319,3 +320,28 @@ def test_frames_become_a_moving_picture():
 
     made = Image.open(io.BytesIO(moving([frame(c) for c in ("red", "green", "blue")])))
     assert (made.format, made.n_frames, made.size) == ("WEBP", 3, (64, 32))
+
+
+def test_the_overview(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS[1:]}})
+    fresh(page)
+    say(page, "hello")
+    finished(page, "You said")
+    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": BLOCK.replace("night city", "slow night city")}})
+    card = page.get_by_role("region", name="Night walk", exact=True)
+    page.get_by_role("button", name="Generated", exact=True).click()
+    view = page.get_by_role("complementary", name="Generated")
+    expect(view).to_contain_text("Nothing yet")
+    card.get_by_role("button", name="Generate", exact=True).click()
+    expect(card.get_by_role("progressbar")).to_be_visible()  # With the picture so far, in the card and in the overview.
+    expect(card.get_by_role("img", name="How it looks so far")).to_be_visible()
+    expect(view.get_by_role("progressbar")).to_be_visible()
+    page.screenshot(path=SHOTS / "generated-now.png")
+    expect(view.locator("figure img")).to_be_visible(timeout=15000)
+    expect(card.locator("section.extra img")).to_be_visible()
+    expect(view).to_contain_text("1 picture")
+    page.get_by_role("button", name="New chat (Alt+N)").click()
+    expect(view.get_by_role("radio", name="Workspace")).to_be_checked()
+    page.screenshot(path=SHOTS / "generated.png")
+    view.locator("figure").get_by_role("button", name="hello").click()
+    expect(page.get_by_role("region", name="Night walk", exact=True)).to_be_in_viewport()

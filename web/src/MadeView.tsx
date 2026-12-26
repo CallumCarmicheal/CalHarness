@@ -1,0 +1,78 @@
+import { useEffect, useState } from "react";
+import { api } from "./api";
+import { Running } from "./Extras";
+import { Icon } from "./icons";
+import type { Extra, Message } from "./types";
+import { IconButton, Picture } from "./ui";
+import { ago } from "./unread";
+
+// What plugins made, such as pictures from Forge: all of this chat, or of the whole workspace.
+
+type Made = Extra & { message: string; chat_id: string; chat_title: string };
+type Page = { items: Made[]; more: boolean };
+
+export function MadeView({ chat, workspace, path, onGoTo }: { chat: string | null; workspace: string | null; /** Its results say when to look again. */ path: Message[]; onGoTo: (chat: string, message: string) => void }) {
+  const [wanted, setWanted] = useState<"chat" | "all">(() => (localStorage.getItem("made-of") === "all" ? "all" : "chat"));
+  const [limit, setLimit] = useState(60);
+  const [got, setGot] = useState<(Page & { of: string }) | null>(null);
+  const [problem, setProblem] = useState("");
+  const of = chat && (wanted === "chat" || !workspace) ? `/chats/${chat}/made` : workspace ? `/workspaces/${workspace}/made` : "";
+  const here = of.startsWith("/chats/");
+  const stamp = path.flatMap((m) => m.extras ?? []).map((e) => `${e.id}${e.status}`).join();
+  const page = got?.of === of ? got : null;
+  const busy = page?.items.some((e) => e.status === "running") ?? false;
+  useEffect(() => {
+    if (!of) return;
+    let live = true, timer = 0;
+    const ask = async () => {
+      if (!document.hidden) {
+        try {
+          const next = await api<Page>("GET", `${of}?limit=${limit}`);
+          if (live) { setGot({ ...next, of }); setProblem(""); }
+        } catch (error) {
+          if (live) setProblem((error as Error).message);
+        }
+      }
+      if (live) timer = window.setTimeout(() => void ask(), busy ? 2500 : 10_000); // Other chats tell nothing here.
+    };
+    void ask();
+    return () => { live = false; clearTimeout(timer); };
+  }, [of, limit, stamp, busy]);
+
+  const pick = (to: "chat" | "all") => { setWanted(to); setLimit(60); localStorage.setItem("made-of", to); };
+  const items = page?.items ?? [], running = items.filter((e) => e.status === "running").reverse(), done = items.filter((e) => e.status !== "running");
+  const pictures = done.reduce((n, e) => n + e.images.length, 0);
+  const times = done.flatMap((e) => (e.seconds && e.images.length ? [e.seconds] : []));
+  const where = (e: Made) => <button type="button" className="link" title={`Go to the reply in ${e.chat_title || "this chat"}`} onClick={() => onGoTo(e.chat_id, e.message)}>{here ? "Go to the reply" : e.chat_title || "New chat"}</button>;
+  return (
+    <div className="page">
+      <div className="slide" role="radiogroup" aria-label="Of which chats" data-at={here ? "chat" : "recent"}
+        onKeyDown={(e) => { if (/^Arrow/.test(e.key) && chat) { e.preventDefault(); pick(here ? "all" : "chat"); (e.currentTarget.querySelector('[aria-checked="false"]') as HTMLElement).focus(); } }}>
+        <button type="button" role="radio" aria-checked={here} tabIndex={here ? 0 : -1} disabled={!chat} onClick={() => pick("chat")}><Icon name="chats" size={14} />This chat</button>
+        <button type="button" role="radio" aria-checked={!here} tabIndex={here ? -1 : 0} disabled={!workspace} onClick={() => pick("all")}><Icon name="layers" size={14} />Workspace</button>
+      </div>
+      {problem && <p className="outcome error" role="alert">{problem}</p>}
+      {running.map((e) => (
+        <section key={e.id} className="made-now" aria-label={`Working on ${e.label}`}>
+          <header><b>{e.label}</b>{where(e)}</header>
+          <Running message={e.message} extra={e} />
+        </section>
+      ))}
+      {pictures > 0 && <p className="hint">{pictures} {pictures === 1 ? "picture" : "pictures"}{times.length > 0 && `, about ${Math.round(times.reduce((a, b) => a + b, 0) / times.length)} s each time`}</p>}
+      <div className="made-all">
+        {done.map((e) => (
+          <figure key={e.id}>
+            {e.images.length ? e.images.map((url) => <Picture key={url} src={url} alt={`Made from ${e.label}`} />) : <p className={e.status === "error" ? "failed" : "hint"}>{e.note || "Finished."}</p>}
+            <figcaption title={Object.entries(e.data ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n")}>
+              <b>{e.label}</b>
+              <small>{[e.data?.Preset, e.seconds && `${e.seconds} s`, e.started && ago(e.started)].filter(Boolean).join(" · ")}</small>
+              {here ? <IconButton icon="right" size={14} label={`Go to the reply with ${e.label}`} onClick={() => onGoTo(e.chat_id, e.message)} /> : where(e)}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+      {page && !items.length && <p className="hint">Nothing yet. What you generate from a reply is collected here, with how far it is.</p>}
+      {page?.more && <button type="button" onClick={() => setLimit(limit + 60)}>Show older ones</button>}
+    </div>
+  );
+}

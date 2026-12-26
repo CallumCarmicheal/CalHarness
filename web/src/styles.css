@@ -536,7 +536,7 @@ dl { display: grid; gap: 7px; margin: 0; }
 .making { display: grid; justify-items: start; gap: 6px; }
 .making p { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 0; }
 .making small { color: var(--muted); font-variant-numeric: tabular-nums; }
-.making img { max-width: min(100%, 360px); max-height: 360px; border-radius: var(--radius); }
+.making img { width: min(100%, 240px); max-height: 360px; object-fit: contain; object-position: left; border-radius: var(--radius); }
 .making progress { width: min(100%, 360px); height: 4px; accent-color: var(--accent); }
 .made { display: flex; flex-wrap: wrap; gap: 3px 16px; color: var(--muted); font-size: var(--small); }
 .made button { display: inline-flex; align-items: center; gap: 6px; }
@@ -1030,6 +1030,21 @@ dialog.sees { width: min(1400px, calc(100vw - 40px)); height: min(920px, 92dvh);
 .bulk > button:disabled { opacity: 0.45; text-decoration: none; }
 .tool-list li.off > div { opacity: 0.55; }
 .more > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 6px; }
+.page > .slide { margin-bottom: -8px; }
+.made-now { display: grid; gap: 8px; margin: 0 0 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.made-now > header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.made-now b, .made-all b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.made-now .making img { object-position: center; }
+.made-now .making img, .made-now .making progress { width: 100%; max-width: 100%; object-fit: contain; }
+.made-now .link, .made-all .link { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; font-size: var(--small); }
+.made-all { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr)); gap: 14px; margin-bottom: 14px; }
+.made-all figure { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; }
+.made-all .picture, .made-all .picture img { display: block; width: 100%; max-width: 100%; }
+.made-all .picture img { max-height: 320px; object-fit: cover; border-radius: var(--radius); }
+.made-all figcaption { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 6px; font-size: var(--small); }
+.made-all figcaption small { grid-row: 2; color: var(--muted); }
+.made-all figcaption .icon-button { grid-area: 1 / 2 / span 2; }
+.made-all figcaption .link { grid-row: 3; justify-self: start; }
 .made-server { display: grid; gap: 6px; }
 .line-row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .line-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

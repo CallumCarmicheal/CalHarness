@@ -235,3 +235,17 @@ def test_a_preset_goes_to_forge(forged, forge):
         use(**wrong)
         assert "Change it in the preset" in press(forged, chat, message, text=text, label="forgeui")["note"]
     assert len(forge.app.state.requests) == count
+
+
+def test_an_overview_of_what_was_made(forged, forge):
+    chat, message = reply_with(forged, "```imagegen.positive\na lighthouse at dusk\n```")
+    done = press(forged, chat, message)
+    mine = forged.call("GET", f"/api/chats/{chat}/made")
+    assert [(e["id"], e["message"], e["chat_id"]) for e in mine["items"]] == [(done["id"], message, chat)] and not mine["more"]
+    place = forged.call("GET", "/api/workspaces")["workspaces"][0]["id"]
+    other, second = reply_with(forged, "```imagegen.positive\na lighthouse at dusk\n```")
+    later = press(forged, other, second)
+    every = forged.call("GET", f"/api/workspaces/{place}/made?limit=1")
+    assert [e["id"] for e in every["items"]] == [later["id"]] and every["more"]
+    assert len(forged.call("GET", f"/api/chats/{chat}/made")["items"]) == 1
+    assert forged.call("GET", "/api/workspaces/none/made")["items"] == []
