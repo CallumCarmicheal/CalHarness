@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
-import type { Chat, Model, Sampling, Settings } from "./types";
+import { useEffect, useState, type ReactNode } from "react";
+import { api } from "./api";
+import type { Chat, Model, Sampling, Server, ServerList, Settings } from "./types";
 import { Dialog } from "./ui";
 
 export type Theme = "system" | "light" | "dark";
@@ -33,6 +34,9 @@ export function SettingsDialog({ settings, models, theme, onTheme, onSave, onClo
     <Dialog title="Settings" onClose={onClose}>
       <form onSubmit={async (e) => { e.preventDefault(); if (await onSave({ ...draft, image_folders: folders.split("\n").map((f) => f.trim()).filter(Boolean) })) onClose(); }}>
         <Field label="LM Studio address"><input value={draft.lmstudio_url} spellCheck={false} onChange={(e) => set("lmstudio_url", e.target.value)} /></Field>
+        <Field label="LM Studio API token" hint="Only needed if LM Studio asks for one. It is never shown again.">
+          <input type="password" autoComplete="off" value={draft.lmstudio_token} onChange={(e) => set("lmstudio_token", e.target.value)} />
+        </Field>
         <Field label="Default model"><ModelSelect value={draft.default_model} models={models} empty="Whichever is loaded" onChange={(v) => set("default_model", v)} /></Field>
         <Field label="Default system prompt"><textarea rows={4} value={draft.system_prompt} onChange={(e) => set("system_prompt", e.target.value)} /></Field>
         <Field label="Visual replies" hint="Auto lets the model choose. Always makes every reply visual. Off tells it nothing about OpenUI.">
@@ -63,6 +67,11 @@ export function SettingsDialog({ settings, models, theme, onTheme, onSave, onClo
         <Field label="Image folders" hint="Replies may show images from these folders and the folders in them. One full path per line.">
           <textarea rows={2} value={folders} spellCheck={false} onChange={(e) => setFolders(e.target.value)} />
         </Field>
+        <div className="grid">
+          <Field label="Tool steps per reply"><input type="number" min={1} max={200} required value={draft.max_steps} onChange={(e) => set("max_steps", e.target.valueAsNumber)} /></Field>
+          <Field label="Seconds per tool call"><input type="number" min={1} max={3600} required value={draft.tool_timeout} onChange={(e) => set("tool_timeout", e.target.valueAsNumber)} /></Field>
+          <Field label="Characters per result"><input type="number" min={1000} max={1000000} required value={draft.tool_result_limit} onChange={(e) => set("tool_result_limit", e.target.valueAsNumber)} /></Field>
+        </div>
         <label className="check">
           <input type="checkbox" checked={draft.turn_context} onChange={(e) => set("turn_context", e.target.checked)} />
           <span>Tell the model the date and time<small>Added to your message when an hour has passed or the day has changed.</small></span>
@@ -94,10 +103,14 @@ export function ChatDialog({ chat, defaultPrompt, defaultMode, onSave, onClose }
   const [mode, setMode] = useState(chat.ui_mode ?? "");
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(SAMPLING.map(([key]) => [key, chat.sampling[key]?.toString() ?? ""])));
+  const [servers, setServers] = useState<Server[]>([]);
+  const [chosen, setChosen] = useState(chat.servers);
+  useEffect(() => { api<ServerList>("GET", "/servers").then((l) => setServers(l.servers.filter((s) => s.enabled)), () => {}); }, []);
+  const active = chosen ?? servers.filter((s) => s.by_default).map((s) => s.id);
   const save = async () => {
     const sampling: Sampling = {};
     for (const [key] of SAMPLING) if (values[key].trim()) sampling[key] = Number(values[key]);
-    if (await onSave({ system_prompt: custom ? prompt : null, ui_mode: mode || null, sampling })) onClose();
+    if (await onSave({ system_prompt: custom ? prompt : null, ui_mode: mode || null, sampling, servers: chosen })) onClose();
   };
   return (
     <Dialog title="Chat settings" onClose={onClose}>
@@ -113,6 +126,22 @@ export function ChatDialog({ chat, defaultPrompt, defaultMode, onSave, onClose }
             {Object.entries(UI_MODES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </Field>
+        {servers.length > 0 && (
+          <fieldset>
+            <legend>Tools in this chat</legend>
+            <label className="check">
+              <input type="checkbox" checked={chosen === null} onChange={(e) => setChosen(e.target.checked ? null : active)} />
+              <span>Use the default ones</span>
+            </label>
+            {servers.map((s) => (
+              <label key={s.id} className="check">
+                <input type="checkbox" disabled={chosen === null} checked={active.includes(s.id)}
+                  onChange={(e) => setChosen(e.target.checked ? [...active, s.id] : active.filter((id) => id !== s.id))} />
+                <span>{s.title}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
         <div className="grid">
           {SAMPLING.map(([key, label, step, min]) => (
             <Field key={key} label={label}>

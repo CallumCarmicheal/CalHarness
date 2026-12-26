@@ -146,7 +146,7 @@ def test_request_building_from_parts():
             {"type": "reasoning", "text": "secret"},
             text("Checking."),
             {"type": "tool", "call_id": "c1", "name": "files__read", "args": {"p": 1}, "result": "A"},
-            {"type": "tool", "call_id": "c2", "name": "files__read", "args": {"p": 2}, "result": [1]},
+            {"type": "tool", "call_id": "c2", "name": "files__read", "args": {"p": 2}, "result": "[1]"},
             text("Done."),
         ]},
         {"role": "user", "parts": [text("more")]},

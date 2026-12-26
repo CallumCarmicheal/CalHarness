@@ -3,6 +3,7 @@ import { api } from "./api";
 import { Composer } from "./Composer";
 import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
+import { ServersDialog } from "./ServersDialog";
 import { ChatDialog, ModelSelect, SettingsDialog, type Theme } from "./SettingsDialogs";
 import { Sidebar } from "./Sidebar";
 import { activePath, versionsOf } from "./tree";
@@ -21,7 +22,7 @@ export function App() {
   const [newModel, setNewModel] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const [dialog, setDialog] = useState<"settings" | "chat" | "context" | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "chat" | "context" | "tools" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("sidebar") !== "closed");
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("theme") as Theme) ?? "system");
@@ -106,6 +107,7 @@ export function App() {
       run: () => void attempt(api("DELETE", `/messages/${m.id}`)),
     }),
     setEditing,
+    decide: (chat, call_id, decision) => attempt(api("POST", `/chats/${chat}/approve`, { call_id, decision })),
     send: (text, context) => sendRef.current(text, context),
     openLink: (url) => {
       let target: URL | null = null;
@@ -170,7 +172,7 @@ export function App() {
   return (
     <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
       {sidebarOpen && (
-        <Sidebar chats={chats} current={chatId} onOpen={open} onNew={newChat} onSettings={() => setDialog("settings")}
+        <Sidebar chats={chats} current={chatId} onOpen={open} onNew={newChat} onSettings={() => setDialog("settings")} onTools={() => setDialog("tools")}
           onRename={(c, title) => void attempt(api("PATCH", `/chats/${c.id}`, { title }).then(loadChats))}
           onPin={(c) => void attempt(api("PATCH", `/chats/${c.id}`, { pinned: !c.pinned }).then(loadChats))}
           onDelete={(c) => setConfirm({
@@ -224,6 +226,7 @@ export function App() {
             loadStatus();
           }))} />
       )}
+      {dialog === "tools" && <ServersDialog onClose={() => setDialog(null)} />}
       {dialog === "context" && state && (
         <ContextDialog chatId={state.chat.id} onClose={() => setDialog(null)}
           model={models.find((m) => m.id === (path.findLast((p) => p.model)?.model ?? state.chat.model))} />

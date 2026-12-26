@@ -3,9 +3,9 @@ import type { Chat } from "./types";
 import { Icon } from "./icons";
 import { IconButton } from "./ui";
 
-export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onSettings }: {
+export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onSettings, onTools }: {
   chats: Chat[]; current: string | null; onOpen: (id: string) => void; onNew: () => void;
-  onRename: (chat: Chat, title: string) => void; onPin: (chat: Chat) => void; onDelete: (chat: Chat) => void; onSettings: () => void;
+  onRename: (chat: Chat, title: string) => void; onPin: (chat: Chat) => void; onDelete: (chat: Chat) => void; onSettings: () => void; onTools: () => void;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const finish = (chat: Chat, value: string) => {
@@ -29,7 +29,8 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
               <>
                 <button type="button" className="chat-link" aria-current={chat.id === current ? "page" : undefined}
                   title={chat.title} onClick={() => onOpen(chat.id)} onDoubleClick={() => setRenaming(chat.id)}>
-                  {chat.running && <span className="running-dot" role="img" aria-label="Replying" />}
+                  {chat.running && <span className={`running-dot ${chat.needs_answer ? "asks" : ""}`} role="img"
+                    aria-label={chat.needs_answer ? "Needs your answer" : "Replying"} />}
                   <span>{chat.title}</span>
                 </button>
                 {chat.pinned && <span className="pin-mark"><Icon name="pin" size={13} /></span>}
@@ -44,6 +45,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
           </li>
         ))}
       </ul>
+      <button type="button" className="settings-link" onClick={onTools}>Tools</button>
       <button type="button" className="settings-link" onClick={onSettings}>Settings</button>
     </nav>
   );

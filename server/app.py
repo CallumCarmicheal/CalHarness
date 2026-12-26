@@ -24,14 +24,17 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import context, store
+from . import context, mcp_config, media, store
 from .agent import Agent, Busy
 from .config import Config
 from .db import Database
 from .images import Refused, find_image
 from .llm import LLMError, LMStudio
 from .prompt import build_messages
+from .mcp_config import ConfigError
 from .security import LocalOnly, content_security_policy
+from .sources import Sources
+from .tools import size
 
 MAX_BODY = 64 * 1024 * 1024
 MAX_FORM_STATE = 256 * 1024
@@ -40,6 +43,7 @@ CHOICES = {
     "openui_prompt": ("compact", "full"),
     "continue_mode": ("auto", "prefill", "instruction"),
 }
+RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000)}
 
 
 async def body_of(request: Request) -> dict[str, Any]:
@@ -65,7 +69,8 @@ class Api:
         self.config = config
         self.db = Database(config.db_path)
         self.llm = LMStudio()
-        self.agent = Agent(self.db, self.llm)
+        self.sources = Sources(self.db, config)
+        self.agent = Agent(self.db, self.llm, self.sources, config.media_dir)
 
     # --- status and settings ----------------------------------------------
 
@@ -78,7 +83,11 @@ class Api:
             return JSONResponse({"connected": False, "models": [], "error": str(error)})
 
     async def get_settings(self, request: Request) -> Response:
-        return JSONResponse(await self.db.run(store.get_settings))
+        return JSONResponse(self._shown(await self.db.run(store.get_settings)))
+
+    @staticmethod
+    def _shown(settings: dict[str, Any]) -> dict[str, Any]:
+        return {**settings, "lmstudio_token": mcp_config.MASK if settings["lmstudio_token"] else ""}
 
     async def patch_settings(self, request: Request) -> Response:
         body = await body_of(request)
@@ -90,17 +99,26 @@ class Api:
         for key, allowed in CHOICES.items():
             if key in body and body[key] not in allowed:
                 raise HTTPException(400, f"{key} must be one of: {', '.join(allowed)}")
+        for key, (low, high) in RANGES.items():
+            if key in body and (type(body[key]) is not int or not low <= body[key] <= high):
+                raise HTTPException(400, f"{key} must be a whole number from {low} to {high}")
         if isinstance(folders := body.get("image_folders"), list):
             for folder in folders:
                 if not isinstance(folder, str) or not os.path.isabs(folder):
                     raise HTTPException(400, f"An image folder must be a full path: {folder}")
-        return JSONResponse(await self.db.run(store.set_settings, body))
+        if body.get("lmstudio_token") == mcp_config.MASK:
+            del body["lmstudio_token"]  # Left as it was.
+        settings = await self.db.run(store.set_settings, body)
+        self.llm.token = settings["lmstudio_token"]
+        return JSONResponse(self._shown(settings))
 
     # --- chats ------------------------------------------------------------
 
     async def list_chats(self, request: Request) -> Response:
         chats = await self.db.run(store.list_chats)
-        return JSONResponse([{**c, "running": c["id"] in self.agent.runs} for c in chats])
+        return JSONResponse([
+            {**c, "running": c["id"] in self.agent.runs, "needs_answer": self.agent.needs_answer(c["id"])} for c in chats
+        ])
 
     async def create_chat(self, request: Request) -> Response:
         return JSONResponse(await self.db.run(store.create_chat, **await body_of(request)), status_code=201)
@@ -131,22 +149,24 @@ class Api:
             return store.get_settings(c), chat, store.path_to(c, chat["active_leaf_id"])
 
         settings, chat, path = await self.db.run(read)
-        sections = context.baseline(context.Source(settings, chat))
+        last = next((m for m in reversed(path) if m["role"] == "assistant"), None)
+        toolbox = await self.agent.toolbox(settings, chat, chat["model"] or settings["default_model"] or (last or {}).get("model") or "")
+        sections, tools = context.baseline(context.Source(settings, chat, toolbox)), toolbox.definitions()
         messages = build_messages(path, "", settings["turn_context"])
         for message in messages:
             if isinstance(message.get("content"), list):
                 for part in message["content"]:
                     if part["type"] == "image_url" and part["image_url"]["url"].startswith("data:"):
                         part["image_url"] = {"url": "(image data)"}
-        last = next((m for m in reversed(path) if m["role"] == "assistant" and (m["usage"] or {}).get("prompt_tokens")), None)
         return JSONResponse({
             "sections": [
                 {"id": s.id, "title": s.title, "text": s.text, "tokens": context.estimate_tokens(s.text)} for s in sections
             ],
-            "tools": [],
+            "tools": tools,
+            "tool_tokens": size(tools) if tools else 0,
             "messages": messages,
             "message_tokens": context.estimate_tokens(json.dumps(messages, ensure_ascii=False)) if messages else 0,
-            "last_prompt_tokens": last["usage"]["prompt_tokens"] if last else None,
+            "last_prompt_tokens": ((last or {}).get("usage") or {}).get("prompt_tokens"),
         })
 
     async def events(self, request: Request) -> Response:
@@ -300,7 +320,104 @@ class Api:
         await self.agent.publish_state(chat_id)
         return JSONResponse({"ok": True})
 
+    async def approve(self, request: Request) -> Response:
+        body = await body_of(request)
+        if body.get("decision") not in ("once", "always", "deny"):
+            raise HTTPException(400, "Unknown decision")
+        await self.agent.decide(request.path_params["id"], text_of(body, "call_id"), body["decision"])
+        return JSONResponse({"ok": True})
+
+    # --- tool servers -----------------------------------------------------
+
+    async def list_servers(self, request: Request) -> Response:
+        return JSONResponse(await self.sources.describe())
+
+    async def add_servers(self, request: Request) -> Response:
+        """Adds pasted JSON. Refuses names that exist, so nothing is replaced by accident."""
+        found = mcp_config.parse(text_of(await body_of(request), "json"))
+        return await self._add(found)
+
+    async def _add(self, found: mcp_config.Servers) -> Response:
+        if not found:
+            raise HTTPException(400, "There are no servers in this text")
+        if taken := sorted(set(found) & set(self.sources.host.config)):
+            raise HTTPException(400, f"Already there: {', '.join(taken)}. Edit it instead, or use another name.")
+        for name, config in found.items():
+            mcp_config.check(name, config)
+            if config.get("disabled") is True:
+                await self.db.run(store.set_server_options, name, {"enabled": False})
+        await self.sources.host.save(found)
+        return JSONResponse(await self.sources.describe(), status_code=201)
+
+    def _known_server(self, request: Request) -> str:
+        name = request.path_params["name"]
+        if name not in self.sources.host.config:
+            raise HTTPException(404, "There is no server with this name")
+        return name
+
+    async def edit_server(self, request: Request) -> Response:
+        name = self._known_server(request)
+        try:
+            config = json.loads(text_of(await body_of(request), "json"))
+        except ValueError as error:
+            raise HTTPException(400, f"This is not valid JSON: {error}")
+        await self.sources.host.save({name: config})
+        return JSONResponse(await self.sources.describe())
+
+    async def server_options(self, request: Request) -> Response:
+        name, body = request.path_params["name"], await body_of(request)
+        if name not in self.sources.builtin:
+            self._known_server(request)
+        kinds = {"enabled": bool, "by_default": bool, "notes": bool, "loading": str}
+        if any(type(v) is not kinds.get(k) for k, v in body.items()) or body.get("loading", "auto") not in ("auto", "always", "demand"):
+            raise HTTPException(400, "Unknown option")
+        await self.db.run(store.set_server_options, name, body)
+        await self.sources.host.sync()
+        return JSONResponse(await self.sources.describe())
+
+    async def restart_server(self, request: Request) -> Response:
+        await self.sources.host.sync({self._known_server(request)})
+        return JSONResponse(await self.sources.describe())
+
+    async def delete_server(self, request: Request) -> Response:
+        await self.sources.host.save({self._known_server(request): None})
+        return JSONResponse(await self.sources.describe())
+
+    async def _lm_studio_servers(self) -> mcp_config.Servers:
+        file = mcp_config.lm_studio_file()
+        return await asyncio.to_thread(mcp_config.read, file) if file else {}
+
+    async def preview_import(self, request: Request) -> Response:
+        out = []
+        for name, config in (await self._lm_studio_servers()).items():
+            try:
+                mcp_config.check(name, config)
+                out.append({"name": name, "config": mcp_config.mask(config), "problem": ""})
+            except ConfigError as error:
+                out.append({"name": name, "config": None, "problem": str(error)})
+            if name in self.sources.host.config:
+                out[-1]["problem"] = "Already in CalHarness"
+        return JSONResponse(out)
+
+    async def run_import(self, request: Request) -> Response:
+        names = (await body_of(request)).get("names")
+        if not isinstance(names, list) or not names:
+            raise HTTPException(400, "Choose at least one server")
+        available = await self._lm_studio_servers()
+        return await self._add({n: available[n] for n in names if n in available})
+
+    async def set_permission(self, request: Request) -> Response:
+        body = await body_of(request)
+        await self.db.run(store.set_permission, text_of(body, "server"), text_of(body, "tool"), text_of(body, "policy"))
+        return JSONResponse(await self.sources.describe())
+
     # --- files ------------------------------------------------------------
+
+    async def media_file(self, request: Request) -> Response:
+        found = media.find(self.config.media_dir, request.path_params["name"])
+        if not found:
+            raise HTTPException(404, "Not found")
+        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
     async def local_image(self, request: Request) -> Response:
         folders = (await self.db.run(store.get_settings))["image_folders"]
@@ -345,6 +462,17 @@ class Api:
             Route("/api/chats/{id}/context", self.chat_context),
             Route("/api/chats/{id}/send", self.send, methods=["POST"]),
             Route("/api/chats/{id}/stop", self.stop, methods=["POST"]),
+            Route("/api/chats/{id}/approve", self.approve, methods=["POST"]),
+            Route("/api/servers", self.list_servers),
+            Route("/api/servers", self.add_servers, methods=["POST"]),
+            Route("/api/servers/import", self.preview_import),
+            Route("/api/servers/import", self.run_import, methods=["POST"]),
+            Route("/api/servers/{name}", self.edit_server, methods=["PUT"]),
+            Route("/api/servers/{name}", self.server_options, methods=["PATCH"]),
+            Route("/api/servers/{name}", self.delete_server, methods=["DELETE"]),
+            Route("/api/servers/{name}/restart", self.restart_server, methods=["POST"]),
+            Route("/api/permissions", self.set_permission, methods=["PUT"]),
+            Route("/api/media/{name}", self.media_file),
             Route("/api/messages/{id}", self.edit, methods=["PATCH"]),
             Route("/api/messages/{id}", self.delete_message, methods=["DELETE"]),
             Route("/api/messages/{id}/form-state", self.form_state, methods=["PUT"]),
@@ -365,10 +493,13 @@ def create_app(config: Config) -> Starlette:
     async def lifespan(app: Starlette):
         await api.db.open()
         await api.db.run(store.mark_interrupted)
+        api.llm.token = (await api.db.run(store.get_settings))["lmstudio_token"]
+        await api.sources.host.sync()
         try:
             yield
         finally:
             await api.agent.shutdown()
+            await api.sources.host.close()
             await api.llm.close()
             await api.db.close()
 
@@ -384,7 +515,7 @@ def create_app(config: Config) -> Starlette:
         routes=api.routes(),
         middleware=[Middleware(LocalOnly, port=config.port)],
         exception_handlers={
-            store.NotFound: failure(404), store.Invalid: failure(400), Busy: failure(409), HTTPException: http_error,
+            store.NotFound: failure(404), store.Invalid: failure(400), ConfigError: failure(400), Busy: failure(409), HTTPException: http_error,
         },
         lifespan=lifespan,
         max_body_size=MAX_BODY,

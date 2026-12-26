@@ -1,5 +1,20 @@
 export type TextPart = { type: "text" | "reasoning"; text: string };
-export type ToolPart = { type: "tool"; call_id: string; name: string; status: string };
+export type ToolPart = {
+  type: "tool";
+  call_id: string;
+  name: string;
+  /** What the model sent. `input` is what the real tool gets; they differ for a call through use_tool. */
+  args: Record<string, unknown>;
+  input?: Record<string, unknown>;
+  raw?: string;
+  server?: string;
+  tool?: string;
+  status: "waiting" | "approval" | "running" | "done" | "error" | "denied" | "cancelled";
+  result?: string;
+  full_length?: number;
+  images?: string[];
+  seconds?: number;
+};
 export type ImagePart = { type: "image"; url: string };
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
 export type ContextPart = { type: "context"; text: string; at?: number };
@@ -21,13 +36,13 @@ export type Message = {
   role: "user" | "assistant";
   parts: Part[];
   model: string | null;
-  status: "streaming" | "done" | "stopped" | "interrupted" | "error" | "awaiting_approval";
+  status: "streaming" | "done" | "stopped" | "interrupted" | "error";
   error: string | null;
   usage: Usage | null;
   undo: object | null;
   form_state: Record<string, Record<string, unknown>> | null;
   created_at: number;
-  phase?: "waiting" | "thinking" | "writing";
+  phase?: "waiting" | "thinking" | "writing" | "calling" | "approval" | "tool";
 };
 
 export type Sampling = Partial<Record<string, number>>;
@@ -42,7 +57,9 @@ export type Chat = {
   pinned: boolean;
   active_leaf_id: string | null;
   updated_at: number;
+  servers: string[] | null;
   running?: boolean;
+  needs_answer?: boolean;
 };
 
 export type Model = { id: string; name: string; loaded: boolean | null; context_length: number | null };
@@ -58,18 +75,43 @@ export type Settings = {
   openui_prompt: string;
   turn_context: boolean;
   image_folders: string[];
+  lmstudio_token: string;
+  max_steps: number;
+  tool_timeout: number;
+  tool_result_limit: number;
 };
+
+export type Server = {
+  id: string;
+  title: string;
+  kind: "builtin" | "mcp";
+  status: string;
+  error: string;
+  output: string;
+  config: object | null;
+  enabled: boolean;
+  by_default: boolean;
+  use_notes: boolean;
+  loading: string;
+  notes: string;
+  tokens: number;
+  tools: { name: string; description: string; policy: string }[];
+};
+export type ServerList = { servers: Server[]; problem: string; file: string };
 
 export type ChatContext = {
   sections: { id: string; title: string; text: string; tokens: number }[];
   messages: { role: string; content: unknown; tool_calls?: unknown }[];
   message_tokens: number;
+  tools: { function: { name: string } }[];
+  tool_tokens: number;
   last_prompt_tokens: number | null;
 };
 
 export type ServerEvent =
   | { type: "state"; chat: Chat; messages: Message[]; running: string | null }
   | { type: "delta"; message_id: string; index: number; kind: "text" | "reasoning"; text: string }
+  | { type: "part"; message_id: string; index: number; part: ToolPart }
   | { type: "phase"; message_id: string; phase: Message["phase"] }
   | { type: "notice"; message_id: string; text: string }
   | { type: "deleted" };

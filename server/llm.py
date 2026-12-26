@@ -130,7 +130,11 @@ class ThinkSplitter:
 class LMStudio:
     def __init__(self) -> None:
         # Prompt processing can take minutes on a long chat, so only connecting has a short limit.
+        self.token = ""
         self._client = httpx2.AsyncClient(timeout=httpx2.Timeout(None, connect=5.0), trust_env=False)
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"} if self.token else {}
 
     async def close(self) -> None:
         await self._client.aclose()
@@ -143,12 +147,12 @@ class LMStudio:
     async def models(self, base_url: str) -> list[dict[str, Any]]:
         try:
             try:
-                response = await self._client.get(self.native_url(base_url), timeout=5.0)
+                response = await self._client.get(self.native_url(base_url), headers=self._headers(), timeout=5.0)
                 if response.status_code == 200 and isinstance(response.json().get("models"), list):
                     return [m for entry in response.json()["models"] if (m := self._native_model(entry))]
             except (ValueError, AttributeError, KeyError, TypeError):
                 pass  # An older LM Studio or another server. Use the standard endpoint.
-            response = await self._client.get(f"{base_url.rstrip('/')}/models", timeout=5.0)
+            response = await self._client.get(f"{base_url.rstrip('/')}/models", headers=self._headers(), timeout=5.0)
             if response.status_code != 200:
                 raise classify_error(_error_text(response.text))
             return [
@@ -184,7 +188,7 @@ class LMStudio:
         splitter = ThinkSplitter()
         finished = False
         try:
-            async with self._client.stream("POST", f"{base_url.rstrip('/')}/chat/completions", json=body) as response:
+            async with self._client.stream("POST", f"{base_url.rstrip('/')}/chat/completions", headers=self._headers(), json=body) as response:
                 if response.status_code != 200:
                     raise classify_error(_error_text((await response.aread()).decode("utf-8", "replace")))
                 async for line in response.aiter_lines():

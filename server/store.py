@@ -11,7 +11,7 @@ from typing import Any
 from .config import DEFAULT_SETTINGS
 
 Conn = sqlite3.Connection
-CHAT_FIELDS = {"title", "system_prompt", "model", "ui_mode", "sampling", "pinned"}
+CHAT_FIELDS = {"title", "system_prompt", "model", "ui_mode", "sampling", "pinned", "servers"}
 JSON_FIELDS = {"parts", "usage", "form_state", "undo"}
 
 
@@ -64,6 +64,36 @@ def put_value(c: Conn, key: str, value: Any) -> None:
     )
 
 
+# --- tool sources ---------------------------------------------------------
+
+def server_options(c: Conn) -> dict[str, dict[str, Any]]:
+    return get_value(c, "server_options", {})
+
+
+def set_server_options(c: Conn, server: str, changes: dict[str, Any]) -> None:
+    options = server_options(c)
+    put_value(c, "server_options", {**options, server: {**options.get(server, {}), **changes}})
+
+
+def forget_server(c: Conn, server: str) -> None:
+    """Its permissions go too: a later server with the same name could be something else."""
+    options = server_options(c)
+    options.pop(server, None)
+    put_value(c, "server_options", options)
+    c.execute("DELETE FROM settings WHERE key = ?", (f"server_known:{server}",))
+    c.execute("DELETE FROM tool_permissions WHERE server = ?", (server,))
+
+
+def permissions(c: Conn) -> dict[tuple[str, str], str]:
+    return {(r["server"], r["tool"]): r["policy"] for r in c.execute("SELECT * FROM tool_permissions")}
+
+
+def set_permission(c: Conn, server: str, tool: str, policy: str) -> None:
+    if policy not in ("ask", "allow", "deny"):
+        raise Invalid("Unknown permission")
+    c.execute("INSERT OR REPLACE INTO tool_permissions(server, tool, policy) VALUES (?, ?, ?)", (server, tool, policy))
+
+
 # --- chats ----------------------------------------------------------------
 
 def _chat(row: sqlite3.Row) -> dict[str, Any]:
@@ -71,6 +101,7 @@ def _chat(row: sqlite3.Row) -> dict[str, Any]:
     chat["sampling"] = json.loads(chat["sampling"])
     chat["pinned"] = bool(chat["pinned"])
     chat["title_auto"] = bool(chat["title_auto"])
+    chat["servers"] = json.loads(chat["servers"]) if chat["servers"] else None
     del chat["baseline"]
     return chat
 
@@ -101,6 +132,10 @@ def update_chat(c: Conn, chat_id: str, fields: dict[str, Any]) -> dict[str, Any]
             if not isinstance(value, dict):
                 raise Invalid("sampling must be an object")
             value = _dump(value)
+        elif key == "servers":
+            if value is not None and not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
+                raise Invalid("servers must be a list of names")
+            value = None if value is None else _dump(value)
         elif key == "pinned":
             value = int(bool(value))
         elif key == "title":
@@ -242,6 +277,15 @@ def activate(c: Conn, message_id: str) -> str:
     return message["chat_id"]
 
 
+def settle(parts: list[dict]) -> list[dict]:
+    """Closes tool calls that were waiting or running when a reply ended."""
+    return [
+        {**p, "status": "cancelled", "result": "This call was stopped before it finished."}
+        if p["type"] == "tool" and p["status"] in ("waiting", "approval", "running") else p
+        for p in parts
+    ]
+
+
 def edit_texts(message: dict[str, Any], texts: dict[str, str]) -> list[dict]:
     parts = [dict(p) for p in message["parts"]]
     for index, text in texts.items():
@@ -286,11 +330,11 @@ def branch_chat(c: Conn, message_id: str) -> dict[str, Any]:
         raise NotFound("Message not found")
     source = get_chat(c, path[0]["chat_id"])
     title = source["title"] if source["title"].endswith("(branch)") else f"{source['title']} (branch)"
-    chat = create_chat(c, title=title, **{k: source[k] for k in ("system_prompt", "model", "ui_mode", "sampling")})
+    chat = create_chat(c, title=title, **{k: source[k] for k in ("system_prompt", "model", "ui_mode", "sampling", "servers")})
     parent = None
     for old in path:
         status = "stopped" if old["status"] == "streaming" else old["status"]
-        copy = add_message(c, chat["id"], parent, old["role"], old["parts"], status=status, model=old["model"])
+        copy = add_message(c, chat["id"], parent, old["role"], settle(old["parts"]), status=status, model=old["model"])
         update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"])
         parent = copy["id"]
     return get_chat(c, chat["id"])
@@ -298,4 +342,6 @@ def branch_chat(c: Conn, message_id: str) -> dict[str, Any]:
 
 def mark_interrupted(c: Conn) -> int:
     """After a restart nothing can still be streaming. The saved text is kept."""
+    for row in c.execute("SELECT id, parts FROM messages WHERE status = 'streaming'").fetchall():
+        c.execute("UPDATE messages SET parts = ? WHERE id = ?", (_dump(settle(json.loads(row["parts"]))), row["id"]))
     return c.execute("UPDATE messages SET status = 'interrupted' WHERE status = 'streaming'").rowcount

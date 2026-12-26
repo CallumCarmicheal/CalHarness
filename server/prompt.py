@@ -11,7 +11,7 @@ from .llm import SAMPLING_KEYS
 def assistant_messages(parts: list[dict]) -> list[dict[str, Any]]:
     """One stored reply can hold several model turns. Reasoning is never sent back."""
     out: list[dict[str, Any]] = []
-    text, calls, results = "", [], []
+    text, calls, results, step = "", [], [], None
 
     def flush() -> None:
         nonlocal text, calls, results
@@ -29,12 +29,14 @@ def assistant_messages(parts: list[dict]) -> list[dict[str, Any]]:
                 flush()
             text += part["text"]
         elif part["type"] == "tool":
+            if calls and part.get("step") != step:
+                flush()  # The model saw the earlier results before it made this call.
+            step = part.get("step")
             calls.append({
                 "id": part["call_id"], "type": "function",
                 "function": {"name": part["name"], "arguments": json.dumps(part.get("args") or {}, ensure_ascii=False)},
             })
-            result = part.get("result")
-            content = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
+            content = part.get("result") or "This call did not finish."
             results.append({"role": "tool", "tool_call_id": part["call_id"], "content": content})
     flush()
     return out

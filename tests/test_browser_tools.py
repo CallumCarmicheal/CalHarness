@@ -1,0 +1,102 @@
+"""Tool cards, approvals and the Tools dialog in a real browser."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from playwright.sync_api import expect
+
+from .test_browser import SHOTS, browser, finished, last, page, say  # noqa: F401  (fixtures)
+from .tool_helpers import SECRET, add, allow, config
+
+
+@pytest.fixture
+def tools(client, page):
+    add(client, fake=config())
+    client.wait_server("fake")
+    return page
+
+
+def test_approval_card_survives_reload_and_runs(tools, client):
+    page = tools
+    say(page, 'call fake__echo {"text": "hi <b>there</b>"} >> fake__echo {"text": "again"} >> fake__fail {"reason": "no luck"}')
+    card = page.get_by_role("region", name="Allow echo?")
+    expect(card).to_contain_text("hi <b>there</b>")
+    page.screenshot(path=SHOTS / "approval-light.png")
+    expect(page.get_by_role("img", name="Needs your answer")).to_be_visible()
+    page.reload()
+    card.get_by_role("button", name="Always allow").click()
+    page.get_by_role("region", name="Allow fail?").get_by_role("button", name="Deny").click()
+    finished(page, "Tool said: echo: hi <b>there</b> | echo: again | The user did not allow this call.")
+    done = last(page).locator("details.tool-card")
+    expect(done).to_have_count(3)
+    expect(done.nth(2)).to_contain_text("Not allowed")
+    done.first.locator("summary").click()
+    expect(done.first).to_contain_text("From fake")
+    page.emulate_media(color_scheme="dark")
+    page.screenshot(path=SHOTS / "tools-dark.png")
+
+
+def test_images_cut_results_and_stop(tools, client):
+    page = tools
+    allow(client, "picture", "big", "slow")
+    client.call("PATCH", "/api/settings", {"tool_result_limit": 1000})
+    say(page, 'call fake__picture {} >> fake__big {"length": 5000}')
+    finished(page, "Tool said:")
+    assert last(page).locator(".tool-image").evaluate("e => e.naturalWidth") == 120
+    expect(last(page)).to_contain_text("it had 5,000 characters")
+    page.screenshot(path=SHOTS / "tool-image.png")
+    say(page, 'call fake__slow {"seconds": 60}')
+    expect(last(page)).to_contain_text("Running…")
+    page.keyboard.press("Escape")
+    finished(page, "You stopped this reply.")
+    expect(last(page).locator(".tool-state")).to_have_text("Stopped")
+
+
+def test_servers_can_be_managed(page, client):
+    page.get_by_role("button", name="Tools", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Tools")
+    dialog.get_by_role("button", name="Add a server").click()
+    dialog.get_by_label("Paste the server's JSON").fill(json.dumps({"mcpServers": {"fake": config(), "bad": {"command": "no-such-program"}}}))
+    dialog.get_by_role("button", name="Add", exact=True).click()
+    fake, bad = dialog.locator("[data-server=fake]"), dialog.locator("[data-server=bad]")
+    expect(fake.locator("summary").first).to_contain_text("Ready", timeout=20000)
+    expect(bad.locator("summary").first).to_contain_text("Trying again")
+    fake.locator("summary").first.click()
+    fake.get_by_label("Permission for echo").select_option("allow")
+    expect(fake.get_by_label("Permission for echo")).to_have_value("allow")
+    fake.get_by_text("Configuration").click()
+    box = fake.get_by_label("Configuration of fake")
+    assert SECRET not in box.input_value() and "••••••" in box.input_value()
+    fake.get_by_text("Error output").click()
+    assert SECRET not in page.content()
+    page.screenshot(path=SHOTS / "servers.png")
+    # Typing is not lost when the list refreshes.
+    box.fill(box.input_value() + " ")
+    page.wait_for_timeout(2500)
+    assert box.input_value().endswith(" ")
+    fake.get_by_role("button", name="Turn off").click()
+    expect(fake.locator("summary").first).to_contain_text("Off")
+    bad.locator("summary").first.click()
+    bad.get_by_role("button", name="Remove").click()
+    page.get_by_role("dialog", name="Remove bad?").get_by_role("button", name="Remove").click()
+    expect(bad).to_have_count(0)
+
+
+def test_tools_for_one_chat(tools, client, requests):
+    page = tools
+    say(page, "hello")
+    finished(page, "You said: hello")
+    assert "tools" in requests[-1]
+    page.get_by_role("button", name="What the model sees").click()
+    expect(page.get_by_role("dialog")).to_contain_text("7 tools")
+    page.screenshot(path=SHOTS / "context-tools.png")
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Chat settings").click()
+    page.get_by_label("Use the default ones").uncheck()
+    page.get_by_label("fake", exact=True).uncheck()
+    page.get_by_role("button", name="Save").click()
+    say(page, "hello again")
+    finished(page, "You said: hello again")
+    assert "tools" not in requests[-1]

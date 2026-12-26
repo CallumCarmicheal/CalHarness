@@ -10,7 +10,7 @@ export function ContextDialog({ chatId, model, onClose }: { chatId: string; mode
   const [seen, setSeen] = useState<ChatContext | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { api<ChatContext>("GET", `/chats/${chatId}/context`).then(setSeen, (e: Error) => setError(e.message)); }, [chatId]);
-  const total = seen ? seen.sections.reduce((n, s) => n + s.tokens, seen.message_tokens) : 0;
+  const total = seen ? seen.sections.reduce((n, s) => n + s.tokens, seen.message_tokens + seen.tool_tokens) : 0;
   return (
     <Dialog title="What the model sees" onClose={onClose} wide>
       {error && <p className="outcome error">{error}</p>}
@@ -25,7 +25,13 @@ export function ContextDialog({ chatId, model, onClose }: { chatId: string; mode
           {seen.sections.map((s) => (
             <details key={s.id}><summary>{s.title}<span>~{count(s.tokens)}</span></summary><pre tabIndex={0}>{s.text}</pre></details>
           ))}
-          {!seen.sections.length && <p className="hint">Nothing. The model gets only the chat.</p>}
+          {seen.tools.length > 0 && (
+            <details>
+              <summary>{seen.tools.length} {seen.tools.length === 1 ? "tool" : "tools"}<span>~{count(seen.tool_tokens)}</span></summary>
+              {seen.tools.map((t) => <div key={t.function.name}><strong>{t.function.name}</strong><pre tabIndex={0}>{JSON.stringify(t.function, null, 1)}</pre></div>)}
+            </details>
+          )}
+          {!seen.sections.length && !seen.tools.length && <p className="hint">Nothing. The model gets only the chat.</p>}
           <h3>The chat</h3>
           <p className="hint">Reasoning is never sent back. Blocks marked context are added by CalHarness or by a button you pressed.</p>
           <details>

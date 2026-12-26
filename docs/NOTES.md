@@ -60,3 +60,13 @@
 - The app judges the first 80 characters. The check script must judge the same way, step by step;
   judging the whole output at once hides restarts.
 - A restart can hide behind a preamble ("Certainly! ..."), so the opening is searched for too.
+
+## MCP (mcp 2.4.1)
+
+- `Client` does not say when a server goes away. `watched()` in `mcp_host.py` wraps the transport to notice.
+  Over HTTP a lost server only shows at the next call, which then starts a reconnect.
+- A server's stderr must be a real file handle, so it is a pipe read by a thread. Kept in memory only, with
+  the values from `mcp.json` hidden.
+- The SDK finds `.cmd` launchers and ends whole process trees on Windows by itself.
+- Servers built on this SDK hide the text of ordinary exceptions ("Error executing tool x"). The model sees no more.
+- LM Studio keeps its own list in `~/.lmstudio/mcp.json`.

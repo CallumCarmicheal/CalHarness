@@ -34,6 +34,7 @@ MARKDOWN = (
     "| Model | Price |\n|---|---:|\n| Alpha | 999 |\n| Beta | 1249 |\n\n"
     "```python\ndef total(prices):\n    return sum(prices)\n```\n\n- First point\n- Second point\n"
 )
+AUTH: list[str | None] = []  # The Authorization header of each request.
 OPENUI = {
     "laptops": """Here are three laptops.
 
@@ -124,8 +125,21 @@ def chunk(delta: dict, finish=None) -> str:
     return "data: " + json.dumps({"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n"
 
 
+async def tool_calls(calls: list[str]):
+    yield chunk({"role": "assistant"})
+    for index, call in enumerate(calls):
+        name, _, arguments = call.partition(" ")
+        yield chunk({"tool_calls": [{"index": index, "id": "same-id", "type": "function", "function": {"name": name, "arguments": ""}}]})
+        for i in range(0, len(arguments), 7):
+            yield chunk({"tool_calls": [{"index": index, "function": {"arguments": arguments[i:i + 7]}}]})
+    yield chunk({}, "tool_calls")
+    yield "data: " + json.dumps({"choices": [], "usage": {"prompt_tokens": 42, "completion_tokens": 9}}) + "\n\n"
+    yield "data: [DONE]\n\n"
+
+
 async def completions(request: Request):
     body = await request.json()
+    AUTH.append(request.headers.get("authorization"))
     request.app.state.requests.append(body)
     messages, model = body["messages"], body["model"]
     prompt, full = full_reply(messages)
@@ -135,6 +149,16 @@ async def completions(request: Request):
         return JSONResponse({"error": {"message": "No models loaded. Please load a model."}}, status_code=404)
     if "too long" in prompt:
         return JSONResponse({"error": {"message": "The number of tokens exceeds the context length"}}, status_code=400)
+
+    if prompt.startswith("call "):
+        # "call name {json}". Use " ;; " between calls made together and " >> " between steps. "call loop ..." never ends.
+        after = messages[max(i for i, m in enumerate(messages) if m["role"] == "user") + 1:]
+        done = sum(1 for m in after if m.get("tool_calls"))
+        spec = prompt.removeprefix("call ")
+        steps = [spec.removeprefix("loop ")] * (done + 1) if spec.startswith("loop ") else spec.split(" >> ")
+        if done < len(steps):
+            return StreamingResponse(tool_calls(steps[done].split(" ;; ")), media_type="text/event-stream")
+        full = "Tool said: " + " | ".join(m["content"] for m in after if m["role"] == "tool")
 
     partial = None
     if last["role"] == "assistant":

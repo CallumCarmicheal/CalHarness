@@ -21,6 +21,14 @@ class Config:
     def db_path(self) -> Path:
         return self.data_dir / "chat.db"
 
+    @property
+    def mcp_path(self) -> Path:
+        return self.data_dir / "mcp.json"
+
+    @property
+    def media_dir(self) -> Path:
+        return self.data_dir / "media"
+
 
 DEFAULT_SETTINGS = {
     "lmstudio_url": "http://localhost:1234/v1",
@@ -32,4 +40,8 @@ DEFAULT_SETTINGS = {
     "continue_mode": "auto",
     "load_remote_images": True,
     "image_folders": [pictures_folder()],
+    "lmstudio_token": "",
+    "max_steps": 20,
+    "tool_timeout": 120,
+    "tool_result_limit": 30000,
 }

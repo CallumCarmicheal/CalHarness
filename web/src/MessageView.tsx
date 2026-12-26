@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { Reply } from "./Reply";
 import { plainText } from "./tree";
 import type { Message, Model, TextPart } from "./types";
+import { ToolCard } from "./ToolCard";
 import { CopyButton, IconButton, Menu } from "./ui";
 
 export type MessageActions = {
@@ -13,6 +14,7 @@ export type MessageActions = {
   branch: (m: Message) => void;
   remove: (m: Message) => void;
   setEditing: (id: string | null) => void;
+  decide: (chatId: string, callId: string, decision: string) => Promise<boolean>;
   send: (text: string, context?: string) => Promise<boolean>;
   openLink: (url: string) => void;
   notify: (text: string) => void;
@@ -79,6 +81,10 @@ function Reasoning({ text, live }: { text: string; live: boolean }) {
   );
 }
 
+const WAITING: Record<NonNullable<Message["phase"]>, string> = {
+  waiting: "Waiting for the model…", thinking: "Thinking…", calling: "Preparing a tool call…", writing: "", approval: "", tool: "",
+};
+
 function Outcome({ message }: { message: Message }) {
   const [code, detail] = message.error ? [message.error.split(": ", 1)[0], message.error.slice(message.error.indexOf(": ") + 2)] : [];
   if (message.status === "error") {
@@ -89,10 +95,11 @@ function Outcome({ message }: { message: Message }) {
       </div>
     );
   }
-  const empty = !plainText(message);
+  const empty = !plainText(message) && !message.parts.some((p) => p.type === "tool");
   if (message.status === "stopped") return <div className="outcome">{empty ? "Stopped before any text was written." : "You stopped this reply."}</div>;
   if (message.status === "interrupted") return <div className="outcome">CalHarness closed during this reply. The text so far was kept.</div>;
   if (message.status === "done" && message.usage?.finish_reason === "length") return <div className="outcome">This reply reached the token limit.</div>;
+  if (message.usage?.finish_reason === "max_steps") return <div className="outcome">Stopped at the limit for tool steps in one reply. Continue gives it more.</div>;
   if (message.status === "done" && empty) return <div className="outcome">The model returned an empty reply.</div>;
   return null;
 }
@@ -122,11 +129,12 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
             if (part.type === "reasoning") return <Reasoning key={i} text={part.text} live={live && i === lastPart} />;
             if (part.type === "context" && !part.at)
               return <details key={i} className="reasoning"><summary>Sent with the button</summary><div>{part.text}</div></details>;
+            if (part.type === "tool") return <ToolCard key={i} part={part} onDecide={(call, decision) => actions.decide(message.chat_id, call, decision)} />;
             if (part.type !== "text") return null;
             return mine ? <div key={i} className="plain">{part.text}</div> : <Reply key={i} message={message} index={i} text={part.text} actions={actions} />;
           })}
-          {live && message.phase !== "writing" && (
-            <div className="waiting" role="status">{message.phase === "thinking" ? "Thinking…" : "Waiting for the model…"}</div>
+          {live && (
+            <div className="waiting" role="status">{WAITING[message.phase ?? "waiting"]}</div>
           )}
           {!live && !mine && <Outcome message={message} />}
         </div>

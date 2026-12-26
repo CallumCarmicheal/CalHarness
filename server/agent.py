@@ -5,14 +5,19 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import uuid
 from collections import defaultdict
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
-from . import context, store
+from . import context, media, store
 from .continuation import instruction, judge
 from .db import Database
 from .llm import LLMError, LMStudio
-from .prompt import build_messages, sampling_params
+from .prompt import assistant_messages, build_messages, sampling_params
+from .sources import Sources
+from .tools import Toolbox, ToolError, cut, parse_args
 
 log = logging.getLogger("calharness")
 SAVE_INTERVAL = 0.5
@@ -35,6 +40,34 @@ class Run:
         self.task: asyncio.Task | None = None
         self.stopping = False
         self.saved_at = 0.0
+        self.approvals: dict[str, asyncio.Future[bool]] = {}  # By call id.
+
+
+@dataclass
+class Request:
+    """Everything needed to ask the model, again and again while it uses tools."""
+
+    url: str
+    body: dict[str, Any]
+    history: list[dict[str, Any]]
+    toolbox: Toolbox
+    settings: dict[str, Any]
+
+
+class ToolCalls:
+    """Puts tool calls together from their fragments."""
+
+    def __init__(self) -> None:
+        self.calls: dict[int, dict[str, str]] = {}
+
+    def add(self, delta: dict[str, Any]) -> None:
+        call = self.calls.setdefault(delta.get("index") or 0, {"name": "", "arguments": ""})
+        function = delta.get("function") or {}
+        call["name"] += function.get("name") or ""
+        call["arguments"] += function.get("arguments") or ""
+
+    def finished(self) -> list[dict[str, str]]:
+        return [call for _, call in sorted(self.calls.items()) if call["name"]]
 
 
 class Stats:
@@ -65,9 +98,9 @@ class Stats:
 
 
 class Agent:
-    def __init__(self, db: Database, llm: LMStudio):
-        self.db = db
-        self.llm = llm
+    def __init__(self, db: Database, llm: LMStudio, sources: Sources, media_dir: Path):
+        self.db, self.llm, self.sources, self.media_dir = db, llm, sources, media_dir
+        self.context_lengths: dict[str, int] = {}  # Last known, by model.
         self.runs: dict[str, Run] = {}
         self.locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.subscribers: defaultdict[str, set[asyncio.Queue]] = defaultdict(set)
@@ -209,17 +242,26 @@ class Agent:
             run.saved_at = time.monotonic()
             await self.db.run(store.update_message, run.message_id, parts=run.parts)
 
-    async def _context(self, run: Run, message: dict[str, Any]) -> tuple[str, dict[str, Any], list[dict]]:
-        """Server URL, request settings and the messages before this reply."""
+    async def toolbox(self, settings: dict[str, Any], chat: dict[str, Any], model: str) -> Toolbox:
+        def read(c):
+            return store.server_options(c), store.permissions(c)
 
+        options, permissions = await self.db.run(read)
+        chosen = self.sources.for_chat(options, chat)
+        if chosen and model not in self.context_lengths:
+            try:
+                models = await self.llm.models(settings["lmstudio_url"])
+                self.context_lengths.update({m["id"]: m["context_length"] for m in models if m["context_length"]})
+            except LLMError:
+                pass  # The request itself will report it.
+        denied = {key for key, policy in permissions.items() if policy == "deny"}
+        return Toolbox(chosen, denied, self.context_lengths.get(model))
+
+    async def _context(self, run: Run, message: dict[str, Any]) -> Request:
         def read(c):
             return store.get_settings(c), store.get_chat(c, message["chat_id"]), store.path_to(c, message["parent_id"])
 
         settings, chat, path = await self.db.run(read)
-        sections = context.baseline(context.Source(settings, chat))
-        sent = await self.db.run(store.swap_baseline, chat["id"], context.fingerprint(sections))
-        if sent is not None and any(m["role"] == "assistant" for m in path):
-            run.context_changed = context.changed_sections(sent, sections) or run.context_changed
         model = message["model"] or chat["model"] or settings["default_model"]
         if not model:
             loaded = [m for m in await self.llm.models(settings["lmstudio_url"]) if m["loaded"] is not False]
@@ -229,30 +271,164 @@ class Agent:
         if model != message["model"]:
             message["model"] = model
             await self.db.run(store.update_message, message["id"], model=model)
+        toolbox = await self.toolbox(settings, chat, model)
+        sections, definitions = context.baseline(context.Source(settings, chat, toolbox)), toolbox.definitions()
+        new = context.fingerprint(sections, definitions)
+        sent = await self.db.run(store.swap_baseline, chat["id"], new)
+        if sent is not None and any(m["role"] == "assistant" for m in path):
+            run.context_changed = context.changed_sections(sent, new) or run.context_changed
         body = {"model": model, **sampling_params(chat["sampling"])}
-        return settings["lmstudio_url"], body, build_messages(path, context.system_text(sections), settings["turn_context"])
+        if definitions:
+            body["tools"] = definitions
+        history = build_messages(path, context.system_text(sections), settings["turn_context"])
+        return Request(settings["lmstudio_url"], body, history, toolbox, settings)
 
     async def _reply(self, run: Run, message: dict[str, Any]) -> dict[str, Any]:
-        url, body, history = await self._context(run, message)
-        stats, finish = Stats(), None
+        return await self._steps(run, await self._context(run, message))
+
+    async def _steps(self, run: Run, request: Request, used: int = 0) -> dict[str, Any]:
+        """Ask the model, run the tools it calls, and ask again until it answers."""
+        while used < request.settings["max_steps"]:
+            calls = await self._turn(run, request)
+            if not calls:
+                return {"status": "done", "error": None}
+            await self._run_calls(run, request, calls)
+            used += 1
+        run.usage["finish_reason"] = "max_steps"
+        return {"status": "done", "error": None}
+
+    async def _turn(self, run: Run, request: Request) -> list[dict[str, str]]:
+        await self._set_phase(run, "waiting")
+        messages = request.history + assistant_messages(run.parts)
+        first = len(run.parts)
+        stats, finish, calls = Stats(), None, ToolCalls()
         try:
-            async for kind, value in self.llm.stream(url, {**body, "messages": history}):
+            async for kind, value in self.llm.stream(request.url, {**request.body, "messages": messages}):
                 if kind in ("text", "reasoning"):
                     stats.tick()
                     await self._set_phase(run, "writing" if kind == "text" else "thinking")
                     self._append(run, kind, value)
                     await self._save(run)
                 elif kind == "retag":
-                    for part in run.parts:
+                    for part in run.parts[first:]:
                         part["type"] = "reasoning"
                     await self.publish_state(run.chat_id)
+                elif kind == "tool":
+                    stats.tick()
+                    calls.add(value)
+                    await self._set_phase(run, "calling")
                 elif kind == "usage":
                     stats.reported = value
                 elif kind == "finish":
                     finish = value
         finally:
-            run.usage = stats.result({}, finish)
-        return {"status": "done", "error": None}
+            run.usage = stats.result(run.usage, finish)
+        return calls.finished()
+
+    # --- tools ------------------------------------------------------------
+
+    async def _show(self, run: Run, part: dict[str, Any]) -> None:
+        index = next(i for i, p in enumerate(run.parts) if p is part)
+        self.publish(run.chat_id, {"type": "part", "message_id": run.message_id, "index": index, "part": dict(part)})
+        run.saved_at = time.monotonic()
+        await self.db.run(store.update_message, run.message_id, parts=run.parts)
+
+    def _part(self, toolbox: Toolbox, call: dict[str, str], step: int) -> dict[str, Any]:
+        """What is stored and shown for a call. `args` is what the model sent, `input` what the tool gets."""
+        part: dict[str, Any] = {
+            "type": "tool", "call_id": uuid.uuid4().hex[:12], "name": call["name"], "step": step, "args": {}, "status": "waiting",
+        }
+        try:
+            part["args"] = parse_args(call["arguments"])
+            if call["name"] == "describe_tools" and toolbox.on_demand:
+                part.update(server="", tool="describe_tools", result=toolbox.describe(part["args"].get("names")), status="done")
+            else:
+                tool, given = toolbox.resolve(call["name"], part["args"])
+                part.update(server=tool.source, tool=tool.name, input=given)
+        except ToolError as error:
+            part.update(status="error", result=f"Error: {error}")
+            if not part["args"] and call["arguments"].strip():
+                part["raw"] = call["arguments"][:2000]
+        return part
+
+    async def _run_calls(self, run: Run, request: Request, calls: list[dict[str, str]]) -> None:
+        step = 1 + max((p["step"] for p in run.parts if p["type"] == "tool"), default=0)
+        parts = [self._part(request.toolbox, call, step) for call in calls]
+        policies = await self.db.run(store.permissions)
+        for part in parts:
+            if part["status"] == "waiting" and policies.get((part["server"], part["tool"])) != "allow":
+                # Only the user's own choice counts here, whatever the server says about its tools.
+                part["status"] = "approval"
+                run.approvals[part["call_id"]] = asyncio.get_running_loop().create_future()
+            run.parts.append(part)
+            await self._show(run, part)
+        try:
+            for part in parts:
+                if part["status"] == "approval":
+                    await self._set_phase(run, "approval")
+                    if not await run.approvals[part["call_id"]]:
+                        part.update(status="denied", result="The user did not allow this call.")
+                        await self._show(run, part)
+                        continue
+                if part["status"] in ("approval", "waiting"):
+                    await self._set_phase(run, "tool")
+                    await self._run_call(run, request, part)
+        except asyncio.CancelledError:
+            run.parts[:] = store.settle(run.parts)
+            raise
+        finally:
+            run.approvals.clear()
+
+    async def _run_call(self, run: Run, request: Request, part: dict[str, Any]) -> None:
+        part["status"] = "running"
+        await self._show(run, part)
+        started, seconds = time.monotonic(), request.settings["tool_timeout"]
+        try:
+            source = self.sources.get(part["server"])
+            if not source:
+                raise ToolError(f"The server {part['server']} was turned off.")
+            async with asyncio.timeout(seconds):
+                result = await source.call(part["tool"], part["input"])
+            texts, images = [result.text] if result.text.strip() else [], []
+            for data, kind in result.images:
+                url = await asyncio.to_thread(media.save, self.media_dir, data, kind)
+                images.append(url) if url else None
+                texts.append(f"[Image shown to the user. Its address for an openui-lang block: {url}]" if url else f"[an image that cannot be shown: {kind}]")
+            text, status = "\n\n".join(texts) or "(no output)", "error" if result.error else "done"
+            if images:
+                part["images"] = images
+        except TimeoutError:
+            text, status = f"Error: The tool did not finish within {seconds} seconds and was stopped.", "error"
+        except ToolError as error:
+            text, status = f"Error: {error}", "error"
+        except Exception:
+            log.exception("A tool failed")
+            text, status = "Error: The tool failed inside CalHarness.", "error"
+        part["result"], full = cut(text, request.settings["tool_result_limit"])
+        if full:
+            part["full_length"] = full
+        part.update(status=status, seconds=round(time.monotonic() - started, 1))
+        await self._show(run, part)
+
+    def needs_answer(self, chat_id: str) -> bool:
+        run = self.runs.get(chat_id)
+        return bool(run) and any(not a.done() for a in run.approvals.values())
+
+    async def decide(self, chat_id: str, call_id: str, decision: str) -> None:
+        """The user's answer to an approval card."""
+        run = self.runs.get(chat_id)
+        waiting = run.approvals.get(call_id) if run else None
+        if not run or not waiting or waiting.done():
+            raise store.Invalid("This call is no longer waiting for an answer")
+        part = next(p for p in run.parts if p.get("call_id") == call_id)
+        answered = {call_id}
+        if decision == "always":
+            await self.db.run(store.set_permission, part["server"], part["tool"], "allow")
+            answered |= {p["call_id"] for p in run.parts if p["type"] == "tool"
+                         and (p.get("server"), p.get("tool")) == (part["server"], part["tool"])}
+        for id in answered & run.approvals.keys():
+            if not run.approvals[id].done():
+                run.approvals[id].set_result(decision != "deny")
 
     # --- continue ---------------------------------------------------------
 
@@ -260,9 +436,10 @@ class Agent:
         undo = {k: message[k] for k in ("parts", "status", "error", "usage")}
         parts = message["parts"]
         if not parts or parts[-1]["type"] != "text" or not parts[-1]["text"].strip():
-            # Nothing was written yet, so there is no text to join. Write the reply in place.
+            # There is no text to join, so go on from the last tool result, or from the start.
             await self.db.run(store.update_message, run.message_id, undo=undo)
-            run.parts = [p for p in run.parts if p["type"] == "tool"]
+            last_tool = max((i for i, p in enumerate(run.parts) if p["type"] == "tool"), default=-1)
+            run.parts = store.settle(run.parts[:last_tool + 1])
             await self.publish_state(run.chat_id)
             return await self._reply(run, message)
 
@@ -286,13 +463,13 @@ class Agent:
 
     async def _try_continue(self, run: Run, message: dict, method: str, undo: dict) -> dict[str, Any] | None:
         """Returns the outcome, or None when this method did not produce a continuation."""
-        url, body, history = await self._context(run, message)
-        history += build_messages([message], "")
+        request = await self._context(run, message)
+        history = request.history + build_messages([message], "")
         if method == "instruction":
             history.append({"role": "user", "content": instruction(message["parts"][-1]["text"])})
         old = message["parts"][-1]["text"]
         held, accepted = "", False
-        stats, finish = Stats(), None
+        stats, finish, calls = Stats(), None, ToolCalls()
 
         async def accept(text: str) -> None:
             nonlocal accepted
@@ -304,7 +481,7 @@ class Agent:
                 self._append(run, "text", text)
                 await self._save(run)
 
-        stream = self.llm.stream(url, {**body, "messages": history})
+        stream = self.llm.stream(request.url, {**request.body, "messages": history})
         try:
             async for kind, value in stream:
                 if kind == "text":
@@ -325,10 +502,14 @@ class Agent:
                         await self._set_phase(run, "thinking")
                 elif kind == "retag":
                     held = "" if not accepted else held
+                elif kind == "tool":
+                    calls.add(value)
                 elif kind == "usage":
                     stats.reported = value
                 elif kind == "finish":
                     finish = value
+            if calls.finished() and not accepted and not held.strip():
+                await accept("")
             if not accepted:
                 verdict = judge(old, held, final=True, replay_ok=method == "instruction")
                 if verdict.kind != "ok":
@@ -338,4 +519,7 @@ class Agent:
             await stream.aclose()
             if accepted:
                 run.usage = stats.result(message["usage"] or {}, finish)
-        return {"status": "done", "error": None}
+        if not calls.finished():
+            return {"status": "done", "error": None}
+        await self._run_calls(run, request, calls.finished())
+        return await self._steps(run, request, used=1)

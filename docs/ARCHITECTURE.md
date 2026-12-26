@@ -6,13 +6,23 @@ The user left the language open. Python was chosen because it is on their PATH a
 not, so running the app needs nothing new. The venv with `mcp` is about 69 MB (limit 100).
 Node is build-only: pnpm downloads the pinned version named in `web/package.json`.
 
-## Tool providers (extension point)
+## Tools (extension point)
 
-The agent loop never talks to MCP directly. It asks a registry of providers, each of which
-lists tools and runs a call. MCP servers are one provider; built-in tools are another.
-File reading or command tools later mean adding a provider, not changing the loop.
-Permissions, timeouts, result caps and approval cards sit above providers, so every tool
-gets them.
+The agent loop never talks to MCP. It asks *sources*, which list tools and run calls:
+
+- `server/tools.py`: the `Source` protocol, API names, and `Toolbox`, which is what one chat can use.
+- `server/builtin.py`: sources that are part of the app. **To add file reading or commands, write a class with
+  `id`, `title`, `tools()`, `notes()` and `call()` and list it in `server/sources.py`.** Nothing else changes.
+- `server/mcp_host.py`: one source per MCP server, each in its own task with its own restarts.
+- `server/mcp_config.py`: reads and writes `data/mcp.json`, masks its secrets and puts them back on save.
+
+Permissions, timeouts, result caps and approval cards live in `server/agent.py`, above all sources. A tool a
+source raises `ToolError` for is reported to the model. Images from tools are saved in `data/media`, named by
+content hash, so messages hold only an address.
+
+A tool call is a message part: `args` is what the model sent (and is sent back as such), `input` is what the
+real tool gets; they differ for `use_tool`. `step` groups calls made together. The app makes its own call ids,
+since servers may repeat theirs. Tools set to Never are not offered to the model at all.
 
 ## Local images
 

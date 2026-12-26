@@ -57,6 +57,7 @@ button.danger:hover { background: var(--danger); filter: brightness(1.08); }
 .pin-mark { display: grid; padding-right: 8px; color: var(--accent); }
 .icon-button.pinned { color: var(--accent); }
 .running-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.running-dot.asks { background: var(--danger); }
 .settings-link { text-align: left; border: 0; background: none; }
 
 main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
@@ -127,6 +128,34 @@ main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .reasoning summary { cursor: pointer; width: fit-content; }
 .reasoning > div { margin-top: 6px; padding: 10px 14px; border-radius: 8px; background: var(--side); white-space: pre-wrap; max-height: 380px; overflow-y: auto; }
 .waiting { color: var(--muted); }
+.waiting:empty { display: none; }
+.tool-card { margin-bottom: 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+.tool-card > summary { display: flex; gap: 10px; padding: 6px 12px; cursor: pointer; }
+.tool-card > summary:hover { background: var(--hover); border-radius: 7px; }
+.tool-card .brief { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.tool-state { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.failed { color: var(--danger); }
+.tool-card > div:not(.editor-buttons) { padding: 2px 12px 12px; }
+.tool-card h4 { margin: 8px 0 4px; font-size: 13px; }
+.tool-card p { margin: 0; }
+.tool-card pre, .servers pre { margin: 0; padding: 8px 12px; max-height: 340px; overflow: auto; border-radius: 6px; background: var(--side); font: 13px/1.5 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-card.approval { display: grid; gap: 10px; padding: 12px 14px; border-color: var(--accent); }
+.tool-image { display: block; max-width: 100%; max-height: 420px; margin: 0 0 10px; border-radius: 8px; }
+
+.servers { display: grid; gap: 10px; }
+.servers p { margin: 0; }
+.server { border: 1px solid var(--line); border-radius: 8px; }
+.server > summary { display: flex; gap: 14px; padding: 8px 14px; cursor: pointer; }
+.server > summary .amount { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.server > div { display: grid; gap: 12px; padding: 4px 14px 14px; }
+.server details > summary { cursor: pointer; width: fit-content; margin-bottom: 6px; }
+.servers textarea { width: 100%; font: 13px/1.5 "Cascadia Code", Consolas, monospace; }
+.tool-list { margin: 0; padding: 0; list-style: none; }
+.tool-list li { display: flex; align-items: center; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); }
+.tool-list li > div { flex: 1; min-width: 0; }
+.tool-list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.add-server { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.found { display: grid; gap: 4px; }
 .outcome { margin-top: 6px; font-size: 14px; color: var(--muted); }
 .outcome.error { color: var(--danger); }
 
@@ -172,6 +201,8 @@ dialog::backdrop { background: rgb(0 0 0 / 0.4); }
 .field { display: grid; gap: 4px; font-size: 14px; }
 .check { display: flex; gap: 9px; align-items: baseline; font-size: 14px; }
 .check small { display: block; }
+fieldset { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+legend { padding: 0 0 4px; font-size: 14px; }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .grid + .hint { margin: -4px 0 0; }
 

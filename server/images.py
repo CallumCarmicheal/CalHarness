@@ -30,7 +30,7 @@ def pictures_folder() -> str:
     return str(Path.home() / "Pictures")
 
 
-def _inside(path: str, folder: str) -> bool:
+def contains(folder: str, path: str) -> bool:
     try:
         return os.path.commonpath([os.path.normcase(path), os.path.normcase(folder)]) == os.path.normcase(folder)
     except ValueError:  # Different drives.
@@ -42,7 +42,7 @@ def find_image(path: str, folders: list[str]) -> tuple[Path, str]:
     path = os.path.normpath(path)
     allowed = [os.path.normpath(f) for f in folders]
     # Compare as text first. Only opening a network path can already send credentials to another machine.
-    if "\0" in path or not os.path.isabs(path) or not any(_inside(path, f) for f in allowed):
+    if "\0" in path or not os.path.isabs(path) or not any(contains(f, path) for f in allowed):
         raise Refused(f"{path} is not in a folder CalHarness may show images from. Add its folder in Settings.")
     kind = TYPES.get(os.path.splitext(path)[1].lower())
     if not kind:
@@ -50,7 +50,7 @@ def find_image(path: str, folders: list[str]) -> tuple[Path, str]:
     try:
         real = Path(path).resolve(strict=True)
         # A link inside the folder may lead out of it.
-        if not any(_inside(str(real), os.path.realpath(f)) for f in allowed):
+        if not any(contains(os.path.realpath(f), str(real)) for f in allowed):
             raise Refused(f"{path} leads to a file outside the allowed folders.")
     except (OSError, ValueError):
         raise Refused(f"There is no file at {path}.")

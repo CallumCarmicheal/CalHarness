@@ -1,7 +1,6 @@
 # What the model is told, and when
 
-Status: agreed 26 Dec 2026. Built: the baseline, turn context and the panel. Tools, MCP notes, per-chat
-servers and On demand come in stage 4. Covers the system prompt, tool definitions, MCP
+Status: agreed and built, 26 Dec 2026. Covers the system prompt, tool definitions, MCP
 knowledge and changing facts such as the date.
 
 ## Why order and stability matter here
@@ -97,7 +96,11 @@ On demand puts one line per tool in the baseline. There are two ways to do the r
   runs one. Nothing before it changes, so there is no reread. The server unwraps it, so approval cards,
   permissions and argument checks see the real tool. Models may make more mistakes this way.
 
-Look up and call suits local models on paper. Compare both on the real model in stage 4 before choosing.
+**Chosen: look up and call.** Measured on the user's model with a 30-tool test server (6,200 tokens of
+definitions), one try per task: a search, and a create call with nested objects, were both right with tools sent
+in full and on demand. On demand cut the prompt from 9,300 to 4,600 tokens and took 15% longer (one more step;
+five chats at once). Load was not built: changing the tool list forces the reread measured above (4.7 s for a
+small chat), and look up and call made no mistakes to fix.
 
 ### 5. Show it
 
@@ -114,7 +117,7 @@ file tools) are new lines there and need no change to the agent loop.
 The baseline is rendered again for each request instead of being stored. The same settings give the same
 bytes, so the effect is the same with less to keep in step. **A section must never contain anything that
 changes by itself.** `chats.baseline` holds only a hash per section, used to tell the user what changed.
-In stage 4 the last known tool list of a disconnected server must be kept, so that an outage changes nothing.
+The last known tool list of each server is kept in the settings table, so an outage changes nothing.
 
 Turn context is a message part, `{"type": "context", "at": seconds, "text": ...}`. The time is repeated after an
 hour or on a new day. A context part without `at` came with a pressed OpenUI button and is always sent.
@@ -123,4 +126,3 @@ hour or on a new day. A context part without `at` came with a pressed OpenUI but
 
 - Stage 3 starts with `context.py`, the baseline, turn context and the panel, because OpenUI is the first
   real section.
-- Stage 4 adds tools, MCP notes, per-chat servers and On demand.

@@ -80,6 +80,16 @@ class Client:
             self.wait(chat_id)
         return message_id
 
+    def servers(self) -> dict[str, dict]:
+        return {s["id"]: s for s in self.call("GET", "/api/servers")["servers"]}
+
+    def wait_server(self, name: str, status: str = "ready") -> dict:
+        deadline = time.time() + 25
+        while (server := self.servers()[name])["status"] != status:
+            assert time.time() < deadline, f"{name} is {server['status']}: {server['error']}\n{server['output']}"
+            time.sleep(0.05)
+        return server
+
     def events(self, chat_id: str, stop):
         with self.http.stream("GET", f"/api/chats/{chat_id}/events") as r:
             for line in r.iter_lines():
@@ -127,6 +137,8 @@ def start_app(tmp_path, fake):
         client = Client(port)
         client.served = served
         client.fake_url = f"http://127.0.0.1:{fake.port}/v1"
+        if not running[:-1]:
+            client.call("PATCH", "/api/servers/images", {"enabled": False})
         client.call("PATCH", "/api/settings", {
             "lmstudio_url": client.fake_url,
             # Most tests check the bare chat. Tests about OpenUI or context turn these on.
