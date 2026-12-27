@@ -563,7 +563,7 @@ class Users:
     async def new_here(self) -> bool:
         """Nothing was set or written yet, so the page starts with the welcome."""
         if self.fresh:
-            self.fresh = await self.db.run(lambda c: not c.execute("SELECT 1 FROM settings WHERE key NOT IN ('library_filled', 'library_made', 'library_facts', 'library_described') AND key NOT LIKE 'server_known:%' UNION ALL SELECT 1 FROM chats LIMIT 1").fetchone())
+            self.fresh = await self.db.run(lambda c: not c.execute("SELECT 1 FROM settings WHERE key NOT IN ('library_filled', 'library_made', 'library_facts', 'library_described', 'cut_off_marked') AND key NOT LIKE 'server_known:%' UNION ALL SELECT 1 FROM chats LIMIT 1").fetchone())
         return self.fresh
 
     @property

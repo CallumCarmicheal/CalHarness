@@ -1642,6 +1642,9 @@ def first_library(c, config: Config) -> None:
     if not store.get_value(c, "library_described"):  # And their prompt is no description.
         library.drop_prompts(c)
         store.put_value(c, "library_described", True)
+    if not store.get_value(c, "cut_off_marked"):
+        store.ask_about_cut_off(c, store.now() - 12 * 3_600_000)
+        store.put_value(c, "cut_off_marked", True)
 
 
 def create_app(config: Config) -> Starlette:

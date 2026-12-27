@@ -6,7 +6,9 @@ import base64
 import io
 import json
 import re
+import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -511,6 +513,21 @@ def test_what_was_waiting_at_a_close_is_made_again(forged, forge, start_app):
     until(lambda: set(old) <= set(forge.app.state.interrupts), 25)
     assert not {r["force_task_id"] for r in forge.app.state.requests[3:]} & {*old, *forge.app.state.interrupts}
     until(lambda: all(e["status"] == "done" for e in app.message(chat, message)["extras"]), 30)
+
+
+def test_what_an_older_version_cut_off_is_offered_once(forged, start_app, tmp_path):
+    chat, message = reply_with(forged, "Here")
+    start(forged, message, "slow a")
+    forged.served.stop()
+    with closing(sqlite3.connect(tmp_path / "chat.db")) as c, c:
+        c.execute("UPDATE messages SET extras = replace(extras, ?, '') WHERE extras IS NOT NULL", (', "closed": true',))
+        assert not c.execute("SELECT 1 FROM messages WHERE extras LIKE '%closed\": true%'").fetchone()
+        c.execute("DELETE FROM settings WHERE key = 'cut_off_marked'")
+    app = start_app()
+    assert len(app.call("GET", "/api/unfinished")["items"]) == 1
+    app.call("POST", "/api/unfinished", {"run": False})
+    app.served.stop()
+    assert start_app().call("GET", "/api/unfinished")["items"] == []
 
 
 def test_what_is_left_is_not_asked_about_again(forged, start_app):

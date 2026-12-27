@@ -470,6 +470,16 @@ def drop_summaries(c: Conn, message_id: str, only: int | None = None) -> None:
     update_message(c, message_id, parts=[{k: v for k, v in p.items() if k not in gone} if only in (None, i) else p for i, p in enumerate(parts)])
 
 
+def ask_about_cut_off(c: Conn, since: int) -> None:
+    """Once, for what a version cut off that did not mark it yet. Older ones than this were seen long ago."""
+    for row in c.execute("SELECT id, extras FROM messages WHERE extras LIKE '%CalHarness closed before this finished.%'").fetchall():
+        extras = json.loads(row["extras"]) or []
+        for e in extras:
+            if e["status"] == "error" and e.get("again") and e["note"] == "CalHarness closed before this finished." and (e.get("started") or 0) >= since:
+                e["closed"] = True
+        c.execute("UPDATE messages SET extras = ? WHERE id = ?", (_dump(extras), row["id"]))
+
+
 def unfinished(c: Conn, chats: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """What was cut off in these chats when CalHarness closed, as long as nobody decided about it. Oldest first."""
     named = {chat["id"]: chat["title"] for chat in chats}
