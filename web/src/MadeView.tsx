@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { Again, DeletePicture, Running } from "./Extras";
+import { Again, DeletePicture, Running, useTellDone } from "./Extras";
 import { Icon } from "./icons";
 import type { Extra, Message } from "./types";
 import { IconButton, Picture } from "./ui";
@@ -38,6 +38,8 @@ export function MadeView({ chat, workspace, path, onGoTo }: { chat: string | nul
     void ask();
     return () => { live = false; clearTimeout(timer); };
   }, [of, limit, stamp, busy]);
+
+  useTellDone(page?.items ?? []);
 
   const pick = (to: "chat" | "all") => { setWanted(to); setLimit(60); localStorage.setItem("made-of", to); };
   const items = page?.items ?? [], running = items.filter((e) => e.status === "running").reverse(), done = items.filter((e) => e.status !== "running");

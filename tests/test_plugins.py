@@ -307,6 +307,16 @@ def test_stopping_hits_only_ones_own_picture(forged, forge):
     assert (done["status"], done["note"], done["stopped"], done["images"], state.interrupts) == ("error", "Stopped.", True, [], [mine])
     assert len(forged.call("GET", f"/api/chats/{chat}")["messages"]) == 2  # No review of nothing.
     stop()  # It is over, so nothing happens.
+    assert "preview" not in done  # Forge had not sent one yet.
+    # With one, the last stays to be looked at, and is no picture for anyone else.
+    begin(forged, message)
+    extra = forged.message(chat, message)["extras"][-1]["id"]
+    while not forged.call("GET", f"/api/messages/{message}/progress").get(extra, {}).get("picture"):
+        time.sleep(0.05)
+    stop()
+    done = settled(forged, chat, message)
+    assert done["images"] == [] and forged.http.get(done["preview"]).content.startswith(b"\x89PNG")
+    state.interrupts.pop()
     # One that waits behind someone else's is given up at once. Theirs goes on, and this one stops when its turn comes.
     state.busy = True
     try:

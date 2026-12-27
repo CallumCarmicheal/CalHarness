@@ -15,12 +15,13 @@ export function SectionNav({ motion, brief = false }: { motion: boolean; /** Onl
   /** Where a click leads. Near the end it cannot come to the top, so it counts until the reader scrolls on their own. */
   const wanted = useRef<{ section: string; part: string } | null>(null);
   const openMenu = useContext(MenuContext);
-  const scroller = () => [...nav.current!.parentElement!.querySelectorAll<HTMLElement>(SCROLLER)].find((e) => !e.parentElement!.closest(SCROLLER)) ?? null;
+  const scroller = () => [...(nav.current?.parentElement?.querySelectorAll<HTMLElement>(SCROLLER) ?? [])].find((e) => !e.parentElement!.closest(SCROLLER)) ?? null;
 
   useEffect(() => {
     let frame = 0;
     const look = () => {
       frame = 0;
+      if (!nav.current) return; // Gone, and not cleaned up yet.
       const root = scroller();
       if (!root) return setStops([]);
       const top = root.getBoundingClientRect().top + 40;
@@ -38,7 +39,7 @@ export function SectionNav({ motion, brief = false }: { motion: boolean; /** Onl
       setAt((old) => (old.section === now.section && old.part === now.part ? old : now));
     };
     const soon = () => { frame ||= requestAnimationFrame(look); };
-    const release = (e: Event) => { if (!nav.current!.contains(e.target as Node)) wanted.current = null; };
+    const release = (e: Event) => { if (!nav.current?.contains(e.target as Node)) wanted.current = null; };
     const area = nav.current!.parentElement!, watch = new MutationObserver(soon);
     look();
     watch.observe(area, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });

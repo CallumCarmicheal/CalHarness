@@ -135,5 +135,9 @@
 - [x] A custom hires fix at an image prompt, and qualities that show the size they make (26 Dec 2026).
 - [x] Lists of our own for checkpoints, VAE, upscalers, samplers, schedule types and detectors in the settings of plugins, with search, folders and "Look again" (27 Dec 2026).
 - [x] A slash and a word is never sent to the model by accident. `/auto` and `/pin` say what they did.
+- [x] A picture that was stopped keeps its last preview, only to look at (27 Dec 2026).
+- [x] A preview opened over the whole window follows Forge until the finished picture, and small pictures can be scaled to the screen (27 Dec 2026).
+- [x] Pictures that were opened on a folded prompt card stay open when the card unfolds (27 Dec 2026).
+- [x] Colours in an image prompt: word by word, whole phrases, green, or none (a setting of Forge, 27 Dec 2026). More words are known.
 - [x] Slash commands are only for this chat and what is being written. What belongs to the app is in the command palette, and typing its name after a slash leads there (27 Dec 2026).
 - [x] User and workspace at the bottom left with one menu, commands for them in the palette, the list of signed-in browsers, and switching user without a password for those who want it (27 Dec 2026).

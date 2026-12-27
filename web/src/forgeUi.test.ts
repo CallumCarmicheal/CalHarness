@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 // @ts-ignore
-import { aboutRuns, changesBetween, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without } from "../../plugins/forge/ui.js";
+import { aboutRuns, cutRuns, changesBetween, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without } from "../../plugins/forge/ui.js";
 
 const TAGS = "1girl, (red hair, long hair:1.2), <lora:ink:0.8>, night sky,\nmasterpiece";
 const PROSE = "A woman in a red coat, seen from behind. She waits at a tram stop at 2.5 degrees.";
@@ -69,6 +69,18 @@ test("words of a prompt say what they are about", () => {
   expect(about("neon signs reflecting on wet pavement")).toEqual(["neon signs: light", "reflecting: light", "wet pavement: place"]);
   expect(about("something else entirely")).toEqual([]);
   for (const text of ["a rain-soaked cyberpunk alley at night", "", "x"]) expect((aboutRuns(text) as { text: string }[]).map((r) => r.text).join("")).toBe(text);
+});
+
+test("whole phrases have one colour", () => {
+  const about = (text: string) => (aboutRuns(text, true) as { text: string; about?: string }[]).filter((r) => r.about).map((r) => `${r.text}: ${r.about}`);
+  expect(about("a vintage 1960s white convertible sports car")).toEqual(["vintage 1960s white convertible sports car: who"]);
+  expect(about("palm trees silhouetted against a golden sunset")).toEqual(["palm trees: place", "silhouetted: light", "golden sunset: light"]);
+  expect(about("the sun low over the ocean casting a warm amber glow across the scene")).toEqual(["sun: light", "ocean: place", "warm amber glow: light"]);
+  expect(about("a woman wearing a long red dress")).toEqual(["woman: who", "wearing: look", "long red dress: look"]);
+  expect(about("woman in rain")).toEqual(["woman: who", "rain: place"]);
+  expect(about("long warm shadows")).toEqual(["long warm shadows: light"]);
+  for (const text of ["a man \"in\" the deep blue sea at night", "", "x"]) expect((aboutRuns(text, true) as { text: string }[]).map((r) => r.text).join("")).toBe(text);
+  expect(cutRuns([{ text: "golden sunset", about: "light" }, { text: " here" }], 7, 15)).toEqual([{ text: "sunset", about: "light" }, { text: " h" }]);
 });
 
 test("sizes and their qualities", () => {

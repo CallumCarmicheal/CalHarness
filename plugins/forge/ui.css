@@ -74,6 +74,11 @@
 .forge-text .is-who { color: color-mix(in oklab, #ec4899 60%, var(--text)); }
 .forge-text .is-look { color: color-mix(in oklab, #f97316 58%, var(--text)); }
 .forge-text .is-place { color: color-mix(in oklab, #22c55e 52%, var(--text)); }
+/* One colour for every tag, and one for those in brackets. */
+.forge-text.by-green > :not(.gap, .break) { color: light-dark(#4d6b0f, rgb(218 246 133)); }
+.forge-text.by-green > .bracket { color: light-dark(#1d4ed8, #60a5fa); }
+.forge-text.by-none > :not(.gap, .break) { color: inherit; }
+.forge-text > [role="button"][aria-pressed="true"]:not(.gap) { color: var(--accent); }
 .forge-text > [aria-pressed="true"] [class^="is-"], .forge-negative .forge-text [class^="is-"] { color: inherit; }
 .forge-text > .break { padding: 0 6px; background: var(--hover); color: var(--muted); font: 600 0.8em/1.6 var(--code-font); }
 .forge-text.tags > .sentence { font-family: var(--font, inherit); font-size: 1.05em; }
@@ -81,7 +86,7 @@
 .forge-prompt ins { text-decoration: underline 2px color-mix(in oklab, var(--accent) 60%, transparent); text-underline-offset: 4px; }
 .forge-prompt > .forge-gone { margin: 0; }
 .forge-negative .forge-text { font-size: inherit; }
-.forge-negative .forge-text > * { color: var(--muted); }
+.forge-negative .forge-text > *:not(.gap, .break) { color: var(--muted); }
 .forge-tools > .hint { align-self: center; margin: 0; }
 .forge-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 0 6px; }
 .forge-tools > .hint { margin-right: 6px; }

@@ -56,7 +56,7 @@ def create_forge() -> Starlette:
         app.state.asked.append(asked := await request.json())
         if (task := asked["id_task"]) != app.state.now:
             return JSONResponse({"active": False, "queued": task in app.state.waiting, "completed": task in app.state.over, "id_live_preview": -1})
-        return JSONResponse({"active": True, "queued": False, "completed": False, "progress": 0.4, "eta": 11.2, "live_preview": "data:image/png;base64," + base64.b64encode(png((9, 9, 9), (64, 40))).decode(), "id_live_preview": 3})
+        return JSONResponse({"active": True, "queued": False, "completed": False, "progress": 0.4, "eta": 11.2, "live_preview": "data:image/png;base64," + base64.b64encode(png((9, 9, len(app.state.asked) * 40 % 250), (64, 40))).decode(), "id_live_preview": 3})
 
     async def interrupt(_: Request) -> JSONResponse:
         app.state.interrupts.append(app.state.now or "someone else")

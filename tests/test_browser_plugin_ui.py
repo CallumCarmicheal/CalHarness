@@ -426,6 +426,20 @@ def test_write_while_the_picture_is_made(page, client, forge_on, forge):
         card.get_by_role("heading", name="Night walk").click()
     expect(card.locator(".forge-body")).to_be_visible()
     expect(card.locator(".collage")).to_have_count(0)  # Folded by hand, they stay folded.
+    # Opened again while the card is folded, they stay open when it unfolds.
+    card.get_by_role("heading", name="Night walk").click()
+    card.get_by_role("button", name="8 pictures").click()
+    expect(card.locator(".collage")).to_be_visible()
+    card.get_by_role("heading", name="Night walk").click()
+    expect(card.locator(".forge-body")).to_be_visible()
+    expect(card.locator(".collage")).to_be_visible()
+    # Folded alone there, they stay folded too.
+    card.get_by_role("heading", name="Night walk").click()
+    for _ in range(2):
+        card.get_by_role("button", name="8 pictures").click()
+    card.get_by_role("heading", name="Night walk").click()
+    expect(card.locator(".forge-body")).to_be_visible()
+    expect(card.locator(".collage")).to_have_count(0)
     card.get_by_role("button", name="8 pictures").click()
     expect(card.locator(".collage")).to_be_visible()
     card.get_by_role("heading", name="Night walk").click()
@@ -773,6 +787,50 @@ def test_pictures_can_be_deleted(page, client, forge_on, forge):
     assert client.call("GET", "/api/library")["items"] == []
 
 
+def test_a_preview_goes_on_in_the_large_view(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}"}})
+    visual(page, client, 'root = Card([p])\np = ImagePrompt("Tower", "a very slow tower by the sea")')
+    card = page.get_by_role("region", name="Tower", exact=True)
+    card.get_by_role("button", name="Generate", exact=True).click()
+    card.get_by_role("img", name="How it looks so far").click()
+    box = page.locator("dialog.spotlight")
+    picture = box.locator(".stage-of-one img")
+    expect(picture).to_have_attribute("alt", "How it looks so far")
+    first, wide = picture.get_attribute("src"), "e => e.getBoundingClientRect().width"
+    expect(box.get_by_role("progressbar")).to_be_visible()
+    assert picture.evaluate(wide) > 900  # It is 64 wide itself.
+    expect(picture).not_to_have_attribute("src", first)  # The next preview.
+    page.screenshot(path=SHOTS / "forge-preview-large.png")
+    box.get_by_role("button", name="Show at its real size (S)").click()
+    assert picture.evaluate(wide) == 64
+    page.keyboard.press("s")
+    before = picture.evaluate(wide)
+    assert before > 900
+    # Then the finished one takes its place, as large.
+    expect(picture).to_have_attribute("alt", "Made from Tower", timeout=9000)
+    expect(box.locator("header small")).to_contain_text("320 × 200")
+    expect(box.get_by_role("progressbar")).to_have_count(0)
+    assert abs(picture.evaluate(wide) - before) < 40
+    expect(box.get_by_role("button", name="Follow up")).to_be_visible()
+    # Stopped, it says so and keeps what was there.
+    page.keyboard.press("Escape")
+    card.get_by_role("button", name="Generate", exact=True).click()
+    card.get_by_role("img", name="How it looks so far").click()
+    expect(picture).to_have_attribute("alt", "How it looks so far")
+    message = last(page).get_attribute("data-message-id")
+    extra = next(e["id"] for c in client.call("GET", "/api/chats") for m in client.state(c["id"])["messages"] for e in m.get("extras") or [] if e["status"] == "running")
+    client.call("POST", f"/api/messages/{message}/extras/{extra}/stop")
+    expect(box.get_by_role("progressbar")).to_have_count(0)
+    expect(picture).to_have_attribute("alt", "Not finished: Tower")
+    expect(box.locator("header small")).to_contain_text("Stopped.")
+    page.keyboard.press("Escape")
+    page.reload()
+    expect(card.get_by_role("img", name="Not finished: Tower")).to_be_visible()  # The last preview stays, marked as one.
+    card.get_by_text("Stopped.").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-stopped.png")
+
+
 def test_phrases_have_colours(page, client, forge_on):
     text = "a rain-soaked cyberpunk alley at night, neon signs reflecting on wet pavement, a lone figure with a transparent umbrella, shallow depth of field, cinematic lighting"
     visual(page, client, f'root = Card([p])\np = ImagePrompt("Neon alley", "{text}")')
@@ -782,6 +840,35 @@ def test_phrases_have_colours(page, client, forge_on):
     colours = prompt.evaluate("p => [...new Set([...p.querySelectorAll('[class^=is-]')].map(e => getComputedStyle(e).color))].length")
     assert colours >= 5
     page.screenshot(path=SHOTS / "forge-colours.png")
+
+
+def test_how_a_prompt_is_coloured(page, client, forge_on):
+    def card(text):
+        return f'root = Card([p])\np = ImagePrompt("Car", "{text}", null, [], null, "car")'
+
+    text = "a vintage 1960s white convertible sports car, palm trees against a golden sunset, (film grain:1.2), long warm shadows"
+    visual(page, client, card(text.replace("golden", "red")))
+    visual(page, client, card(text), "again")
+    prompt = page.get_by_label("Prompt", exact=True).last
+    expect(prompt).to_have_text(text)
+    expect(prompt.locator("ins")).to_have_text("golden")
+    expect(prompt.locator(".is-who")).to_have_text(["convertible", "car"])
+    colour = "e => getComputedStyle(e).color"
+    white = prompt.evaluate(colour)
+    for name in ("Whole phrases", "Green", "None"):
+        client.call("PATCH", "/api/plugins/forge", {"settings": {"colours": name}})
+        page.reload()
+        expect(prompt).to_have_text(text)
+        expect(prompt.locator("ins")).to_have_text("golden")  # What is new shows with each of them.
+        seen = prompt.locator("> :not(.gap)").evaluate_all("list => list.map((e) => getComputedStyle(e).color)")
+        if name == "Whole phrases":
+            expect(prompt.locator(".is-who")).to_have_text("vintage 1960s white convertible sports car")
+            assert prompt.locator("ins .is-light").evaluate(colour) == prompt.locator(".is-light", has_text="sunset").evaluate(colour)
+        else:
+            expect(prompt.locator("[class^=is-]")).to_have_count(0)
+            assert len(set(seen)) == (2 if name == "Green" else 1) and (white in seen) == (name == "None"), seen
+        page.wait_for_timeout(200)
+        page.screenshot(path=SHOTS / f"forge-colours-{name.split()[-1].lower()}.png")
 
 
 def test_pick_a_size_and_hires(page, client, forge_on):

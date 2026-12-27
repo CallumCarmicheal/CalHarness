@@ -52,6 +52,14 @@ D. Users
 - [x] A test with two users signed in at the same time in two browsers.
 
 Still open:
+- [ ] **Admin center** (asked for on 27 Dec 2026, the next task after the colours of Forge's prompts). The Users part of the settings is crowded: your own account, everyone else and your browsers in one card.
+      - Split it. "Your account" stays in the settings: name, email, password, where you are signed in, staying signed in. Everything about others moves to a page of its own, opened from the settings, the user menu and the command palette, and only for whoever runs CalHarness.
+      - A list of the users: name, email, last seen, chats, workspaces, and the storage each uses (attachments, Library, pictures, chats). A press opens one user.
+      - On the page of a user: name and email, new password, may use this computer, their browsers with sign out, what they share, how much they use, delete (saying what goes with it).
+      - Also: switch a user off without deleting anything, a storage limit per user, and totals for the whole of CalHarness.
+      - **Proxy As**: see CalHarness as that user. It opens private chats, so: the admin types their own password first, a banner that cannot be missed stays while it is on with a button to stop, it ends by itself after a while, and each use is written to a record that the user can see too. Workspaces with a password stay closed. To decide: only look, or also write.
+      - **Roles**: "User" and "Administrator". Whoever is added is a User. The first user, made by the welcome, is an Administrator. An Administrator promotes and demotes others, after a question that says what it opens. The last Administrator cannot be demoted, switched off or deleted.
+      - Rules in `RULES` and tests that nobody else reaches any of it.
 - [ ] Links open only on this computer, for the server listens on 127.0.0.1. To send them to others it needs a way in for them, as an option: a listener that serves shared links and nothing else, HTTPS, and a warning.
 - [ ] Left for later: the name of the writer beside a message in a shared chat.
 
@@ -158,6 +166,11 @@ The light and the patterns that follow the mouse get two levels in “Colours an
 
 - **Background**: the light or pattern behind everything.
 - **Foreground**: the highlight on what the mouse is over, such as cards and borders.
+
+- [ ] **A background that moves by itself** (asked for on 27 Dec 2026, low priority). In place of "follow the mouse" a choice: still, follows the mouse, or floats. Floating lets the light drift slowly over the screen on a random path, for each kind of background that can follow the mouse.
+      - Smooth, with no visible jumps or repeats, and it stays on the screen. Settings for how fast and how strong, next to those of the mouse.
+      - It must cost next to nothing: only transforms, paused while the window is hidden, and still when Windows or the app asks for less motion.
+      - More to set for the background in general: size and softness of the light, and more than one light.
 
 ### 8i. Better compaction (asked for on 26 Dec 2026, to explore)
 

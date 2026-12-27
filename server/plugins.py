@@ -8,6 +8,7 @@ and plugins are only ever read from disk, never fetched.
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib.util
 import json
 import logging
@@ -622,6 +623,18 @@ class Plugins:
         except store.NotFound:
             return None  # The message was deleted meanwhile.
 
+    async def _last(self, told: dict[str, Any]) -> dict[str, str]:
+        """How a picture looked when it was stopped. Only to look at: it is not one of the pictures, so the model and the Library do not get it."""
+        head, _, data = str(told.get("picture") or "").partition(",")
+        if not head.startswith("data:image/") or not head.endswith(";base64"):
+            return {}
+        try:
+            raw = base64.b64decode(data, validate=True)
+            url = (kind := media.sniff(raw)) and await asyncio.to_thread(media.save, self.config.media_dir, raw, kind)
+        except (ValueError, OSError):
+            return {}
+        return {"preview": url} if url else {}
+
     async def _work(self, plugin: Plugin, job: Job, message: dict[str, Any], extra: dict[str, Any], action: dict[str, Any]) -> None:
         closing = False
         started = time.monotonic()
@@ -640,9 +653,9 @@ class Plugins:
         except asyncio.CancelledError:
             stopped = job.stopping.is_set()
             closing = not stopped
-            extra = {**extra, "status": "error", "title": plugin.name, "note": "Stopped." if stopped else "CalHarness closed before this finished.", **({"stopped": True} if stopped else {})}
+            extra = {**extra, "status": "error", "title": plugin.name, "note": "Stopped." if stopped else "CalHarness closed before this finished.", **({"stopped": True, **await self._last(told)} if stopped else {})}
         except Stopped as error:
-            extra = {**extra, "status": "error", "title": plugin.name, "note": str(error) or "Stopped.", "stopped": True}
+            extra = {**extra, "status": "error", "title": plugin.name, "note": str(error) or "Stopped.", "stopped": True, **await self._last(told)}
         except TimeoutError:
             extra = {**extra, "status": "error", "title": plugin.name, "note": "This took more than an hour, so CalHarness stopped waiting."}
         except PluginError as error:

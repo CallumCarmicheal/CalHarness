@@ -13,9 +13,10 @@ export const ClaimContext = createContext<((source: string) => () => void) | nul
 export const claimOf = (e: { plugin: string; source?: string }) => (e.source ? `${e.plugin}\n${e.source}` : "");
 
 /** How far something is. Asked for only while it is looked at, and kept nowhere. */
-function useProgress(message: string, extra: string): Progress | null {
+export function useProgress(message = "", extra = ""): Progress | null {
   const [now, setNow] = useState<Progress | null>(null);
   useEffect(() => {
+    if (!message) return;
     let timer = 0, here = true;
     const ask = async () => {
       if (!document.hidden) {
@@ -25,9 +26,17 @@ function useProgress(message: string, extra: string): Progress | null {
       if (here) timer = window.setTimeout(() => void ask(), 1000);
     };
     void ask();
-    return () => { here = false; clearTimeout(timer); };
+    return () => { here = false; clearTimeout(timer); setNow(null); };
   }, [message, extra]);
   return now;
+}
+
+/** Tells the large view what came of a picture it was opened on while that was being made. */
+export const DONE = "made-done";
+export type Done = { id: string; images: string[]; alt: string; note: string };
+export function useTellDone(extras: Extra[]) {
+  const over = extras.filter((e) => e.status !== "running"), stamp = over.map((e) => e.id + e.images.length + (e.preview ?? "")).join();
+  useEffect(() => { for (const e of over) window.dispatchEvent(new CustomEvent<Done>(DONE, { detail: { id: e.id, images: e.images.length ? e.images : e.preview ? [e.preview] : [], alt: e.images.length ? `Made from ${e.label}` : `Not finished: ${e.label}`, note: e.status === "error" ? e.note || "Stopped" : "" } })); }, [stamp]);
 }
 
 export function Running({ message, extra, }: { message: string; extra: Extra }) {
@@ -38,7 +47,7 @@ export function Running({ message, extra, }: { message: string; extra: Extra }) 
   const share = typeof now?.share === "number" ? Math.min(1, Math.max(0, now.share)) : null;
   return (
     <div className="making">
-      {now?.picture?.startsWith("data:image/") && <img src={now.picture} alt="How it looks so far" />}
+      {now?.picture?.startsWith("data:image/") && <img src={now.picture} alt="How it looks so far" data-live={`${message} ${extra.id}`} />}
       <p role="status"><span className="shimmer">{extra.title}…</span>{now?.note && <small>{now.note}</small>}{share !== null && <small>{Math.round(share * 100)}%</small>}<button type="button" className="link" disabled={stopping} onClick={stop}>{stopping ? "Stopping…" : "Stop"}</button>{write && extra.tag && <><IconButton icon="clip" size={14} label="Attach to your message" onClick={() => write({ message, extra: extra.id, tag: extra.tag!, as: "image" })} /><IconButton icon="hash" size={14} label={`Name it in your message: #${extra.tag}`} onClick={() => write({ message, extra: extra.id, tag: extra.tag!, as: "reference" })} /></>}</p>
       {problem && <p className="failed" role="alert">{problem}</p>}
       {share !== null && <progress value={share} aria-label={extra.title} />}
@@ -57,6 +66,7 @@ const foldedNow = (): string[] => { try { return JSON.parse(localStorage.getItem
 export function Extras({ message, extras, titled = true, onShare, folds = false }: { /** What they belong to is folded, so they are too. After that they are as they were. */ folds?: boolean; message: string; extras: Extra[]; /** Say what each belongs to. */ titled?: boolean; /** Missing in a copy. */ onShare?: Share }) {
   const write = useContext(WriteContext), may = useContext(DeleteContext);
   const place = `${message} ${extras[0]?.source ?? ""}`;
+  useTellDone(extras);
   const [shut, setShut] = useState(() => foldedNow().includes(place));
   const [about, setAbout] = useState<string | null>(null);
   const fold = (to: boolean) => {
@@ -73,7 +83,7 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
   return (
     <div className="extras">
       {pictures > 0 && (
-        <button type="button" className="fold-pictures" aria-expanded={!folded} onClick={() => (folds ? setPeek(!peek) : fold(!shut))}>
+        <button type="button" className="fold-pictures" aria-expanded={!folded} onClick={() => { fold(!folded); if (folds) setPeek(folded); /* The last press counts, also once the rest is open again. */ }}>
           <Icon name={folded ? "right" : "down"} size={13} />{pictures} {pictures === 1 ? "picture" : "pictures"}{folded && running > 0 && `, ${running} in progress`}
         </button>
       )}
@@ -83,7 +93,8 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
           return (
             <section key={e.id} className={`extra ${e.status}`} aria-label={e.title}>
               {e.status === "running" ? <Running message={message} extra={e} />
-                : (e.note || !e.images.length) && <div className="told"><p className={e.status === "error" && !e.stopped ? "failed" : "hint"} role={e.status === "error" ? (e.stopped ? "status" : "alert") : undefined}>{e.note || "Finished."}</p>{e.status === "error" && onShare && <Dismiss message={message} extra={e} />}</div>}
+                : e.preview && <span className="unfinished"><Picture src={e.preview} alt={`Not finished: ${e.label}`} /></span>}
+              {e.status !== "running" && (e.note || !e.images.length) && <div className="told"><p className={e.status === "error" && !e.stopped ? "failed" : "hint"} role={e.status === "error" ? (e.stopped ? "status" : "alert") : undefined}>{e.note || "Finished."}</p>{e.status === "error" && onShare && <Dismiss message={message} extra={e} />}</div>}
               {e.images.length > 0 && <div className="tool-images">
                 {e.images.map((url, i) => {
                   const picture = <Picture key={url} src={url} alt={`Made from ${e.label}`} />, n = e.numbers?.[i] ?? i + 1, tag = `${e.tag}.${n}`;
@@ -173,7 +184,7 @@ function Growing({ part }: { part: MadePart }) {
   const share = typeof now?.share === "number" ? Math.min(1, Math.max(0, now.share)) : null;
   return (
     <span className="made-preview growing" title={now?.note || "Waiting for its turn"}>
-      {now?.picture?.startsWith("data:image/") ? <img src={now.picture} alt="How it looks so far" /> : <Icon name="picture" size={20} />}
+      {now?.picture?.startsWith("data:image/") ? <img src={now.picture} alt="How it looks so far" data-live={`${part.message} ${part.extra}`} /> : <Icon name="picture" size={20} />}
       <progress {...(share === null ? {} : { value: share })} aria-label={`Making ${part.name || "the picture"}`} />
     </span>
   );
