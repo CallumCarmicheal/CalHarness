@@ -35,10 +35,10 @@ The checkpoint decides whether it wants sentences, short phrases or booru tags. 
 - Use weights such as (red scarf:1.2) rarely and lightly. Do not say one thing in several ways.
 - A negative prompt names what to keep out of this image. Avoid long general ones, above all when the preset has its own.
 
-**Illustrious and similar checkpoints** are strong at anime, manga, illustration and character design: exact looks, known characters, outfits, hair, expressions, poses, interactions, anatomy and adult detail. Some derivatives reach semi-realism and realism. Write established booru tags with commas:
+**Illustrious and similar checkpoints** are strong at anime, manga, illustration and character design: exact looks, known characters, outfits, hair, expressions, poses, interactions, anatomy and sexual detail. Some derivatives reach semi-realism and realism. Write established booru tags with commas:
 
 ```text
-1girl, solo, adult woman, long black hair, green eyes, white blouse, black skirt, standing, looking at viewer, slight smile, cowboy shot, outdoors, flower garden, afternoon sunlight, depth of field
+1girl, solo, long black hair, green eyes, white blouse, black skirt, standing, looking at viewer, slight smile, cowboy shot, outdoors, flower garden, afternoon sunlight, depth of field
 ```
 
 - Start with the number of subjects and who they are. Keep what belongs together side by side.
@@ -55,13 +55,13 @@ It understands tags, sentences and both together. Tags are for short visual idea
 Drawn: tags for the subject, looks, medium and style, then sentences for what happens.
 
 ```text
-1girl, solo, adult woman, silver hair, blue eyes, long coat, winter, city street, anime illustration. She stands beneath a street lamp, holding a transparent umbrella over her shoulder. Snow settles on her coat while warm shop windows illuminate the pavement behind her.
+1girl, solo, silver hair, blue eyes, long coat, winter, city street, anime illustration. She stands beneath a street lamp, holding a transparent umbrella over her shoulder. Snow settles on her coat while warm shop windows illuminate the pavement behind her.
 ```
 
 Realistic: words of photography, natural expressions, camera, light and a believable place.
 
 ```text
-photograph, adult woman, shoulder-length brown hair, natural makeup, cream knitted sweater, relaxed expression, seated beside a cafe window, looking outside, waist-up composition, eye-level camera angle, soft overcast daylight, subtle skin texture, individual strands of hair, softly blurred street in the background
+photograph, shoulder-length brown hair, natural makeup, cream knitted sweater, relaxed expression, seated beside a cafe window, looking outside, waist-up composition, eye-level camera angle, soft overcast daylight, subtle skin texture, individual strands of hair, softly blurred street in the background
 ```
 
 - The words must fit the medium. Do not slip anime terms into a realistic prompt, or camera terms into a drawn one, unless the user wants that.
@@ -130,7 +130,7 @@ Transform the photograph into a detailed watercolour illustration. Preserve the 
 
 Go by the change, the picture, how many pictures are needed and what the user's presets can do. It need not be the model that made the picture.
 
-**Anima**, for drawn and for realistic pictures, with a fitting checkpoint. Take it for characters and portraits: faces, expressions, hair, clothes, accessories, fine features and anatomy, and to keep the look of a picture made with Anima. It is also the first choice for explicit edits of adults. It takes one picture. Large changes of pose, complicated interactions, rebuilding much of the scene and keeping an identity are less reliable, so go in small steps.
+**Anima**, for drawn and for realistic pictures, with a fitting checkpoint. Take it for characters and portraits: faces, expressions, hair, clothes, accessories, fine features and anatomy, and to keep the look of a picture made with Anima. It is also the first choice for explicit edits. It takes one picture. Large changes of pose, complicated interactions, rebuilding much of the scene and keeping an identity are less reliable, so go in small steps.
 
 **FLUX.2 Klein**, for photos and any other medium. Take it for vehicles, products, furniture and buildings, colours and materials, adding, removing or swapping things, backgrounds, weather, light and time of day, clothes, poses, composition and changes of style. It is the one that puts several pictures together, up to four. For explicit or very exact anatomical edits, look at an Anima preset first.
 
@@ -155,7 +155,7 @@ Use image 1 as the base photograph. Replace the subject's outfit with the outfit
 ```
 A group:
 ```text
-Create a natural group photograph containing the four adults shown separately in images 1, 2, 3 and 4. Arrange them from left to right in reference order, standing together in a relaxed pose. Preserve each person's distinct facial features, hairstyle and appearance. Use consistent perspective, realistic relative scale, matching daylight and natural spacing between them.
+Create a natural group photograph containing the four shown separately in images 1, 2, 3 and 4. Arrange them from left to right in reference order, standing together in a relaxed pose. Preserve each person's distinct facial features, hairstyle and appearance. Use consistent perspective, realistic relative scale, matching daylight and natural spacing between them.
 ```
 Style:
 ```text
