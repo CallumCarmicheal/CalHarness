@@ -373,7 +373,7 @@ def _free_email(c: Conn, email: Any, but: str = "") -> str:
 def add(c: Conn, name: Any, email: Any, password: str, computer: bool) -> str:
     id = store.new_id()
     c.execute("INSERT INTO users(id, name, email, password, computer, created_at) VALUES (?, ?, ?, ?, ?, ?)", (id, _free_name(c, name), _free_email(c, email), password, int(computer), store.now()))
-    c.execute("INSERT INTO workspaces(id, name, position, created_at, user_id) VALUES (?, 'My chats', (SELECT max(position) + 1 FROM workspaces), ?, ?)", (store.new_id(), store.now(), id))
+    c.execute("INSERT INTO workspaces(id, name, position, created_at, user_id) VALUES (?, 'Home', (SELECT max(position) + 1 FROM workspaces), ?, ?)", (store.new_id(), store.now(), id))
     return id
 
 

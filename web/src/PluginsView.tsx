@@ -17,15 +17,28 @@ export const pluginSection = (p: Plugin) => `plugin:${p.id}`;
 /** The headings inside a plugin's section, in the order they first appear. */
 export const pluginParts = (p: Plugin) => [...new Set(p.settings.map((s) => s.group ?? ""))];
 
+/** An entry of a list of the plugin. */
+function Picked({ setting: s, value, plugin, onSave }: { setting: PluginSetting; value: string; plugin: Plugin; onSave: (value: string) => void }) {
+  const all = ((plugin.values[s.of!] ?? []) as { id: string; name?: string; [key: string]: unknown }[]).filter((e) => !s.with || e[s.with] === true || e.id === value);
+  return <select value={all.some((e) => e.id === value) ? value : ""} onChange={(e) => onSave(e.target.value)}><option value="">{s.empty || "None"}</option>{all.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>;
+}
+
+/** Entries that another setting picks, with what they are then. */
+const marksIn = (list: PluginSetting, plugin: Plugin) => {
+  const by = plugin.settings.filter((s) => s.of === list.key && s.mark);
+  return by.length ? by.flatMap((s) => (plugin.values[s.key] ? [{ id: String(plugin.values[s.key]), text: s.mark! }] : [])) : undefined;
+};
+
 function Control({ setting: s, value, plugin, choices, onSave, onSet }: { setting: PluginSetting; value: unknown; plugin: Plugin; choices: Choices; onSave: (value: unknown) => void; /** Several at once. */ onSet: (values: Record<string, unknown>) => void }) {
   if (s.type === "switch") return <Switch label={s.label} hint={s.hint} checked={value === true} onChange={onSave} />;
-  if (s.type === "list") return <EntryList plugin={plugin.id} setting={s} value={value as never} general={plugin.values} choices={choices} onSave={onSave} />;
+  if (s.type === "list") return <EntryList plugin={plugin.id} setting={s} value={value as never} general={plugin.values} choices={choices} marks={marksIn(s, plugin)} onSave={onSave} />;
   const range = rangeOf(s), pair = sizeFields(s.key, plugin.settings);
   if (s.type === "number" && s.min !== undefined && s.max !== undefined && s.bar) return <Dial label={s.label} hint={s.hint} {...range} bar value={Number(value)} onSave={onSave} />;
   return (
     <Field label={s.label} hint={s.hint}>
       {s.type === "choice" ? <select value={String(value)} onChange={(e) => onSave(e.target.value)}>{s.options?.map((o) => <option key={o}>{o}</option>)}</select>
         : s.type === "long" ? <Area rows={2} value={String(value)} onSave={onSave} />
+          : s.of ? <Picked setting={s} value={String(value)} plugin={plugin} onSave={onSave} />
           : s.type === "number" ? <NumberBox {...range} value={Number(value)} onSave={onSave} onSize={pair ? ((...size) => onSet(Object.fromEntries(pair.map((half, i) => [half.key, within(size[i], rangeOf(half))])))) : undefined} />
           : s.type === "url" ? <Address value={String(value)} onSave={onSave} />
             : s.from ? <NamePicker label={s.label} from={s.from} names={choices[s.from] ?? []} empty="" value={String(value)} onSave={onSave} /> : <Input value={String(value)} spellCheck={false} onSave={onSave} />}

@@ -185,7 +185,7 @@ def test_a_locked_workspace(page, client):
     page.locator(".workspace-button").click()
     page.get_by_role("menuitem", name="Mounts and settings").click()
     page.get_by_role("button", name="Set a password").click()
-    box = page.get_by_role("dialog", name="Password of My chats")
+    box = page.get_by_role("dialog", name="Password of Home")
     box.get_by_label("New password").fill("pw")
     box.get_by_label("Once more").fill("pw")
     box.get_by_role("button", name="Save").click()
@@ -194,16 +194,16 @@ def test_a_locked_workspace(page, client):
     page.get_by_role("button", name="Close", exact=True).click()
     page.locator(".workspace-button").click()
     page.get_by_role("menuitem", name="Lock it now").click()
-    expect(page.get_by_role("heading", name="My chats has a password")).to_be_visible()
+    expect(page.get_by_role("heading", name="Home has a password")).to_be_visible()
     side = page.get_by_role("navigation", name="Chats")
     expect(side.locator("li")).to_have_count(0)
     expect(page.locator("#composer")).to_have_count(0)
     page.screenshot(path=SHOTS / "workspace-locked.png")
-    page.get_by_label("Password of My chats").fill("pw")
+    page.get_by_label("Password of Home").fill("pw")
     page.get_by_role("button", name="Open", exact=True).click()
     expect(side.get_by_role("button", name="a secret", exact=True)).to_be_visible()
     expect(page.locator("#composer")).to_be_visible()
-    assert not every(client)["My chats"]["locked"]
+    assert not every(client)["Home"]["locked"]
 
 
 def test_the_menu_of_the_first_user(page, client):
@@ -211,10 +211,10 @@ def test_the_menu_of_the_first_user(page, client):
     page.set_viewport_size({"width": 1500, "height": 950})
     client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
     page.reload()
-    button = page.get_by_role("button", name="Me, in My chats")
+    button = page.get_by_role("button", name="Me, in Home")
     button.click()
     menu = page.get_by_role("menu", name="User and workspace")
-    for name in ("My chats", "New workspace", "Your account", "Set a password", "Add a user"):
+    for name in ("Home", "New workspace", "Your account", "Set a password", "Add a user"):
         expect(menu.get_by_text(name).first).to_be_visible()
     expect(menu.get_by_text("Sign out")).to_have_count(0)
     page.wait_for_timeout(200)

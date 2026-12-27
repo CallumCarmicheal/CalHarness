@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { applyAppearance, charts, isDark, readAppearance, type Appearance } from "./appearance";
 import { Code } from "./Code";
@@ -10,6 +10,7 @@ import { Markdown } from "./Markdown";
 import { MessageView, type MessageActions } from "./MessageView";
 import { PictureViewer } from "./PictureViewer";
 import { activePath, versionsOf } from "./tree";
+import { CopiedNotes } from "./Notes";
 import { goToCard } from "./Quoted";
 import type { Message } from "./types";
 import { IconButton, Picture, useMedia } from "./ui";
@@ -20,7 +21,7 @@ export type Copy = {
   title: string; at: number; look: unknown; /** Where the pictures are: a path or address as the chat names it, and where to get it. */ given: Record<string, string>;
 } & ({ kind: "chat"; messages: Message[]; leaf: string | null; options: Shown } | { kind: "file"; text: string | null; image: string | null });
 /** What of a chat others see. */
-export type Shown = { thinking: boolean; tools: "full" | "summaries" | "summary" | "none"; versions: boolean; raw: boolean };
+export type Shown = { thinking: boolean; tools: "full" | "summaries" | "summary" | "none"; /** What the model kept of older messages when the chat was compacted. */ notes?: boolean; versions: boolean; raw: boolean };
 
 /** The newest message below this one. */
 function endOf(messages: Message[], id: string): string {
@@ -83,8 +84,11 @@ function SharedChat({ copy, look, onNotice }: { copy: Copy & { kind: "chat" }; l
   return (
     <div className="thread">
       {path.map((m) => (
-        <MessageView key={m.id} message={m} versions={versions.get(m.id)!} isLast={false} busy={false} found={false} editing={false} models={[]} panel={null} plugins={[]} news={null}
+        <Fragment key={m.id}>
+        <MessageView message={m} versions={versions.get(m.id)!} isLast={false} busy={false} found={false} editing={false} models={[]} panel={null} plugins={[]} news={null}
           thinking={look.thinking === "open" ? "open" : "title"} steps={look.steps} showModel actions={actions} copy={copy.options} />
+        {m.compact && <CopiedNotes notes={m.compact} />}
+        </Fragment>
       ))}
       {!path.length && <p className="hint">This chat is empty.</p>}
     </div>

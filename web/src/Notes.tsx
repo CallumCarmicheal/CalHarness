@@ -1,8 +1,9 @@
 import { useUnsaved } from "./restarts";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { api } from "./api";
 import { short } from "./ContextBreakdown";
 import { Icon } from "./icons";
+import { OpenContext } from "./look";
 import { Markdown } from "./Markdown";
 import type { Message } from "./types";
 import { ago } from "./unread";
@@ -51,6 +52,19 @@ export function NotesLine({ message, current, busy, attempt, onNotice, onSide }:
           </footer>
         </div>
       )}
+    </section>
+  );
+}
+
+/** The same in a copy for others, where they are only to read. */
+export function CopiedNotes({ notes }: { notes: NonNullable<Message["compact"]> }) {
+  const [open, setOpen] = useState(useContext(OpenContext));
+  return (
+    <section className="notes-line" aria-label="Compacted here">
+      <button type="button" className="fold-notes" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <i /><span><Icon name="layers" size={14} /><b>The chat was compacted here</b>{notes.before > 0 && <small>{short(notes.before)} → {short(notes.after)} tokens</small>}<Icon name={open ? "up" : "down"} size={13} /></span><i />
+      </button>
+      {open && <div className="notes"><p className="hint">From here on the model had these notes in place of the messages above.</p><Markdown text={notes.text} /></div>}
     </section>
   );
 }

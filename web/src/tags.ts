@@ -7,12 +7,25 @@ import type { Extra, MadePart, Message } from "./types";
 export const TAG = /(?<![\w/#&])#([a-z][\w-]*):([\p{L}\p{N}][\p{L}\p{N}_-]*)(?:\.(\d{1,3})(?!\w))?/gu;
 
 /** Something a plugin made in this chat, or still makes. */
-export type Made = { message: string; extra: string; tag: string; label: string; status: Extra["status"]; /** Only how far it got. */ partial?: boolean; images: string[]; numbers?: number[] };
+export type Made = { message: string; extra: string; tag: string; label: string; status: Extra["status"]; /** Only how far it got. */ partial?: boolean; images: string[]; numbers?: number[]; /** The pictures it was made from. */ from?: Extra["from"]; /** How it was made. */ data?: Extra["data"] };
 
 export const madeIn = (messages: Message[]): Made[] =>
-  messages.flatMap((m) => (m.extras ?? []).flatMap((e) => (e.tag && (e.images.length || e.status === "running") ? [{ message: m.id, extra: e.id, tag: e.tag, label: e.label, status: e.status, ...(e.partial ? { partial: true } : {}), images: e.images, numbers: e.numbers }] : [])));
+  messages.flatMap((m) => [...m.parts.flatMap((p) => (m.role === "user" && p.type === "image" && p.tag?.startsWith("img:") ? [{ message: m.id, extra: p.tag, tag: p.tag, label: p.name || "Attached picture", status: "done" as const, images: [p.url] }] : [])),
+    ...(m.extras ?? []).flatMap((e) => (e.tag && (e.images.length || e.status === "running") ? [{ message: m.id, extra: e.id, tag: e.tag, label: e.label, status: e.status, ...(e.partial ? { partial: true } : {}), images: e.images, numbers: e.numbers, ...(e.from ? { from: e.from } : {}), ...(e.data ? { data: e.data } : {}) }] : []))]);
 
 export const MadeContext = createContext<{ all: Made[]; go: (made: Made) => void }>({ all: [], go: () => {} });
+
+/** Each picture of a result with the id it has alone. */
+export const picturesIn = (m: Made): { tag: string; url: string }[] => m.images.map((url, i) => ({ url, tag: m.images.length > 1 || m.numbers ? `${m.tag}.${m.numbers?.[i] ?? i + 1}` : m.tag }));
+
+/** The one behind an address, for what only knows the image. */
+export function byUrl(all: Made[], src: string): { made: Made; tag: string } | undefined {
+  const path = new URL(src, location.href).pathname;
+  for (const made of all) for (const p of picturesIn(made)) if (p.url === path) return { made, tag: p.tag };
+}
+
+/** Opens a picture to change it, by its id. Missing where nothing can, or where the user may not write. */
+export const EditContext = createContext<{ label: string; hint?: string; edit: (tag: string) => void } | null>(null);
 
 /** What an id such as `forge:fox-snow-2.3` stands for, with only the picture that is meant. */
 export function findMade(all: Made[], id: string): Made | undefined {
@@ -52,7 +65,7 @@ export function readTag(text: string, cursor: number, all: Made[], named: Named[
   const word = text.slice(0, cursor).match(/(?:^|[\s([“"'])#([\p{L}\p{N}_:./-]*)$/u);
   if (!word || /^[\p{L}\p{N}_:./-]/u.test(text.slice(cursor))) return null;
   const wanted = word[1].toLowerCase(), from = cursor - word[1].length - 1;
-  const [prefix, rest] = wanted.includes(":") ? [wanted.slice(0, wanted.indexOf(":")), wanted.slice(wanted.indexOf(":") + 1)] : ["", wanted];
+  const [prefix, rest] = wanted.includes(":") ? [wanted.slice(0, wanted.indexOf(":")).replace(/^image$/, "img"), wanted.slice(wanted.indexOf(":") + 1)] : ["", wanted];
   const made = KINDS[prefix] ? [] : all.filter((m) => {
     const [kind, name] = m.tag.split(":");
     if (prefix) return kind === prefix && (name.includes(rest) || m.label.toLowerCase().includes(rest)) && name !== rest;

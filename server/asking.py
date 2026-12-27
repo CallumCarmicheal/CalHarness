@@ -36,6 +36,7 @@ class Ask:
     kind: str = "access"  # "question": the answer is all there is, so the page shows no arguments. "change" and "command" show `diff` or `code`.
     details: list[str] = field(default_factory=list)  # Such as the folders it is about.
     keep: dict[str, Any] = field(default_factory=dict)
+    images: list[str] = field(default_factory=list)  # Addresses of pictures of this chat it is about.
     code: str = ""  # The command it is about.
     diff: str = ""  # What would change.
     needed: bool = True  # False: only shown when the user is asked about this tool anyway.

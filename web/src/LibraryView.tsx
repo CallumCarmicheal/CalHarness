@@ -15,7 +15,7 @@ import { fileData } from "./upload";
 
 export type LibraryItem = {
   id: string; workspace_id: string; path: string; kind: "text" | "image"; about: string; /** Written by the model while nothing else was to do, of the version `summary_of`. */ summary: string; tags: string; summary_of: string | null; origin: "attached" | "user" | "model"; chat_id: string | null; chat_title: string | null;
-  created_at: number; updated_at: number; deleted_at: number | null; version: string; size: number; start: string; by: "user" | "model"; versions: number; url: string | null; /** Of a picture a plugin made. In the list only `partial`. */ made: { title?: string; label?: string; prompt?: string; data?: Record<string, string | number>; seconds?: number; tag?: string; partial?: boolean; note?: string } | null;
+  created_at: number; updated_at: number; deleted_at: number | null; version: string; size: number; start: string; by: "user" | "model"; versions: number; url: string | null; /** Of a picture a plugin made. In the list only `partial`. */ made: { title?: string; label?: string; prompt?: string; from?: { tag: string }[]; data?: Record<string, string | number>; seconds?: number; tag?: string; partial?: boolean; note?: string } | null;
 };
 type Shown = LibraryItem & { text: string | null; history: { id: string; size: number; by: "user" | "model"; created_at: number }[] };
 type Base = { path: string; about: string; listed: boolean };
@@ -436,7 +436,7 @@ function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onChat, onDe
 
 /** The prompt, the seed and the rest, which stay here when the chat is gone. */
 function HowMade({ made }: { made: NonNullable<LibraryItem["made"]> }) {
-  const facts = [...Object.entries(made.data ?? {}), ...(made.seconds ? [["Time", `${made.seconds} s`]] : []), ...(made.tag ? [["Id in its chat", `#${made.tag}`]] : [])];
+  const facts = [...Object.entries(made.data ?? {}), ...(made.seconds ? [["Time", `${made.seconds} s`]] : []), ...(made.tag ? [["Id in its chat", `#${made.tag}`]] : []), ...(made.from?.length ? [["Edited from", made.from.map((p) => `#${p.tag}`).join(", ")]] : [])];
   return (
     <section className="how-made" aria-label="How it was made">
       <h4>How it was made</h4>

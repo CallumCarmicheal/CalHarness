@@ -35,7 +35,7 @@ export type MessageActions = {
   send: (text: string, context?: string, about?: ContextPart["about"]) => Promise<boolean>;
   /** Scrolls to the card that a message is about. */
   goToCard: (about: NonNullable<ContextPart["about"]>) => void;
-  plugin: (messageId: string, body: { plugin: string; action: string; text: string } & ({ label: string } | { title: string; source: string; data?: Record<string, unknown> })) => Promise<boolean>;
+  plugin: (messageId: string, body: { plugin: string; action: string; text: string } & ({ label: string } | { title: string; source: string; data?: Record<string, unknown>; pictures?: string[] })) => Promise<boolean>;
   /** The messages of the open path, for components that look back. */
   history: () => Message[];
   /** Lets the model see what a plugin made, or hides it again. */

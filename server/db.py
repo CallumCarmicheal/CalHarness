@@ -110,7 +110,10 @@ class Database:
         conn.execute("PRAGMA synchronous = NORMAL")
         conn.execute("PRAGMA foreign_keys = ON")
         try:
+            fresh = conn.execute("PRAGMA user_version").fetchone()[0] == 0
             migrate(conn, self.path)
+            if fresh:  # It was called "My chats" when the migration was written. Those who have it keep their name.
+                conn.execute("UPDATE workspaces SET name = 'Home' WHERE id = 'default'")
         except BaseException:
             conn.close()
             raise

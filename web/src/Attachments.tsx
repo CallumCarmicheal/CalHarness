@@ -1,7 +1,8 @@
 import { useContext } from "react";
 import { LibraryContext } from "./LibraryView";
-import { MadePreview } from "./Extras";
+import { MadePreview, WriteContext } from "./Extras";
 import { Icon } from "./icons";
+import { EditContext } from "./tags";
 import type { Attachment, MadePart } from "./types";
 import { IconButton, Picture } from "./ui";
 
@@ -9,7 +10,7 @@ const size = ({ text, size }: { text: string; size?: number }) => { if (size) re
 
 /** Files on a message, or waiting to be sent when `onRemove` is given. */
 export function Attachments({ files, onRemove, onPutBack }: { files: (Attachment | MadePart)[]; onRemove?: (index: number) => void; /** Turns a text file into ordinary text of the message. */ onPutBack?: (index: number) => void }) {
-  const openItem = useContext(LibraryContext);
+  const openItem = useContext(LibraryContext), write = useContext(WriteContext), editor = useContext(EditContext);
   if (!files.length) return null;
   const made = files.find((f) => f.type === "image" && f.made);
   return (
@@ -19,7 +20,13 @@ export function Attachments({ files, onRemove, onPutBack }: { files: (Attachment
       ) : (
         <li key={file.id ?? i} className={file.type} title={onRemove && file.type === "image" ? file.name : undefined}>
           {file.type === "image"
-            ? <Picture src={file.url} alt={file.name || "Attached image"} />
+            ? !onRemove && file.tag && (write || editor) ? (
+              <span className="one-of"><Picture src={file.url} alt={file.name || "Attached image"} />
+                <span>
+                  {write && <IconButton icon="hash" size={15} label={`Name it in your message\n#${file.tag}`} aria-label={`Name ${file.name || "this picture"} in your message`} onClick={() => write({ message: "", extra: file.tag!, tag: file.tag!, as: "reference" })} />}
+                  {editor && <IconButton icon="edit" size={15} label={editor.label} title={editor.hint} aria-label={`Edit ${file.name || "this picture"}`} onClick={() => editor.edit(file.tag!)} />}
+                </span></span>
+            ) : <Picture src={file.url} alt={file.name || "Attached image"} />
             : onRemove
               ? <span className="file-name" title={file.text.slice(0, 600)}><b>{file.name}</b><small>{size(file)}</small></span>
               : !file.text && file.size ? <span className="file-name"><b>{file.name}</b><small>{size(file)}</small></span>

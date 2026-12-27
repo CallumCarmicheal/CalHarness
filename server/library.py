@@ -449,7 +449,10 @@ def _name(text: Any) -> str:
 def _facts(extra: dict[str, Any], prompt: str) -> str:
     """How a picture was made, to keep beside it. Its chat can be deleted."""
     kept = {k: extra[k] for k in ("plugin", "title", "label", "data", "seconds", "tag", "partial", "stopped") if extra.get(k)}
-    return json.dumps({**kept, **({"prompt": prompt.strip()[:20_000]} if prompt.strip() else {}), **({"note": extra["note"]} if extra.get("partial") and extra.get("note") else {})}, ensure_ascii=False)
+    if extra.get("from"):
+        kept["from"] = [{"tag": p["tag"]} for p in extra["from"]]
+    known = prompt.strip() in map(str, (extra.get("data") or {}).values())
+    return json.dumps({**kept, **({"prompt": prompt.strip()[:20_000]} if prompt.strip() and not known else {}), **({"note": extra["note"]} if extra.get("partial") and extra.get("note") else {})}, ensure_ascii=False)
 
 
 def note_facts(c: Conn) -> None:

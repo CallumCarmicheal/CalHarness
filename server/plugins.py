@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import copy
 import importlib.util
 import json
 import logging
@@ -33,6 +34,7 @@ TYPES = {"text": str, "long": str, "url": str, "number": (int, float), "switch":
 TOOLS = "plugin-"  # Before the id of a plugin that has tools for the model.
 LIST_LIMIT = 200  # Entries of a list, and names in one.
 JOB_LIMIT = 60 * 60  # Seconds. A queue can be long.
+PICTURE_LIMIT = 8  # That one job works with.
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`\n]*\n(.*?)^ {0,3}\1[`~]*[ \t]*$", re.M | re.S)
 
 
@@ -51,6 +53,15 @@ class Block:
 
 
 @dataclass
+class Picture:
+    """A picture of the chat that a job works with."""
+
+    tag: str  # Its id, such as "forge:fox-snow-2" or "img:3".
+    label: str
+    data: bytes
+
+
+@dataclass
 class Job:
     """What a plugin gets when a button is pressed or a command is picked."""
 
@@ -60,6 +71,7 @@ class Job:
     settings: dict[str, Any]
     data: dict[str, Any] = field(default_factory=dict)  # What a component of the plugin sent along. Check it, since it comes from the page.
     saved: dict[str, Any] = field(default_factory=dict)  # What the plugin's `prepare` gave for this job. It is kept until the job is done, so that one that was cut off can run again as it was.
+    pictures: list[Picture] = field(default_factory=list)  # Those that were named for it, in that order. Found and checked by the server.
     stopping: asyncio.Event = field(default_factory=asyncio.Event)  # Set when the user wants it to stop. Only for plugins with "stop": true. Others are cut off.
     tell: Callable[..., None] = lambda *_, **__: None  # tell(share=0.4, note="Step 12 of 30", picture="data:image/jpeg;base64,...") while it runs.
 
@@ -81,6 +93,7 @@ class Wish:
     settings: dict[str, Any]
     made: list[dict[str, Any]]  # What this plugin made in this chat so far, oldest first: title, label, data, images.
     answers: dict[str, Any] = field(default_factory=dict)  # What the user chose, by the id of the control.
+    pictures: list[dict[str, str]] = field(default_factory=list)  # Every picture of this chat, oldest first: tag, label, url. Also those the user attached.
 
 
 @dataclass
@@ -92,6 +105,7 @@ class Start:
     title: str
     source: str = ""  # The name the component gives to `Made`.
     data: dict[str, Any] = field(default_factory=dict)
+    pictures: list[str] = field(default_factory=list)  # Ids of pictures it works with, see `Job.pictures`.
 
 
 @dataclass
@@ -178,6 +192,8 @@ class Plugin:
                 raise PluginError("ui needs the names of its components")
             if not isinstance(ui.get("views", []), list) or not all(isinstance(x, str) for x in ui.get("views", [])):
                 raise PluginError("views of ui are the labels of the blocks it shows itself")
+            if (own := ui.get("picture")) is not None and (own["view"] not in ui.get("views", []) or not isinstance(own["label"], str) or not isinstance(own.get("hint", ""), str)):
+                raise PluginError("picture of ui needs a label, and as view one of its views")
             if not isinstance(ui.get("prompt", ""), str):
                 raise PluginError("the prompt of ui must be text")
             Plugin._check_actions(ui.get("actions", []))
@@ -216,6 +232,8 @@ class Plugin:
                     raise PluginError(f"usual of {s['key']} must name a choice, and the values for each of its options")
                 if not all(key in choices and isinstance(of, list) for f in s["fields"] for key, of in f.get("only", {}).items()):
                     raise PluginError(f"only of a field in {s['key']} must name a choice, and a list of its options")
+            if s.get("of") and s["of"] not in {o.get("key") for o in settings if o.get("type") == "list"}:
+                raise PluginError(f"of {s['key']} must name a list among the settings")
             if s["type"] == "choice" and not isinstance(s.get("options"), list):
                 raise PluginError(f"{s['key']} needs options")
             if inner and "default" not in s:
@@ -250,7 +268,7 @@ class Plugin:
             path = self.ui_file(name) if name else None
             return f"/api/plugins/{self.id}/ui/{name}?v={path.stat().st_mtime_ns}" if path else None
 
-        return {"script": address(ui["script"]), "style": address(ui.get("style")), "components": ui["components"], "actions": ui.get("actions", []), "views": ui.get("views", [])}
+        return {"script": address(ui["script"]), "style": address(ui.get("style")), "components": ui["components"], "actions": ui.get("actions", []), "views": ui.get("views", []), "picture": ui.get("picture")}
 
     @property
     def name(self) -> str:
@@ -285,6 +303,17 @@ class Plugin:
             out[s["key"]] = value if fits(s, value) else s["default"]
         return out
 
+    def suited(self, how: str, given: Any, values: dict[str, Any]) -> Any:
+        """What the model is told, as the settings want it. `tools(list, settings)` and `told(prompt, settings)` in plugin.py can change what plugin.json has."""
+        change = getattr(self.module, how, None)
+        if not callable(change):
+            return given
+        try:
+            return change(copy.deepcopy(given), values)
+        except Exception as error:
+            log.warning("Plugin %s could not adapt its %s: %r", self.id, how, error)
+            return given
+
     def labels(self) -> set[str]:
         return {x.lower() for b in self.manifest.get("blocks", []) for x in b["labels"]}
 
@@ -314,15 +343,16 @@ def find_blocks(plugin: Plugin, message: dict[str, Any], label: str, text: str) 
 class PluginTools:
     """The tools one plugin gives to the model. They run where the plugin is on."""
 
-    def __init__(self, plugins: Plugins, plugin: Plugin, on: bool = True):
+    def __init__(self, plugins: Plugins, plugin: Plugin, on: bool = True, chat: dict[str, Any] | None = None):
         self.id, self.title = TOOLS + plugin.id, plugin.name
-        self.plugins, self.plugin, self.on = plugins, plugin, on
+        self.plugins, self.plugin, self.on, self.chat = plugins, plugin, on, chat
 
     async def in_chat(self, chat: dict[str, Any]) -> PluginTools:
-        return PluginTools(self.plugins, self.plugin, self.plugins.ready(self.plugin, chat))
+        return PluginTools(self.plugins, self.plugin, self.plugins.ready(self.plugin, chat), chat)
 
     def tools(self) -> list[Tool]:
-        return [Tool(self.id, t["name"], t["description"], t.get("parameters") or {}, free=t.get("free") is True) for t in self.plugin.manifest.get("tools", [])] if self.on else []
+        given = self.plugin.suited("tools", self.plugin.manifest.get("tools", []), self.plugins.values(self.plugin, self.chat)) if self.on else []
+        return [Tool(self.id, t["name"], t["description"], t.get("parameters") or {}, free=t.get("free") is True) for t in given]
 
     def notes(self) -> str:
         return ""
@@ -330,12 +360,19 @@ class PluginTools:
     async def _wish(self, call: Call) -> tuple[Wish, dict[str, Any]]:
         def read(c):
             chat = store.get_chat(c, call.chat_id)
-            return chat, [e for m in store.path_to(c, chat["active_leaf_id"]) for e in m.get("extras") or [] if e["plugin"] == self.plugin.id and e["status"] == "done"]
+            path, seen = store.path_to(c, chat["active_leaf_id"]), {}
+            for m in path:
+                for tag, e in tags.attached([m]).items():
+                    seen[tag] = {"tag": tag, "label": e["label"], "url": e["images"][0]}
+                for e in m.get("extras") or []:
+                    if e.get("tag") and tags.usable(e):
+                        seen |= {tag: {"tag": tag, "label": e["label"], "url": url} for tag, url in zip(tags.of_images(e), e["images"], strict=True)}
+            return chat, [e for m in path for e in m.get("extras") or [] if e["plugin"] == self.plugin.id and e["status"] == "done"], list(seen.values())
 
-        chat, made = await self.plugins.db.run(read)
+        chat, made, pictures = await self.plugins.db.run(read)
         if not self.plugins.ready(self.plugin, chat):
             raise ToolError("This plugin is off in this chat.")
-        return Wish(call.tool, call.args, self.plugins.values(self.plugin, chat), made, call.answers), chat
+        return Wish(call.tool, call.args, self.plugins.values(self.plugin, chat), made, call.answers, pictures), chat
 
     async def ask(self, call: Call) -> Ask | None:
         ask = getattr(self.plugin.module, "ask", None)
@@ -384,7 +421,7 @@ class Plugins:
         found: dict[str, Plugin] = {}
         for base, bundled in ((ROOT / "plugins", True), (self.config.data_dir / "plugins", False)):
             for folder in sorted(base.iterdir()) if base.is_dir() else []:
-                if ID.fullmatch(folder.name) and folder.name not in tags.LIBRARY and (folder / "plugin.json").is_file():
+                if ID.fullmatch(folder.name) and folder.name not in tags.TAKEN and (folder / "plugin.json").is_file():
                     found[folder.name] = Plugin(folder, bundled)
         for plugin in found.values():
             if (self.enabled(plugin.id) or plugin.id in in_chats) and not plugin.error:
@@ -419,7 +456,7 @@ class Plugins:
             return visual and (p.manifest.get("ui") or {}).get("prompt") or p.manifest.get("prompt")
 
         ready = [p for _, p in sorted(self.all.items()) if self.ready(p, chat)]
-        return "\n\n".join(text(p).strip() for p in ready if isinstance(text(p), str))
+        return "\n\n".join(p.suited("told", text(p), self.values(p, chat)).strip() for p in ready if isinstance(text(p), str))
 
     def monitors(self) -> list[tuple[str, str, Callable[[Look], Reading | None], dict[str, Any]]]:
         """(id, name, function, settings) of the plugins that measure something. Settings of single chats do not count here."""
@@ -547,9 +584,9 @@ class Plugins:
         if not plugin or not self.ready(plugin, chat):
             raise PluginError("This plugin is not ready.")
         block, *after = (Block(**b) for b in old["blocks"])
-        await self._begin(plugin, old["action"], Job(old["job"], block, after, self.values(plugin, chat), old["data"], old["saved"]), message, extra.get("source", ""), at)
+        await self._begin(plugin, old["action"], Job(old["job"], block, after, self.values(plugin, chat), old["data"], old["saved"]), message, extra.get("source", ""), at, extra.get("from") or [])
 
-    async def component(self, message_id: str, plugin_id: str, action_id: str, text: str, title: str, source: str, data: dict[str, Any]) -> dict[str, Any]:
+    async def component(self, message_id: str, plugin_id: str, action_id: str, text: str, title: str, source: str, data: dict[str, Any], pictures: list[str] | None = None) -> dict[str, Any]:
         """A button in one of the plugin's own components. The user may have changed the text there, so it need not stand in the message."""
         plugin = self.all.get(plugin_id)
         action = next((a for a in ((plugin.manifest.get("ui") or {}).get("actions", []) if plugin else []) if a["id"] == action_id), None)
@@ -563,14 +600,31 @@ class Plugins:
             raise PluginError("This plugin is not ready.")
         if message["role"] != "assistant" or message["status"] == "streaming":
             raise PluginError("This works when the reply is finished.")
-        return await self._begin(plugin, action, Job(action_id, Block(title, text), [], self.values(plugin, chat), data), message, source)
+        return await self._begin(plugin, action, Job(action_id, Block(title, text), [], self.values(plugin, chat), data), message, source, given=await self._named(message["chat_id"], pictures or []))
 
     async def begin_for_tool(self, plugin: Plugin, start: Start, settings: dict[str, Any], message_id: str, source: str) -> None:
         """What a tool of the plugin starts hangs below the reply that called it, which is still being written."""
         action = next((a for a in (plugin.manifest.get("ui") or {}).get("actions", []) if a["id"] == start.action), None)
         if not action or not ((who := users.current()) and who.computer):
             raise PluginError("This cannot be started here.")
-        await self._begin(plugin, action, Job(start.action, Block(start.title, start.text), [], settings, start.data), await self.db.run(store.get_message, message_id), source)
+        message = await self.db.run(store.get_message, message_id)
+        await self._begin(plugin, action, Job(start.action, Block(start.title, start.text), [], settings, start.data), message, source, given=await self._named(message["chat_id"], start.pictures))
+
+    async def _named(self, chat_id: str, names: list[str]) -> list[dict[str, str]]:
+        try:
+            return await self.db.run(tags.pictures, chat_id, names[:PICTURE_LIMIT]) if names else []
+        except tags.Unknown as error:
+            raise PluginError(str(error)) from None
+
+    def _open(self, given: list[dict[str, str]]) -> list[Picture]:
+        """The pictures themselves. Only their names and addresses are kept with the result, so it can run again."""
+        out = []
+        for one in given:
+            found = media.find(self.config.media_dir, one["url"].removeprefix("/api/media/")) if one.get("url") else None
+            if not found:
+                raise PluginError(f"#{one['tag']} was deleted, so this cannot be made from it.")
+            out.append(Picture(one["tag"], one["label"], found[0].read_bytes()))
+        return out
 
     async def command(self, chat_id: str, plugin_id: str, command_id: str, text: str) -> None:
         """Like a button, but picked in the command palette. What it makes goes below the last reply."""
@@ -590,8 +644,10 @@ class Plugins:
             raise PluginError("The result goes below a finished reply, and this chat does not end with one.")
         await self._begin(plugin, command, Job(command_id, Block("", text), [], self.values(plugin, chat)), message)
 
-    async def _begin(self, plugin: Plugin, action: dict[str, Any], job: Job, message: dict[str, Any], source: str = "", extra_id: str = "") -> dict[str, Any]:
+    async def _begin(self, plugin: Plugin, action: dict[str, Any], job: Job, message: dict[str, Any], source: str = "", extra_id: str = "", given: list[dict[str, str]] | None = None) -> dict[str, Any]:
         """Says which result it will be, and whether the user wants to write a message to go with it."""
+        if given:
+            job.pictures = await asyncio.to_thread(self._open, given)
         if not job.saved and callable(prepare := getattr(plugin.module, "prepare", None)):
             try:
                 job.saved = prepare(job)
@@ -601,6 +657,7 @@ class Plugins:
             "id": extra_id or store.new_id(), "plugin": plugin.id, "title": action.get("running") or plugin.name, "label": job.block.label or (job.block.text.strip()[:80] if action.get("input") else "") or action["label"],
             "status": "running", "note": "", "images": [], "data": {}, "shared": bool(action.get("review")), "started": store.now(),
             **({"named": str(job.data["id"])[:60]} if (job.data or {}).get("id") else {}),  # What its id in the chat starts with.
+            **({"from": given} if given else {}),  # The pictures it is made from.
             **({"source": source} if source else {}),  # The component that asked for it.
             "again": {"action": action, "job": job.action, "blocks": [asdict(b) for b in (job.block, *job.after)], "data": job.data, "saved": job.saved},
         }

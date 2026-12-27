@@ -17,7 +17,7 @@ from . import media, store, tags
 from .images import Refused, find_image
 
 TOOLS = ("full", "summaries", "summary", "none")
-START = {"thinking": True, "tools": "full", "versions": False, "raw": False}
+START = {"thinking": True, "tools": "full", "notes": True, "versions": False, "raw": False}
 TOOL_KEYS = ("type", "call_id", "name", "args", "input", "raw", "server", "tool", "status", "result", "full_length", "seconds", "images")
 PICTURE = re.compile(r"""(?:file:/{2,3}|\b[a-z]:(?:/|\\{1,2}))[^\n"'<>|*?`]{1,400}?\.(?:png|jpe?g|gif|webp|avif|bmp)\b""", re.I)
 
@@ -27,7 +27,7 @@ def options(given: Any) -> dict[str, Any]:
     tools = given.get("tools", START["tools"])
     if tools not in TOOLS:
         raise store.Invalid(f"tools is one of {', '.join(TOOLS)}")
-    return {**{k: bool(given.get(k, START[k])) for k in ("thinking", "versions", "raw")}, "tools": tools}
+    return {**{k: bool(given.get(k, START[k])) for k in ("thinking", "notes", "versions", "raw")}, "tools": tools}
 
 
 def _question(p: dict) -> bool:
@@ -108,9 +108,10 @@ def _message(m: dict, o: dict, names: dict[str, str]) -> dict[str, Any]:
     usage = {k: m["usage"].get(k) for k in ("prompt_tokens", "completion_tokens", "estimated", "tokens_per_second", "finish_reason")} if m["usage"] else None
     extras = [{"id": e["id"], "plugin": "", "status": "done", "shared": True, **{k: e[k] for k in ("title", "label", "note", "images", "partial", "stopped", *(("data", "seconds") if o["raw"] else ())) if k in e}}
               for e in m["extras"] or [] if tags.usable(e)]
+    notes = {**{k: m["compact"].get(k) for k in ("model", "at", "auto", "edited", "messages", "before", "after")}, "text": tags.readable(m["compact"]["text"], names)} if m["compact"] and o["notes"] else None
     return {
         **{k: m[k] for k in ("id", "parent_id", "role", "model", "created_at")}, "chat_id": "", "status": "stopped" if m["status"] == "streaming" else m["status"],
-        "error": m["error"], "parts": _parts(m["parts"], o, names), "usage": usage, "extras": extras or None, "undo": None, "suggestions": None, "compact": None, "pinned": False, "form_state": None,
+        "error": m["error"], "parts": _parts(m["parts"], o, names), "usage": usage, "extras": extras or None, "undo": None, "suggestions": None, "compact": notes, "pinned": False, "form_state": None,
     }
 
 

@@ -68,6 +68,7 @@ def shown_in(parts: list[dict], extras: list[dict] | None = None) -> set[str]:
     """Pictures that really belong to a message. An address that only stands in its text can be written by anyone."""
     urls = [p["url"] for p in parts if p.get("type") == "image" and isinstance(p.get("url"), str)]
     urls += [u for one in (*parts, *(extras or [])) if isinstance(one.get("images"), list) for u in one["images"] if isinstance(u, str)]
+    urls += [p["url"] for e in extras or [] for p in e.get("from") or [] if p.get("url")]
     urls += [e["preview"] for e in extras or [] if isinstance(e.get("preview"), str)]
     return names_in("\n".join(urls))
 

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cutTags, findMade, readTag, type Made } from "./tags";
+import { cutTags, findMade, madeIn, picturesIn, readTag, type Made } from "./tags";
 
 const made = (tag: string, label: string, images = ["/a"]): Made => ({ message: "m", extra: tag, tag, label, status: "done", images });
 const all = [made("forge:fox-1", "Fox in snow"), made("forge:fox-2", "Fox in snow", ["/a", "/b"]), made("forge:sea-1", "Sea")];
@@ -17,4 +17,12 @@ test("what fits while it is written", () => {
   expect(names("like #forge:f")).toEqual(["forge:fox-2", "forge:fox-1"]);
   expect(names("(#sno")).toEqual(["forge:fox-2", "forge:fox-1"]);
   for (const none of ["# ", "#include", "a#", "#forge:sea-1 ", "#123", "C#"]) expect(names(none)).toBeUndefined();
+});
+
+test("pictures the user attached", () => {
+  const messages = [{ id: "u", role: "user", parts: [{ type: "image", url: "/p", name: "car.png", tag: "img:1" }, { type: "image", url: "/q", tag: "forge:x-1" }] }, { id: "a", role: "assistant", parts: [], extras: [{ id: "e", tag: "forge:fox-1", label: "Fox", status: "done", images: ["/a", "/c"], numbers: [1, 3] }] }] as any;
+  const all = madeIn(messages);
+  expect(all.map((m) => [m.message, m.tag, m.label])).toEqual([["u", "img:1", "car.png"], ["a", "forge:fox-1", "Fox"]]);
+  expect(picturesIn(all[1])).toEqual([{ url: "/a", tag: "forge:fox-1.1" }, { url: "/c", tag: "forge:fox-1.3" }]);
+  expect(readTag("#image:", 7, all)?.items.map((i) => i.tag)).toEqual(["img:1"]);
 });

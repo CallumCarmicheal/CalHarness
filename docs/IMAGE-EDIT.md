@@ -99,17 +99,25 @@ A button **Edit** at each picture (chat, "Generated", large view, Library) opens
 
 From those who tried it: natural language works best, with a few tags if something does not take. 30 steps, CFG 4, Shift 3, ER SDE or Euler a. It understands less than Qwen-Image-Edit, large changes are harder, some seeds fail, and it is **weak at photos**. Two people into one picture may work or not. For photos, Klein or Qwen-Image-Edit are the likely next step; none of them is installed now.
 
-## In this order
+## FLUX.2 Klein
 
-1. `#img:` for attached pictures, with the small `#` on them.
-2. Kit, preset fields, request, sizes and checks, with the stand-in for Forge in the tests.
-3. The tool and the words to the model.
-4. The card, the button "Edit", "Edited from" and comparing.
-5. Several pictures: order, taking out, fitting.
-6. On the real Forge: a car red to blue, an attached photo, an edit of an edit, one of several, two pictures, odd sizes, stopping, and an ordinary picture right after that must be the same as before.
-7. Then Klein or Qwen-Image-Edit as a second row, to see that nothing else has to change.
+The second row in `EDITS` of `plugins/forge/plugin.py`. Nothing else had to change for it, only what differs is written there:
 
-Each step is a commit, and 1 to 4 are released together.
+| | Anima | FLUX.2 Klein 4B |
+|---|---|---|
+| Setting of Forge | `anima_do_reference` | `klein_do_reference` |
+| Other pictures | the same size as the result, with a plain border | any size, each in its own shape |
+| LoRA | needs an edit LoRA in the preset | none |
+| Usual | 32 steps, CFG 4, Shift 3 | 4 steps, CFG 1, Euler, Beta, Shift 2 |
+| Prompt | tags or sentences | flowing sentences, no quality words, no negative prompt |
+| Good at | drawn pictures | photos and drawings, up to four pictures |
+
+- It also goes through `txt2img` with ImageStitch, not `img2img` as in the brief. For Anima both gave the same picture to the pixel, and one given to `img2img` can get into pictures that are made later.
+- **Both settings are sent with every request**, for new pictures too: false for both, or true for only the one that edits. So it does not matter what is switched on in Forge, and nothing of one model reaches the other. A Forge that does not know them is not told.
+- Files: `flux-2-klein-4b-int8-convrot`, text encoder `qwen_3_4b_w4a8`, `flux2-vae`. The user picks them in a preset. Nothing is downloaded, and Forge looks after the memory itself.
+
+**Tried on the real Forge (neo `a926d8bc`, 27 Dec 2026)**, through CalHarness, at 1152 × 896: a red car, then blue, then silver wheels, each 5 to 7 s with Klein. Two pictures into one took 11 s. Anima with its LoRA took 57 s, loading included.
+After each of them, also after one that was stopped and made Forge itself fail, its own settings were as before. An ordinary picture made after the edits was the same to the pixel as the one before them.
 
 ## Sources
 

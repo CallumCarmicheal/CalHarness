@@ -21,7 +21,7 @@ def of(client, chat):
 
 def test_everything_starts_in_one_workspace(client):
     chat = client.new_chat()
-    assert list(every(client)) == ["My chats"] and of(client, chat) == ("default", None, None)
+    assert list(every(client)) == ["Home"] and of(client, chat) == ("default", None, None)
     client.call("DELETE", "/api/workspaces/default", expect=400)
     client.call("PATCH", "/api/workspaces/default", {"name": "  Home  base "})
     assert list(every(client)) == ["Home base"]
@@ -73,7 +73,7 @@ def test_where_a_chat_is(client, tmp_path):
     client.call("DELETE", f"/api/mounts/{mount}")
     assert of(client, chat) == (work, None, outer) and every(client)["Work"]["folders"][0]["mount_id"] is None and tmp_path.is_dir()
     client.call("DELETE", f"/api/workspaces/{work}")
-    assert of(client, chat) == ("default", None, None) and list(every(client)) == ["My chats"]
+    assert of(client, chat) == ("default", None, None) and list(every(client)) == ["Home"]
 
 
 def test_folders_are_not_endless(client):
@@ -149,7 +149,7 @@ def test_a_folder_with_or_without_its_chats(client):
     assert of(client, stays)[2] == folder
     client.call("PATCH", f"/api/chats/{stays}", {"folder_id": None, "mount_id": None})
     client.call("DELETE", f"/api/folders/{folder}", {"chats": True})
-    assert {c["id"] for c in client.call("GET", "/api/chats")} == {other, stays} and every(client)["My chats"]["folders"] == []
+    assert {c["id"] for c in client.call("GET", "/api/chats")} == {other, stays} and every(client)["Home"]["folders"] == []
     client.call("GET", f"/api/chats/{temporary}", expect=404)
     # The file that only this chat had is gone too, the other is still used.
     assert [i["id"] for i in client.call("GET", "/api/library")["items"]] == [shared["id"]]
@@ -201,7 +201,7 @@ def test_a_folder_says_what_its_chats_start_with(client, requests, tmp_path):
     assert "I am O." in prompt(before)
     # Access was meant for the mount it was in.
     client.call("PATCH", f"/api/folders/{outer}", {"parent_id": None, "mount_id": two})
-    folders = {f["name"]: f for f in every(client)["My chats"]["folders"]}
+    folders = {f["name"]: f for f in every(client)["Home"]["folders"]}
     assert folders["Outer"]["access"] is None and folders["Inner"]["access"] is None and folders["Outer"]["system_prompt"] == "I am O."
     loose = make(client, "workspaces/default/folders", {"name": "Loose"})
     client.call("PATCH", f"/api/folders/{loose}", {"access": "rwx"}, expect=400)

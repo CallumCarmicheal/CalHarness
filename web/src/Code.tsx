@@ -42,5 +42,5 @@ export function Code({ code, label }: { code: string; label: string }) {
       <pre tabIndex={0}><code>{shown ? draw(shown.nodes) : code}</code></pre>
     </div>
   );
-  return plugin?.ui?.script && plugin.ui.views.includes(lower) && view ? view(lower, code, plain) : plain;
+  return view && plugins.some((p) => p.ready && p.ui?.script && p.ui.views.includes(lower)) ? view(lower, code, plain) : plain;
 }

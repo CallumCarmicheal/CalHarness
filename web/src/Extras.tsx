@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
-import type { Use } from "./tags";
+import { EditContext, type Use } from "./tags";
 import type { Extra, MadePart, Message } from "./types";
 import { Confirm, IconButton, Picture } from "./ui";
 
@@ -64,7 +64,7 @@ const foldedNow = (): string[] => { try { return JSON.parse(localStorage.getItem
 
 /** What plugins made from this reply, side by side. */
 export function Extras({ message, extras, titled = true, onShare, folds = false }: { /** What they belong to is folded, so they are too. After that they are as they were. */ folds?: boolean; message: string; extras: Extra[]; /** Say what each belongs to. */ titled?: boolean; /** Missing in a copy. */ onShare?: Share }) {
-  const write = useContext(WriteContext), may = useContext(DeleteContext);
+  const write = useContext(WriteContext), may = useContext(DeleteContext), editor = useContext(EditContext);
   const place = `${message} ${extras[0]?.source ?? ""}`;
   useTellDone(extras);
   const [shut, setShut] = useState(() => foldedNow().includes(place));
@@ -79,7 +79,7 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
   const pictures = extras.reduce((n, e) => n + e.images.length, 0), running = extras.filter((e) => e.status === "running").length;
   const folded = (folds ? !peek : shut) && pictures > 0; // Without a picture there is no line to open it with.
   const told = extras.find((e) => e.id === about);
-  const factsOf = (e: Extra) => [...(e.tag ? [["Id", `#${e.tag}`]] : []), ...(e.seconds ? [["Time", `${e.seconds} s`]] : []), ...Object.entries(e.data ?? {})];
+  const factsOf = (e: Extra) => [...(e.tag ? [["Id", `#${e.tag}`]] : []), ...(e.seconds ? [["Time", `${e.seconds} s`]] : []), ...(e.from?.length ? [["Edited from", e.from.map((p) => `#${p.tag}`).join(", ")]] : []), ...Object.entries(e.data ?? {})];
   return (
     <div className="extras">
       {pictures > 0 && (
@@ -105,6 +105,7 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
                     <span key={url} className="one-of">{picture}<small title={seed ? `Seed ${seed}` : undefined}>{n}</small>
                       <span>
                         {write && e.tag && <IconButton icon="hash" size={15} label={`Name only this picture in your message\n#${tag}${seed ? `, seed ${seed}` : ""}`} aria-label={`Name picture ${n} in your message`} onClick={() => write({ message, extra: e.id, tag, as: "reference" })} />}
+                        {editor && e.tag && <IconButton icon="edit" size={15} label={editor.label} title={editor.hint} aria-label={`Edit picture ${n}`} onClick={() => editor.edit(tag)} />}
                         {may && <DeletePicture message={message} extra={e} url={url} label={`Delete picture ${n}`} />}
                       </span>
                     </span>
@@ -114,6 +115,7 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
               </div>}
               {e.status === "error" && e.again && onShare && <Again message={message} extra={e} />}
               {titled && e.source && e.status === "done" && <p className="hint">{e.label}</p>}
+              {titled && e.status === "done" && !!e.from?.length && <p className="edited-from"><span>Edited from</span>{e.from.map((p) => (p.url ? <Picture key={p.tag} src={p.url} alt={`Before: ${p.label}`} /> : <small key={p.tag}>#{p.tag}, which was deleted</small>))}</p>}
               {(e.status === "done" || e.partial) && (
                 <div className="made">
                   {factsOf(e).length > 0 && <button type="button" className="link" aria-expanded={about === e.id} title="How it was made" onClick={() => setAbout(about === e.id ? null : e.id)}>{(e.partial ? [] : [e.seconds && `${e.seconds} s`, e.data?.Seed !== undefined && `Seed ${e.data.Seed}`]).filter(Boolean).join(" · ") || "How it was made"}</button>}
@@ -123,6 +125,7 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
                     <IconButton icon="clip" size={15} label="Attach to your message" onClick={() => write({ message, extra: e.id, tag: e.tag!, as: "image" })} />
                     <IconButton icon="hash" size={15} label={e.images.length > 1 ? `Name these ${e.images.length} pictures together in your message\n#${e.tag}` : `Name it in your message\n#${e.tag}`} aria-label={e.images.length > 1 ? "Name all in your message" : "Name it in your message"} onClick={() => write({ message, extra: e.id, tag: e.tag!, as: "reference" })} />
                   </>}
+                  {onShare && editor && e.tag && !e.partial && e.images.length === 1 && !e.numbers && <IconButton icon="edit" size={15} label={editor.label} title={editor.hint} onClick={() => editor.edit(e.tag!)} />}
                   {onShare && may && e.images.length > 0 && <DeletePicture message={message} extra={e} />}
                 </div>
               )}

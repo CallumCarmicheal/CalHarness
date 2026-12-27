@@ -54,7 +54,8 @@ import { PlanBar, planOf } from "./PlanBar";
 import { MadeView } from "./MadeView";
 import { PictureViewer } from "./PictureViewer";
 import { DeleteContext, WriteContext } from "./Extras";
-import { MadeContext, madeIn, usePicture } from "./tags";
+import { EditPicture, editorOf } from "./EditPicture";
+import { EditContext, findMade, MadeContext, madeIn, usePicture } from "./tags";
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
 import { Welcome } from "./Welcome";
@@ -580,6 +581,21 @@ export function App() {
   /** What this user may do here: with the open chat, or in the place where a new one would go. */
   const levelHere = chatId ? chats.find((c) => c.id === chatId)?.level : newPlace?.folder_id ? workspace?.folders.find((f) => f.id === newPlace.folder_id)?.level : workspace?.level;
   const mayWrite = atLeast(levelHere, chatId ? "interact" : "full"), mayChange = atLeast(levelHere, "full");
+  const [changing, setChanging] = useState<{ tag: string; message: string } | null>(null);
+  const stopChanging = useCallback(() => setChanging(null), []);
+  useEffect(stopChanging, [chatId]);
+  const editor = mayWrite ? editorOf((chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS)?.ui?.picture : null;
+  const edits = useMemo(() => editor && {
+    label: editor.label, hint: editor.hint,
+    edit: (tag: string) => {
+      const from = findMade(madeAll, tag)?.message, at = path.findIndex((m) => m.id === from), done = (m: Message) => m.role === "assistant" && m.status !== "streaming";
+      // It is kept with a reply. Of a picture the user attached that is the next one, or else the last.
+      const home = messages?.find((m) => m.id === from && done(m)) ?? path.slice(Math.max(0, at)).find(done) ?? path.findLast(done);
+      if (home) setChanging({ tag, message: home.id });
+      else setNotice("You can edit it here once the model has replied.");
+    },
+  }, [editor, madeAll, messages, path]);
+  const changed = changing && messages?.find((m) => m.id === changing.message);
   const places = {
     share: (share: "workspace" | "folder" | "chat", id: string, name: string) => setPlacing({ share, id, name }),
     lock: () => void attempt(api("POST", `/workspaces/${workspace!.id}/lock`).then(() => { open(null); loadWorkspaces(); loadChats(); })),
@@ -763,7 +779,7 @@ export function App() {
           </header>
       <main>
         {look.follow && look.backdrop !== "none" && !still(look) && <Follow glow={look.backdrop === "glow"} />}
-        <DeleteContext.Provider value={mayChange}><WriteContext.Provider value={mayWrite ? usePicture : null}><MadeContext.Provider value={madeHere}><ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
+        <DeleteContext.Provider value={mayChange}><WriteContext.Provider value={mayWrite ? usePicture : null}><MadeContext.Provider value={madeHere}><EditContext.Provider value={edits ?? null}><ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
         <div className={`conversation ${mayWrite ? "" : "only-read"} ${mayChange ? "" : "no-change"}`}>
           {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}
           {online && status && !status.connected && (
@@ -824,7 +840,8 @@ export function App() {
           </div>
         </div>
 
-        </LibraryContext.Provider></AskContext.Provider></ChatsContext.Provider></MadeContext.Provider></WriteContext.Provider></DeleteContext.Provider>
+        {changing && changed && <EditPicture key={changing.tag} tag={changing.tag} message={changed} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={stopChanging} />}
+        </LibraryContext.Provider></AskContext.Provider></ChatsContext.Provider></EditContext.Provider></MadeContext.Provider></WriteContext.Provider></DeleteContext.Provider>
 
         {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={() => setView(null)} />}
         {shownView && (
@@ -855,7 +872,7 @@ export function App() {
       </div>}
       <Rail made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
-      <PictureViewer blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} />
+      <PictureViewer made={madeAll} onEdit={edits?.edit} blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} />
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {allSettings && allProps && (
         <SettingsDialog onAdmin={openAdmin} key={allSettings.start} start={allSettings.start} scope={allSettings.scope} onClose={() => setAllSettings(null)} {...allProps}

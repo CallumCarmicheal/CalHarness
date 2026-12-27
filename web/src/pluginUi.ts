@@ -7,6 +7,7 @@ import { Icon } from "./icons";
 import { withPlainStrings } from "./localImages";
 import { library as own } from "./openuiLibrary";
 import { splitReply } from "./segments";
+import { findMade, MadeContext, picturesIn } from "./tags";
 import type { Extra, Message, Plugin } from "./types";
 import { CopyButton, IconButton } from "./ui";
 
@@ -19,7 +20,7 @@ export type Block = {
   message: Message; live: boolean; plugins: Plugin[]; history: () => Message[];
   send: (text: string, context?: string, card?: Card) => Promise<boolean>; compose: (text: string) => void; notify: (text: string) => void;
   share: (extra: string, shared: boolean) => void; /** Before the names of what this block started, where names can repeat in a message. */ scope: string;
-  start: (plugin: string, body: { action: string; text: string; title: string; source: string; data?: Record<string, unknown> }) => Promise<boolean>;
+  start: (plugin: string, body: { action: string; text: string; title: string; source: string; data?: Record<string, unknown>; /** Ids of pictures it works with. */ pictures?: string[] }) => Promise<boolean>;
 };
 export const BlockContext = React.createContext<Block | null>(null);
 
@@ -37,6 +38,7 @@ function choicesOf(plugin: string) {
 /** Everything a component can do, for the plugin it belongs to. */
 function useBlock(plugin: string) {
   const block = React.useContext(BlockContext)!;
+  const { all } = React.useContext(MadeContext);
   const mine = block.plugins.find((p) => p.id === plugin);
   return {
     /** The reply is still being written, so buttons should wait. */ live: useIsStreaming() || block.live,
@@ -45,9 +47,11 @@ function useBlock(plugin: string) {
     /** The buttons of `ui.actions` in plugin.json. */ actions: mine?.ui?.actions ?? [],
     /** What runs or came back for this component, oldest first. */
     results: (source: string): Extra[] => (block.message.extras ?? []).filter((e) => e.plugin === plugin && e.source === block.scope + source),
-    run: (action: string, given: { text: string; title: string; source: string; data?: Record<string, unknown> }) => block.start(plugin, { action, ...given, source: block.scope + given.source }),
+    run: (action: string, given: { text: string; title: string; source: string; data?: Record<string, unknown>; pictures?: string[] }) => block.start(plugin, { action, ...given, source: block.scope + given.source }),
     /** Sends a message as the user. The model also gets `context`, which the chat shows folded. With `card` the chat shows that in its place,
      *  as a quote that leads back to the element with `data-card` set to its title. */ send: block.send,
+    /** What an id such as "forge:fox-2" or "img:1" stands for, or undefined. `images` has each picture with an id of its own. */
+    picture: (tag: string) => { const made = findMade(all, tag); return made && { tag, label: made.label, status: made.status, data: made.data ?? {}, images: made.images.length === 1 ? [{ tag, url: made.images[0] }] : picturesIn(made) }; },
     /** Puts a text in the message box. */ compose: block.compose,
     notify: block.notify,
     /** The names `choices` in plugin.py gives, by the name of the list. Empty for users who may not see the settings, or when there are none. */

@@ -1,4 +1,4 @@
-"""Ids of what plugins made, such as `forge:fox-snow-2`, and `#forge:fox-snow-2` in a message, which means that picture.
+"""Ids of what plugins made, such as `forge:fox-snow-2`, and of pictures the user attached, such as `img:3`. `#forge:fox-snow-2` in a message means that picture.
 
 An id stays with its result for good, also in branches and exports. The first part is the plugin, so each one has its own names.
 """
@@ -13,7 +13,9 @@ from typing import Any
 
 TAG = re.compile(r"(?<![\w/#&])#([a-z][\w-]*):([^\W_][\w-]*)(?:\.(\d{1,3})(?!\w))?")
 
-LIBRARY = ("lib", "kb")  # Kinds of library_tags.py. No plugin can have these.
+LIBRARY = ("lib", "kb")  # Kinds of library_tags.py.
+IMAGE = "img"  # Pictures the user attached to this chat, by their number.
+TAKEN = (*LIBRARY, IMAGE)  # No plugin can have these.
 
 
 def titles(messages: list[dict[str, Any]]) -> dict[str, str]:
@@ -40,6 +42,8 @@ def unfinished(extra: dict[str, Any]) -> str:
 
 def facts(extra: dict[str, Any]) -> list[str]:
     out = [f"{k}: {v}" for k, v in (extra.get("data") or {}).items()]
+    if extra.get("from"):
+        out.insert(0, "Edited from: " + ", ".join(f"#{p['tag']}" for p in extra["from"]))
     if extra.get("seconds") is not None:
         out.append(f"Time taken, with waiting: {extra['seconds']} s")
     return out
@@ -64,8 +68,37 @@ def new(c: sqlite3.Connection, chat_id: str, extra: dict[str, Any]) -> str:
     return next(tag for n in count(1) if (tag := f"{base}-{n}") not in taken and not named(tag))
 
 
+def _nameless(part: dict[str, Any]) -> bool:
+    return part["type"] == "image" and not part.get("tag") and not part.get("named") and not part.get("made")
+
+
+def number(c: sqlite3.Connection, chat_id: str, parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The same parts, where each picture the user attached has a number of its own in this chat. One that was deleted keeps its number, as a message may still name it."""
+    if not any(_nameless(p) for p in parts):
+        return parts
+    rows = c.execute("SELECT parts FROM messages WHERE chat_id = ? AND instr(parts, 'img:')", (chat_id,))
+    free = count(max((int(n) for r in rows for n in re.findall(r"\bimg:(\d{1,6})\b", r["parts"])), default=0) + 1)
+    return [{**p, "tag": f"{IMAGE}:{next(free)}"} if _nameless(p) else p for p in parts]
+
+
+def attached(messages: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The pictures the user put in these messages, by the name each has in the text, as if they were results."""
+    return {tag: {"message": m["id"], "tag": tag, "id": p.get("id") or "", "label": p.get("name") or "Picture", "status": "done", "images": [p["url"]], "data": {}}
+            for m in messages if m["role"] == "user" for p in m["parts"]
+            if p["type"] == "image" and (tag := p.get("named") or (p.get("tag") if str(p.get("tag")).startswith(f"{IMAGE}:") else None))}
+
+
+def _attached(c: sqlite3.Connection, chat_id: str) -> dict[str, dict[str, Any]]:
+    rows = c.execute("SELECT id, role, parts FROM messages WHERE chat_id = ? AND role = 'user' AND instr(parts, '\"image\"') ORDER BY seq", (chat_id,))
+    return attached([{**dict(r), "parts": json.loads(r["parts"])} for r in rows])
+
+
 def give(c: sqlite3.Connection, chat_id: str, messages: list[dict[str, Any]]) -> None:
-    """Results from before there were ids get theirs."""
+    """What is from before there were ids gets them."""
+    for message in messages:
+        if message["role"] == "user" and any(_nameless(p) for p in message["parts"]):
+            message["parts"] = number(c, chat_id, message["parts"])
+            c.execute("UPDATE messages SET parts = ? WHERE id = ?", (json.dumps(message["parts"], ensure_ascii=False), message["id"]))
     for message in messages:
         if any(e.get("plugin") and e["images"] and not e.get("tag") for e in message["extras"] or []):
             for extra in message["extras"]:
@@ -90,6 +123,8 @@ def meant(c: sqlite3.Connection, chat_id: str, text: str) -> list[dict[str, Any]
     if not found:
         return []
     known = {e["tag"]: (id, e) for id, e in _all(c, chat_id) if e.get("tag")}
+    if any(whole.startswith(f"{IMAGE}:") for whole, _ in found.values()):
+        known |= {tag: (e["message"], e) for tag, e in _attached(c, chat_id).items() if tag.startswith(f"{IMAGE}:")}
     out = []
     for tag, (whole, number) in found.items():
         if whole not in known:
@@ -112,7 +147,35 @@ def waits_for(c: sqlite3.Connection, chat_id: str, text: str) -> list[dict[str, 
 def parts(c: sqlite3.Connection, chat_id: str, text: str) -> list[dict[str, Any]]:
     """What goes with a message that names pictures. The pictures themselves are only sent where the model has them no more, see prompt.py."""
     return [{
-        "type": "context", "text": "\n".join([f"#{m['tag']} means the picture with that id, made from “{m['extra']['label'][:200]}”.", *([unfinished(m["extra"]), *facts(m["extra"])] if m["extra"].get("partial") else [])]), "tag": m["tag"],
+        "type": "context", "text": "\n".join([f"#{m['tag']} means the picture with that id, {'which the user attached:' if m['tag'].startswith(f'{IMAGE}:') else 'made from'} “{m['extra']['label'][:200]}”.", *([unfinished(m["extra"]), *facts(m["extra"])] if m["extra"].get("partial") else [])]), "tag": m["tag"],
         "images": [url for _, url in m["images"]], "ids": [tag for tag, _ in m["images"]],
         "about": {"message": m["message"], "title": m["extra"]["label"][:200], "text": f"#{m['tag']}", "image": m["images"][0][1]},
     } for m in meant(c, chat_id, text) if m["images"]]
+
+
+class Unknown(Exception):
+    """A name that stands for no picture, or for several. The text says what to name instead."""
+
+
+def pictures(c: sqlite3.Connection, chat_id: str, names: list[str]) -> list[dict[str, str]]:
+    """The one picture each name means, for something that works with the pictures themselves. Only those that are in this chat: a name is no address."""
+    out, theirs = [], None
+    for name in names:
+        name = name.strip().lstrip("#")
+        if not TAG.fullmatch(f"#{name}"):
+            raise Unknown(f"“{name[:80]}” is no id of a picture. An id looks like #forge:fox-snow-2 or #{IMAGE}:3.")
+        if name.split(":")[0] in LIBRARY:
+            theirs = _attached(c, chat_id) if theirs is None else theirs
+            found = theirs.get(name)
+            images = [(name, found["images"][0])] if found else []
+        else:
+            of = next(iter(meant(c, chat_id, f"#{name}")), None)
+            found, images = (of["extra"], of["images"]) if of else (None, [])
+        if not found:
+            raise Unknown(f"There is no picture #{name} in this chat.")
+        if not images:
+            raise Unknown(f"#{name} is not finished yet." if found["status"] == "running" else f"#{name} has no picture.")
+        if len(images) > 1:
+            raise Unknown(f"#{name} means {len(images)} pictures. Name one of them: {', '.join(f'#{t}' for t, _ in images)}.")
+        out.append({"tag": images[0][0], "url": images[0][1], "label": found["label"][:200]})
+    return out

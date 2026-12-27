@@ -62,6 +62,7 @@ A setting of the type `list` holds entries the user makes, each with a name and 
 - `summary` of the list says what a closed entry shows about itself: `["{model}", "{width} × {height}"]`. A part with an empty field is left out, and a switch gives its label. `"wide": true` gives a
   field a row of its own. A switch with the same label as its group, first in it, becomes the heading of the group.
 - `read` adds a button to choose a file. `def read(data: bytes) -> dict` in plugin.py gives back the fields of a new entry.
+- An ordinary setting can pick an entry of a list: `{"key": "usual", "type": "text", "of": "presets", "with": "edit", "mark": "For edits"}`. It holds the entry's id. `with` offers only entries where that switch is on, and `mark` stands beside the picked one.
 - An entry can hold a list itself, one level deep, like the detectors of a preset. `by` names the field that stands for the name there.
 - `"pick": true` with `from` only lets the user choose from the offered names. `"fold": true` closes a group at first and says how many of its fields are set. A bar needs `default` to show where it stands.
 - `colours` of the list gives groups a dot in a colour: `"colours": {"Model": "#a855f7"}`.
@@ -85,6 +86,9 @@ A setting of the type `list` holds entries the user makes, each with a name and 
   position, and give one short example. The order is the one in `props`.
 - `components` lists every name the script defines. A name OpenUI has already is refused. While the plugin is off, a reply that uses one says so.
 - `actions` are buttons for your components to offer. They work like those of blocks, also with `review`.
+  `"for": "Draft"` says which component one is meant for. `block.actions` has them all, so pick yours.
+- `picture` offers something for a picture that is there, at every picture of a chat: `{"view": "crop", "label": "Crop it", "hint": "…"}`. `view` is one of `views`. It is opened with `<picture>#forge:fox-2</picture>` as its text, in a
+  dialog, and what it makes is kept with the reply of that picture.
 
 The script is a plain JavaScript module the page loads without a build, so there is no JSX. It gets a kit and gives back its components:
 
@@ -109,6 +113,7 @@ export default ({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBl
 - `block.live` is true while the reply is written. Arguments can be missing or cut off then, so expect that.
 - `block.run(action, { text, title, source, data })` calls `run(job)` with `job.block.text`, `job.block.label` as the title, and `job.data`. The user can have
   changed the text, so it need not be in the reply. `block.results(source)` are the jobs that this component started, with their `status`.
+- `pictures: ["forge:fox-2", "img:1"]` in `block.run` gives the job pictures of this chat, by their ids. `block.picture(id)` says what an id stands for: `{ tag, label, status, data, images: [{ tag, url }] }`, or undefined.
 - `block.send(text, context, { title, text, source })` shows what the message is about as a quote above it, with the last picture made for `source`. A click on it leads back to the element with
   `data-card` set to that title. The model gets `context`, so put in it what it needs to know of the card.
 - `block.send(text, context)` sends a message as the user, `block.compose(text)` only puts it in the message box, `block.settings` are the plugin's settings.
@@ -145,6 +150,8 @@ async def run(job: Job) -> Result:
 
 - `job.action` is the button's id, `job.block` has `label` and `text`, `job.settings` has every setting. `job.data` is what one of your components sent along; check it, since it comes from the page.
 - `job.after` holds the plugin's other blocks that follow in the same reply, up to the next one with the same label.
+- `job.pictures` are the pictures that were named for it, in that order, each with `tag`, `label` and `data` (the bytes). The server looks them up, and only among those of the chat, so a name is never a path or an address.
+  The result remembers them and says "Edited from". They are not in `job.saved`: one that was deleted meanwhile is an error that says so.
 - `Result(note, images, data, sheet)`: `sheet` is optional, one picture with all of them on it, which only the user sees. The note is shown to the user, images are `(bytes, media type)`, and `data` holds facts such as
   `{"Seed": 42}`. Facts and the time taken are shown below the images. The model gets all of it once the result is shared with it.
 - `"overview": true` in plugin.json gives what plugins made a view on the right: all of a chat or of the workspace, with how far the running ones are.
@@ -191,3 +198,5 @@ other program closes meanwhile, "Run it again" starts the job with the same `job
   had pressed it.
 - `ask(wish)` is optional and gives the question the user sees first, with controls. What they chose is in `wish.answers`. Without a question the tool runs at once, so ask before anything that costs something.
 - `"free": true` leaves out the general question of the app, because `ask` has a better one.
+- `wish.pictures` lists the pictures of the chat, `{"tag", "label", "url"}`, oldest first, also those the user attached. `Start(…, pictures=["img:1"])` starts a job with some of them, and `Ask(…, images=[url])` shows them in the question.
+- `def tools(given, settings) -> list` can leave out tools or change their words, and `def told(prompt, settings) -> str` what the model is told about the plugin, both by the settings of the chat. The Forge plugin explains editing only once a preset can.

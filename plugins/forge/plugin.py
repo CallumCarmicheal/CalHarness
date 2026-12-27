@@ -13,6 +13,7 @@ import re
 import uuid
 from contextlib import suppress
 from pathlib import Path, PureWindowsPath
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx2
@@ -26,7 +27,7 @@ PREVIEW_LIMIT = 4_000_000
 TAG = re.compile(r"<(positive|negative)\b([^>]*)>(.*?)(?:</\1\s*>|(?=<(?:positive|negative)\b)|\Z)", re.I | re.S)
 TYPE = re.compile(r"type\s*=\s*[\"']?\s*(append|prepend|set)", re.I)
 PLACE = "{prompt}"
-PARAMETER = re.compile(r"<parameter(?:\s+name)?\s*=\s*[\"']?(id|title|positive|negative|ideas|preset|seed)[\"']?\s*>", re.I)
+PARAMETER = re.compile(r"<parameter(?:\s+name)?\s*=\s*[\"']?(id|title|positive|negative|ideas|preset|seed|pictures?|edit)[\"']?\s*>", re.I)
 SLIPS = re.compile(r"</parameter\s*>|</?(?:function|tool_call)\b[^>]*>", re.I)
 LISTS = {  # What the settings offer -> where Forge tells it, and under which name.
     "checkpoints": ("sd-models", "title"), "modules": ("sd-modules", "model_name"), "samplers": ("samplers", "name"),
@@ -93,10 +94,15 @@ def moving(frames: list[bytes]) -> bytes:
 
 # --- what is sent ---------------------------------------------------------
 
+def chosen(presets: list[dict], *ids: Any) -> dict | None:
+    """The first of these ids that is there, or else the first preset."""
+    return next((p for id in ids if id for p in presets if p["id"] == id), presets[0] if presets else None)
+
+
 def preset_of(job: Job) -> dict:
     """The one picked at the block, or else the first. An empty text means none. The size and the hires fix picked at the block go over it."""
     presets, asked = job.settings.get("presets") or [], job.data.get("preset")
-    preset = {} if asked == "" else settled(next((p for p in presets if p["id"] == asked), presets[0] if presets else {}))
+    preset = {} if asked == "" else settled(chosen(presets, asked, job.settings.get("default_preset")) or {})
     return {**preset, **picked_size(job), **picked_hires(job)}
 
 
@@ -121,6 +127,119 @@ def picked_hires(job: Job) -> dict:
         return {**typed, "hires": True, **({"hires_width": 0, "hires_height": 0} if "hires_scale" in typed else {})}
     own = next((h for h in job.settings.get("quick_hires") or [] if h["id"] == asked), None)
     return {**{k: v for k, v in own.items() if k not in ("id", "name")}, "hires": True, "hires_width": 0, "hires_height": 0} if own else {}
+
+
+# --- changing a picture that is there -------------------------------------
+# An edit model gets the old picture as a reference next to the noise. Why it is asked for like this is in docs/IMAGE-EDIT.md.
+
+# Types of models that can: the setting of Forge that turns it on, and whether all pictures need the size of the result, as Anima lays them on top of the noise. Another type gets its row once it was tried.
+EDITS = {"Anima": ("anima_do_reference", True), "Flux.2 Klein": ("klein_do_reference", False)}
+SIDE = 16  # Sizes go in these steps.
+LEAST, MOST = 0.5, 1.65  # Megapixels, when no quality is picked. It was trained at about 1.
+NO_PRESET = f"No preset supports editing. Turn on “Supports edit” in a preset for {' or '.join(EDITS)}, in the settings of Forge."
+STITCH, WILD = "imagestitch integrated", "dynamic prompts"
+LORA = re.compile(r"<lora:([^:>]+)", re.I)
+
+
+def is_edit(job: Job) -> bool:
+    return job.action.startswith("edit")
+
+
+def can_edit(preset: dict) -> bool:
+    return preset.get("edit") is True and preset.get("kind") in EDITS
+
+
+def edit_presets(settings: dict) -> list[dict]:
+    return [p for p in map(settled, settings.get("presets") or []) if can_edit(p)]
+
+
+def edit_size(w: int, h: int, megapixels: float | None = None) -> tuple[int, int]:
+    """The shape of the picture, as large as it is or as the quality says. ui.js shows the same."""
+    area = w * h / 1e6
+    by = math.sqrt((megapixels or min(MOST, max(LEAST, area))) / area)
+    return tuple(min(4096, max(64, math.floor(side * by / SIDE + 0.5) * SIDE)) for side in (w, h))
+
+
+def opened(data: bytes) -> Any:
+    from PIL import Image, ImageOps
+
+    try:
+        picture = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+        if picture.has_transparency_data:
+            picture = picture.convert("RGBA")
+            picture = Image.alpha_composite(Image.new("RGBA", picture.size, "white"), picture)
+        return picture.convert("RGB")
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        raise PluginError("This picture could not be read.") from None
+
+
+def fitted(pictures: list[bytes], size: tuple[int, int], alike: bool) -> list[str]:
+    """The first one in the size of the result, where a few pixels at the edge can be cut. The others keep everything: with a plain border if all have to be `alike`, or else in their own shape."""
+    from PIL import Image, ImageOps
+
+    out = []
+    for n, data in enumerate(pictures):
+        picture, at = opened(data), io.BytesIO()
+        if n and alike:
+            picture = ImageOps.pad(picture, size, Image.Resampling.LANCZOS, color="white")
+        else:
+            picture = ImageOps.fit(picture, edit_size(*picture.size) if n else size, Image.Resampling.LANCZOS)
+        picture.save(at, "PNG")
+        out.append(base64.b64encode(at.getvalue()).decode())
+    return out
+
+
+def edit_body(job: Job) -> tuple[dict, dict]:
+    """(request, preset). The pictures are put in when it is sent, so that they are not kept twice. Quality words, hires fix and ADetailer of the preset stay out: they would change what should stay."""
+    preset = chosen(edit_presets(job.settings), job.data.get("preset"), job.settings.get("default_edit"))
+    if not preset:
+        raise PluginError(NO_PRESET)
+    if not job.pictures:
+        raise PluginError("There is no picture to change.")
+    if not job.block.text.strip():
+        raise PluginError("Say what to change.")
+    asked = job.data.get("megapixels")
+    width, height = edit_size(*opened(job.pictures[0].data).size, asked if isinstance(asked, int | float) and not isinstance(asked, bool) and 0.1 <= asked <= 4.2 else None)
+    get = lambda key: preset.get(key, job.settings.get(key, ""))  # noqa: E731
+    body = {
+        "prompt": "\n".join(t for t in (job.block.text.strip(), preset.get("edit_suffix", "").strip()) if t), "negative_prompt": "",
+        "width": width, "height": height, "steps": int(preset.get("edit_steps", get("steps"))), "cfg_scale": preset.get("edit_cfg", get("cfg")), "seed": seed_of(job, {}),
+        "batch_size": 1, "save_images": True, "send_images": True,  # Its code can take only one at a time. Several go one after another.
+    }
+    for key, name in (("sampler", "sampler_name"), ("scheduler", "scheduler")):
+        if get(key).strip():
+            body[name] = get(key).strip()
+    if "shift" in preset:
+        body["distilled_cfg_scale"] = preset["shift"]
+    if (count := many(job, {}, "count", 16)) > 1:
+        body["n_iter"] = count
+    # All pictures go through ImageStitch, which forgets them for the next request. One given to img2img can get into pictures that are made later.
+    return with_settings({**body}, {**own_settings(preset), "reference_max_side": 0}, preset["kind"]), preset
+
+
+def with_settings(body: dict, own: dict, editing: str = "") -> dict:
+    """Settings for this picture only. What is picked in Forge itself stays as it is. Whether a model takes pictures as a reference is always said, for only the one that edits, whatever is on in Forge."""
+    return {**body, "override_settings": {**own, **{flag: kind == editing for kind, (flag, _) in EDITS.items()}}, "override_settings_restore_afterwards": True}
+
+
+async def edit_scripts(client: httpx2.AsyncClient, url: str, body: dict, kind: str) -> dict:
+    """What else goes along, once it is sure that this Forge can edit. It would leave out what it does not know without a word, and make some other picture."""
+    async def get(what: str) -> Any:
+        answer = await client.get(f"{url}/sdapi/v1/{what}")
+        if answer.status_code != 200:
+            raise PluginError(NO_API if answer.status_code == 404 else f"Forge refused this: {answer.text[:300]}")
+        return answer.json()
+
+    scripts, wanted = await get("script-info"), LORA.findall(body["prompt"])
+    there = {s["name"].lower() for s in scripts if not s["is_img2img"]}
+    if EDITS[kind][0] not in body["override_settings"] or STITCH not in there:
+        raise PluginError(f"This Forge cannot edit pictures with {kind} yet. Update it, and leave its extension ImageStitch on.")
+    if wanted:
+        known = {str(lora.get(key)).lower() for lora in await get("loras") for key in ("name", "alias")}
+        if missing := [name for name in dict.fromkeys(wanted) if name.strip().lower() not in known]:
+            raise PluginError(f"Forge has no LoRA called {', '.join(missing)}. Change it in the preset, under Edit.")
+    # An instruction can have {…} in it, which is none of theirs.
+    return {STITCH: {"args": [True, []]}, **{name: {"args": [False]} for name in there if name.startswith(WILD)}}
 
 
 def rounded(value: float) -> int:
@@ -149,11 +268,11 @@ def variation_of(job: Job, preset: dict) -> dict:
 def prepare(job: Job) -> dict:
     """The whole request, with its seeds, before Forge gets it. If Forge or CalHarness closes meanwhile, the same picture can still be made.
     The seeds are taken as Forge does it, see get_fixed_seed in its modules/processing.py: by chance, whatever the prompt says."""
-    body = request_body(job)
+    body, preset = edit_body(job) if is_edit(job) else (request_body(job), preset_of(job))
     for key in ("seed", "subseed"):
         if body.get(key) == -1:
             body[key] = random.randrange(4294967294)
-    return {"body": body, "preset": preset_of(job)}
+    return {"body": body, "preset": preset}
 
 
 def many(job: Job, preset: dict, key: str, most: int) -> int:
@@ -198,6 +317,11 @@ def request_body(job: Job) -> dict:
             body["hr_distilled_cfg"] = shift
     if preset.get("adetailer") and (parts := [detail(d) for d in preset.get("detectors", []) if d.get("model", "").strip() and not d.get("off")]):
         body["alwayson_scripts"] = {"ADetailer": {"args": [True, False, *parts]}}  # On, do not skip the picture itself, then one for each thing to find.
+    return with_settings(body, own_settings(preset))
+
+
+def own_settings(preset: dict) -> dict:
+    """What Forge has as settings, for this one picture."""
     own = {}
     if preset.get("checkpoint", "").strip():
         own["sd_model_checkpoint"] = preset["checkpoint"].strip()
@@ -207,9 +331,7 @@ def request_body(job: Job) -> dict:
         own["CLIP_stop_at_last_layers"] = int(skip)
     if low := preset.get("low_bits"):
         own["forge_unet_storage_dtype"] = low
-    if own:
-        body |= {"override_settings": own, "override_settings_restore_afterwards": True}  # What is picked in Forge itself stays as it is.
-    return body
+    return own
 
 
 DETAIL = {"model": "ad_model", "classes": "ad_model_classes", "prompt": "ad_prompt", "negative": "ad_negative_prompt", "confidence": "ad_confidence", "min_ratio": "ad_mask_min_ratio", "max_ratio": "ad_mask_max_ratio",
@@ -264,6 +386,13 @@ def match(name: str, there: list[str]) -> str | None:
 async def settle(client: httpx2.AsyncClient, url: str, body: dict) -> str:
     """Puts names as this Forge has them, and says what had to be left out. It would otherwise leave out what it does not know, and quietly make the picture with another model."""
     own = body.get("override_settings", {})
+    if flags := [flag for flag, _ in EDITS.values() if flag in own]:
+        known: dict = {}
+        with suppress(httpx2.HTTPError, ValueError):
+            known = (await client.get(f"{url}/sdapi/v1/options")).json()
+        for flag in flags:
+            if flag not in known:
+                del own[flag]  # An older Forge refuses what it does not know.
     for given, key in ((own, "sd_model_checkpoint"), (body, "refiner_checkpoint")):
         if name := given.get(key):
             if not (found := match(name, await names(client, url, "checkpoints"))):
@@ -445,8 +574,11 @@ async def run(job: Job) -> Result:
     async def make() -> tuple[str, httpx2.Response]:
         # Forge works through waiting requests one after another, so this can take as long as its queue.
         async with client_for(None) as client:
-            note = await settle(client, url, body)
-            return note, await client.post(f"{url}/sdapi/v1/txt2img", json={**body, "force_task_id": task})
+            note, more = await settle(client, url, body), {}
+            if is_edit(job):
+                more = {"alwayson_scripts": await edit_scripts(client, url, body, preset["kind"])}
+                more["alwayson_scripts"][STITCH]["args"][1] = await asyncio.to_thread(fitted, [p.data for p in job.pictures], (body["width"], body["height"]), EDITS[preset["kind"]][1])
+            return note, await client.post(f"{url}/sdapi/v1/txt2img", json={**body, **more, "force_task_id": task})
 
     made, stop = asyncio.create_task(make()), asyncio.create_task(job.stopping.wait())
     try:
@@ -470,6 +602,10 @@ async def run(job: Job) -> Result:
     if answer.status_code == 404:
         raise PluginError(NO_API)
     if answer.status_code != 200:
+        if job.stopping.is_set():
+            raise Stopped()  # Stopped before the first step, Forge trips over the picture that is not there.
+        if "Sizes of tensors must match" in answer.text:
+            raise PluginError("Forge could not lay the pictures on top of each other, as they had different sizes there. Set “Maximum Side Length for Reference Images” to 0 in its settings, under Stable Diffusion.")
         raise PluginError(f"Forge refused this: {answer.text[:300]}")
     found = answer.json()
     sent, seeds, grid = picked(found)
@@ -501,7 +637,9 @@ async def run(job: Job) -> Result:
         data["Hires fix"] = size_of(body)
     if "alwayson_scripts" in body:
         data["ADetailer"] = ", ".join(bare(p["ad_model"]) for p in body["alwayson_scripts"]["ADetailer"]["args"][2:])
-    if job.data.get("edited") is True:
+    if is_edit(job):
+        data["Instruction"] = job.block.text.strip()
+    elif job.data.get("edited") is True:
         data["Prompt"] = parse(job.block.text)[0]
     sheet = (base64.b64decode(grid.split(",", 1)[-1]), "image/png") if grid and len(images) > 1 and not frames and not job.stopping.is_set() else None
     return Result(note, images=[(image, "image/png") for image in images], data=data, sheet=sheet)
@@ -514,16 +652,194 @@ WAYS = {"Generate": "generate", "Generate and review": "review", "Show the promp
 
 def _said(wish: Wish, key: str) -> str:
     text = wish.args.get(key)
-    return re.sub(r"</?(id|title|positive|negative|ideas|preset|seed)\b", "", text, flags=re.I).strip() if isinstance(text, str) else ""
+    return re.sub(r"</?(id|title|positive|negative|ideas|preset|seed|pictures?|edit)\b", "", text, flags=re.I).strip() if isinstance(text, str) else ""
 
 
 def _last_preset(wish: Wish) -> str:
-    """The one of the last picture in this chat, or else the first."""
+    """The user's default, or that of the last picture in this chat, or else the first."""
     presets, used = wish.settings["presets"], next((e["data"].get("Preset") for e in reversed(wish.made) if e.get("data")), None)
-    return next((p["id"] for p in presets if p.get("name") == used), presets[0]["id"] if presets else "")
+    return (chosen(presets, wish.settings.get("default_preset"), next((p["id"] for p in presets if p.get("name") == used), None)) or {"id": ""})["id"]
+
+
+NEW = ("Make a new image with the user's image generator. Use this in place of a forgeui block when the user asked you to generate, make or show an image. Also for another version of one that is there, such as “Try again” or “The same, at night from above”: "
+       "give the whole prompt again with that change, and keep every other word. When a picture that is there should stay as it is but for one thing, use edit_image. "
+       "The user is asked whether to start it at once or to see the prompt first. Write a forgeui block instead when they want a prompt, ideas or several to choose from.")
+
+EDITING = """
+
+## Changing a picture that is there
+
+The image generator can also edit. It takes a picture of this chat and changes only what an instruction says. You find the id of each picture before it, such as #forge:red-car-1 for one it made, or #img:2 for one the user attached.
+
+First decide what the user wants:
+- Something in a picture that is there should be different, and the rest should stay: “make the car blue”, “take off her hat”, “put snow on the roof”. Edit that picture. Call `edit_image` if you have it, or else write this block, which the user starts with a button:
+
+```forgeedit
+<title>Blue car</title>
+<picture>#forge:red-car-1</picture>
+<edit>
+Change the car's red paint to deep metallic blue.
+Keep the car model, wheels, background, lighting and camera angle unchanged. Let the reflections match the new paint.
+</edit>
+```
+
+- A new picture, another scene, or “try again”: that is a new image, made as above from its prompt.
+- Only the wording of a prompt: change the prompt.
+
+How to write the instruction:
+- Plain English sentences, not tags. No quality words, no weights such as (blue:1.2), no `<lora:…>`, nothing to keep out. The user's preset adds what the model needs, and the prompt of the picture is not needed.
+- First what changes, with its exact place and its new colour, material or shape: “Change the car's red paint to deep metallic blue”, not “make it blue”. Say “replace … with …” for a swap, and “remove … and fill the place with …” to take something away.
+- Then one sentence with what has to stay. Name what you see near the change: “Keep her face, hair, pose, the background and the light unchanged”.
+- Change only what was asked. One change at a time, or two that belong together. For more, do one edit after another, each on the last result.
+- Never promise that a face or a detail stays exactly the same.
+
+What each model is good at:
+{models}
+
+When an edit is not right, look at what went wrong. Go back to the picture before it with a clearer instruction, and do not edit the failed one again. The same instruction can also work with another seed, so you can suggest to start it once more."""
+
+EDIT_STYLE = {
+    "Anima": "made for drawn and anime-like pictures. Colours, clothes, hair, expressions, objects and small parts of the background work. Poses, large changes and photos often fail. Give it one picture.",
+    "Flux.2 Klein": "good with photos and drawings alike. Colours, materials, clothes, objects, backgrounds, light and poses work. It can put up to four pictures together: name them all in order, and say in the instruction what each is for, "
+                    "such as “Using image 1 as the scene, replace the person on the right with the person from image 2. Match the light and perspective of image 1”.",
+}
+
+WORDING = """
+
+## Words for each model
+
+The user's presets are for different models, and each wants another kind of prompt:
+{models}
+
+Write for the preset that will be used: the one the user names, else {first}. When you mean another one, say so: `<preset>its name</preset>` in a forgeui or forgeedit block, or `preset` of a tool. When you cannot tell which one the user wants, ask."""
+
+STYLE = {
+    "Flux.2 Klein": "Flowing sentences, as if you describe a photo or a painting to somebody. Never a list of tags, quality words or weights. Who or what it is and how it looks, then the surroundings, composition and camera, light and colours, "
+                    "the medium such as a photo or an oil painting, and the details that matter. Leave the negative prompt out: it does nothing here.",
+}
+OTHERS = "comma-separated tags or short sentences, in the user's way of writing prompts."
+
+
+def _listed(presets: list[dict], about: dict[str, str], other: str = "") -> str:
+    kinds = dict.fromkeys(p.get("kind", "") for p in presets)
+    named = lambda kind: ", ".join(f"“{p['name']}”" for p in presets if p.get("kind", "") == kind and p.get("name"))  # noqa: E731
+    return "\n".join(f"- {named(kind)}{f' ({kind})' if kind else ''}: {about.get(kind, other)}" for kind in kinds)
+
+
+def told(prompt: str, settings: dict) -> str:
+    """The guide for editing once a preset can, and how to write for each model once one wants it in another way."""
+    presets, able = list(map(settled, settings.get("presets") or [])), edit_presets(settings)
+    if any(p.get("kind") in STYLE for p in presets):
+        prompt += WORDING.format(models=_listed(presets, STYLE, OTHERS), first=f"“{chosen(presets, settings['default_preset'])['name']}”" if chosen(presets, settings["default_preset"]) in presets and settings["default_preset"] else f"that of the last picture in this chat, else “{presets[0].get('name')}”")
+    return prompt + EDITING.format(models=_listed(able, EDIT_STYLE)) if able else prompt
+
+
+def tools(given: list[dict], settings: dict) -> list[dict]:
+    presets, able = list(map(settled, settings.get("presets") or [])), edit_presets(settings)
+    out = []
+    for t in given:
+        mine = able if t["name"] == "edit_image" else presets
+        if (t["name"] == "edit_image" and not able) or (t["name"] == "list_presets" and len(presets) < 2):
+            continue
+        if t["name"] == "generate_image" and able:
+            t["description"] = NEW
+        if len(mine) > 1 and t["name"] != "list_presets":
+            t["parameters"]["properties"]["preset"] = {"type": "string", "enum": [p["name"] for p in mine], "description": "Which of the user's presets. Leave it out for their default. When another one may fit better, look with list_presets what each is for, and ask the user if you are not sure."}
+        out.append(t)
+    return out
+
+
+def _named_preset(wish: Wish, presets: list[dict]) -> str:
+    """The one the model asked for by its name."""
+    if not (name := _said(wish, "preset")):
+        return ""
+    if found := next((p["id"] for p in presets if name.lower() in (str(p.get("name", "")).lower(), p["id"].lower())), ""):
+        return found
+    raise PluginError(f"There is no preset “{name[:80]}”{' that can edit' if wish.tool == 'edit_image' else ''}. There are: {', '.join(p.get('name', '') for p in presets)}.")
+
+
+def _presets(wish: Wish) -> Reply:
+    """What there is to choose from, in the user's own words."""
+    out, all_ = [], list(map(settled, wish.settings["presets"]))
+    for p in all_:
+        notes = [*(["can edit pictures"] if can_edit(p) else []), *(["the default for new images"] if p["id"] == wish.settings.get("default_preset") else []), *(["the default for edits"] if can_edit(p) and p["id"] == wish.settings.get("default_edit") else [])]
+        out.append(f"- {p['name']}" + (f" ({p['kind']})" if p.get("kind") else "") + (f": {p['about'].strip()}" if p.get("about", "").strip() else "") + (f" [{', '.join(notes)}]" if notes else ""))
+    return Reply("The user's presets, for `preset`:\n" + "\n".join(out) if out else "There are no presets. The image generator uses the general settings.")
+
+
+def _picture(wish: Wish) -> list[dict]:
+    """The pictures the model named. Without a name only when there is no doubt."""
+    named, known = wish.args.get("pictures"), {p["tag"]: p for p in wish.pictures}
+    named = [n.strip().strip("[]").lstrip("#").lower() for n in ([named] if isinstance(named, str) else named if isinstance(named, list) else []) if isinstance(n, str) and n.strip()]
+    listed = ", ".join(f"#{t}" for t in list(known)[-12:])
+    if not known:
+        raise PluginError("There is no picture in this chat that could be changed. The user can attach one, or you make a new one with generate_image.")
+    if not named:
+        if len(known) > 1:
+            raise PluginError(f"Say in pictures which one to change. There are: {listed}.")
+        named = list(known)
+    out = []
+    for name in named[:4]:
+        if name not in known:
+            parts = [t for t in known if t.startswith(f"{name}.")]
+            raise PluginError(f"#{name} means several pictures. Name one of them: {', '.join(f'#{t}' for t in parts)}." if parts else f"There is no picture #{name} in this chat. There are: {listed}.")
+        out.append(known[name])
+    return out
+
+
+def _edit_preset(wish: Wish, pictures: list[dict]) -> tuple[str, list[dict]]:
+    """The one the model names, or the user's default, or that the picture was made with, or that of the last edit, or the first that can."""
+    able = edit_presets(wish.settings)
+    if not able:
+        raise PluginError(NO_PRESET)
+    base = pictures[0]["tag"].rsplit(".", 1)[0]
+    used = [e["data"].get("Preset") for e in (*(e for e in wish.made if e.get("tag") == base), *(e for e in reversed(wish.made) if e.get("from"))) if e.get("data")]
+    return _named_preset(wish, able) or chosen(able, wish.settings.get("default_edit"), *(p["id"] for name in used for p in able if p.get("name") == name))["id"], able
+
+
+def base_of(tag: str) -> str:
+    """The name of its scene, which an edit keeps: `forge:red-car-1.2` is "red-car"."""
+    found = re.fullmatch(r"forge:(.+?)-\d+(?:\.\d+)?", tag)
+    return found[1] if found else ""
+
+
+def _ask_edit(wish: Wish) -> Ask | None:
+    if not (text := _said(wish, "instruction")):
+        raise PluginError("instruction must say what to change, and what stays.")
+    pictures = _picture(wish)
+    preset, able = _edit_preset(wish, pictures)
+    if wish.settings["direct"] in WAYS:
+        return None
+    return Ask(f"Change this picture: “{_said(wish, 'title') or 'Edit'}”?" if len(pictures) == 1 else f"Make “{_said(wish, 'title') or 'Edit'}” from these pictures?", [
+        Control("way", "choice", "", [
+            {"value": "generate", "label": "Queue it in Forge"},
+            {"value": "review", "label": "Queue it, and let the model review it"},
+            {"value": "show", "label": "Show me the edit first", "hint": "With all its buttons. Nothing is generated yet."},
+        ], default="generate"),
+        *([Control("preset", "choice", "Preset", [{"value": p["id"], "label": p.get("name") or "Preset"} for p in able], default=preset)] if len(able) > 1 else []),
+    ], details=[text], images=[p["url"] for p in pictures], always=False)
+
+
+def _edit(wish: Wish) -> Reply:
+    text, pictures = _said(wish, "instruction"), _picture(wish)
+    if not text:
+        raise PluginError("instruction must say what to change, and what stays.")
+    title, name, names = _said(wish, "title")[:100] or "Edit", base_of(pictures[0]["tag"]), [p["tag"] for p in pictures]
+    preset = next(iter(wish.answers.get("preset") or []), "") or _edit_preset(wish, pictures)[0]
+    way = WAYS.get(wish.settings["direct"]) or next(iter(wish.answers.get("way") or []), "show")
+    block = "\n".join([f"<title>{title}</title>", f"<picture>{' '.join(f'#{n}' for n in names)}</picture>", f"<edit>\n{text}\n</edit>", f"<preset>{preset}</preset>"])
+    if way == "show":
+        return Reply("The user sees the edit with buttons to change it and to start it. Nothing is made yet. Do not write the instruction again.", ("forgeedit", block))
+    return Reply("It is queued. The changed picture appears in the chat by itself when it is finished, " + ("and you are then asked to review it. " if way == "review" else "for the user only. ")
+                 + "The old one stays as it is. You cannot see the new one yet, so do not say how it looks or that it is done. Say in one short sentence what you asked for.",
+                 ("forgeedit", block), Start("edit-review" if way == "review" else "edit", text, title, title, {"preset": preset, **({"id": name} if name else {})}, names))
 
 
 def ask(wish: Wish) -> Ask | None:
+    if wish.tool == "edit_image":
+        return _ask_edit(wish)
+    if wish.tool == "list_presets":
+        return None
     if not _said(wish, "positive"):
         raise PluginError("positive must be the whole prompt.")
     if wish.settings["direct"] in WAYS:
@@ -535,16 +851,18 @@ def ask(wish: Wish) -> Ask | None:
             {"value": "review", "label": "Queue it, and let the model review it"},
             {"value": "show", "label": "Show me the prompt first", "hint": "With all its buttons. Nothing is generated yet."},
         ], default="generate"),
-        *([Control("preset", "choice", "Preset", [{"value": p["id"], "label": p.get("name") or "Preset"} for p in presets], default=_last_preset(wish))] if len(presets) > 1 else []),
+        *([Control("preset", "choice", "Preset", [{"value": p["id"], "label": p.get("name") or "Preset"} for p in presets], default=_named_preset(wish, presets) or _last_preset(wish))] if len(presets) > 1 else []),
     ], details=[_said(wish, "positive")], always=False)
 
 
 def tool(wish: Wish) -> Reply:
+    if wish.tool in ("edit_image", "list_presets"):
+        return _edit(wish) if wish.tool == "edit_image" else _presets(wish)
     title, positive, negative = _said(wish, "title")[:100] or "Image", _said(wish, "positive"), _said(wish, "negative")
     if not positive:
         raise PluginError("positive must be the whole prompt.")
     way = WAYS.get(wish.settings["direct"]) or next(iter(wish.answers.get("way") or []), "show")
-    preset = next(iter(wish.answers.get("preset") or []), "") or _last_preset(wish)
+    preset = next(iter(wish.answers.get("preset") or []), "") or _named_preset(wish, wish.settings["presets"]) or _last_preset(wish)
     seed = next((e["data"]["Seed"] for e in reversed(wish.made) if isinstance((e.get("data") or {}).get("Seed"), int)), None) if wish.args.get("same_seed") is True else None
     block = "\n".join([*([f"<id>{name}</id>"] if (name := _said(wish, "id")[:60]) else []), f"<title>{title}</title>", f"<positive>\n{positive}\n</positive>", *([f"<negative>{negative}</negative>"] if negative else []),
                        *([f"<preset>{preset}</preset>"] if preset else []), *([f"<seed>{seed}</seed>"] if seed is not None else [])])

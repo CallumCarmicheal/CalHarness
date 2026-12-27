@@ -16,7 +16,7 @@ const TOOL_HINTS: Record<Shown["tools"], string> = {
   summary: "One line for all the work before an answer.", none: "Only the answers. Pictures that a tool made are still shown.",
 };
 const DAYS = { "": "Never", 1: "After a day", 7: "After a week", 30: "After 30 days", 365: "After a year" };
-const START: Shown = { thinking: true, tools: "full", versions: false, raw: false };
+const START: Shown = { thinking: true, tools: "full", notes: true, versions: false, raw: false };
 const remembered = (): Shown => { try { return { ...START, ...JSON.parse(localStorage.getItem("shared-options") ?? "{}") }; } catch { return START; } };
 const addressOf = (l: Link) => `${location.origin}/s/${l.token}`;
 const day = (at: number) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -26,6 +26,7 @@ function WhatToShow({ value, onChange }: { value: Shown; onChange: (next: Shown)
     <>
       <Choice label="Thinking" options={THINKING} value={value.thinking ? "on" : "off"} onChange={(v) => onChange({ ...value, thinking: v === "on" })} />
       <div><Choice label="Tool calls" options={TOOLS} value={value.tools} onChange={(tools) => onChange({ ...value, tools })} /><p className="hint">{TOOL_HINTS[value.tools]}</p></div>
+      <Switch label="Notes of compactions" hint="Where the chat was compacted, with what the model kept of the messages before. They can repeat what you hide above, such as the result of a tool." checked={value.notes !== false} onChange={(notes) => onChange({ ...value, notes })} />
       <Switch label="Previous and next versions" hint="Other versions of replies and messages, to page through. Without it, only the ones on screen now." checked={value.versions} onChange={(versions) => onChange({ ...value, versions })} />
       <Switch label="Raw data" hint="The source text of each message, its numbers, attached files in full, and facts that were sent along. What is hidden above stays hidden." checked={value.raw} onChange={(raw) => onChange({ ...value, raw })} />
     </>

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import io
 import json
 import time
 
@@ -13,6 +15,7 @@ from server.plugins import blocks_in
 
 from .conftest import Served, free_port, path_of
 from .fake_forge import create_forge
+from .fake_mcp import png
 from .tool_helpers import tool_parts, wait_part
 
 PROMPT = "```imagegen.positive\na lighthouse at dusk\n```\n\n```imagegen.negative\nfog\n```"
@@ -230,7 +233,7 @@ def test_a_preset_goes_to_forge(forged, forge):
         time.sleep(0.05)
     sent = forge.app.state.requests[-1]
     assert (extra["source"], extra["data"]["Preset"], extra["data"]["Shift"], extra["data"]["ADetailer"]) == ("x/Fox", "Anima", 3, "face_yolov8n, hand_yolov8n")
-    assert sent["override_settings"] == {"sd_model_checkpoint": "Anima\\anima-x.safetensors [0123456789]", "forge_additional_modules": ["qwen_te.safetensors"]}
+    assert sent["override_settings"] == {"sd_model_checkpoint": "Anima\\anima-x.safetensors [0123456789]", "forge_additional_modules": ["qwen_te.safetensors"], "klein_do_reference": False, "anima_do_reference": False}
     first, second = sent["alwayson_scripts"]["ADetailer"]["args"][2:]
     assert (first["ad_model"], first["ad_denoising_strength"], first["ad_inpaint_width"], second["ad_model"]) == ("face_yolov8n.pt", 0.3, 768, "hand_yolov8n.pt") and "ad_denoising_strength" not in second
     assert (first["ad_inpaint_height"], first["ad_checkpoint"], second["ad_use_steps"], second["ad_steps"], second["ad_confidence"], second["ad_mask_k"]) == (768, "xl.safetensors", True, 30, 0.5, 2)
@@ -697,3 +700,180 @@ def test_a_picture_that_failed_keeps_how_far_it_got(forged, forge, requests):
     assert (done["status"], done["partial"], done.get("stopped"), len(done["images"])) == ("error", True, None, 1) and "Sampler not found" in done["note"]
     forged.send(chat, f"Why is #{done['tag']} like this?")
     assert "NOT finished: it failed (Forge refused this" in json.dumps(requests[-1]["messages"])
+
+
+# --- changing a picture ---------------------------------------------------
+
+ANIMA = {"id": "a", "name": "Drawn", "kind": "Anima", "checkpoint": "anima-x.safetensors", "steps": 30, "cfg": 3, "positive": "masterpiece", "negative": "bad", "hires": True, "edit": True, "edit_suffix": "<lora:AnimeEditV2:1>", "edit_cfg": 4}
+KLEIN = {"id": "k", "name": "Photo", "kind": "Flux.2 Klein", "checkpoint": "klein.safetensors", "about": "Real photos", "edit": True}
+PLAIN = {"id": "p", "name": "Old", "kind": "SDXL", "edit": True}  # Its type cannot, whatever it says.
+OFF = {"anima_do_reference": False, "klein_do_reference": False}
+
+
+@pytest.fixture
+def editing(forged):
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [PLAIN, ANIMA, KLEIN]}})
+    chat = forged.new_chat()
+    photo = forged.call("POST", "/api/attachments", {"name": "car.png", "data": base64.b64encode(png((200, 30, 30), (300, 200))).decode()})
+    message = forged.send(chat, "look", attachments=[photo])
+    forged.call("PATCH", f"/api/messages/{message}", {"texts": {"0": PROMPT}})
+    return forged, chat, message
+
+
+def change(client, chat, message, text="make it blue", pictures=("img:1",), ok=202, action="edit", **data):
+    r = client.http.post(f"/api/messages/{message}/plugin", json={"plugin": "forge", "action": action, "source": "x", "title": "Blue car", "text": text, "data": data, "pictures": list(pictures)}, headers={"Origin": client.base})
+    assert r.status_code == ok, r.text
+    if ok != 202:
+        return r.json()
+    deadline = time.time() + 8
+    while (extra := next(e for e in client.message(chat, message)["extras"] if e["id"] == r.json()["extra"]))["status"] == "running" and time.time() < deadline:
+        time.sleep(0.02)
+    return extra
+
+
+def sizes_in(body):
+    from PIL import Image
+    return [Image.open(io.BytesIO(base64.b64decode(p))).size for p in body["alwayson_scripts"]["imagestitch integrated"]["args"][1]]
+
+
+def test_attached_pictures_have_numbers(requests, editing):
+    client, chat, message = editing
+    asked = path_of(client.state(chat))[0]["parts"]
+    assert next(p for p in asked if p["type"] == "image")["tag"] == "img:1"
+    assert "#img:1" in json.dumps(requests[-1]["messages"])
+    client.send(chat, "again", attachments=[{k: v for k, v in next(p for p in asked if p["type"] == "image").items() if k != "tag"}])
+    assert [p["tag"] for m in path_of(client.state(chat)) for p in m["parts"] if p["type"] == "image"] == ["img:1", "img:2"]
+
+
+def test_changing_a_picture(editing, forge):
+    client, chat, message = editing
+    extra = change(client, chat, message, preset="a", id="car", seed=7)
+    sent = forge.app.state.requests[-1]
+    # The instruction, then the LoRA on a line of its own. Nothing else of the preset's words, and no hires fix.
+    assert sent["prompt"] == "make it blue\n<lora:AnimeEditV2:1>" and sent["negative_prompt"] == "" and "enable_hr" not in sent
+    assert (sent["steps"], sent["cfg_scale"], sent["seed"], sent["batch_size"], sent["distilled_cfg_scale"]) == (30, 4, 7, 1, 3)
+    # The shape of the picture. A small one is made larger.
+    assert (sent["width"], sent["height"]) == (864, 576) and sizes_in(sent) == [(864, 576)]
+    assert sent["override_settings"] == {"sd_model_checkpoint": "Anima\\anima-x.safetensors [0123456789]", "reference_max_side": 0, "anima_do_reference": True, "klein_do_reference": False} and sent["override_settings_restore_afterwards"]
+    assert sent["alwayson_scripts"]["dynamic prompts v2.17.1"] == {"args": [False]}
+    assert extra["status"] == "done" and extra["tag"] == "forge:car-1" and extra["data"]["Instruction"] == "make it blue" and extra["data"]["Preset"] == "Drawn"
+    assert [(p["tag"], p["label"]) for p in extra["from"]] == [("img:1", "car.png")]
+    # Another model, from the changed one, in another quality. No setting of the first one comes along.
+    again = change(client, chat, message, "silver wheels", ["forge:car-1"], preset="k", id="car", megapixels=1.05)
+    sent = forge.app.state.requests[-1]
+    assert sent["prompt"] == "silver wheels" and (sent["steps"], sent["cfg_scale"], sent["sampler_name"], sent["scheduler"], sent["distilled_cfg_scale"]) == (4, 1, "Euler", "Beta", 2)
+    assert (sent["width"], sent["height"]) == (1248, 832) and sent["override_settings"] == {"sd_model_checkpoint": "klein.safetensors", "reference_max_side": 0, "anima_do_reference": False, "klein_do_reference": True}
+    assert again["tag"] == "forge:car-2" and again["from"][0]["tag"] == "forge:car-1"
+    # An ordinary picture says that neither is on, whatever Forge has.
+    press(client, chat, message)
+    sent = forge.app.state.requests[-1]
+    assert {k: v for k, v in sent["override_settings"].items() if k in OFF} == OFF and "alwayson_scripts" not in sent
+
+
+def test_several_pictures_for_one(editing, forge):
+    client, chat, message = editing
+    tall = client.call("POST", "/api/attachments", {"name": "hat.png", "data": base64.b64encode(png((9, 9, 9), (200, 400))).decode()})
+    message = client.send(chat, "a hat", attachments=[tall])
+    change(client, chat, message, pictures=["img:1", "img:2"], preset="k")
+    assert sizes_in(forge.app.state.requests[-1]) == [(864, 576), (496, 1008)]
+    change(client, chat, message, pictures=["img:1", "img:2"], preset="a")
+    assert sizes_in(forge.app.state.requests[-1]) == [(864, 576), (864, 576)]
+
+
+def test_an_edit_that_cannot_be(editing, forge):
+    client, chat, message = editing
+    assert "no picture #forge:none-1" in change(client, chat, message, pictures=["forge:none-1"], ok=400)["error"]
+    assert "no id of a picture" in change(client, chat, message, pictures=["C:/secret.png"], ok=400)["error"]
+    other = client.new_chat()
+    assert "no picture #img:1" in change(client, other, client.send(other, "hi"), ok=400)["error"]  # It belongs to the other chat.
+    use = lambda *presets: client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": list(presets)}})  # noqa: E731
+    use({**ANIMA, "edit_suffix": "<lora:Nothing:1>"})
+    assert "no LoRA called Nothing" in change(client, chat, message)["note"]
+    use(PLAIN)
+    assert "No preset supports editing" in change(client, chat, message)["note"]
+    use(KLEIN)
+    state = forge.app.state
+    before, scripts, options = len(state.requests), state.scripts, state.options
+    try:
+        state.scripts = []
+        assert "cannot edit pictures with Flux.2 Klein yet" in change(client, chat, message)["note"]
+        state.scripts, state.options = scripts, {}
+        assert "cannot edit pictures" in change(client, chat, message)["note"] and len(state.requests) == before
+        press(client, chat, message)  # An older Forge is not told what it does not know.
+        assert not OFF.keys() & state.requests[-1]["override_settings"].keys()
+    finally:
+        state.scripts, state.options = scripts, options
+
+
+def test_an_edit_runs_again_and_outlives_its_source(editing, forge):
+    client, chat, message = editing
+    extra = change(client, chat, message, "refuse this")
+    assert extra["status"] == "error" and extra["again"]
+    first = change(client, chat, message, id="car")
+    second = change(client, chat, message, "and a roof box", ["forge:car-1"], id="car")
+    client.call("DELETE", f"/api/messages/{message}/extras/{first['id']}/pictures/all")
+    second = next(e for e in client.message(chat, message)["extras"] if e["id"] == second["id"])
+    assert second["from"][0]["tag"] == "forge:car-1" and not second["from"][0]["url"] and second["images"]
+
+
+def test_the_model_edits(editing, forge, requests):
+    client, chat, message = editing
+    call = lambda **args: "call plugin_forge__edit_image " + json.dumps({"title": "Blue car", "instruction": "make it blue", **args})  # noqa: E731
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"default_edit": "k"}})
+    message = client.send(chat, call(pictures=["#img:1"]), wait=False)
+    part = wait_part(client, chat, message, "approval")
+    assert "Blue car" in part["ask"]["text"] and part["ask"]["details"] == ["make it blue"] and part["ask"]["images"]
+    preset = next(c for c in part["ask"]["controls"] if c["id"] == "preset")
+    assert preset["default"] == "k" and [o["label"] for o in preset["options"]] == ["Drawn", "Photo"]
+    client.call("POST", f"/api/chats/{chat}/approve", {"call_id": part["call_id"], "decision": "once", "answers": {"way": "generate", "preset": "a"}})
+    part = wait_part(client, chat, message, "done")
+    assert part["data"]["show"]["label"] == "forgeedit" and "<picture>#img:1</picture>" in part["data"]["show"]["text"]
+    client.wait(chat)
+    deadline = time.time() + 5
+    while not [e for e in client.message(chat, message)["extras"] or [] if e["status"] == "done"] and time.time() < deadline:
+        time.sleep(0.03)
+    assert "AnimeEditV2" in forge.app.state.requests[-1]["prompt"]
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"direct": "Show the prompt"}})
+    said = lambda **args: tool_parts(client.message(chat, client.send(chat, call(**args))))[0]  # noqa: E731
+    assert "There is no preset “Old” that can edit. There are: Drawn, Photo." in said(pictures=["img:1"], preset="Old")["result"]
+    assert "<preset>k</preset>" in said(pictures=["img:1"])["data"]["show"]["text"]  # The default for edits.
+    assert "<preset>a</preset>" in said(pictures=["img:1"], preset="drawn")["data"]["show"]["text"]
+    assert "Say in pictures which" in said()["result"] and "no picture #img:9" in said(pictures=["img:9"])["result"]
+    listed = tool_parts(client.message(chat, client.send(chat, "call plugin_forge__list_presets {}")))[0]["result"]
+    assert "- Old (SDXL)\n- Drawn (Anima) [can edit pictures]\n- Photo (Flux.2 Klein): Real photos [can edit pictures, the default for edits]" in listed
+
+
+def test_the_guides_follow_the_presets(forged, requests):
+    def told(*presets, **settings):
+        forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": list(presets), **settings}})
+        forged.send(forged.new_chat(), "hello")
+        return requests[-1]["messages"][0]["content"], {t["function"]["name"].split("__")[-1]: t["function"] for t in requests[-1].get("tools") or [] if "forge" in t["function"]["name"]}
+
+    prompt, tools = told(PLAIN)
+    assert "Changing a picture" not in prompt and "Words for each model" not in prompt and list(tools) == ["generate_image"]
+    prompt, tools = told(ANIMA)
+    assert "Changing a picture" in prompt and "“Drawn” (Anima): made for drawn" in prompt and "Klein" not in prompt and set(tools) == {"generate_image", "edit_image"}
+    prompt, tools = told(ANIMA, KLEIN, default_preset="k")
+    assert "“Photo” (Flux.2 Klein): Flowing sentences" in prompt and "else “Photo”" in prompt and "up to four pictures" in prompt
+    assert "list_presets" in prompt or "list_presets" in tools  # This model is so small that it gets them on demand.
+
+
+def test_the_default_preset(forged, forge):
+    chat, message = reply_with(forged, PROMPT)
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [{"id": "x", "name": "X", "steps": 11}, {"id": "y", "name": "Y", "steps": 12}], "default_preset": "y"}})
+    press(forged, chat, message)
+    assert forge.app.state.requests[-1]["steps"] == 12
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"default_preset": "gone"}})
+    press(forged, chat, message)
+    assert forge.app.state.requests[-1]["steps"] == 11
+
+
+def test_forge_trips_when_it_is_stopped(editing, forge):
+    client, chat, message = editing
+    r = client.http.post(f"/api/messages/{message}/plugin", json={"plugin": "forge", "action": "edit", "source": "x", "title": "T", "text": "very slow, trips", "data": {}, "pictures": ["img:1"]}, headers={"Origin": client.base}).json()
+    while not forge.app.state.now:
+        time.sleep(0.02)
+    client.call("POST", f"/api/messages/{message}/extras/{r['extra']}/stop")
+    while (extra := client.message(chat, message)["extras"][-1])["status"] == "running":
+        time.sleep(0.02)
+    assert extra["stopped"] and "refused" not in extra["note"]

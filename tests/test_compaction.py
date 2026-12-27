@@ -73,6 +73,22 @@ def test_old_messages_become_notes_before_the_context_is_full(client, requests):
     assert "40 cm" in json.dumps(client.call("GET", f"/api/chats/{chat}/context")["messages"])
 
 
+def test_every_export_has_the_notes(client):
+    chat = client.new_chat()
+    fill(client, chat)
+    [holder] = noted(client, chat)
+    text = client.http.get(f"/api/chats/{chat}/export.md").text
+    first = holder["compact"]["text"].strip().split("\n")[0]
+    assert "The chat was compacted here" in text and f"> {first}" in text
+    page = lambda **options: client.http.post(f"/api/chats/{chat}/copy.html", json={"options": options}, headers={"Origin": client.base}).text  # noqa: E731
+    assert first in page() and first not in page(notes=False)
+    link = lambda **options: client.call("POST", "/api/links", {"kind": "chat", "target": chat, "access": "open", "options": options})["token"]  # noqa: E731
+    shown = lambda token: json.dumps(client.call("GET", f"/api/s/{token}"))  # noqa: E731
+    assert "40 cm" in shown(link()) and "thought" not in (json.loads(shown(link()))["copy"]["messages"][-1]["compact"] or {})
+    hidden = link(notes=False)
+    assert '"compact": {' not in shown(hidden)
+
+
 def test_other_versions_keep_their_own_past(client, requests):
     chat = client.new_chat()
     fill(client, chat)

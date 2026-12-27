@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 // @ts-ignore
-import { aboutRuns, cutRuns, changesBetween, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without } from "../../plugins/forge/ui.js";
+import { aboutRuns, cutRuns, changesBetween, editSize, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, parseEdit, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without } from "../../plugins/forge/ui.js";
 
 const TAGS = "1girl, (red hair, long hair:1.2), <lora:ink:0.8>, night sky,\nmasterpiece";
 const PROSE = "A woman in a red coat, seen from behind. She waits at a tram stop at 2.5 degrees.";
@@ -105,4 +105,14 @@ test("a block that slipped into the format of a tool call", () => {
   expect(parse(slip)).toMatchObject({ id: "night-car", title: "Car at night", positive: "a white car, rain", negative: null });
   expect(parse("<parameter=positive>a car</parameter>\n<parameter=negative>blur\n</para")).toMatchObject({ positive: "a car", negative: "blur" });
   for (let n = slip.indexOf("rain") + 4; n <= slip.length; n++) expect(parse(slip.slice(0, n))?.positive).toBe("a white car, rain"); // Also while it is written.
+});
+
+test("an edit in its block", () => {
+  const block = "<title>Blue car</title>\n<picture>#forge:Red-car-1.2, #img:3</picture>\n<edit>\nMake it blue.\n</edit>";
+  expect(parseEdit(block)).toEqual({ title: "Blue car", text: "Make it blue.", pictures: ["forge:red-car-1.2", "img:3"], preset: "" });
+  expect(parseEdit(block.slice(0, 80))!.pictures).toEqual(["forge:red-car-1.2", "img:3"]);
+  expect(parseEdit("just text")).toBeNull();
+  expect(view("forgeedit", "<picture>#img:1</picture>")).toBe('root = Card([p])\np = ImageEdit("Edit", "", ["img:1"], "")');
+  // The same as edit_size in plugin.py.
+  expect([editSize(300, 200), editSize(300, 200, 1.05), editSize(200, 400), editSize(1152, 896), editSize(4000, 3000)]).toEqual([[864, 576], [1248, 832], [496, 1008], [1152, 896], [1488, 1120]]);
 });

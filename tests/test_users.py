@@ -220,7 +220,7 @@ def test_every_route_is_guarded(client):
     # They have a Library of their own instead.
     assert bob.call("GET", "/api/library")["items"] == [] and client.call("GET", f"/api/library/{item}")["path"] == "secret.md"
     # What is filtered instead.
-    assert bob.call("GET", "/api/chats") == [] and [w["name"] for w in bob.call("GET", "/api/workspaces")["workspaces"]] == ["My chats"]
+    assert bob.call("GET", "/api/chats") == [] and [w["name"] for w in bob.call("GET", "/api/workspaces")["workspaces"]] == ["Home"]
     assert not bob.call("GET", "/api/search?q=secret")["results"] if isinstance(bob.call("GET", "/api/search?q=secret"), dict) else not bob.call("GET", "/api/search?q=secret")
     for path in ("status", "servers", "plugins", "settings", "variables"):
         bob.http.get(f"/api/{path}?chat={chat}").status_code == 404 or pytest.fail(path)
@@ -371,7 +371,7 @@ def test_removing_a_user_keeps_their_chats(client):
     client.call("GET", f"/api/chats/{chat}", expect=404)
     client.call("DELETE", "/api/users/first", expect=400)
     client.call("DELETE", f"/api/users/{bob.id}")
-    assert client.state(chat) and "My chats (Bob)" in every(client)
+    assert client.state(chat) and "Home (Bob)" in every(client)
     bob.call("GET", "/api/chats", expect=401)
 
 
@@ -520,7 +520,7 @@ def test_roles(client):
     bob.call("DELETE", f"/api/users/{bob.id}", expect=400)
     bob.call("DELETE", f"/api/users/{account_id}", expect=400)
     bob.call("DELETE", f"/api/users/{eve.id}")
-    assert "My chats (Eve)" in [w["name"] for w in bob.call("GET", "/api/workspaces")["workspaces"]]
+    assert "Home (Eve)" in [w["name"] for w in bob.call("GET", "/api/workspaces")["workspaces"]]
 
 
 def test_switching_a_user_off(client):
@@ -565,7 +565,7 @@ def test_looking_as_another_user(client):
     assert [(c["id"], c["level"]) for c in client.call("GET", "/api/chats")] == [(chat, "read")]
     assert "a secret of bob" in str(client.state(chat))
     # Everything can be read but what has a password, and nothing changes.
-    assert {w["name"]: w["locked"] for w in client.call("GET", "/api/workspaces")["workspaces"]} == {"My chats": False, "Shut": True}
+    assert {w["name"]: w["locked"] for w in client.call("GET", "/api/workspaces")["workspaces"]} == {"Home": False, "Shut": True}
     client.call("POST", f"/api/workspaces/{shut}/unlock", {"password": "closed"}, expect=403)
     for method, path, body in (("POST", f"/api/chats/{chat}/send", {"text": "hi"}), ("PATCH", f"/api/chats/{chat}", {"title": "mine"}), ("DELETE", f"/api/chats/{chat}", {}), ("PATCH", "/api/settings", {"appearance": {}}),
                                ("PATCH", f"/api/users/{bob.id}", {"name": "Rob"}), ("DELETE", "/api/session", {}), ("POST", "/api/links", {}), ("POST", look, {"password": PASSWORD})):

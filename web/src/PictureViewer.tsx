@@ -3,6 +3,7 @@ import { DONE, useProgress, type Done } from "./Extras";
 import { Icon } from "./icons";
 import { ATTACH } from "./LibraryView";
 import { localPath } from "./localImages";
+import { byUrl, type Made } from "./tags";
 import { picturesOf } from "./tips";
 import type { Attachment } from "./types";
 import { IconButton } from "./ui";
@@ -30,7 +31,7 @@ function pictureAt(target: EventTarget | null): HTMLImageElement | null {
 const nameOf = ({ src, alt }: Shown) => (localPath(src) ?? "").split(/[\\/]/).pop() || (/\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(alt) ? alt : `${alt.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "Picture"}.png`);
 
 /** Opens any picture of a chat over the whole window, with the others of the same message beside it. */
-export function PictureViewer({ onAsk, blind, onError }: { /** Missing where the user may not write. */ onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>; blind: boolean; onError: (text: string) => void }) {
+export function PictureViewer({ onAsk, onEdit, made = [], blind, onError }: { /** What was made in this chat, to compare a changed picture with the one before. */ made?: Made[]; /** Opens it to change it, by its id. */ onEdit?: (tag: string) => void; /** Missing where the user may not write. */ onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>; blind: boolean; onError: (text: string) => void }) {
   const [open, setOpen] = useState<{ all: Shown[]; at: number; mine: boolean } | null>(null);
   useEffect(() => {
     const show = (e: MouseEvent | KeyboardEvent) => {
@@ -70,10 +71,10 @@ export function PictureViewer({ onAsk, blind, onError }: { /** Missing where the
     window.addEventListener(DONE, done);
     return () => window.removeEventListener(DONE, done);
   }, []);
-  return open && <Spotlight {...open} progress={progress} onAsk={open.mine ? undefined : onAsk} blind={blind} onError={onError} onAt={(at) => setOpen({ ...open, at })} onClose={() => setOpen(null)} />;
+  return open && <Spotlight {...open} made={made} onEdit={open.mine ? undefined : onEdit} progress={progress} onAsk={open.mine ? undefined : onAsk} blind={blind} onError={onError} onAt={(at) => setOpen({ ...open, at })} onClose={() => setOpen(null)} />;
 }
 
-function Spotlight({ all, at, progress, blind, onAsk, onAt, onClose, onError }: { all: Shown[]; at: number; progress: ReturnType<typeof useProgress>; blind: boolean; onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>; onAt: (at: number) => void; onClose: () => void; onError: (text: string) => void }) {
+function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onAt, onClose, onError }: { made: Made[]; onEdit?: (tag: string) => void; all: Shown[]; at: number; progress: ReturnType<typeof useProgress>; blind: boolean; onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>; onAt: (at: number) => void; onClose: () => void; onError: (text: string) => void }) {
   const now = all[at];
   const dialog = useRef<HTMLDialogElement>(null), stage = useRef<HTMLDivElement>(null), field = useRef<HTMLTextAreaElement>(null);
   const [size, setSize] = useState<{ key: string; w: number; h: number } | null>(null);
@@ -81,6 +82,8 @@ function Spotlight({ all, at, progress, blind, onAsk, onAt, onClose, onError }: 
   const [room, setRoom] = useState({ w: 0, h: 0 });
   const [view, setView] = useState<View | null>(null); // Null fits it into the window.
   const [asking, setAsking] = useState(false);
+  const [old, setOld] = useState(false); // The picture it was made from, while a button is held.
+  const found = now.live ? undefined : byUrl(made, now.src), was = found?.made.from?.[0]?.url;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
@@ -96,7 +99,7 @@ function Spotlight({ all, at, progress, blind, onAsk, onAt, onClose, onError }: 
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  useEffect(() => { setView(null); setSaid(""); }, [at]);
+  useEffect(() => { setView(null); setSaid(""); setOld(false); }, [at]);
   useEffect(() => { if (asking) field.current?.focus(); }, [asking]);
   useEffect(() => { if (!said) return; const timer = setTimeout(() => setSaid(""), 2500); return () => clearTimeout(timer); }, [said]);
 
@@ -197,13 +200,16 @@ function Spotlight({ all, at, progress, blind, onAsk, onAt, onClose, onError }: 
         const typing = e.target instanceof HTMLTextAreaElement;
         if (e.key === "Escape" || !typing) e.stopPropagation(); // Nothing behind it is meant.
         if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
-        const run = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), "+": () => zoom(k * 1.4), "=": () => zoom(k * 1.4), "-": () => zoom(k / 1.4), "0": () => setView(null), "1": () => real(), s: () => scale(), f: () => onAsk && !now.live && setAsking(true) }[e.key];
+        const run = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), "+": () => zoom(k * 1.4), "=": () => zoom(k * 1.4), "-": () => zoom(k / 1.4), "0": () => setView(null), "1": () => real(), s: () => scale(), f: () => onAsk && !now.live && setAsking(true), c: () => was && setOld(true) }[e.key];
         if (run) { e.preventDefault(); run(); }
-      }}>
+      }} onKeyUp={(e) => { if (e.key === "c") setOld(false); }}>
       <header>
         <div><b>{now.alt || nameOf(now)}</b>
           <small title={path ?? undefined}>{[all.length > 1 && `${at + 1} of ${all.length}`, known && `${known.w} × ${known.h}`, path && nameOf(now), now.live && (progress?.note || "Being made"), now.note].filter(Boolean).join(" · ")}</small></div>
         <span role="status">{said}</span>
+        {was && <button type="button" className="compare" title="Hold it, or the key C, to see the picture it was made from" aria-pressed={old} onPointerDown={() => setOld(true)} onPointerUp={() => setOld(false)} onPointerLeave={() => setOld(false)} onPointerCancel={() => setOld(false)}
+          onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); setOld(true); } }} onKeyUp={() => setOld(false)} onContextMenu={(e) => e.preventDefault()}>{old ? "Before" : "Hold to compare"}</button>}
+        {found && onEdit && !found.made.partial && <IconButton icon="edit" label="Edit this picture" onClick={() => { onClose(); onEdit(found.tag); }} />}
         {known && most > 1 && <IconButton icon="expand" aria-pressed={fills} label={fills ? "Show at its real size (S)" : "Scale to the screen (S)"} onClick={scale} />}
         <button type="button" className="zoom" title={view ? "Fit into the window (0)" : "Show at its real size (1)"} disabled={!known || (!view && fit === 1)} onClick={() => (view ? setView(null) : real())}>{Math.round(k * 100)}%</button>
         {path && <IconButton icon="link" label="Copy the path" onClick={() => void navigator.clipboard.writeText(path).then(() => setSaid("Path copied"))} />}
@@ -217,6 +223,7 @@ function Spotlight({ all, at, progress, blind, onAsk, onAt, onClose, onError }: 
         onPointerMove={move} onPointerUp={lift} onPointerCancel={(e) => fingers.current.delete(e.pointerId)} onPointerLeave={(e) => fingers.current.delete(e.pointerId)}>
         <img key={keyOf(now)} src={now.src} alt={now.alt} draggable={false} onLoad={(e) => loaded(e.currentTarget)}
           style={known ? { width: known.w * k, height: known.h * k, transform: `translate(${x}px, ${y}px)` } : { visibility: "hidden" }} />
+        {was && known && <img src={was} alt="The picture it was made from" className="was" hidden={!old} draggable={false} style={{ width: known.w * k, height: known.h * k, transform: `translate(${x}px, ${y}px)` }} />}
       </div>
       {all.length > 1 && <>
         <IconButton icon="left" size={22} className="turn before" label="Previous picture (←)" onClick={() => step(-1)} />

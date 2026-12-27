@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import json
-
 import re
 
 import pytest
 
 from .conftest import path_of
+from .fake_mcp import png
 from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say  # noqa: F401
 from .test_browser_look import settings
 from .test_plugins import chance, forge  # noqa: F401
@@ -510,22 +511,22 @@ def test_presets_and_tags_make_the_request():
 
     one = body('<positive>a cat</positive><negative type="prepend">x</negative>')
     assert (one["prompt"], one["negative_prompt"], one["distilled_cfg_scale"], forge.size_of(one)) == ("masterpiece, a cat", "x, lowres", 3, "1920 × 3392")
-    assert one["override_settings"] == {"sd_model_checkpoint": "anima-x", "forge_additional_modules": ["qwen_vae.safetensors"]} and one["hr_additional_modules"] == ["Use same choices"]
+    assert one["override_settings"] == {"sd_model_checkpoint": "anima-x", "forge_additional_modules": ["qwen_vae.safetensors"], "klein_do_reference": False, "anima_do_reference": False} and one["hr_additional_modules"] == ["Use same choices"]
     assert body("<positive>a</positive><negative>x</negative>")["negative_prompt"] == "lowres, x"
     assert body('<positive>a</positive><negative type="set">x</negative>')["negative_prompt"] == "x"
     assert body('<positive>a</positive><negative type="set"></negative>')["negative_prompt"] == "lowres"
     two = body("a dog", preset="b")
-    assert (two["prompt"], two["width"], two["negative_prompt"], "override_settings" in two) == ("a dog", 832, "general", False)
+    assert (two["prompt"], two["width"], two["negative_prompt"], len(two["override_settings"])) == ("a dog", 832, "general", 2)
     assert body("a dog", preset="")["width"] == 1024
     # Each type of model has its own usual values, and its own fields.
     def of(**preset):
         return forge.request_body(Job("generate", Block("", "x"), [], plugin.values({"presets": [{"id": "a", "name": "A", **preset}]}), {}))
 
     flux, xl, wan = of(kind="Flux.1", clip_skip=2), of(kind="SDXL", steps=30, frames=81), of(kind="Wan 2.2", frames=80, refiner="low", hires=False)
-    assert (flux["cfg_scale"], flux["steps"], flux["sampler_name"], flux["distilled_cfg_scale"], "override_settings" in flux) == (1, 20, "Euler", 3, False)
+    assert (flux["cfg_scale"], flux["steps"], flux["sampler_name"], flux["distilled_cfg_scale"], len(flux["override_settings"])) == (1, 20, "Euler", 3, 2)
     assert (xl["cfg_scale"], xl["steps"], "distilled_cfg_scale" in xl, "batch_size" in xl) == (4.5, 30, False, False)
     assert (wan["batch_size"], wan["refiner_checkpoint"], wan["refiner_switch_at"], wan["distilled_cfg_scale"]) == (77, "low", 0.875, 5)
-    assert of(kind="SD 1.5", clip_skip=2, low_bits="float8-e5m2")["override_settings"] == {"CLIP_stop_at_last_layers": 2, "forge_unet_storage_dtype": "float8-e5m2"}
+    assert of(kind="SD 1.5", clip_skip=2, low_bits="float8-e5m2")["override_settings"] == {"CLIP_stop_at_last_layers": 2, "forge_unet_storage_dtype": "float8-e5m2", "klein_do_reference": False, "anima_do_reference": False}
     assert forge.PRESETS["usual"]["kind"].keys() == set(next(f for f in forge.PRESETS["fields"] if f["key"] == "kind")["options"])
     # What does not fit is left out, and costs nothing else.
     kept = plugin.values({"presets": [{"id": "a", "name": "A", "width": "wide", "steps": 9, "more": 1}, {"id": "a", "name": "again"}, 5]})["presets"]
@@ -999,3 +1000,84 @@ def test_pick_a_checkpoint_from_the_list(page, client, forge_on):
     listed = one.locator(".model-list:popover-open").bounding_box()
     assert listed["x"] >= 0 and listed["x"] + listed["width"] <= 390 and listed["y"] >= 0 and listed["y"] + listed["height"] <= 844
     page.screenshot(path=SHOTS / "forge-checkpoints-phone.png")
+
+
+EDITS = [
+    {"id": "a", "name": "Anime", "kind": "Anima", "checkpoint": "anima-x.safetensors", "edit": True, "edit_suffix": "<lora:AnimeEditV2:1>"},
+    {"id": "k", "name": "Klein", "kind": "Flux.2 Klein", "checkpoint": "klein.safetensors", "about": "Real photos", "edit": True},
+    {"id": "p", "name": "SDXL", "kind": "SDXL"},
+]
+EDIT = "```forgeedit\n<title>Blue car</title>\n<picture>#img:1</picture>\n<edit>\nChange the car's red paint to deep metallic blue.\nKeep everything else unchanged.\n</edit>\n```"
+
+
+def test_pictures_are_changed(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS, "default_edit": "k"}})
+    page.set_viewport_size({"width": 1400, "height": 1000})
+    chat = client.new_chat()
+    photo = client.call("POST", "/api/attachments", {"name": "car.png", "data": base64.b64encode(png((190, 40, 40), (600, 400))).decode()})
+    message = client.send(chat, "Make it blue", attachments=[photo])
+    client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": EDIT}})
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.reload()
+    card = page.get_by_role("region", name="Blue car", exact=True)
+    expect(card.get_by_alt_text("To change: car.png")).to_be_visible()
+    choose = card.get_by_role("combobox", name="Preset for Blue car")
+    expect(choose).to_have_value("k")
+    expect(choose.locator("option")).to_have_text(["Anime", "Klein"])  # Only those that can.
+    expect(card.locator(".forge-state")).to_contain_text("864 × 576")
+    choose.select_option("a")
+    expect(card).to_contain_text("<lora:AnimeEditV2:1>")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-edit.png")
+    card.get_by_role("button", name="Edit", exact=True).click()
+    expect(card.locator(".collage img[alt^=Made]")).to_have_count(1, timeout=8000)
+    assert forge.app.state.requests[-1]["prompt"].endswith("unchanged.\n<lora:AnimeEditV2:1>")
+    # Large, next to the picture before it.
+    card.locator(".collage img[alt^=Made]").click()
+    large = page.locator("dialog.spotlight")
+    hold = large.get_by_role("button", name="Hold to compare")
+    hold.hover()
+    page.mouse.down()
+    expect(large.locator("img.was")).to_be_visible()
+    page.screenshot(path=SHOTS / "forge-compare.png")
+    page.mouse.up()
+    expect(large.locator("img.was")).to_be_hidden()
+    # From there on to the next change.
+    large.get_by_role("button", name="Edit this picture").click()
+    box = page.get_by_role("dialog", name="Edit this picture")
+    box.get_by_label("Instruction for Edit").fill("Make the wheels silver.")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-edit-box.png")
+    box.get_by_role("button", name="Edit", exact=True).click()
+    expect(box.locator(".collage img[alt^=Made]")).to_have_count(1, timeout=8000)
+    page.keyboard.press("Escape")
+    expect(page.locator(".edited-from")).to_have_count(1)
+    expect(page.locator(".edited-from img")).to_have_count(1)
+    extras = client.message(chat, message)["extras"]
+    assert extras[1]["from"][0]["tag"] == extras[0]["tag"]
+    # Also from the picture in the user's own message.
+    page.get_by_alt_text("car.png").first.hover()
+    page.get_by_role("button", name="Edit car.png").click()
+    expect(box.get_by_alt_text("To change: car.png")).to_be_visible()
+    page.keyboard.press("Escape")
+    # Without a preset that can, the card says what to do.
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": EDITS[2:]}})
+    page.reload()
+    expect(card).to_contain_text("No preset can edit yet")
+
+
+def test_the_presets_that_are_picked_already(page, client, forge_on):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": EDITS}})
+    page.reload()
+    box = settings(page, "Forge image generator")
+    box.get_by_label("Preset for new images").select_option("k")
+    pick = box.get_by_label("Preset for edits")
+    expect(pick.locator("option")).to_have_count(3)  # None, and the two that can.
+    pick.select_option("a")
+    expect(box.locator(".entries").first.locator("em")).to_have_text(["For edits", "Default"])
+    box.get_by_role("button", name="Klein", exact=False).first.click()
+    expect(box.get_by_label("Description")).to_have_value("Real photos")
+    box.get_by_label("Add after the instruction").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-edit-preset.png")
+

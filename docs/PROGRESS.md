@@ -145,3 +145,7 @@
 - [x] Slash commands are only for this chat and what is being written. What belongs to the app is in the command palette, and typing its name after a slash leads there (27 Dec 2026).
 - [x] User and workspace at the bottom left with one menu, commands for them in the palette, the list of signed-in browsers, and switching user without a password for those who want it (27 Dec 2026).
 - [x] Admin center: users with role, storage, last visit and browsers; administrators can be made and unmade, users switched off, and "Proxy as" shows CalHarness as somebody else, only to read and written down for both (27 Dec 2026).
+- [x] Editing pictures with Forge (27 Dec 2026): "make it blue" changes a picture of the chat with Anima or FLUX.2 Klein, from the model, from a button at each picture, or from the large view. The result knows what it was made from, and a held button compares the two. Attached pictures have names, `#img:1`.
+- [x] A default preset for new images and one for edits, a description at each preset, and a tool with which the model looks up what they are for. What the model is told about writing prompts depends on the models of the presets (27 Dec 2026).
+- [x] Compaction notes are in every export (27 Dec 2026): Markdown, HTML, PDF and shared links show where the chat was compacted, with a switch to leave them out. The JSON file had them already.
+- [x] The first workspace of a new account is called "Home" (27 Dec 2026).

@@ -145,6 +145,7 @@ function Ask({ part, name, input, onDecide }: { part: ToolPart; name: string; in
             <p>{part.ask.text}</p>
             {part.ask.kind === "command" && <pre className="ask-command" tabIndex={0} aria-label="Command">{part.ask.code}</pre>}
             {part.ask.kind === "change" && <Diff text={part.ask.diff ?? ""} />}
+            {!!part.ask.images?.length && <div className="ask-pictures">{part.ask.images.map((url) => <Picture key={url} src={url} alt="The picture it is about" />)}</div>}
             {part.ask.details.length > 0 && <ul>{part.ask.details.map((d) => <li key={d}><code>{d}</code></li>)}</ul>}
             <Controls controls={controls} answers={answers} onChange={(next) => { setProblem(""); setAnswers(next); }} />
           </div>

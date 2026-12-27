@@ -103,6 +103,7 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
 
 ## Plugins
 
+Pictures the user attached have numbers as names, `img:1`, given in `tags.number` when the message is stored (`tags.give` does it for older chats). A plugin's job can work with pictures of the chat: `tags.pictures` turns names into files, and refuses everything else.
 See PLUGINS.md. `server/plugins.py` loads them, results live in `messages.extras`, and `Code.tsx` shows the buttons.
 
 **Ids and tags**: each result has a `tag`, such as `forge:fox-snow-2`: the plugin, the name of its prompt and a number that is free in this chat (`tags.new`). `#forge:fox-snow-2` in a message adds a `context` part with `tag`, `images` and `ids`
@@ -463,8 +464,8 @@ the whole window, below a bar with the chat's name, a way back and a button that
 `server/links.py`, `server/copies.py`, `server/pdf.py`, migration 026, `web/src/Sharing.tsx` (the dialog), `web/src/SharedPage.tsx` (what others see), `web/src/copy.tsx`.
 
 - **A copy** (`copies.make`) is what others get of a chat. Thinking is shown or hidden; tool calls are shown whole, each without contents, as one summary, or not at all;
-  other versions and raw data can be added. **It is filtered on the server**, so what is hidden is not in the page or file. The system prompt, notes of a
-  compaction, form entries, and names of other chats and files are never in it. Secrets of tool servers are taken out as in the other exports. Questions the
+  other versions and raw data can be added. **It is filtered on the server**, so what is hidden is not in the page or file. Where the chat was compacted, the notes stand
+  as a folded line, unless `notes` is off; they can repeat what is hidden elsewhere, which the switch says. The system prompt, form entries, and names of other chats and files are never in it. Secrets of tool servers are taken out as in the other exports. Questions the
   model asked stay, for they are part of the conversation. A new kind of message part is left out until `_parts` names it.
 - **A link** (`/s/<token>`) opens for anyone, for users who are signed in, or with a password (bcrypt, with the same slowing down of guesses). Only the owner of
   the chat or file makes one, updates it or takes it back. A chat is stored as it was at that moment; a file of the Library is always the newest version.

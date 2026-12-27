@@ -149,7 +149,7 @@ class Links:
         fields = await self._fields(body, row)
         if row["kind"] == "chat" and ("options" in body or body.get("update") is True):
             await self.db.run(self._need, who, "chat", row["target"])
-            options = copies.options(body.get("options", json.loads(row["options"])))
+            options = copies.options(body.get("options", {"notes": False, **json.loads(row["options"])}))  # A link from before notes could be shown keeps them out.
             fields |= {"options": json.dumps(options), "data": json.dumps(await self.copy(row["target"], options), ensure_ascii=False), "updated_at": store.now()}
         async with self.tidy(names=media.names_in(row["data"] or "")):
             await self.db.run(lambda c: c.execute(f"UPDATE links SET {', '.join(f'{k} = ?' for k in fields)} WHERE token = ?", (*fields.values(), row["token"])) and None)

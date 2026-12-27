@@ -107,3 +107,21 @@
 .forge-option > span { flex: none; width: 84px; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
 .forge-option > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .forge-go .forge-refer { flex: none; margin-left: -8px; padding: 5px 7px; }
+.forge-edit { --edit: #eab308; }
+.forge-edit h4 small::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--edit); vertical-align: middle; }
+.forge-change { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 0 6px; }
+.forge-from { display: flex; flex-wrap: wrap; gap: 10px; max-width: 100%; }
+.forge-from figure { display: grid; align-content: start; gap: 4px; max-width: 220px; margin: 0; }
+.forge-from figure > img { max-width: 100%; max-height: 150px; border-radius: calc(var(--radius) * 0.7); cursor: zoom-in; }
+.forge-from figcaption { color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
+.forge-from figcaption .link { margin-left: 8px; font-size: inherit; }
+.forge-which { display: flex; flex-wrap: wrap; gap: 6px; }
+.forge-which > span { width: 100%; font-size: var(--small); }
+.forge-which button { width: 64px; height: 64px; padding: 0; border: 0; border-radius: calc(var(--radius) * 0.6); overflow: hidden; }
+.forge-which img { width: 100%; height: 100%; object-fit: cover; }
+.forge-which button:hover { box-shadow: 0 0 0 2px var(--accent); }
+.forge-say { display: grid; flex: 1 1 260px; align-content: start; gap: 5px; min-width: 0; }
+.forge-say > span { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: var(--small); }
+.forge-say > span::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); }
+.forge-say textarea { width: 100%; min-height: 5.6em; max-height: 24em; line-height: 1.6; resize: none; field-sizing: content; }
+.forge-say small { color: var(--muted); font-family: var(--mono, monospace); font-size: var(--small); overflow-wrap: anywhere; }

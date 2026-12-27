@@ -34,7 +34,7 @@ def test_workspaces(page, client):
     page.get_by_role("menuitem", name="New chat").click()
     say(page, "second thought")
     finished(page, "second thought")
-    folder_id = every(client)["My chats"]["folders"][0]["id"]
+    folder_id = every(client)["Home"]["folders"][0]["id"]
     assert [c["folder_id"] for c in client.call("GET", "/api/chats")] == [folder_id] * 2
     page.screenshot(path=SHOTS / "workspace-folders.png")
     # Another workspace has none of these.
@@ -53,16 +53,16 @@ def test_workspaces(page, client):
     side.locator(".workspace-button").click()
     page.wait_for_timeout(200)
     page.screenshot(path=SHOTS / "workspace-menu.png")
-    expect(page.get_by_role("menuitemradio", name="My chats")).to_contain_text("2 chats")
+    expect(page.get_by_role("menuitemradio", name="Home")).to_contain_text("2 chats")
     page.keyboard.press("Escape")
     page.keyboard.press("Alt+1")
-    expect(side.locator(".workspace-button")).to_contain_text("My chats")
+    expect(side.locator(".workspace-button")).to_contain_text("Home")
     side.get_by_role("button", name="second thought", exact=True).click(button="right")
     page.get_by_role("menuitem", name="Move to…").click()
     page.get_by_role("dialog").get_by_role("button", name="Work").click()
     expect(side.get_by_role("button", name="second thought", exact=True)).to_have_count(0)
     page.reload()
-    expect(side.locator(".workspace-button")).to_contain_text("My chats")
+    expect(side.locator(".workspace-button")).to_contain_text("Home")
 
 
 def test_a_folder_to_work_in(page, client, tmp_path):
@@ -197,7 +197,7 @@ def test_properties_of_a_folder_and_a_mount(page, client, tmp_path):
     side.get_by_role("button", name="Seeds", exact=True).click(button="right")
     page.get_by_role("menuitem", name="Properties").click()
     box = page.get_by_role("dialog", name="Properties of the folder")
-    expect(box).to_contain_text("My chats / Garden")
+    expect(box).to_contain_text("Home / Garden")
     expect(box).to_contain_text("1 chat")
     expect(box).to_contain_text("Now as Garden: Read")
     box.get_by_role("switch", name="Its own access").click()

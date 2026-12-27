@@ -2,11 +2,11 @@
 
 const WORDS = /\s+/;
 
-const TAG = /<(id|title|positive|negative|ideas|preset|seed)\b([^>]*)>([\s\S]*?)(?:<\/\1\s*>|(?=<(?:id|title|positive|negative|ideas|preset|seed)\b)|$)/gi;
+const TAG = /<(id|title|positive|negative|ideas|preset|seed|pictures?|edit)\b([^>]*)>([\s\S]*?)(?:<\/\1\s*>|(?=<(?:id|title|positive|negative|ideas|preset|seed|pictures?|edit)\b)|$)/gi;
 const TYPES = { append: "after the preset's", prepend: "before the preset's", set: "instead of the preset's" };
 
 /** Some models slip into their format for tool calls: `<parameter name="positive">` or `<parameter=positive>`, with `</function>` at the end. plugin.py does the same. */
-export const tidied = (text) => text.replace(/<parameter(?:\s+name)?\s*=\s*["']?(id|title|positive|negative|ideas|preset|seed)["']?\s*>/gi, "<$1>").replace(/<\/parameter\s*>|<\/?(?:function|tool_call)\b[^>]*>|<\/?(?:parameter|function|tool_)[^>]*$/gi, "");
+export const tidied = (text) => text.replace(/<parameter(?:\s+name)?\s*=\s*["']?(id|title|positive|negative|ideas|preset|seed|pictures?|edit)["']?\s*>/gi, "<$1>").replace(/<\/parameter\s*>|<\/?(?:function|tool_call)\b[^>]*>|<\/?(?:parameter|function|tool_)[^>]*$/gi, "");
 
 /** What stands in a forgeui block, or null without tags. plugin.py reads it the same way. It can be cut off while it is written. */
 export function parse(written) {
@@ -24,8 +24,21 @@ export function parse(written) {
   };
 }
 
+/** What stands in a forgeedit block: which pictures, the first is the one to change, and what to change. */
+export function parseEdit(written) {
+  const text = tidied(written), found = {};
+  for (const [, name, , body] of text.matchAll(TAG)) found[name.toLowerCase().replace("pictures", "picture")] ??= body.replace(/<\/?[a-z]*$/i, "").trim();
+  if (!Object.keys(found).length && !/^\s*<[a-z]*$/i.test(text)) return null;
+  const pictures = [...(found.picture ?? "").matchAll(/#?([a-z][\w-]*:[\p{L}\p{N}][\p{L}\p{N}_-]*(?:\.\d+)?)/giu)].map((m) => m[1].toLowerCase());
+  return { title: found.title || "Edit", text: found.edit ?? "", pictures, preset: found.preset ?? "" };
+}
+
 /** The block as components, for the page. Null leaves it as code. */
 export function view(label, text) {
+  if (label === "forgeedit") {
+    const e = parseEdit(text);
+    return e && `root = Card([p])\np = ImageEdit(${[e.title, e.text, e.pictures, e.preset].map((x) => JSON.stringify(x)).join(", ")})`;
+  }
   const p = parse(text);
   return p && `root = Card([p])\np = ImagePrompt(${[p.title, p.positive, p.negative, p.ideas, p.type, ...(p.id || p.preset || p.seed ? [p.id ?? "", p.preset ?? "", p.seed ?? ""] : [])].map((x) => JSON.stringify(x)).join(", ")})`;
 }
@@ -120,6 +133,15 @@ export function sized([w, h], quality, list, listed) {
   const by = Math.sqrt(quality.megapixels / (base || (w * h) / 1e6));
   return [w, h].map((side) => Math.min(4096, Math.max(64, Math.round((side * by) / step) * step)));
 }
+
+/** The size of a changed picture: the shape of the old one, as large as that is or as the quality says. plugin.py does the same. */
+export function editSize(w, h, megapixels) {
+  const area = (w * h) / 1e6, by = Math.sqrt((megapixels || Math.min(1.65, Math.max(0.5, area))) / area);
+  return [w, h].map((side) => Math.min(4096, Math.max(64, Math.floor((side * by) / 16 + 0.5) * 16)));
+}
+
+/** Whether a preset can change a picture that is there. */
+export const canEdit = (preset) => preset?.edit === true;
 
 /** "960x1680", as somebody types it. */
 export function typedSize(text) {
@@ -314,6 +336,75 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     return found.length ? found : [...(block.settings.presets ?? []), ...(block.settings.quick_hires ?? [])].flatMap((p) => p.upscaler || []);
   }
 
+  const LAST_EDIT = "forge.edit";
+
+  /** The buttons that start something, the main one last. */
+  const Go = ({ actions, off, go }) => h("span", { className: "forge-go" }, [...actions.slice(1), ...actions.slice(0, 1)].map((a) => a.attach === "reference"
+    ? h(IconButton, { key: a.id, icon: "hash", size: 15, label: `${a.label}\n${a.hint}`, "aria-label": a.label, className: "forge-refer", disabled: off, onClick: () => void go(a.id) })
+    : h("button", { key: a.id, type: "button", className: a === actions[0] ? "primary" : "", title: a.hint, disabled: off, onClick: () => void go(a.id) }, a.label)));
+
+  /** Changes a picture that is there, by an instruction. The size comes from the picture. */
+  function Edit({ props }) {
+    const title = props.title || "Edit", written = props.text ?? "", block = useBlock("forge");
+    const [own, setOwn] = useSaved(`${title}: instruction`, null), text = own ?? written;
+    const [folded, setFolded] = useSaved(`${title}: folded`, false);
+    const [picks, setPicks] = useSaved(`${title}: pictures`, {});
+    const [saved, setSaved] = useSaved(`${title}: preset`, null), [quality, setQuality] = useSaved(`${title}: quality`, "");
+    const [seed, setSeed] = useSaved(`${title}: seed`, ""), [count, setCount] = useSaved(`${title}: batches`, "");
+    const [sent, setSent] = useState(false), [real, setReal] = useState(null);
+    const found = (props.pictures ?? []).map((tag) => ({ tag, ...block.picture(tag) })).map((p) => ({ ...p, one: p.images?.find((i) => i.tag === picks[p.tag]) ?? (p.images?.length === 1 ? p.images[0] : undefined) }));
+    const spec = block.fields.find((f) => f.key === "presets"), all = (block.settings.presets ?? []).map((p) => settled(p, spec)), able = all.filter(canEdit);
+    const results = block.results(title), used = results.at(-1)?.data?.Preset, by = (name) => able.find((p) => p.name === name)?.id;
+    let last = null;
+    try { last = localStorage.getItem(LAST_EDIT); } catch { /* Then without. */ }
+    const pick = [saved, props.preset, by(used), block.settings.default_edit, by(found[0]?.data?.Preset), last].find((id) => id && able.some((p) => p.id === id)) ?? able[0]?.id ?? "";
+    const preset = able.find((p) => p.id === pick), list = sizesFor(preset?.kind, block.settings.sizes);
+    const qualities = (list?.qualities ?? []).filter((q) => q.label && q.megapixels), better = qualities.find((q) => q.label === quality);
+    const size = real && editSize(...real, better?.megapixels), suffix = preset?.edit_suffix?.trim();
+    const steps = preset?.edit_steps ?? preset?.steps ?? block.settings.steps, cfg = preset?.edit_cfg ?? preset?.cfg ?? block.settings.cfg;
+    const off = block.live || sent || !preset || !text.trim() || !found.length || found.some((p) => !p.one);
+    const lastSeed = results.filter((e) => e.status === "done" && e.data?.Seed !== undefined).at(-1)?.data.Seed;
+    const go = async (action) => {
+      setSent(true);
+      const scene = found[0].tag.match(/^forge:(.+?)-\d+(?:\.\d+)?$/)?.[1];
+      await block.run(action, { text, title, source: title, pictures: found.map((p) => p.one.tag), data: {
+        preset: pick, ...(scene ? { id: scene } : {}), ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(better ? { megapixels: better.megapixels } : {}) } });
+      setSent(false);
+    };
+    const made = h(Made, { key: "made", plugin: "forge", source: title, folded });
+    return h("section", { className: "forge-prompt forge-edit", "aria-label": title, "data-card": title },
+      h("header", null, h(IconButton, { icon: folded ? "right" : "down", size: 15, label: `${folded ? "Unfold" : "Fold"} ${title}`, "aria-expanded": !folded, onClick: () => setFolded(!folded) }),
+        h("h4", { className: "forge-fold", onClick: () => setFolded(!folded) }, title, title !== "Edit" && h("small", null, "Edit")),
+        !folded && own !== null && own !== written && written && h(IconButton, { icon: "undo", size: 15, label: "Undo my changes", onClick: () => setOwn(null) }),
+        h(CopyButton, { label: "Copy the instruction", text: () => text })),
+      !folded && h(React.Fragment, null,
+        h("div", { className: "forge-change" },
+          h("div", { className: "forge-from" },
+            !found.length && !block.live && h("p", { className: "hint" }, "No picture is named here."),
+            found.map((p, n) => h("figure", { key: `${p.tag} ${n}` },
+              p.one ? h("img", { src: p.one.url, alt: found.length > 1 ? `Image ${n + 1}: ${p.label}` : `To change: ${p.label}`, onLoad: (e) => { if (!n) setReal([e.target.naturalWidth, e.target.naturalHeight]); } })
+                : p.images?.length > 1 ? h("div", { className: "forge-which", role: "radiogroup", "aria-label": `Which picture of #${p.tag}` }, h("span", null, "Which one?"), p.images.map((i) => h("button", { key: i.tag, type: "button", role: "radio", "aria-checked": false, "aria-label": `#${i.tag}`, onClick: () => setPicks({ ...picks, [p.tag]: i.tag }) }, h("img", { src: i.url, alt: "" }))))
+                  : !block.live && h("p", { className: "hint" }, p.status === "running" ? "This picture is still being made." : `There is no picture #${p.tag} in this chat.`),
+              h("figcaption", null, found.length > 1 && h("b", null, `Image ${n + 1} `), `#${p.one?.tag ?? p.tag}`,
+                p.one && p.images.length > 1 && h("button", { type: "button", className: "link", onClick: () => { const { [p.tag]: _, ...rest } = picks; setPicks(rest); } }, "Another one"))))),
+          h("label", { className: "forge-say" }, h("span", null, "What to change"),
+            h("textarea", { rows: 3, value: text, disabled: block.live, "aria-label": `Instruction for ${title}`, placeholder: "Change the car's red paint to deep metallic blue.\nKeep everything else as it is.", onChange: (e) => setOwn(e.target.value) }),
+            suffix ? h("small", { title: "From the preset. It goes on a line of its own after the instruction." }, suffix) : preset?.kind === "Anima" && h("small", null, "Anima usually needs an edit LoRA. Enter it in the preset, under Edit."))),
+        able.length === 0 ? h("p", { className: "hint", role: "status" }, "No preset can edit yet. Turn on “Supports edit” in a preset for Anima or Flux.2 Klein, in the settings of Forge.") : h(React.Fragment, null,
+          h("div", { className: "forge-fields" },
+            h("label", { title: "The shape stays that of the picture. More pixels take longer and need more memory." }, "Quality", h("select", { "aria-label": `Quality for ${title}`, value: better?.label ?? "", disabled: block.live, onChange: (e) => setQuality(e.target.value) },
+              h("option", { value: "" }, `As the picture${real ? `, ${editSize(...real).join(" × ")}` : ""}`), qualities.map((q) => h("option", { key: q.id, value: q.label }, `${q.label}${real ? `, ${editSize(...real, q.megapixels).join(" × ")}` : ""}`)))),
+            h("span", { className: "forge-seed" }, h("label", { title: "Another seed gives another try at the same change." }, "Seed", h("input", { type: "text", inputMode: "numeric", "aria-label": `Seed for ${title}`, placeholder: "random", value: seed, disabled: block.live,
+              onChange: (e) => { const typed = e.target.value.replace(/\D/g, "").slice(0, 10); setSeed(typed && String(Math.min(Number(typed), 4294967295))); } })),
+              seed !== "" ? h(IconButton, { icon: "close", size: 13, label: "Back to a random seed", onClick: () => setSeed("") }) : lastSeed !== undefined && h(IconButton, { icon: "lock", size: 13, label: `Keep the last seed (${lastSeed})`, onClick: () => setSeed(String(lastSeed)) })),
+            h("label", { title: "Several tries, one after another, each with another seed" }, "Batches", h("input", { type: "text", inputMode: "numeric", "aria-label": `Batches for ${title}`, placeholder: "1", value: count, disabled: block.live,
+              onChange: (e) => { const typed = Number(e.target.value.replace(/\D/g, "").slice(0, 2)); setCount(typed ? String(Math.min(typed, 16)) : ""); } }))),
+          h("footer", null, h("select", { "aria-label": `Preset for ${title}`, title: "Preset", value: pick, disabled: block.live, onChange: (e) => { setSaved(e.target.value); try { localStorage.setItem(LAST_EDIT, e.target.value); } catch { /* Then only here. */ } } }, able.map((p) => h("option", { key: p.id, value: p.id }, p.name))),
+            h(Go, { actions: block.actions.filter((a) => a.for === "ImageEdit"), off, go })),
+          h("p", { className: "forge-state" }, h("span", { className: "model" }, facts(preset, block.settings).find(([of]) => of === "model")?.[1] ?? preset.kind), size && h("span", { className: "image" }, size.join(" × ")), h("span", { className: "image" }, `${steps} steps`), h("span", { className: "image" }, `CFG ${cfg}`)))),
+      made);
+  }
+
   /** The presets, the buttons that start Forge, and what came of it. */
   function Start({ id, text, negative, type, title, edited, folded, wanted, firstSeed }) {
     const block = useBlock("forge");
@@ -322,7 +413,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const known = (id) => id === "" || presets.some((p) => p.id === id);
     // A card shows what it was made with, whatever is picked further down later.
     const used = block.results(title).at(-1)?.data?.Preset, own = presets.find((p) => p.name === used)?.id ?? null;
-    const pick = [saved, wanted || null, own, lastPick()].find((id) => id !== null && known(id)) ?? presets[0]?.id ?? "";
+    const pick = [saved, wanted || null, own, block.settings.default_preset || null, lastPick()].find((id) => id !== null && known(id)) ?? presets[0]?.id ?? "";
     const preset = settled(presets.find((p) => p.id === pick), block.fields.find((f) => f.key === "presets"));
     // By their names, so that they stay when a preset for another type of model is picked.
     const [size, setSize] = useSaved(`${title}: size`, ""), [quality, setQuality] = useSaved(`${title}: quality`, "");
@@ -393,7 +484,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       h("footer", null,
         presets.length > 0 && h("select", { "aria-label": `Preset for ${title}`, title: "Preset", value: pick, disabled: block.live, onChange: (e) => { setSaved(e.target.value); try { localStorage.setItem(LAST, e.target.value); } catch { /* Then only here. */ } } },
           presets.map((p) => h("option", { key: p.id, value: p.id }, p.name)), h("option", { value: "" }, "No preset")),
-        h("span", { className: "forge-go" }, [...block.actions.slice(1), ...block.actions.slice(0, 1)].map((a) => a.attach === "reference" ? h(IconButton, { key: a.id, icon: "hash", size: 15, label: `${a.label}\n${a.hint}`, "aria-label": a.label, className: "forge-refer", disabled: block.live || sent || !text.trim(), onClick: () => void go(a.id) }) : h("button", { key: a.id, type: "button", className: a === block.actions[0] ? "primary" : "", title: a.hint, disabled: block.live || sent || !text.trim(), onClick: () => void go(a.id) }, a.label)))),
+        h(Go, { actions: block.actions.filter((a) => !a.for), off: block.live || sent || !text.trim(), go })),
       h("p", { className: "forge-state" }, facts({ ...preset, ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies, ...over }, block.settings).map(([of, text]) => h("span", { key: text, className: of }, text)), deaf && h("em", null, "At CFG 1, what to keep out does nothing")),
       made);
   }
@@ -516,5 +607,12 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     },
   });
 
-  return [ImagePrompt, PromptSet, PromptOption, PromptMixer];
+  const ImageEdit = define({
+    name: "ImageEdit",
+    props: z.object({ title: z.string(), text: z.string(), pictures: z.array(z.string()), preset: z.string().optional() }),
+    description: "Changes a picture that is there by an instruction, with buttons to start it",
+    component: Edit,
+  });
+
+  return [ImagePrompt, ImageEdit, PromptSet, PromptOption, PromptMixer];
 }

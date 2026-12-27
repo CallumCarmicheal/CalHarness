@@ -95,8 +95,8 @@ function Fields({ plugin, colours, fields, entry, usual: known, general, choices
   });
 }
 
-export function EntryList({ plugin, setting: s, value, general, choices, onSave }: {
-  plugin: string; setting: PluginSetting; value: Entry[]; /** The other settings, which count where an entry has nothing. */ general: Record<string, unknown>; choices: Choices; onSave: (value: Entry[]) => void;
+export function EntryList({ plugin, setting: s, value, general, choices, marks, onSave }: {
+  plugin: string; setting: PluginSetting; value: Entry[]; /** The other settings, which count where an entry has nothing. */ general: Record<string, unknown>; choices: Choices; /** What some entries are, by their id. Without this the first one is the default. */ marks?: { id: string; text: string }[]; onSave: (value: Entry[]) => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   const [gone, setGone] = useState<{ entry: Entry; at: number } | null>(null);
@@ -143,7 +143,7 @@ export function EntryList({ plugin, setting: s, value, general, choices, onSave 
               d.stopPropagation(); d.dataTransfer.effectAllowed = "move"; d.dataTransfer.setData("application/x-entry", e.id);
               d.dataTransfer.setDragImage(d.currentTarget.closest("section")!, 12, 20); setDragged(e.id); }} onDragEnd={() => { setDragged(null); setOver(null); }}><Icon name="grip" size={15} /></span>}
             <button type="button" className="entry-name" aria-expanded={open === e.id} onClick={() => setOpen(open === e.id ? null : e.id)}>
-              <Icon name="down" size={14} /><span>{s.by ? <><i>{i + 1}</i>{String(e[s.by] ?? "") || `New ${what}`}</> : e.name}{!s.by && i === 0 && value.length > 1 && <em>Default</em>}</span>
+              <Icon name="down" size={14} /><span>{s.by ? <><i>{i + 1}</i>{String(e[s.by] ?? "") || `New ${what}`}</> : e.name}{marks ? marks.filter((m) => m.id === e.id).map((m) => <em key={m.text}>{m.text}</em>) : !s.by && i === 0 && value.length > 1 && <em>Default</em>}</span>
               {open !== e.id && s.summary && <small>{summary(s, e, general)}</small>}
             </button>
             {value.length > 1 && <>

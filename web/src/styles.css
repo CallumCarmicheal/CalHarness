@@ -605,6 +605,10 @@ dl { display: grid; gap: 7px; margin: 0; }
 .one-of > span .icon-button { border: 1px solid var(--line); background: var(--raised); }
 .one-of > small { position: absolute; bottom: 6px; left: 6px; min-width: 2ch; padding: 1px 6px; border-radius: calc(var(--radius) * 0.6); background: color-mix(in oklab, var(--raised) 85%, transparent); color: var(--text); text-align: center; font-variant-numeric: tabular-nums; }
 .one-of:is(:hover, :focus-within) > span { opacity: 1; }
+.edited-from { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 0; color: var(--muted); font-size: var(--small); }
+.edited-from .picture img, .ask-pictures .picture img { max-height: 64px; }
+.ask-pictures { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.ask-pictures .picture img { max-height: 160px; }
 @media (hover: none) { .one-of > span { opacity: 1; } }
 .table-scroll { margin: 0 0 0.9em; overflow-x: auto; }
 .markdown table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -1756,6 +1760,10 @@ dialog.spotlight[open] { display: grid; grid-template: auto minmax(0, 1fr) auto 
 .spotlight > .so-far { position: absolute; top: 0; left: 0; width: 100%; height: 3px; accent-color: var(--accent); }
 .stage-of-one { display: grid; place-items: center; min-height: 0; margin: 0 14px; overflow: hidden; touch-action: none; user-select: none; }
 .stage-of-one > img { grid-area: 1 / 1; max-width: none; max-height: none; cursor: zoom-in; }
+.stage-of-one > img[hidden] { display: none; }
+.stage-of-one > .was { z-index: 1; pointer-events: none; }
+.spotlight .compare { padding: 5px 12px; border-color: transparent; background: none; color: var(--text); touch-action: none; user-select: none; }
+.spotlight .compare[aria-pressed="true"] { background: var(--hover); }
 .stage-of-one.large > img { cursor: grab; }
 .stage-of-one.large:active > img { cursor: grabbing; }
 .spotlight .turn { position: absolute; top: 50%; width: 46px; height: 46px; border-radius: 50%; background: rgb(20 20 20 / 0.7); translate: 0 -50%; }
@@ -2015,3 +2023,5 @@ details.entry-part > .entry-fields { margin-top: 14px; }
 .names > div > input { flex: 1 1 160px; width: auto; min-width: 0; }
 .name-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 1px 2px 1px 10px; border: 1px solid var(--line); border-radius: 99px; background: var(--raised); font-size: var(--small); overflow-wrap: anywhere; }
 .settings-content .more-plugins > .hint { margin-top: 0; }
+
+.edit-picture .openui-block > .block-tools { display: none; }

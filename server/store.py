@@ -418,6 +418,11 @@ def drop_pictures(c: Conn, message_id: str, extra_id: str, name: str = "") -> se
     new = {**{k: v for k, v in extra.items() if k != "sheet"}, "images": [u for u, _ in left], "numbers": [n for _, n in left]}
     gone |= {extra["sheet"]} if extra.get("sheet") else set()  # It shows the deleted one as well.
     update_message(c, message_id, extras=[new if e["id"] == extra_id else e for e in message["extras"] if left or e["id"] != extra_id] or None)
+    for row in c.execute("SELECT id, extras FROM messages WHERE chat_id = ? AND instr(extras, '\"from\"')", (message["chat_id"],)).fetchall():
+        was = json.loads(row["extras"]) or []  # What was made from it stays, and only knows its name.
+        now_ = [{**e, "from": [{**p, "url": ""} if p.get("url") in gone else p for p in e["from"]]} if e.get("from") else e for e in was]
+        if now_ != was:
+            update_message(c, row["id"], extras=now_)
     for row in c.execute("SELECT id, parts, undo FROM messages WHERE chat_id = ?", (message["chat_id"],)).fetchall():
         for key in ("parts", "undo"):
             if not row[key] or not any(u in row[key] for u in gone):

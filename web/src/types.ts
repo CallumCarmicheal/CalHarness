@@ -20,7 +20,7 @@ export type ToolPart = {
   tool?: string;
   status: "waiting" | "approval" | "running" | "done" | "error" | "denied" | "cancelled";
   /** What the tool wants to know first, see server/asking.py. */
-  ask?: { text: string; kind: "access" | "question" | "change" | "command"; /** The command. */ code?: string; /** What changes in a file. */ diff?: string; details: string[]; controls: AskControl[]; /** Never offers to stop asking. */ always?: boolean };
+  ask?: { text: string; kind: "access" | "question" | "change" | "command"; /** The command. */ code?: string; /** What changes in a file. */ diff?: string; details: string[]; /** Pictures it is about. */ images?: string[]; controls: AskControl[]; /** Never offers to stop asking. */ always?: boolean };
   answers?: Record<string, string | string[] | boolean>;
   /** When the time to answer is over, and how many seconds there were. */ until?: number; limit?: number;
   /** Nobody answered in time. */ late?: boolean;
@@ -35,7 +35,7 @@ export type ToolPart = {
   images?: string[];
   seconds?: number;
 } & Worked;
-export type ImagePart = { type: "image"; url: string; name?: string; /** What a plugin made, and below which reply. */ made?: { message: string; extra: string } };
+export type ImagePart = { type: "image"; url: string; name?: string; /** Its id in this chat, such as `img:3`. */ tag?: string; /** What a plugin made, and below which reply. */ made?: { message: string; extra: string } };
 /** What a plugin still makes, for a message that waits for it. */
 export type MadePart = { type: "made"; message: string; extra: string; /** Only named in the text by its id. */ ref?: boolean; tag?: string; name?: string; status?: Extra["status"]; images?: string[] };
 export type FilePart = { type: "file"; name: string; text: string; /** Characters of the whole text, when this is only its start. The rest is in the Library. */ size?: number };
@@ -51,18 +51,19 @@ export type Part = WorkedPart | TextPart | ToolPart | Attachment | ContextPart;
 
 /** Something a plugin made from a reply. */
 export type Extra = { /** Stopped or failed: the pictures are how far it got. */ partial?: boolean; id: string; plugin: string; /** Its id in this chat, such as `forge:fox-snow-2`. */ tag?: string; /** The component of a plugin that asked for it. */ source?: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[]; /** One picture with all of them on it. */ sheet?: string; /** Of each picture, once others from the same start were deleted. */ numbers?: number[];
-  /** How it was made. */ data?: Record<string, string | number>; seconds?: number | null; started?: number; /** By the user. */ stopped?: boolean; /** How it looked when it was stopped. */ preview?: string; /** The model gets it too. */ shared?: boolean; /** It went into a message of the user. */ attached?: boolean; /** Kept until it is finished, to run it again as it was. */ again?: { saved?: { body?: { seed?: number } } } | null };
+  /** How it was made. */ data?: Record<string, string | number>; seconds?: number | null; started?: number; /** The pictures it was made from. One that was deleted has no address. */ from?: { tag: string; label: string; url: string }[]; /** By the user. */ stopped?: boolean; /** How it looked when it was stopped. */ preview?: string; /** The model gets it too. */ shared?: boolean; /** It went into a message of the user. */ attached?: boolean; /** Kept until it is finished, to run it again as it was. */ again?: { saved?: { body?: { seed?: number } } } | null };
 
 export type PluginSetting = { key: string; /** Of a list: for a choice, what is usual for each of its options. */ usual?: Record<string, Record<string, Record<string, unknown>>>; /** Shown only for these options of a choice. "" is none. */ only?: Record<string, string[]>; /** A heading above it. */ group?: string; label: string; type: "text" | "long" | "url" | "number" | "switch" | "choice" | "names" | "list"; default?: unknown; /** These are for numbers. */ min?: number; max?: number; step?: number; whole?: boolean; /** A bar to drag. */ bar?: boolean; hint?: string; options?: string[];
   /** Which of the plugin's `choices` to offer. */ from?: string;
   /** For a list: what each entry has, what one is called, and the button that reads one from a file. */ fields?: PluginSetting[]; item?: string; read?: string; /** What a closed entry says about itself: "{width} × {height}". A part with an empty field is left out. */ summary?: string[]; /** Of a list in a list: the field an entry is called by, in place of a name. */ by?: string; /** For the headings of its groups. */ colours?: Record<string, string>; /** The group that starts here is closed at first. */ fold?: boolean; /** Pick only from the names offered. */ pick?: boolean; /** A field that needs the whole row. */ wide?: boolean;
-  /** For a field of a list: the setting that counts while it is empty, or what to say then, and the switch that must be on. */ general?: string; empty?: string; when?: string };
+  /** For a field of a list: the setting that counts while it is empty, or what to say then, and the switch that must be on. */ general?: string; empty?: string; when?: string;
+  /** It picks an entry of this list, by its id. Only those where `with` is on. The picked one shows `mark`. */ of?: string; with?: string; mark?: string };
 export type Plugin = {
   id: string; name: string; description: string; bundled: boolean; enabled: boolean; ready: boolean; error: string;
   settings: PluginSetting[]; values: Record<string, unknown>; /** What the asked chat changes. */ own: { enabled?: boolean; settings?: Record<string, unknown> };
   blocks: { labels: string[]; title?: string; actions?: { id: string; label: string; hint?: string }[] }[];
   /** Components for visual replies. Without a script the plugin is off. */
-  ui: { script: string | null; style: string | null; components: string[]; actions: { id: string; label: string; hint?: string }[]; /** Labels of code blocks it shows in a way of its own. */ views: string[] } | null;
+  ui: { script: string | null; style: string | null; components: string[]; actions: { id: string; label: string; hint?: string; /** The component it is for, if not for all. */ for?: string }[]; /** Labels of code blocks it shows in a way of its own. */ views: string[]; /** What it can do with a picture that is there: one of its views, for a block that names the picture. */ picture?: { view: string; label: string; hint?: string } | null } | null;
   /** What it makes is worth a view of its own. */ overview: boolean;
   commands: { id: string; label: string; hint?: string; /** It works on a text. */ input?: boolean; placeholder?: string }[];
 };

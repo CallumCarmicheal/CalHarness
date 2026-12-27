@@ -5,8 +5,9 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-Since 27 Dec 2026 first: **editing pictures** (8p, the plan is in IMAGE-EDIT.md). Then these, which the user keeps for after it:
-- Small `#` on everything attached, with `#img:` and `#attachment:` (8k). `#img:` is the first step of editing anyway.
+Editing pictures is built (8p has what is left). Next are these, which the user kept for after it:
+- Small `#` on everything attached, with `#attachment:` (8k). `#img:` is there for pictures.
+- Read-only looks for the blocks of plugins, in links, HTML and PDF (8q).
 - Notifications from administrators (7D).
 - [x] Checking against the upgraded Forge: the user tried it, nothing has to change (27 Dec 2026).
 
@@ -326,14 +327,43 @@ A view on the right for all work that nobody waits for, in one list. Built on wh
 - [ ] Also in the command palette (`/tasks`), and "Restart CalHarness" shows the same list of what would be cut off.
 - [ ] First step: the list with the Library's summaries and Forge, with start now and stop. Then the others, one after another.
 
-### 8p. Editing pictures with Forge (asked for on 27 Dec 2026)
-"Make that car blue" changes the picture that is there. The whole plan, what was tried and why, is in IMAGE-EDIT.md.
-- [ ] `#img:` for attached pictures (8k).
-- [ ] "Supports edit" in a preset, with a box for what goes behind the instruction, such as `<lora:AnimeEditV2:1>`. The request, sizes by the shape of the picture and the quality, and checks for what is missing.
-- [ ] The tool `edit_image`, and when the model takes it in place of `generate_image`.
-- [ ] The card "Edit", a button at every picture, "Edited from" and comparing with the original.
-- [ ] Several pictures in order.
-- [ ] Try all of it on the real Forge, then a second model (Klein or Qwen-Image-Edit).
+### 8p. Editing pictures with Forge (asked for on 27 Dec 2026, the main part is built)
+"Make that car blue" changes the picture that is there, with Anima or FLUX.2 Klein. How it works is in IMAGE-EDIT.md. What is left:
+- [ ] An "Edit" button in the Library and in "Generated" too. There a chat has to be chosen or started for it.
+- [ ] Several pictures in the card itself: add one, take one out, change the order. Today the model names them, or they are written into the block.
+- [ ] FLUX.2 Klein 9B, and other quantizations, once one is installed. Presets with 6 or 8 steps if 4 are too few for an edit.
+- [ ] Qwen-Image-Edit as another row in `EDITS`.
+- [ ] A button "Presets to start with", which fills in what is usual for a model that is installed, such as Klein with its text encoder and VAE.
+
+### 8q. Read-only looks for the blocks of plugins (asked for on 27 Dec 2026)
+In a shared link, and in the HTML and PDF files, a block of a plugin such as `forgeui` stands there as raw text with its tags. A plugin should be able to say how it is shown there: not the whole card with its buttons, only something that is easy to read.
+For Forge: the title, the prompt, what is kept out, and the ideas as a list. For an edit: which picture, and the instruction.
+- [ ] In plugin.py, `def preview(label, text) -> list | None`: plain pieces, such as heading, text, list and facts, and no HTML. The app draws them, so a copy holds no code of a plugin, works without CalHarness, and nothing in it can run.
+- [ ] It is made on the server with the copy (`copies.py`), after what is hidden was left out. Where a plugin has none, or cannot read the block, the raw text stays. "Raw data" still gives the source.
+- [ ] The Markdown export uses the same pieces.
+
+### 8r. Previews of shared links in other programs (asked for on 27 Dec 2026)
+Discord and others show a card for a link: title, a line of text and a picture. They read it from the page itself (`og:title`, `og:description`, `og:image`), with a server of theirs. So it does nothing until links can be opened from outside this computer (7).
+- [ ] With that way in: `/s/{token}` gets these lines from the server, for the page itself is filled in by its script. The title, the first words, and a picture if there is one.
+- [ ] A link with a password or for signed-in users says only "A shared chat". One that is over says nothing about what it was.
+- [ ] A switch at the link, since the program that shows the card keeps a copy of it.
+
+### 8s. Share center (asked for on 27 Dec 2026)
+One page with everything that is shared by a link, over all workspaces. Today the settings list a user's links ("Shared links"), without the workspace and without any order.
+- [ ] For every user, their own: chat or file, workspace and folder, who can open it, made and updated, until when, and how often it was opened. Search, filters (open to anyone, over, reachable from outside), and taking back several at once.
+- [ ] For administrators, those of everyone, with the owner. They see that there is a link and can take it back, but not what is behind it unless they may read the chat anyway.
+- [ ] What can be reached from outside right now stands at the top, with one button that ends all of it.
+- [ ] It leads to the share dialog of the chat, and from there back.
+- [ ] Later it grows into a **privacy center**: what CalHarness keeps about a user and where, who can see what of theirs, signed-in browsers and "Proxy as" visits, and a button "Export all my data" (chats, Library, Knowledge Bases, memories, settings and links, as one file). An administrator does not get that file for somebody else.
+
+### 8t. Settings of the server and of each user (asked for on 27 Dec 2026, after Forge and the public links)
+Today it is mixed. Appearance belongs to each user and some settings can differ in a chat, but most of the rest is one set for everyone.
+- [ ] Go through every setting and sort it: **server** (LM Studio's address and token, other providers, tool servers, plugins and their addresses, energy price, monitor, limits of the computer), **user** (default model, system prompt, visual replies, thinking, suggestions, compaction, sounds, language of the clock), or **both**: a default from the server that a user can change for themselves. A table in ARCHITECTURE.md is the result, and one place in the code says it for each key.
+- [ ] A migration that keeps what is set now: it becomes the default of the server, and the first user's own.
+- [ ] LM Studio, other providers and access to models are only for administrators, on the server too and not only hidden on the page.
+- [ ] An access list for settings, in the admin center: for each one whether users can change it, only see it, or not see it at all. What is locked says so and by whom. Secrets are never shown to users.
+- [ ] Models: administrators choose which ones of LM Studio and of other providers can be used, and hide or switch off the rest. Later per user or group. The server checks it for every request, also for titles, summaries and judges. A chat with a model that is switched off says so and asks for another.
+- [ ] Who may load and unload models, since that takes memory from everyone.
 
 ### 8o. More opening cards on the home page (asked for on 26 Dec 2026, low priority)
 

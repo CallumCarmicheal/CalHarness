@@ -42,7 +42,7 @@ from .library_api import LibraryApi
 from .llm import SAMPLING_KEYS, LLMError, LMStudio
 from .mcp_config import ConfigError
 from .monitor import KEPT_ROWS, Monitor
-from .plugins import PluginError, Plugins
+from .plugins import PICTURE_LIMIT, PluginError, Plugins
 from .prompt import no_images
 from .search import search
 from .security import LIVE, LocalOnly, content_security_policy
@@ -707,7 +707,7 @@ class Api:
         chat = store.get_chat(c, chat_id)
         if chat["temporary"] == "aside" and parent == chat["starts_after"]:
             parts.append({"type": "context", "text": temporary.NOTE, "quiet": True})
-        files = [*library_tags.parts(c, self.config.library_dir, chat_id, text, user), *files]
+        files = [*library_tags.parts(c, self.config.library_dir, chat_id, text, user), *tags.number(c, chat_id, files)]
         if not chat["temporary"]:
             library.adopt(c, self.config.library_dir, self.config.media_dir, files, chat_id)
             files = library.shortened(c, files, chat_id)
@@ -1212,10 +1212,13 @@ class Api:
         if "source" in body:
             data = body.get("data") or {}
             text = text_of(body, "text")
+            pictures = body.get("pictures") or []
+            if not isinstance(pictures, list) or len(pictures) > PICTURE_LIMIT or not all(isinstance(p, str) for p in pictures):
+                raise HTTPException(400, f"pictures are the ids of at most {PICTURE_LIMIT} pictures")
             if not isinstance(data, dict) or len(text) + len(json.dumps(data)) > attachments.TEXT_LIMIT:
                 raise HTTPException(400, "That is too much, or not of the right kind")
             begun = await self.plugins.component(request.path_params["id"], text_of(body, "plugin"), text_of(body, "action"), text,
-                                         text_of(body, "title")[:200], text_of(body, "source")[:200], data)
+                                         text_of(body, "title")[:200], text_of(body, "source")[:200], data, pictures)
             return JSONResponse(begun, status_code=202)
         begun = await self.plugins.start(request.path_params["id"], *(text_of(body, k) for k in ("plugin", "action", "label", "text")))
         return JSONResponse(begun, status_code=202)

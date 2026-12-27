@@ -53,7 +53,13 @@ def _pictures(parts: list[dict]) -> list[str]:
 
 
 def _extras(m: dict) -> list[dict]:
-    return [{k: e[k] for k in ("title", "label", "note", "images", "data", "seconds", "shared", "tag", "numbers", "partial", "stopped") if k in e} for e in m["extras"] or [] if tags.usable(e)]
+    return [{k: e[k] for k in ("title", "label", "note", "images", "data", "seconds", "shared", "tag", "numbers", "partial", "stopped", "from") if k in e} for e in m["extras"] or [] if tags.usable(e)]
+
+
+def _read_sources(given: Any, folder: Path) -> list[dict]:
+    """The pictures something was made from."""
+    fine = [p for p in given[:8] if isinstance(p, dict) and isinstance(p.get("tag"), str) and tags.TAG.fullmatch(f"#{p['tag']}")] if isinstance(given, list) else []
+    return [{"tag": p["tag"][:100], "label": _text(p.get("label"), 200) or "", "url": p["url"] if isinstance(p.get("url"), str) and media.find(folder, p["url"].removeprefix("/api/media/")) else ""} for p in fine]
 
 
 def _read_extras(given: Any, folder: Path) -> list[dict] | None:
@@ -65,6 +71,7 @@ def _read_extras(given: Any, folder: Path) -> list[dict] | None:
                 "note": _text(e.get("note")) or "", "started": 0, "shared": e.get("shared") is not False,
                 "data": {k[:60]: v for k, v in list(e["data"].items())[:30] if type(v) in (int, float) or isinstance(v, str) and len(v) <= 500} if isinstance(e.get("data"), dict) else {},
                 **{k: True for k in ("partial", "stopped") if e.get(k) is True},
+                **({"from": source} if (source := _read_sources(e.get("from"), folder)) else {}),
                 **({"tag": e["tag"]} if isinstance(e.get("tag"), str) and tags.TAG.fullmatch(f"#{e['tag']}") else {}),
                 "seconds": e["seconds"] if type(e.get("seconds")) in (int, float) else None,
                 "images": (images := [u for u in e["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))]),
@@ -95,7 +102,7 @@ def to_json(chat: dict, messages: list[dict], folder: Path, scrub: Scrub) -> str
             row["pinned"] = True
         rows.append(row)
     files = {}
-    for url in {u for m in rows for u in [*_pictures(m["parts"]), *(u for e in m.get("extras", []) for u in e["images"])]}:
+    for url in {u for m in rows for u in [*_pictures(m["parts"]), *(u for e in m.get("extras", []) for u in [*e["images"], *(p["url"] for p in e.get("from", []) if p.get("url"))])]}:
         if found := media.find(folder, url.removeprefix("/api/media/")):
             files[found[0].name] = base64.b64encode(found[0].read_bytes()).decode()
     body = _walk({"chat": {k: chat[k] for k in CHAT_KEYS}, "active": chat["active_leaf_id"], "messages": rows}, scrub)
@@ -124,6 +131,9 @@ def to_markdown(chat: dict, path: list[dict], scrub: Scrub) -> str:
                 out.append(f"*Tool: {p.get('tool') or p['name']}*\n\n{fenced(json.dumps(p.get('input', p['args']), indent=2, ensure_ascii=False), 'json')}")
                 if p.get("result"):
                     out.append(fenced(p["result"]))
+        if m["compact"]:
+            notes = tags.readable(m["compact"]["text"].strip(), names)
+            out.append("---\n\n**The chat was compacted here.** From this point the model had these notes in place of the messages above:\n\n" + "\n".join(f"> {line}".rstrip() for line in notes.split("\n")) + "\n\n---")
     return scrub("\n\n".join(out)) + "\n"
 
 
@@ -202,7 +212,8 @@ def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
         return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}), **{k: True for k in ("quiet", "gone") if p.get(k) is True}, **_about(p.get("about")), **_named(p, folder)}
     if role == "user" and kind == "image":
         try:
-            return {**attachments.clean(folder, p), **({"named": p["named"]} if _library_tag(p.get("named")) else {})}
+            own = p["tag"] if isinstance(p.get("tag"), str) and re.fullmatch(rf"{tags.IMAGE}:\d{{1,6}}", p["tag"]) else None
+            return {**attachments.clean(folder, p), **({"named": p["named"]} if _library_tag(p.get("named")) else {"tag": own} if own else {})}
         except attachments.Rejected:
             return {"type": "text", "text": f"[Image missing from the file: {_text(p.get('name'), 200) or 'unnamed'}]"}
     if role == "user" and kind == "file":
