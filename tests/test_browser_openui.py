@@ -205,3 +205,26 @@ def test_a_guide_the_model_viewed(page, client):
     line.click()
     expect(page.get_by_text("Result", exact=True).first).to_be_visible()
     page.screenshot(path=SHOTS / "guide.png")
+
+
+def test_an_icon_by_its_name(page, client):
+    chat = client.new_chat()
+    message = client.send(chat, "plans")
+    lines = ['root = Card([plans])', 'plans = CompositeCardBlock([pro])',
+             'pro = CompositeCardItem("pro", IconText("sparkles", "soft", "m", "Pro", "Most popular"), [TagBlock(["API access"])], {price: BoldText("text", "$29"), button: Button("Choose Pro", null, "primary")})']
+    client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": "```openui\n" + "\n".join(lines) + "\n```"}})
+    page.goto(f"{client.base}/#/chat/{chat}")
+    shown = page.locator(".openui-block")
+    expect(shown.get_by_text("Most popular")).to_be_visible()
+    expect(shown.locator("svg").first).to_be_visible()
+    page.wait_for_timeout(500)
+    expect(page.locator(".block-notice")).to_have_count(0)
+    page.screenshot(path=SHOTS / "openui-icon.png")
+    shown.hover()
+    shown.get_by_role("button", name="View code").click()
+    expect(shown.locator(".code-block")).to_contain_text('IconText("sparkles"')  # As the model wrote it.
+    shown.get_by_role("button", name="Copy code").click()
+    assert page.evaluate("navigator.clipboard.readText()").splitlines() == lines
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "openui-view-code.png")

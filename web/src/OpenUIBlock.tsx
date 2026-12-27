@@ -1,11 +1,12 @@
 import { Component, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Renderer, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/react-lang";
 import { ThemeContext, useTheme } from "@openuidev/react-ui";
+import { Code } from "./Code";
 import { MenuContext } from "./ContextMenu";
 import { partMenu, tableMenu } from "./dataMenu";
 import { AskContext, LookContext } from "./look";
 import { describeForm, formLabels } from "./formText";
-import { localPath, withLocalImages, withoutHalfAddress, withPlainStrings } from "./localImages";
+import { localPath, withLocalImages, withIcons, withoutHalfAddress, withPlainStrings } from "./localImages";
 import { BlockContext, sleeping, useLibrary, type Block } from "./pluginUi";
 import type { MessageActions } from "./MessageView";
 import type { Message, Plugin } from "./types";
@@ -84,7 +85,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
   const themed = useMemo(() => ({ ...base, mode: dark ? "dark" as const : "light" as const, theme: { ...base.theme, defaultChartPalette: chartColours } }), [base, chartColours, dark]);
   const view = useRef<HTMLDivElement>(null);
   const form = useFormState(message, id);
-  const response = useMemo(() => withLocalImages(writing ? withoutHalfAddress(withPlainStrings(code)) : withPlainStrings(code)), [code, writing]);
+  const response = useMemo(() => withLocalImages(withIcons(writing ? withoutHalfAddress(withPlainStrings(code)) : withPlainStrings(code))), [code, writing]);
 
   // A block can parse and still show nothing, for example a card whose parts were all dropped.
   useEffect(() => {
@@ -158,9 +159,9 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
       <div className="block-tools">
         <IconButton icon="code" label={showCode ? "View result" : "View code"} aria-pressed={showCode} onClick={() => setShowCode(!showCode)} />
         {!inPanel && source === undefined && !!message.chat_id && <IconButton icon="panel" label="Open in side panel" onClick={() => { form.flush(); actions.openPanel({ message: message.id, id }); }} />}
-        <CopyButton label={source === undefined ? "Copy OpenUI code" : "Copy the block"} text={() => source ?? code} />
+        {!showCode && !failed && <CopyButton label={source === undefined ? "Copy OpenUI code" : "Copy the block"} text={() => source ?? code} />}
       </div>
-      {(showCode || failed) && <div className="code-block"><pre tabIndex={0}><code>{source ?? code}</code></pre></div>}
+      {(showCode || failed) && <Code code={source ?? code} label="OpenUI" />}
       {/* Kept mounted behind the code, so nothing typed into a form is lost. */}
       <div ref={view} hidden={showCode || failed} onContextMenu={menu} onErrorCapture={(e) => void onImageError(e)}
         onClickCapture={(e) => {
@@ -185,7 +186,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
         <div className="block-notice" role="status">
           {off.length ? <span>This uses the plugin {off.map((p) => p.name).join(" and ")}, which is off in this chat.</span> : <><span>{failed ? "This block could not be shown." : "Some of this block could not be shown."}</span>
           {!!message.chat_id && <button type="button" onClick={fix}>Ask the model to fix it</button>}</>}
-          {problems.length > 0 && <details><summary>Details</summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul></details>}
+          {problems.length > 0 && <details><summary>Details</summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul><CopyButton label="Copy the details" text={() => problems.join("\n")} /></details>}
         </div>
       )}
       {!writing && badImages.length > 0 && <div className="block-notice" role="status"><ul>{badImages.map((t) => <li key={t}>{t}</li>)}</ul></div>}

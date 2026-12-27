@@ -55,6 +55,27 @@ export function withPlainStrings(code: string): string {
     (quotes ? JSON.stringify(text!.replace(/^\n|\n$/g, "")) : whole));
 }
 
+/** Which argument of these components is an icon. */
+const ICON_AT: Record<string, number> = { IconText: 0, IconButton: 1, Tag: 1, ChipItem: 2, OptionCard: 3 };
+
+/** Models give an icon by its name alone, such as `IconText("star", …)`. OpenUI wants `Icon("star")` there, and drops the whole component otherwise. */
+export function withIcons(code: string): string {
+  if (!/\b(?:IconText|IconButton|Tag|ChipItem|OptionCard)\(/.test(code)) return code;
+  // Strings are one piece, so that what is inside them neither counts nor changes. One entry for each open bracket.
+  const open: { icon: number; at: number }[] = [];
+  let fresh = false;  // Right after "(" or ",", where an argument starts.
+  return code.replace(/("(?:[^"\\\n]|\\.)*")(?=(\s*[,)])?)|(\w+)?\(|[[{]|[)\]}]|,|[^\s"()[\]{},]+|"/g, (whole, text?: string, ends?: string, name?: string) => {
+    const now = open.at(-1), first = fresh;
+    fresh = false;
+    if (text) return first && ends && now?.icon === now?.at && /^"[a-z][a-z0-9-]*"$/i.test(text) ? `Icon(${text})` : whole;
+    if (whole.endsWith("(")) { open.push({ icon: ICON_AT[name ?? ""] ?? -1, at: 0 }); fresh = true; }
+    else if (whole === "[" || whole === "{") open.push({ icon: -1, at: 0 });
+    else if (/^[)\]}]$/.test(whole)) open.pop();
+    else if (whole === "," && now) { now.at++; fresh = true; }
+    return whole;
+  });
+}
+
 /** Points quoted file paths in OpenUI code at the server, whichever component they are in. */
 export function withLocalImages(code: string): string {
   const out = given ? code.replace(/(["'])(\/api\/media\/[\w.-]+)\1/g, (_, q: string, url: string) => `${q}${givenAddress(url)}${q}`) : code;

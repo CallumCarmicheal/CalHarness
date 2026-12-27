@@ -153,3 +153,4 @@
 - [x] All of CalHarness through a tunnel of your own, with signing in, when `.env` names its address (27 Dec 2026).
 - [x] "What the model sees" has kinds of their own, with their own colours, for compaction notes and for what CalHarness adds (27 Dec 2026).
 - [x] The monitor finds Forge also when it answers at another port than in the settings, and says so (27 Dec 2026).
+- [x] Visual replies: an icon given by its name alone, such as `IconText("star", …)`, is shown and no longer drops the card. The code of a block has a title bar with Copy, and so have the details of a problem (27 Dec 2026).
