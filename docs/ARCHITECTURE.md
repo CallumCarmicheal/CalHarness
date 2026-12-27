@@ -477,7 +477,11 @@ the whole window, below a bar with the chat's name, a way back and a button that
 - Passwords are kept only as bcrypt hashes (12 rounds), also those of workspaces. bcrypt looks at 72 bytes, so longer ones are refused, not cut. Hashes from before
   (scrypt) still count and are replaced when the password is given. After five wrong ones the wait doubles, up to five minutes. Sessions last 90 days, the database holds only the hash of the cookie's value.
 - Removing a user gives their workspaces to the first user, so no chat is lost.
-- A workspace opened with its password stays open for that session until it is locked or CalHarness restarts. The monitor of the first user also shows requests made in it.
+- **Workspaces with a password** (`Access.locked`, `Users.unlocked`: session -> workspace -> when the password was given, only in memory). A workspace opened with its password stays open for that session until it is locked, CalHarness restarts,
+  or its time is over (`workspaces.relock`, hours, migration 032, off by default: "Expire password session"). The time is compared at each request, so a change of it counts at once. `locks_in` is only for the page, which then asks again by itself (`App.tsx`).
+  A session that did not give it gets 423, and nothing from lists, search, tasks, shared links of the user, the Library, mounts or pictures by their address. `tests/test_locked.py` asks **every** GET route in `RULES` for a word that is in everything of such a workspace, so a new route is checked too.
+  Pictures that are only in such a workspace are sent with `no-store`, so the browser has none left after locking (`_seen_in` in `app.py` says where a picture was seen). A link that was shared on purpose still opens for whoever has it.
+  The page opens the last workspace. If that is locked it asks for the password (`Unlock`), and Cancel leads to all workspaces (`WorkspaceHome.tsx`). The monitor of the first user also shows requests made in it.
 
 ## Sharing with a link, and as HTML or PDF
 

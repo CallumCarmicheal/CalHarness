@@ -33,7 +33,7 @@ def page(browser, client):
     page.set_default_timeout(8000)
     outside, problems = [], []
     page.on("request", lambda r: None if r.url.startswith((client.base, "data:", "blob:")) else outside.append(r.url))
-    page.on("console", lambda m: problems.append(f"{m.text} {m.location.get('url', '')}") if m.type == "error" and "400 (Bad Request)" not in m.text else None)  # A refusal the user is shown.
+    page.on("console", lambda m: problems.append(f"{m.text} {m.location.get('url', '')}") if m.type == "error" and "400 (Bad Request)" not in m.text and "423 (Locked)" not in m.text else None)  # A refusal the user is shown.
     page.on("pageerror", lambda e: problems.append(str(e)))
     page.problems, page.outside = problems, outside
     page.goto(client.base)

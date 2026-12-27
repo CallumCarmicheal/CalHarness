@@ -69,7 +69,7 @@ class Who:
     admin: bool
     computer: bool
     key: str = ""  # Of the session. Empty for work that no request started.
-    unlocked: set[str] = field(default_factory=set)  # Workspaces whose password was given.
+    unlocked: dict[str, float] = field(default_factory=dict)  # Workspaces whose password was given, and when.
     looking: str = ""  # The administrator who looks at CalHarness as this user. Then nothing can be changed.
 
     def may_use(self, source: str) -> bool:
@@ -173,7 +173,10 @@ class Access:
 
     def locked(self, workspace: str) -> bool:
         w = self.workspaces.get(workspace)
-        return bool(w and w["password"] and not (self.who and workspace in self.who.unlocked))
+        if not w or not w["password"]:
+            return False
+        given = self.who.unlocked.get(workspace) if self.who else None
+        return given is None or bool(w["relock"]) and not 0 <= time.time() - given < w["relock"] * 3600
 
     def workspace(self, id: str) -> int:
         w = self.workspaces.get(id)
@@ -228,7 +231,9 @@ class Access:
             if not level and not folders and w["id"] not in chats:
                 continue
             shown = {k: v for k, v in w.items() if k not in ("password", "user_id")}
-            row = {**shown, "level": self._named(level), "owner": None if w["user_id"] == self.me else owners.get(w["user_id"], "?"), "has_password": bool(w["password"]), "locked": self.locked(w["id"]), "mounts": [], "folders": []}
+            row = {**shown, "level": self._named(level), "owner": None if w["user_id"] == self.me else owners.get(w["user_id"], "?"), "has_password": bool(w["password"]), "locked": self.locked(w["id"]), "mounts": [], "folders": [],
+                   # For the page, which closes it then by itself. What counts is `locked`.
+                   "locks_in": max(0, round(self.who.unlocked[w["id"]] + w["relock"] * 3600 - time.time())) if w["password"] and w["relock"] and not self.locked(w["id"]) else None}
             if row["locked"]:
                 row["system_prompt"] = None
             else:
@@ -305,7 +310,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("POST", "/api/models/load"): "admin", ("POST", "/api/models/unload"): "admin",
     ("GET", "/api/settings"): "user", ("PATCH", "/api/settings"): "user", ("POST", "/api/judge/try"): "admin",
     ("GET", "/api/workspaces"): "user", ("POST", "/api/workspaces"): "user", ("PATCH", _W): ("workspace", FULL), ("DELETE", _W): ("workspace", OWN),
-    ("PUT", f"{_W}/password"): ("workspace", OWN), ("POST", f"{_W}/unlock"): ("workspace", "locked"), ("POST", f"{_W}/lock"): ("workspace", "locked"),
+    ("PUT", f"{_W}/password"): ("workspace", OWN), ("PUT", f"{_W}/relock"): ("workspace", OWN), ("POST", f"{_W}/unlock"): ("workspace", "locked"), ("POST", f"{_W}/lock"): ("workspace", "locked"),
     ("POST", f"{_W}/mounts"): ("workspace", OWN, "computer"), ("POST", f"{_W}/folders"): "user",
     ("PATCH", "/api/mounts/{id}"): ("mount", OWN, "computer"), ("DELETE", "/api/mounts/{id}"): ("mount", OWN), ("POST", "/api/mounts/{id}/open"): ("mount", READ, "computer"),
     ("GET", "/api/browse"): "computer", ("PATCH", _F): ("folder", FULL), ("DELETE", _F): ("folder", FULL),
@@ -481,7 +486,7 @@ class Users:
         self.sessions: dict[str, str] = {}
         self.looks: dict[str, dict[str, Any]] = {}  # By session: as whom its administrator looks around. Gone after a restart.
         self.used: dict[str, int] = {}  # When each session was last used, as it is in the database.
-        self.unlocked: dict[str, set[str]] = {}
+        self.unlocked: dict[str, dict[str, float]] = {}
         self.tries = Tries()
         self.fresh = True  # See new_here.
         self.auto = auto  # Whom the page that opens at the start is signed in as. None: nobody. Empty: the first user.
@@ -526,13 +531,13 @@ class Users:
 
     def who(self, id: str | None, key: str = "") -> Who | None:
         row = self.rows.get(id or "")
-        return Who(row["id"], row["name"], bool(row["admin"]), bool(row["admin"] or row["computer"]), key, self.unlocked.setdefault(key, set())) if row else None
+        return Who(row["id"], row["name"], bool(row["admin"]), bool(row["admin"] or row["computer"]), key, self.unlocked.setdefault(key, {})) if row else None
 
     def of_request(self, request: Request) -> Who | None:
         key = _key(request.cookies.get(self.cookie, ""))
         if key in self.sessions and (look := self._look(key)):
             row = self.rows[look["user"]]
-            return Who(row["id"], row["name"], False, False, key, set(), look["by"])  # No rights over the app, and what has a password stays closed.
+            return Who(row["id"], row["name"], False, False, key, {}, look["by"])  # No rights over the app, and what has a password stays closed.
         return self.who(self.sessions.get(key), key)
 
     def _look(self, key: str) -> dict[str, Any] | None:
@@ -868,8 +873,17 @@ class Users:
         new = await asyncio.to_thread(hashed, body["password"]) if body.get("password") else None
         await self.db.run(lambda c: c.execute("UPDATE workspaces SET password = ? WHERE id = ?", (new, id)) and None)
         for some in self.unlocked.values():
-            some.discard(id)
-        current().unlocked.add(id)
+            some.pop(id, None)
+        current().unlocked[id] = time.time()
+        # Pictures that were kept before there was a password. Those from now on are not.
+        return JSONResponse({"ok": True}, headers={"Clear-Site-Data": '"cache"'})
+
+    async def relock(self, request: Request) -> Response:
+        """How long the password counts. It also holds for whoever is in it now, from when they gave it."""
+        hours = (await self.body_of(request)).get("hours")
+        if hours is not None and (type(hours) is not int or not 1 <= hours <= 8760):
+            raise Invalid("hours is a whole number from 1 to 8760, or null")
+        await self.db.run(lambda c: c.execute("UPDATE workspaces SET relock = ? WHERE id = ?", (hours, request.path_params["id"])) and None)
         return JSONResponse({"ok": True})
 
     async def unlock(self, request: Request) -> Response:
@@ -877,11 +891,11 @@ class Users:
         kept = (await self.db.run(lambda c: c.execute("SELECT password FROM workspaces WHERE id = ?", (id,)).fetchone()))["password"]
         await self._verify(f"workspace {id}", body.get("password"), kept)
         await self._renew("workspaces", id, body.get("password"), kept)
-        current().unlocked.add(id)
+        current().unlocked[id] = time.time()
         return JSONResponse({"ok": True})
 
     async def lock(self, request: Request) -> Response:
-        current().unlocked.discard(request.path_params["id"])
+        current().unlocked.pop(request.path_params["id"], None)
         return JSONResponse({"ok": True})
 
     async def appearance(self, who: Who, value: Any) -> None:
@@ -898,7 +912,7 @@ class Users:
             Route("/api/users", self.list), Route("/api/users", self.add, methods=["POST"]),
             Route("/api/users/{id}", self.change, methods=["PATCH"]), Route("/api/users/{id}", self.remove, methods=["DELETE"]),
             Route("/api/shares/{kind}/{id}", self.shares), Route("/api/shares/{kind}/{id}", self.shares, methods=["PUT"]),
-            Route("/api/workspaces/{id}/password", self.set_lock, methods=["PUT"]), Route("/api/workspaces/{id}/unlock", self.unlock, methods=["POST"]),
+            Route("/api/workspaces/{id}/password", self.set_lock, methods=["PUT"]), Route("/api/workspaces/{id}/relock", self.relock, methods=["PUT"]), Route("/api/workspaces/{id}/unlock", self.unlock, methods=["POST"]),
             Route("/api/workspaces/{id}/lock", self.lock, methods=["POST"]),
         ]
 

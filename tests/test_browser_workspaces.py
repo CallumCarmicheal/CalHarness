@@ -227,3 +227,47 @@ def test_properties_of_a_folder_and_a_mount(page, client, tmp_path):
     page.screenshot(path=SHOTS / "properties-mount.png")
     page.set_viewport_size({"width": 390, "height": 800})
     page.screenshot(path=SHOTS / "properties-390.png")
+
+
+def test_the_home_of_all_workspaces(page, client):
+    ids = {}
+    for name in ("Garden", "Work", "Music", "Travel"):
+        before = {w["id"] for w in client.call("GET", "/api/workspaces")["workspaces"]}
+        ids[name] = next(w["id"] for w in client.call("POST", "/api/workspaces", {"name": name}, expect=201)["workspaces"] if w["id"] not in before)
+        chat = client.call("POST", "/api/chats", {"workspace_id": ids[name]}, expect=201)["id"]
+        client.send(chat, f"about {name}")
+        client.call("PATCH", f"/api/chats/{chat}", {"title": f"Plans for {name}"})
+    page.reload()
+    side = page.get_by_role("navigation", name="Chats")
+    side.locator(".workspace-button").click()
+    menu = page.get_by_role("menu", name="Workspaces")
+    expect(menu.get_by_role("menuitemradio")).to_have_count(3)  # The one at hand and the last two.
+    expect(menu.get_by_role("menuitemradio").first).to_contain_text("Home")
+    expect(menu.get_by_role("menuitemradio").nth(1)).to_contain_text("Travel")
+    assert menu.bounding_box()["width"] >= 300
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "workspace-last.png")
+    menu.get_by_role("menuitem", name="View more (2)").click()
+    home = page.locator(".workspace-home")
+    expect(home.locator(".place-card")).to_have_count(5)
+    page.wait_for_timeout(800)
+    page.screenshot(path=SHOTS / "workspace-home.png")
+    find = home.get_by_role("searchbox")
+    find.fill("plans for mus")  # Also by what is in it.
+    expect(home.locator(".place-card")).to_have_count(1)
+    find.fill("")
+    home.get_by_role("button", name="Plans for Garden").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Plans for Garden")
+    expect(side.locator(".workspace-button")).to_contain_text("Garden")
+    page.goto(f"{client.base}/#/workspaces")
+    home.get_by_role("article", name="Work").locator(".place-open").click()
+    expect(page.get_by_role("heading", name="What would you like to do?")).to_be_visible()
+    expect(side.locator(".workspace-button")).to_contain_text("Work")
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.goto(f"{client.base}/#/workspaces")
+    page.reload()
+    expect(home).to_be_visible()
+    page.wait_for_timeout(800)
+    page.screenshot(path=SHOTS / "workspace-home-phone.png")
+    home.get_by_role("button", name="New workspace").click()
+    expect(page.get_by_role("dialog", name="New workspace")).to_be_visible()

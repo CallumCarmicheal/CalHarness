@@ -1,6 +1,6 @@
 import { copyText } from "./clipboard";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AgentsView } from "./AgentsView";
+import { AgentsDrop, AgentsView } from "./AgentsView";
 import { Alerts } from "./Alerts";
 import { api } from "./api";
 import { AppearanceGroups, AppearancePage } from "./AppearancePage";
@@ -64,10 +64,11 @@ import { byUrl, EditContext, findMade, MadeContext, madeIn, usePicture } from ".
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
 import { Welcome } from "./Welcome";
+import { WorkspaceHome, workspaceUsed } from "./WorkspaceHome";
 import { FIRST, MoveDialog, NameDialog, placeName, WorkspaceDialog, type Moved, type Where } from "./Workspaces";
 
 /** The pages that cover the chat. */
-const coverInUrl = () => (location.hash === "#/monitor" ? "monitor" : location.hash === "#/admin" ? "admin" : null);
+const coverInUrl = () => (location.hash === "#/monitor" ? "monitor" : location.hash === "#/admin" ? "admin" : location.hash === "#/workspaces" ? "workspaces" : null);
 const chatInUrl = () => location.hash.match(/^#\/chat\/(\w+)$/)?.[1] ?? null;
 const NO_VERSIONS: string[] = [];
 const NO_PLUGINS: Plugin[] = [];
@@ -130,6 +131,7 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("sidebar") !== "closed" && !narrow());
   const [look, setLook] = useState(rememberedAppearance);
   const [view, setView] = useState<View | "visual" | null>(savedView);
+  const [agentsOpen, setAgentsOpen] = useState(false);
   const [plugins, setPlugins] = useState<PluginList | null>(null);
   const [chatPlugins, setChatPlugins] = useState<PluginList | null>(null);
   const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
@@ -145,7 +147,7 @@ export function App() {
   /** The picture a message is being written about. */
   const [palette, setPalette] = useState<{ start: string; marked: string } | null>(null);
   /** The monitor or the admin center covers the chat, which stays open behind it. */
-  const [cover, setCover] = useState<"monitor" | "admin" | null>(coverInUrl);
+  const [cover, setCover] = useState<"monitor" | "admin" | "workspaces" | null>(coverInUrl);
   const [mark, setMark] = useState<Mark | null>(null);
   const [seenAt, setSeenAt] = useState<number | undefined>();
   const [libraryItem, setLibraryItem] = useState<string | null>(null);
@@ -197,7 +199,19 @@ export function App() {
   }, []);
   const loadStatus = useCallback(() => { api<Status>("GET", "/status").then((s) => { setSystemCurrency(s.currency ?? ""); setStatus(s); }, () => {}); }, []);
 
-  const { state, online, visible } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); } });
+  const { state, online, visible } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); }, onLocked: () => shut(chatId!) });
+  // A chat whose workspace was locked, by its own time or elsewhere. It opens again with the password.
+  const waiting = useRef<string | null>(null);
+  const shut = (id: string) => { open(null); waiting.current = id; loadWorkspaces(); loadChats(); };
+  const inLocked = state && workspaces.find((w) => w.id === state.chat.workspace_id)?.locked ? state.chat.id : null;
+  useEffect(() => { if (inLocked) shut(inLocked); }, [inLocked]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const left = workspaces.flatMap((w) => (w.locks_in === null ? [] : [w.locks_in]));
+    if (!left.length) return;
+    // A browser counts no further than 24 days.
+    const timer = window.setTimeout(() => { loadWorkspaces(); loadChats(); }, Math.min(Math.min(...left) + 1, 86_400) * 1000);
+    return () => clearTimeout(timer);
+  }, [workspaces, loadChats, loadWorkspaces]);
 
   // The list shows the workspace of the chat that is open.
   const inWorkspace = state?.chat.workspace_id;
@@ -279,7 +293,7 @@ export function App() {
     saving.current = window.setTimeout(() => void attempt(api("PATCH", "/settings", { appearance: next })), 400);
   };
   useEffect(() => { if (!putAway.current.sidebar) localStorage.setItem("sidebar", sidebarOpen ? "open" : "closed"); }, [sidebarOpen]);
-  useEffect(() => { document.title = cover ? `${cover === "admin" ? "Admin center" : "Monitor"} · CalHarness` : state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null, cover]);
+  useEffect(() => { document.title = cover ? `${cover === "admin" ? "Admin center" : cover === "workspaces" ? "Workspaces" : "Monitor"} · CalHarness` : state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null, cover]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 8000);
@@ -545,7 +559,9 @@ export function App() {
     setPalette({ start, marked: marked.trim().slice(0, 4000) });
   };
 
-  const chooseWorkspace = (id: string) => { if (id !== workspace?.id) { open(null); setWorkspaceId(id); } };
+  useEffect(() => { if (workspace) workspaceUsed(workspace.id); }, [workspace?.id]);
+  const goToWorkspace = (id: string) => { if (id === workspace?.id && cover) open(null); else chooseWorkspace(id); };
+  const chooseWorkspace = (id: string) => { if (id !== workspace?.id) { waiting.current = null; open(null); setWorkspaceId(id); } };
   /** As in the menu: first those of this user. Alt and a number goes there. */
   const inOrder = [...workspaces.filter((w) => !w.owner), ...workspaces.filter((w) => w.owner)];
 
@@ -621,7 +637,7 @@ export function App() {
   const places = {
     share: (share: "workspace" | "folder" | "chat", id: string, name: string) => setPlacing({ share, id, name }),
     lock: () => void attempt(api("POST", `/workspaces/${workspace!.id}/lock`).then(() => { open(null); loadWorkspaces(); loadChats(); })),
-    choose: chooseWorkspace, move: moveChat, unmountChat: (c: Chat) => moveChat(c, { workspace_id: c.workspace_id, mount_id: null, folder_id: null }), moveTo: (c: Chat) => setPlacing({ what: c, move: (where) => moveChat(c, where) }),
+    choose: goToWorkspace, home: () => showPage("workspaces"), move: moveChat, unmountChat: (c: Chat) => moveChat(c, { workspace_id: c.workspace_id, mount_id: null, folder_id: null }), moveTo: (c: Chat) => setPlacing({ what: c, move: (where) => moveChat(c, where) }),
     moveFolder, moveFolderTo: (f: ChatFolder) => setPlacing({ what: { title: f.name, workspace_id: workspace!.id, mount_id: f.mount_id, folder_id: f.parent_id, folder: f.id }, move: (where) => moveFolder(f, where) }), settings: () => setPlacing("settings"), properties: (id: string) => setPlacing({ properties: id }), mount: () => setPlacing("mount"),
     explore: (m: Mount) => void attempt(api("POST", `/mounts/${m.id}/open`)),
     copyPath: (m: Mount) => void copyText(m.path).then(() => setNotice("Copied"), () => setNotice(m.path)),
@@ -650,7 +666,7 @@ export function App() {
       void attempt(api("DELETE", `/chats/${c.id}`).then(loadChats));
     },
   });
-  const showPage = (page: "monitor" | "admin") => { setAllSettings(null); location.hash = `/${page}`; setCover(page); if (narrow()) setSidebarOpen(false); };
+  const showPage = (page: "monitor" | "admin" | "workspaces") => { setAllSettings(null); location.hash = `/${page}`; setCover(page); if (narrow()) setSidebarOpen(false); };
   const toggleMonitor = () => { if (cover === "monitor") open(chatId); else showPage("monitor"); };
   const openAdmin = () => showPage("admin");
 
@@ -708,6 +724,7 @@ export function App() {
       { id: "tasks-stop", group, title: "Stop all work in the background for now", icon: "stop", words: "tasks summaries cancel pause library jobs", quiet: true, run: () => void attempt(actOn("all", "stop").then(() => setNotice("Stopped. It goes on later, when all is quiet"))) },
       { id: "library", group, title: "Open the Library", icon: "library", words: "files documents attachments notes", run: show("library") },
       { id: "workspace", group, title: "Switch workspace…", icon: "layers", hint: workspace?.name, words: "project folder switch", list: () => inOrder.map((w, i) => ({ id: w.id, group: w.owner ? "Shared with you" : "Workspaces", title: w.name, hint: w.owner ?? undefined, keys: i < 9 ? `Alt+${i + 1}` : undefined, on: w.id === workspace?.id || undefined, run: bare(() => chooseWorkspace(w.id)) }) as Command).concat({ id: "make-workspace", group: "New", title: "New workspace…", icon: "plus", run: bare(places.make) }) },
+      { id: "workspaces", group, title: "All workspaces", icon: "layers", words: "home dashboard overview", run: bare(places.home) },
       { id: "new-workspace", group, title: "New workspace…", icon: "plus", words: "project add create", quiet: true, run: bare(places.make) },
       ...(workspace?.has_password && !workspace.locked ? [{ id: "lock", group, title: "Lock this workspace", icon: "lock" as const, hint: workspace.name, words: "password close", quiet: true, run: bare(places.lock) }] : []),
       { id: "account", group, title: "Your account", icon: "user", hint: me.name, words: "user name email password profile sessions browsers", quiet: true, run: () => openSettings("Your account") },
@@ -746,7 +763,7 @@ export function App() {
           { id: "export-md", group: "", title: "Markdown", hint: "To read", icon: "save" as const, run: () => exportChat(chat.id, "md") }, { id: "export-json", group: "", title: "JSON or ZIP…", hint: "To import again", icon: "save" as const, run: () => exportChat(chat.id, "json") }] },
         { id: "chat-settings", group: "This chat", title: "Settings for this chat", icon: "sliders" as const, words: "prompt sampling", run: show("chat") },
         ...(!running && !state.working ? [{ id: "post-process", slash: ["summarise", "summarize"], group: "This chat", title: "Post process this chat", icon: "bulb" as const, words: "summaries summarise thoughts recap", hint: "Recap and summaries of all replies", quiet: true, run: inChat(() => void attempt(api("POST", `/chats/${chat.id}/post-process`))) }] : []),
-        ...(agents.length ? [{ id: "agents", slash: ["agents"], group: "This chat", title: "Sub-agents", icon: "robot" as const, hint: String(agents.length), words: "subagents children delegated", run: show("agents") }] : []),
+        ...(agents.length ? [{ id: "agents", slash: ["agents"], group: "This chat", title: "Sub-agents", icon: "robot" as const, hint: String(agents.length), words: "subagents children delegated", run: () => setAgentsOpen(true) }] : []),
         { id: "session", group: "This chat", title: "Session", icon: "gauge" as const, words: "context tokens tools", quiet: true, run: show("session") },
         { id: "retitle", group: "This chat", title: "Regenerate smart title", icon: "retry" as const, words: "rename name", quiet: true, run: () => setRetitling(chat) },
         ...(chat.temporary ? [] : [{ id: "pin", slash: ["pin"], group: "This chat", title: chat.pinned ? "Unpin this chat" : "Pin this chat", icon: "pin" as const, quiet: true, run: () => void attempt(api("PATCH", `/chats/${chat.id}`, { pinned: !chat.pinned }).then(() => { setNotice(chat.pinned ? "The chat is unpinned" : "The chat is pinned to the top of the list"); return loadChats(); })) }]),
@@ -769,7 +786,7 @@ export function App() {
     <ContextMenus>
     <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
       {sidebarOpen && (
-        <Sidebar workspaces={workspaces} workspace={workspace} places={places} models={models} chats={chats} current={cover ? null : chatId} onMonitor={toggleMonitor} onAgents={(c) => { if (narrow()) setSidebarOpen(false); if (c.id !== family?.id || cover) open(c.id); setView("agents"); }} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
+        <Sidebar workspaces={workspaces} workspace={workspace} places={places} models={models} chats={chats} current={cover ? null : chatId} onMonitor={toggleMonitor} onAgents={(c) => { if (narrow()) setSidebarOpen(false); if (c.id !== family?.id || cover) open(c.id); setAgentsOpen(true); }} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
           onError={fail} onAccount={() => openSettings("Your account")} onAdmin={openAdmin} onSettings={() => openSettings()} onRetitle={setRetitling} onFork={(c) => void attempt(api<Chat>("POST", `/messages/${c.active_leaf_id}/branch`).then((copy) => open(copy.id)))} onExport={(c, kind) => exportChat(c.id, kind)} connection={status && { ok: status.connected, text: status.connected ? "LM Studio" : "LM Studio is not connected" }}
           onOpen={(id, message) => { if (narrow()) setSidebarOpen(false); void openHit(id, message); }}
           onNew={() => { if (narrow()) setSidebarOpen(false); newChat(); }}
@@ -778,7 +795,8 @@ export function App() {
           onKeep={(c) => void keepChat(c.id)} onDelete={removeChat} />
       )}
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
-      {cover === "admin" && me.admin ? <div className="stage"><AdminPage settings={settings} onSettings={(changes) => attempt(api<Settings>("PATCH", "/settings", changes).then(setSettings))} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "monitor" ? <div className="stage"><MonitorPage settings={settings} onPrice={() => openSettings("Monitor\nElectricity price per kWh")} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
+      {cover === "admin" && me.admin ? <div className="stage"><AdminPage settings={settings} onSettings={(changes) => attempt(api<Settings>("PATCH", "/settings", changes).then(setSettings))} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "workspaces" ? <div className="stage"><WorkspaceHome workspaces={workspaces} chats={chats} current={workspace?.id} onChoose={goToWorkspace} onOpen={(id) => void openHit(id)} onNew={places.make}
+        onSettings={(id) => { goToWorkspace(id); setPlacing("settings"); }} onShare={(w) => places.share("workspace", w.id, w.name)} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "monitor" ? <div className="stage"><MonitorPage settings={settings} onPrice={() => openSettings("Monitor\nElectricity price per kWh")} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
           <header className="topbar">
             {!sidebarOpen && (
               <>
@@ -792,7 +810,6 @@ export function App() {
             {state?.chat.temporary && <span className="unsaved" title="This chat is gone when CalHarness closes"><Icon name="ghost" size={14} />Not saved<button type="button" disabled={running} onClick={() => void keepChat(state.chat.id)}>Keep</button></span>}
             {!chatId && <IconButton icon="ghost" size={17} label="Temporary chat, not saved" className="ghost" aria-pressed={temporary} onClick={() => { setTemporary(!temporary); document.getElementById("composer")?.focus(); }} />}
             {state && levelHere === "own" && !state.chat.temporary && <IconButton icon="share" size={17} label="Share this chat" onClick={() => setPlacing({ share: "chat", id: state.chat.id, name: state.chat.title })} />}
-            {(agents.length > 0 || view === "agents") && family && <button type="button" className={`icon-button agents-button ${agents.some((a) => a.running) ? "busy" : ""}`} aria-label={`Sub-agents (${agents.length})`} title="Sub-agents" aria-pressed={view === "agents"} onClick={() => setView(view === "agents" ? null : "agents")}><Icon name="robot" size={17} /><span>{agents.length}</span></button>}
             {state && <Menu icon="more" label="Chat menu" size={18} items={[
               { label: "What the model sees", icon: "eye", onSelect: () => setDialog("context") },
               ...(levelHere === "own" && !state.chat.temporary ? [{ label: "Share…", icon: "share" as const, onSelect: () => setPlacing({ share: "chat", id: state.chat.id, name: state.chat.title }) }] : []),
@@ -835,7 +852,7 @@ export function App() {
               {!running && !!path.at(-1)?.suggestions?.length && editing !== path.at(-1)!.id && (
                 <Suggestions items={path.at(-1)!.suggestions!} onSend={(text) => void send(text, [])} onEdit={composerText} />
               )}
-              {!chatId && workspace?.locked ? <Unlock key={workspace.id} workspace={workspace} onOpen={() => { loadWorkspaces(); loadChats(); }} /> : !path.length && !loading && (
+              {!chatId && workspace?.locked ? <Unlock key={workspace.id} workspace={workspace} onCancel={places.home} onOpen={() => { loadWorkspaces(); loadChats(); if (waiting.current) open(waiting.current); waiting.current = null; }} /> : !path.length && !loading && (
                 <Welcome temporary={temporary} chats={chats.filter((c) => !workspace || c.workspace_id === workspace.id)} model={status?.connected ? activeModel : undefined} onPick={composerText} onOpen={(id) => void openHit(id)} />
               )}
             </div>
@@ -886,8 +903,6 @@ export function App() {
             {shownView === "library" && workspace?.owner && <div className="page"><p className="hint">This workspace belongs to {workspace.owner}, and only they see its Library. Yours are in your own workspaces.</p></div>}
             {shownView === "library" && workspace?.owner === null && <LibraryView key={workspace.id} workspace={workspace} others={workspaces.filter((w) => w.owner === null && w.id !== workspace.id)} open={libraryItem} onOpen={setLibraryItem} stamp={libraryStamp} chat={state?.chat ?? null} onSaveChat={(changes) => void attempt(api("PATCH", `/chats/${chatId}`, changes))} onError={setNotice} onConfirm={setConfirm} onChat={(id) => { if (narrow()) setView(null); void openHit(id); }} onEdit={editIn} />}
             {shownView === "made" && <MadeView chat={state?.chat.id ?? null} workspace={state?.chat.temporary ? null : workspace?.id ?? null} path={path} onGoTo={(id, message) => { if (narrow()) setView(null); void openHit(id, message); }} onEdit={editIn} onUse={chatId && mayWrite ? usePicture : undefined} />}
-            {shownView === "agents" && (family ? <AgentsView key={family.id} chat={family} current={chatId} stamp={agents.map((a) => `${a.id}${a.running}${a.needs_answer}${a.updated_at}`).join()} may={levelHere === "full" || levelHere === "own"} onOpen={open} onError={setNotice}
-              onStarted={(id) => { const at = state?.chat.id === family.id && state.messages.find((m) => m.parts.some((p) => p.type === "tool" && p.data?.chat?.id === id)); return at ? () => void goTo(at.id) : null; }} /> : <p className="page hint">Open a chat to see its sub-agents.</p>)}
             {shownView === "tasks" && <TasksView workspace={workspace?.id ?? null} onOpen={(id, message) => { if (narrow()) setView(null); void openHit(id, message); }} onFile={openInLibrary} onSettings={() => openSettings("Files\nDescribe the files of the Library")} onError={setNotice} />}
             {shownView === "queue" && (state ? <QueuePanel chat={state.chat} queue={state.queue} running={running} onError={setNotice} /> : <p className="page hint">A queue belongs to one chat.</p>)}
             {shownView === "aside" && (aside ? (
@@ -901,7 +916,9 @@ export function App() {
       </main>
       </div>}
       <Alerts chats={chats} onOpen={(id) => { if (id !== chatId || cover) open(id); if (narrow()) setView(null); setFollowing(true); }} />
-      <Rail work={work} made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
+      {agentsOpen && family && !cover && <AgentsDrop onClose={() => setAgentsOpen(false)}><AgentsView key={family.id} chat={family} current={chatId} stamp={agents.map((a) => `${a.id}${a.running}${a.needs_answer}${a.updated_at}`).join()} may={levelHere === "full" || levelHere === "own"} onOpen={(id) => { setAgentsOpen(false); open(id); }} onError={setNotice}
+              onStarted={(id) => { const at = state?.chat.id === family.id && state.messages.find((m) => m.parts.some((p) => p.type === "tool" && p.data?.chat?.id === id)); return at ? () => { setAgentsOpen(false); void goTo(at.id); } : null; }} /></AgentsDrop>}
+      <Rail agents={family && agents.length && !cover ? { count: agents.length, busy: agents.some((a) => a.running), open: agentsOpen, onToggle: () => setAgentsOpen(!agentsOpen) } : null} work={work} made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
       <PictureViewer made={madeAll} onEdit={edits?.edit} onUse={chatId && mayWrite ? usePicture : undefined} blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} />
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}

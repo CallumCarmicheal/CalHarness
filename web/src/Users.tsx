@@ -190,13 +190,12 @@ export const takeWanted = () => { const is = wanted; wanted = false; return is; 
 export const askForUser = () => { wanted = true; window.dispatchEvent(new Event("user-wanted")); };
 
 /** At the bottom of the chat list: whose page this is and in which workspace, and how to change either. */
-export function UserButton({ workspace, places, onSettings, onAdmin, onError }: { workspace?: Workspace; /** The menu of the workspace. */ places: MenuItem[]; onSettings: () => void; onAdmin: () => void; onError: (e: unknown) => void }) {
+export function UserButton({ workspace, onSettings, onAdmin, onError }: { workspace?: Workspace; onSettings: () => void; onAdmin: () => void; onError: (e: unknown) => void }) {
   const me = useMe();
   const openMenu = useContext(MenuContext);
   const others = otherUsers(me);
   const go = (to?: { login: string }) => void switchUser(me, to).catch(onError);
   const items: MenuItem[] = [
-    ...places,
     { heading: loginOf(me) },
     { label: "Your account", icon: "user", onSelect: onSettings },
     ...(me.admin ? [{ label: "Admin center", icon: "shield" as const, onSelect: onAdmin }] : []),
@@ -208,22 +207,28 @@ export function UserButton({ workspace, places, onSettings, onAdmin, onError }: 
     ]),
   ];
   return (
-    <button type="button" className="user-button" aria-haspopup="menu" title="User and workspace" aria-label={`Signed in as ${me.name}${workspace ? `, in ${workspace.name}` : ""}`} onClick={(e) => openMenu(e, items, "User and workspace")}>
+    <button type="button" className="user-button" aria-haspopup="menu" title="Your account" aria-label={`Signed in as ${me.name}${workspace ? `, in ${workspace.name}` : ""}`} onClick={(e) => openMenu(e, items, "User")}>
       <Avatar name={me.name} size={28} /><span><b>{me.name}</b>{workspace && <small>{workspace.name}</small>}</span>
     </button>
   );
 }
 
+/** On a workspace with a password: closed until it was given. */
+export const Padlock = ({ workspace }: { workspace: Workspace }) => {
+  const says = workspace.locked ? "Locked with a password" : "Has a password, and is open";
+  return <span className={workspace.locked ? "padlock" : "padlock open"} role="img" aria-label={says} title={says}><Icon name={workspace.locked ? "lock" : "unlock"} size={15} /></span>;
+};
+
 /** In place of the chats of a workspace whose password was not given yet. */
-export function Unlock({ workspace, onOpen }: { workspace: Workspace; onOpen: () => void }) {
+export function Unlock({ workspace, onOpen, onCancel }: { workspace: Workspace; onOpen: () => void; onCancel: () => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   return (
-    <form className="unlock" onSubmit={(e) => { e.preventDefault(); api("POST", `/workspaces/${workspace.id}/unlock`, { password }).then(onOpen, (problem: Error) => { setError(problem.message); setPassword(""); }); }}>
+    <form className="unlock" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }} onSubmit={(e) => { e.preventDefault(); api("POST", `/workspaces/${workspace.id}/unlock`, { password }).then(onOpen, (problem: Error) => { setError(problem.message); setPassword(""); }); }}>
       <Icon name="lock" size={26} />
       <h2>{workspace.name} has a password</h2>
       <div><input type="password" aria-label={`Password of ${workspace.name}`} autoFocus autoComplete="off" value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} />
-        <button type="submit" className="primary" disabled={!password}>Open</button></div>
+        <button type="submit" className="primary" disabled={!password}>Open</button><button type="button" onClick={onCancel}>Cancel</button></div>
       {error && <p className="outcome error" role="alert">{error}</p>}
     </form>
   );
@@ -256,9 +261,28 @@ export function PasswordDialog({ title, has, keep = false, about, save, onClose 
 
 export function WorkspacePassword({ workspace, onSaved }: { workspace: Workspace; onSaved: () => void }) {
   const [open, setOpen] = useState(false);
+  const days = workspace.relock !== null && workspace.relock % 24 === 0;
+  const unit = workspace.relock === null ? "" : days ? "days" : "hours";
+  const [many, setMany] = useState(String(workspace.relock === null ? 4 : days ? workspace.relock / 24 : workspace.relock));
+  const [error, setError] = useState("");
+  const relock = (unit: string, many: string) => {
+    const n = Number(many), hours = unit ? n * (unit === "days" ? 24 : 1) : null;
+    if (hours !== null && (!Number.isInteger(n) || n < 1 || hours > 8760)) return setError("A whole number, for up to 365 days.");
+    if (hours !== null && unit === "hours" && n % 24 === 0) setMany(String(n / 24));
+    void api("PUT", `/workspaces/${workspace.id}/relock`, { hours }).then(() => { setError(""); onSaved(); }, (e: Error) => setError(e.message));
+  };
   return (
     <Group title="Password" icon="lock" about="Asked for before this workspace opens. It is only a check: nothing is encrypted, and someone who can open the files of this computer can still read the chats.">
       <button type="button" onClick={() => setOpen(true)}>{workspace.has_password ? "Change or remove the password" : "Set a password"}</button>
+      {workspace.has_password && (
+        <Field label="Expire password session" hint="How long the password counts after it was typed. Then it is asked for again, also while you stay signed in. This holds for everyone who can open the workspace.">
+          <div className="relock">
+            {unit && <input type="number" min={1} max={days ? 365 : 8760} aria-label="How many" value={many} onChange={(e) => setMany(e.target.value)} onBlur={() => relock(unit, many)} onKeyDown={(e) => { if (e.key === "Enter") relock(unit, many); }} />}
+            <select aria-label="Expire password session" value={unit} onChange={(e) => relock(e.target.value, many)}><option value="">Off</option><option value="hours">Hours</option><option value="days">Days</option></select>
+          </div>
+        </Field>
+      )}
+      {error && <p className="outcome error" role="alert">{error}</p>}
       {open && <PasswordDialog title={`Password of ${workspace.name}`} has={workspace.has_password} about="After CalHarness restarts, or when you lock the workspace, it is asked for again."
         save={(current, password) => api("PUT", `/workspaces/${workspace.id}/password`, { current, password }).then(onSaved)} onClose={() => setOpen(false)} />}
     </Group>

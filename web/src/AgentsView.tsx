@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
 import type { Chat } from "./types";
@@ -10,6 +10,21 @@ import { ago } from "./unread";
 type Agent = { id: string; title: string; created_at: number; updated_at: number; messages: number; model: string | null; status: string; result: string; tools: number; running: boolean; needs_answer: boolean };
 
 const STATE: Record<string, string> = { done: "Done", stopped: "Stopped", interrupted: "Cut off", error: "Failed" };
+
+/** The list of them, dropped down beside its button at the right. */
+export function AgentsDrop({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const box = useRef<HTMLElement>(null), close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const asked = () => !!document.querySelector("dialog[open]"); // Such as whether to delete one.
+    const away = (e: PointerEvent) => { const at = e.target as Element; if (!asked() && !box.current?.contains(at) && !at.closest(".agents-button, .rail-menu")) close.current(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !asked()) { e.stopPropagation(); close.current(); document.querySelector<HTMLElement>(".agents-button")?.focus(); } };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", key, true);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key, true); };
+  }, []);
+  return <section ref={box} className="alerts-panel agents-drop" aria-label="Sub-agents of this chat"><h2>Sub-agents</h2>{children}</section>;
+}
 
 export function AgentsView({ chat, current, stamp, may, onOpen, onStarted, onError }: {
   /** The chat they work for. */ chat: Chat; current: string | null; /** Changes when it is worth looking again. */ stamp: string; may: boolean;
@@ -27,7 +42,7 @@ export function AgentsView({ chat, current, stamp, may, onOpen, onStarted, onErr
   const wanted = query.trim().toLowerCase();
   const shown = (agents ?? []).filter((a) => !wanted || `${a.title} ${a.result}`.toLowerCase().includes(wanted));
   return (
-    <div className="page agents">
+    <div className="agents">
       <button type="button" className={`agent-mother ${current === chat.id ? "current" : ""}`} aria-current={current === chat.id ? "page" : undefined} onClick={() => onOpen(chat.id)}><Icon name="chats" size={15} /><span>{chat.title}</span></button>
       {(agents?.length ?? 0) > 6 && <input type="search" aria-label="Find a sub-agent" placeholder="Find a sub-agent" value={query} onChange={(e) => setQuery(e.target.value)} />}
       <ul aria-label="Sub-agents">

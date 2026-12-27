@@ -170,3 +170,6 @@
 - [x] Whoever gives the password of a shared link is in for a day, counted for each visitor. It ends at once when the link is removed, goes offline or gets another password (27 Dec 2026).
 - [x] The Forge settings that count without a preset fold away. They are open under "This chat" and when something in them is looked for (27 Dec 2026).
 - [x] The card of an edit lets you add pictures of the chat, take them out and change their order. "Edit" is in "Generated" and the Library too, and the large view can attach or name a picture (27 Dec 2026).
+- [x] Workspaces and their passwords (27 Dec 2026): sub-agents drop down from the bar at the right; a wider workspace menu with the last three and a page with all of them; the user menu only has what is of the user; padlocks.
+  The last workspace asks for its password when CalHarness opens, and Cancel leads to all workspaces. "Expire password session" after hours or days. Checked at every address without the password, which found four gaps, now closed:
+  names in the list of one's shared links, pictures up to 20 seconds after locking, pictures the browser had kept, and pictures from the mounts of a locked workspace.

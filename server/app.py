@@ -154,7 +154,7 @@ class Api:
         self.links = links.Links(self.db, config, self.users, body_of, self.pictures_for, self.folders_of, self.scrubber, self.tidy)
         self.links.public = self.public = public.Public(self.links, self.index, self.live, self.asset, config.data_dir)
         self.uploads: dict[str, set[str]] = {}  # The pictures each user brought since the app started. They may not be in a message yet.
-        self.seen: dict[tuple[str, str], float] = {}
+        self.seen: dict[tuple[str, str], tuple[float, str]] = {}
         self.drafts: Counter[str] = Counter()  # Images that were added to a message which is not sent yet.
 
     # --- files nothing uses any more --------------------------------------
@@ -1320,55 +1320,84 @@ class Api:
     async def media_file(self, request: Request) -> Response:
         name = request.path_params["name"]
         found = media.find(self.config.media_dir, name)
-        if not found or not await self.pictures_for({name}):
+        behind = await self._seen_in({name}) if found else {}
+        if name not in behind:
             raise HTTPException(404, "Not found")
         # Someone else in the same browser has another cookie, and so does not get it from what the browser kept.
-        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "private, max-age=31536000, immutable", "Vary": "Cookie"})
+        # One of a workspace with a password is not kept at all: it must be gone when that is locked again.
+        keep = {"Cache-Control": "no-store"} if behind[name] else {"Cache-Control": "private, max-age=31536000, immutable", "Vary": "Cookie"}
+        return FileResponse(found[0], media_type=found[1], headers=keep)
 
     async def pictures_for(self, names: set[str]) -> set[str]:
         """Those that the user at hand may see: from their own Libraries, from chats they can read, and what they just brought.
         The address alone is not enough."""
+        return set(await self._seen_in(names))
+
+    async def _seen_in(self, names: set[str]) -> dict[str, str]:
+        """The same, each with the workspace whose password opened it, or "" if it is also to be seen without one."""
         who, at = users.current(), time.monotonic()
         if not names or who is None:
-            return set()
-        found = names & self.uploads.get(who.id, set())
-        found |= {n for n in names if at - self.seen.get((who.id, n), -1e9) < 20}
+            return {}
+        known = {n: self.seen[who.id, n][1] for n in names if at - self.seen.get((who.id, n), (-1e9,))[0] < 20}
+        found: dict[str, str] = {}
+        if known:  # Where it was seen may have got a password since, may be locked by now, or may be so for this session only.
+            access = await self.db.run(lambda c: users.Access(c, who))
+            found = {n: place if access.workspaces.get(place, {}).get("password") else "" for n, place in known.items() if not access.locked(place)}
 
-        def look(c, name: str, everywhere: bool) -> bool:
-            access = users.Access(c, who)
-            if everywhere and any(access.workspace(r["workspace_id"]) == users.OWN and not access.locked(r["workspace_id"]) for r in c.execute(
-                    "SELECT i.workspace_id FROM library_versions v JOIN library_items i ON i.id = v.item_id WHERE v.media = ?", (name,))):
-                return True
-            checked: dict[str, bool] = {}
+        opened: set[str] = set()  # Workspaces that have a password, and are open.
+
+        def look(c, name: str, everywhere: bool) -> tuple[str | None, bool]:
+            """The workspace where they may see it, best one without a password, and whether it is somewhere that is locked."""
+            access, behind, locked = users.Access(c, who), None, False
+            password = lambda place: bool(access.workspaces.get(place, {}).get("password"))  # noqa: E731
+            places = [r["workspace_id"] for r in c.execute("SELECT DISTINCT i.workspace_id FROM library_versions v JOIN library_items i ON i.id = v.item_id WHERE v.media = ?", (name,))] if everywhere else []
+            for place in places:
+                if access.workspace(place) != users.OWN:
+                    continue
+                if access.locked(place):
+                    locked = True
+                elif not password(place):
+                    return place, locked
+                else:
+                    opened.add(behind := place)
+            checked: dict[str, dict[str, Any] | None] = {}
             for r in c.execute("SELECT chat_id, parts, extras FROM messages WHERE instr(parts, ?1) OR instr(coalesce(extras, ''), ?1)"
                                " UNION ALL SELECT chat_id, attachments, NULL FROM queue WHERE instr(attachments, ?1)", (name,)):
                 if r["chat_id"] not in checked:
                     chat = store.get_chat(c, r["chat_id"])
-                    checked[r["chat_id"]] = bool(access.chat(chat)) and not access.locked(chat["workspace_id"])
-                if checked[r["chat_id"]] and name in media.shown_in(json.loads(r["parts"]), json.loads(r["extras"] or "null")):
-                    return True
-            return False
+                    checked[r["chat_id"]] = chat if access.chat(chat) else None
+                if (chat := checked[r["chat_id"]]) and name in media.shown_in(json.loads(r["parts"]), json.loads(r["extras"] or "null")):
+                    if access.locked(place := chat["workspace_id"]):
+                        locked = True
+                    elif not password(place):
+                        return place, locked
+                    else:
+                        opened.add(behind := place)
+            return behind, locked
 
-        for name in names - found:
+        for name in names - found.keys():
             with unsaved(False):
-                ok = await self.db.run(look, name, True)
-            if not ok:
+                behind, locked = await self.db.run(look, name, True)
+            if behind is None:
                 with unsaved():
-                    ok = await self.db.run(look, name, False)
-            if ok:
-                self.seen[who.id, name] = at
-                found.add(name)
+                    behind, more = await self.db.run(look, name, False)
+                locked = locked or more
+            if behind is None and not locked and name in self.uploads.get(who.id, ()):  # Not in a message yet.
+                found[name] = ""
+            elif behind is not None:
+                self.seen[who.id, name] = (at, behind)
+                found[name] = behind if behind in opened else ""
         return found
 
-    def folders_of(self, c, who: users.Who | None) -> list[str]:
-        """Those a user may see pictures from. The page does not say which chat it is for."""
+    def folders_of(self, c, who: users.Who | None, locked: bool = False) -> list[str]:
+        """Those a user may see pictures from. The page does not say which chat it is for. `locked`: also those of workspaces that are."""
         if who is None:
             return []
         access = users.Access(c, who)
-        mine = [r["path"] for r in c.execute("SELECT * FROM mounts") if access.workspace(r["workspace_id"]) and "r" in r["access"]]
+        mine = [r["path"] for r in c.execute("SELECT * FROM mounts") if access.workspace(r["workspace_id"]) and "r" in r["access"] and (locked or not access.locked(r["workspace_id"]))]
         for id, folders in store.get_value(c, "chat_folders", {}).items() if who.computer else ():  # Allowed for one chat of theirs.
             chat = c.execute("SELECT * FROM chats WHERE id = ?", (id,)).fetchone()
-            if chat and access.chat(dict(chat)) == users.OWN and not access.locked(chat["workspace_id"]):
+            if chat and access.chat(dict(chat)) == users.OWN and (locked or not access.locked(chat["workspace_id"])):
                 mine += folders
         return [*(store.get_settings(c)["image_folders"] if who.admin else []), *mine]
 

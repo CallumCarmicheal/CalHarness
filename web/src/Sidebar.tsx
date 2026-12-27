@@ -5,10 +5,11 @@ import { MenuContext, type MenuItem } from "./ContextMenu";
 import { SearchResults } from "./SearchResults";
 import type { Chat, ChatFolder, Model, Mount, Workspace } from "./types";
 import type { Where } from "./Workspaces";
+import { byUse } from "./WorkspaceHome";
 import { ChatCard, PlaceCard, useChatCard } from "./ChatCard";
 import { Icon } from "./icons";
 import { IconButton } from "./ui";
-import { atLeast, Avatar, useMe, UserButton } from "./Users";
+import { atLeast, Padlock, Avatar, useMe, UserButton } from "./Users";
 
 /** The list is already in this order: pinned first, then by last use. */
 function groupOf(chat: Chat): string {
@@ -39,7 +40,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
   /** All sub-agents of a chat. */ onAgents: (chat: Chat) => void; onError: (e: unknown) => void; onAdmin: () => void;
   workspaces: Workspace[]; workspace: Workspace | undefined;
   places: {
-    choose: (workspace: string) => void; make: () => void; settings: () => void; /** Of a mount or a folder. */ properties: (id: string) => void; /** To choose a folder of this computer. */ mount: () => void; explore: (mount: Mount) => void; copyPath: (mount: Mount) => void; renameMount: (mount: Mount) => void; unmount: (mount: Mount) => void; share: (kind: "workspace" | "folder" | "chat", id: string, name: string) => void; lock: () => void; /** Takes a chat out of its mount. */ unmountChat: (chat: Chat) => void; move: (chat: Chat, where: Where) => void; moveFolder: (folder: ChatFolder, where: Where) => void; moveFolderTo: (folder: ChatFolder) => void; moveTo: (chat: Chat) => void; newChat: (where: Where) => void;
+    choose: (workspace: string) => void; /** All of them on one page. */ home: () => void; make: () => void; settings: () => void; /** Of a mount or a folder. */ properties: (id: string) => void; /** To choose a folder of this computer. */ mount: () => void; explore: (mount: Mount) => void; copyPath: (mount: Mount) => void; renameMount: (mount: Mount) => void; unmount: (mount: Mount) => void; share: (kind: "workspace" | "folder" | "chat", id: string, name: string) => void; lock: () => void; /** Takes a chat out of its mount. */ unmountChat: (chat: Chat) => void; move: (chat: Chat, where: Where) => void; moveFolder: (folder: ChatFolder, where: Where) => void; moveFolderTo: (folder: ChatFolder) => void; moveTo: (chat: Chat) => void; newChat: (where: Where) => void;
     addFolder: (where: Where) => void; rename: (folder: ChatFolder) => void; remove: (folder: ChatFolder) => void;
   };
   models: Model[]; chats: Chat[]; current: string | null; onOpen: (id: string, messageId?: string) => void; onNew: () => void;
@@ -53,20 +54,22 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
   const whole = atLeast(workspace?.level, "full") && !workspace?.locked, own = workspace?.level === "own" && !workspace.locked;
   const choice = (w: Workspace): MenuItem => {
     const n = chats.filter((c) => c.workspace_id === w.id).length;
-    return { label: w.name, checked: w.id === workspace?.id, mark: <Avatar place name={w.name} size={26} />, onSelect: () => places.choose(w.id),
+    return { label: w.name, checked: w.id === workspace?.id, mark: <Avatar place name={w.name} size={26} />, onSelect: () => places.choose(w.id), end: w.has_password && <Padlock workspace={w} />,
       detail: [w.owner, w.locked ? "Locked" : `${n} chat${n === 1 ? "" : "s"}`, w.mounts.length && `${w.mounts.length} mount${w.mounts.length === 1 ? "" : "s"}`].filter(Boolean).join(", ") };
   };
+  // The one that is open, and the two before it.
+  const last = [...workspaces.filter((w) => w.id === workspace?.id), ...byUse(workspaces, chats).filter((w) => w.id !== workspace?.id)].slice(0, 3);
   const workspaceMenu: MenuItem[] = [
     { heading: "Workspaces" },
-    ...workspaces.filter((w) => !w.owner).map(choice),
-    ...(workspaces.some((w) => w.owner) ? [{ heading: "Shared with you" }, ...workspaces.filter((w) => w.owner).map(choice)] : []),
-    "line",
+    ...last.map(choice),
+    { label: workspaces.length > last.length ? `View more (${workspaces.length - last.length})` : "View all workspaces", icon: "layers", onSelect: places.home },
+    { label: "New workspace", icon: "plus", onSelect: places.make },
+    ...(workspace && (whole || own || workspace.has_password) ? [{ heading: `In ${workspace.name}` }] : []),
     ...(whole ? [{ label: "New folder", icon: "folder" as const, onSelect: () => places.addFolder({}) }] : []),
     ...(own && me.computer ? [{ label: "Add a mount", icon: "disk" as const, onSelect: places.mount }] : []),
     ...(whole ? [{ label: "Mounts and settings", icon: "gear" as const, onSelect: places.settings }] : []),
     ...(own ? [{ label: "Share this workspace…", icon: "user" as const, onSelect: () => places.share("workspace", workspace.id, workspace.name) }] : []),
     ...(workspace?.has_password && !workspace.locked ? [{ label: "Lock it now", icon: "lock" as const, onSelect: places.lock }] : []),
-    { label: "New workspace", icon: "plus", onSelect: places.make },
   ];
   const { card, cardOf, hideCard } = useChatCard();
   const [, tick] = useState(0);
@@ -298,7 +301,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
         return (mount || folder) && <PlaceCard key={card.id} place={card} mount={mount} folder={folder} chats={countIn(card.id)} />;
       })()}
       <footer>
-        <UserButton workspace={workspace} places={workspaces.length ? [...workspaceMenu, "line"] : []} onSettings={onAccount} onAdmin={onAdmin} onError={onError} />
+        <UserButton workspace={workspace} onSettings={onAccount} onAdmin={onAdmin} onError={onError} />
         <IconButton icon="gear" size={17} label="App settings" onClick={onSettings} />
         {connection && <button type="button" className={`connection ${connection.ok ? "fine" : ""}`} title={`${connection.text}${me.admin ? "\nOpen the monitor" : ""}`} disabled={!me.admin} onClick={onMonitor}><i className={connection.ok ? "on" : ""} /><span>{connection.text}</span></button>}
       </footer>

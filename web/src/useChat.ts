@@ -4,7 +4,7 @@ import type { Chat, FileChange, LiveNotes, Message, Queued, ServerEvent, Working
 
 export type ChatState = { chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; compacting: LiveNotes | null; working: Working | null; changes: FileChange[] };
 
-type Handlers = { onNotice: (text: string) => void; onGone: () => void; onChange: () => void };
+type Handlers = { onNotice: (text: string) => void; onGone: () => void; /** Its workspace wants its password. */ onLocked?: () => void; onChange: () => void };
 
 /** Follows one chat over SSE. The first event is always the whole chat, also after a reconnect. */
 export function useChat(chatId: string | null, handlers: Handlers) {
@@ -87,6 +87,7 @@ export function useChat(chatId: string | null, handlers: Handlers) {
         const code = await fetch(`/api/chats/${chatId}`).then((r) => r.status, () => 0);
         if (closed) return;
         if (code === 404) return latest.current.onGone();
+        if (code === 423 && latest.current.onLocked) return latest.current.onLocked();
         setOnline(false);
         retry = window.setTimeout(connect, 2000);
       };

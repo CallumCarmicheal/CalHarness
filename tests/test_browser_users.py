@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from server.app import create_app
 from server.config import Config
 
@@ -213,8 +215,8 @@ def test_the_menu_of_the_first_user(page, client):
     page.reload()
     button = page.get_by_role("button", name="Signed in as Me, in Home")
     button.click()
-    menu = page.get_by_role("menu", name="User and workspace")
-    for name in ("Home", "New workspace", "Your account", "Add a user", "Sign out"):
+    menu = page.get_by_role("menu", name="User")
+    for name in ("Your account", "Admin center", "Add a user", "Sign out"):
         expect(menu.get_by_text(name).first).to_be_visible()
     page.wait_for_timeout(200)
     page.screenshot(path=SHOTS / "users-menu-alone.png")
@@ -369,3 +371,63 @@ def test_the_admin_center(page, client):
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "admin-phone.png")
     page.problems[:] = [p for p in page.problems if "403" not in p and "401" not in p]
+
+
+def test_the_password_of_the_last_workspace(page, client):
+    """Asked for when CalHarness opens, with a way out, and again when its time is over."""
+    client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
+    before = {w["id"] for w in client.call("GET", "/api/workspaces")["workspaces"]}
+    work = next(w["id"] for w in client.call("POST", "/api/workspaces", {"name": "Secure"}, expect=201)["workspaces"] if w["id"] not in before)
+    chat = client.new_chat(workspace_id=work)
+    client.send(chat, "a secret")
+    client.call("PUT", f"/api/workspaces/{work}/password", {"password": "pw"})
+    page.goto(client.base)
+    page.reload()
+    side, asked = page.get_by_role("navigation", name="Chats"), page.get_by_role("heading", name="Secure has a password")
+    page.locator(".workspace-button").click()
+    menu = page.get_by_role("menu", name="Workspaces")
+    expect(menu.get_by_role("img", name="Locked with a password")).to_have_count(1)
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "workspace-padlock.png")
+    menu.get_by_role("menuitemradio", name="Secure").click()
+    expect(asked).to_be_visible()
+    page.goto(client.base)
+    page.reload()
+    expect(asked).to_be_visible()  # It was the last one.
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    card = page.get_by_role("article", name="Secure")
+    expect(card.get_by_role("img", name="Locked with a password")).to_be_visible()
+    page.wait_for_timeout(700)
+    page.screenshot(path=SHOTS / "workspace-home-locked.png")
+    card.locator(".place-open").click()
+    # The address of a chat in it asks too, and goes there afterwards.
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.reload()
+    expect(asked).to_be_visible()
+    expect(page.get_by_text("a secret")).to_have_count(0)
+    page.get_by_label("Password of Secure").fill("pw")
+    page.get_by_role("button", name="Open", exact=True).click()
+    expect(page.locator("article").get_by_text("a secret").first).to_be_visible()
+    page.locator(".workspace-button").click()
+    expect(menu.get_by_role("img", name="Has a password, and is open")).to_have_count(1)
+    page.get_by_role("menuitem", name="Mounts and settings").click()
+    page.get_by_role("combobox", name="Expire password session").select_option("hours")
+    many = page.get_by_role("spinbutton", name="How many")
+    expect(many).to_have_value("4")
+    many.fill("48")
+    many.press("Enter")
+    expect(many).to_have_value("2")
+    expect(page.get_by_role("combobox", name="Expire password session")).to_have_value("days")
+    many.scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "workspace-relock.png")
+    assert next(w for w in client.call("GET", "/api/workspaces")["workspaces"] if w["id"] == work)["relock"] == 48
+    # Its time runs out while the chat is open. Nobody has to click for it to go.
+    for given in client.served.app.state.api.users.unlocked.values():
+        if work in given:
+            given[work] = time.time() - 48 * 3600 + 4
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.reload()
+    expect(page.locator("article").get_by_text("a secret").first).to_be_visible()
+    expect(asked).to_be_visible(timeout=12_000)
+    expect(page.get_by_text("a secret")).to_have_count(0)
+    expect(side.locator("li")).to_have_count(0)

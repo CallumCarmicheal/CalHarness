@@ -124,7 +124,7 @@ export type Person = { id: string; name: string; /** Only of oneself, and all of
 /** Sorts chats. What is null comes from the folder around it, or else the mount, or else the workspace. */
 export type ChatFolder = { level?: Level; id: string; mount_id: string | null; parent_id: string | null; name: string; access: string | null; system_prompt: string | null };
 export type Workspace = {
-  /** Empty when only something in it is shared. */ level: Level | ""; /** Null when it is yours. */ owner: string | null; has_password: boolean; /** Its password was not given yet. */ locked: boolean;
+  /** Empty when only something in it is shared. */ level: Level | ""; /** Null when it is yours. */ owner: string | null; has_password: boolean; /** Its password was not given yet, or its time is over. */ locked: boolean; /** Hours until the password is asked for again. */ relock: number | null; /** Seconds that are left of them. */ locks_in: number | null;
   id: string; name: string; system_prompt: string | null; mounts: Mount[]; folders: ChatFolder[] };
 
 export type Chat = {

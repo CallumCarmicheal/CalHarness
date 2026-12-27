@@ -100,10 +100,11 @@ class Links:
         return row["path"]
 
     def _listed(self, c: Conn, who: users.Who, kind: str | None = None, target: str | None = None) -> list[dict[str, Any]]:
-        rows = c.execute("SELECT l.*, coalesce(ch.title, i.path) AS name FROM links l LEFT JOIN chats ch ON l.kind = 'chat' AND ch.id = l.target"
+        rows = c.execute("SELECT l.*, coalesce(ch.title, i.path) AS name, coalesce(ch.workspace_id, i.workspace_id) AS place FROM links l LEFT JOIN chats ch ON l.kind = 'chat' AND ch.id = l.target"
                          " LEFT JOIN library_items i ON l.kind = 'file' AND i.id = l.target AND i.deleted_at IS NULL"
                          " WHERE l.user_id = ?1 AND (?2 IS NULL OR l.kind = ?2 AND l.target = ?3) ORDER BY l.created_at DESC", (who.id, kind, target))
-        return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at", "name")}, "public": (address := self.public.address(r["token"])), "trouble": self.public.trouble if address else "", "options": json.loads(r["options"]),
+        access = users.Access(c, who)
+        return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at")}, "name": f"Something in “{access.workspaces[r['place']]['name']}”, which is locked" if access.locked(r["place"]) else r["name"], "public": (address := self.public.address(r["token"])), "trouble": self.public.trouble if address else "", "options": json.loads(r["options"]),
                  "agents": len(json.loads(r["data"]).get("agents", [])) if r["data"] else 0, "over": bool(r["expires_at"] and r["expires_at"] < store.now()), "messages": len(json.loads(r["data"])["messages"]) if r["data"] else 0} for r in rows]
 
     async def list(self, request: Request) -> Response:
@@ -272,7 +273,7 @@ class Links:
         named = json.loads(link["data"])["pictures"] if link["data"] else []
         if not at.isdigit() or int(at) >= len(named):
             raise NotFound("Not found")
-        folders = await self.db.run(self.folders_of, self.users.who(link["user_id"]))
+        folders = await self.db.run(self.folders_of, self.users.who(link["user_id"]), True)  # They chose to share it, and nobody gives the password of the workspace here
         try:
             path, kind = await asyncio.to_thread(find_image, copies.real(named[int(at)]), folders)
         except Refused:

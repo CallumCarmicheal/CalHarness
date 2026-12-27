@@ -1,7 +1,7 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 
-export type MenuItem = { label: string; icon?: IconName; danger?: boolean; disabled?: boolean; /** One of several choices. */ checked?: boolean; /** In place of the icon. */ mark?: ReactNode; /** A second line. */ detail?: string; onSelect: () => void } | { heading: string } | "line";
+export type MenuItem = { label: string; icon?: IconName; danger?: boolean; disabled?: boolean; /** One of several choices. */ checked?: boolean; /** In place of the icon. */ mark?: ReactNode; /** A second line. */ detail?: string; /** At the right. */ end?: ReactNode; onSelect: () => void } | { heading: string } | "line";
 /** With a label it is the menu of the button that was clicked, and opens beside that. */
 type Open = (event: MouseEvent, items: MenuItem[], label?: string) => void;
 
@@ -74,7 +74,7 @@ export function ContextMenus({ children }: { children: ReactNode }) {
         }}>
           {menu.items.map((item, i) => (item === "line" ? <hr key={i} /> : "heading" in item ? <h4 key={i}>{item.heading}</h4> : (
             <button key={i} type="button" role={item.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={item.checked} disabled={item.disabled} className={item.danger ? "failed" : ""} onClick={() => { close(true); item.onSelect(); }}>
-              {item.checked !== undefined ? <span className={item.checked ? "tick" : "tick unseen"}><Icon name="check" size={15} /></span> : item.icon && <Icon name={item.icon} size={15} />}{item.mark}{item.detail ? <span className="two">{item.label}<small>{item.detail}</small></span> : item.label}
+              {item.checked !== undefined ? <span className={item.checked ? "tick" : "tick unseen"}><Icon name="check" size={15} /></span> : item.icon && <Icon name={item.icon} size={15} />}{item.mark}{item.detail ? <span className="two">{item.label}<small>{item.detail}</small></span> : item.label}{item.end && <span className="end">{item.end}</span>}
             </button>
           )))}
         </div>
