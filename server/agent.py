@@ -501,7 +501,7 @@ class Agent:
 
         options, permissions = await self.db.run(read)
         # What some sources offer depends on the chat.
-        chosen = [(await s.in_chat(chat) if hasattr(s, "in_chat") else s, o) for s, o in self.sources.for_chat(options, chat)] + [(s, Options(loading="always", notes=False)) for s in (own or {}).values()]
+        chosen = [(await s.in_chat(chat) if hasattr(s, "in_chat") else s, o) for s, o in self.sources.for_chat(options, chat)] + [(s, Options(loading="always", notes=getattr(s, "tells", False))) for s in (own or {}).values()]
         known = await self.model(settings, model)
         # The user can turn a tool off or on for one chat, also one that is off in general.
         named = {*permissions, *((server, tool) for server, tools in chat["overrides"].get("tool_policy", {}).items() for tool in tools)}

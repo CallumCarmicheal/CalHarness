@@ -33,7 +33,7 @@ export async function chime() {
 }
 
 /** True for the first tab that asks, and for none after it. */
-const claim = (id: string): Promise<boolean> => navigator.locks.request("calharness-attention", () => {
+export const claim = (id: string): Promise<boolean> => navigator.locks.request("calharness-attention", () => {
   const done = (localStorage.getItem(DONE) ?? "").split(" ").filter(Boolean);
   if (done.includes(id)) return false;
   localStorage.setItem(DONE, [...done, id].slice(-KEPT).join(" "));

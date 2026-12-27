@@ -6,10 +6,11 @@ import { Icon } from "./icons";
 import { AsideView } from "./AsideView";
 import type { Appearance } from "./appearance";
 import type { MessageActions } from "./MessageView";
+import { Suggestions } from "./Suggestions";
 import { ModelPicker } from "./ModelPicker";
 import type { Chat, Model, Plugin } from "./types";
 import type { ChatState } from "./useChat";
-import { Choice, Dialog } from "./ui";
+import { Choice, IconButton } from "./ui";
 
 const HOW: Record<How, string> = { "": "As it is", before: "Something before", after: "Something after", replace: "My own text" };
 const MARK: Record<How, string> = { "": "", before: "Something before", after: "Something after", replace: "Replaced" };
@@ -75,10 +76,10 @@ function One({ of, text: t, draft, setDraft, onSaved, onMerge }: { of: OwnTextsO
 }
 
 /** What the chat beside the texts needs of the app. */
-export type Beside = { base: MessageActions; look: Appearance; models: Model[]; /** The model that would answer now. */ model: string; workspace: string | null; onNotice: (text: string) => void };
+export type Beside = { base: MessageActions; look: Appearance; models: Model[]; /** The model that would answer now. */ model: string; /** Suggestions come by themselves. */ suggest: boolean; workspace: string | null; onNotice: (text: string) => void };
 
 /** The chat in which the model changes the drafts. It is not saved, and knows nothing but these texts. */
-function DeskChat({ of, drafts, beside, onDrafts, onBusy }: { of: OwnTextsOf; drafts: Drafts; beside: Beside; /** As the model has them now. */ onDrafts: (next: Drafts) => void; onBusy: (busy: boolean) => void }) {
+function DeskChat({ of, changed, drafts, beside, onDrafts, onBusy }: { of: OwnTextsOf; /** Something is other than the original. */ changed: boolean; drafts: Drafts; beside: Beside; /** As the model has them now. */ onDrafts: (next: Drafts) => void; onBusy: (busy: boolean) => void }) {
   const [chat, setChat] = useState(chats.get(of.source) ?? null), [model, setModel] = useState(beside.model), [running, setRunning] = useState(false), [error, setError] = useState("");
   const [text, setText] = useState<{ text: string } | undefined>();
   /** What the server has, so that nothing is sent twice. */
@@ -129,20 +130,50 @@ function DeskChat({ of, drafts, beside, onDrafts, onBusy }: { of: OwnTextsOf; dr
       return true;
     } catch (e) { setRunning(false); onBusy(false); setError((e as Error).message); return false; }
   };
-  const ideas = [`Find and replace all mentions of ${of.name.split(" ")[0]} with `, "Make these texts shorter, without losing a rule", "Explain what these texts tell the model"];
+  /** What the model thinks could be better, from what was changed so far. */
+  const [better, setBetter] = useState<string[]>([]), [thinking, setThinking] = useState(false), asked = useRef(0);
+  const improve = async () => {
+    const mine = ++asked.current, by = model || beside.model;
+    if (!by) return;
+    setThinking(true);
+    try {
+      const found = (await api<{ suggestions: string[] }>("POST", `/texts/${encodeURIComponent(of.source)}/improve`, { drafts: latest.current, model: by })).suggestions;
+      if (mine === asked.current) setBetter(found);
+    } catch (e) { if (mine === asked.current) setError((e as Error).message); }
+    if (mine === asked.current) setThinking(false);
+  };
+  // By itself when the page opens and after each answer, but not while somebody types.
+  const answered = useRef(false), ready = beside.models.some((m) => m.id === (model || beside.model) && m.loaded !== false);
+  useEffect(() => {
+    if (running) { answered.current = true; asked.current++; setBetter([]); setThinking(false); return; }
+    if (!changed || !ready || !beside.suggest || (!answered.current && better.length)) return;
+    answered.current = false;
+    const timer = setTimeout(() => void improve(), 700); // What the last call changed is here by then.
+    return () => clearTimeout(timer);
+  }, [running, ready]);
+  const improvements = changed && (
+    <div className="desk-better">
+      {better.length > 0 && <Suggestions items={better} onSend={(said) => void send(said)} onEdit={(said) => setText({ text: said })} />}
+      {thinking ? <p className="hint" role="status"><span className="spinner" /> Looking at your changes…</p>
+        : <button type="button" className="link" disabled={!(model || beside.model)} onClick={() => void improve()}>{better.length ? "Other suggestions" : "Suggest improvements to my changes"}</button>}
+    </div>
+  );
+  const updated = of.texts.some((t) => t.changes !== undefined && t.how === "replace");
+  const ideas = [...(updated ? ["Compare all three versions: what did the update change, and what did I?", "Merge what the update changed into my texts"] : []), `Find and replace all mentions of ${of.name.split(" ")[0]} with `, "Make these texts shorter, without losing a rule", "Explain what these texts tell the model"];
   return (
     <section className="desk-chat" aria-label="Change them with the model">
       <AsideView id={chat} base={beside.base} look={beside.look} models={beside.models} plugins={NO_PLUGINS} onNotice={beside.onNotice} onGone={forget} onKeep={() => {}} onEnd={() => {}} onState={heard} compose={text}
         label="Tell the model what to change" placeholder="What should change?" onSend={send} onStop={() => void api("POST", `/chats/${chat}/stop`).catch(() => {})}
-        head={<>
+        page={<>
           <ModelPicker label="Model" value={model} models={beside.models} empty="Whichever is loaded" onChange={(to) => { setModel(to); if (chat) void api("PATCH", `/chats/${chat}`, { model: to || null }).catch((e: Error) => setError(e.message)); }} />
-          <span className="space" />
-          {chat && <button type="button" disabled={running} onClick={() => { void api("DELETE", `/chats/${chat}`).catch(() => {}); forget(); }}>New chat</button>}
+          {chat && <IconButton icon="compose" size={17} label="New chat about these texts" disabled={running} onClick={() => { void api("DELETE", `/chats/${chat}`).catch(() => {}); forget(); }} />}
         </>}
         empty={<div className="desk-start">
-          <p>Say what should be different. The model changes the texts beside this, and you look at them before you save.</p>
+          <h2>What should be different?</h2>
+          <p>The model changes the texts on the left, and you look at them before you save.</p>
           {ideas.map((idea) => <button key={idea} type="button" onClick={() => setText({ text: idea })}>{idea.trim()}{idea.endsWith(" ") && " …"}</button>)}
-        </div>} />
+          {improvements}
+        </div>} after={improvements} />
       {error && <p className="outcome error" role="alert">{error}</p>}
     </section>
   );
@@ -150,7 +181,7 @@ function DeskChat({ of, drafts, beside, onDrafts, onBusy }: { of: OwnTextsOf; dr
 const NO_PLUGINS: Plugin[] = [];
 
 /** Every text that the model gets from a plugin or an MCP server, and what the user wants to say instead. Beside it a chat that can change them. */
-export function OwnTexts({ wanted, beside, onClose, onMerge, onChanged }: { wanted: Wanted; beside: Beside; onClose: () => void; onMerge: (request: string) => void; onChanged: () => void }) {
+export function OwnTexts({ wanted, beside, onChats, onClose, onMerge, onChanged }: { wanted: Wanted; beside: Beside; /** Shows the list of chats, when it is hidden. */ onChats?: () => void; onClose: () => void; onMerge: (request: string) => void; onChanged: () => void }) {
   const [all, setAll] = useState<OwnTextsOf | null>(null);
   const [drafts, setDrafts] = useState<Drafts>(() => ({ ...unsaved.get(wanted.source), ...(wanted.key && wanted.draft !== undefined ? { [wanted.key]: { how: "replace" as How, text: wanted.draft } } : {}) }));
   const [error, setError] = useState("");
@@ -193,11 +224,18 @@ export function OwnTexts({ wanted, beside, onClose, onMerge, onChanged }: { want
     setSaving(false);
     onChanged();
   };
+  const title = all ? `What ${all.name} tells the model` : "What the model is told";
   const empty = waiting.some((t) => draftOf(t).how !== "" && !draftOf(t).text.trim());
   return (
-    <Dialog title={all ? `What ${all.name} tells the model` : "What the model is told"} onClose={onClose} wide className={`own-texts on-${side}`}>
-      <div className="own-sides"><Choice label="Show" options={{ texts: "Texts", chat: "Chat" }} value={side} onChange={setSide} /></div>
-      <div className="own-split">
+    <section className={`stage own-texts on-${side}`} aria-label={title}>
+      <header className="topbar">
+        {onChats && <IconButton icon="sidebar" size={18} label="Show chats" onClick={onChats} />}
+        <h1>{title}</h1>
+        <div className="own-sides"><Choice label="Show" options={{ texts: "Texts", chat: "Chat" }} value={side} onChange={setSide} /></div>
+        <IconButton icon="close" size={18} label="Close" onClick={onClose} />
+      </header>
+      <main>
+        <div className="own-side">
         <section className="own-list" aria-label="Texts">
           <p className="hint">Put something before or after a text, or write your own. {all?.kind === "server" ? "The server" : "The plugin"} itself is not changed, so a new version does not overwrite yours. Names and permissions of tools stay as they are.</p>
           {error && <p className="outcome error" role="alert">{error}</p>}
@@ -220,8 +258,6 @@ export function OwnTexts({ wanted, beside, onClose, onMerge, onChanged }: { want
           </fieldset>
           {all && !shown.length && <p className="hint">{words ? "Nothing has these words." : "It tells the model nothing."}</p>}
         </section>
-        {all && !!all.texts.length && <DeskChat of={all} drafts={drafts} beside={beside} onBusy={working} onDrafts={(next) => setDrafts(next)} />}
-      </div>
       {(waiting.length > 0 || byModel > 0) && (
         <footer className="own-save">
           <span role="status">{waiting.length === 1 ? "1 text is" : `${waiting.length} texts are`} not saved{byModel > 0 && `. The model changed ${byModel}`}</span>
@@ -230,7 +266,10 @@ export function OwnTexts({ wanted, beside, onClose, onMerge, onChanged }: { want
           <button type="button" className="primary" disabled={busy || saving || empty || !waiting.length} onClick={() => void saveAll()}>{saving ? "Saving…" : "Save all"}</button>
         </footer>
       )}
-    </Dialog>
+        </div>
+        {all && !!all.texts.length && <DeskChat of={all} changed={all.texts.some((t) => t.original !== null && result(t) !== t.original)} drafts={drafts} beside={beside} onBusy={working} onDrafts={(next) => setDrafts(next)} />}
+      </main>
+    </section>
   );
 }
 

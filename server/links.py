@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import chat_tools, copies, library, media, pdf, seal, store, transfer, users
+from . import chat_tools, copies, library, media, pdf, seal, store, transfer, users, visits
 from .images import Refused, find_image, size_of
 from .store import Invalid, NotFound
 
@@ -32,6 +32,12 @@ GONE = "There is nothing at this address. The link may have been taken back, or 
 DAY = 86_400_000
 
 
+class Over(NotFound):
+    """It was there, but its time has ended. Answered like one that never was."""
+
+    owner = ""
+
+
 class Links:
     def __init__(self, db, config, people: users.Users, body_of: Callable[[Request], Awaitable[dict[str, Any]]], pictures_for, folders_of, scrubber, tidy, called: Callable[[str], str] = str):
         self.db, self.config, self.users, self.body_of = db, config, people, body_of
@@ -39,6 +45,7 @@ class Links:
         self.called = called  # The name of a model.
         self.public = None  # The temporary addresses, see public.py. Set by the app.
         self.opened: dict[str, dict[str, int]] = {}  # Link -> the hash of the cookie of each who gave its password, and until when that counts. Kept nowhere else.
+        self.visits = visits.Visits(db, people)
         self.making = 0  # How many links are being written. Their locked pictures are there before the link is.
 
     # --- what is shown ---
@@ -191,11 +198,11 @@ class Links:
         return await asyncio.to_thread(seal.make, body["password"])
 
     def _listed(self, c: Conn, who: users.Who, kind: str | None = None, target: str | None = None) -> list[dict[str, Any]]:
-        rows = c.execute("SELECT l.*, coalesce(ch.title, i.path) AS name, coalesce(ch.workspace_id, i.workspace_id) AS place FROM links l LEFT JOIN chats ch ON l.kind = 'chat' AND ch.id = l.target"
+        rows = c.execute("SELECT l.*, (SELECT sum(count) FROM link_days d WHERE d.token = l.token AND d.kind = 'open') AS opened, (SELECT max(last_at) FROM link_visits v WHERE v.token = l.token AND v.kind = 'open') AS opened_at, coalesce(ch.title, i.path) AS name, coalesce(ch.workspace_id, i.workspace_id) AS place FROM links l LEFT JOIN chats ch ON l.kind = 'chat' AND ch.id = l.target"
                          " LEFT JOIN library_items i ON l.kind = 'file' AND i.id = l.target AND i.deleted_at IS NULL"
                          " WHERE l.user_id = ?1 AND (?2 IS NULL OR l.kind = ?2 AND l.target = ?3) ORDER BY l.created_at DESC", (who.id, kind, target))
         access = users.Access(c, who)
-        return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at")}, "name": f"Something in “{access.workspaces[r['place']]['name']}”, which is locked" if access.locked(r["place"]) else r["name"], "locked": bool(r["password"]), "public": (address := self.public.address(r["token"])), "trouble": self.public.trouble if address else "", "options": json.loads(r["options"]),
+        return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at")}, "name": f"Something in “{access.workspaces[r['place']]['name']}”, which is locked" if access.locked(r["place"]) else r["name"], "locked": bool(r["password"]), "opened": r["opened"] or 0, "opened_at": r["opened_at"], "tell": bool(r["tell"]), "public": (address := self.public.address(r["token"])), "trouble": self.public.trouble if address else "", "options": json.loads(r["options"]),
                  "sealed": bool(r["seal"]), "agents": (has := self._has(r))["agents"], "over": bool(r["expires_at"] and r["expires_at"] < store.now()), "messages": has["messages"], "size": has["size"]} for r in rows]
 
     async def list(self, request: Request) -> Response:
@@ -208,6 +215,10 @@ class Links:
         if access not in ACCESS:
             raise Invalid(f"access is one of {', '.join(ACCESS)}")
         out["access"] = access
+        if "tell" in body:
+            if type(body["tell"]) is not bool:
+                raise Invalid("tell is true or false")
+            out["tell"] = body["tell"]
         if body.get("password") is not None:
             out["password"] = await asyncio.to_thread(users.hashed, proof or body["password"], 4)
         elif "password" in body or not before:  # Left out, it stays as it is.
@@ -278,6 +289,21 @@ class Links:
         await self.public.remove(row["token"])
         return JSONResponse({"links": await self.db.run(self._listed, users.current(), row["kind"], row["target"])})
 
+    async def news(self, request: Request) -> Response:
+        return JSONResponse({"news": await self.db.run(self.visits.news, users.current())})
+
+    async def visited(self, request: Request) -> Response:
+        row = await self._own(request)
+        return JSONResponse(await self.db.run(self.visits.of, row["token"]))
+
+    async def seen(self, request: Request) -> Response:
+        """Its owner has looked at the visits."""
+        row = await self._own(request)
+        now = store.now()
+        await self.visits.write()  # Or one that is written next would count as looked at.
+        await self.db.run(lambda c: c.execute("UPDATE links SET seen_at = ? WHERE token = ?", (now, row["token"])) and None)
+        return JSONResponse({"news": await self.db.run(self.visits.news, users.current())})
+
     async def publish(self, request: Request) -> Response:
         """Gives one link a temporary address that opens from anywhere, or takes that away. `again` makes a new address."""
         row, body = await self._own(request), await self.body_of(request)
@@ -308,8 +334,10 @@ class Links:
     async def _there(self, token: str) -> dict[str, Any]:
         def read(c: Conn) -> dict[str, Any] | None:
             row = c.execute("SELECT * FROM links WHERE token = ?", (token,)).fetchone()
-            if not row or row["expires_at"] and row["expires_at"] < store.now():
+            if not row:
                 return None
+            if row["expires_at"] and row["expires_at"] < store.now():
+                return {"over": row["user_id"]}
             if row["kind"] == "file":
                 item = c.execute("SELECT * FROM library_items WHERE id = ? AND deleted_at IS NULL", (row["target"],)).fetchone()
                 if not item or library.owner_of(c, item["workspace_id"]) != row["user_id"]:
@@ -319,6 +347,10 @@ class Links:
 
         if not (found := await self.db.run(read)):
             raise NotFound(GONE)
+        if "over" in found:
+            over = Over(GONE)
+            over.owner = found["over"]
+            raise over
         return found
 
     def _wants(self, link: dict[str, Any], request: Request) -> str:
@@ -343,13 +375,26 @@ class Links:
             raise NotFound(GONE)
         return link
 
+    def page(self, index) -> Callable[[Request], Awaitable[Response]]:
+        """The page of a link, which asks for what is in it by itself. A program that makes a card for a message gets no further than this."""
+        async def handle(request: Request) -> Response:
+            if self.visits.is_card(request):
+                self.visits.note(request, request.path_params["token"], None, "preview")
+            return await index(request)
+        return handle
+
     async def show(self, request: Request) -> Response:
-        link = await self._there(request.path_params["token"])
+        try:
+            link = await self._there(request.path_params["token"])
+        except Over as over:
+            self.visits.note(request, request.path_params["token"], over.owner, "over")
+            raise
         if wants := self._wants(link, request):
             lock = json.loads(link["seal"]) if link["seal"] and wants == "password" else {}
             if lock and lock.get("v") != seal.VERSION:
                 raise NotFound(OLD)
             return JSONResponse({"wants": wants, **({"lock": {k: lock[k] for k in ("salt", "cost")}} if lock else {})}, headers={"Cache-Control": "no-store"})  # Not even what it is about.
+        self.visits.note(request, link["token"], link["user_id"], "open")
         if link["seal"]:
             lock = {k: v for k, v in json.loads(link["seal"]).items() if k in ("salt", "cost", "private")}
             return JSONResponse({"sealed": {"lock": lock, "data": link["data"], "look": await self.look(link["user_id"], link["target"])}}, headers={"Cache-Control": "no-store"})
@@ -372,7 +417,11 @@ class Links:
             raise NotFound(GONE)
         if not link["password"]:
             return response
-        await self.users._verify(f"link {token}", body.get("password"), link["password"])
+        try:
+            await self.users._verify(f"link {token}", body.get("password"), link["password"])
+        except users.Forbidden:
+            self.visits.note(request, token, link["user_id"], "wrong")
+            raise
         now, key = store.now(), secrets.token_urlsafe(24)
         self._forget()
         self.opened.setdefault(token, {})[users._key(key)] = now + DAY  # A day for each visitor, however long the link itself is there.
@@ -413,6 +462,8 @@ class Links:
         if link["kind"] != "file":
             raise NotFound("Not found")
         item = link["item"]
+        if request.headers.get("sec-fetch-dest") != "image":  # The page shows a picture with the same address.
+            self.visits.note(request, link["token"], link["user_id"], "download")
         name = {"Content-Disposition": f"{'inline' if item['kind'] == 'image' else 'attachment'}; filename*=UTF-8''{quote(item['path'].rsplit('/', 1)[-1])}", "Cache-Control": "private, no-cache"}
         if item["kind"] == "image":
             if not (found := media.find(self.config.media_dir, item["url"].removeprefix("/api/media/"))):
@@ -423,6 +474,7 @@ class Links:
     def routes(self) -> list[Route]:
         return [
             Route("/api/links", self.list), Route("/api/links", self.add, methods=["POST"]),
+            Route("/api/links/news", self.news), Route("/api/links/{token}/visits", self.visited), Route("/api/links/{token}/seen", self.seen, methods=["POST"]),
             Route("/api/links/{token}", self.change, methods=["PATCH"]), Route("/api/links/{token}", self.remove, methods=["DELETE"]),
             Route("/api/links/{token}/public", self.publish, methods=["POST"]),
             Route("/api/chats/{id}/copy.{kind}", self.file, methods=["POST"]),

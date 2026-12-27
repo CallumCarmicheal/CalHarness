@@ -304,6 +304,11 @@ class Background:
                 text += value if kind == "text" else ""
         return text
 
+    async def improvements(self, model: str, kind: str, name: str, diffs: dict[str, str], originals: list[str]) -> list[str]:
+        """What the user could ask for next, from what they have changed in the texts of a plugin or server."""
+        settings = await self.db.run(store.get_settings)
+        return suggestions.improvements(await self._ask(settings, model, suggestions.about_changes(kind, name, diffs), 300, "Suggestions"), originals)
+
     async def _ask_about(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], question: str, apart: list[dict[str, str]], what: str) -> str:
         """Asks something about a chat, the cheapest way. Nothing is saved.
 

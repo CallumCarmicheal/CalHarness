@@ -33,7 +33,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, certificate, chat_tools, context, goals, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, users, variables, whole, workspaces
+from . import attachments, certificate, chat_tools, context, goals, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, users, variables, visits, whole, workspaces
 from .agent import Agent, Busy
 from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config
 from .db import Database, unsaved
@@ -52,7 +52,7 @@ from .search import search
 from .security import CERTIFICATE, LIVE, OwnPages, ToHttps, content_security_policy
 from .sources import Sources
 from .starter import AGAIN
-from .texts import HOW, changes, joined
+from .texts import HOW, changes, joined, plain
 from .tools import ToolError, size
 from .version import about
 
@@ -1514,9 +1514,34 @@ class Api:
                 quiet = {"servers": [], "ui_mode": "off", "system_prompt": text_desk.PROMPT.format(kind="plugin" if kind == "plugin" else "MCP server", name=name),
                          "overrides": {"suggestions": False, "project_notes": False, "plugins": {p: {"enabled": False} for p in self.plugins.all}}}
                 await self.db.run(store.update_chat, chat_id, quiet)
-            saved = {k: {"how": own["how"], "text": own["text"]} for k, own in self.sources.texts.own.get(id, {}).items() if own["how"]}
-            self.agent.desks.of[chat_id] = text_desk.Desk(id, name, originals, saved, drafts)
+            before = self.agent.desks.of.get(chat_id)
+            own = {k: o for k, o in self.sources.texts.own.get(id, {}).items() if k in originals}
+            saved = {k: {"how": o["how"], "text": o["text"]} for k, o in own.items() if o["how"]}
+            bases = {k: o["base"] for k, o in own.items() if o["how"] and plain(o["base"]) != plain(originals[k])}
+            desk = text_desk.Desk(id, name, originals, saved, drafts, bases, {k: o.get("earlier", []) for k, o in own.items()})
+            if before and before.drafts == drafts and before.saved == saved and before.originals == originals:  # Nothing happened but the chat, so that can still be undone, and what was merged stays that.
+                desk.history, desk.settled = before.history, before.settled
+            self.agent.desks.of[chat_id] = desk
         return JSONResponse({"drafts": drafts})
+
+    async def improve_texts(self, request: Request) -> Response:
+        """Suggestions from the difference between the originals and what the window has now. Nothing when there is none."""
+        id, name, kind, originals = self._teller(request)
+        body = await body_of(request)
+        try:
+            drafts = text_desk.drafts_of(body.get("drafts"), originals)
+        except ValueError:
+            raise HTTPException(400, "drafts has how and text for each key") from None
+        own = self.sources.texts.own.get(id, {})
+        now = {k: joined(drafts.get(k) or own.get(k) or {"how": "", "text": ""}, original) for k, original in originals.items()}
+        diffs = {k: changes(original, now[k]) for k, original in originals.items() if now[k] != original}
+        diffs |= {f"{k}: what an update changed in the original since, which may be missing in the user's text": changes(own[k]["base"], originals[k]) for k in [*diffs] if k in own and own[k]["how"] == "replace" and plain(own[k]["base"]) != plain(originals[k])}
+        if not diffs:
+            return JSONResponse({"suggestions": []})
+        try:
+            return JSONResponse({"suggestions": await self.agent.background.improvements(text_of(body, "model"), "plugin" if kind == "plugin" else "MCP server", name, diffs, list(originals.values()))})
+        except TimeoutError:
+            raise HTTPException(504, "The model took too long.") from None
 
     async def compare_text(self, request: Request) -> Response:
         """How a text that is not saved yet differs from the original."""
@@ -1803,7 +1828,7 @@ class Api:
         return self.users.guard([
             *self.users.routes(),
             Route("/", self.index),
-            Route(CERTIFICATE, self.certificate), Route("/api/https", self.https), Route("/live", self.live), Route("/s/{token}", self.index), Route("/view/{chat}/{message}/{block}", self.index), *self.links.routes(), *self.tasks.routes(),
+            Route(CERTIFICATE, self.certificate), Route("/api/https", self.https), Route("/live", self.live), Route("/s/{token}", self.links.page(self.index)), Route("/view/{chat}/{message}/{block}", self.index), *self.links.routes(), *self.tasks.routes(),
             Route("/api/status", self.status),
             Route("/api/variables", self.list_variables),
             *self.models.routes(),
@@ -1867,7 +1892,7 @@ class Api:
             Route("/api/queue/{id}/send", self.send_queued, methods=["POST"]),
             Route("/api/monitor/events", self.monitor_events),
             Route("/api/plugins", self._plugins),
-            Route("/api/texts/{source}/desk", self.text_desk, methods=["GET", "POST"]), Route("/api/texts", self.changed_texts), Route("/api/texts/{source}", self.own_texts), Route("/api/texts/{source}", self.save_text, methods=["PUT"]), Route("/api/texts/{source}", self.compare_text, methods=["POST"]),
+            Route("/api/texts/{source}/improve", self.improve_texts, methods=["POST"]), Route("/api/texts/{source}/desk", self.text_desk, methods=["GET", "POST"]), Route("/api/texts", self.changed_texts), Route("/api/texts/{source}", self.own_texts), Route("/api/texts/{source}", self.save_text, methods=["PUT"]), Route("/api/texts/{source}", self.compare_text, methods=["POST"]),
             Route("/api/plugins/reload", self.reload_plugins, methods=["POST"]),
             Route("/api/plugins/{id}", self.change_plugin, methods=["PATCH"]),
             Route("/api/plugins/{id}/ui/{file}", self.plugin_file),
@@ -1958,6 +1983,7 @@ def create_app(config: Config) -> Starlette:
         if api.monitor.settings["delete_unused_files"]:
             await asyncio.to_thread(media.remove_unused, config.media_dir, await api.db.run(media.names_in_use))
         await api.links.sweep()
+        await api.db.run(visits.forget, store.now())
         await api.sources.texts.load()
         await api.sources.host.sync()
         await api.plugins.sync()
@@ -1968,6 +1994,7 @@ def create_app(config: Config) -> Starlette:
             yield
         finally:
             await api.public.close()
+            await api.links.visits.close()
             await api.describer.close()
             await api.prompts.close()
             await api.outbox.close()

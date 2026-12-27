@@ -19,6 +19,7 @@ import { ExportDialog } from "./ExportDialog";
 import { ImportDialog, readChatFile, sendChat, type ChatFile, type Ready } from "./ImportDialog";
 import { Inspector, Rail, VIEWS, type View } from "./Inspector";
 import { useAttention } from "./attention";
+import { useLinkNews, type LinkNews } from "./Visits";
 import { LookContext, AskContext } from "./look";
 import { Palette } from "./Palette";
 import { lostWords, type Lost } from "./About";
@@ -81,7 +82,9 @@ import { WorkspaceHome, workspaceUsed } from "./WorkspaceHome";
 import { FIRST, MoveDialog, NameDialog, placeName, WorkspaceDialog, type Moved, type Where } from "./Workspaces";
 
 /** The pages that cover the chat. */
-const coverInUrl = () => (location.hash === "#/monitor" ? "monitor" : location.hash === "#/admin" ? "admin" : location.hash === "#/workspaces" ? "workspaces" : null);
+const coverInUrl = () => (location.hash === "#/monitor" ? "monitor" : location.hash === "#/admin" ? "admin" : location.hash === "#/workspaces" ? "workspaces" : textsInUrl() ? "texts" : null);
+/** The plugin or server whose texts are shown. */
+const textsInUrl = () => { const found = location.hash.match(/^#\/texts\/([^/]+)$/)?.[1]; try { return found ? decodeURIComponent(found) : null; } catch { return null; } };
 const chatInUrl = () => location.hash.match(/^#\/chat\/(\w+)$/)?.[1] ?? null;
 const NO_VERSIONS: string[] = [];
 const NO_PLUGINS: Plugin[] = [];
@@ -136,7 +139,7 @@ export function App() {
   /** What the next new chat may do in the mounts, where that differs from them. */
   const [newApproval, setNewApproval] = useState<"ask" | "auto" | null>(null);
   const [newAccess, setNewAccess] = useState<Record<string, string>>({});
-  const [placing, setPlacing] = useState<{ title: string; start?: string; action: string; save: (name: string) => void } | "settings" | "mount" | { properties: string } | { what: Moved; move: (where: Where) => void } | { share: "workspace" | "folder" | "chat"; id: string; name: string } | null>(null);
+  const [placing, setPlacing] = useState<{ title: string; start?: string; action: string; save: (name: string) => void } | "settings" | "mount" | { properties: string } | { what: Moved; move: (where: Where) => void } | { share: "workspace" | "folder" | "chat" | "file"; id: string; name: string; visits?: string } | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const server = useServer();
   const [newModel, setNewModel] = useState("");
@@ -171,7 +174,7 @@ export function App() {
   /** The picture a message is being written about. */
   const [palette, setPalette] = useState<{ start: string; marked: string } | null>(null);
   /** The monitor or the admin center covers the chat, which stays open behind it. */
-  const [cover, setCover] = useState<"monitor" | "admin" | "workspaces" | null>(coverInUrl);
+  const [cover, setCover] = useState<"monitor" | "admin" | "workspaces" | "texts" | null>(coverInUrl);
   const [mark, setMark] = useState<Mark | null>(null);
   const [seenAt, setSeenAt] = useState<number | undefined>();
   const [libraryItem, setLibraryItem] = useState<string | null>(null);
@@ -186,6 +189,7 @@ export function App() {
 
   // --- navigation and data ---
 
+  const [ownTexts, setOwnTexts] = useState<Wanted | null>(() => { const source = textsInUrl(); return source ? { source } : null; });
   const open = useCallback((id: string | null) => {
     location.hash = id ? `/chat/${id}` : "/";
     setChatId(id);
@@ -201,6 +205,8 @@ export function App() {
   useEffect(() => {
     const onHash = () => {
       setCover(coverInUrl());
+      const source = textsInUrl();
+      if (source) setOwnTexts((now) => (now?.source === source ? now : { source }));
       if (coverInUrl()) return;
       setChatId(chatInUrl()); setPanel(null); setEditing(null); setFollowing(true); };
     window.addEventListener("hashchange", onHash);
@@ -259,6 +265,9 @@ export function App() {
     return byMessage;
   }, [state?.changes]);
   const asks = state?.running ? state.messages.find((m) => m.id === state.running)?.parts.find((p) => p.type === "tool" && p.status === "approval" && !p.checking) : undefined;
+  const showVisits = (n: LinkNews) => setPlacing({ share: n.kind, id: n.target, name: n.name, visits: n.token });
+  const { news: linkNews, reload: lookAtLinks } = useLinkNews(settings?.attention_sound ?? false, showVisits);
+  useEffect(() => { window.addEventListener("visits-seen", lookAtLinks); return () => window.removeEventListener("visits-seen", lookAtLinks); }, [lookAtLinks]);
   useAttention(chats, chatId, asks?.type === "tool" ? asks.call_id : null, settings?.attention_sound ?? false, (id) => void openHit(id));
 
   useEffect(() => {
@@ -340,7 +349,7 @@ export function App() {
     onOwn: (own) => { const next = own ? look : null; setPlaceLooks((all) => ({ ...all, [workspace.id]: next })); saveLook(workspace.id, next, 0); },
   } : null;
   useEffect(() => { if (!putAway.current.sidebar) localStorage.setItem("sidebar", sidebarOpen ? "open" : "closed"); }, [sidebarOpen]);
-  useEffect(() => { document.title = cover ? `${cover === "admin" ? "Admin center" : cover === "workspaces" ? "Workspaces" : "Monitor"} · CalHarness` : state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null, cover]);
+  useEffect(() => { document.title = cover ? `${cover === "admin" ? "Admin center" : cover === "workspaces" ? "Workspaces" : cover === "texts" ? "What the model is told" : "Monitor"} · CalHarness` : state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null, cover]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 8000);
@@ -472,10 +481,10 @@ export function App() {
   const stop = useCallback(() => { if (chatId) void attempt(api("POST", `/chats/${chatId}/stop`)); }, [chatId, attempt]);
   const newChat = useCallback(() => { open(null); requestAnimationFrame(() => document.getElementById("composer")?.focus()); }, [open]);
 
-  /** Own words for what plugins and servers tell the model: the window for them, and those whose original has changed. */
-  const [ownTexts, setOwnTexts] = useState<Wanted | null>(null);
+  /** Own words for what plugins and servers tell the model: the page for them, and those whose original has changed. */
   const [newTexts, setNewTexts] = useState<ChangedTexts[]>([]);
-  useEffect(() => onOwnTexts(setOwnTexts), []);
+  const showTexts = useCallback((wanted: Wanted) => { setOwnTexts(wanted); setAllSettings(null); location.hash = `/texts/${encodeURIComponent(wanted.source)}`; setCover("texts"); if (narrow()) { setSidebarOpen(false); setView(null); } }, []);
+  useEffect(() => onOwnTexts(showTexts), []);
   const lookAtTexts = useCallback(() => { if (me.admin) api<{ changed: ChangedTexts[] }>("GET", "/texts").then((r) => setNewTexts(r.changed), () => {}); }, [me.admin]);
   useEffect(() => {
     lookAtTexts();
@@ -483,7 +492,6 @@ export function App() {
     return () => { clearInterval(timer); clearTimeout(early); };
   }, [lookAtTexts]);
   const mergeInChat = (request: string) => {
-    setOwnTexts(null);
     setAllSettings(null);
     newChat();
     setTimeout(() => {
@@ -922,7 +930,7 @@ export function App() {
           onKeep={(c) => void keepChat(c.id)} onDelete={removeChat} />
       )}
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
-      {cover === "admin" && me.admin ? <div className="stage"><AdminPage onChanged={() => { loadStatus(); api<Settings>("GET", "/settings").then(setSettings, () => {}); }} settings={settings} onSettings={(changes) => attempt(api<Settings>("PATCH", "/settings", changes).then(setSettings))} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "workspaces" ? <div className="stage"><WorkspaceHome workspaces={workspaces} chats={chats} current={workspace?.id} onChoose={goToWorkspace} onOpen={(id) => void openHit(id)} onNew={places.make}
+      {cover === "texts" && me.admin && ownTexts ? <OwnTexts key={JSON.stringify(ownTexts)} wanted={ownTexts} beside={{ base: actions, look, models, model: activeModel?.id ?? "", suggest: settings?.suggestions ?? false, workspace: workspace?.id ?? null, onNotice: setNotice }} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} onClose={() => open(chatId)} onMerge={mergeInChat} onChanged={() => { lookAtTexts(); api<PluginList>("GET", "/plugins").then(setPlugins, () => {}); }} /> : cover === "admin" && me.admin ? <div className="stage"><AdminPage onChanged={() => { loadStatus(); api<Settings>("GET", "/settings").then(setSettings, () => {}); }} settings={settings} onSettings={(changes) => attempt(api<Settings>("PATCH", "/settings", changes).then(setSettings))} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "workspaces" ? <div className="stage"><WorkspaceHome workspaces={workspaces} chats={chats} current={workspace?.id} onChoose={goToWorkspace} onOpen={(id) => void openHit(id)} onNew={places.make}
         onSettings={(id) => { goToWorkspace(id); setPlacing("settings"); }} onShare={(w) => places.share("workspace", w.id, w.name)} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "monitor" ? <div className="stage"><MonitorPage settings={settings} onPrice={() => openSettings("Monitor\nElectricity price per kWh")} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
           <header className="topbar">
             {!sidebarOpen && (
@@ -1046,7 +1054,7 @@ export function App() {
         )}
       </main>
       </div>}
-      <Alerts chats={chats} texts={newTexts} onTexts={(source) => setOwnTexts({ source })} onOpen={(id) => { if (id !== chatId || cover) open(id); if (narrow()) setView(null); setFollowing(true); }} />
+      <Alerts chats={chats} texts={newTexts} links={linkNews} onLink={showVisits} onTexts={(source) => showTexts({ source })} onOpen={(id) => { if (id !== chatId || cover) open(id); if (narrow()) setView(null); setFollowing(true); }} />
       {agentsOpen && family && !cover && <AgentsDrop onClose={() => setAgentsOpen(false)}><AgentsView key={family.id} chat={family} current={chatId} stamp={agents.map((a) => `${a.id}${a.running}${a.needs_answer}${a.updated_at}`).join()} may={levelHere === "full" || levelHere === "own"} onOpen={(id) => { setAgentsOpen(false); open(id); }} onError={setNotice}
               onStarted={(id) => { const at = state?.chat.id === family.id && state.messages.find((m) => m.parts.some((p) => p.type === "tool" && p.data?.chat?.id === id)); return at ? () => { setAgentsOpen(false); void goTo(at.id); } : null; }} /></AgentsDrop>}
       <Rail agents={family && agents.length && !cover ? { count: agents.length, busy: agents.some((a) => a.running), open: agentsOpen, onToggle: () => setAgentsOpen(!agentsOpen) } : null} work={work} made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
@@ -1076,13 +1084,12 @@ export function App() {
       {retitling && <TitleDialog chat={retitling} onRename={(title) => rename(retitling, title)} onClose={() => setRetitling(null)} />}
       {!!importing.length && <ImportDialog files={importing} onImport={runImport} onClose={() => setImporting([])} />}
       {exporting && <ExportDialog key={exporting.id} id={exporting.id} name={exporting.name} onClose={() => setExporting(null)} />}
-      {ownTexts && <OwnTexts key={JSON.stringify(ownTexts)} wanted={ownTexts} beside={{ base: actions, look, models, model: activeModel?.id ?? "", workspace: workspace?.id ?? null, onNotice: setNotice }} onClose={() => setOwnTexts(null)} onMerge={mergeInChat} onChanged={() => { lookAtTexts(); api<PluginList>("GET", "/plugins").then(setPlugins, () => {}); }} />}
       {placing === "settings" ? workspace && <WorkspaceDialog key={workspace.id} models={models} plugins={plugins} workspace={workspace} general={settings?.system_prompt ?? ""} onWorkspaces={(all) => { setWorkspaces(all); loadChats(); }} onLook={() => { setPlacing(null); openSettings("Where it counts"); }} onConfirm={setConfirm} onRemoved={() => { setPlacing(null); setWorkspaceId(FIRST); loadChats(); }} onClose={() => setPlacing(null)} />
         : placing === "mount" ? workspace && <MountDialog workspace={workspace} onDone={setWorkspaces} onClose={() => setPlacing(null)} />
         : placing && "properties" in placing ? workspace && <PropertiesDialog key={placing.properties} workspace={workspace} id={placing.properties} chats={chats} general={settings?.system_prompt ?? ""} onWorkspaces={setWorkspaces}
           onExplore={(id) => places.explore(workspace.mounts.find((m) => m.id === id)!)} onClose={() => setPlacing(null)}
           onRemove={() => { const m = workspace.mounts.find((x) => x.id === placing.properties); setPlacing(null); if (m) places.unmount(m); else places.remove(workspace.folders.find((f) => f.id === placing.properties)!); }} />
-        : placing && "share" in placing ? <ShareDialog kind={placing.share} id={placing.id} name={placing.name} onClose={() => setPlacing(null)} />
+        : placing && "share" in placing ? <ShareDialog kind={placing.share} id={placing.id} name={placing.name} visits={placing.visits} onClose={() => setPlacing(null)} />
         : placing && "what" in placing ? <MoveDialog what={placing.what} workspaces={workspaces} onMove={placing.move} onClose={() => setPlacing(null)} />
         : placing && <NameDialog key={placing.title} title={placing.title} start={placing.start} action={placing.action} onSave={placing.save} onClose={() => setPlacing((now) => (now === placing ? null : now))} />}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}

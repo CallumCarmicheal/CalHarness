@@ -243,6 +243,8 @@ async def completions(request: Request):
         full = "A second name" if "did not like" in prompt else "A fresh name"
     if prompt.startswith("Suggest 3 or 4 short messages") or (messages[0]["role"] == "system" and "Suggest 3 or 4" in text_of(messages[0]["content"])):
         full = "Here are some:\n1. What else can you do?\n2. \"Tell me more\"\n- Show it as a table\n- tell me more"
+    if messages[0]["role"] == "system" and "Suggest 3 or 4 improvements" in text_of(messages[0]["content"]):
+        full = f"1. Say it in switch_off too\n2. Make line {prompt.count(chr(10) + '+')} shorter"
     if "Recap:" in (asked := prompt if prompt.startswith("Write one line that") else text_of(messages[0]["content"]) if messages[0]["role"] == "system" else ""):
         full = "**Recap:** The lamp was measured, and its colour is still open.\n" + ("What else can you do?\nTell me more" if "Suggest 3" in asked else "")
     if "This chat is getting too long for you" in prompt:

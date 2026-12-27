@@ -1,4 +1,4 @@
-"""The window for the user's own words for plugins and MCP servers."""
+"""The page for the user's own words for plugins and MCP servers."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ def test_own_words_and_a_new_original(page, client, tmp_path):
     page.goto(client.base)
     settings(page)
     page.get_by_role("button", name="What the model is told…").click()
-    box = page.get_by_role("dialog", name="What Lamps tells the model")
+    box = page.get_by_role("region", name="What Lamps tells the model")
     box.get_by_role("button", name="What it tells the model").click()
     expect(box.locator("pre").first).to_contain_text("Use the lamp.")
     box.get_by_role("radio", name="My own text").check()
@@ -24,6 +24,7 @@ def test_own_words_and_a_new_original(page, client, tmp_path):
     expect(box.locator(".diff .added")).to_have_text("+Use MY lamp.")
     # What is not saved is there again.
     box.get_by_role("button", name="Close").click()
+    settings(page)
     page.get_by_role("button", name="What the model is told…").click()
     expect(box.get_by_text("Not saved", exact=True)).to_be_visible()
     box.get_by_role("button", name="What it tells the model").click()
@@ -68,7 +69,7 @@ def test_merging_without_a_clash(page, client, tmp_path):
     page.goto(client.base)
     page.get_by_role("button", name="New texts of plugins or servers").click()
     page.get_by_role("button", name="Lamps has new texts").click()
-    box = page.get_by_role("dialog", name="What Lamps tells the model")
+    box = page.get_by_role("region", name="What Lamps tells the model")
     box.get_by_role("button", name="Merge", exact=True).click()
     box.get_by_role("button", name="Save", exact=True).click()
     expect(box.get_by_role("region", name="The original has changed")).to_have_count(0)

@@ -6,8 +6,10 @@ import { readAppearance } from "./appearance";
 import type { Copy, Shown } from "./SharedPage";
 import { Confirm, CopyButton, Dialog, Field, Group, IconButton, Slant, Switch, type ConfirmRequest } from "./ui";
 import { People, useMe } from "./Users";
+import { Visits } from "./Visits";
+import { ago } from "./unread";
 
-export type Link = { token: string; kind: "chat" | "file"; target: string; name: string; access: "open" | "login"; /** It has a password. */ locked: boolean; /** Its copy is encrypted with that. */ sealed?: boolean; options: Shown; messages: number; /** Of the locked pictures of an encrypted one, in bytes. */ size?: number; /** Sub-agents that are in it. */ agents: number; created_at: number; updated_at: number; expires_at: number | null; over: boolean; /** Its address for the whole internet, while there is one. */ public: string | null; /** Why that does not open on this computer. */ trouble?: string };
+export type Link = { token: string; kind: "chat" | "file"; target: string; name: string; access: "open" | "login"; /** It has a password. */ locked: boolean; /** Its copy is encrypted with that. */ sealed?: boolean; options: Shown; messages: number; /** How often others opened it, and when last. */ opened: number; opened_at: number | null; /** Its owner wants to know. */ tell: boolean; /** Of the locked pictures of an encrypted one, in bytes. */ size?: number; /** Sub-agents that are in it. */ agents: number; created_at: number; updated_at: number; expires_at: number | null; over: boolean; /** Its address for the whole internet, while there is one. */ public: string | null; /** Why that does not open on this computer. */ trouble?: string };
 type Kind = "workspace" | "folder" | "chat" | "file";
 
 const ACCESS = { open: "Anyone with the link", login: "Signed-in users" };
@@ -127,7 +129,7 @@ function Preview({ id, shown }: { id: string; shown: Shown }) {
 }
 
 /** Everything about letting others see something. */
-export function ShareDialog({ kind, id, name, onClose }: { kind: Kind; id: string; name: string; onClose: () => void }) {
+export function ShareDialog({ kind, id, name, visits, onClose }: { kind: Kind; id: string; name: string; /** The link whose visits are open at once. */ visits?: string; onClose: () => void }) {
   const tabs = [...(kind === "chat" || kind === "file" ? ["link" as const] : []), ...(kind === "chat" ? ["file" as const] : []), ...(kind !== "file" ? ["people" as const] : [])];
   const [tab, setTab] = useState(tabs[0]);
   const [adding, setAdding] = useState(false);
@@ -136,17 +138,18 @@ export function ShareDialog({ kind, id, name, onClose }: { kind: Kind; id: strin
   return (
     <Dialog title={`Share “${name}”`} className={`share-dialog${large ? " with-preview" : ""}`} onClose={onClose}>
       {tabs.length > 1 && <div className="share-tabs" role="tablist">{tabs.map((t) => <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t === "link" ? "link" : t === "file" ? "save" : "user"} size={15} />{names[t]}</button>)}</div>}
-      {tab === "link" && kind !== "workspace" && kind !== "folder" && <Links kind={kind} id={id} adding={adding} onAdd={setAdding} />}
+      {tab === "link" && kind !== "workspace" && kind !== "folder" && <Links kind={kind} id={id} adding={adding} onAdd={setAdding} visits={visits} />}
       {tab === "file" && <AsFile id={id} />}
       {tab === "people" && kind !== "file" && <People kind={kind} id={id} />}
     </Dialog>
   );
 }
 
-function LinkRow({ link: l, onChange, onError, named = false }: { link: Link; onChange: (links: Link[]) => void; onError: (text: string) => void; /** Says what it is to. */ named?: boolean }) {
+function LinkRow({ link: l, onChange, onError, named = false, visits = false }: { /** Its visits are open at once. */ visits?: boolean; link: Link; onChange: (links: Link[]) => void; onError: (text: string) => void; /** Says what it is to. */ named?: boolean }) {
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [who, setWho] = useState(visits);
   const [end, setEnd] = useState<End | null>(null);
   const { computer } = useMe();
   const publish = (on: boolean, again = false) => { setOpening(on); act(api<{ links: Link[] }>("POST", `/links/${l.token}/public`, { on, again }).finally(() => setOpening(false))); };
@@ -156,6 +159,7 @@ function LinkRow({ link: l, onChange, onError, named = false }: { link: Link; on
     <li className={l.over ? "over" : ""}>
       <Icon name={l.locked ? "lock" : l.access === "login" ? "user" : "link"} size={16} />
       <span>{named && <b>{l.name ?? "Deleted"}</b>}<a href={addressOf(l)} target="_blank" rel="noreferrer">{addressOf(l)}</a><small>{facts.join(", ")}</small>
+        <button type="button" className="visited" aria-expanded={who} onClick={() => setWho(!who)}><Icon name={who ? "down" : "right"} size={12} />{l.opened ? `Opened ${l.opened === 1 ? "once" : `${l.opened} times`}, last ${ago(l.opened_at ?? 0)}` : "Not opened yet"}</button>
         {opening && <small role="status">Opening a way in through Cloudflare. The first time takes a minute…</small>}
       </span>
       <CopyButton label="Copy the link" text={() => addressOf(l)} />
@@ -167,6 +171,7 @@ function LinkRow({ link: l, onChange, onError, named = false }: { link: Link; on
       {l.kind === "chat" && <IconButton icon="retry" size={15} label={l.public ? "Update it to the chat as it is now, for both addresses" : "Update it to the chat as it is now"} disabled={busy} onClick={() => act(api("PATCH", `/links/${l.token}`, { update: true }))} />}
       <IconButton icon="clock" size={15} label="Change when it stops working" disabled={busy} onClick={() => setEnd(end ? null : l.expires_at && !l.over ? { after: "at", at: field(l.expires_at) } : { after: l.over ? "at" : "", at: tomorrow() })} />
       <IconButton icon="trash" size={15} label="Take the link back" disabled={busy} onClick={() => setConfirm({ title: "Take this link back?", action: "Take back", text: `It stops working at once, for everyone who has it.${l.public ? " So does its address on the internet." : ""}`, run: () => act(api("DELETE", `/links/${l.token}`)) })} />
+      {who && <Visits token={l.token} tell={l.tell} onError={onError} onTell={(tell) => act(api("PATCH", `/links/${l.token}`, { tell }))} />}
       {l.locked && passwords.has(l.token) && <div className="link-key">
         <Icon name="lock" size={14} /><code>{passwords.get(l.token)}</code>
         <CopyWords text={passwords.get(l.token)!} label="Copy password" />
@@ -202,7 +207,7 @@ function CopyPublic({ address }: { address: string }) {
   return <button type="button" className="copy-public" aria-label="Copy the public address" onClick={() => void copyText(address).then(() => setCopied(true), () => {})}><Icon name={copied ? "check" : "copy"} size={14} />{copied ? "Copied" : "Copy"}</button>;
 }
 
-function Links({ kind, id, adding, onAdd }: { kind: "chat" | "file"; id: string; adding: boolean; onAdd: (on: boolean) => void }) {
+function Links({ kind, id, adding, onAdd, visits }: { visits?: string; kind: "chat" | "file"; id: string; adding: boolean; onAdd: (on: boolean) => void }) {
   const [links, setLinks] = useState<Link[] | null>(null);
   const [error, setError] = useState("");
   const [access, setAccess] = useState<Link["access"]>("open");
@@ -231,7 +236,7 @@ function Links({ kind, id, adding, onAdd }: { kind: "chat" | "file"; id: string;
   };
   if (!adding) return (
     <div className="share-list">
-      {!!links?.length && <ul className="links" aria-label="Links">{links.map((l) => <LinkRow key={l.token} link={l} onChange={(all) => { setLinks(all); setMade(""); }} onError={setError} />)}</ul>}
+      {!!links?.length && <ul className="links" aria-label="Links">{links.map((l) => <LinkRow key={l.token} link={l} visits={l.token === visits} onChange={(all) => { setLinks(all); setMade(""); }} onError={setError} />)}</ul>}
       {links && !links.length && <p className="hint">There is no link to this {kind} yet.</p>}
       {error && <p className="outcome error" role="alert">{error}</p>}
       <footer>{made && <span className="hint" role="status">{made}</span>}<button type="button" className="primary" onClick={() => { setMade(""); setError(""); onAdd(true); }}><Icon name="plus" size={14} />Add a new one</button></footer>

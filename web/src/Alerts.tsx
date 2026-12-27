@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import type { Chat } from "./types";
+import { newsText, type LinkNews } from "./Visits";
 
 export type ChangedTexts = { source: string; name: string; count: number };
 
 /** Every chat that stands still until the user answers, in a small panel. In the top right corner, on every page. */
-export function Alerts({ chats, texts, onOpen, onTexts }: { chats: Chat[]; /** Own texts whose original has changed. */ texts: ChangedTexts[]; onOpen: (chat: string) => void; onTexts: (source: string) => void }) {
+export function Alerts({ chats, texts, links, onOpen, onTexts, onLink }: { /** Shared links that were opened. */ links: LinkNews[]; onLink: (news: LinkNews) => void; chats: Chat[]; /** Own texts whose original has changed. */ texts: ChangedTexts[]; onOpen: (chat: string) => void; onTexts: (source: string) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const waiting = chats.filter((c) => c.waits_for);
@@ -18,14 +19,19 @@ export function Alerts({ chats, texts, onOpen, onTexts }: { chats: Chat[]; /** O
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key, true); };
   }, [open]);
   const over = chats.filter((c) => c.goal && !c.goal.seen && ["done", "blocked", "limit"].includes(c.goal.state));
-  const count = waiting.length + over.length, news = texts.length > 0;
+  const count = waiting.length + over.length, news = texts.length + links.length > 0;
   return (
     <div className="alerts" ref={box}>
-      <button type="button" className={`icon-button ${count || news ? "waiting" : ""}`} aria-expanded={open} aria-label={count ? `${count} chat${count > 1 ? "s wait" : " waits"} for you` : news ? "New texts of plugins or servers" : "Nothing waits for you"} title={count ? "Waiting for you" : "Nothing waits for you"} onClick={() => setOpen(!open)}>
+      <button type="button" className={`icon-button ${count || news ? "waiting" : ""}`} aria-expanded={open} aria-label={count ? `${count} chat${count > 1 ? "s wait" : " waits"} for you` : links.length ? "Shared links were opened" : news ? "New texts of plugins or servers" : "Nothing waits for you"} title={count ? "Waiting for you" : links.length ? "Shared links were opened" : news ? "New texts of plugins or servers" : "Nothing waits for you"} onClick={() => setOpen(!open)}>
         <Icon name="bell" size={18} />{count > 0 && <span aria-hidden="true">{count > 9 ? "9+" : count}</span>}{!count && news && <span aria-hidden="true">!</span>}</button>
       {open && (
         <section className="alerts-panel" aria-label="Waiting for you">
           <h2>Waiting for you</h2>
+          {links.length > 0 && <ul>{links.map((n) => (
+            <li key={n.token}><button type="button" onClick={() => { setOpen(false); onLink(n); }}>
+              <Icon name="link" size={16} />
+              <span><b>{n.name}</b><small>{newsText(n)}</small></span>
+            </button></li>))}</ul>}
           {texts.length > 0 && <ul>{texts.map((t) => (
             <li key={t.source}><button type="button" onClick={() => { setOpen(false); onTexts(t.source); }}>
               <Icon name="plugin" size={16} />
@@ -40,7 +46,7 @@ export function Alerts({ chats, texts, onOpen, onTexts }: { chats: Chat[]; /** O
             <li key={c.id}><button type="button" onClick={() => { setOpen(false); onOpen(c.id); }}>
               <Icon name={c.goal!.state === "done" ? "check" : "warning"} size={16} />
               <span><b>{c.title}</b><small>{c.goal!.state === "done" ? "Its goal is reached: " : c.goal!.state === "blocked" ? "Its goal needs you: " : "Its goal stopped at the limit: "}{c.goal!.said || c.goal!.text}</small></span>
-            </button></li>))}</ul> : !texts.length && <p className="hint">No chat has a question right now. Chats that ask you something, or wait for you to allow a tool, are listed here.</p>}
+            </button></li>))}</ul> : !news && <p className="hint">No chat has a question right now. Chats that ask you something, or wait for you to allow a tool, are listed here.</p>}
         </section>
       )}
     </div>

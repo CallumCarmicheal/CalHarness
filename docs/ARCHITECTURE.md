@@ -602,6 +602,11 @@ the whole window, below a bar with the chat's name, a way back and a button that
   No frames are drawn there, so `copy.tsx` brings a `ResizeObserver` of its own for it: without one, charts have no width.
 - The server listens on 127.0.0.1 unless `CALHARNESS_HOST` says otherwise, so links open only on this computer, unless one is opened to the internet (below).
 
+- **Who opened it** (`server/visits.py`, migration 048, `web/src/Visits.tsx`): visits, wrong passwords, downloads, tries after it was over, and programs that draw a card for a link (told by their user agent, counted apart). `link_visits` has one entry for each visit with the time, the browser,
+  the user if one is signed in, and whether it came through the temporary address; for 30 days, at most 300 for a link. `link_days` has the sums, for as long as the link is there. The owner's own visits do not count, except at the temporary address, where nobody is signed in.
+  A visitor is told by a hash of address and browser under a key of this run (`Visits.recent`), in memory only: coming back within half an hour is the same visit, and **no address is kept**. A `GET` writes nothing: it is noted in memory and written a second later.
+  The owner is told in the bell, and with a notification and sound if those are on, unless `links.tell` is off. `links.seen_at` is when they last looked. The page asks for news every 20 seconds.
+
 ### Ways in from outside
 Nobody has a right because of where a request comes from or what it says about itself, so this computer, the network and a tunnel or proxy of the user's own all use the same port in the same way: only a session counts.
 Shared links on the internet are the exception, as they are for people without an account. They have a listener of their own (`server/public.py`).
@@ -823,9 +828,14 @@ in context.py, when visual replies are on Auto and "Live HTML and SVG" is on.
 - **Where it is kept**: in the table of settings under `own_texts`, never in the files of the plugin. Each has the original it was written for (`base`), and up to ten earlier versions.
 - **When the original changes** (more than spaces): the bell and the settings say so. `merged` puts both together when they changed different lines. Else "Merge in a chat" writes a request into the message box of a new chat. Models often put its answer in a fence that is too short for the code blocks inside: `splitReply` counts those and gives it one that holds.
   The code block of the reply has the label `own-text:<source>:<key>`, and its button puts the text into the window, where only saving makes it count.
-- **The chat beside them** (`server/text_desk.py`, `DeskChat` in `OwnTexts.tsx`): an ordinary temporary chat with a desk (`Agent.desks`, in memory), and so with tools of its own (`request.own`): list, read, find and replace, write, back to
+- **The chat beside them** (`server/text_desk.py`, `DeskChat` in `OwnTexts.tsx`): an ordinary temporary chat with a desk (`Agent.desks`, in memory), and so with tools of its own (`request.own`): list, read, show what is changed as a diff, find and replace, write, back to
   the original. They change only drafts on the desk, so they need no permission, and nothing counts until the user saves. The page sends its drafts before a message and after typing (`POST /api/texts/{source}/desk?chat=`), and gets them
   after each call and at the end. Meanwhile the left side cannot be changed. "Take back what the model did" returns to the drafts from before the last message.
+  **Three versions** of each text can be compared there: the original as it was when the user wrote theirs (`base`), the user's own with the drafts, and the original as it is now. `texts.regions` finds each place that differs and says whether the user, an update or both changed it;
+  `merged` puts both together. The tools are `show_changes`, `three_way`, `merge_new_original` (a text with a clash is left alone and shown, unless told whose lines count), `use_version` (also earlier own texts) and `undo`. The model is told with each message which texts are changed (`Texting.notes`).
+  All of it is a page of the main area (`#/texts/<source>`), like the monitor, and `AsideView` with `page` draws the chat as the open one is drawn.
+  Its suggestions (`POST /api/texts/{source}/improve`, `suggestions.about_changes`) come from the diff between the originals and what is there now, saved or not. By themselves when the page opens and after an answer, if suggestions are on and the model is loaded; otherwise by a button.
+  Those that would rename the label of a block or a tag are left out in code, as models propose that whatever they are told.
   This chat has no other tools, visual replies or plugin prompts, so that the model does not follow the texts it works on. Find and replace keeps to whole words and the same letters unless told otherwise, and says what it left:
   labels such as `forgeui` are read by the plugin.
 

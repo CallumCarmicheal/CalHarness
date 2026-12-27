@@ -358,10 +358,15 @@ One page with everything that is shared by a link, over all workspaces. Today th
 - [ ] What can be reached from outside right now stands at the top, with one button that ends all of it.
 - [ ] It leads to the share dialog of the chat, and from there back.
 - [ ] Later it grows into a **privacy center**: what CalHarness keeps about a user and where, who can see what of theirs, signed-in browsers and "Proxy as" visits, and a button "Export all my data" (chats, Library, Knowledge Bases, memories, settings and links, as one file). An administrator does not get that file for somebody else.
-- [ ] **Simple numbers for each link** (asked for on 27 Dec 2026): how often it was opened, by users who are signed in (and which) and by visitors who are not, wrong passwords, right ones, downloads of its file, and tries after it was over. As a total and by day, with the last time, in the Share center and in the dialog of the link.
-      Only its owner sees them, and administrators the totals. Opening it oneself does not count, nor do its pictures, and coming back within half an hour is one visit.
-      Through the Cloudflare address everyone is a visitor, for nobody is signed in there. Previews made by Discord and the like (8r) are counted apart.
-      To decide: how long single entries stay (30 days, then only the sums?) and that no addresses are kept, so that no list of who was there is left behind. A `GET` writes nothing today: the count is kept in memory and written now and then, never by the request itself.
+- [ ] The numbers of each link (built on 27 Dec 2026 in the dialog of the link) here too, and for administrators the totals.
+
+### 8zh. Shared links through a reverse proxy of one's own (asked for on 27 Dec 2026)
+A second listener on a port of its own that behaves like the one for Cloudflare: only shared links can be reached there, and nobody is signed in. A public reverse proxy leads to it.
+- [ ] The port, in `.env` or the settings of the server. Off without one. On this computer or the network, as the proxy may run elsewhere.
+- [ ] The domain name the proxy has, and whether it is HTTPS or HTTP to the outside. From these comes the address of a link in the share dialog, to copy, and it is what `Host` and `Origin` are compared with.
+- [ ] Which links: only those whose owner opened them, as with Cloudflare. Unlike there this has to stay after a restart, so it is kept with the link.
+- [ ] The same routes and protection as `public.py` (`OnlyShared`), and both ways at the same time. Cookies are `Secure` with HTTPS only.
+- [ ] Visits: the address the proxy gives tells visitors apart.
 
 ### 8t. What is left of the settings of the server and of each user
 Built on 27 Dec 2026, see "Whose setting it is" in ARCHITECTURE.md.

@@ -364,7 +364,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/view/{chat}/{message}/{block}"): "open", ("GET", "/s/{token}"): "open", ("GET", "/calharness.crt"): "open", ("GET", "/api/https"): "user", ("GET", "/api/s/{token}"): "open", ("POST", "/api/s/{token}"): "open",  # What the link needs is asked in links.py.
     ("GET", "/api/s/{token}/media/{name}"): "open", ("GET", "/api/s/{token}/picture/{at}"): "open", ("GET", "/api/s/{token}/sealed/{name}"): "open", ("GET", "/api/s/{token}/file"): "open",
     ("GET", "/api/tasks"): "user", ("POST", "/api/tasks"): "user", ("GET", f"{_C}/agents"): ("chat", READ),
-    ("GET", "/api/links"): "user", ("POST", "/api/links"): "user", ("PATCH", "/api/links/{token}"): "user", ("DELETE", "/api/links/{token}"): "user", ("POST", "/api/links/{token}/public"): "computer",  # It starts a program and opens a way in.
+    ("GET", "/api/links"): "user", ("GET", "/api/links/news"): "user", ("GET", "/api/links/{token}/visits"): "user", ("POST", "/api/links/{token}/seen"): "user", ("POST", "/api/links"): "user", ("PATCH", "/api/links/{token}"): "user", ("DELETE", "/api/links/{token}"): "user", ("POST", "/api/links/{token}/public"): "computer",  # It starts a program and opens a way in.
     ("POST", f"{_C}/copy.{{kind}}"): ("chat", READ),
     ("POST", f"{_C}/memories"): ("chat", INTERACT), ("PATCH", f"{_C}/memories/{{number}}"): ("chat", INTERACT), ("DELETE", f"{_C}/memories/{{number}}"): ("chat", INTERACT),
     ("GET", "/api/status"): "user", ("GET", "/api/variables"): "user", ("GET", "/api/about"): "user", ("POST", "/api/restart"): "admin", ("GET", "/api/unfinished"): "user", ("POST", "/api/unfinished"): "computer",
@@ -402,7 +402,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/api/servers"): "user", ("POST", "/api/servers"): "admin", ("GET", "/api/servers/import"): "admin", ("POST", "/api/servers/import"): "admin",
     ("PUT", "/api/servers/{name}"): "admin", ("PATCH", "/api/servers/{name}"): "admin", ("DELETE", "/api/servers/{name}"): "admin", ("POST", "/api/servers/{name}/restart"): "admin",
     ("PUT", "/api/permissions"): "admin", ("GET", "/api/monitor/events"): "admin",
-    ("GET", "/api/texts"): "admin", ("GET", "/api/texts/{source}/desk"): "admin", ("POST", "/api/texts/{source}/desk"): "admin", ("GET", "/api/texts/{source}"): "admin", ("PUT", "/api/texts/{source}"): "admin", ("POST", "/api/texts/{source}"): "admin",
+    ("GET", "/api/texts"): "admin", ("GET", "/api/texts/{source}/desk"): "admin", ("POST", "/api/texts/{source}/improve"): "admin", ("POST", "/api/texts/{source}/desk"): "admin", ("GET", "/api/texts/{source}"): "admin", ("PUT", "/api/texts/{source}"): "admin", ("POST", "/api/texts/{source}"): "admin",
     ("GET", "/api/plugins"): "user", ("POST", "/api/plugins/reload"): "admin", ("PATCH", "/api/plugins/{id}"): "admin", ("GET", "/api/plugins/{id}/ui/{file}"): "user",
     ("GET", "/api/plugins/{id}/choices"): "admin", ("POST", "/api/plugins/{id}/read"): "admin", ("GET", f"{_M}/progress"): ("message", READ),
     **{(m, p): "library" for m, p in (

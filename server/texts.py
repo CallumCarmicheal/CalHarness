@@ -39,23 +39,54 @@ def changes(before: str, after: str) -> str:
     return "\n".join(list(difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="", n=2))[2:])
 
 
-def merged(base: str, mine: str, new: str) -> str | None:
-    """Both changes in one text, or None where they touch the same lines."""
+@dataclasses.dataclass
+class Region:
+    """A place where a text is not the same in all three versions."""
+    kind: str  # mine: only the user changed it. new: only the original did. same: both, alike. conflict: both, differently.
+    line: int  # Where it starts in the original the user's text was written for, from 1.
+    old: list[str]
+    mine: list[str]
+    new: list[str]
+
+
+def regions(base: str, mine: str, new: str) -> tuple[list[str], list[Region]]:
+    """A three-way comparison: the lines of the old original, and every place where one side or both changed it."""
     old, sides = base.splitlines(), [mine.splitlines(), new.splitlines()]
-    edits = []
-    for side in sides:
-        for tag, a, b, c, d in difflib.SequenceMatcher(None, old, side, autojunk=False).get_opcodes():
-            if tag != "equal":
-                edits.append((a, b, side[c:d]))
-    out, at, last = [], 0, None
-    for edit in sorted(edits, key=lambda e: e[:2]):
-        a, b, lines = edit
-        if edit == last:  # The same on both sides.
-            continue
-        if last and a <= last[1]:  # Also when they only touch: nobody can say in which order they belong.
+    edits = sorted(((a, b, side, lines[c:d]) for side, lines in enumerate(sides) for tag, a, b, c, d in difflib.SequenceMatcher(None, old, lines, autojunk=False).get_opcodes() if tag != "equal"), key=lambda e: e[:3])
+    groups: list[list[tuple[int, int, int, list[str]]]] = []
+    end = -1
+    for edit in edits:
+        if groups and edit[0] <= end:  # Also when they only touch: nobody can say in which order they belong.
+            groups[-1].append(edit)
+        else:
+            groups.append([edit])
+        end = max(end, edit[1]) if len(groups[-1]) > 1 else edit[1]
+    out = []
+    for group in groups:
+        first, last = group[0][0], max(e[1] for e in group)
+        texts = []
+        for side in (0, 1):
+            lines, at = [], first
+            for a, b, whose, now in group:
+                if whose == side:
+                    lines += [*old[at:a], *now]
+                    at = b
+            texts.append(lines + old[at:last])
+        who = {e[2] for e in group}
+        kind = ("mine" if who == {0} else "new") if len(who) == 1 else "same" if texts[0] == texts[1] else "conflict"
+        out.append(Region(kind, first + 1, old[first:last], *texts))
+    return old, out
+
+
+def merged(base: str, mine: str, new: str, conflicts: str | None = None) -> str | None:
+    """Both changes in one text. Where they touch the same lines `conflicts` says whose count, "mine" or "new". Without it there is no such text then."""
+    old, found = regions(base, mine, new)
+    out, at = [], 0
+    for r in found:
+        if r.kind == "conflict" and not conflicts:
             return None
-        out += [*old[at:a], *lines]
-        at, last = b, edit
+        out += [*old[at:r.line - 1], *(r.new if r.kind == "new" or r.kind == "conflict" and conflicts == "new" else r.mine)]
+        at = r.line - 1 + len(r.old)
     return "\n".join(out + old[at:])
 
 

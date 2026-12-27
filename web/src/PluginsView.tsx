@@ -107,7 +107,6 @@ function PluginSettings({ plugin: p, chat, general, run, onList }: { plugin: Plu
         );
       })}
       {!p.settings.length && <p className="hint">This plugin has no settings.</p>}
-      {!chat && p.ready && <OwnTextsButton source={`plugin-${p.id}`} state={p.texts} onOpen={openOwnTexts} />}
       {!chat && !!p.settings.length && <PluginFile plugin={p} onList={onList} />}
     </Group>
     </NamesContext>
@@ -131,6 +130,7 @@ export function PluginGroups({ list, onList, chat, general }: Props) {
         {list?.plugins.map((p) => (
           <div key={p.id} className={`own ${chat ? "here" : "general"} ${chat && p.own.enabled !== undefined ? "changed" : ""}`} data-plugin={p.id}>
             <Switch label={p.name} hint={p.description} checked={p.enabled} onChange={(enabled) => run("PATCH", `/${p.id}`, { enabled })} />
+            {!chat && p.ready && <OwnTextsButton source={`plugin-${p.id}`} state={p.texts} onOpen={openOwnTexts} />}
             {p.error && <p className="outcome error" role="alert">{p.error}</p>}
             {chat && p.own.enabled !== undefined && (
               <p className="level">Only in this chat. In general: <b>{said(inGeneral(p)?.enabled ?? false)}</b>
