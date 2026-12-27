@@ -59,13 +59,20 @@ def _all(c: sqlite3.Connection, chat_id: str) -> list[tuple[str, dict[str, Any]]
     return [(r["id"], e) for r in rows for e in json.loads(r["extras"]) or []]
 
 
+def _next(c: sqlite3.Connection, chat_id: str, name: str, there: int, many: int = 1) -> int:
+    """The first of `many` new numbers for this name. `there` is the highest one that is still to be seen in the chat, for what is older than the table or was copied from another chat."""
+    row = c.execute("SELECT last FROM picture_numbers WHERE chat_id = ? AND name = ?", (chat_id, name)).fetchone()
+    first = max(row["last"] if row else 0, there) + 1
+    c.execute("INSERT OR REPLACE INTO picture_numbers(chat_id, name, last) VALUES (?, ?, ?)", (chat_id, name, first + many - 1))
+    return first
+
+
 def new(c: sqlite3.Connection, chat_id: str, extra: dict[str, Any]) -> str:
-    """The next free id for the name of its prompt."""
+    """The next id for the name of its prompt. A number is never given again, whatever was deleted."""
     base = f"{extra['plugin']}:{_slug(str(extra.get('named') or extra.get('label') or ''))}"
-    taken = {e.get("tag") for _, e in _all(c, chat_id)}
-    # One that a message still names stays taken after its picture was deleted, or the text would mean another one.
-    named = lambda tag: c.execute("SELECT 1 FROM messages WHERE chat_id = ? AND instr(parts, ?) LIMIT 1", (chat_id, f"#{tag}")).fetchone()  # noqa: E731
-    return next(tag for n in count(1) if (tag := f"{base}-{n}") not in taken and not named(tag))
+    own = re.compile(rf"{re.escape(base)}-(\d{{1,6}})(?![\w-])")
+    texts = [str(e.get("tag")) for _, e in _all(c, chat_id)] + [r["parts"] for r in c.execute("SELECT parts FROM messages WHERE chat_id = ? AND instr(parts, ?)", (chat_id, f"#{base}-"))]
+    return f"{base}-{_next(c, chat_id, base, max((int(n) for t in texts for n in own.findall(t)), default=0))}"
 
 
 def _nameless(part: dict[str, Any]) -> bool:
@@ -73,11 +80,12 @@ def _nameless(part: dict[str, Any]) -> bool:
 
 
 def number(c: sqlite3.Connection, chat_id: str, parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The same parts, where each picture the user attached has a number of its own in this chat. One that was deleted keeps its number, as a message may still name it."""
+    """The same parts, where each picture the user attached has a number of its own in this chat, for good."""
     if not any(_nameless(p) for p in parts):
         return parts
     rows = c.execute("SELECT parts FROM messages WHERE chat_id = ? AND instr(parts, 'img:')", (chat_id,))
-    free = count(max((int(n) for r in rows for n in re.findall(r"\bimg:(\d{1,6})\b", r["parts"])), default=0) + 1)
+    there = max((int(n) for r in rows for n in re.findall(r"\bimg:(\d{1,6})\b", r["parts"])), default=0)
+    free = count(_next(c, chat_id, IMAGE, there, sum(map(_nameless, parts))))
     return [{**p, "tag": f"{IMAGE}:{next(free)}"} if _nameless(p) else p for p in parts]
 
 
@@ -108,11 +116,11 @@ def give(c: sqlite3.Connection, chat_id: str, messages: list[dict[str, Any]]) ->
 
 
 def of_images(extra: dict[str, Any]) -> list[str]:
-    """The id of each picture. Several from one start are numbered, and keep their number when others are deleted."""
+    """The id of each picture: forge:fox-2.1 is the first one of the second run. They keep their number when others are deleted. Without the last number it is the whole run."""
     tag, images = extra.get("tag"), extra["images"]
     if numbers := extra.get("numbers"):
         return [f"{tag}.{n}" if tag else "" for n in numbers]
-    return [""] * len(images) if not tag else [tag] if len(images) == 1 else [f"{tag}.{i}" for i in range(1, len(images) + 1)]
+    return [""] * len(images) if not tag else [tag] * len(images) if tag.split(":")[0] in TAKEN else [f"{tag}.{i}" for i in range(1, len(images) + 1)]
 
 
 def meant(c: sqlite3.Connection, chat_id: str, text: str) -> list[dict[str, Any]]:

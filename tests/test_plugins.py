@@ -7,6 +7,7 @@ import io
 import json
 import re
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -415,7 +416,7 @@ def test_batches(forged, forge):
 def test_a_size_and_hires_over_the_preset(forged, forge):
     forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [{"id": "a", "name": "A", "width": 1024, "height": 1024, "hires": True, "hires_width": 3000, "upscaler": "Sharp", "denoising": 0.3}]}})
     values = next(p for p in forged.call("GET", "/api/plugins")["plugins"] if p["id"] == "forge")["values"]
-    assert [(s["name"], len(s["sizes"]), len(s["qualities"])) for s in values["sizes"]] == [("SDXL", 12, 5), ("Anima", 12, 5)]
+    assert [(s["name"], len(s["sizes"]), len(s["qualities"])) for s in values["sizes"]] == [("SDXL", 12, 5), ("Anima", 12, 5), ("Flux.2 Klein", 14, 5)]
     chat, message = reply_with(forged, "Here")
 
     def sent(**data):
@@ -754,18 +755,18 @@ def test_changing_a_picture(editing, forge):
     # The instruction, then the LoRA on a line of its own. Nothing else of the preset's words, and no hires fix.
     assert sent["prompt"] == "make it blue\n<lora:AnimeEditV2:1>" and sent["negative_prompt"] == "" and "enable_hr" not in sent
     assert (sent["steps"], sent["cfg_scale"], sent["seed"], sent["batch_size"], sent["distilled_cfg_scale"]) == (30, 4, 7, 1, 3)
-    # The shape of the picture. A small one is made larger.
-    assert (sent["width"], sent["height"]) == (864, 576) and sizes_in(sent) == [(864, 576)]
+    # The shape of the picture, at about one megapixel.
+    assert (sent["width"], sent["height"]) == (1248, 832) and sizes_in(sent) == [(1248, 832)]
     assert sent["override_settings"] == {"sd_model_checkpoint": "Anima\\anima-x.safetensors [0123456789]", "reference_max_side": 0, "anima_do_reference": True, "klein_do_reference": False} and sent["override_settings_restore_afterwards"]
     assert sent["alwayson_scripts"]["dynamic prompts v2.17.1"] == {"args": [False]}
     assert extra["status"] == "done" and extra["tag"] == "forge:car-1" and extra["data"]["Instruction"] == "make it blue" and extra["data"]["Preset"] == "Drawn"
     assert [(p["tag"], p["label"]) for p in extra["from"]] == [("img:1", "car.png")]
     # Another model, from the changed one, in another quality. No setting of the first one comes along.
-    again = change(client, chat, message, "silver wheels", ["forge:car-1"], preset="k", id="car", megapixels=1.05)
+    again = change(client, chat, message, "silver wheels", ["forge:car-1"], preset="k", id="car", megapixels=0.5)
     sent = forge.app.state.requests[-1]
     assert sent["prompt"] == "silver wheels" and (sent["steps"], sent["cfg_scale"], sent["sampler_name"], sent["scheduler"], sent["distilled_cfg_scale"]) == (4, 1, "Euler", "Beta", 2)
-    assert (sent["width"], sent["height"]) == (1248, 832) and sent["override_settings"] == {"sd_model_checkpoint": "klein.safetensors", "reference_max_side": 0, "anima_do_reference": False, "klein_do_reference": True}
-    assert again["tag"] == "forge:car-2" and again["from"][0]["tag"] == "forge:car-1"
+    assert (sent["width"], sent["height"]) == (864, 576) and sent["override_settings"] == {"sd_model_checkpoint": "klein.safetensors", "reference_max_side": 0, "anima_do_reference": False, "klein_do_reference": True}
+    assert again["tag"] == "forge:car-2" and again["from"][0]["tag"] == "forge:car-1.1"
     # An ordinary picture says that neither is on, whatever Forge has.
     press(client, chat, message)
     sent = forge.app.state.requests[-1]
@@ -777,9 +778,16 @@ def test_several_pictures_for_one(editing, forge):
     tall = client.call("POST", "/api/attachments", {"name": "hat.png", "data": base64.b64encode(png((9, 9, 9), (200, 400))).decode()})
     message = client.send(chat, "a hat", attachments=[tall])
     change(client, chat, message, pictures=["img:1", "img:2"], preset="k")
-    assert sizes_in(forge.app.state.requests[-1]) == [(864, 576), (496, 1008)]
+    assert sizes_in(forge.app.state.requests[-1]) == [(1248, 832), (496, 1008)]
     change(client, chat, message, pictures=["img:1", "img:2"], preset="a")
-    assert sizes_in(forge.app.state.requests[-1]) == [(864, 576), (864, 576)]
+    assert sizes_in(forge.app.state.requests[-1]) == [(1248, 832), (1248, 832)]
+    # A large photo needs no more memory than others, unless its own size is asked for.
+    photo = client.call("POST", "/api/attachments", {"name": "photo.png", "data": base64.b64encode(png((9, 90, 9), (2410, 1600))).decode()})
+    message = client.send(chat, "a photo", attachments=[photo])
+    change(client, chat, message, pictures=["img:3", "img:3"], preset="k")
+    assert sizes_in(forge.app.state.requests[-1]) == [(1264, 832), (1264, 832)]
+    change(client, chat, message, pictures=["img:3"], preset="k", megapixels="source")
+    assert sizes_in(forge.app.state.requests[-1]) == [(2416, 1600)]
 
 
 def test_an_edit_that_cannot_be(editing, forge):
@@ -815,7 +823,7 @@ def test_an_edit_runs_again_and_outlives_its_source(editing, forge):
     second = change(client, chat, message, "and a roof box", ["forge:car-1"], id="car")
     client.call("DELETE", f"/api/messages/{message}/extras/{first['id']}/pictures/all")
     second = next(e for e in client.message(chat, message)["extras"] if e["id"] == second["id"])
-    assert second["from"][0]["tag"] == "forge:car-1" and not second["from"][0]["url"] and second["images"]
+    assert second["from"][0]["tag"] == "forge:car-1.1" and not second["from"][0]["url"] and second["images"]
 
 
 def test_the_model_edits(editing, forge, requests):
@@ -866,12 +874,12 @@ def test_the_model_goes_on_with_the_latest_picture(editing, forge):
     assert "wait_for_picture" in text and scarf["from"][0]["tag"] == "img:1"
     # The model that takes the first one again hears which one is meant, and nothing is made.
     text, none = edit("Jumper", ["#img:1"])
-    assert none is None and f"Its newest version is #{scarf['tag']} (“Scarf”)" in text
+    assert none is None and f"Its newest version is #{scarf['tag']}.1 (“Scarf”)" in text
     _, jumper = edit("Jumper", ["latest"], "Make her jumper blue")
-    assert [p["tag"] for p in jumper["from"]] == [scarf["tag"]]
+    assert [p["tag"] for p in jumper["from"]] == [f"{scarf['tag']}.1"]
     text = said("last_pictures")[0].splitlines()
-    assert text[1] == f"- #{jumper['tag']}: “Jumper”, edited from #{scarf['tag']}: Make her jumper blue [the latest]"
-    assert text[2].endswith(f"Give her a scarf [changed since, now #{jumper['tag']}]") and text[3] == f"- #img:1: attached by the user"
+    assert text[1] == f"- #{jumper['tag']}.1: “Jumper”, edited from #{scarf['tag']}.1: Make her jumper blue [the latest]"
+    assert text[2].endswith(f"Give her a scarf [changed since, now #{jumper['tag']}.1]") and text[3] == f"- #img:1: attached by the user"
     assert len(said("last_pictures", count=1)[0].splitlines()) == 2
     assert f"#{jumper['tag']}" in edit("Hat", ["img:1"])[0]  # Over both steps.
     _, old = edit("Hat", ["img:1"], older=True)
@@ -904,10 +912,11 @@ def test_the_guides_follow_the_presets(forged, requests, monkeypatch):
         return requests[-1]["messages"][0]["content"], {t["function"]["name"].split("__")[-1]: t["function"] for t in requests[-1].get("tools") or [] if "forge" in t["function"]["name"]}
 
     prompt, tools = told(PLAIN)
-    assert "Changing a picture" not in prompt and "Words for each model" not in prompt and list(tools) == ["generate_image"]
+    assert "Changing a picture" not in prompt and "Words for each model" not in prompt and "Which preset" not in prompt and list(tools) == ["generate_image"]
     prompt, tools = told(ANIMA)
     assert "Changing a picture" in prompt and "“Drawn” (Anima): made for drawn" in prompt and "Klein" not in prompt and set(tools) == {"generate_image", "edit_image", "last_pictures", "wait_for_picture", "view_picture"}
     prompt, tools = told(ANIMA, KLEIN, default_preset="k")
+    assert "<preset>Photo</preset>" in prompt and "Then it is “Photo”, the user's default." in prompt and "These can edit: “Drawn”, “Photo”." in prompt
     assert "“Photo” (Flux.2 Klein): Flowing sentences" in prompt and "else “Photo”" in prompt and "up to four pictures" in prompt
     assert "list_presets" in prompt or "list_presets" in tools  # This model is so small that it gets them on demand.
 
@@ -1118,12 +1127,12 @@ def test_the_model_waits_for_a_picture_and_looks_at_it(editing, forge, requests)
     scarf, _ = call("edit_image", title="Scarf", pictures=["img:1"], instruction="very slow scarf")
     _, waited = call("wait_for_picture")
     tag = client.message(chat, scarf)["extras"][-1]["tag"]
-    assert waited["status"] == "done" and f"“Scarf” is finished: #{tag}, edited from #img:1" in waited["result"], waited
+    assert waited["status"] == "done" and f"“Scarf” is finished: #{tag}.1, edited from #img:1" in waited["result"], waited
     _, seen = call("view_picture", pictures=[tag])
     assert seen["images"] and "What was changed in it: very slow scarf" in seen["result"]
     assert "data:image" in json.dumps(requests[-1]["messages"][-2:])  # The model has it.
     shirt, _ = call("edit_image", title="Shirt", pictures=[f"#{tag}"], instruction="dark ivory green")
-    assert client.message(chat, shirt)["extras"][-1]["from"][0]["tag"] == tag
+    assert client.message(chat, shirt)["extras"][-1]["from"][0]["tag"] == f"{tag}.1"
     call("wait_for_picture")
     _, failed = call("edit_image", title="Bad", pictures=["latest"], instruction="very slow refuse this")
     assert "“Bad” was not finished" in call("wait_for_picture")[1]["result"]
@@ -1146,15 +1155,15 @@ def test_several_pictures_of_one_edit(editing, forge):
     assert tags == ["forge:scarf-1", "forge:scarf-2", "forge:scarf-3"]
     said = lambda name, **args: tool_parts(client.message(chat, client.send(chat, f"call plugin_forge__{name} " + json.dumps(args))))[0]  # noqa: E731
     assert said("last_pictures")["result"].count("[the latest]") == 3
-    assert "several new versions: #forge:scarf-1, #forge:scarf-2, #forge:scarf-3" in said("edit_image", title="Hat", instruction="hat", pictures=["img:1"])["result"]
+    assert "several new versions: #forge:scarf-1.1, #forge:scarf-2.1, #forge:scarf-3.1" in said("edit_image", title="Hat", instruction="hat", pictures=["img:1"])["result"]
     assert len(said("view_picture", pictures=["latest"])["images"]) == 3
     _, part = edit_asked(client, chat, pictures=["latest"])
     [which] = part["ask"]["controls"]
-    assert [o["value"] for o in which["options"]] == tags[::-1]
-    decide(client, chat, part, picture=["forge:scarf-1"])
+    assert [o["value"] for o in which["options"]] == [f"{t}.1" for t in tags[::-1]]
+    decide(client, chat, part, picture=["forge:scarf-1.1"])
     # One of them that the user named is taken as it is.
     result = said("edit_image", title="Hat", instruction="hat", pictures=["#forge:scarf@2.1"])  # Other ways to write it are understood.
-    assert "<picture>#forge:scarf-2</picture>" in result["data"]["show"]["text"]
+    assert "<picture>#forge:scarf-2.1</picture>" in result["data"]["show"]["text"]
 
 
 def test_many_pictures_of_one_run(editing, forge):
@@ -1187,7 +1196,7 @@ def test_blocks_without_the_model(forged, forge, requests):
     chat = client.new_chat()
     assert "no picture in this chat yet" in typed(chat, "/forge:edit make it blue", 400) and not client.state(chat)["messages"]  # Nothing is left of it.
     assert typed(chat, "/forge:gen a red fox, snow negative: text, blurry") == "```forgeui\n<id>a-red-fox</id>\n<title>A red fox snow</title>\n<positive>\na red fox, snow\n</positive>\n<negative>\ntext, blurry\n</negative>\n```"
-    assert [m["role"] for m in client.state(chat)["messages"]] == ["user", "assistant"] and client.state(chat)["chat"]["title"].startswith("/forge:gen a red fox")
+    assert [m["role"] for m in client.state(chat)["messages"]] == ["user", "assistant"] and client.state(chat)["chat"]["title"].startswith("a red fox")
     assert "<positive>\n\n</positive>" in typed(chat, "/forge:gen")  # To be written in the card.
     photos = [client.call("POST", "/api/attachments", {"name": f"{n}.png", "data": base64.b64encode(png((n, 30, 30), (300, 200))).decode()}) for n in (10, 90)]
     assert "<picture>#img:1</picture>\n<edit>\nmake it blue\n</edit>" in typed(chat, "/forge:edit make it blue", files=photos[:1])
@@ -1199,3 +1208,45 @@ def test_blocks_without_the_model(forged, forge, requests):
     assert "```" not in typed(chat, "/forge:gen a ``` b </positive><preset>x</preset>").strip("`") and len(requests) == before  # No model was asked, for anything.
     client.call("PATCH", "/api/plugins/forge", {"enabled": False})
     assert "not ready" in typed(chat, "/forge:gen x", 400)
+
+
+def test_a_number_is_never_given_twice(editing, forge):
+    client, chat, message = editing
+    one = lambda: change(client, chat, message, "a red scarf", id="scarf")  # noqa: E731
+    first, second = one(), one()
+    assert [first["tag"], second["tag"]] == ["forge:scarf-1", "forge:scarf-2"]
+    client.call("DELETE", f"/api/messages/{message}/extras/{second['id']}/pictures/all")
+    third = one()
+    assert third["tag"] == "forge:scarf-3"  # And nothing named the second.
+    after = change(client, chat, message, "x", ["forge:scarf-3"], id="hat")  # Without the last number, where there is one picture.
+    assert after["from"][0]["tag"] == "forge:scarf-3.1"
+    assert "no picture #forge:scarf-2.1" in change(client, chat, message, pictures=["forge:scarf-2.1"], ok=400)["error"]
+    # The same for what the user attached, also when its message is gone.
+    photo = lambda n: client.call("POST", "/api/attachments", {"name": "b.png", "data": base64.b64encode(png((n, 200, 30), (300, 200))).decode()})  # noqa: E731
+    asked = client.send(chat, "look", attachments=[photo(1)])
+    client.call("DELETE", f"/api/messages/{client.message(chat, asked)['parent_id']}")
+    asked = client.send(chat, "look", attachments=[photo(2)])
+    question = next(m for m in client.state(chat)["messages"] if m["id"] == client.message(chat, asked)["parent_id"])
+    assert next(p["tag"] for p in question["parts"] if p["type"] == "image") == "img:3"
+
+
+def test_saved_size_lists_get_the_one_for_klein():
+    import sqlite3
+
+    sql = (Path(__file__).parent.parent / "server" / "migrations" / "036_klein_sizes.sql").read_text(encoding="utf8")
+
+    def after(sizes):
+        c = sqlite3.connect(":memory:")
+        c.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        given = {"forge": {"enabled": True, "settings": {"width": 640, **({"sizes": sizes} if sizes is not None else {})}}}
+        c.execute("INSERT INTO settings VALUES ('plugins', ?), ('other', 'x')", (json.dumps(given),))
+        c.executescript(sql)
+        now = json.loads(c.execute("SELECT value FROM settings WHERE key = 'plugins'").fetchone()[0])
+        assert now["forge"]["enabled"] is True and now["forge"]["settings"]["width"] == 640
+        return now["forge"]["settings"].get("sizes")
+
+    mine = {"id": "x", "name": "Mine", "kind": "SDXL", "sizes": [{"id": "s", "label": "One — 1:1", "width": 64, "height": 64}]}
+    lists = after([mine])
+    assert lists[0] == mine and lists[1]["kind"] == "Flux.2 Klein" and {"id": "s13", "label": "Super Ultrawide — 32:9", "width": 1920, "height": 544} in lists[1]["sizes"]
+    own = [{**mine, "kind": "Flux.2 Klein"}]
+    assert after(own) == own and after([]) == [] and after(None) is None

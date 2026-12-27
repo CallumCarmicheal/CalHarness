@@ -85,7 +85,7 @@ A button **Edit** at each picture (chat, "Generated", large view, Library) opens
 
 **What came from what.** A result has `from`: the names and addresses of its pictures. It shows as "Edited from" with a small picture that leads there, and the large view shows the original while a button is held down. The Library keeps it in `made`, with the instruction in place of the prompt. A partial picture is marked as today. The original is never changed.
 
-**Sizes.** The shape of the first picture, the megapixels of the quality, else about 1 (the LoRA was trained at 512 to 1024). Width and height in steps of 16, the picture cut by the few pixels that are over. Turned as its EXIF says. For Anima the other pictures are fitted into the same size with a plain border, not stretched and not cut.
+**Sizes.** The shape of the first picture. *Auto (Match Aspect Ratio)* is the default and makes about 1.05 megapixels, so a large photo needs no more memory than others. *Auto (Match Source)* keeps its size, up to 4096 at a side. The qualities of the size list are there too. Further pictures for Klein keep their size between 0.5 and 1.05 megapixels. Width and height in steps of 16, the picture cut by the few pixels that are over. Turned as its EXIF says. For Anima the other pictures are fitted into the same size with a plain border, not stretched and not cut.
 
 ## Not taken from the brief
 
@@ -131,7 +131,7 @@ After “Give her a scarf”, “Now make her jumper blue” is about the pictur
 - `edit_image` takes `["latest"]`, or `["ask"]` when the model is not sure: the user then picks from the pictures.
 - An edit of a picture that was changed since is refused with the id of its newest version, or with `wait_for_picture` while that is still being made. `older: true` goes back on purpose.
 - `wait_for_picture` waits until everything is finished and gives the ids. `view_picture` shows up to four pictures to the model. `last_pictures` lists the newest runs with their instructions.
-- Ids: `#forge:scarf-2` is the second run, and `#forge:scarf-2.3` the third picture of it when it made several. Runs of the same prompt count as one set, so none of them is newer. A run that made several is refused as a source with the list of its pictures.
+- Ids: `#forge:scarf-2.1` is the first picture of the second run. The page and the tools always write both numbers, so a further run changes nothing about what was named before. `#forge:scarf-2` is the run itself: while it is being made, or as a short form where it has one picture. Numbers are never given again, also after a picture was deleted. The table `picture_numbers` keeps the highest one of each name in a chat. Runs of the same prompt count as one set, so none of them is newer. A run that made several is refused as a source with the list of its pictures.
 - `/forge:gen` and `/forge:edit` show the same cards without the model.
 
 Tried on 27 Dec 2026 with Qwen3.8 27B and Flux.2 Klein 4B: a scarf for a fox, and right after it a summer meadow in place of the snow. The model called `wait_for_picture` and edited the picture with the scarf. That was before the descriptions were rewritten.

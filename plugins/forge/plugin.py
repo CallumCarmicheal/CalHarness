@@ -136,7 +136,7 @@ def picked_hires(job: Job) -> dict:
 # Types of models that can: the setting of Forge that turns it on, and whether all pictures need the size of the result, as Anima lays them on top of the noise. Another type gets its row once it was tried.
 EDITS = {"Anima": ("anima_do_reference", True), "Flux.2 Klein": ("klein_do_reference", False)}
 SIDE = 16  # Sizes go in these steps.
-LEAST, MOST = 0.5, 1.65  # Megapixels, when no quality is picked. It was trained at about 1.
+USUAL, LEAST = 1.05, 0.5  # Megapixels, when nothing else is picked. A large photo would need far more memory, and both models were trained at about 1.
 NO_PRESET = f"No preset supports editing. Turn on “Supports edit” in a preset for {' or '.join(EDITS)}, in the settings of Forge."
 STITCH, WILD = "imagestitch integrated", "dynamic prompts"
 LORA = re.compile(r"<lora:([^:>]+)", re.I)
@@ -154,10 +154,9 @@ def edit_presets(settings: dict) -> list[dict]:
     return [p for p in map(settled, settings.get("presets") or []) if can_edit(p)]
 
 
-def edit_size(w: int, h: int, megapixels: float | None = None) -> tuple[int, int]:
-    """The shape of the picture, as large as it is or as the quality says. ui.js shows the same."""
-    area = w * h / 1e6
-    by = math.sqrt((megapixels or min(MOST, max(LEAST, area))) / area)
+def edit_size(w: int, h: int, megapixels: float | str | None = None) -> tuple[int, int]:
+    """The shape of the picture, at about 1.05 megapixels or as the quality says. With "source" it stays as large as it is. ui.js shows the same."""
+    by = min(1 if megapixels == "source" else math.sqrt((megapixels or USUAL) / (w * h / 1e6)), 4096 / max(w, h))
     return tuple(min(4096, max(64, math.floor(side * by / SIDE + 0.5) * SIDE)) for side in (w, h))
 
 
@@ -184,7 +183,7 @@ def fitted(pictures: list[bytes], size: tuple[int, int], alike: bool) -> list[st
         if n and alike:
             picture = ImageOps.pad(picture, size, Image.Resampling.LANCZOS, color="white")
         else:
-            picture = ImageOps.fit(picture, edit_size(*picture.size) if n else size, Image.Resampling.LANCZOS)
+            picture = ImageOps.fit(picture, edit_size(*picture.size, min(USUAL, max(LEAST, picture.width * picture.height / 1e6))) if n else size, Image.Resampling.LANCZOS)
         picture.save(at, "PNG")
         out.append(base64.b64encode(at.getvalue()).decode())
     return out
@@ -200,7 +199,7 @@ def edit_body(job: Job) -> tuple[dict, dict]:
     if not job.block.text.strip():
         raise PluginError("Say what to change.")
     asked = job.data.get("megapixels")
-    width, height = edit_size(*opened(job.pictures[0].data).size, asked if isinstance(asked, int | float) and not isinstance(asked, bool) and 0.1 <= asked <= 4.2 else None)
+    width, height = edit_size(*opened(job.pictures[0].data).size, asked if asked == "source" or isinstance(asked, int | float) and not isinstance(asked, bool) and 0.1 <= asked <= 4.2 else None)
     get = lambda key: preset.get(key, job.settings.get(key, ""))  # noqa: E731
     body = {
         "prompt": "\n".join(t for t in (job.block.text.strip(), preset.get("edit_suffix", "").strip()) if t), "negative_prompt": "",
@@ -670,7 +669,7 @@ EDITING = """
 
 ## Changing a picture that is there
 
-The image generator can also edit. It takes a picture of this chat and changes only what an instruction says. You find the id of each picture before it, such as #forge:red-car-1 for one it made, or #img:2 for one the user attached.
+The image generator can also edit. It takes a picture of this chat and changes only what an instruction says. You find the id of each picture before it, such as #forge:red-car-1.1 for one it made, or #img:2 for one the user attached.
 
 A picture that was made here appears for the user when it is finished. When the user goes on, they mean **the one that was made last**, not the one it was made from: after “give her a scarf”, “now make her jumper blue” is about the picture with the scarf. Give `edit_image` ["latest"] for it, or ["ask"] when you are not sure which picture is meant. If that one is still being made, you can have it all the same: call `wait_for_picture`, then edit it by the id you get. You do not see it by itself. Look at it with `view_picture` when the instruction needs something you do not know, such as what she wears now. For a block, get its id with `last_pictures`.
 
@@ -679,7 +678,7 @@ First decide what the user wants:
 
 ```forgeedit
 <title>Blue car</title>
-<picture>#forge:red-car-1</picture>
+<picture>#forge:red-car-1.1</picture>
 <edit>
 Change the car's red paint to deep metallic blue.
 Keep the car model, wheels, background, lighting and camera angle unchanged. Let the reflections match the new paint.
@@ -707,6 +706,20 @@ EDIT_STYLE = {
                     "such as “Using image 1 as the scene, replace the person on the right with the person from image 2. Match the light and perspective of image 1”.",
 }
 
+CHOOSING = """
+
+## Which preset
+
+The user has these presets. Each sets the image model, the size and more:
+{presets}
+
+You can choose one for a prompt with a line of its own in the block, after the title: `<preset>{example}</preset>`, with the name exactly as above. In an ImagePrompt it comes after the id. The user sees it picked and can still take another one.
+- Choose one when the user names it or asks for a style that it is clearly for, and write the prompt the way it wants.
+- Otherwise leave it out. Then it is {usual}.
+- Keep the one you chose in later versions of the same scene, until the user wants another."""
+
+EDIT_CHOICE = "\n- A forgeedit block takes `<preset>` too. These can edit: {names}."
+
 WORDING = """
 
 ## Words for each model
@@ -714,7 +727,7 @@ WORDING = """
 The user's presets are for different models, and each wants another kind of prompt:
 {models}
 
-Write for the preset that will be used: the one the user names, else {first}. When you mean another one, say so: `<preset>its name</preset>` in a forgeui or forgeedit block, or `preset` of a tool. When you cannot tell which one the user wants, ask."""
+Write for the preset that will be used: the one the user names, else {first}. When you choose another one, write for that. When you cannot tell which one the user wants, ask."""
 
 STYLE = {
     "Flux.2 Klein": "Flowing sentences, as if you describe a photo or a painting to somebody. Never a list of tags, quality words or weights. Who or what it is and how it looks, then the surroundings, composition and camera, light and colours, "
@@ -794,6 +807,12 @@ def _listed(presets: list[dict], about: dict[str, str], other: str = "") -> str:
 def told(prompt: str, settings: dict) -> str:
     """The guide for editing once a preset can, and how to write for each model once one wants it in another way."""
     presets, able = list(map(settled, settings.get("presets") or [])), edit_presets(settings)
+    named = [p for p in presets if str(p.get("name") or "").strip()]
+    if len(named) > 1:
+        usual = next((p for p in named if p["id"] == settings.get("default_preset")), None)
+        prompt += CHOOSING.format(presets="\n".join(f"- {p['name']}" + (f": {about}" if (about := " ".join(_text_of(p, "about").split())) else "") for p in named), example=named[-1]["name"], usual=f"“{usual['name']}”, the user's default" if usual else "the one the user picked last")
+        if editing := [p for p in able if p in named]:
+            prompt += EDIT_CHOICE.format(names=", ".join(f"“{p['name']}”" for p in editing))
     if any(p.get("kind") in STYLE for p in presets):
         prompt += WORDING.format(models=_listed(presets, STYLE, OTHERS), first=f"“{chosen(presets, settings['default_preset'])['name']}”" if chosen(presets, settings["default_preset"]) in presets and settings["default_preset"] else f"that of the last picture in this chat, else “{presets[0].get('name')}”")
     return prompt + (EDITING.format(models=_listed(able, EDIT_STYLE)) if able else "") + _guides(presets)
@@ -858,20 +877,20 @@ def _latest(wish: Wish) -> list[dict]:
 
 def _since(wish: Wish, tag: str) -> tuple[dict, list[dict]] | None:
     """The newest version of a picture that was changed since, over any number of steps."""
-    line, newest = {tag}, None
+    line, newest = {tag, tag.partition(".")[0]}, None
     for extra, its in _results(wish):
         if (extra.get("from") or [{}])[0].get("tag") in line:
-            line |= {p["tag"] for p in its}
+            line |= {p["tag"] for p in its} | {extra["tag"]}
             newest = extra
     return (newest, _set_of(wish, newest)) if newest else None
 
 
 def _coming(wish: Wish, tag: str) -> dict | None:
     """An edit of this picture, or of a later version of it, that is still being made."""
-    line = {tag}
+    line = {tag, tag.partition(".")[0]}  # An older edit can name a run without the number of its only picture.
     for extra, its in _results(wish):
         if (extra.get("from") or [{}])[0].get("tag") in line:
-            line |= {p["tag"] for p in its}
+            line |= {p["tag"] for p in its} | {extra["tag"]}
     return next((e for e in reversed(wish.running) if (e.get("from") or [{}])[0].get("tag") in line), None)
 
 
@@ -940,6 +959,13 @@ def _last_pictures(wish: Wish) -> Reply:
     return Reply("The pictures of this chat, the newest first:\n" + "\n".join(out) if out else "There is no picture in this chat yet.")
 
 
+def _exact(name: str, known) -> str:
+    """The id as it is in the chat. “scarf-2” is enough where that run has one picture, and “scarf@2.1” is understood."""
+    plain = name.replace("@", "-")
+    parts = [t for t in known if t.startswith(f"{plain}.")]
+    return plain if plain in known else parts[0] if len(parts) == 1 else name
+
+
 def _names(wish: Wish) -> list[str]:
     """What the model wrote in pictures, without # and brackets."""
     named = wish.args.get("pictures")
@@ -982,9 +1008,7 @@ def _picture(wish: Wish) -> list[dict]:
     if len(named) > 4:
         raise PluginError(f"The latest are {len(named)} pictures: {_ids([known[n] for n in named])}. Name up to four of them.")
     for name in named:
-        if name not in known:  # “scarf@2.1” for scarf-2.1, and “scarf-2.1” where the second run made only one.
-            plain = name.replace("@", "-")
-            name = next((n for n in (plain, plain.removesuffix(".1")) if n in known), name)
+        name = _exact(name, known)
         if name not in known:
             parts = [t for t in known if t.startswith(f"{name}.")]
             raise PluginError(f"#{name} made several pictures: {_ids([known[t] for t in parts])}. Name one of them, or use [\"ask\"] so the user picks it." if parts else f"There is no picture #{name} in this chat. There are: {listed}.")
@@ -1093,7 +1117,7 @@ def write(wish: Wish) -> tuple[str, str]:
     known, named = {p["tag"] for p in wish.pictures}, []
 
     def name(m: re.Match) -> str:
-        if (tag := m[1].lower()) not in known:
+        if (tag := _exact(m[1].lower(), known)) not in known:
             raise PluginError(f"There is no picture #{tag} in this chat, or it made several and needs a number, such as #{tag}.1.")
         named.append(tag) if tag not in named else None
         return f"image {named.index(tag) + 1}"

@@ -106,7 +106,7 @@ since servers may repeat theirs. Tools set to Never are not offered to the model
 Pictures the user attached have numbers as names, `img:1`, given in `tags.number` when the message is stored (`tags.give` does it for older chats). A plugin's job can work with pictures of the chat: `tags.pictures` turns names into files, and refuses everything else.
 See PLUGINS.md. `server/plugins.py` loads them, results live in `messages.extras`, and `Code.tsx` shows the buttons.
 
-**Ids and tags**: each result has a `tag`, such as `forge:fox-snow-2`: the plugin, the name of its prompt and a number that is free in this chat (`tags.new`). `#forge:fox-snow-2` in a message adds a `context` part with `tag`, `images` and `ids`
+**Ids and tags**: each result has a `tag`, such as `forge:fox-snow-2`: the plugin, the name of its prompt and a number that this name never had in the chat (`tags.new`, table `picture_numbers`). Each picture in it has a number of its own behind that, `forge:fox-snow-2.1`, also when there is only one. That is what the page writes, and the short form still works for one picture. `#forge:fox-snow-2` in a message adds a `context` part with `tag`, `images` and `ids`
 (`tags.parts`). `build_messages` sends those pictures only when nothing else in the request brings them, so this is right for every request, also after compaction or when the oldest messages are left out. A picture that is still being made puts a `made`
 part with `ref` in the queue, only to wait for it: when the message is sent, its text is read again.
 

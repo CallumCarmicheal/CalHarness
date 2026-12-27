@@ -656,6 +656,7 @@ def test_pictures_named_in_a_message(page, client, forge_on, forge):
     asked = page.locator("article.user").last
     expect(asked.locator(".tag-chip img")).to_be_visible()
     expect(asked.locator(".quoted")).to_have_count(0)  # Once is enough.
+    tag += ".1"  # Finished, so the picture has its own number.
     # Anywhere in the text, picked from the list.
     box.fill("Compare  with the sea")
     for _ in range(len(" with the sea")):
@@ -834,7 +835,7 @@ def test_a_preview_goes_on_in_the_large_view(page, client, forge_on, forge):
     page.screenshot(path=SHOTS / "forge-stopped.png")
     # It can be named, and the Library has it with how it was made.
     card.get_by_role("button", name="Name it in your message").last.click()
-    expect(page.locator("#composer")).to_have_value(re.compile(r"^#forge:tower-\d+ $"))
+    expect(page.locator("#composer")).to_have_value(re.compile(r"^#forge:tower-\d+\.1 $"))
     item = next(i for i in client.call("GET", "/api/library")["items"] if "not finished" in i["path"])
     page.get_by_role("button", name="Library", exact=True).first.click()
     page.get_by_role("list", name="Library").get_by_text("Forge").click()
@@ -1024,7 +1025,13 @@ def test_pictures_are_changed(page, client, forge_on, forge):
     choose = card.get_by_role("combobox", name="Preset for Blue car")
     expect(choose).to_have_value("k")
     expect(choose.locator("option")).to_have_text(["Anime", "Klein"])  # Only those that can.
-    expect(card.locator(".forge-state")).to_contain_text("864 × 576")
+    expect(card.locator(".forge-state")).to_contain_text("1248 × 832")
+    sizes = card.get_by_label("Quality for Blue car")
+    expect(sizes.locator("option").nth(0)).to_have_text("Auto (Match Aspect Ratio), 1248 × 832")
+    sizes.select_option(label="Auto (Match Source), 608 × 400")
+    expect(card.locator(".forge-state")).to_contain_text("608 × 400")
+    page.screenshot(path=SHOTS / "forge-edit-sizes.png")
+    sizes.select_option("")
     choose.select_option("a")
     expect(card).to_contain_text("<lora:AnimeEditV2:1>")
     page.wait_for_timeout(300)
@@ -1054,7 +1061,7 @@ def test_pictures_are_changed(page, client, forge_on, forge):
     expect(page.locator(".edited-from")).to_have_count(1)
     expect(page.locator(".edited-from img")).to_have_count(1)
     extras = client.message(chat, message)["extras"]
-    assert extras[1]["from"][0]["tag"] == extras[0]["tag"]
+    assert extras[1]["from"][0]["tag"] == f"{extras[0]['tag']}.1"
     # Also from the picture in the user's own message.
     page.get_by_alt_text("car.png").first.hover()
     page.get_by_role("button", name="Edit car.png").click()
@@ -1152,12 +1159,12 @@ def test_pictures_of_an_edit_are_chosen_in_the_card(page, client, forge_on, forg
     page.screenshot(path=SHOTS / "forge-edit-choose.png")
     there.get_by_role("button", name="Add #img:2").click()
     expect(there).to_have_count(0)
-    expect(card.locator(".forge-state")).to_contain_text("864 × 576")
+    expect(card.locator(".forge-state")).to_contain_text("1248 × 832")
     card.locator("figure").nth(1).hover()
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "forge-edit-two.png")
     card.get_by_role("button", name="Make #img:2 the one to change").click()
-    expect(card.locator(".forge-state")).to_contain_text("576 × 864")  # The shape of the first.
+    expect(card.locator(".forge-state")).to_contain_text("832 × 1248")  # The shape of the first.
     card.get_by_role("button", name="Edit", exact=True).click()
     expect(card.locator(".collage img[alt^=Made]")).to_have_count(1, timeout=8000)
     extra = client.message(chat, message)["extras"][0]
@@ -1212,3 +1219,43 @@ def test_pictures_are_edited_from_everywhere(page, client, forge_on, forge):
     library.get_by_role("button", name="Edit this picture").click()
     expect(composer).to_have_value("Edit this picture: ")
     expect(page.locator(".composer img")).to_have_count(1)
+
+
+def test_the_model_picks_a_preset(page, client, forge_on):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [*PRESETS, EDITS[1]], "default_preset": "b"}})
+    fresh(page)
+    say(page, "hello")
+    finished(page, "You said")
+    message = last(page).get_attribute("data-message-id")
+    write = lambda text: client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": text}})  # noqa: E731
+    write(BLOCK.replace("<positive>", "<preset>anima: realistic</preset>\n<positive>"))
+    card = page.get_by_role("region", name="Night walk", exact=True)
+    preset = card.get_by_role("combobox", name="Preset for Night walk")
+    expect(preset).to_have_value("a")
+    expect(card).not_to_contain_text("There is no preset")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-named-preset.png")
+    preset.select_option("k")  # What the user picks counts more.
+    expect(preset).to_have_value("k")
+    expect(card.locator(".forge-state")).to_contain_text("klein")
+    write(BLOCK.replace("Night walk", "Day walk").replace("<positive>", "<preset>Oil</preset>\n<positive>"))
+    card = page.get_by_role("region", name="Day walk", exact=True)
+    expect(card).to_contain_text("There is no preset “Oil”, so this takes “Illustrious: Calicome”.")
+    page.screenshot(path=SHOTS / "forge-unknown-preset.png")
+    # At the end, and with a closing tag that does not belong there.
+    write(BLOCK.replace("Night walk", "Bedroom").replace("Snow</ideas>\n", "Snow</ideas>\n<preset>Klein</preset>\n</forgeui>"))
+    expect(page.get_by_role("combobox", name="Preset for Bedroom")).to_have_value("k")
+    write(EDIT.replace("<edit>", "<preset>Klein</preset>\n<edit>"))
+    expect(page.get_by_role("combobox", name="Preset for Blue car")).to_have_value("k")
+
+
+def test_klein_has_sizes_of_its_own(page, client, forge_on):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": EDITS, "default_preset": "k"}})
+    visual(page, client, FOX)
+    card = page.get_by_role("region", name="Portrait", exact=True)
+    size = card.get_by_label("Size for Portrait", exact=True)
+    size.select_option("Landscape — 4:3")
+    expect(card.locator(".forge-state")).to_contain_text("1184 × 880")
+    size.select_option("Portrait — 3:4")
+    expect(card.locator(".forge-state")).to_contain_text("880 × 1184")
+    page.screenshot(path=SHOTS / "forge-klein-sizes.png")

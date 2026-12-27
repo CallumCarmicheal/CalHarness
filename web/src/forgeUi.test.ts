@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 // @ts-ignore
-import { aboutRuns, cutRuns, changesBetween, editSize, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, parseEdit, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without } from "../../plugins/forge/ui.js";
+import { aboutRuns, cutRuns, changesBetween, editSize, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, parseEdit, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without, presetNamed } from "../../plugins/forge/ui.js";
 
 const TAGS = "1girl, (red hair, long hair:1.2), <lora:ink:0.8>, night sky,\nmasterpiece";
 const PROSE = "A woman in a red coat, seen from behind. She waits at a tram stop at 2.5 degrees.";
@@ -114,5 +114,16 @@ test("an edit in its block", () => {
   expect(parseEdit("just text")).toBeNull();
   expect(view("forgeedit", "<picture>#img:1</picture>")).toBe('root = Card([p])\np = ImageEdit("Edit", "", ["img:1"], "")');
   // The same as edit_size in plugin.py.
-  expect([editSize(300, 200), editSize(300, 200, 1.05), editSize(200, 400), editSize(1152, 896), editSize(4000, 3000)]).toEqual([[864, 576], [1248, 832], [496, 1008], [1152, 896], [1488, 1120]]);
+  expect([editSize(300, 200), editSize(300, 200, 0.5), editSize(200, 400), editSize(4000, 3000)]).toEqual([[1248, 832], [864, 576], [720, 1456], [1184, 880]]);
+  expect([editSize(300, 200, "source"), editSize(1160, 900, "source"), editSize(8000, 4000, "source")]).toEqual([[304, 208], [1168, 896], [4096, 2048]]);
+});
+
+test("a preset by its name", () => {
+  const presets = [{ id: "a1", name: "Drawn" }, { id: "b2", name: "Photo real" }];
+  expect(["a1", "photo REAL", " “Drawn” ", "Oil", "", undefined].map((said) => presetNamed(presets, said))).toEqual(["a1", "b2", "a1", null, null, null]);
+  expect(presetNamed(presets, "Photo")).toBe("b2");
+  expect(presetNamed([...presets, { id: "c3", name: "Photo soft" }], "Photo")).toBeNull();
+  // At the end of the block, and with a closing tag nobody asked for.
+  const block = parse("<id>girl-bedroom</id>\n<title>Bedroom</title>\n<positive>\nA bedroom\n</positive>\n<ideas>Candlelight | Rain</ideas>\n<preset>Klein 4B</preset>\n</forgeui>")!;
+  expect([block.positive, block.ideas, block.preset]).toEqual(["A bedroom", ["Candlelight", "Rain"], "Klein 4B"]);
 });

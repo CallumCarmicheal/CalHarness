@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
-import { EditContext, type Use } from "./tags";
+import { EditContext, type Use, nameOf } from "./tags";
 import type { Extra, MadePart, Message } from "./types";
 import { Confirm, IconButton, Picture } from "./ui";
 
@@ -79,7 +79,7 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
   const pictures = extras.reduce((n, e) => n + e.images.length, 0), running = extras.filter((e) => e.status === "running").length;
   const folded = (folds ? !peek : shut) && pictures > 0; // Without a picture there is no line to open it with.
   const told = extras.find((e) => e.id === about);
-  const factsOf = (e: Extra) => [...(e.tag ? [["Id", `#${e.tag}`]] : []), ...(e.seconds ? [["Time", `${e.seconds} s`]] : []), ...(e.from?.length ? [["Edited from", e.from.map((p) => `#${p.tag}`).join(", ")]] : []), ...Object.entries(e.data ?? {})];
+  const factsOf = (e: Extra) => [...(e.tag ? [["Id", `#${nameOf(e)}`]] : []), ...(e.seconds ? [["Time", `${e.seconds} s`]] : []), ...(e.from?.length ? [["Edited from", e.from.map((p) => `#${p.tag}`).join(", ")]] : []), ...Object.entries(e.data ?? {})];
   return (
     <div className="extras">
       {pictures > 0 && (
@@ -122,10 +122,10 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
                   {onShare && e.images.length > 0 && (e.attached ? <span className="hint" title="It went with a message of yours, or with the question to review it.">The model has it</span>
                     : <IconButton icon="eye" size={15} aria-pressed={shared} label={shared ? "Hide from the model" : "Show to the model"} onClick={() => onShare(e.id, !shared)} />)}
                   {onShare && write && e.tag && e.images.length > 0 && <>
-                    <IconButton icon="clip" size={15} label="Attach to your message" onClick={() => write({ message, extra: e.id, tag: e.tag!, as: "image" })} />
-                    <IconButton icon="hash" size={15} label={e.images.length > 1 ? `Name these ${e.images.length} pictures together in your message\n#${e.tag}` : `Name it in your message\n#${e.tag}`} aria-label={e.images.length > 1 ? "Name all in your message" : "Name it in your message"} onClick={() => write({ message, extra: e.id, tag: e.tag!, as: "reference" })} />
+                    <IconButton icon="clip" size={15} label="Attach to your message" onClick={() => write({ message, extra: e.id, tag: nameOf(e), as: "image" })} />
+                    <IconButton icon="hash" size={15} label={e.images.length > 1 ? `Name these ${e.images.length} pictures together in your message\n#${e.tag}` : `Name it in your message\n#${nameOf(e)}`} aria-label={e.images.length > 1 ? "Name all in your message" : "Name it in your message"} onClick={() => write({ message, extra: e.id, tag: nameOf(e), as: "reference" })} />
                   </>}
-                  {onShare && editor && e.tag && !e.partial && e.images.length === 1 && !e.numbers && <IconButton icon="edit" size={15} label={editor.label} title={editor.hint} onClick={() => editor.edit(e.tag!)} />}
+                  {onShare && editor && e.tag && !e.partial && e.images.length === 1 && !e.numbers && <IconButton icon="edit" size={15} label={editor.label} title={editor.hint} onClick={() => editor.edit(nameOf(e))} />}
                   {onShare && may && e.images.length > 0 && <DeletePicture message={message} extra={e} />}
                 </div>
               )}

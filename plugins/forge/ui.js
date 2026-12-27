@@ -134,11 +134,22 @@ export function sized([w, h], quality, list, listed) {
   return [w, h].map((side) => Math.min(4096, Math.max(64, Math.round((side * by) / step) * step)));
 }
 
-/** The size of a changed picture: the shape of the old one, as large as that is or as the quality says. plugin.py does the same. */
+const SOURCE = "source";
+/** The size of a changed picture: the shape of the old one, at about 1.05 megapixels or as the quality says. With "source" it stays as large as it is. plugin.py does the same. */
 export function editSize(w, h, megapixels) {
-  const area = (w * h) / 1e6, by = Math.sqrt((megapixels || Math.min(1.65, Math.max(0.5, area))) / area);
+  const by = Math.min(megapixels === SOURCE ? 1 : Math.sqrt((megapixels || 1.05) / ((w * h) / 1e6)), 4096 / Math.max(w, h));
   return [w, h].map((side) => Math.min(4096, Math.max(64, Math.floor((side * by) / 16 + 0.5) * 16)));
 }
+
+/** The id of the preset a block names. The model writes its name, the tools of the plugin its id. */
+export const presetNamed = (presets, said) => {
+  const plain = (text) => String(text ?? "").trim().replace(/^["'“”]+|["'“”]+$/g, "").toLowerCase(), wanted = plain(said);
+  if (!wanted) return null;
+  const exact = presets.find((p) => p.id === String(said).trim()) ?? presets.find((p) => plain(p.name) === wanted);
+  // “Klein 4B” is enough for “Flux: Klein 4B”, as long as no other one fits too.
+  const near = presets.filter((p) => plain(p.name) && (plain(p.name).includes(wanted) || wanted.includes(plain(p.name))));
+  return exact?.id ?? (near.length === 1 ? near[0].id : null);
+};
 
 /** Whether a preset can change a picture that is there. */
 export const canEdit = (preset) => preset?.edit === true;
@@ -359,9 +370,10 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const results = block.results(title), used = results.at(-1)?.data?.Preset, by = (name) => able.find((p) => p.name === name)?.id;
     let last = null;
     try { last = localStorage.getItem(LAST_EDIT); } catch { /* Then without. */ }
-    const pick = [saved, props.preset, by(used), block.settings.default_edit, by(found[0]?.data?.Preset), last].find((id) => id && able.some((p) => p.id === id)) ?? able[0]?.id ?? "";
+    const wanted = presetNamed(able, props.preset);
+    const pick = [saved, wanted, by(used), block.settings.default_edit, by(found[0]?.data?.Preset), last].find((id) => id && able.some((p) => p.id === id)) ?? able[0]?.id ?? "";
     const preset = able.find((p) => p.id === pick), list = sizesFor(preset?.kind, block.settings.sizes);
-    const qualities = (list?.qualities ?? []).filter((q) => q.label && q.megapixels), better = qualities.find((q) => q.label === quality);
+    const qualities = (list?.qualities ?? []).filter((q) => q.label && q.megapixels), better = quality === `auto:${SOURCE}` ? { megapixels: SOURCE } : qualities.find((q) => q.label === quality);
     const size = real && editSize(...real, better?.megapixels), suffix = preset?.edit_suffix?.trim();
     const steps = preset?.edit_steps ?? preset?.steps ?? block.settings.steps, cfg = preset?.edit_cfg ?? preset?.cfg ?? block.settings.cfg;
     const off = block.live || sent || !preset || !text.trim() || !found.length || found.some((p) => !p.one);
@@ -403,10 +415,12 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
           h("label", { className: "forge-say" }, h("span", null, "What to change"),
             h("textarea", { rows: 3, value: text, disabled: block.live, "aria-label": `Instruction for ${title}`, placeholder: "Change the car's red paint to deep metallic blue.\nKeep everything else as it is.", onChange: (e) => setOwn(e.target.value) }),
             suffix ? h("small", { title: "From the preset. It goes on a line of its own after the instruction." }, suffix) : preset?.kind === "Anima" && h("small", null, "Anima usually needs an edit LoRA. Enter it in the preset, under Edit."))),
+        able.length > 0 && props.preset && !wanted && !block.live && h("p", { className: "hint", role: "status" }, `There is no preset “${String(props.preset).slice(0, 80)}” that can edit, so this takes “${preset?.name}”.`),
         able.length === 0 ? h("p", { className: "hint", role: "status" }, "No preset can edit yet. Turn on “Supports edit” in a preset for Anima or Flux.2 Klein, in the settings of Forge.") : h(React.Fragment, null,
           h("div", { className: "forge-fields" },
-            h("label", { title: "The shape stays that of the picture. More pixels take longer and need more memory." }, "Quality", h("select", { "aria-label": `Quality for ${title}`, value: better?.label ?? "", disabled: block.live, onChange: (e) => setQuality(e.target.value) },
-              h("option", { value: "" }, `As the picture${real ? `, ${editSize(...real).join(" × ")}` : ""}`), qualities.map((q) => h("option", { key: q.id, value: q.label }, `${q.label}${real ? `, ${editSize(...real, q.megapixels).join(" × ")}` : ""}`)))),
+            h("label", { title: "The shape stays that of the picture. Match Aspect Ratio makes it about 1.05 megapixels, Match Source keeps its size. More pixels take longer and need more memory." }, "Quality", h("select", { "aria-label": `Quality for ${title}`, value: better ? quality : "", disabled: block.live, onChange: (e) => setQuality(e.target.value) },
+              h("option", { value: "" }, `Auto (Match Aspect Ratio)${real ? `, ${editSize(...real).join(" × ")}` : ""}`),
+              h("option", { value: `auto:${SOURCE}` }, `Auto (Match Source)${real ? `, ${editSize(...real, SOURCE).join(" × ")}` : ""}`), qualities.map((q) => h("option", { key: q.id, value: q.label }, `${q.label}${real ? `, ${editSize(...real, q.megapixels).join(" × ")}` : ""}`)))),
             h("span", { className: "forge-seed" }, h("label", { title: "Another seed gives another try at the same change." }, "Seed", h("input", { type: "text", inputMode: "numeric", "aria-label": `Seed for ${title}`, placeholder: "random", value: seed, disabled: block.live,
               onChange: (e) => { const typed = e.target.value.replace(/\D/g, "").slice(0, 10); setSeed(typed && String(Math.min(Number(typed), 4294967295))); } })),
               seed !== "" ? h(IconButton, { icon: "close", size: 13, label: "Back to a random seed", onClick: () => setSeed("") }) : lastSeed !== undefined && h(IconButton, { icon: "lock", size: 13, label: `Keep the last seed (${lastSeed})`, onClick: () => setSeed(String(lastSeed)) })),
@@ -426,7 +440,8 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const known = (id) => id === "" || presets.some((p) => p.id === id);
     // A card shows what it was made with, whatever is picked further down later.
     const used = block.results(title).at(-1)?.data?.Preset, own = presets.find((p) => p.name === used)?.id ?? null;
-    const pick = [saved, wanted || null, own, block.settings.default_preset || null, lastPick()].find((id) => id !== null && known(id)) ?? presets[0]?.id ?? "";
+    const named = presetNamed(presets, wanted);
+    const pick = [saved, named, own, block.settings.default_preset || null, lastPick()].find((id) => id !== null && known(id)) ?? presets[0]?.id ?? "";
     const preset = settled(presets.find((p) => p.id === pick), block.fields.find((f) => f.key === "presets"));
     // By their names, so that they stay when a preset for another type of model is picked.
     const [size, setSize] = useSaved(`${title}: size`, ""), [quality, setQuality] = useSaved(`${title}: quality`, "");
@@ -498,6 +513,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         presets.length > 0 && h("select", { "aria-label": `Preset for ${title}`, title: "Preset", value: pick, disabled: block.live, onChange: (e) => { setSaved(e.target.value); try { localStorage.setItem(LAST, e.target.value); } catch { /* Then only here. */ } } },
           presets.map((p) => h("option", { key: p.id, value: p.id }, p.name)), h("option", { value: "" }, "No preset")),
         h(Go, { actions: block.actions.filter((a) => !a.for), off: block.live || sent || !text.trim(), go })),
+      wanted && !named && !block.live && h("p", { className: "hint", role: "status" }, `There is no preset “${String(wanted).slice(0, 80)}”, so this takes ${preset ? `“${preset.name}”` : "none"}.`),
       h("p", { className: "forge-state" }, facts({ ...preset, ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies, ...over }, block.settings).map(([of, text]) => h("span", { key: text, className: of }, text)), deaf && h("em", null, "At CFG 1, what to keep out does nothing")),
       made);
   }

@@ -815,7 +815,7 @@ class Api:
             library.adopt(c, self.config.library_dir, self.config.media_dir, files, chat_id)
             files = library.shortened(c, files, chat_id)
         asked = store.add_message(c, chat_id, parent, "user", [*parts, *tags.parts(c, chat_id, text), *files, *([{"type": "text", "text": text}] if text.strip() else [])])
-        store.auto_title(c, chat_id, tags.readable(text, tags.titles([asked])) if text.strip() else files[0]["name"] or "Image")
+        store.auto_title(c, chat_id, tags.readable(re.sub(r"^/\w+:\w+\s+(?=\S)", "", text), tags.titles([asked])) if text.strip() else files[0]["name"] or "Image")
         return store.add_message(c, chat_id, asked["id"], "assistant", [], status="streaming")
 
     # --- the queue --------------------------------------------------------

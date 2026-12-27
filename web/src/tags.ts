@@ -15,8 +15,14 @@ export const madeIn = (messages: Message[]): Made[] =>
 
 export const MadeContext = createContext<{ all: Made[]; go: (made: Made) => void }>({ all: [], go: () => {} });
 
+/** `forge:fox-2.1` is the first picture of the second run. The number stays when others are deleted. What the user attached has no runs. */
+const numbered = (m: { tag?: string; numbers?: number[] }, i: number) => (/^(img|lib|kb):/.test(m.tag ?? "") ? m.tag! : `${m.tag}.${m.numbers?.[i] ?? i + 1}`);
+
 /** Each picture of a result with the id it has alone. */
-export const picturesIn = (m: Made): { tag: string; url: string }[] => m.images.map((url, i) => ({ url, tag: m.images.length > 1 || m.numbers ? `${m.tag}.${m.numbers?.[i] ?? i + 1}` : m.tag }));
+export const picturesIn = (m: Made): { tag: string; url: string }[] => m.images.map((url, i) => ({ url, tag: numbered(m, i) }));
+
+/** What a button writes for a result: the one picture by its own id, or the run where it has several. One that is not finished yet is the run. */
+export const nameOf = (m: { tag?: string; images: string[]; numbers?: number[] }): string => (m.images.length === 1 ? numbered(m, 0) : m.tag ?? "");
 
 /** The one behind an address, for what only knows the image. */
 export function byUrl(all: Made[], src: string): { made: Made; tag: string } | undefined {
@@ -32,7 +38,7 @@ export function findMade(all: Made[], id: string): Made | undefined {
   const [, whole, number] = id.toLowerCase().match(/^(.*?)(?:\.(\d+))?$/)!;
   const made = all.find((m) => m.tag === whole);
   if (!made || !number || made.status === "running") return made;
-  const one = made.numbers ? made.images[made.numbers.indexOf(Number(number))] : made.images.length > 1 ? made.images[Number(number) - 1] : undefined;
+  const one = made.numbers ? made.images[made.numbers.indexOf(Number(number))] : made.images[Number(number) - 1];
   return one ? { ...made, images: [one] } : undefined;
 }
 
@@ -66,19 +72,20 @@ export function readTag(text: string, cursor: number, all: Made[], named: Named[
   if (!word || /^[\p{L}\p{N}_:./-]/u.test(text.slice(cursor))) return null;
   const wanted = word[1].toLowerCase(), from = cursor - word[1].length - 1;
   const [prefix, rest] = wanted.includes(":") ? [wanted.slice(0, wanted.indexOf(":")).replace(/^image$/, "img"), wanted.slice(wanted.indexOf(":") + 1)] : ["", wanted];
-  const made = KINDS[prefix] ? [] : all.filter((m) => {
-    const [kind, name] = m.tag.split(":");
-    if (prefix) return kind === prefix && (name.includes(rest) || m.label.toLowerCase().includes(rest)) && name !== rest;
-    return !rest || kind.startsWith(rest) || name.includes(rest) || m.label.toLowerCase().includes(rest);
-  }).reverse().slice(0, prefix ? 12 : 8);
+  // Each picture by itself. One that is still being made has only the id of its run.
+  const made = (KINDS[prefix] ? [] : [...all].reverse()).flatMap((m) => (m.images.length ? picturesIn(m) : [{ tag: m.tag, url: null }]).map((p) => ({ ...p, made: m }))).filter(({ tag, made: { label } }) => {
+    const [kind, name] = tag.split(":");
+    if (prefix) return kind === prefix && (name.includes(rest) || label.toLowerCase().includes(rest)) && name !== rest;
+    return !rest || kind.startsWith(rest) || name.includes(rest) || label.toLowerCase().includes(rest);
+  }).slice(0, prefix ? 12 : 8);
   // "#12" is a number far more often than a file.
   const mine = prefix ? KINDS[prefix] : /^\d+$/.test(rest) ? undefined : "any";
   const starts = (i: Named) => Number(i.name.toLowerCase().startsWith(rest));
-  const shown = new Set<string | null>(made.flatMap((m) => m.images)); // Its file in the Library is the same picture.
+  const shown = new Set<string | null>(made.map((m) => m.url)); // Its file in the Library is the same picture.
   const files = !mine ? [] : named.filter((i) => !(i.url && shown.has(i.url)) && (mine !== "kb" || i.base) && (!rest || i.path.toLowerCase().includes(rest) || (!prefix && ["lib", "kb"].some((k) => k.startsWith(rest) && (k === "lib" || i.base)))) && i.name.toLowerCase() !== rest)
     .sort((a, b) => starts(b) - starts(a) || (mine === "kb" ? Number(b.kind === "folder") - Number(a.kind === "folder") : 0) || b.updated_at - a.updated_at);
   const items: Choice[] = [
-    ...made.map((m) => ({ key: m.extra, tag: m.tag, label: m.label, note: `${m.partial ? "Not finished · " : ""}#${m.tag}`, image: m.images[0] ?? null, icon: "picture" as const })),
+    ...made.map(({ tag, url, made: m }) => ({ key: tag, tag, label: m.label, note: `${m.partial ? "Not finished · " : ""}#${tag}`, image: url, icon: "picture" as const })),
     ...files.slice(0, 12 - made.length).map((i) => ({ key: i.id, tag: `${KINDS[prefix] ?? (i.base ? "kb" : "lib")}:${i.name}`, label: i.name, note: i.base ? (i.kind === "folder" ? "Knowledge Base" : "In a Knowledge Base") : i.kind === "folder" ? "Folder" : i.path.split("/").slice(0, -1).join("/") || "Library", image: i.url, icon: (i.kind === "folder" ? (i.base ? "book" : "folder") : i.kind === "image" ? "picture" : "text") as IconName })),
   ];
   return items.length ? { from, items } : null;

@@ -1,3 +1,4 @@
+import { nameOf } from "./tags";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { Again, DeletePicture, Running, useTellDone } from "./Extras";
@@ -74,8 +75,8 @@ export function MadeView({ chat, workspace, path, onGoTo, onEdit, onUse }: { /**
               <span className="made-tools">
               {onEdit && e.tag && !e.partial && e.images.length === 1 && <IconButton icon="edit" size={14} label={`Edit ${e.label}`} onClick={() => onEdit(e.chat_id, e.images[0], e.message)} />}
               {onUse && here && e.tag && e.images.length > 0 && <>
-                <IconButton icon="clip" size={14} label={`Attach ${e.label} to your message`} onClick={() => onUse({ message: e.message, extra: e.id, tag: e.tag!, as: "image" })} />
-                <IconButton icon="hash" size={14} label={`Name it in your message\n#${e.tag}`} aria-label={`Name ${e.label} in your message`} onClick={() => onUse({ message: e.message, extra: e.id, tag: e.tag!, as: "reference" })} />
+                <IconButton icon="clip" size={14} label={`Attach ${e.label} to your message`} onClick={() => onUse({ message: e.message, extra: e.id, tag: nameOf(e), as: "image" })} />
+                <IconButton icon="hash" size={14} label={`Name it in your message\n#${nameOf(e)}`} aria-label={`Name ${e.label} in your message`} onClick={() => onUse({ message: e.message, extra: e.id, tag: nameOf(e), as: "reference" })} />
               </>}
               {here && <IconButton icon="right" size={14} label={`Go to the reply with ${e.label}`} onClick={() => onGoTo(e.chat_id, e.message)} />}
               {e.images.length > 0 && <DeletePicture message={e.message} extra={e} onGone={() => gone(e.id)} />}
