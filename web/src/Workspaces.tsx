@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { Area, Input } from "./fields";
 import { Flags } from "./Access";
 import { atLeast, useMe, WorkspacePassword } from "./Users";
 import { Icon } from "./icons";
 import { MountDialog } from "./MountDialog";
+import { inShared, ROOT } from "./LibraryView";
 import { OwnLook } from "./LookPlace";
 import { ModelPicker } from "./ModelPicker";
 import type { Model, Mount, PluginList, Usual, Workspace } from "./types";
@@ -52,6 +53,13 @@ export function WorkspaceDialog({ workspace, general, models, plugins, onLook, o
   const attempt = (method: string, path: string, body?: unknown) =>
     api<{ workspaces: Workspace[] }>(method, path, body).then((r) => { onWorkspaces(r.workspaces); setError(""); return ""; }, (e: Error) => e.message);
   const now = (method: string, path: string, body?: unknown) => void attempt(method, path, body).then(setError);
+  const [shared, setShared] = useState<string[]>([]); // The Knowledge Bases in "All workspaces".
+  const reads = own && !!workspace.shared_library && !workspace.locked;
+  useEffect(() => {
+    if (!reads) return setShared([]);
+    void api<{ knowledge: { path: string }[] }>("GET", `/library?workspace=${workspace.id}`).then((l) => setShared(l.knowledge.map((b) => b.path).filter(inShared)), () => {});
+  }, [reads, workspace.id]);
+  const off = workspace.knowledge_off ?? [], isOff = (path: string) => off.some((p) => p.toLowerCase() === path.toLowerCase());
   const usual = (defaults: Usual) => now("PATCH", `/workspaces/${workspace.id}`, { defaults });
   return (
     <Dialog title="Workspace" className="workspace-dialog" wide onClose={onClose}>
@@ -91,8 +99,10 @@ export function WorkspaceDialog({ workspace, general, models, plugins, onLook, o
             </select></Field>;
         }))}
       </Group>
-      {own && <Group title="Library" icon="library">
+      {own && <Group title="Library" icon="library" about="What this workspace has of the folder that all your workspaces share.">
         <Switch label="All workspaces" hint="The folder that you have in each of your workspaces, with its Knowledge Bases. Turned off, neither you nor the model has it here." checked={!!workspace.shared_library} onChange={(shared_library) => now("PATCH", `/workspaces/${workspace.id}`, { shared_library })} />
+        {shared.map((path) => <Switch key={path} label={path.slice(ROOT.length + 1)} hint="A Knowledge Base there. Turned off, the chats of this workspace do not use it." checked={!isOff(path)}
+          onChange={(on) => now("PATCH", `/workspaces/${workspace.id}`, { knowledge_off: on ? off.filter((p) => p.toLowerCase() !== path.toLowerCase()) : [...off, path] })} />)}
       </Group>}
       <Group title="Appearance" icon="palette" about="How this workspace looks for you. Others who use it have their own.">
         <OwnLook />
@@ -100,8 +110,9 @@ export function WorkspaceDialog({ workspace, general, models, plugins, onLook, o
       </Group>
       {own && <WorkspacePassword workspace={workspace} onSaved={() => now("GET", "/workspaces")} />}
       {workspace.id !== FIRST && own && <footer><button type="button" className="danger" onClick={() => onConfirm({
-        title: `Remove ${workspace.name}?`, action: "Remove", text: "Its chats are kept and move to the first workspace. Nothing in its mounts on this computer changes.",
-        run: () => void attempt("DELETE", `/workspaces/${workspace.id}`).then((problem) => (problem ? setError(problem) : onRemoved())),
+        title: `Remove ${workspace.name}?`, action: "Remove", text: "Its chats and its Library are kept and move to the first workspace. Nothing in its mounts on this computer changes.",
+        check: { label: `Put its Library into ${ROOT} instead`, hint: `In a folder ${workspace.name}, there in each of your workspaces.` },
+        run: (share) => void attempt("DELETE", `/workspaces/${workspace.id}`, share ? { library: "shared" } : {}).then((problem) => (problem ? setError(problem) : onRemoved())),
       })}>Remove this workspace</button></footer>}
       {adding && <MountDialog workspace={workspace} onDone={onWorkspaces} onClose={() => setAdding(false)} />}
     </Dialog>

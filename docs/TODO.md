@@ -439,13 +439,6 @@ Today the model alone writes the plan (`server/plan.py`), the user only sees it 
 Sources: [Claude Code](https://code.claude.com/docs/en/goal), [Codex](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex), [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/goals/),
 [opencode-goal](https://github.com/mirsella/opencode-goal), [@beremaran/opencode-goal](https://socket.dev/npm/package/@beremaran/opencode-goal), [Cline](https://docs.cline.bot/resources/deprecations).
 
-### 8y. "All workspaces": a part of the Library that all workspaces share (built on 27 Dec 2026)
-How it works is in ARCHITECTURE.md. Left:
-- [ ] "Copy to All workspaces", beside moving it there.
-- [ ] A question when a folder with the same name is there already: merge, rename or cancel. Today folders are merged, and a file with the same name stops it.
-- [ ] A workspace can turn off single Knowledge Bases of it. Today it is all or nothing, and each chat can turn off single ones.
-- [ ] Before a workspace is deleted, offer to move things of its Library there.
-
 ### 8za. Whole files in the chat, word for word (built on 27 Dec 2026)
 See ARCHITECTURE.md "Whole files". Left:
 - [ ] Try it on the real model with 80,000 tokens and a word hidden at the end, when the graphics card is free.

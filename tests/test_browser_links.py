@@ -177,6 +177,7 @@ def test_a_random_password_and_a_link_that_has_it(page, client, tmp_path):
         row.get_by_role("button", name="Copy password").click()
         expect(row.get_by_role("button", name="Copied")).to_be_visible()
         assert clip() == password
+        expect(row.get_by_role("button", name="Copy password")).to_be_visible()  # Else both say "Copied".
         row.get_by_role("button", name="Copy link with password").click()
         expect(row.get_by_role("button", name="Copied")).to_be_visible()
         links.append((clip(), password))

@@ -7,6 +7,7 @@ folders and an index of the sections, and offers `search` and `open` to the mode
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import sqlite3
 from collections import Counter
@@ -106,7 +107,8 @@ def of(path: str, among: list[dict[str, Any]]) -> dict[str, Any] | None:
 
 
 def for_chat(c: Conn, chat: dict[str, Any]) -> list[dict[str, Any]]:
-    off = {p.lower() for p in chat["overrides"].get("knowledge_off", [])}
+    place = c.execute("SELECT knowledge_off FROM workspaces WHERE id = ?", (chat["workspace_id"],)).fetchone()
+    off = {p.lower() for p in [*chat["overrides"].get("knowledge_off", []), *json.loads(place and place["knowledge_off"] or "[]")]}
     return [b for b in bases(c) if b["path"].lower() not in off]
 
 

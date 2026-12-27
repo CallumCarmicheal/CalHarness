@@ -103,6 +103,16 @@ def change(c: Conn, id: str, body: dict[str, Any]) -> None:
         c.execute("UPDATE workspaces SET defaults = ? WHERE id = ?", (_defaults(body["defaults"]), id))
     if "shared_library" in body:
         c.execute("UPDATE workspaces SET shared_library = ? WHERE id = ?", (int(body["shared_library"] is True), id))
+    if "knowledge_off" in body:
+        c.execute("UPDATE workspaces SET knowledge_off = ? WHERE id = ?", (_off(body["knowledge_off"]), id))
+
+
+def _off(value: Any) -> str | None:
+    """Knowledge Bases of "All workspaces" that are not for this one."""
+    if not isinstance(value, list) or len(value) > 1000:
+        raise Invalid("knowledge_off is a list of folders")
+    paths = list(dict.fromkeys(p for p in map(library.clean_path, value) if library.in_shared(p)))
+    return json.dumps(paths, ensure_ascii=False) if paths else None
 
 
 def _defaults(value: Any) -> str | None:
@@ -118,15 +128,23 @@ def _defaults(value: Any) -> str | None:
     return json.dumps(out, ensure_ascii=False) if out else None
 
 
-def remove(c: Conn, id: str) -> None:
-    """Its chats and its Library go to the first workspace of its owner. Nothing on the disk changes."""
-    owner = _get(c, "workspaces", id)["user_id"]
+def remove(c: Conn, id: str, share: bool = False) -> None:
+    """Its chats and its Library go to the first workspace of its owner. `share`: the Library goes to a folder in "All workspaces" instead. Nothing on the disk changes."""
+    place = _get(c, "workspaces", id)
+    owner = place["user_id"]
     first = c.execute("SELECT id FROM workspaces WHERE user_id = ? ORDER BY position, created_at LIMIT 1", (owner,)).fetchone()["id"]
     if id in (FIRST, first):
         raise Invalid("This workspace is where chats go when another one is removed, so it stays")
     c.execute("UPDATE chats SET workspace_id = ?, mount_id = NULL, folder_id = NULL WHERE workspace_id = ?", (first, id))
     with library.on(c, id, shared=False):
-        library.transfer(c, first, everything=True)
+        if share:
+            shelf = library.shelf_of(owner)
+            name = f"{library.ROOT}/{library.plain(place['name']) or 'Workspace'}"
+            with library.on(c, shelf):
+                name = library.free_folder(c, name)
+            library.transfer(c, shelf, everything=True, into=name)
+        else:
+            library.transfer(c, first, everything=True)
     for table, column in (("mounts", "workspace_id"), ("folders", "workspace_id"), ("library_order", "workspace_id"), ("workspaces", "id")):
         c.execute(f"DELETE FROM {table} WHERE {column} = ?", (id,))
 
@@ -484,6 +502,21 @@ class WorkspacesApi:
             return await self._all()
         return handle
 
+    async def change(self, request: Request) -> Response:
+        body, id, who = await self.body_of(request), request.path_params["id"], users.current()
+
+        def work(c):
+            if {"shared_library", "knowledge_off"} & body.keys():  # Of the Library, which only its owner has.
+                users.Access(c, who).need("workspace", id, users.OWN)
+            change(c, id, body)
+
+        await self.db.run(work)
+        return await self._all()
+
+    async def remove(self, request: Request) -> Response:
+        await self.db.run(remove, request.path_params["id"], (await self.body_of(request)).get("library") == "shared")
+        return await self._all()
+
     def _remove(self, work):
         async def handle(request: Request) -> Response:
             await self.db.run(work, request.path_params["id"])
@@ -493,7 +526,7 @@ class WorkspacesApi:
     def routes(self) -> list[Route]:
         return [
             Route("/api/workspaces", self.all), Route("/api/workspaces", self.add, methods=["POST"]),
-            Route("/api/workspaces/{id}", self._change(change), methods=["PATCH"]), Route("/api/workspaces/{id}", self._remove(remove), methods=["DELETE"]),
+            Route("/api/workspaces/{id}", self.change, methods=["PATCH"]), Route("/api/workspaces/{id}", self.remove, methods=["DELETE"]),
             Route("/api/workspaces/{id}/mounts", self.add_mount, methods=["POST"]), Route("/api/workspaces/{id}/folders", self.add_folder, methods=["POST"]),
             Route("/api/mounts/{id}", self._change(change_mount), methods=["PATCH"]), Route("/api/mounts/{id}", self._remove(unmount), methods=["DELETE"]),
             Route("/api/mounts/{id}/open", self.open, methods=["POST"]), Route("/api/browse", self.browse),

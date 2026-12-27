@@ -342,12 +342,15 @@ def describe(c: Conn, item: str, about: Any) -> dict[str, Any]:
     return find(c, old["id"])
 
 
-def move(c: Conn, item: str, to: str) -> dict[str, Any]:
+def move(c: Conn, item: str, to: str, number: bool = False) -> dict[str, Any]:
+    """`number`: a name that is taken gets a number."""
     old, into = find(c, item), isinstance(to, str) and to.rstrip().endswith(("/", "\\"))
     path = clean_path(to, empty=into)
     if into or path.lower() in {f.lower() for f in folders(c)}:
         path = "/".join(p for p in (path, PurePosixPath(old["path"]).name) if p)
     path = may(c, clean_path(path))
+    if number:
+        path = _free(c, path, old["id"])
     if _taken(c, path, old["id"]):
         raise Invalid(f"There is already something called {path}")
     c.execute("UPDATE library_items SET path = ?1, workspace_id = spot(?1) WHERE id = ?2", (path, old["id"]))
@@ -375,7 +378,54 @@ def known_folder(c: Conn, path: str) -> str:
     return found
 
 
-def move_folder(c: Conn, path: str, to: str) -> str:
+def free_folder(c: Conn, path: str) -> str:
+    """This name for a folder, or with a number when there is one already."""
+    path = may(c, clean_path(path))
+    there, n, tried = {f.lower() for f in folders(c)}, 2, path
+    while tried.lower() in there or _taken(c, tried):
+        tried, n = f"{path} ({n})", n + 1
+    return tried
+
+
+def copy(c: Conn, files: Path, to: str, *, item: str = "", folder: str = "") -> int:
+    """New items with the newest version of each. A name that is taken gets a number, so nothing that is there changes."""
+    to = may(c, clean_path(to))
+    if item:
+        todo = [(find(c, item), to)]
+    else:
+        folder = may(c, known_folder(c, folder))
+        if in_folder(to, folder):
+            raise Invalid("A folder cannot be copied into itself")
+        todo = [(i, to + i["path"][len(folder):]) for i in listed(c, folder)]
+        where, values = _below(folder)
+        for row in c.execute(f"SELECT path FROM library_folders WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, folder)).fetchall():
+            make_folder(c, to + row["path"][len(folder):])
+        for row in c.execute(f"SELECT * FROM knowledge WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, folder)).fetchall():
+            c.execute("INSERT OR IGNORE INTO knowledge(workspace_id, path, about, listed, created_at) VALUES (spot(?1), ?1, ?2, ?3, ?4)", (to + row["path"][len(folder):], row["about"], row["listed"], now()))
+    for old, path in todo:
+        new = add(c, files, path, text=read(files, old["version"]) if old["kind"] == "text" else None, media=old["url"].removeprefix("/api/media/") if old["url"] else None, size=old["size"], about=old["about"], origin=old["origin"])
+        # Not its chat: that may be in a workspace with a password, and what a chat takes along when it is deleted is only its own.
+        c.execute("UPDATE library_items SET (summary, tags, made, always) = (SELECT summary, tags, made, always FROM library_items WHERE id = ?), summary_of = ? WHERE id = ?",
+                  (old["id"], new["version"] if old["summary_of"] == old["version"] else None, new["id"]))
+    return len(todo)
+
+
+def in_folder(path: str, folder: str) -> bool:
+    """Whether it is this folder, or somewhere in it."""
+    return (path + "/").lower().startswith((folder + "/").lower())
+
+
+def _still_off(c: Conn, old: str, new: str) -> None:
+    """A Knowledge Base that a workspace does not use stays off under its new name."""
+    for w in c.execute("SELECT id, knowledge_off FROM workspaces WHERE knowledge_off IS NOT NULL AND user_id = ?", (owner_of(c, c.shared),)).fetchall():
+        paths = json.loads(w["knowledge_off"])
+        after = [new + p[len(old):] if in_folder(p, old) else p for p in paths]
+        if (after := [p for p in after if in_shared(p)]) != paths:  # In a workspace of its own it is used again.
+            c.execute("UPDATE workspaces SET knowledge_off = ? WHERE id = ?", (json.dumps(after, ensure_ascii=False) if after else None, w["id"]))
+
+
+def move_folder(c: Conn, path: str, to: str, merge: bool = False) -> str:
+    """`merge`: when both folders have a file of the same name, the one that comes gets a number. Else that is refused."""
     path, to = may(c, known_folder(c, path)), clean_path(to)
     may(c, to)
     if (to + "/").lower().startswith((path + "/").lower()) and to.lower() != path.lower():
@@ -384,10 +434,11 @@ def move_folder(c: Conn, path: str, to: str) -> str:
     ids = {id for id, _ in moved}
     for _, new in moved:
         row = c.execute("SELECT id FROM library_items WHERE on_shelf(workspace_id) AND path = ? COLLATE NOCASE AND deleted_at IS NULL", (new,)).fetchone()
-        if row and row["id"] not in ids:
+        if row and row["id"] not in ids and not merge:
             raise Invalid(f"There is already something called {new}")
     clean_path(max((new for _, new in moved), key=len, default=to))
     for id, new in moved:
+        new = _free(c, new, id) if merge else new
         c.execute("UPDATE library_items SET path = ?1, workspace_id = spot(?1) WHERE id = ?2", (new, id))
     _moved_in_order(c, path, to)
     for row in c.execute("SELECT DISTINCT folder FROM library_order WHERE on_shelf(workspace_id)").fetchall():
@@ -400,7 +451,10 @@ def move_folder(c: Conn, path: str, to: str) -> str:
         c.execute("DELETE FROM library_folders WHERE workspace_id = spot(path) AND path = ?", (row["path"],))
         c.execute("INSERT OR IGNORE INTO library_folders(workspace_id, path) VALUES (spot(?1), ?1)", (to + row["path"][len(path):],))
     for row in c.execute(f"SELECT path FROM knowledge WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, path)).fetchall():
-        c.execute("UPDATE OR REPLACE knowledge SET path = ?1, workspace_id = spot(?1) WHERE workspace_id = spot(path) AND path = ?2", (to + row["path"][len(path):], row["path"]))
+        if not c.execute("UPDATE OR IGNORE knowledge SET path = ?1, workspace_id = spot(?1) WHERE workspace_id = spot(path) AND path = ?2", (to + row["path"][len(path):], row["path"])).rowcount:
+            c.execute("DELETE FROM knowledge WHERE workspace_id = spot(path) AND path = ?", (row["path"],))  # The one that was there keeps what it says.
+    if in_shared(path):
+        _still_off(c, path, to)
     return to
 
 
@@ -434,25 +488,36 @@ def restore_folder(c: Conn, path: str = "") -> int:
     return len(gone)
 
 
-def transfer(c: Conn, to: str, *, item: str = "", folder: str = "", everything: bool = False) -> int:
+def transfer(c: Conn, to: str, *, item: str = "", folder: str = "", everything: bool = False, into: str = "", number: bool = False) -> int:
     """Puts an item, a folder or all there is into the Library of another workspace. Names that are taken there get a number.
-    What was in ROOT is not there any more, so its path begins after that."""
+    What was in ROOT is not there any more, so its path begins after that.
+    `into`: everything goes into this folder there. `number`: a folder whose name is taken there gets a number, and is not merged with the other one."""
     skip = len(ROOT) + 1 if in_shared(find(c, item)["path"] if item else folder) else 0
     if to == c.shelf and not skip:
         raise Invalid("It is there already")
+    before = ""  # In front of what is left of each path.
     if item:
         items, folder = [find(c, item)], ""
     else:
         folder = folder if everything else may(c, known_folder(c, folder))
         items = listed(c, folder) + (listed(c, deleted=True) if everything else [])
+        if into or number:
+            with on(c, to):
+                if into and items:
+                    _give_ids(c, into, itself=True)
+                before, skip = f"{into}/" if into else free_folder(c, folder[skip:]), 0 if into else len(folder)
+        if in_shared(folder) and not everything:
+            _still_off(c, folder, "")
+        clean_path(max((before + i["path"][skip:] for i in items), key=len, default="x"))
         where, values = _below(folder)
-        c.execute(f"UPDATE library_places SET workspace_id = ?, path = substr(path, ?) WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (to, skip + 1, *values, folder))
+        c.execute(f"UPDATE library_places SET workspace_id = ?, path = ? || substr(path, ?) WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (to, before, skip + 1, *values, folder))
         for table in ("library_folders", "knowledge"):
-            c.execute(f"UPDATE OR IGNORE {table} SET workspace_id = ?, path = substr(path, ?) WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (to, skip + 1, *values, folder))
+            c.execute(f"UPDATE OR IGNORE {table} SET workspace_id = ?, path = ? || substr(path, ?) WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (to, before, skip + 1, *values, folder))
             c.execute(f"DELETE FROM {table} WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, folder))
     for one in items:
         with on(c, to):
-            path = one["path"][skip:] if one["deleted_at"] else _free(c, one["path"][skip:])
+            path = before + one["path"][skip:]
+            path = path if one["deleted_at"] else _free(c, path)
             _give_ids(c, path)
         c.execute("UPDATE library_items SET workspace_id = ?, path = ? WHERE id = ?", (to, path, one["id"]))
     return len(items)
@@ -498,7 +563,7 @@ def adopt(c: Conn, folder: Path, media_dir: Path, parts: list[dict[str, Any]], c
         _adopt(c, folder, media_dir, parts, chat_id)
 
 
-def _name(text: Any) -> str:
+def plain(text: Any) -> str:
     """A name is any text. In the Library, a slash would make folders of it."""
     return " ".join(re.sub(r"[/\\\x00-\x1f]", " ", str(text or "")).split()).strip(".")[:200]
 
@@ -548,7 +613,7 @@ def file_made(c: Conn, folder: Path, media_dir: Path, chat_id: str, extra: dict[
         for url in extra["images"]:
             path = media_dir / url.removeprefix("/api/media/")
             if path.is_file() and not _with_picture(c, path.name):
-                name = (_name(extra.get("label")) or "Picture") + (" (not finished)" if extra.get("partial") else "")
+                name = (plain(extra.get("label")) or "Picture") + (" (not finished)" if extra.get("partial") else "")
                 item = add(c, folder, f"{(extra.get('plugin') or 'generated').capitalize()}/{name}{path.suffix}", media=path.name, size=path.stat().st_size, chat_id=chat_id)
                 # One that was stopped halfway is not worth describing.
                 c.execute("UPDATE library_items SET made = ?, summary_of = ? WHERE id = ?", (_facts(extra, prompt), item["version"] if extra.get("partial") else None, item["id"]))
@@ -560,7 +625,7 @@ def drop_prompts(c: Conn) -> None:
     for row in c.execute("SELECT id, chat_id, path, about, made FROM library_items WHERE made IS NOT NULL AND summary = ''").fetchall():
         made, about = json.loads(row["made"]), row["about"]
         name = PurePosixPath(row["path"]).stem
-        known = {_about(x) for x in (made.get("prompt"), made.get("label"), _name(made.get("label")), name, f"{_name(made.get('label'))} (not finished)", *(made.get("data") or {}).values()) if x}
+        known = {_about(x) for x in (made.get("prompt"), made.get("label"), plain(made.get("label")), name, f"{plain(made.get('label'))} (not finished)", *(made.get("data") or {}).values()) if x}
         if about and about not in known and not made.get("prompt") and row["chat_id"]:  # From before the prompt was kept. It stands in its chat.
             if row["chat_id"] not in said:
                 parts = (p for r in c.execute("SELECT parts FROM messages WHERE chat_id = ?", (row["chat_id"],)) for p in json.loads(r["parts"]) or [])
@@ -603,7 +668,7 @@ def _adopt(c: Conn, folder: Path, media_dir: Path, parts: list[dict[str, Any]], 
         if part.get("made") and (there := _with_picture(c, str(part.get("url")).removeprefix("/api/media/"))):
             part["id"] = there[0]["id"]  # It was filed when it was made.
             continue
-        name = _name(part.get("name"))
+        name = plain(part.get("name"))
         if part["type"] == "file":
             add(c, folder, f"{ATTACHED}/{name or 'Text.txt'}", text=part["text"][:TEXT_LIMIT], origin="attached", chat_id=chat_id, id=part["id"])
         elif isinstance(part.get("url"), str) and (path := media_dir / part["url"].removeprefix("/api/media/")).is_file():

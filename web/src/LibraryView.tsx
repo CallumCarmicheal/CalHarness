@@ -34,7 +34,7 @@ export const showFolder = (path: string) => { wantedFolder = path; window.dispat
 
 /** A folder that is there in every workspace of the user. As in server/library.py. */
 export const ROOT = "All workspaces";
-const inShared = (path: string) => `${path}/`.toLowerCase().startsWith(`${ROOT.toLowerCase()}/`);
+export const inShared = (path: string) => `${path}/`.toLowerCase().startsWith(`${ROOT.toLowerCase()}/`);
 const nameOf = (path: string) => path.split("/").pop()!;
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 const below = (path: string, folder: string) => !folder || path.toLowerCase().startsWith(`${folder.toLowerCase()}/`);
@@ -51,7 +51,7 @@ type Props = {
   /** Changes a picture with a plugin: in its chat, or with the message being written where there is none. */ onEdit?: (chat: string | null, url: string) => void;
   /** The item that is open. */ open: string | null; onOpen: (id: string | null) => void;
   /** Changes when the model may have changed something. */ stamp: string;
-  /** Whose Library. Each workspace has its own. */ workspace: Workspace; /** The others of this user, to move something there. */ others: Workspace[];
+  /** Whose Library. Each workspace has its own. */ workspace: Workspace; /** The others of this user, to move something there. */ others: Workspace[]; onWorkspaces: (all: Workspace[]) => void;
   chat: Chat | null; onSaveChat: (changes: Partial<Chat>) => void;
   onError: (text: string) => void; onConfirm: (request: ConfirmRequest) => void; onChat: (id: string) => void;
 };
@@ -59,7 +59,7 @@ type Props = {
 /** Asks about the Library of one workspace. */
 const about = (workspace: string) => <T = unknown,>(method: string, path: string, body?: unknown) => everywhere<T>(method, `${path}${path.includes("?") ? "&" : "?"}workspace=${workspace}`, body);
 
-export function LibraryView({ length, open, onOpen, stamp, workspace, others, chat, onSaveChat, onError, onConfirm, onChat, onEdit }: Props) {
+export function LibraryView({ length, open, onOpen, stamp, workspace, others, onWorkspaces, chat, onSaveChat, onError, onConfirm, onChat, onEdit }: Props) {
   const api = useMemo(() => about(workspace.id), [workspace.id]);
   const [all, setAll] = useState<All | null>(null);
   const [folder, setFolder] = useState("");
@@ -137,8 +137,29 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, ch
     onConfirm({ title: `Delete the folder ${nameOf(path)}?`, text: `It holds ${plural(count, "item")}. You can restore ${count === 1 ? "it" : "them"} under Deleted.`, action: "Delete", run });
   };
 
-  const toShared = (path: string, folder: boolean): MenuItem[] => all?.shared && !inShared(path) ? [{ label: `Move to ${ROOT}`, icon: "globe" as const, onSelect: () => moveInto(path, ROOT, folder) }] : [];
-  const elsewhere = (what: { id: string } | { folder: string }, path: string): MenuItem[] => (inShared(path) ? [workspace, ...others] : others).slice(0, 8).map((w) => ({ label: `Move to ${w.name}`, icon: "layers" as const, onSelect: () => void act(api("POST", "/library/move", { ...what, to: w.id })) }));
+  /** Whether there is something with this name already. Then nothing is replaced: the user says what becomes of it. */
+  const clash = (among: { folders: string[]; items: { path: string }[] }, to: string, folder: boolean, what: string, run: (clash?: "merge" | "number") => void) => {
+    const taken = (folder ? among.folders : among.items.map((i) => i.path)).some((p) => p.toLowerCase() === to.toLowerCase());
+    if (!taken) return run();
+    const name = nameOf(to);
+    onConfirm(folder ? {
+      title: `There is already a folder ${name}`, text: `Merge them, and everything is in one folder: a file whose name is taken gets a number, and nothing is replaced. Or keep both, and the one you ${what} gets a number.`,
+      action: "Merge", safe: true, run: () => run("merge"), other: { label: "Keep both", run: () => run("number") },
+    } : { title: `There is already a file ${name}`, text: `Keep both, and the one you ${what} gets a number. Nothing is replaced.`, action: "Keep both", safe: true, run: () => run("number") });
+  };
+  /** The place of something in "All workspaces", without that. */
+  const outside = (path: string) => folderOf(path.slice(ROOT.length + 1));
+  const toShared = (path: string, folder: boolean): MenuItem[] => !all?.shared ? [] : inShared(path)
+    ? [{ label: `Copy to ${workspace.name}`, icon: "copy" as const, onSelect: () => moveInto(path, outside(path), folder, true) }]
+    : [{ label: `Move to ${ROOT}`, icon: "globe" as const, onSelect: () => moveInto(path, ROOT, folder) }, { label: `Copy to ${ROOT}`, icon: "copy" as const, onSelect: () => moveInto(path, ROOT, folder, true) }];
+  const elsewhere = (what: { id: string } | { folder: string }, path: string): MenuItem[] => [
+    ...(inShared(path) ? [{ label: `Move to ${workspace.name}`, icon: "layers" as const, onSelect: () => moveInto(path, outside(path), "folder" in what) }] : []),
+    ...others.slice(0, 8).map((w) => ({ label: `Move to ${w.name}`, icon: "layers" as const, onSelect: () => {
+      const move = (how?: string) => act(api("POST", "/library/move", { ...what, to: w.id, clash: how }));
+      if ("id" in what) return void move();
+      void about(w.id)<All>("GET", "/library").then((there) => clash(there, inShared(path) ? path.slice(ROOT.length + 1) : path, true, "move", (how) => void move(how)), (e: Error) => onError(e.message));
+    } })),
+  ];
 
   /** The names in a folder, as they are shown: folders first. */
   const namesIn = (parent: string) => [...all!.folders, ...all!.items.map((i) => i.path)].filter((p) => folderOf(p).toLowerCase() === parent.toLowerCase()).map(nameOf);
@@ -155,13 +176,16 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, ch
     ...(folderOf(path) ? [{ label: "Move out of this folder", icon: "left" as const, onSelect: () => moveInto(path, folderOf(folderOf(path)), all!.folders.includes(path)) }] : []),
     "line",
   ];
-  const moveInto = (path: string, parent: string, folder: boolean, sure = false) => {
-    const to = [parent, nameOf(path)].filter(Boolean).join("/");
+  const moveInto = (path: string, parent: string, folder: boolean, copy = false, sure = false) => {
+    const to = [parent, nameOf(path)].filter(Boolean).join("/"), what = copy ? "copy" : "move", What = copy ? "Copy" : "Move";
+    if (to.toLowerCase() === path.toLowerCase()) return;
     if (workspace.has_password && inShared(to) && !inShared(path) && !sure) return onConfirm({
-      title: `Move ${nameOf(path)} to ${ROOT}?`, text: "This workspace has a password. What is there can be seen in your other workspaces without it.", action: "Move", safe: true, run: () => moveInto(path, parent, folder, true),
+      title: `${What} ${nameOf(path)} to ${ROOT}?`, text: "This workspace has a password. What is there can be seen in your other workspaces without it.", action: What, safe: true, run: () => moveInto(path, parent, folder, copy, true),
     });
-    if (folder) return void act(api("PATCH", "/library/folders", { path, to }));
-    void act(api("PATCH", `/library/${all!.items.find((i) => i.path === path)!.id}`, { path: `${to}` }));
+    const id = folder ? "" : all!.items.find((i) => i.path === path)!.id;
+    clash(all!, to, folder, what, (how) => void act(
+      copy ? api("POST", "/library/copy", { ...(folder ? { folder: path } : { id }), to, clash: how })
+        : folder ? api("PATCH", "/library/folders", { path, to, clash: how }) : api("PATCH", `/library/${id}`, { path: to, clash: how })));
   };
   /** Dropped on the edge of a row it goes there. Dropped on a folder it goes into it. */
   const idOf = (path: string, folder: boolean) => (folder ? namesNow() : all!.items).find((i) => i.path.toLowerCase() === path.toLowerCase() && (!folder || (i as Named).kind === "folder"))?.id ?? "";
@@ -262,7 +286,8 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, ch
   const same = (path: string) => path.toLowerCase() === here.toLowerCase();
   const base = all.knowledge.find((b) => same(b.path)), above = !base && all.knowledge.find((b) => below(here, b.path));
   const mark = (changes: object) => void act(api("PUT", "/library/knowledge", { path: here, ...changes }));
-  const off = chat?.overrides.knowledge_off ?? [];
+  const off = chat?.overrides.knowledge_off ?? [], offHere = workspace.knowledge_off ?? [];
+  const useHere = (on: boolean) => void act(everywhere<{ workspaces: Workspace[] }>("PATCH", `/workspaces/${workspace.id}`, { knowledge_off: on ? offHere.filter((p) => !same(p)) : [...offHere, base!.path] }).then((r) => onWorkspaces(r.workspaces)));
   return (
     <div className={`page library-page ${over ? "over" : ""}`} {...drop}>
       <div className="library-top">
@@ -314,7 +339,8 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, ch
             </div>
             <p className="hint">The model writes it from the names and summaries of the files in this folder, in a request of its own. Nothing goes into your chat.</p>
             <Switch label="Always show the model the list of articles" hint="With their descriptions. Good for a few skills or guides. For many articles the search is enough." checked={base.listed} onChange={(listed) => mark({ listed })} />
-            {chat && <Switch label="Use it in this chat" checked={!off.some(same)} onChange={(on) => {
+            {inShared(base.path) && <Switch label={`Use it in ${workspace.name}`} hint="Your other workspaces keep their own choice." checked={!offHere.some(same)} onChange={useHere} />}
+            {chat && !offHere.some(same) && <Switch label="Use it in this chat" checked={!off.some(same)} onChange={(on) => {
               const next = on ? off.filter((p) => !same(p)) : [...off, base.path];
               onSaveChat({ overrides: { knowledge_off: next.length ? next : null } as Chat["overrides"] });
             }} />}
@@ -326,7 +352,7 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, ch
           const within = all.items.filter((i) => below(i.path, path)), count = within.length, marked = all.knowledge.some((b) => b.path.toLowerCase() === path.toLowerCase());
           return (
             <li key={path} className="folder" {...carry(path, true)}>
-              <button type="button" className="library-row" onClick={() => setFolder(path)}><Icon name={path === ROOT ? "globe" : marked ? "book" : "folder"} size={18} /><span><b>{nameOf(path)}</b><small>{count ? plural(count, "item") : "Empty"}{marked && " · Knowledge Base"}{!!count && <> · <Tokens tokens={within.reduce((n, i) => n + tokensOf(i), 0)} length={length} /></>}</small></span></button>
+              <button type="button" className="library-row" onClick={() => setFolder(path)}><Icon name={path === ROOT ? "globe" : marked ? "book" : "folder"} size={18} /><span><b>{nameOf(path)}</b><small>{count ? plural(count, "item") : "Empty"}{marked && (offHere.some((p) => p.toLowerCase() === path.toLowerCase()) ? " · Knowledge Base, not used here" : " · Knowledge Base")}{!!count && <> · <Tokens tokens={within.reduce((n, i) => n + tokensOf(i), 0)} length={length} /></>}</small></span></button>
               <Menu icon="more" size={15} label={`More for the folder ${nameOf(path)}`} items={path === ROOT ? [{ label: "Name it in the message", icon: "hash", disabled: !count, onSelect: () => nameInMessage(idOf(path, true)) }] : [...moveMenu(path, inside), { label: "Name it in the message", icon: "hash", onSelect: () => nameInMessage(idOf(path, true)) }, ...toShared(path, true), ...elsewhere({ folder: path }, path), { label: "Delete", icon: "trash", danger: true, onSelect: () => removeFolder(path) }]} />
             </li>
           );

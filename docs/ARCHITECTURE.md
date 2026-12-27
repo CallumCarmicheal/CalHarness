@@ -422,6 +422,8 @@ among the messages that are sent. So a memory shows up there by itself once its 
 - **"All workspaces"** (`library.ROOT`) belongs to the user: `workspace_id` is `all:<user>`, and the path starts with the name of the folder in the database too. So `on_shelf` finds it from each
   workspace and nothing that reads has to know of it. Whatever writes takes `spot(path)` for the place and asks `may(path)` first; moving something in or out is a plain move, and ids stay. The folder itself is always there and never a row.
   `workspaces.shared_library` turns it off for one workspace. `library_shared` says whether the model may write there; in a workspace with a password it always asks. An item there does not name a chat of a workspace that has a password (`_titles`).
+  `workspaces.knowledge_off` lists the Knowledge Bases there that the chats of a workspace do not use, by path; `move_folder` keeps it right. Only the owner is told of both columns and can change them.
+  Copies (`library.copy`) are new items with the newest version only, and name no chat. When a name is taken, the page asks and sends `clash`: "merge" or "number". Nothing is ever replaced.
   When a user is removed, it goes into one of their workspaces (`give_up`). A folder that had the name before is now "All workspaces (own)" (migration 045).
 - **Pictures** (`/api/media/…`) are given to those who have them in a Library, can read a chat that holds them as an image, or just uploaded them (`Api.pictures_for`). Writing the address into
   a chat, a sent attachment or an imported file gives no access.

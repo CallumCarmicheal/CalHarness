@@ -119,7 +119,7 @@ class LibraryApi:
             if "always" in body:
                 library.set_always(c, id, body["always"])
             if "path" in body:
-                library.move(c, id, body["path"])
+                library.move(c, id, body["path"], number=body.get("clash") == "number")
 
         await self._on(request, work)
         if {"text", "version", "always"} & body.keys():  # Also for how full the context is.
@@ -161,7 +161,8 @@ class LibraryApi:
             if request.method == "POST":
                 return {"path": library.make_folder(c, path)}
             if request.method == "PATCH":
-                return {"path": library.move_folder(c, path, body.get("to"))}
+                to = library.free_folder(c, body.get("to")) if body.get("clash") == "number" else body.get("to")
+                return {"path": library.move_folder(c, path, to, merge=body.get("clash") == "merge")}
             return {"deleted": library.delete_folder(c, path)}
 
         return JSONResponse(await self._on(request, work))
@@ -173,9 +174,21 @@ class LibraryApi:
         def work(c):
             to = str(body.get("to") or "")
             users.Access(c, who).need("workspace", to, users.OWN)
-            return library.transfer(c, to, item=str(body.get("id") or ""), folder=str(body.get("folder") or ""))
+            return library.transfer(c, to, item=str(body.get("id") or ""), folder=str(body.get("folder") or ""), number=body.get("clash") == "number")
 
         return JSONResponse({"moved": await self._on(request, work)})
+
+    async def copy(self, request: Request) -> Response:
+        """An item or a folder once more, at the path `to`. To and from "All workspaces" too."""
+        body = await self.body_of(request)
+
+        def work(c):
+            id, folder, to = str(body.get("id") or ""), str(body.get("folder") or ""), body.get("to")
+            if not id and body.get("clash") != "merge":
+                to = library.free_folder(c, to)
+            return library.copy(c, self.folder, to, item=id, folder=folder)
+
+        return JSONResponse({"copied": await self._on(request, work)})
 
     async def order(self, request: Request) -> Response:
         """The names in a folder from first to last. None: all by name."""
@@ -225,6 +238,7 @@ class LibraryApi:
             Route("/api/library/knowledge", self.mark, methods=["PUT"]),
             Route("/api/library/knowledge/suggest", self.suggest, methods=["POST"]),
             Route("/api/library/move", self.move, methods=["POST"]),
+            Route("/api/library/copy", self.copy, methods=["POST"]),
             Route("/api/library/order", self.order, methods=["PUT"]),
             Route("/api/library/describing", self.describing),
             Route("/api/library/{id}/describe", self.describe, methods=["POST"]),

@@ -38,7 +38,7 @@ export function Dialog({ title, onClose, children, wide, className = "" }: {
   );
 }
 
-export type ConfirmRequest = { title: string; text: string; action: string; safe?: boolean; /** Enter does it, and Escape does not. For what was started with the keyboard. */ enter?: boolean; /** Something more to do with it, off at first. */ check?: { label: string; hint?: string; /** What to be warned of, and what the button says, once it is on. */ warning?: string; action?: string; text?: string; /** Asked once more before it is done. */ sure?: { title: string; text: string; action: string } }; run: (checked: boolean) => void };
+export type ConfirmRequest = { title: string; text: string; action: string; safe?: boolean; /** Another way to do it. */ other?: { label: string; run: () => void }; /** Enter does it, and Escape does not. For what was started with the keyboard. */ enter?: boolean; /** Something more to do with it, off at first. */ check?: { label: string; hint?: string; /** What to be warned of, and what the button says, once it is on. */ warning?: string; action?: string; text?: string; /** Asked once more before it is done. */ sure?: { title: string; text: string; action: string } }; run: (checked: boolean) => void };
 
 export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose: () => void }) {
   const [checked, setChecked] = useState(false), [asking, setAsking] = useState(false);
@@ -61,6 +61,7 @@ export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose
       {checked && request.check?.warning && <p className="confirm-warning" role="alert"><Icon name="warning" size={26} /><b>{request.check.warning}</b></p>}
       <footer>
         <button type="button" autoFocus={!request.enter} onClick={onClose}>Cancel{request.enter && <kbd>Esc</kbd>}</button>
+        {request.other && <button type="button" onClick={() => { onClose(); request.other!.run(); }}>{request.other.label}</button>}
         <button ref={go} type="button" className={request.safe ? "primary" : "danger"} onClick={() => { if (sure) return setAsking(true); onClose(); request.run(checked); }}>{(checked && request.check?.action) || request.action}{request.enter && <kbd>Enter</kbd>}</button>
       </footer>
     </Dialog>

@@ -291,7 +291,9 @@ class Access:
                    # For the page, which closes it then by itself. What counts is `locked`.
                    "locks_in": max(0, round(left[0])) if left else None, "locks_by": left[1] if left else None}
             if row["locked"] or w["user_id"] != self.me:
-                del row["shared_library"]  # Only its owner has a Library there.
+                del row["shared_library"], row["knowledge_off"]  # Only its owner has a Library there.
+            else:
+                row["knowledge_off"] = json.loads(w["knowledge_off"] or "[]")
             if row["locked"]:
                 row["system_prompt"], row["defaults"] = None, {}
             else:
@@ -405,7 +407,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/api/plugins/{id}/choices"): "admin", ("POST", "/api/plugins/{id}/read"): "admin", ("GET", f"{_M}/progress"): ("message", READ),
     **{(m, p): "library" for m, p in (
         ("GET", "/api/library"), ("POST", "/api/library"), ("GET", "/api/library/names"), ("GET", "/api/library/search"), ("POST", "/api/library/restore"), ("POST", "/api/library/remove"),
-        ("POST", "/api/library/folders"), ("PATCH", "/api/library/folders"), ("DELETE", "/api/library/folders"), ("PUT", "/api/library/knowledge"), ("POST", "/api/library/knowledge/suggest"), ("PUT", "/api/library/order"), ("POST", "/api/library/move"),
+        ("POST", "/api/library/folders"), ("PATCH", "/api/library/folders"), ("DELETE", "/api/library/folders"), ("PUT", "/api/library/knowledge"), ("POST", "/api/library/knowledge/suggest"), ("PUT", "/api/library/order"), ("POST", "/api/library/move"), ("POST", "/api/library/copy"),
         ("GET", "/api/library/describing"), ("POST", "/api/library/{id}/describe"),
         ("GET", "/api/library/{id}"), ("PATCH", "/api/library/{id}"), ("DELETE", "/api/library/{id}"), ("POST", "/api/library/{id}/attach"), ("GET", "/api/library/{id}/file"))},
 }
