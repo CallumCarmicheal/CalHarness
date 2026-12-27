@@ -155,6 +155,58 @@ def test_an_encrypted_chat_is_opened_in_the_browser(page, client, tmp_path):
     page.problems[:] = [p for p in page.problems if "403" not in p]
 
 
+def test_a_random_password_and_a_link_that_has_it(page, client, tmp_path):
+    chat = prepared(page, client, tmp_path, "The answer.")
+    page.set_viewport_size({"width": 1500, "height": 1100})
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.get_by_role("button", name="Share this chat").click()
+    box = page.get_by_role("dialog", name="Share “The lamps”")
+    links, clip = [], lambda: page.evaluate("navigator.clipboard.readText()")  # noqa: E731
+    for sealed in (False, True):
+        box.get_by_role("button", name="Add a new one").click()
+        for name in ("Ask for a password", *(["Encrypt the shared copy"] if sealed else [])):
+            if not box.get_by_role("switch", name=name).is_checked():
+                box.get_by_role("switch", name=name).click()
+        field = box.get_by_label("Password of the link", exact=True)
+        box.get_by_role("button", name="Random").click()
+        password = field.input_value()
+        assert re.fullmatch(r"([a-z2-9]{4}-){4}[a-z2-9]{4}", password) and field.get_attribute("type") == "text"
+        page.screenshot(path=SHOTS / "share-random.png")
+        box.get_by_role("button", name="Make a link").click()
+        row = box.get_by_role("list", name="Links").locator("li").filter(has_text=password)
+        row.get_by_role("button", name="Copy password").click()
+        expect(row.get_by_role("button", name="Copied")).to_be_visible()
+        assert clip() == password
+        row.get_by_role("button", name="Copy link with password").click()
+        expect(row.get_by_role("button", name="Copied")).to_be_visible()
+        links.append((clip(), password))
+    page.screenshot(path=SHOTS / "share-with-password.png")
+    assert not any(p in str(client.call("GET", "/api/links")) for _, p in links)
+    visitor(client, "Bob")
+    page.context.clear_cookies()
+    sent = []
+    page.on("request", lambda r: sent.append((r.method, r.url, r.post_data or "")))
+    for (address, password), sealed in zip(links, (False, True)):
+        assert address.endswith(f"#key={password}")
+        page.goto("about:blank")
+        page.goto(address)
+        expect(page.get_by_role("heading", name="The lamps")).to_be_visible()
+        assert page.url == address.split("#")[0] and password not in page.evaluate("JSON.stringify({...sessionStorage, ...localStorage}) + document.cookie")
+        assert not any(password in url for _, url, _ in sent)
+        assert any(password in body for _, _, body in sent) is not sealed  # An encrypted one does not send it at all.
+        sent.clear()
+    # One that is wrong asks.
+    page.context.clear_cookies()
+    page.goto("about:blank")
+    page.goto(links[0][0] + "x")
+    expect(page.get_by_role("alert")).to_contain_text("not the password")
+    assert "#" not in page.url
+    # The right one, into the page that is open already.
+    page.evaluate("(a) => { location.href = a; }", links[0][0])
+    expect(page.get_by_role("heading", name="The lamps")).to_be_visible()
+    page.problems[:] = [p for p in page.problems if "403" not in p]
+
+
 def test_one_summary_and_an_encrypted_copy(page, client, tmp_path):
     chat = prepared(page, client, tmp_path, "The answer.")
     page.set_viewport_size({"width": 1500, "height": 1300})

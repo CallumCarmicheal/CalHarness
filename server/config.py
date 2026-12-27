@@ -45,6 +45,23 @@ def host() -> str:
         raise SystemExit(f"CALHARNESS_HOST must be an address such as 0.0.0.0 or 192.168.1.20, and it is {given!r}. See the .env file.") from None
 
 
+def https_port() -> int:
+    given = env("CALHARNESS_HTTPS_PORT", str(port() + 1))
+    if not given.isdigit() or not 0 < int(given) < 65536 or int(given) == port():
+        raise SystemExit(f"CALHARNESS_HTTPS_PORT must be a number from 1 to 65535 and another one than CALHARNESS_PORT, and it is {given!r}. See the .env file.")
+    return int(given)
+
+
+def own_certificate() -> tuple[Path, Path] | None:
+    given = [env("CALHARNESS_HTTPS_CERT", ""), env("CALHARNESS_HTTPS_KEY", "")]
+    if not any(given):
+        return None
+    paths = [ROOT / Path(p).expanduser() for p in given if p]
+    if len(paths) < 2 or not all(p.is_file() for p in paths):
+        raise SystemExit("CALHARNESS_HTTPS_CERT and CALHARNESS_HTTPS_KEY belong together, and both have to be files that are there. See the .env file.")
+    return paths[0], paths[1]
+
+
 def switch(key: str) -> bool:
     given = env(key, "0").lower()
     if given not in ("1", "true", "yes", "on", "0", "false", "no", "off"):
@@ -63,6 +80,12 @@ class Config:
     auto_login: str | None = field(default_factory=lambda: env("CALHARNESS_AUTO_LOGIN_USER", "") if switch("CALHARNESS_AUTO_LOGIN") else None)
     auto_login_id: str = field(default_factory=lambda: env("CALHARNESS_AUTO_LOGIN_USER_ID", ""))  # Counts more than the email or name above, which can change.
 
+    # HTTPS on a port of its own, see certificate.py. Plain HTTP is then only there for this computer.
+    https: bool = field(default_factory=lambda: switch("CALHARNESS_HTTPS"))
+    https_port: int = field(default_factory=https_port)
+    https_names: list[str] = field(default_factory=lambda: [n.strip().lower() for n in env("CALHARNESS_HTTPS_NAMES", "").split(",") if n.strip()])
+    https_files: tuple[Path, Path] | None = field(default_factory=own_certificate)
+
     # LM Studio's folder, for its log and its command. None turns both off.
     lm_home: Path | None = field(default_factory=lm_studio_home)
 
@@ -78,6 +101,10 @@ class Config:
     @property
     def mcp_path(self) -> Path:
         return self.data_dir / "mcp.json"
+
+    @property
+    def https_dir(self) -> Path:
+        return self.data_dir / "https"
 
     @property
     def media_dir(self) -> Path:

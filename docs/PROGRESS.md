@@ -198,3 +198,5 @@
 - [x] Memories of one chat, a first version of 8c (27 Dec 2026): the model saves, changes and forgets short notes, and the user sees and changes them under "Session". They survive compaction and go with a branch.
 - [x] "Show to the model" below a picture has a crossed-out eye while the model does not get it (27 Dec 2026).
 - [x] Shared links end at any date and time, which can be changed later. Encrypted shared chats: pictures are encrypted too, and the browser opens everything, so neither the password nor anything readable goes over the wire (27 Dec 2026).
+- [x] HTTPS for the LAN with an authority of its own (`CALHARNESS_HTTPS=1`), and Settings → HTTPS says how a device comes to trust it (27 Dec 2026).
+- [x] Random passwords for shared links, and a link that has the password after `#`, which opens without asking (27 Dec 2026).

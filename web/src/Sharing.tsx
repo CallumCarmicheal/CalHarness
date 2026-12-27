@@ -50,6 +50,17 @@ const addressOf = (l: Link) => `${location.origin}/s/${l.token}`;
 const moment = (at: number) => new Date(at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const day = (at: number) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
+/** Five groups of four, about 100 bits. Without letters that look alike. */
+function randomPassword(): string {
+  const letters = "abcdefghjkmnpqrstuvwxyz23456789", out: string[] = [];
+  while (out.length < 20) for (const n of crypto.getRandomValues(new Uint8Array(32))) if (n < 248 && out.length < 20) out.push(letters[n % letters.length]); // 248 is 8 × 31, so each is as likely.
+  return out.join("").replace(/.{4}(?=.)/g, "$&-");
+}
+/** Passwords of links that were made since this page was loaded. They are kept nowhere else, so later nobody can look them up. */
+const passwords = new Map<string, string>();
+/** Opens the link without asking. What stands after # is not sent to a server, and the page takes it out of the address at once, see `keyAway`. */
+const withPassword = (address: string, password: string) => `${address}#key=${encodeURIComponent(password)}`;
+
 /** How many sub-agents a chat has. */
 function useAgents(chat: string): number {
   const [count, setCount] = useState(0);
@@ -156,6 +167,12 @@ function LinkRow({ link: l, onChange, onError, named = false }: { link: Link; on
       {l.kind === "chat" && <IconButton icon="retry" size={15} label={l.public ? "Update it to the chat as it is now, for both addresses" : "Update it to the chat as it is now"} disabled={busy} onClick={() => act(api("PATCH", `/links/${l.token}`, { update: true }))} />}
       <IconButton icon="clock" size={15} label="Change when it stops working" disabled={busy} onClick={() => setEnd(end ? null : l.expires_at && !l.over ? { after: "at", at: field(l.expires_at) } : { after: l.over ? "at" : "", at: tomorrow() })} />
       <IconButton icon="trash" size={15} label="Take the link back" disabled={busy} onClick={() => setConfirm({ title: "Take this link back?", action: "Take back", text: `It stops working at once, for everyone who has it.${l.public ? " So does its address on the internet." : ""}`, run: () => act(api("DELETE", `/links/${l.token}`)) })} />
+      {l.locked && passwords.has(l.token) && <div className="link-key">
+        <Icon name="lock" size={14} /><code>{passwords.get(l.token)}</code>
+        <CopyWords text={passwords.get(l.token)!} label="Copy password" />
+        <CopyWords text={withPassword(l.public ?? addressOf(l), passwords.get(l.token)!)} label="Copy link with password" />
+        <small>Shown until you reload the page. The link with the password opens without asking.</small>
+      </div>}
       {end && <form className="link-end" onSubmit={(e) => { e.preventDefault(); act(api<{ links: Link[] }>("PATCH", `/links/${l.token}`, until(end)).then((r) => { setEnd(null); return r; })); }}>
         <Ends value={end} onChange={setEnd} />
         <footer><button type="button" onClick={() => setEnd(null)}>Cancel</button><button type="submit" className="primary" disabled={busy || !!wrong(end)}>Save</button></footer>
@@ -173,6 +190,12 @@ function LinkRow({ link: l, onChange, onError, named = false }: { link: Link; on
   );
 }
 
+function CopyWords({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { if (copied) { const timer = setTimeout(() => setCopied(false), 1500); return () => clearTimeout(timer); } }, [copied]);
+  return <button type="button" onClick={() => void copyText(text).then(() => setCopied(true), () => {})}><Icon name={copied ? "check" : "copy"} size={14} />{copied ? "Copied" : label}</button>;
+}
+
 function CopyPublic({ address }: { address: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => { if (copied) { const timer = setTimeout(() => setCopied(false), 1500); return () => clearTimeout(timer); } }, [copied]);
@@ -186,6 +209,7 @@ function Links({ kind, id, adding, onAdd }: { kind: "chat" | "file"; id: string;
   const [locked, setLocked] = useState(false);
   const [sealed, setSealed] = useState(false);
   const [password, setPassword] = useState("");
+  const [visible, setVisible] = useState(false);
   const [end, setEnd] = useState<End>({ after: "", at: "" });
   const [shown, setShown] = useState(remembered);
   const [made, setMade] = useState("");
@@ -197,7 +221,9 @@ function Links({ kind, id, adding, onAdd }: { kind: "chat" | "file"; id: string;
     if (kind === "chat") localStorage.setItem("shared-options", JSON.stringify(shown));
     api<{ token: string; links: Link[] }>("POST", "/links", { kind, target: id, access, password: locked ? password : null, sealed: locked && sealed && kind === "chat", ...until(end), options: sent(shown) }).then(async (r) => {
       setLinks(r.links);
+      if (locked) passwords.set(r.token, password);
       setPassword("");
+      setVisible(false);
       const copied = await copyText(`${location.origin}/s/${r.token}`).then(() => true, () => false);
       setMade(copied ? "The link is made and copied." : "The link is made.");
       onAdd(false);
@@ -217,7 +243,11 @@ function Links({ kind, id, adding, onAdd }: { kind: "chat" | "file"; id: string;
         <Row name="Who can open it" why={WHY.access[access]}><Slant label="Who can open it" options={WHO} value={access} onChange={setAccess} /></Row>
         <Ends value={end} onChange={setEnd} />
         <Switch label="Ask for a password" checked={locked} onChange={setLocked} />
-        {locked && <Field label="Password of the link" hint={`At least ${least} characters. It cannot be looked up later.`}><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
+        {locked && <Field label="Password of the link" hint={`At least ${least} characters. You can copy it once the link is made, but not look it up later.`}><span className="link-password">
+          <input aria-label="Password of the link" type={visible ? "text" : "password"} autoComplete="new-password" spellCheck={false} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <IconButton icon={visible ? "eyeOff" : "eye"} size={15} label={visible ? "Hide the password" : "Show the password"} onClick={() => setVisible(!visible)} />
+          <button type="button" onClick={() => { setPassword(randomPassword()); setVisible(true); }}>Random</button>
+        </span></Field>}
         {locked && kind === "chat" && <Switch label="Encrypt the shared copy" hint={sealed ? "Text and pictures are opened in the reader's browser, without sending the password. Nobody on the way can read along, Cloudflare included. If the password is forgotten, make a new link. The chat itself stays as it is on this computer." : undefined} checked={sealed} onChange={setSealed} />}
       </div>
       {kind === "chat" && <WhatToShow agents={agents} value={shown} onChange={setShown} />}

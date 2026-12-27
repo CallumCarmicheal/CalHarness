@@ -39,6 +39,34 @@ function Restart({ since }: { since: number }) {
 }
 
 /** Which version runs, to compare with others or to put in a report. */
+type Https = { on: boolean; /** Others in the network can reach it. */ network: boolean; /** With a certificate of the user's own. */ own: boolean; fingerprint: string; addresses: string[] };
+
+/** Where it can be reached with HTTPS, and what a device needs to trust it. */
+export function HttpsGroup() {
+  const [https, setHttps] = useState<Https | null>(null);
+  useEffect(() => { api<Https>("GET", "/https").then(setHttps, () => {}); }, []);
+  if (!https) return null;
+  return (
+    <Group title="HTTPS">
+      {!https.on ? <p className="hint">{https.network ? "Others in your network reach CalHarness without encryption." : "Only this computer reaches CalHarness now."} Set <code>CALHARNESS_HTTPS=1</code> in the file <code>.env</code> and restart: then your network reaches it with HTTPS only, with a certificate that it makes itself.</p> : <div className="https">
+        <div className="about"><dl>{https.addresses.map((a, i) => <div className="fact" key={a}><dt>{i ? "" : "Address"}</dt><dd><a href={a} target="_blank" rel="noreferrer">{a}</a></dd></div>)}</dl></div>
+        {!https.own && <>
+          <p className="hint">Each device has to trust CalHarness once. Until then its browser warns, and copying pictures and notifications can be missing. Load the certificate on that device:</p>
+          <a className="button" href="/calharness.crt" download><Icon name="save" size={15} />Certificate</a>
+          <ul className="hint https-how">
+            <li><b>Windows:</b> open the file, Install Certificate, Current User, place it in “Trusted Root Certification Authorities”. Then restart the browser.</li>
+            <li><b>Android:</b> Settings, search for “CA certificate”, install the file.</li>
+            <li><b>iPhone, iPad:</b> open it in Safari and allow the profile. Install it in Settings, then switch it on under General, About, Certificate Trust Settings.</li>
+            <li><b>Mac:</b> open the file, then set it to “Always Trust” in Keychain Access.</li>
+            <li><b>Firefox:</b> if it still warns, Settings, Certificates, View Certificates, Authorities, Import.</li>
+          </ul>
+          <p className="hint">It can only vouch for private addresses and the names of this computer. The device shows a SHA-256 fingerprint, which has to be this one:<code className="fingerprint">{https.fingerprint}</code></p>
+        </>}
+      </div>}
+    </Group>
+  );
+}
+
 export function AboutGroup() {
   const [about, setAbout] = useState<About | null>(null);
   useEffect(() => { api<About>("GET", "/about").then(setAbout, () => {}); }, []);

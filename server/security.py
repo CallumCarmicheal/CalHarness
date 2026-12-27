@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 import secrets
 
 from starlette.datastructures import Headers, MutableHeaders
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, RedirectResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 
@@ -76,7 +77,9 @@ class OwnPages:
             await JSONResponse({"error": problem[1]}, status_code=problem[0])(scope, receive, send)
             return
 
-        over_https = Headers(scope=scope).get("origin", "").lower().startswith("https://")
+        origin = Headers(scope=scope).get("origin", "").lower()
+        # At this computer's own address the same browser also comes over HTTP, where it would not replace a cookie that is `Secure`.
+        over_https = origin.startswith("https://") and not re.match(r"https://(127\.0\.0\.1|localhost)(:|$)", origin)
 
         async def guarded(message):
             if message["type"] == "http.response.start":
@@ -91,3 +94,23 @@ class OwnPages:
             await send(message)
 
         await self.app(scope, receive, guarded)
+
+
+class ToHttps:
+    """With HTTPS, whoever comes over plain HTTP from the network is sent there. This computer still gets in, and so does a tunnel that runs on it.
+    What counts is the address of ours that was reached, not what the request says about itself."""
+
+    def __init__(self, app: ASGIApp, port: int):
+        self.app, self.port = app, port
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        reached = (scope.get("server") or ("",))[0]
+        if scope["type"] != "http" or scope["scheme"] == "https" or reached.startswith("127.") or scope["path"] == CERTIFICATE:
+            return await self.app(scope, receive, send)
+        host = Headers(scope=scope).get("host", "")
+        name = host.rsplit(":", 1)[0] if re.fullmatch(r"[\w.-]+(:\d+)?", host) else reached
+        query = f"?{scope['query_string'].decode('latin-1')}" if scope["query_string"] else ""
+        await RedirectResponse(f"https://{name}:{self.port}{scope['raw_path'].decode('latin-1').split('?')[0]}{query}", 307)(scope, receive, send)
+
+
+CERTIFICATE = "/calharness.crt"

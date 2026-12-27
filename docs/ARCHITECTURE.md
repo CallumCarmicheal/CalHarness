@@ -537,6 +537,9 @@ the whole window, below a bar with the chat's name, a way back and a button that
 
 - **Who can open it** (`access`: anyone with the link, or signed-in users) and **a password** are two choices, so a link can need both (039). Without an account nobody can try passwords for a link that needs one.
 - **When it ends**: `days` from now, or `until`, an exact time. Both can be changed at a link that is there, also at one that is over, which then works again.
+- **A link with its password** is `/s/…#key=…`. The part after `#` is not sent to a server. Browsers do write it into their history, and `history.replaceState` leaves that entry in the list
+  (tried in Edge), so `keyAway` in `entry.ts` opens the page again without it at once, which keeps it out of the list. The file behind the history and the session file still have it. The password then goes
+  to the server as if it was typed, or with an encrypted copy only a proof of it. The page that made the link keeps the password in memory until it is reloaded; the database only has its hash.
 - **An encrypted copy** (`server/seal.py`, `links.seal`, migration 039): the copy, with its title and paths, is locked with a public key (X25519, HKDF, AES-GCM), and so is each picture, as a file of its own in `data/shared`. The private key is locked with
   the password (scrypt, 64 MB), so the owner can update the link without it, but not read it. **It is opened in the browser** (`web/src/unseal.ts`, the noble libraries, as `crypto.subtle` has no scrypt and needs HTTPS). The server gets a proof instead of the
   password, made from it together with the key, keeps its bcrypt hash, and gives the locked data to whoever had the right one. The key stays in the tab (`sessionStorage`).
@@ -577,6 +580,10 @@ Shared links on the internet are the exception, as they are for people without a
   once the pipe is full, nor waits with a limit. It gets an empty `--config` and no `TUNNEL_…` variables, or it would take those of a tunnel the user runs. On Windows it is tied to CalHarness, so it also ends with a crash.
 - **The network** (`CALHARNESS_HOST=0.0.0.0`, or one address of this computer): plain HTTP, so passwords and chats can be read by whoever listens in; CalHarness says so at the start. Browsers give the clipboard only to HTTPS and localhost,
   so `clipboard.ts` falls back to the old way of copying. Pictures cannot be copied there, and there are no notifications.
+- **HTTPS** (`CALHARNESS_HTTPS=1`, `server/certificate.py`): a second listener (`Beside`) with the same app on a port of its own. The first one is only for this computer then, and a tunnel on it: `ToHttps` sends on whoever reached another address of ours,
+  except for `/calharness.crt`. CalHarness is a small authority (`data/https/authority.*`, 10 years), limited to private addresses, local endings and the names it was asked for, and signs `server.*` (397 days). At each start that one is made anew when a name or address
+  is missing or it ends within 30 days; devices need nothing for that. The authority only changes when a name is added that it may not sign. An address that changes while it runs counts after a restart.
+  At `127.0.0.1` cookies are not `Secure`, or the same browser could not sign in over HTTP there any more. With `CALHARNESS_HTTPS_CERT` and `_KEY` there is no authority.
 - **A tunnel or proxy of the user's own** has to pass on the Host header, because `OwnPages` (`server/security.py`) compares it with the Origin of each change. Any name is fine: a foreign one that leads here (DNS rebinding) has no cookie.
   A page that was opened over HTTPS says so in its Origin, and then gets cookies that are `Secure`.
 - A name server that is asked for a new address too early says no and may remember that for half an hour. So `_wait_for_name` asks Cloudflare itself over HTTPS until the name is

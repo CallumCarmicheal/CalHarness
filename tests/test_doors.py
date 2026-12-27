@@ -181,6 +181,7 @@ def test_what_is_open_without_signing_in(door):
     assert {route for route, rule in RULES.items() if rule == "open"} == {
         ("GET", "/"), ("GET", "/live"), ("GET", "/{path:path}"), ("GET", "/view/{chat}/{message}/{block}"),  # The page, without anything of anyone.
         ("GET", "/api/me"), ("POST", "/api/setup"), ("POST", "/api/session"), ("POST", "/api/session/ticket"), ("POST", "/api/session/resume"),
+        ("GET", "/calharness.crt"),  # The certificate a device has to trust, without its key. Everyone who connects is shown it.
         ("GET", "/s/{token}"), ("GET", "/api/s/{token}"), ("POST", "/api/s/{token}"), ("GET", "/api/s/{token}/media/{name}"), ("GET", "/api/s/{token}/picture/{at}"), ("GET", "/api/s/{token}/sealed/{name}"), ("GET", "/api/s/{token}/file"),  # links.py asks for what the link needs.
     }
     # And really asked, each of them.

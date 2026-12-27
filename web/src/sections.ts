@@ -39,6 +39,7 @@ export const SECTIONS: Record<string, SectionInfo[]> = {
     { title: "Monitor", icon: "pulse", words: "gpu speed log", about: "What the monitor page may read, and how often it measures." },
     { title: "Your account", icon: "user", words: "users sign in name email browsers admin center password share permission people", all: true, about: "Your name, how you sign in, and where." },
     { title: "Shared links", icon: "link", words: "share public url password export", all: true, about: "Chats and files that others can open with a link." },
+    { title: "HTTPS", icon: "shieldCheck", words: "ssl tls certificate lan network secure trust encryption self-signed", all: true, about: "An encrypted way in for other devices in your network, and how they come to trust it." },
     { title: "About CalHarness", icon: "info", words: "version commit hash release build", all: true, about: "Which version is running, and where it keeps your data." },
   ],
 };

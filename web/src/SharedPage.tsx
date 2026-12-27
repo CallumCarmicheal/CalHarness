@@ -5,6 +5,7 @@ import { ChatsContext } from "./ChatLinks";
 import { Code } from "./Code";
 import { ContextMenus } from "./ContextMenu";
 import { Icon } from "./icons";
+import { forgetKey, keptKey, keyAway } from "./entry";
 import { givenAddress, showGiven } from "./localImages";
 import { LookContext, OpenContext } from "./look";
 import { Markdown } from "./Markdown";
@@ -165,6 +166,13 @@ async function unsealed(token: string, sealed: Sealed): Promise<Copy | null> {
 export function SharedLink({ token }: { token: string }) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [problem, setProblem] = useState("");
+  const [given] = useState(() => keptKey(token));
+  useEffect(() => { // The same link with a password, while it is open already.
+    const changed = () => void keyAway(token);
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, [token]);
+  useEffect(() => forgetKey(token), [token]);
   const look = useCallback(() => {
     api<Answer>("GET", `/s/${token}`).then(async (a) => {
       const copy = a.copy ?? (a.sealed ? await unsealed(token, a.sealed) : null);
@@ -177,11 +185,11 @@ export function SharedLink({ token }: { token: string }) {
   if (problem) return <main className="gate"><Icon name="link" size={28} /><p role="alert">{problem}</p></main>;
   if (!answer) return null;
   if (answer.wants === "login") return <SignIn note="This link is for people who have an account here." onDone={look} />;
-  if (answer.wants) return <LinkPassword token={token} lock={answer.lock} onOpen={look} />;
+  if (answer.wants) return <LinkPassword token={token} key={given} given={given} lock={answer.lock} onOpen={look} />;
   return <SharedPage copy={answer.copy!} download={answer.copy!.kind === "file" ? `/api/s/${token}/file` : undefined} />;
 }
 
-function LinkPassword({ token, lock, onOpen }: { token: string; lock?: Answer["lock"]; onOpen: () => void }): ReactNode {
+function LinkPassword({ token, given, lock, onOpen }: { token: string; /** Came with the address, so it is tried at once. */ given: string; lock?: Answer["lock"]; onOpen: () => void }): ReactNode {
   const [busy, setBusy] = useState(false);
   const enter = async (password: string) => {
     if (!lock) return void await api("POST", `/s/${token}`, { password });
@@ -191,8 +199,11 @@ function LinkPassword({ token, lock, onOpen }: { token: string; lock?: Answer["l
   };
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const attempt = (password: string) => { setBusy(true); enter(password).then(onOpen, (problem: Error) => { setError(problem.message); setPassword(""); }).finally(() => setBusy(false)); };
+  const tried = useRef(false);
+  useEffect(() => { if (given && !tried.current) { tried.current = true; attempt(given); } }, []);
   return (
-    <form className="unlock" onSubmit={(e) => { e.preventDefault(); setBusy(true); enter(password).then(onOpen, (problem: Error) => { setError(problem.message); setPassword(""); }).finally(() => setBusy(false)); }}>
+    <form className="unlock" onSubmit={(e) => { e.preventDefault(); attempt(password); }}>
       <Icon name="lock" size={26} />
       <h2>This link has a password</h2>
       <div><input type="password" aria-label="Password of the link" autoFocus autoComplete="off" value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} />

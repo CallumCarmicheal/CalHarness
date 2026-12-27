@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import base64
 import json
 import logging
@@ -32,7 +33,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, project, public, seen, store, tags, tasks, temporary, transfer, undo, users, variables, whole, workspaces
+from . import attachments, certificate, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, project, public, seen, store, tags, tasks, temporary, transfer, undo, users, variables, whole, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -46,7 +47,7 @@ from .monitor import KEPT_ROWS, Monitor
 from .plugins import PICTURE_LIMIT, PluginError, Plugins
 from .prompt import no_images
 from .search import search
-from .security import LIVE, OwnPages, content_security_policy
+from .security import CERTIFICATE, LIVE, OwnPages, ToHttps, content_security_policy
 from .sources import Sources
 from .starter import AGAIN
 from .tools import size
@@ -153,6 +154,7 @@ class Api:
         self.users = users.Users(self.db, body_of, config.port, {"media": config.media_dir, "library": config.library_dir}, config.auto_login, config.auto_login_id)
         self.outbox.who = lambda id: self.users.who(id or users.FIRST)
         self.sources.visible = self.pictures_for
+        self.secured: certificate.Used | None = None  # With HTTPS. Set at the start.
         self.links = links.Links(self.db, config, self.users, body_of, self.pictures_for, self.folders_of, self.scrubber, self.tidy)
         self.links.public = self.public = public.Public(self.links, self.index, self.live, self.asset, config.data_dir)
         self.uploads: dict[str, set[str]] = {}  # The pictures each user brought since the app started. They may not be in a message yet.
@@ -204,6 +206,17 @@ class Api:
 
     async def about(self, request: Request) -> Response:
         return JSONResponse({**await asyncio.to_thread(about), "data": str(self.config.data_dir), "started": self.started, "can_restart": callable(getattr(request.app.state, "restart", None))})
+
+    async def certificate(self, request: Request) -> Response:
+        """Of the authority a device has to trust, see certificate.py. Everyone who connects is shown it, so it is no secret. The key is one, and stays here."""
+        if not self.secured or not self.secured.authority:
+            raise HTTPException(404, "Not found")
+        return FileResponse(self.secured.authority, media_type="application/x-x509-ca-cert", filename="calharness.crt", headers={"Cache-Control": "no-store"})
+
+    async def https(self, request: Request) -> Response:
+        u = self.secured
+        at = [socket.gethostname().lower(), *in_network(self.config.host), *self.config.https_names] if self.config.host != "127.0.0.1" else ["localhost"]
+        return JSONResponse({"on": bool(u), "network": self.config.host != "127.0.0.1", "own": bool(u and not u.authority), "fingerprint": u.fingerprint if u else "", "addresses": [f"https://{a}:{self.config.https_port}" for a in dict.fromkeys(at)] if u else []})
 
     async def restart(self, request: Request) -> Response:
         """Starts the server again with the code as it is now. The starter does it, see starter.py."""
@@ -1554,7 +1567,7 @@ class Api:
         return self.users.guard([
             *self.users.routes(),
             Route("/", self.index),
-            Route("/live", self.live), Route("/s/{token}", self.index), Route("/view/{chat}/{message}/{block}", self.index), *self.links.routes(), *self.tasks.routes(),
+            Route(CERTIFICATE, self.certificate), Route("/api/https", self.https), Route("/live", self.live), Route("/s/{token}", self.index), Route("/view/{chat}/{message}/{block}", self.index), *self.links.routes(), *self.tasks.routes(),
             Route("/api/status", self.status),
             Route("/api/variables", self.list_variables),
             *self.models.routes(),
@@ -1753,11 +1766,25 @@ def in_network(host: str) -> list[str]:
     return [a for a in found if not a.startswith(("127.", "169.254."))] or [socket.gethostname()]
 
 
+def secured(config: Config) -> certificate.Used:
+    if config.https_files:
+        return certificate.Used(*config.https_files, None)
+    addresses = in_network(config.host) if config.host != "127.0.0.1" else []
+    return certificate.ready(config.https_dir, certificate.names(config.host, addresses, config.https_names))
+
+
 def already_running(url: str) -> bool:
     try:
         return httpx2.get(f"{url}/api/me", timeout=2, trust_env=False).status_code == 200
     except httpx2.HTTPError:
         return False
+
+
+class Beside(uvicorn.Server):
+    """The listener for HTTPS, in the same program. The other one opens and closes what they share."""
+
+    def capture_signals(self):
+        return contextlib.nullcontext()  # Ctrl+C belongs to the main one.
 
 
 class Server(uvicorn.Server):
@@ -1768,19 +1795,34 @@ class Server(uvicorn.Server):
     users: users.Users | None = None
     again = False  # Whether it ends to be started again.
 
+    https: uvicorn.Server | None = None
+    _https: asyncio.Task | None = None
+
     async def startup(self, sockets=None) -> None:
         await super().startup(sockets)
-        if self.started and self.users and self.users.unclaimed:
+        if self.started and self.https:
+            self._https = asyncio.create_task(self.https.serve())
+        if self.started:
+            self.welcome()
+
+    async def shutdown(self, sockets=None) -> None:
+        if self._https and self.https:
+            self.https.should_exit = True
+            await asyncio.gather(self._https, return_exceptions=True)
+        await super().shutdown(sockets)
+
+    def welcome(self) -> None:
+        if self.users and self.users.unclaimed:
             print(f"\nThere is no account yet, and nobody gets in without one. Make yours at {self.url}/#setup={self.users.code}\nIf the page asks for the code: {self.users.code}\n", flush=True)
             self.open_url = self.open_url and f"{self.url}/#setup={self.users.code}"
-        elif self.started and self.users and self.users.auto is not None:
+        elif self.users and self.users.auto is not None:
             row = self.users.auto_user()
             if row and self.open_url:
                 self.open_url = f"{self.url}/#ticket={self.users.new_ticket()}"
                 print(f"The page that opens now is signed in as {row['name']} (CALHARNESS_AUTO_LOGIN).", flush=True)
             elif not row:
                 print(f"CALHARNESS_AUTO_LOGIN_USER{'_ID' if self.users.auto_id else ''} is {self.users.auto_id or self.users.auto!r}, and there is nobody like that who can sign in, so the page asks.", flush=True)
-        if self.started and self.open_url:
+        if self.open_url:
             webbrowser.open(self.open_url)
 
 
@@ -1805,28 +1847,42 @@ def main() -> None:
     config = Config()
     url = f"http://127.0.0.1:{config.port}"
     open_browser = "--open" in sys.argv[1:]
-    with socket.socket() as probe:
-        taken = probe.connect_ex(("127.0.0.1", config.port)) == 0
-    if taken:
+    def taken(port: int) -> bool:
+        with socket.socket() as probe:
+            return probe.connect_ex(("127.0.0.1", port)) == 0
+
+    if taken(config.port):
         if already_running(url):
             print(f"CalHarness is already running at {url}")
             if open_browser:
                 webbrowser.open(url)
             return
         sys.exit(f"Port {config.port} is used by another program. Set CALHARNESS_PORT in the .env file to a free port and try again.")
+    if config.https and taken(config.https_port):
+        sys.exit(f"Port {config.https_port} is used by another program. Set CALHARNESS_HTTPS_PORT in the .env file to a free port and try again.")
     known = about()
     print(f"CalHarness {known['version']} {known['commit']}".rstrip())
     print(f"CalHarness: {url}   (close this window or press Ctrl+C to stop{", Ctrl+R to restart" if "--keys" in sys.argv else ""})", flush=True)
     app = create_app(config)
     server = Server(uvicorn.Config(
-        app, host=config.listens, port=config.port, proxy_headers=False,
+        ToHttps(app, config.https_port) if config.https else app, host=config.listens, port=config.port, proxy_headers=False,
         log_level="warning", timeout_graceful_shutdown=2, server_header=False,
     ))
     server.url, server.users = url, app.state.api.users
-    if config.host != "127.0.0.1":
+    if config.https:
+        used = app.state.api.secured = secured(config)
+        server.https = Beside(uvicorn.Config(
+            app, host=config.listens, port=config.https_port, proxy_headers=False, ssl_certfile=used.cert, ssl_keyfile=used.key,
+            log_level="warning", timeout_graceful_shutdown=2, server_header=False, lifespan="off",
+        ))
+        for address in in_network(config.host) if config.host != "127.0.0.1" else ["localhost"]:
+            print(f"With HTTPS: https://{address}:{config.https_port}", flush=True)
+        if used.authority:
+            print(f"{'This is new. ' if used.new else ''}Each device has to trust it once: open http://{in_network(config.host)[0]}:{config.port}{CERTIFICATE} there, or Settings, HTTPS. Its SHA-256 fingerprint is\n{used.fingerprint}", flush=True)
+    elif config.host != "127.0.0.1":
         for address in in_network(config.host):
             print(f"In your network: http://{address}:{config.port}", flush=True)
-        print("That is plain HTTP: whoever can listen in on this network can read passwords and chats. Use it only where you trust everyone, or through a VPN.", flush=True)
+        print("That is plain HTTP: whoever can listen in on this network can read passwords and chats. Use it only where you trust everyone, or through a VPN, or set CALHARNESS_HTTPS=1.", flush=True)
     server.open_url = url if open_browser else None
     if "--child" in sys.argv:
         def restart() -> None:

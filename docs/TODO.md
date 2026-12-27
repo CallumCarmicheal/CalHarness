@@ -458,16 +458,10 @@ things are not kept twice. Today each workspace has a Library of its own (`works
 See ARCHITECTURE.md "Whole files". Left:
 - [ ] Try it on the real model with 80,000 tokens and a word hidden at the end, when the graphics card is free.
 
-### 8zb. HTTPS in the LAN with a certificate of its own (asked for on 27 Dec 2026)
-Asked for: `https://` on the LAN with a self-signed certificate. That each computer has to trust it first is fine.
-- [ ] `CALHARNESS_HTTPS=1` in `.env`, off by default. At the first start CalHarness makes a small authority of its own and, signed by it, the certificate it uses. Each device trusts only the authority, once, and a renewed certificate or a new address needs nothing more.
-- [ ] The certificate names localhost, the name of this computer and its addresses in the LAN, plus what `.env` adds. When an address changes or it is about to run out, a new one is made at the start.
-- [ ] The keys stay in `data/`, readable only for this Windows account where the system can do that. They are never in a log, an export, a backup for others or the release zip. The authority is limited to private addresses and these names, so its key is of no use for other sites.
-- [ ] Own files instead: `CALHARNESS_CERT` and `CALHARNESS_KEY`, for mkcert or a real certificate.
-- [ ] The certificate of the authority (never its key) can be downloaded, with a few lines for Windows, Android, iPhone and Firefox. The start prints its fingerprint, to compare.
-- [ ] With HTTPS the session cookie is `Secure`, `Origin` is checked with `https://`, and the ticket link of the start uses it. What still comes over `http://` is sent on, and gets no session.
-- [ ] cloudflared: how it reaches an address with this certificate, or keeps its own plain listener on this computer. The listener for shared links stays as restricted as it is.
-- [ ] Tests: start with and without, a changed address, an expired certificate, the cookie, the event stream, a restart. Look first at what uvicorn needs, and at `cryptography` as the only new package.
+### 8zb. HTTPS in the LAN with a certificate of its own (built on 27 Dec 2026)
+How it works is in ARCHITECTURE.md. Left:
+- [ ] Trusting the certificate on a real phone and in Windows, and a start with certificate files of one's own (`CALHARNESS_HTTPS_CERT`).
+- Cloudflare: with a tunnel, Cloudflare always reads the traffic at its edge, whatever certificate CalHarness has. Passing TLS through needs Spectrum on an Enterprise plan, or a program at the visitor's (`cloudflared access tcp`, a VPN). An encrypted shared chat is not readable there.
 
 ### 8zc. The model can choose the size of a picture (asked for on 27 Dec 2026)
 Asked for: "make it 1280x1280", "widescreen" or "portrait", and the model sets that itself when it makes a picture, over what the preset says.

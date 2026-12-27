@@ -114,7 +114,7 @@ def test_a_plugin_adds_to_the_monitor(client, tmp_path):
     (folder / "plugin.py").write_text(METER, encoding="utf-8")
     client.call("POST", "/api/plugins/reload")
     named = lambda event: {p["name"]: p for p in event.get("programs") or []}  # noqa: E731
-    first = named(watch(client, lambda e: e.get("programs")))
+    first = named(watch(client, lambda e: "LM Studio" in named(e)))  # Without one that runs here, it is there once the fake has answered.
     assert first["LM Studio"]["known"] and first["CalHarness"]["ram"] > 0 and "Meter" not in first
     listed = client.call("PATCH", "/api/plugins/meter", {"enabled": True})["plugins"]
     assert next(p for p in listed if p["id"] == "meter")["ready"]

@@ -3,7 +3,7 @@ import { SectionNav } from "./SectionNav";
 import { AppearanceGroups } from "./AppearancePage";
 import type { Appearance } from "./appearance";
 import { Icon } from "./icons";
-import { AboutGroup } from "./About";
+import { AboutGroup, HttpsGroup } from "./About";
 import { PluginGroups, pluginParts, pluginSection } from "./PluginsView";
 import { ServersView } from "./ServersView";
 import { LinksGroup } from "./Sharing";
@@ -250,6 +250,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
         {(side === "general" || both) && admin && <MonitorSettings settings={settings} onSave={level.onSave} />}
         {(side === "general" || both) && <AccountGroup onAdmin={onAdmin} />}
         {(side === "general" || both) && <LinksGroup />}
+        {(side === "general" || both) && <HttpsGroup />}
         {(side === "general" || both) && <AboutGroup />}
         {found?.size === 0 && <p className="hint nothing" role="status">No setting matches “{query.trim()}”.</p>}
       </div>
