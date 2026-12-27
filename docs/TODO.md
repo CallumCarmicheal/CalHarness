@@ -537,18 +537,10 @@ those of this chat, while "Read" in the presets (`read` and `settings_in` in `pl
 - [ ] The guide of the plugin says when to use it: "what was the prompt of this", "make another like it", "why does it look like that".
 - [ ] Tests: each format and each of the four hidden ones, ComfyUI (plain, two samplers, LoRAs, group nodes, only a workflow, unknown nodes), none at all, damaged and far too large text, a path outside, a link that leads outside, a mount without the right to read, a locked workspace, a picture of somebody else, a model without vision, an upload that is found by a word of its prompt.
 
-### 8zg. Encrypted shared chats: pictures too, and opened in the browser (asked for on 27 Dec 2026)
-Asked for: in a shared chat that is encrypted with its password, encrypt the pictures as well, and let the browser decrypt them and put them into the page as `data:` with base64.
-Today only the text is encrypted (`server/seal.py`), and **the server opens it**: the visitor's password goes to the server, which keeps the key in memory for a day and sends readable text. So it protects what is in the database, but Cloudflare, which stands between for a public link, could read the password, the text and the pictures.
-- [ ] **The browser opens it.** The server gives out the lock and the locked text, the page asks for the password, makes the key and opens it there. Neither the password nor the key is sent. The server keeps no key any more (`Links.opened` only says who may fetch).
-- [ ] **Who may fetch** without the password being sent: a second value is made from the password beside the key, and the server checks that one, with the same limit on tries. From it the key cannot be worked out. bcrypt keeps it as it keeps passwords now.
-- [ ] **Each picture is locked on its own** with the lock of the link, as a file of its own beside `data/media`, and fetched by a number. Also pictures of this computer that the chat names, as they are at that moment. The names of the pictures then no longer have to stay readable in `links.about`. Name, kind and size in pixels are inside.
-- [ ] The page fetches a picture when it comes into view, opens it and shows it as `data:image/…;base64,…`. The page allows that already (`img-src data:`). Large view, saving and the comparison of two pictures use it too. Those far away are let go again, so a chat with many pictures does not fill the memory of a phone.
-- [ ] **The code in the browser**: what `seal.py` uses is scrypt, X25519, HKDF and AES-GCM. The browser's own `crypto.subtle` has no scrypt, and is only there with HTTPS or at `localhost`, so not at `http://192.168…`. Either a small checked library in JavaScript (such as `@noble/hashes`, `@noble/curves`, `@noble/ciphers`) or HTTPS in the LAN first (8zb). Loaded only by such a page. How long the password takes on a phone is measured.
-- [ ] Updating works without the password as now, for the pictures too. A new password makes all of it anew. When a link ends or is removed, its files go. How much room they take is shown at the link, as every picture is there twice.
-- [ ] Links that are there go on as they are until they are updated. The dialog says of each what is encrypted.
-- [ ] **What it does not do**, said in the dialog in a line: the chat and its pictures stay readable on this computer, and how many pictures there are and how large can be seen. The page with the code comes from the same address, so who controls that address could change the code.
-- [ ] Tests: no readable word, picture or password in the database, the files, the answers or the log. A wrong password, a changed byte, a link for signed-in users, many pictures, a narrow page, an old link, and that Python and the browser open what the other locked.
+### 8zg. Encrypted shared chats: pictures too, and opened in the browser (built on 27 Dec 2026)
+How it works is in ARCHITECTURE.md. Left:
+- [ ] How long the password takes on a real phone. In a browser on this computer it is under a second or two.
+- [ ] Pictures far from the window are not let go again, which a chat with hundreds of them could feel on a phone.
 
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in

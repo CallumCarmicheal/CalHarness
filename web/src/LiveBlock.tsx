@@ -2,6 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { LookContext } from "./look";
 import type { MessageActions } from "./MessageView";
 import { shownPicture } from "./localImages";
+import { fileOf } from "./sealed";
 import type { Message } from "./types";
 import { CopyButton, IconButton, useShowCode } from "./ui";
 
@@ -53,9 +54,7 @@ export function LiveView({ code, done, label, fill = false, onSend, onCompose, o
       const url = ++asked <= PICTURES ? shownPicture(src) : null;
       try {
         if (!url) throw new Error("Only pictures from folders of this computer can be shown.");
-        const answer = await fetch(url);
-        if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error ?? "It could not be loaded.");
-        const blob = await answer.blob();
+        const blob = await fileOf(url);
         if (!blob.type.startsWith("image/")) throw new Error("It is not a picture.");
         post({ picture: src, blob });
       } catch (error) {

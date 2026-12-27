@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 
 from .fake_mcp import png
 from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say  # noqa: F401
@@ -106,6 +107,52 @@ def test_a_shared_chat(page, client, tmp_path):
     page.goto(f"{client.base}/s/nothing")
     expect(page.get_by_role("alert")).to_contain_text("nothing at this address")
     page.problems[:] = [p for p in page.problems if "404" not in p]
+
+
+def test_an_encrypted_chat_is_opened_in_the_browser(page, client, tmp_path):
+    """With every kind of place a picture can stand in, and without the password or anything readable going over the wire."""
+    chat = prepared(page, client, tmp_path, "x")
+    url = next(p["url"] for p in client.state(chat)["messages"][0]["parts"] if p["type"] == "image")
+    block = f'root = Card([one])\none = ImageBlock("{url}", "In a block")'
+    change(tmp_path, client.state(chat)["chat"]["active_leaf_id"], [{"type": "text", "text": f"SECRET-WORD\n\n![In the text]({url})\n\n```openui\n{block}\n```\n" + "\n\nlong" * 120 + f"\n\n![Far below]({url})"}])
+    token = client.call("POST", "/api/links", {"kind": "chat", "target": chat, "sealed": True, "password": "läuft nobody"})["token"]
+    visitor(client, "Bob")
+    page.context.clear_cookies()
+    sent, got = [], []
+    page.on("request", lambda r: sent.append(f"{r.url} {r.post_data}"))
+    page.on("response", lambda r: "/api/s/" in r.url and got.append(r))
+    page.goto(f"{client.base}/s/{token}")
+    expect(page.locator(".unlock")).to_contain_text("not sent anywhere")
+    page.get_by_label("Password of the link").fill("wrong one")
+    page.get_by_role("button", name="Open").click()
+    expect(page.get_by_role("alert")).to_contain_text("not the password")
+    page.get_by_label("Password of the link").fill("läuft nobody")
+    page.screenshot(path=SHOTS / "share-sealed-password.png")
+    page.get_by_role("button", name="Open").click()
+    expect(page.get_by_role("heading", name="The lamps")).to_be_visible()
+    real = "async (e) => { await e.decode(); return [e.src.slice(0, 22), e.naturalWidth]; }"
+    for img in (page.locator(".attachments img"), page.get_by_alt_text("In the text"), page.locator(".openui-block img").first):
+        expect(img).to_have_attribute("src", re.compile("^data:image/png;base64,"))
+        assert img.evaluate(real) == ["data:image/png;base64,", 120]
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "share-sealed.png")
+    page.get_by_alt_text("In the text").click()
+    shown = page.locator("dialog[open] img").first
+    expect(shown).to_have_attribute("src", re.compile("^data:image/png;base64,"))
+    page.keyboard.press("Escape")
+    page.get_by_alt_text("Far below").scroll_into_view_if_needed()
+    expect(page.get_by_alt_text("Far below")).to_have_attribute("src", re.compile("^data:image/png;base64,"))
+    assert sum("/sealed/" in s for s in sent) == 1  # One file, however often it stands there.
+    assert not any("nobody" in s or "l%C3%A4uft" in s or "/api/media/" in s for s in sent)
+    assert not any(b"SECRET-WORD" in r.body() or b"PNG" in r.body() for r in got)
+    # In this tab it stays open. Another one asks again.
+    page.reload()
+    expect(page.get_by_text("SECRET-WORD")).to_be_visible()
+    other = page.context.new_page()
+    other.goto(f"{client.base}/s/{token}")
+    expect(other.get_by_label("Password of the link")).to_be_visible()
+    other.close()
+    page.problems[:] = [p for p in page.problems if "403" not in p]
 
 
 def test_one_summary_and_an_encrypted_copy(page, client, tmp_path):

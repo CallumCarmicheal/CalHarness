@@ -13,6 +13,7 @@ import { PictureViewer } from "./PictureViewer";
 import { activePath, versionsOf } from "./tree";
 import { CopiedNotes } from "./Notes";
 import { goToCard } from "./Quoted";
+import { standIn, unlockWith, watch, type Locked } from "./sealed";
 import type { Message } from "./types";
 import { IconButton, Picture, useMedia } from "./ui";
 import { SignIn } from "./Users";
@@ -128,30 +129,75 @@ function SharedChat({ copy, look, onNotice, newest }: { copy: Copy & { kind: "ch
   );
 }
 
+/** A copy that only its password opens. */
+type Sealed = { lock: { salt: string; cost: number; private: string }; data: string; look: unknown };
+type Answer = { copy?: Copy; sealed?: Sealed; wants?: "password" | "login"; /** For an encrypted one: what the browser needs to make the key from the password. */ lock?: { salt: string; cost: number } };
+/** The key of an encrypted link, for as long as this tab is open. It never leaves the browser. */
+const keyName = (token: string) => `link-key ${token}`;
+
+/** Opens an encrypted copy here, with the key that is kept in this tab. Null without the right one. */
+async function unsealed(token: string, sealed: Sealed): Promise<Copy | null> {
+  const kept = sessionStorage.getItem(keyName(token));
+  if (!kept) return null;
+  const { bytes, open, privateOf } = await import("./unseal");
+  try {
+    const key = privateOf(sealed.lock.private, bytes(kept));
+    const copy = JSON.parse(new TextDecoder().decode(open(key, bytes(sealed.data)))) as Omit<Copy & { kind: "chat" }, "given" | "look"> & { given: Record<string, Locked> };
+    unlockWith(async (name) => {
+      const answer = await fetch(`/api/s/${token}/sealed/${name}`);
+      if (!answer.ok) throw new Error("This picture is not there any more.");
+      const data = open(key, new Uint8Array(await answer.arrayBuffer())), type = Object.values(copy.given).find((p) => p.name === name)!.type;
+      return new Promise((done, failed) => {
+        const reader = new FileReader();
+        reader.onload = () => done(reader.result as string);
+        reader.onerror = () => failed(reader.error);
+        reader.readAsDataURL(new Blob([data as BlobPart], { type }));
+      });
+    });
+    return { ...copy, look: sealed.look, given: Object.fromEntries(Object.entries(copy.given).map(([at, p]) => [at, standIn(p)])) };
+  } catch {
+    sessionStorage.removeItem(keyName(token)); // It got another password since.
+    return null;
+  }
+}
+
 /** What someone who opens a shared link sees. */
 export function SharedLink({ token }: { token: string }) {
-  const [answer, setAnswer] = useState<{ copy?: Copy; wants?: "password" | "login" } | null>(null);
+  const [answer, setAnswer] = useState<Answer | null>(null);
   const [problem, setProblem] = useState("");
   const look = useCallback(() => {
-    api<{ copy?: Copy; wants?: "password" | "login" }>("GET", `/s/${token}`).then((a) => { if (a.copy) showGiven(a.copy.given); setAnswer(a); }, (e: Error) => setProblem(e.message));
+    api<Answer>("GET", `/s/${token}`).then(async (a) => {
+      const copy = a.copy ?? (a.sealed ? await unsealed(token, a.sealed) : null);
+      if (copy) showGiven(copy.given);
+      setAnswer(copy ? { copy } : a.sealed ? { wants: "password", lock: a.sealed.lock } : a);
+    }).catch((e: Error) => setProblem(e.message));
   }, [token]);
   useEffect(look, [look]);
+  useEffect(() => watch(), []);
   if (problem) return <main className="gate"><Icon name="link" size={28} /><p role="alert">{problem}</p></main>;
   if (!answer) return null;
   if (answer.wants === "login") return <SignIn note="This link is for people who have an account here." onDone={look} />;
-  if (answer.wants) return <LinkPassword token={token} onOpen={look} />;
+  if (answer.wants) return <LinkPassword token={token} lock={answer.lock} onOpen={look} />;
   return <SharedPage copy={answer.copy!} download={answer.copy!.kind === "file" ? `/api/s/${token}/file` : undefined} />;
 }
 
-function LinkPassword({ token, onOpen }: { token: string; onOpen: () => void }): ReactNode {
+function LinkPassword({ token, lock, onOpen }: { token: string; lock?: Answer["lock"]; onOpen: () => void }): ReactNode {
+  const [busy, setBusy] = useState(false);
+  const enter = async (password: string) => {
+    if (!lock) return void await api("POST", `/s/${token}`, { password });
+    const { fromPassword, text } = await import("./unseal"), { key, proof } = await fromPassword(password, lock);
+    await api("POST", `/s/${token}`, { password: proof }); // The password itself stays here.
+    sessionStorage.setItem(keyName(token), text(key));
+  };
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   return (
-    <form className="unlock" onSubmit={(e) => { e.preventDefault(); api("POST", `/s/${token}`, { password }).then(onOpen, (problem: Error) => { setError(problem.message); setPassword(""); }); }}>
+    <form className="unlock" onSubmit={(e) => { e.preventDefault(); setBusy(true); enter(password).then(onOpen, (problem: Error) => { setError(problem.message); setPassword(""); }).finally(() => setBusy(false)); }}>
       <Icon name="lock" size={26} />
       <h2>This link has a password</h2>
       <div><input type="password" aria-label="Password of the link" autoFocus autoComplete="off" value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} />
-        <button type="submit" className="primary" disabled={!password}>Open</button></div>
+        <button type="submit" className="primary" disabled={!password || busy}>{busy ? "Opening…" : "Open"}</button></div>
+      {lock && <p className="hint">This chat is encrypted. It is opened here in your browser, and the password is not sent anywhere.</p>}
       {error && <p className="outcome error" role="alert">{error}</p>}
     </form>
   );

@@ -103,14 +103,27 @@ def test_a_password_for_signed_in_users(client, chat):
     assert opened(stranger, both)["copy"]
 
 
+def unlock(who, token: str, password: str, expect=200) -> bytes:
+    """What the page does with the password. The key of the link."""
+    lock = opened(who, token).get("lock") or opened(who, token)["sealed"]["lock"]
+    _, proof = seal._from_password(password, base64.b64decode(lock["salt"]), lock["cost"])
+    who.call("POST", f"/api/s/{token}", {"password": proof}, expect=expect)
+    return seal.key(opened(who, token)["sealed"]["lock"], password) if expect == 200 else b""
+
+
+def unsealed(who, token: str, key: bytes) -> dict:
+    return json.loads(seal.open(key, base64.b64decode(opened(who, token)["sealed"]["data"])))
+
+
 def test_an_encrypted_copy(client, tmp_path):
     chat = client.new_chat()
     picture = client.call("POST", "/api/attachments", {"name": "a.png", "data": base64.b64encode(png()).decode()})
     client.send(chat, "a very particular question", attachments=[picture])
-    name = picture["url"].rsplit("/", 1)[1]
+    name, folder = picture["url"].rsplit("/", 1)[1], tmp_path / "shared"
     link(client, chat, sealed=True, expect=400)
     link(client, chat, sealed=True, password="short", expect=400)
     token = link(client, chat, sealed=True, password="tell nobody")
+    files = lambda: {p.name for p in folder.iterdir()}  # noqa: E731
 
     def row():
         db = sqlite3.connect(tmp_path / "chat.db")
@@ -119,46 +132,69 @@ def test_an_encrypted_copy(client, tmp_path):
         finally:
             db.close()
 
-    assert "particular" not in str(row()) and "tell nobody" not in str(row()) and name in row()[2]
+    assert not any(word in str(row()) for word in ("particular", "tell nobody", name, "a.png"))
+    first = files()
+    assert len(first) == 1 and png() not in (folder / first.copy().pop()).read_bytes() and b"PNG" not in (folder / first.copy().pop()).read_bytes()
     mine = client.call("GET", "/api/links")["links"][0]
-    assert mine["sealed"] and mine["messages"] == 2 and mine["agents"] == 0
+    assert mine["sealed"] and mine["messages"] == 2 and mine["agents"] == 0 and mine["size"] > len(png())
     stranger = visitor(client)
-    assert opened(client, token) == opened(stranger, token) == {"wants": "password"}  # Not even its owner.
-    stranger.call("POST", f"/api/s/{token}", {"password": "tell someone"}, expect=403)
-    stranger.call("POST", f"/api/s/{token}", {"password": "tell nobody"})
-    assert "a very particular question" in json.dumps(opened(stranger, token))
-    assert stranger.http.get(f"/api/s/{token}/media/{name}").status_code == 200
+    assert opened(client, token) == opened(stranger, token) and set(opened(stranger, token)) == {"wants", "lock"} and set(opened(stranger, token)["lock"]) == {"salt", "cost"}  # Not even its owner.
+    get = lambda path: stranger.http.get(f"/api/s/{token}/{path}")  # noqa: E731
+    assert get(f"sealed/{first.copy().pop()}").status_code == 404
+    unlock(stranger, token, "tell someone", expect=403)
+    stranger.call("POST", f"/api/s/{token}", {"password": "tell nobody"}, expect=403)  # The password itself is of no use here.
+    key = unlock(stranger, token, "tell nobody")
+    assert "particular" not in json.dumps(opened(stranger, token))
+    copy = unsealed(stranger, token, key)
+    assert "a very particular question" in json.dumps(copy)
+    one = copy["given"][picture["url"]]
+    assert one == {"name": first.copy().pop(), "type": "image/png", "width": 120, "height": 80} and seal.open(key, get(f"sealed/{one['name']}").content) == png()
+    for path in (f"media/{name}", "picture/0", "sealed/0", "sealed/..%2Fchat.db"):
+        assert get(path).status_code == 404
     # It is renewed without the password, and whoever is in stays in.
     before = row()
     client.send(chat, "written later")
     client.call("PATCH", f"/api/links/{token}", {"update": True})
-    assert row()[1] == before[1] and "written later" not in str(row()) and "written later" in json.dumps(opened(stranger, token))
+    assert row()[1] == before[1] and "written later" not in str(row()) and "written later" in json.dumps(unsealed(stranger, token, key))
+    assert len(files()) == 1 and not files() & first and get(f"sealed/{one['name']}").status_code == 404
+    client.call("PATCH", f"/api/links/{token}", {"sealed": False}, expect=400)  # Then the password would be one that nobody knows.
     # Another password locks it anew.
     client.call("PATCH", f"/api/links/{token}", {"password": "another one"})
-    assert row()[1] != before[1] and opened(stranger, token) == {"wants": "password"}
-    stranger.call("POST", f"/api/s/{token}", {"password": "another one"})
-    assert "written later" in json.dumps(opened(stranger, token))
-    # A picture that only this copy still has is kept.
+    assert row()[1] != before[1] and opened(stranger, token)["wants"] == "password"
+    key = unlock(stranger, token, "another one")
+    copy = unsealed(stranger, token, key)
+    assert "written later" in json.dumps(copy)
+    # It has its own picture, whatever becomes of the chat's.
     client.call("DELETE", f"/api/messages/{client.state(chat)['messages'][0]['id']}")
-    assert stranger.http.get(f"/api/s/{token}/media/{name}").status_code == 200
+    assert seal.open(key, get(f"sealed/{copy['given'][picture['url']]['name']}").content) == png()
     client.call("PATCH", f"/api/links/{token}", {"password": None})
-    assert row()[1:] == (None, None, None) and json.loads(row()[0])["messages"] is not None
+    assert row()[1:] == (None, None, None) and json.loads(row()[0])["messages"] is not None and not files()
     item = client.call("POST", "/api/library", {"name": "plan.md", "text": "# One"})
     link(client, item["id"], kind="file", sealed=True, password="tell nobody", expect=400)
+    # Nothing stays when the link goes, or the chat.
+    chat = client.new_chat()
+    client.send(chat, "hello", attachments=[client.call("POST", "/api/attachments", {"name": "a.png", "data": base64.b64encode(png()).decode()})])
+    first, second = (link(client, chat, sealed=True, password="tell nobody") for _ in range(2))
+    assert len(files()) == 2
+    client.call("DELETE", f"/api/links/{first}")
+    assert len(files()) == 1
+    client.call("DELETE", f"/api/chats/{chat}")
+    assert not files() and opened(stranger, second, expect=404)
 
 
 def test_what_is_locked_opens_with_nothing_else():
-    lock = seal.make("tell nobody")
-    boxes = [seal.close(lock, "läuft") for _ in range(2)]
-    assert boxes[0] != boxes[1] and [seal.open(seal.key(lock, "tell nobody"), b) for b in boxes] == ["läuft"] * 2
+    lock, proof = seal.make("tell nobody")
+    boxes = [seal.close(lock, "läuft".encode()) for _ in range(2)]
+    assert boxes[0] != boxes[1] and [seal.open(seal.key(lock, "tell nobody"), b).decode() for b in boxes] == ["läuft"] * 2
+    assert proof not in json.dumps(lock) and proof != seal.make("tell nobody")[1]
     with pytest.raises(seal.Closed):
         seal.key(lock, "tell nobody ")
-    raw = bytearray(base64.b64decode(boxes[0]))
+    raw = bytearray(boxes[0])
     raw[-1] ^= 1
     with pytest.raises(seal.Closed):
-        seal.open(seal.key(lock, "tell nobody"), base64.b64encode(raw).decode())
+        seal.open(seal.key(lock, "tell nobody"), bytes(raw))
     with pytest.raises(seal.Closed):
-        seal.open(seal.key(seal.make("tell nobody"), "tell nobody"), boxes[0])
+        seal.open(seal.key(seal.make("tell nobody")[0], "tell nobody"), boxes[0])
 
 
 def test_one_summary_is_all_there_is_of_the_work():

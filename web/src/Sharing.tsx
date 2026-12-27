@@ -7,7 +7,7 @@ import type { Copy, Shown } from "./SharedPage";
 import { Confirm, CopyButton, Dialog, Field, Group, IconButton, Slant, Switch, type ConfirmRequest } from "./ui";
 import { People, useMe } from "./Users";
 
-export type Link = { token: string; kind: "chat" | "file"; target: string; name: string; access: "open" | "login"; /** It has a password. */ locked: boolean; /** Its copy is encrypted with that. */ sealed?: boolean; options: Shown; messages: number; /** Sub-agents that are in it. */ agents: number; created_at: number; updated_at: number; expires_at: number | null; over: boolean; /** Its address for the whole internet, while there is one. */ public: string | null; /** Why that does not open on this computer. */ trouble?: string };
+export type Link = { token: string; kind: "chat" | "file"; target: string; name: string; access: "open" | "login"; /** It has a password. */ locked: boolean; /** Its copy is encrypted with that. */ sealed?: boolean; options: Shown; messages: number; /** Of the locked pictures of an encrypted one, in bytes. */ size?: number; /** Sub-agents that are in it. */ agents: number; created_at: number; updated_at: number; expires_at: number | null; over: boolean; /** Its address for the whole internet, while there is one. */ public: string | null; /** Why that does not open on this computer. */ trouble?: string };
 type Kind = "workspace" | "folder" | "chat" | "file";
 
 const ACCESS = { open: "Anyone with the link", login: "Signed-in users" };
@@ -140,7 +140,7 @@ function LinkRow({ link: l, onChange, onError, named = false }: { link: Link; on
   const { computer } = useMe();
   const publish = (on: boolean, again = false) => { setOpening(on); act(api<{ links: Link[] }>("POST", `/links/${l.token}/public`, { on, again }).finally(() => setOpening(false))); };
   const act = (work: Promise<{ links: Link[] }>) => { setBusy(true); void work.then((r) => onChange(r.links), (e: Error) => onError(e.message)).finally(() => setBusy(false)); };
-  const facts = [l.locked ? `${ACCESS[l.access]}, with a password${l.sealed ? ", encrypted" : ""}` : ACCESS[l.access], ...(l.kind === "chat" ? [`${l.messages} message${l.messages === 1 ? "" : "s"} as of ${day(l.updated_at)}`, ...(l.agents ? [`${l.agents} sub-agent${l.agents === 1 ? "" : "s"}`] : [])] : []), l.over ? "Over" : l.expires_at ? `until ${moment(l.expires_at)}` : ""].filter(Boolean);
+  const facts = [l.locked ? `${ACCESS[l.access]}, with a password${l.sealed ? ", encrypted" : ""}` : ACCESS[l.access], ...(l.kind === "chat" ? [`${l.messages} message${l.messages === 1 ? "" : "s"} as of ${day(l.updated_at)}`, ...(l.agents ? [`${l.agents} sub-agent${l.agents === 1 ? "" : "s"}`] : []), ...(l.size ? [`${(l.size / 1e6).toFixed(1)} MB of pictures`] : [])] : []), l.over ? "Over" : l.expires_at ? `until ${moment(l.expires_at)}` : ""].filter(Boolean);
   return (
     <li className={l.over ? "over" : ""}>
       <Icon name={l.locked ? "lock" : l.access === "login" ? "user" : "link"} size={16} />
@@ -218,7 +218,7 @@ function Links({ kind, id, adding, onAdd }: { kind: "chat" | "file"; id: string;
         <Ends value={end} onChange={setEnd} />
         <Switch label="Ask for a password" checked={locked} onChange={setLocked} />
         {locked && <Field label="Password of the link" hint={`At least ${least} characters. It cannot be looked up later.`}><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
-        {locked && kind === "chat" && <Switch label="Encrypt the shared copy" hint={sealed ? "Only the password opens its text, for you too. If it is forgotten, make a new link. The chat itself and the picture files stay as they are." : undefined} checked={sealed} onChange={setSealed} />}
+        {locked && kind === "chat" && <Switch label="Encrypt the shared copy" hint={sealed ? "Text and pictures are opened in the reader's browser, without sending the password. Nobody on the way can read along, Cloudflare included. If the password is forgotten, make a new link. The chat itself stays as it is on this computer." : undefined} checked={sealed} onChange={setSealed} />}
       </div>
       {kind === "chat" && <WhatToShow agents={agents} value={shown} onChange={setShown} />}
       <p className="hint">{kind === "chat" ? "It shows the chat as it is now, until you update it." : "It shows the file as it is at that time, also after changes."} To send it outside your network, press the globe beside the link once it is made.</p>

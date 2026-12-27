@@ -84,6 +84,11 @@ class Config:
         return self.data_dir / "media"
 
     @property
+    def shared_dir(self) -> Path:
+        """The pictures of encrypted links, each locked."""
+        return self.data_dir / "shared"
+
+    @property
     def library_dir(self) -> Path:
         return self.data_dir / "library"
 

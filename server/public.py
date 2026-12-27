@@ -198,7 +198,7 @@ class Public:
         inner = Starlette(routes=[
             Route("/s/{token}", of(page)), Route("/assets/{path:path}", self._assets(asset)), Route("/icon.svg", self._icon(asset)), Route("/live", live),  # The empty frame for what the model drew itself.
             Route(at, of(links.show)), Route(at, of(links.enter), methods=["POST"]),
-            Route(f"{at}/media/{{name}}", of(links.media)), Route(f"{at}/picture/{{at}}", of(links.picture)), Route(f"{at}/file", of(links.download)),
+            Route(f"{at}/media/{{name}}", of(links.media)), Route(f"{at}/picture/{{at}}", of(links.picture)), Route(f"{at}/sealed/{{name}}", of(links.sealed)), Route(f"{at}/file", of(links.download)),
         ], exception_handlers={store.NotFound: failed, store.Invalid: failed, users.Forbidden: failed, HTTPException: failed}, max_body_size=10_000)
         self.app = OnlyShared(inner, lambda: self.host)
 

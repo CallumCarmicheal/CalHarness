@@ -429,6 +429,7 @@ class Api:
             await self.agent.background.give_up(chat_id)
             async with self.tidy(chat_id, leaves_nothing=gone):
                 await self.db.run(store.delete_chat, chat_id)
+        await self.links.sweep()
         self.agent.publish(chat_id, {"type": "deleted"})
 
     async def _next_request(self, chat_id: str):
@@ -1698,6 +1699,7 @@ def create_app(config: Config) -> Starlette:
         api.llm.token = api.monitor.settings["lmstudio_token"]
         if api.monitor.settings["delete_unused_files"]:
             await asyncio.to_thread(media.remove_unused, config.media_dir, await api.db.run(media.names_in_use))
+        await api.links.sweep()
         await api.sources.host.sync()
         await api.plugins.sync()
         api.describer.start()

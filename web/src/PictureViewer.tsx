@@ -5,6 +5,7 @@ import { Icon } from "./icons";
 import { ATTACH } from "./LibraryView";
 import { localPath } from "./localImages";
 import { byUrl, type Made, type Use } from "./tags";
+import { fileOf } from "./sealed";
 import { picturesOf } from "./tips";
 import type { Attachment } from "./types";
 import { IconButton } from "./ui";
@@ -163,7 +164,7 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
   const step = (by: number) => all.length > 1 && onAt((at + by + all.length) % all.length);
 
   const file = async () => {
-    const blob = await fetch(now.src).then((r) => { if (!r.ok) throw new Error(); return r.blob(); }).catch(() => { throw new Error("The picture could not be fetched from where it is."); });
+    const blob = await fileOf(now.src).catch(() => { throw new Error("The picture could not be fetched from where it is."); });
     return upload(new File([blob], nameOf(now), { type: blob.type || "image/png" }));
   };
   const path = localPath(now.src);
@@ -184,7 +185,7 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
   const copy = async () => {
     try {
       // The clipboard takes PNG only.
-      const png = createImageBitmap(await (await fetch(now.src)).blob()).then((bitmap) => {
+      const png = createImageBitmap(await fileOf(now.src)).then((bitmap) => {
         const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
         canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
         return canvas.convertToBlob({ type: "image/png" });

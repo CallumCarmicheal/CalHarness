@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from PIL import Image
+
 TYPES = {
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
     ".webp": "image/webp", ".avif": "image/avif", ".bmp": "image/bmp",
@@ -42,3 +44,13 @@ def find_image(path: str, folders: list[str]) -> tuple[Path, str]:
     if not real.is_file() or real.suffix.lower() not in TYPES:
         raise Refused(f"There is no image at {path}.")
     return real, kind
+
+
+def size_of(path: Path) -> tuple[int, int]:
+    """Width and height as it is shown. Zeros if that cannot be told."""
+    try:
+        with Image.open(path) as image:
+            width, height = image.size
+            return (height, width) if image.getexif().get(0x0112, 1) >= 5 else (width, height)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return 0, 0

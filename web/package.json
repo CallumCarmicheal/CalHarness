@@ -17,6 +17,9 @@
     }
   },
   "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1",
     "@openuidev/react-lang": "1.4.2",
     "@openuidev/react-ui": "0.20.8",
     "highlight.js": "^11.13.0",

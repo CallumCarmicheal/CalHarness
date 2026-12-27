@@ -5,10 +5,14 @@ A chat is shown as it was when the link was made or updated. A link to something
 from __future__ import annotations
 
 import asyncio
+import base64
+import contextlib
 import json
+import re
 import secrets
 import sqlite3
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -18,11 +22,12 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from . import chat_tools, copies, library, media, pdf, seal, store, transfer, users
-from .images import Refused, find_image
+from .images import Refused, find_image, size_of
 from .store import Invalid, NotFound
 
 Conn = sqlite3.Connection
 ACCESS = ("open", "login")  # Each with or without a password.
+OLD = "This link is from before the browser opened encrypted chats. Whoever made it has to make a new one."
 GONE = "There is nothing at this address. The link may have been taken back, or its time is over."
 DAY = 86_400_000
 
@@ -32,7 +37,8 @@ class Links:
         self.db, self.config, self.users, self.body_of = db, config, people, body_of
         self.pictures_for, self.folders_of, self.scrubber, self.tidy = pictures_for, folders_of, scrubber, tidy
         self.public = None  # The temporary addresses, see public.py. Set by the app.
-        self.opened: dict[str, dict[str, tuple[int, bytes]]] = {}  # Link -> the hash of the cookie of each who gave its password, until when that counts, and the key if the link is encrypted. Kept nowhere else.
+        self.opened: dict[str, dict[str, int]] = {}  # Link -> the hash of the cookie of each who gave its password, and until when that counts. Kept nowhere else.
+        self.making = 0  # How many links are being written. Their locked pictures are there before the link is.
 
     # --- what is shown ---
 
@@ -106,25 +112,76 @@ class Links:
     def _has(row: sqlite3.Row) -> dict[str, int]:
         """How much is in it. An encrypted copy cannot be asked, so that was written down."""
         data = json.loads(row["about"] or row["data"] or "{}")
-        return {k: v if isinstance(v := data.get(k, 0), int) else len(v) for k in ("messages", "agents")}
+        return {k: v if isinstance(v := data.get(k, 0), int) else len(v) for k in ("messages", "agents", "size")}
 
     async def _kept(self, chat_id: str, options: dict[str, Any], lock: dict[str, Any] | None) -> dict[str, Any]:
         """A new copy, as it goes into the database."""
         copy = await self.copy(chat_id, options)
-        text = json.dumps(copy, ensure_ascii=False)
-        about = {"messages": len(copy["messages"]), "agents": len(copy["agents"]), "media": [f"/api/media/{n}" for n in sorted(media.names_in(text) | set(copy["media"]))]}
-        return {"options": json.dumps(options), "data": await asyncio.to_thread(seal.close, lock, text) if lock else text,
-                "seal": json.dumps(lock) if lock else None, "about": json.dumps(about) if lock else None}
+        if not lock:
+            return {"options": json.dumps(options), "data": json.dumps(copy, ensure_ascii=False), "seal": None, "about": None}
+        given, size = await asyncio.to_thread(self._locked, lock, copy.pop("media"), copy.pop("pictures"), await self.db.run(self.folders_of, users.current()))
+        about = {"messages": len(copy["messages"]), "agents": len(copy["agents"]), "files": [g["name"] for g in given.values()], "size": size}
+        text = json.dumps({"kind": "chat", **copy, "given": given}, ensure_ascii=False)
+        return {"options": json.dumps(options), "data": base64.b64encode(await asyncio.to_thread(seal.close, lock, text.encode())).decode(), "seal": json.dumps(lock), "about": json.dumps(about)}
 
-    async def _lock(self, body: dict[str, Any], kind: str, before: sqlite3.Row | None) -> dict[str, Any] | None:
-        """The lock for the copy, if it is to be encrypted. A new password makes a new one."""
-        if not body.get("sealed", bool(before and before["seal"])) or body.get("password", "") is None:
-            return None
+    def _locked(self, lock: dict[str, Any], names: list[str], paths: list[str], folders: list[str]) -> tuple[dict[str, dict[str, Any]], int]:
+        """Each picture as a locked file of its own: where the chat has it -> what the page needs to fetch and show it. And how large they are together."""
+        def all_():
+            for name in names:
+                if found := media.find(self.config.media_dir, name):
+                    yield f"/api/media/{name}", found
+            for path in paths:
+                try:
+                    yield copies.plain(path), find_image(copies.real(path), folders)
+                except Refused:
+                    pass
+
+        given, size = {}, 0
+        self.config.shared_dir.mkdir(parents=True, exist_ok=True)
+        for at, (path, kind) in all_():
+            try:
+                box = seal.close(lock, path.read_bytes())
+            except OSError:
+                continue
+            name = secrets.token_hex(12)
+            (self.config.shared_dir / name).write_bytes(box)
+            width, height = size_of(path)
+            given[at], size = {"name": name, "type": kind, "width": width, "height": height}, size + len(box)
+        return given, size
+
+    @contextlib.asynccontextmanager
+    async def _swept(self):
+        """Locked pictures that no link has any more are deleted afterwards."""
+        self.making += 1
+        try:
+            yield
+        finally:
+            self.making -= 1
+            await self.sweep()
+
+    async def sweep(self) -> None:
+        folder: Path = self.config.shared_dir
+        there = {p.name for p in folder.iterdir()} if not self.making and folder.is_dir() else set()
+        if not there:
+            return
+        used = await self.db.run(lambda c: {n for r in c.execute("SELECT about FROM links WHERE about IS NOT NULL") for n in json.loads(r["about"]).get("files", [])})
+        for name in there - used:
+            await asyncio.to_thread((folder / name).unlink, True)
+
+    async def _lock(self, body: dict[str, Any], kind: str, before: sqlite3.Row | None) -> tuple[dict[str, Any] | None, str | None]:
+        """The lock for the copy, if it is to be encrypted, and the proof of a new password. A new password makes a new lock."""
+        sealed = bool(before and before["seal"])
+        if not body.get("sealed", sealed) or body.get("password", "") is None:
+            if sealed and "password" not in body:
+                raise Invalid("Give it a password again, or none. The one it has cannot be read here.")
+            return None, None
         if kind != "chat":
             raise Invalid("Only a shared chat can be encrypted. A file is always shown as it is now.")
         if body.get("password") is None:
-            if before and before["seal"]:
-                return json.loads(before["seal"])
+            if sealed:
+                if (lock := json.loads(before["seal"])).get("v") != seal.VERSION:
+                    raise Invalid(OLD)
+                return lock, None
             raise Invalid("Choose a password for it as well. The copy is encrypted with that.")
         if len(str(body["password"])) < seal.LEAST:
             raise Invalid(f"A password to encrypt with needs at least {seal.LEAST} characters")
@@ -136,20 +193,20 @@ class Links:
                          " WHERE l.user_id = ?1 AND (?2 IS NULL OR l.kind = ?2 AND l.target = ?3) ORDER BY l.created_at DESC", (who.id, kind, target))
         access = users.Access(c, who)
         return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at")}, "name": f"Something in “{access.workspaces[r['place']]['name']}”, which is locked" if access.locked(r["place"]) else r["name"], "locked": bool(r["password"]), "public": (address := self.public.address(r["token"])), "trouble": self.public.trouble if address else "", "options": json.loads(r["options"]),
-                 "sealed": bool(r["seal"]), "agents": (has := self._has(r))["agents"], "over": bool(r["expires_at"] and r["expires_at"] < store.now()), "messages": has["messages"]} for r in rows]
+                 "sealed": bool(r["seal"]), "agents": (has := self._has(r))["agents"], "over": bool(r["expires_at"] and r["expires_at"] < store.now()), "messages": has["messages"], "size": has["size"]} for r in rows]
 
     async def list(self, request: Request) -> Response:
         q = request.query_params
         return JSONResponse({"links": await self.db.run(self._listed, users.current(), q.get("kind"), q.get("target"))})
 
-    async def _fields(self, body: dict[str, Any], before: sqlite3.Row | None) -> dict[str, Any]:
+    async def _fields(self, body: dict[str, Any], before: sqlite3.Row | None, proof: str | None) -> dict[str, Any]:
         out: dict[str, Any] = {}
         access = body.get("access", before["access"] if before else "open")
         if access not in ACCESS:
             raise Invalid(f"access is one of {', '.join(ACCESS)}")
         out["access"] = access
         if body.get("password") is not None:
-            out["password"] = await asyncio.to_thread(users.hashed, body["password"], 4)
+            out["password"] = await asyncio.to_thread(users.hashed, proof or body["password"], 4)
         elif "password" in body or not before:  # Left out, it stays as it is.
             out["password"] = None
         if "days" in body:
@@ -169,8 +226,12 @@ class Links:
         kind, target = body.get("kind"), str(body.get("target"))
         await self.db.run(self._need, who, kind, target)
         options = copies.options(body.get("options"))
-        fields = await self._fields(body, None)
-        lock = await self._lock(body, kind, None)
+        lock, proof = await self._lock(body, kind, None)
+        fields = await self._fields(body, None, proof)
+        async with self._swept():
+            return await self._add(who, kind, target, options, fields, lock)
+
+    async def _add(self, who: users.Who, kind: str, target: str, options: dict[str, Any], fields: dict[str, Any], lock: dict[str, Any] | None) -> Response:
         data = await self._kept(target, options, lock) if kind == "chat" else {"options": json.dumps(options)}
         now = store.now()
         row = {"token": secrets.token_urlsafe(18), "kind": kind, "target": target, "user_id": who.id, **data, "created_at": now, "updated_at": now, **fields}
@@ -185,9 +246,13 @@ class Links:
         return row
 
     async def change(self, request: Request) -> Response:
-        row, body, who = await self._own(request), await self.body_of(request), users.current()
-        fields = await self._fields(body, row)
-        lock = await self._lock(body, row["kind"], row)
+        row, body = await self._own(request), await self.body_of(request)
+        async with self._swept():
+            return await self._change(row, body, users.current())
+
+    async def _change(self, row: sqlite3.Row, body: dict[str, Any], who: users.Who) -> Response:
+        lock, proof = await self._lock(body, row["kind"], row)
+        fields = await self._fields(body, row, proof)
         relocked = lock != (json.loads(row["seal"]) if row["seal"] else None)  # Then it has to be a new copy: nobody here can read the old one.
         if row["kind"] == "chat" and (relocked or "options" in body or body.get("update") is True):
             await self.db.run(self._need, who, "chat", row["target"])
@@ -205,6 +270,7 @@ class Links:
         row = await self._own(request)
         async with self.tidy(names=media.names_in(row["about"] or row["data"] or "")):
             await self.db.run(lambda c: c.execute("DELETE FROM links WHERE token = ?", (row["token"],)) and None)
+        await self.sweep()
         self.opened.pop(row["token"], None)
         await self.public.remove(row["token"])
         return JSONResponse({"links": await self.db.run(self._listed, users.current(), row["kind"], row["target"])})
@@ -229,7 +295,7 @@ class Links:
 
     def _forget(self) -> None:
         """Those whose day is over."""
-        self.opened = {t: left for t, all_ in self.opened.items() if (left := {k: kept for k, kept in all_.items() if kept[0] > store.now()})}
+        self.opened = {t: left for t, all_ in self.opened.items() if (left := {k: kept for k, kept in all_.items() if kept > store.now()})}
 
     # --- for whoever has the address ---
 
@@ -261,19 +327,12 @@ class Links:
             return "login"
         if not link["password"]:
             return ""
-        return "" if self._given(link, request)[0] > store.now() else "password"
+        return "" if self.opened.get(link["token"], {}).get(users._key(request.cookies.get(self._cookie(link["token"]), "")), 0) > store.now() else "password"
 
-    def _given(self, link: dict[str, Any], request: Request) -> tuple[int, bytes]:
-        return self.opened.get(link["token"], {}).get(users._key(request.cookies.get(self._cookie(link["token"]), "")), (0, b""))
-
-    async def _read(self, link: dict[str, Any], request: Request) -> dict[str, Any]:
-        """The copy of a chat, after `_wants`."""
-        if not link["seal"]:
-            return json.loads(link["data"] or '{"media": [], "pictures": []}')
-        try:
-            return json.loads(await asyncio.to_thread(seal.open, self._given(link, request)[1], link["data"]))
-        except (seal.Closed, ValueError):
-            raise NotFound(GONE)
+    @staticmethod
+    def _read(link: dict[str, Any]) -> dict[str, Any]:
+        """The copy of a chat, after `_wants`. One that is encrypted is not read here."""
+        return json.loads(not link["seal"] and link["data"] or '{"media": [], "pictures": []}')
 
     async def _open(self, request: Request) -> dict[str, Any]:
         link = await self._there(request.path_params["token"])
@@ -284,20 +343,26 @@ class Links:
     async def show(self, request: Request) -> Response:
         link = await self._there(request.path_params["token"])
         if wants := self._wants(link, request):
-            return JSONResponse({"wants": wants}, headers={"Cache-Control": "no-store"})  # Not even what it is about.
+            lock = json.loads(link["seal"]) if link["seal"] and wants == "password" else {}
+            if lock and lock.get("v") != seal.VERSION:
+                raise NotFound(OLD)
+            return JSONResponse({"wants": wants, **({"lock": {k: lock[k] for k in ("salt", "cost")}} if lock else {})}, headers={"Cache-Control": "no-store"})  # Not even what it is about.
+        if link["seal"]:
+            lock = {k: v for k, v in json.loads(link["seal"]).items() if k in ("salt", "cost", "private")}
+            return JSONResponse({"sealed": {"lock": lock, "data": link["data"], "look": await self.look(link["user_id"], link["target"])}}, headers={"Cache-Control": "no-store"})
         at = f"/api/s/{link['token']}"
         if link["kind"] == "file":
             item, picture = link["item"], link["item"]["kind"] == "image"
             shown = {"kind": "file", "title": item["path"].rsplit("/", 1)[-1], "at": item["updated_at"], "given": {}, "image": f"{at}/file" if picture else None,
                      "text": None if picture else await asyncio.to_thread(library.read, self.config.library_dir, item["version"])}
         else:
-            data = await self._read(link, request)
+            data = self._read(link)
             given = {f"/api/media/{n}": f"{at}/media/{n}" for n in data.pop("media")} | {copies.plain(p): f"{at}/picture/{i}" for i, p in enumerate(data.pop("pictures"))}
             shown = {"kind": "chat", **data, "given": given}
         return JSONResponse({"copy": {**shown, "look": await self.look(link["user_id"], link["target"])}}, headers={"Cache-Control": "no-store"})
 
     async def enter(self, request: Request) -> Response:
-        """Takes the password."""
+        """Takes the password, or for an encrypted link the proof that the browser made from it."""
         link, body = await self._there(request.path_params["token"]), await self.body_of(request)
         token, response = link["token"], JSONResponse({"ok": True})
         if self._wants(link, request) == "login":  # Only those who may open it can try passwords.
@@ -305,30 +370,32 @@ class Links:
         if not link["password"]:
             return response
         await self.users._verify(f"link {token}", body.get("password"), link["password"])
-        opens = b""
-        if link["seal"]:
-            try:
-                opens = await asyncio.to_thread(seal.key, json.loads(link["seal"]), body["password"])
-            except seal.Closed:
-                raise NotFound(GONE)
         now, key = store.now(), secrets.token_urlsafe(24)
         self._forget()
-        self.opened.setdefault(token, {})[users._key(key)] = (now + DAY, opens)  # A day for each visitor, however long the link itself is there.
+        self.opened.setdefault(token, {})[users._key(key)] = now + DAY  # A day for each visitor, however long the link itself is there.
         asyncio.get_running_loop().call_later(DAY / 1000 + 1, self._forget)
         response.set_cookie(self._cookie(token), key, max_age=DAY // 1000, httponly=True, samesite="strict", path=f"/api/s/{token}")
         return response
 
     async def media(self, request: Request) -> Response:
         link, name = await self._open(request), request.path_params["name"]
-        found = media.find(self.config.media_dir, name) if name in (await self._read(link, request))["media"] else None
+        found = media.find(self.config.media_dir, name) if name in self._read(link)["media"] else None
         if not found:
             raise NotFound("Not found")
         return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "private, no-cache"})
 
+    async def sealed(self, request: Request) -> Response:
+        """A picture of an encrypted link, as locked as it is kept."""
+        link, name = await self._open(request), request.path_params["name"]
+        path = self.config.shared_dir / name
+        if name not in json.loads(link["about"] or "{}").get("files", []) or not re.fullmatch(r"[0-9a-f]+", name) or not path.is_file():
+            raise NotFound("Not found")
+        return FileResponse(path, media_type="application/octet-stream", headers={"Cache-Control": "private, no-cache"})
+
     async def picture(self, request: Request) -> Response:
         """A picture of this computer that the chat names, by its number. No path comes from outside."""
         link, at = await self._open(request), request.path_params["at"]
-        named = (await self._read(link, request))["pictures"]
+        named = self._read(link)["pictures"]
         if not at.isdigit() or int(at) >= len(named):
             raise NotFound("Not found")
         folders = await self.db.run(self.folders_of, self.users.who(link["user_id"]), True)  # They chose to share it, and nobody gives the password of the workspace here
@@ -357,5 +424,5 @@ class Links:
             Route("/api/links/{token}/public", self.publish, methods=["POST"]),
             Route("/api/chats/{id}/copy.{kind}", self.file, methods=["POST"]),
             Route("/api/s/{token}", self.show), Route("/api/s/{token}", self.enter, methods=["POST"]),
-            Route("/api/s/{token}/media/{name}", self.media), Route("/api/s/{token}/picture/{at}", self.picture), Route("/api/s/{token}/file", self.download),
+            Route("/api/s/{token}/media/{name}", self.media), Route("/api/s/{token}/picture/{at}", self.picture), Route("/api/s/{token}/sealed/{name}", self.sealed), Route("/api/s/{token}/file", self.download),
         ]
