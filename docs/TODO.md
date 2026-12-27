@@ -5,6 +5,10 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
+1. **8zi**: sets, several pictures from one prompt.
+2. **8zj**: `/fork-with-edits`, first its window that overflows, then faster, then to watch and talk to.
+3. What the user kept for later, below, and then whatever is most useful of the rest. The user said: "continue the TODO, do what ever you think is good next".
+
 Editing pictures is built (8p has what is left). After that come these, which the user kept for later:
 - Small `#` on everything attached, with `#attachment:` (8k). `#img:` is there for pictures.
 - Read-only looks for the blocks of plugins, in links, HTML and PDF (8q).
@@ -373,21 +377,57 @@ Built on 27 Dec 2026, see "Whose setting it is" in ARCHITECTURE.md.
 How it works is in ARCHITECTURE.md, "Users". Left:
 - [ ] Look at the admin center with many users and invites, and what an administrator still misses there.
 
-### 8zi. Several pictures from one prompt: sets (being discussed on 27 Dec 2026, not agreed in full)
-For `generate_image` and `forgeui`, later `edit_image`. The user's prompts are very long, so a prompt should be written once at most.
-- [ ] `sets`: a list, one picture each. A set is a change to the main prompt: `replace` (text -> text), `add`, `size`, `quality`, `preset`, `negative`, `seed`, `count`, or a `positive` of its own. What is not said comes from the top level, and `{}` is the original. No field for a type.
-- [ ] `replace`: all of them at once on the original text, everywhere it stands. Not found is an error before anything is queued. With nothing to put there it removes.
-- [ ] `from`: the prompt, preset and seed of a picture that is there, by its id, so that nothing is written again. Also for one picture without sets.
-- [ ] `grid`: lists of such changes, and every combination of them is made. Two lists that set the same field are an error, two `replace` add up. The same picture twice is made once.
-- [ ] One seed for all sets unless said otherwise. Those with the same preset are made together. At most 8 pictures (a setting), and the question before says how many.
-- [ ] The card: a tab for each, with what differs marked. Untick, change, add; all or one. Redo only what failed. Each is a run with an id of its own, and the model reviews them together.
-- [ ] After that: comparing side by side, "Go on from this one", "Finish this one" (drafts without hires fix, then with it), sets for edits (instructions x pictures), saved sets.
-- [ ] Without `sets`, `grid` and `from` everything stays as it is: old calls, blocks, ids, PromptSet and PromptMixer. Blocks and calls of today are kept as tests.
+### 8zi. Several pictures from one prompt: sets (discussed on 27 Dec 2026, **next to build**)
+For `generate_image` and `forgeui` first, then `edit_image`. The user's prompts are very long, so a prompt should be written once at most, or not at all.
 
-### 8zj. `/fork-with-edits`, to watch and to talk to (asked for on 27 Dec 2026, **next after 8zi**)
-- [ ] A side panel with what goes back and forth with the model while it works, as it is written: what it reads, its thinking, and each change with its place in the chat.
-- [ ] At the end a diff of everything: accept or reject, one by one or all, or ask for further edits in the same panel. Those start from the state that is there and end in a new diff.
-- [ ] Reuse the page of the own words for plugins (chat beside drafts, its tools for changes and the undo) where it fits. See ARCHITECTURE.md, "Fork with edits".
+The user chose the list of sets and wanted `replace` for their long prompts. That `grid` stays out was decided after the tries, and the user was told.
+
+What it looks like. What a set does not say comes from the top, and `{}` is the picture as it stands there:
+```json
+{"id": "various-vehicles", "title": "Various vehicles", "positive": "…, a blue racing car, …",
+ "sets": [{}, {"title": "Red bike", "replace": {"blue racing car": "red bike"}}, {"size": "3:2"}, {"replace": {"blue racing car": "red bike"}, "size": "Landscape - 3:2"}]}
+```
+
+**What the tries with the user's Qwen showed** (`scripts/dev/try_sets.py`, 27 Dec 2026, two rounds): 7 of 12 right, then 11 of 16 with better rules.
+- Good: `from`, `replace` with text copied exactly, LoRA strengths, with and without something, tries, several weathers, uneven sizes, removing things. The long prompt was mostly not written again.
+- Bad: **`grid`** (lists of changes, every combination made). It was in nearly all that went wrong: used when only some combinations were wanted, or as a flat list. So the model does not get it, and writes each combination as an entry. Crossing two lists can be a button at the card.
+- An `images` count to check against caught some mistakes, and made others. Not needed without `grid`.
+- With a prompt the user pastes, it sometimes chose Klein, Ultra and a negative prompt by itself. For both presets it forgot to say `preset`.
+- [ ] First: one more round with `sets` alone, as the script is now. Not tried yet. It needs the user's model server, so ask before.
+
+To build:
+- [ ] `sets`: each a change to the main prompt: `replace`, `add`, `size`, `quality`, `preset`, `negative`, `seed`, `count`, or a whole `positive` (then no `replace`). No field for a type. One set is the same as none.
+- [ ] `replace`: all at once on the original text, everywhere it stands. Not found is an error before anything is queued. Empty removes. An article on both sides is left out of the comparison, so “the blue car” further down changes too.
+- [ ] `from`: prompt, preset, size and seed of a picture that is there, by its id. Also for one picture without sets. Without `positive` and `from`, the newest of the same `id` is meant.
+- [ ] Clear errors before anything is queued: two sets that are the same (what differs must not stand at the top), too many (tell the user the number and ask, do not call again), a set for another type of model without a prompt of its own. Take `sets` also when it comes as JSON in a text.
+- [ ] One seed for all sets unless said otherwise. Those with the same preset are made together. At most 8 pictures (a setting), with `count` and batches in it, and the question before says how many.
+- [ ] Block: optional `<set>` tags in `forgeui`, read alike in `plugin.py` and `ui.js`. Saved with the full prompt of each set, or so that it can be worked out for good.
+- [ ] The card: a tab for each set, with what differs marked. Untick, change, add; all or one. Redo only what failed. Each is a run with an id of its own. The model reviews them once, together. “Latest” then means the group, so an edit asks which one.
+- [ ] After that: comparing side by side, "Go on from this one", "Finish this one" (drafts without hires fix, then with it, same seed and size), sets for edits (instructions x pictures, each from its original), saved sets.
+- [ ] Without `sets` and `from` everything stays as it is: old calls, blocks, ids, PromptSet and PromptMixer. The text of old blocks must not change, for what the user did at a card is kept under its hash. Blocks and calls of today are kept as tests.
+
+### 8zj. `/fork-with-edits`: faster, to watch and to talk to (asked for on 27 Dec 2026, **next after 8zi**)
+A real chat had 131 texts with 300,000 characters. The model found 77 of them touched, and after 4 of those there were still 210,000 characters to go.
+
+**1. The window overflows** (small, first)
+- [ ] The list in `RewriteReview` (`.rewrite ul`, `li`) has no `minmax(0, 1fr)`, so the longest line of a diff probably makes the whole window wider. A test in `test_browser_look.py` with a long line in the diff, the rules and a title, wide and on a phone.
+- [ ] The buttons stay at the bottom while the list scrolls. Now they come after the last diff.
+
+**2. Faster.** Why it is slow (`_scan`, `_write` in `server/rewriting.py`):
+every text is read once to look for what is touched and again to be rewritten; each text is a request of its own, also a title or a line of a summary; and what stands before a text (6,000 characters) is another each time, so the model server can keep nothing of what it read.
+- [ ] Measure first: time to read, time to write, and requests, on a chat of that size.
+- [ ] **What is only a word for a word, the app does.** The model names such pairs (Forge -> Comfy), the user sees them, and they are replaced everywhere at once, without the model. It then only gets the texts where more has to change.
+- [ ] **One conversation instead of single requests.** Texts are added at its end and the answers stay in it, so all before is read already and names stay the same by themselves. When it is full, it starts again with the instruction and the rules.
+- [ ] Several short texts in one step. Looking and changing in the same pass, so nothing is read twice. The rules can still be seen and changed first, from the first few texts.
+- [ ] Changed places rather than the whole text wherever that is shorter.
+- [ ] Summaries of thoughts last, and only what the replaced words did not settle. Thoughts themselves can be left out with one press, with how long they would take.
+- [ ] How long is left, from the speed so far. Several at a time only where the server can do that.
+
+**3. To watch and to talk to.** The same conversation, shown:
+- [ ] A panel beside the chat, not a window: what the model reads, its thinking and each change as it is written, with its place in the chat. Changed messages show it there at once. Pause and say something in between, such as "leave the class names alone", which counts from then on.
+- [ ] The tools of the page for the own words of plugins (replace, edit, undo) and its chat, where they fit.
+- [ ] At the end a diff of everything: accept or reject, one by one, by message or all, or ask for further edits in the panel. Those start from the state that is there and end in a new diff. Nothing counts before it is accepted, as now.
+- [ ] A rewrite that is half done from before still opens and goes on.
 
 ### 8u. Tools in the command center, tidied up (asked for on 27 Dec 2026, can be done at any time)
 The list behind `/tools` (`!` in the command palette, `web/src/Palette.tsx`) is all over the place. Each server stands there twice ("… in this chat" and "…, all chats"), then every one of its tools, all in one flat group called "Tools".
@@ -448,7 +488,8 @@ How it works is in ARCHITECTURE.md. Left:
 - [ ] Trusting the certificate on a real phone and in Windows, and a start with certificate files of one's own (`CALHARNESS_HTTPS_CERT`).
 - Cloudflare: with a tunnel, Cloudflare always reads the traffic at its edge, whatever certificate CalHarness has. Passing TLS through needs Spectrum on an Enterprise plan, or a program at the visitor's (`cloudflared access tcp`, a VPN). An encrypted shared chat is not readable there.
 
-### 8zc. The model can choose the size of a picture (built on 27 Dec 2026)
+### 8zc. The model can choose the size and quality of a picture (built on 27 Dec 2026)
+- [ ] Not tried on the real Forge: an edit with Klein into another shape (a square picture to 16:9). It gets the picture uncut and should fill the new space.
 How it works is in ARCHITECTURE.md. Left:
 - [ ] For edits the picture decides the shape. The same word there makes the result another shape only where the kind of model can do that.
 

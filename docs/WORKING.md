@@ -1,0 +1,63 @@
+# Working on CalHarness
+
+For whoever goes on with the work, in a new chat too. What to build is in TODO.md, how things work in ARCHITECTURE.md, what was asked for at first in BRIEF.md (PLAN.md wins over it), and what is done in PROGRESS.md.
+Keep all of them current: when something is built it leaves TODO.md, gets a line in PROGRESS.md, and what the next one must know goes into ARCHITECTURE.md.
+
+## What it is
+A slim chat for local models on one Windows computer, with visual replies (OpenUI by Thesys), tools, image making with Forge, a library, workspaces and several users.
+Python (Starlette, uvicorn, httpx2, SQLite) in `server/`, React 19 with Vite and TypeScript in `web/`, plugins in `plugins/`. `web/dist` is built and committed.
+
+## Where to work
+- In the worktree `.claude/worktrees/accounts`, branch `accounts`. The user runs CalHarness from the main checkout, branch `main`, port 8765. Never stop it.
+- Never bare `git stash`. The stash is shared.
+- `plugins/forge/calharness-forge-plugin.zip`, if it is there, is the user's. Leave it out: `git add -A -- . ':!plugins/forge/calharness-forge-plugin.zip'`.
+- Python for tests: `/n/ai/devel/CalHarness/.venv-dev/Scripts/python` (`-X utf8` for scripts from standard input). `python3` hangs, and `node` is not on the PATH. pnpm for the page.
+- Windows does not tell apart files that differ only in upper and lower case. Look whether a name is taken before a new file is made (`Follow.tsx` and a new `follow.ts` clashed).
+
+## Build and test
+- Page: `( cd web; pnpm exec tsc --noEmit && pnpm build )`, and `pnpm exec vitest run`.
+- One file: `$P -m pytest -q -p no:cacheprovider tests/test_x.py`. Browser tests take longest, so pick with `-k` and run independent parts at once.
+- Everything: `bash scripts/dev/suite.sh`, in the background, about 6 minutes, 11 lines with "passed". Change nothing in `server`, `plugins`, `tests` or `web/dist` meanwhile. A test that "waited in vain" can be the busy computer: run its file again alone.
+- Fakes, so that no real program is needed: `tests/fake_lmstudio.py` (a message `call name {json}` makes the model call that tool, ` >> ` between steps, ` ;; ` for several at once, "slow" slows it), `fake_forge.py`, `fake_strata.py`, `fake_mcp.py`, `fake_cloudflared.py`.
+- Fixtures: `client`, `fake`, `requests`, `forge`, `page`, `browser`, `start_app`. Pictures of the page go to `test-output/`: look at them after a change to the page.
+- In browser tests `page.wait_for_function` needs a function (`"() => …"`), as the page forbids eval.
+- Look at every change to the page wide, on a phone (390 px), light and dark.
+
+## Rules of the code that are easy to miss
+- **Migrations** in `server/migrations` are numbered. Those on `main` never change: 001 to 051. The next one is 052. The user's database is never deleted or reset.
+- `db.run` is one transaction in another thread. Never call `users.current()` inside it.
+- A new route needs an entry in `RULES` (`server/users.py`), and an "open" one also in `tests/test_doors.py`. A GET never writes. Polling uses GET, for everything else counts as somebody being there.
+- A new table: in `db.SHARED`, or copied by `server/temporary.py` (`keep`) and named in `tests/test_temporary.py`.
+- A new setting: `server/config.py`, `server/app.py` (`CHOICES`, `RANGES`), `web/src/settingKeys.ts`, `sections.ts`, and the table "Whose setting it is" in ARCHITECTURE.md. A test compares them.
+- A new source of built-in tools: `server/sources.py`, `HARMLESS` in `server/users.py`, and the list in `tests/conftest.py`.
+- `MessageActions` and shared pages: what is added there needs an entry in `web/src/SharedPage.tsx`, which is only loaded when needed.
+- The Forge plugin has the same rules twice, in `plugins/forge/plugin.py` and `ui.js`, with the same cases in `tests/test_plugins.py` and `web/src/forgeUi.test.ts`. Change both.
+- Grid columns with text are `minmax(0, 1fr)`, or a long line pushes the window wide.
+- Class names of the CSS are global.
+
+## Safety that has to stay
+- Listens on 127.0.0.1 unless `.env` says otherwise. Every request needs the session of a user, also from this computer: an address or header is never a reason to let somebody in.
+- Passwords are only kept as bcrypt hashes. Secrets of `mcp.json` are hidden in the page, logs and exports. No permissive CORS.
+- Results of tools are untrusted: they change no permission or setting. A server's own "read-only" is no reason to approve.
+- A locked workspace shows nothing before its password is given, not even how many chats it has.
+- The ports for shared links answer only what was shared.
+- The model never gives a path or address of a picture, only its id. It gets no access to settings of Forge or to other addresses.
+- No model or LoRA is downloaded by itself, and nothing changes Forge's settings for good.
+
+## The user's programs
+Never stop, load or unload anything there without being asked. Ask before longer tries on their graphics card: they use it.
+- Strata (the model server in use) at `http://127.0.0.1:47831/v1`, model `qwen4-35b-a3b-custom-heretic-iq4-xs`. LM Studio at `http://127.0.0.1:1652/v1`.
+- Forge at `http://127.0.0.1:7860`, its folder `N:/ai/image_gen/forgeui-neo` only to read. Look only at pictures you made yourself, with harmless prompts. Never open its renamed output folder.
+- `N:\ai\Strata` and `N:\Programming\Strata\MyStrata` only to read. Changes there go through the user's own Strata session.
+- The user's chats: `data/chat.db` in the main checkout only to read (`file:…?mode=ro`), and only what the task needs.
+- Never put our certificate into the user's trusted ones.
+
+## Release
+1. The suite passed, docs are current, `git log --oneline accounts..main` is empty (else rebase).
+2. Commit without lines about an AI or a session. The message must not start with `/`.
+3. `git -C /n/ai/devel/CalHarness merge --ff-only accounts`
+4. `( cd /n/ai/devel/CalHarness && timeout 90 cmd //c ".\\publish.bat /q" )`
+5. `timeout 80 $P scripts/dev/outofbox.py /n/ai/devel/CalHarness/release`: `'new': True`, and 401 for each route.
+6. The user restarts by themself: Ctrl+Shift+P, `>restart`, Enter.
+
+There is no remote, and nothing is pushed.

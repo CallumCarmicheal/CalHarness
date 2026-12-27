@@ -1,0 +1,25 @@
+"""Unpacks the release into an empty folder and starts it with start.bat, without opening a browser. Stops only what it started.
+
+Call: python scripts/dev/outofbox.py <folder with the release zips>. It must say 'new': True, and 401 for each route."""
+import os, sys, subprocess, tempfile, time, zipfile, json, urllib.request, urllib.error, pathlib, socket, psutil
+d=pathlib.Path(tempfile.mkdtemp(prefix="release "))
+zipfile.ZipFile(max(pathlib.Path(sys.argv[1]).glob("*.zip"),key=os.path.getmtime)).extractall(d); app=d
+with socket.socket() as s: s.bind(("127.0.0.1",0)); port=s.getsockname()[1]
+(app/".env").write_text((app/".env.example").read_text().replace("#CALHARNESS_PORT=8765",f"CALHARNESS_PORT={port}"))
+env={k:v for k,v in os.environ.items() if not k.startswith(("CALHARNESS","VIRTUAL_ENV","PYTHON"))}; env["BROWSER"]="cmd.exe /c rem %s"
+t=time.time(); p=subprocess.Popen(["cmd.exe","/c",str(app/"start.bat")],cwd=d,env=env,stdin=subprocess.DEVNULL,stdout=open(d/"out.txt","w"),stderr=subprocess.STDOUT)
+get=lambda path: urllib.request.urlopen(f"http://127.0.0.1:{port}{path}",timeout=5).read()
+try:
+    while time.time()-t<240:
+        try: page=get("/"); break
+        except OSError: time.sleep(.5)
+        assert p.poll() is None,(d/"out.txt").read_text()
+    print(f"answers after {time.time()-t:.0f} s on port {port}; page {len(page)} bytes")
+    print("me:",json.loads(get("/api/me")))
+    for path in ("/api/settings","/api/chats","/api/plugins","/api/about"):
+        try: get(path); print("OPEN!",path)
+        except urllib.error.HTTPError as e: print(path,e.code)
+    js=page.decode().split('src="')[1].split('"')[0]; print(js,len(get(js))); print("made:",sorted(x.name for x in app.iterdir()),"| data:",sorted(x.name for x in (app/"data").iterdir()))
+finally:
+    for c in psutil.Process(p.pid).children(recursive=True): c.kill()
+    p.kill(); print((d/"out.txt").read_text()[:600])
