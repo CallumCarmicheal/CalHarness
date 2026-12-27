@@ -28,6 +28,7 @@ export const SECTIONS: Record<string, SectionInfo[]> = {
     { title: "Size and layout", icon: "sidebar", words: "spacing", all: true, parts: ["Chat", "Text box", "Chat list", "Shape"], about: "How much room the chat and the text box take." },
     { title: "Message display", icon: "eye", all: true, parts: ["Your messages", "Marks", "Replies", "Writing", "Movement"], about: "What is shown around each message, and how you send one." },
     { title: "Custom styles", icon: "code", words: "advanced", all: true, about: "Your own CSS, and the way back to the original look." },
+    { title: "Share your look", icon: "share", words: "export import copy paste json theme customisation customization", all: true, about: "Copy how CalHarness looks for you as JSON, or paste what somebody else copied." },
   ],
   /** Each plugin that is on follows with a section of its own. */
   Plugins: [

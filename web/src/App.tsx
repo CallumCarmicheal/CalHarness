@@ -6,14 +6,15 @@ import { AppearanceGroups, AppearancePage } from "./AppearancePage";
 import { Follow } from "./Follow";
 import { applyAppearance, charts, isDark, layoutOf, readAppearance, rememberedAppearance, still, type Appearance, COMPOSER_WIDTHS, COMPOSERS, WIDTHS } from "./appearance";
 import type { Command } from "./commands";
-import type { FileChat } from "./chatFile";
+
 import { AsideView } from "./AsideView";
 import { Composer } from "./Composer";
 import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
 import { Icon } from "./icons";
 import { accessName, inherited } from "./Access";
-import { ImportDialog, readChatFile, type ChatFile } from "./ImportDialog";
+import { ExportDialog } from "./ExportDialog";
+import { ImportDialog, readChatFile, sendChat, type ChatFile, type Ready } from "./ImportDialog";
 import { Inspector, Rail, VIEWS, type View } from "./Inspector";
 import { useAttention } from "./attention";
 import { LookContext, AskContext } from "./look";
@@ -448,18 +449,15 @@ export function App() {
 
   /** Everything that is dropped together is asked about together. */
   const [importing, setImporting] = useState<ChatFile[]>([]);
-  const importText = (text: string, name?: string) => void readChatFile(text, name).then((file) => setImporting((old) => [...old, file]), fail);
-  const importChat = (file: File) => void file.text().then((text) => importText(text, file.name), fail);
-  const runImport = async (files: FileChat[], postProcess: boolean) => {
-    for (const file of files) {
-      const ok = await attempt(api<Chat>("POST", "/chats/import", file).then(async (chat) => {
-        open(chat.id);
-        if (postProcess) await api("POST", `/chats/${chat.id}/post-process`);
-      }));
-      if (!ok) break;
-    }
+  const importChat = (source: string | File) => void readChatFile(source).then((file) => setImporting((old) => [...old, file]), fail);
+  const runImport = async (file: Ready, postProcess: boolean) => {
+    const chat = await sendChat<Chat>(file);
+    open(chat.id);
+    if (postProcess) void attempt(api("POST", `/chats/${chat.id}/post-process`));
   };
+  const [exporting, setExporting] = useState<{ id: string; name: string } | null>(null);
   const exportChat = (id: string, kind: string) => {
+    if (kind === "json") return setExporting({ id, name: chats.find((c) => c.id === id)?.title ?? state?.chat.title ?? "Chat" });
     const link = document.createElement("a");
     link.href = `/api/chats/${id}/export.${kind}`;
     link.download = "";
@@ -709,8 +707,8 @@ export function App() {
       ...(plugins?.plugins.some((p) => p.ready && p.overview) ? [{ id: "made", group, title: "What was generated", icon: "picture" as const, words: "images pictures forge overview progress", run: show("made") }] : []),
       { id: "settings-side", group, title: "Settings beside the chat", icon: "panel", words: "dock sidebar", quiet: true, run: show("settings") },
       { id: "chat-list", group, title: sidebarOpen ? "Hide the chat list" : "Show the chat list", icon: "sidebar", words: "sidebar", quiet: true, run: bare(() => setSidebarOpen(!sidebarOpen)) },
-      { id: "import", group, title: "Import a chat…", icon: "import", words: "lm studio conversation open json", quiet: true, run: () => {
-        const input = Object.assign(document.createElement("input"), { type: "file", accept: ".json,application/json" });
+      { id: "import", group, title: "Import a chat…", icon: "import", words: "lm studio conversation open json zip", quiet: true, run: () => {
+        const input = Object.assign(document.createElement("input"), { type: "file", accept: ".json,.zip,application/json,application/zip" });
         input.onchange = () => { if (input.files?.[0]) { setAllSettings(null); importChat(input.files[0]); } };
         input.click();
       } },
@@ -728,7 +726,7 @@ export function App() {
         { id: "rename", slash: ["rename", "title"], group: "This chat", title: "Rename this chat", icon: "edit" as const, words: "title name", quiet: true, ask: { placeholder: "New title", run: (text: string) => rename(chat, text) } },
         { id: "move", slash: ["move"], group: "This chat", title: "Move this chat…", icon: "folder" as const, words: "folder workspace project", quiet: true, off: mother ? "It moves with the chat it works for" : undefined, run: bare(() => places.moveTo(chat)) },
         { id: "export", slash: ["export"], group: "This chat", title: "Export this chat…", icon: "save" as const, quiet: true, list: () => [
-          { id: "export-md", group: "", title: "Markdown", hint: "To read", icon: "save" as const, run: () => exportChat(chat.id, "md") }, { id: "export-json", group: "", title: "JSON", hint: "To import again", icon: "save" as const, run: () => exportChat(chat.id, "json") }] },
+          { id: "export-md", group: "", title: "Markdown", hint: "To read", icon: "save" as const, run: () => exportChat(chat.id, "md") }, { id: "export-json", group: "", title: "JSON or ZIP…", hint: "To import again", icon: "save" as const, run: () => exportChat(chat.id, "json") }] },
         { id: "chat-settings", group: "This chat", title: "Settings for this chat", icon: "sliders" as const, words: "prompt sampling", run: show("chat") },
         ...(!running && !state.working ? [{ id: "post-process", slash: ["summarise", "summarize"], group: "This chat", title: "Post process this chat", icon: "bulb" as const, words: "summaries summarise thoughts recap", hint: "Recap and summaries of all replies", quiet: true, run: inChat(() => void attempt(api("POST", `/chats/${chat.id}/post-process`))) }] : []),
         ...(agents.length ? [{ id: "agents", slash: ["agents"], group: "This chat", title: "Sub-agents", icon: "robot" as const, hint: String(agents.length), words: "subagents children delegated", run: show("agents") }] : []),
@@ -736,7 +734,7 @@ export function App() {
         { id: "retitle", group: "This chat", title: "Regenerate smart title", icon: "retry" as const, words: "rename name", quiet: true, run: () => setRetitling(chat) },
         ...(chat.temporary ? [] : [{ id: "pin", slash: ["pin"], group: "This chat", title: chat.pinned ? "Unpin this chat" : "Pin this chat", icon: "pin" as const, quiet: true, run: () => void attempt(api("PATCH", `/chats/${chat.id}`, { pinned: !chat.pinned }).then(() => { setNotice(chat.pinned ? "The chat is unpinned" : "The chat is pinned to the top of the list"); return loadChats(); })) }]),
         { id: "md", group: "This chat", title: "Export as Markdown", icon: "save" as const, words: "save download", quiet: true, run: () => exportChat(chat.id, "md") },
-        { id: "json", group: "This chat", title: "Export as JSON", icon: "save" as const, words: "save download backup", quiet: true, run: () => exportChat(chat.id, "json") },
+        { id: "json", group: "This chat", title: "Export as JSON or ZIP…", icon: "save" as const, words: "save download backup pictures", quiet: true, run: () => exportChat(chat.id, "json") },
         { id: "delete", slash: ["delete"], group: "This chat", title: "Delete this chat…", icon: "trash" as const, words: "remove", quiet: true, run: () => removeChat(chat) },
       ] : []),
       ...((chatPlugins ?? plugins)?.plugins ?? []).filter((p) => p.enabled && p.ready).flatMap((p) => p.commands.map((c): Command => {
@@ -786,7 +784,7 @@ export function App() {
               "line",
               ...(levelHere !== "own" || state.chat.temporary ? [] : [{ label: "Export as HTML or PDF…", icon: "save" as const, onSelect: () => setPlacing({ share: "chat", id: state.chat.id, name: state.chat.title }) }]),
               { label: "Export as Markdown, to read", icon: "save", onSelect: () => exportChat(state.chat.id, "md") },
-              { label: "Export as JSON, to import again", icon: "save", onSelect: () => exportChat(state.chat.id, "json") },
+              { label: "Export as JSON or ZIP, to import again…", icon: "save", onSelect: () => exportChat(state.chat.id, "json") },
             ]} />}
           </header>
       <main>
@@ -833,7 +831,7 @@ export function App() {
             )}
             {state && plan && <PlanBar plan={plan} running={running} />}
             {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
-            {!mayWrite || (!chatId && workspace?.locked) ? <p className="no-writing">{workspace?.locked ? "" : chatId ? "You can read this chat, but not write in it." : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}</p> : <Composer commands={commands} onPalette={openPalette} onChatText={importText} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} made={madeHere.all} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
+            {!mayWrite || (!chatId && workspace?.locked) ? <p className="no-writing">{workspace?.locked ? "" : chatId ? "You can read this chat, but not write in it." : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}</p> : <Composer commands={commands} onPalette={openPalette} onChatText={importChat} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} made={madeHere.all} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
               sendKey={look.sendKey} size={sizeNow} blind={activeModel?.vision === false}>
               {mayChange && <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus} onManage={() => setManaging(true)}
                 onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />}
@@ -907,7 +905,8 @@ export function App() {
       {managing && settings && <ModelsDialog models={models} settings={settings} loading={status?.loading ?? null} onClose={() => setManaging(false)}
         onChanged={() => { loadStatus(); api<Settings>("GET", "/settings").then(setSettings, () => {}); }} />}
       {retitling && <TitleDialog chat={retitling} onRename={(title) => rename(retitling, title)} onClose={() => setRetitling(null)} />}
-      {!!importing.length && <ImportDialog files={importing} onImport={(chats, post) => void runImport(chats, post)} onClose={() => setImporting([])} />}
+      {!!importing.length && <ImportDialog files={importing} onImport={runImport} onClose={() => setImporting([])} />}
+      {exporting && <ExportDialog key={exporting.id} id={exporting.id} name={exporting.name} onClose={() => setExporting(null)} />}
       {placing === "settings" ? workspace && <WorkspaceDialog key={workspace.id} workspace={workspace} general={settings?.system_prompt ?? ""} onWorkspaces={(all) => { setWorkspaces(all); loadChats(); }} onConfirm={setConfirm} onRemoved={() => { setPlacing(null); setWorkspaceId(FIRST); loadChats(); }} onClose={() => setPlacing(null)} />
         : placing === "mount" ? workspace && <MountDialog workspace={workspace} onDone={setWorkspaces} onClose={() => setPlacing(null)} />
         : placing && "properties" in placing ? workspace && <PropertiesDialog key={placing.properties} workspace={workspace} id={placing.properties} chats={chats} general={settings?.system_prompt ?? ""} onWorkspaces={setWorkspaces}

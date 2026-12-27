@@ -32,3 +32,14 @@ export async function stream<T>(path: string, body: unknown, onEvent: (event: T)
     for (const line of lines) if (line.startsWith("data:")) onEvent(JSON.parse(line.slice(5)) as T);
   }
 }
+
+/** Asks for a file and saves it where the browser saves files. */
+export async function download(path: string, body: unknown, name: string): Promise<void> {
+  const answer = await fetch(`/api${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error ?? "The file could not be made.");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await answer.blob());
+  link.download = decodeURIComponent(answer.headers.get("content-disposition")?.split("''")[1] ?? name);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}

@@ -5,6 +5,7 @@ import { RAINBOWS, roundOf } from "./rainbow";
 import { NumberBox } from "./fields";
 import { still } from "./appearance";
 import { nameOfTheme, sideOf, THEMES, type AnyTheme, type OwnSide, type ThemeId } from "./themes";
+import { ShareLook } from "./ShareLook";
 import { Choice, Confirm, Field, Group, Part, Slider, Switch } from "./ui";
 
 /** How the model's work is shown. Also part of the settings about thinking. */
@@ -199,6 +200,7 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
         </Field>
         <div><button type="button" onClick={() => setAsking("everything")}>Back to the original look</button></div>
       </Group>
+      <ShareLook look={look} onChange={onChange} />
     </>
   );
 }

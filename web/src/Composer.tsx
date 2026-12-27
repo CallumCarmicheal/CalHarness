@@ -4,6 +4,7 @@ import { Attachments } from "./Attachments";
 import { ContextBreakdown, short } from "./ContextBreakdown";
 import { MenuContext, type MenuItem } from "./ContextMenu";
 import { isChatFile } from "./chatFile";
+import { isChatZip } from "./ImportDialog";
 import type { Command } from "./commands";
 import { readSlash, takesMore } from "./slash";
 import { dropFile, upload } from "./upload";
@@ -66,7 +67,7 @@ const NOTHING: Named[] = [];
 
 export function Composer({ made, chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onCompact, onChatText, commands, onPalette, onLook }: {
   /** What can be attached or named here. */ made: Made[]; chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
-  /** Opens the command palette with this typed. */ onPalette: (start: string) => void; sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: (Attachment | MadePart)[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; onCompact?: () => void; /** A chat was dropped or pasted, to open it. */ onChatText: (text: string) => void; /** For a slash at the start. */ commands: () => Command[]; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
+  /** Opens the command palette with this typed. */ onPalette: (start: string) => void; sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: (Attachment | MadePart)[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; onCompact?: () => void; /** A chat was dropped or pasted, to open it. */ onChatText: (chat: string | File) => void; /** For a slash at the start. */ commands: () => Command[]; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
 }) {
   const openMenu = useContext(MenuContext);
   const key = `draft:${chatId ?? "new"}`;
@@ -122,7 +123,7 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
     const rest: File[] = [];
     for (const file of list) {
       const text = /\.json$/i.test(file.name) ? await file.text() : "";
-      if (isChatFile(text)) onChatText(text);
+      if (isChatFile(text) || (await isChatZip(file))) onChatText(file);
       else rest.push(file);
     }
     if (rest.length) await add(rest);

@@ -82,6 +82,7 @@ def test_export_and_import(page, client):
         page.get_by_role("button", name="Chat menu").click()
         page.screenshot(path=SHOTS / "export-menu.png")
         page.get_by_role("menuitem", name="JSON").click()
+        page.get_by_role("dialog").get_by_role("button", name="Export as JSON").click()
     assert saved.value.suggested_filename == "hello export.json"
     path = saved.value.path()
     assert json.loads(path.read_text(encoding="utf-8"))["format"] == "calharness-chat"

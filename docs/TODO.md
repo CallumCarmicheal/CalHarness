@@ -95,7 +95,7 @@ The icon is done: it no longer looks like the one for export.
 - [ ] A wide dialog that goes step by step: where the chat comes from (LM Studio, or a file exported here), choosing the file (also by dropping it), what comes along, done.
 - [ ] LM Studio: offer its conversations to choose from, not only a file. Its folder is only read when the user asks for that.
 - [ ] A chat exported as **Markdown** can be imported too. Today only JSON can. Thoughts, tool calls and other versions are not all in the Markdown, so the dialog says what is missing.
-- [ ] The choosing of messages, thoughts and tool calls is the one that is there for LM Studio (`Picker` in `ImportDialog.tsx`), for every source.
+- [ ] The choosing is the one that is there (`PickChat.tsx`: messages, thoughts, tool calls, sub-agents, pictures), for every source.
 
 ### 8c. Memories (asked for on 26 Dec 2026)
 A mix of how ChatGPT and Claude remember. ChatGPT shows only a summary and hides the entries; here **both** are shown.
@@ -452,3 +452,12 @@ Work that is finished but was only tested against stand-ins:
 - The Library and the plan were tried on the real model once each (26 Dec 2026), without images and without a long text.
 - Summaries of the Library's files on the real model: how good they are, whether it goes on well after a stop, and how soon LM Studio stops. The text for a Knowledge Base too.
 - The user's own MCP servers, an SSE server, `npx`, `start.sh`.
+
+## Last of all: an audit of who can see what (asked for on 27 Dec 2026)
+Important, but only after everything else, when the routes no longer change. Every route has a rule in `users.py` today. The audit checks that the rules are right and that nothing leaks around them.
+- [ ] A list of every address there is: the API, events, media, pages of plugins, shared links, and each listener of `public.py`. For each: who may, what it gives back, and a test as a visitor, a user, a user with less than that, and an administrator.
+- [ ] What only administrators may know is **left out of the answer**, not only hidden on the page: LM Studio's address and token, the address of Forge and of other plugins (unless it is set per user), tool servers and their variables, paths of this computer, the monitor.
+      A user sees that something works or not, without its address. Together with 8t, which says what belongs to whom.
+- [ ] The ways around: messages of errors, the log, exports and copies, "What the model sees", tool results, search, tags (`#lib:`, `#kb:`, `#chat:`), what the model can be talked into telling, counting ids, and how long an answer takes.
+- [ ] Chats, Libraries, folders, sub-agents, tasks and alerts of others: nothing that was not shared, also not a title or that it exists. The same after a share was taken back, in open pages and running events, and while looking as somebody else.
+- [ ] A test that fails when a new route has no rule and no entry in that list.

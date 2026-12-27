@@ -159,3 +159,6 @@
 - [x] One thought can be summed up by hand, however short it is (27 Dec 2026).
 - [x] Alerts: a bell in the top right corner lists the chats that wait for an answer or for a tool to be allowed (27 Dec 2026).
 - [x] A new address for a link that is open to the internet. The address is only shown once the internet knows its name, and it is said when only this computer does not find it (27 Dec 2026).
+- [x] Exporting a chat opens a dialog: messages, thoughts, tool calls, sub-agents and pictures can be ticked. With pictures it is packed as a ZIP file, which can be imported like the JSON file (27 Dec 2026).
+- [x] Imports have the same choices, sub-agents included. Beyond 64 MB only administrators can import, with "Import anyway" (27 Dec 2026).
+- [x] "Share your look": the appearance is copied as JSON and pasted elsewhere. CSS in it is only used when that is switched on (27 Dec 2026).

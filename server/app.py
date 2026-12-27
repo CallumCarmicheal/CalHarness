@@ -10,6 +10,7 @@ import os
 import re
 import socket
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -27,7 +28,7 @@ from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -52,6 +53,7 @@ from .tools import size
 from .version import about
 
 MAX_BODY = 64 * 1024 * 1024
+MAX_IMPORT = 64_000_000  # Of a chat with its pictures. Administrators can go beyond.
 MAX_FORM_STATE = 256 * 1024
 HIDDEN = ("lmstudio_token", "judge_key")  # The page only learns whether they are set.
 CHOICES = {
@@ -518,18 +520,74 @@ class Api:
         configs.append({"env": {"token": token}})
         return lambda text: mcp_config.scrub(text, *configs)
 
-    async def export_chat(self, request: Request) -> Response:
-        chat, messages, path = await self.db.run(transfer.load, request.path_params["id"])
-        await self.db.run(library.whole, self.config.library_dir, [p for m in [*messages, *path] for p in m["parts"]], chat["id"])
+    async def _whole(self, chat_id: str) -> dict[str, Any]:
+        """A chat with its sub-agents, as a file has it, without the pictures."""
+        who = users.current()
+
+        def read(c):
+            access = users.Access(c, who)
+            return transfer.load(c, chat_id), [transfer.load(c, id) for id in chat_tools.children(c, chat_id) if access.seen(store.get_chat(c, id))]
+
+        (chat, messages, _), agents = await self.db.run(read)
+        for one, its, _ in ((chat, messages, _), *agents):
+            await self.db.run(library.whole, self.config.library_dir, [p for m in its for p in m["parts"]], one["id"])
         scrub = await self.scrubber()
-        if request.path_params["kind"] not in ("md", "json"):
+        return await asyncio.to_thread(transfer.whole, chat, messages, [(a, its) for a, its, _ in agents], scrub)
+
+    async def export_chat(self, request: Request) -> Response:
+        chat_id, kind = request.path_params["id"], request.path_params["kind"]
+        if kind == "json":
+            data = await self._whole(chat_id)
+            return self._file(await asyncio.to_thread(lambda: transfer.to_json(data, transfer.pictures(data, self.config.media_dir))), data["chat"]["title"], "json", "application/json")
+        if kind != "md":
             raise HTTPException(404, "Not found")
-        if request.path_params["kind"] == "md":
-            text, kind = await asyncio.to_thread(transfer.to_markdown, chat, path, scrub), "text/markdown"
-        else:
-            text, kind = await asyncio.to_thread(transfer.to_json, chat, messages, self.config.media_dir, scrub), "application/json"
-        name = transfer.file_name(chat["title"], request.path_params["kind"])
-        return Response(text, media_type=kind, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+        chat, _, path = await self.db.run(transfer.load, chat_id)
+        await self.db.run(library.whole, self.config.library_dir, [p for m in path for p in m["parts"]], chat["id"])
+        return self._file(await asyncio.to_thread(transfer.to_markdown, chat, path, await self.scrubber()), chat["title"], "md", "text/markdown")
+
+    @staticmethod
+    def _file(content: Any, title: str, extension: str, kind: str, **headers: str) -> Response:
+        headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(transfer.file_name(title, extension))}", **headers}
+        return (Response if isinstance(content, str) else StreamingResponse)(content, media_type=kind, headers=headers)
+
+    async def show_export(self, request: Request) -> Response:
+        """What an export would hold, to choose from: the file without its pictures, and how large those are."""
+        data = await self._whole(request.path_params["id"])
+        sizes = await asyncio.to_thread(lambda: {n: p.stat().st_size for n, p in transfer.pictures(data, self.config.media_dir).items()})
+        return JSONResponse({"chat": data, "sizes": sizes}, headers={"Cache-Control": "no-store"})
+
+    async def run_export(self, request: Request) -> Response:
+        """The file, without what is named in `left`. With `pack` it is a ZIP file."""
+        body = await body_of(request)
+        if not isinstance(left := body.get("left", []), list) or not all(isinstance(x, str) for x in left):
+            raise HTTPException(400, "left must be a list of names")
+        whole = await self._whole(request.path_params["id"])
+
+        def write() -> tuple[Any, str, int]:
+            data = transfer.without(whole, set(left))
+            files = transfer.pictures(data, self.config.media_dir)
+            if body.get("pack") is not True:
+                return transfer.to_json(data, files), "json", 0
+            out = tempfile.TemporaryFile()  # It can be larger than what should be in memory.
+            try:
+                transfer.to_zip(data, files, out)
+            except BaseException:
+                out.close()
+                raise
+            size = out.tell()
+            out.seek(0)
+            return out, "zip", size
+
+        made, extension, size = await asyncio.to_thread(write)
+        if extension == "json":
+            return self._file(made, whole["chat"]["title"], "json", "application/json")
+
+        def read():
+            with made:
+                while piece := made.read(1 << 20):
+                    yield piece
+
+        return self._file(read(), whole["chat"]["title"], "zip", "application/zip", **{"Content-Length": str(size)})
 
     async def convert_chat(self, request: Request) -> Response:
         """A conversation of LM Studio in the shape of our own export, to choose from before it is imported. Nothing is saved."""
@@ -539,27 +597,47 @@ class Api:
         chat, missing = await asyncio.to_thread(lmstudio_chat.convert, data, transfer.FORMAT, transfer.VERSION)
         return JSONResponse({"chat": chat, "missing": missing})
 
+    async def bring_picture(self, request: Request) -> Response:
+        """One picture of a file that is about to be imported. Large files come in pieces this way. What no chat uses in the end is cleaned up later."""
+        body = await body_of(request)
+        try:
+            picture = base64.b64decode(str(body.get("data") or ""), validate=True)
+        except ValueError:
+            raise transfer.BadFile("An image in this file is damaged.") from None
+        if (kind := media.sniff(picture)) not in media.EXTENSIONS or not (url := await asyncio.to_thread(media.save, self.config.media_dir, picture, kind)):
+            raise transfer.BadFile("An image in this file is damaged.")
+        self.uploads.setdefault(users.current().id, set()).update(names := media.names_in(url))
+        return JSONResponse({"name": next(iter(names))}, status_code=201)
+
     async def import_chat(self, request: Request) -> Response:
-        """A chat exported from here, or a conversation of LM Studio."""
+        """A chat exported from here, or a conversation of LM Studio. What is named in `left` stays behind."""
         data, who = await body_of(request), users.current()
+        left, anyway = data.pop("left", None), data.pop("anyway", False) is True
+        if lmstudio_chat.is_one(data):
+            data = (await asyncio.to_thread(lmstudio_chat.convert, data, transfer.FORMAT, transfer.VERSION))[0]
+        if left:
+            if not isinstance(left, list) or not all(isinstance(x, str) for x in left):
+                raise HTTPException(400, "left must be a list of names")
+            data = await asyncio.to_thread(transfer.without, data, set(left))
 
-        def read():
-            given = lmstudio_chat.convert(data, transfer.FORMAT, transfer.VERSION)[0] if lmstudio_chat.is_one(data) else data
-            return transfer.read_file(given, self.config.media_dir)
-
-        def save(c, *given):
-            chat = transfer.save(c, *given)
-            workspaces.put(c, chat["id"], {"workspace_id": users.Access(c, who).home()})
-            library.adopt_chat(c, self.config.library_dir, self.config.media_dir, chat["id"])
-            return store.get_chat(c, chat["id"])
+        def save(c, read):
+            made = transfer.save(c, read)
+            workspaces.put(c, made[0], {"workspace_id": users.Access(c, who).home()})
+            for id in made:
+                library.adopt_chat(c, self.config.library_dir, self.config.media_dir, id)
+            return store.get_chat(c, made[0])
 
         # A file can name pictures that are here without bringing them. Those have to be ones this user may see.
         text = json.dumps(data, ensure_ascii=False)
-        if hidden := (named := media.names_in(text)) - transfer.brought(data) - await self.pictures_for(named):
+        named, inside = media.names_in(text), transfer.brought(data)
+        apart = sum(found[0].stat().st_size for n in named - inside if (found := media.find(self.config.media_dir, n)))
+        if (size := len(text.encode()) + apart) > MAX_IMPORT and not (anyway and who.admin):
+            raise HTTPException(413, f"This chat has {size / 1e6:.0f} MB, and more than {MAX_IMPORT / 1e6:.0f} MB " + ("is only imported when you tick “Import anyway”." if who.admin else "can only be imported by an administrator. Leave some pictures out."))
+        if hidden := named - inside - await self.pictures_for(named):
             for name in hidden:
                 text = text.replace(f"/api/media/{name}", "/api/media/missing")
             data = json.loads(text)
-        return JSONResponse(await self.db.run(save, *await asyncio.to_thread(read)), status_code=201)
+        return JSONResponse(await self.db.run(save, await asyncio.to_thread(transfer.read_file, data, self.config.media_dir)), status_code=201)
 
     async def events(self, request: Request) -> Response:
         chat_id = request.path_params["id"]
@@ -1342,6 +1420,7 @@ class Api:
             Route("/api/chats", self.list_chats),
             Route("/api/chats", self.create_chat, methods=["POST"]),
             Route("/api/chats/import", self.import_chat, methods=["POST"]),
+            Route("/api/chats/import/picture", self.bring_picture, methods=["POST"]),
             Route("/api/chats/convert", self.convert_chat, methods=["POST"]),
             Route("/api/chats/{id}", self.get_chat),
             Route("/api/chats/{id}", self.patch_chat, methods=["PATCH"]),
@@ -1353,6 +1432,8 @@ class Api:
             Route("/api/chats/{id}/card", self.chat_card), Route("/api/chats/{id}/agents", self.chat_agents),
             Route("/api/chats/{id}/size", self.chat_size),
             Route("/api/chats/{id}/export.{kind}", self.export_chat),
+            Route("/api/chats/{id}/export", self.show_export),
+            Route("/api/chats/{id}/export", self.run_export, methods=["POST"]),
             Route("/api/search", self.search),
             Route("/api/attachments", self.attach, methods=["POST"]),
             Route("/api/attachments/{name}", self.drop_attachment, methods=["DELETE"]),

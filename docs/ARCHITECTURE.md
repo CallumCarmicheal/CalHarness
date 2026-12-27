@@ -598,7 +598,13 @@ again only when the chat is compacted, moves to another place, or the user asks 
   `steps[]`: `contentBlock` (a thought when `style.type` is `thinking`; or `toolCallRequest` / `toolCallResult`, joined by `callId`), `toolStatus` (outcome and
   time) and `requestConfirmToolCall` (the user's answer and changed arguments). `genInfo` has the model and numbers. Unknown steps are shown as code.
   LM Studio keeps one line of messages, so what follows belongs to the selected version. Files are only named there; their real format was not in the sample.
-- `POST /api/chats/convert` only converts. The page shows the result (`ImportDialog.tsx`), leaves out what was unticked (`chatFile.ts: without`) and imports.
+- **Our own files** (`server/transfer.py`): `chat.json` with the chat, its sub-agents (`agents`) and everything in the messages. As a ZIP file the pictures lie beside it in `media/`, as they are.
+  As one JSON file they are in `media` as Base64. `GET /api/chats/{id}/export` gives the chat and the sizes of its pictures to choose from. `POST` there takes `left`: message ids, parts (`id/2`), ids of
+  sub-agents and names of pictures. `transfer.without` takes them out, on import too. A picture that is left out leaves no address, or it would be found again where it still exists.
+- The page reads ZIP files itself (`zip.ts`) and sends the pictures one by one (`/api/chats/import/picture`), then the chat. So nothing is kept on the server while the user chooses.
+- A chat with its pictures may have 64 MB (`MAX_IMPORT`). Beyond that it takes `anyway`, which only counts from administrators.
+- Ids are new after an import. A call that started a sub-agent, and the task of one, point at the new ones (`_rejoined`), or at nothing when that chat did not come along.
+- `POST /api/chats/convert` only converts. The page shows the result (`PickChat.tsx`, also used for exports) and imports what is ticked.
 - **Post processing** (`Background.catch_up`): title if there is none, recap, and summaries for all replies, those on screen first. It uses the summary model
   or one that is loaded, never the model of the file, which would load it. A new reply interrupts it and it goes on after that, also after a restart, see "Work that was cut off".
 

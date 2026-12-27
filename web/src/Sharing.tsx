@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, download } from "./api";
 import { Icon } from "./icons";
 import type { Shown } from "./SharedPage";
 import { Choice, Confirm, CopyButton, Dialog, Field, Group, IconButton, Switch, type ConfirmRequest } from "./ui";
@@ -145,13 +145,7 @@ function AsFile({ id }: { id: string }) {
     setBusy(kind);
     setError("");
     try {
-      const answer = await fetch(`/api/chats/${id}/copy.${kind}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ options: shown }) });
-      if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error ?? "The file could not be made.");
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(await answer.blob());
-      link.download = decodeURIComponent(answer.headers.get("content-disposition")?.split("''")[1] ?? `chat.${kind}`);
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      await download(`/chats/${id}/copy.${kind}`, { options: shown }, `chat.${kind}`);
     } catch (e) {
       setError((e as Error).message);
     }

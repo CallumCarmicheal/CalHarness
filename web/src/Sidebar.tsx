@@ -132,7 +132,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
             "line",
             ...(!chat.temporary && !inner && whole ? [{ label: "Fork", icon: "branch" as const, disabled: !chat.active_leaf_id || chat.running, onSelect: () => onFork(chat) }] : []),
             { label: "Export as Markdown", icon: "save", onSelect: () => onExport(chat, "md") },
-            { label: "Export as JSON", icon: "save", onSelect: () => onExport(chat, "json") },
+            { label: "Export as JSON or ZIP…", icon: "save", onSelect: () => onExport(chat, "json") },
             ...(atLeast(chat.level, "full") ? ["line" as const, { label: "Delete", icon: "trash" as const, danger: true, onSelect: () => onDelete(chat) }] : []),
           ]); }}>
             {renaming === chat.id ? (
@@ -302,7 +302,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
         <IconButton icon="gear" size={17} label="App settings" onClick={onSettings} />
         {connection && <button type="button" className={`connection ${connection.ok ? "fine" : ""}`} title={`${connection.text}${me.admin ? "\nOpen the monitor" : ""}`} disabled={!me.admin} onClick={onMonitor}><i className={connection.ok ? "on" : ""} /><span>{connection.text}</span></button>}
       </footer>
-      <input ref={picker} type="file" accept=".json,application/json" hidden aria-label="Chat file to import"
+      <input ref={picker} type="file" accept=".json,.zip,application/json,application/zip" hidden aria-label="Chat file to import"
         onChange={(e) => { if (e.target.files?.[0]) onImport(e.target.files[0]); e.target.value = ""; }} />
     </nav>
   );

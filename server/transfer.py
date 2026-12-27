@@ -1,4 +1,4 @@
-"""Chats as files: Markdown to read, JSON to bring back."""
+"""Chats as files: Markdown to read, JSON or a ZIP file to bring back."""
 
 from __future__ import annotations
 
@@ -8,9 +8,11 @@ import json
 import re
 import sqlite3
 import time
-from collections.abc import Callable
+import zipfile
+from collections.abc import Callable, Set
+from itertools import zip_longest
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from . import attachments, media, plan, store, tags
 from .llm import SAMPLING_KEYS
@@ -19,6 +21,7 @@ FORMAT, VERSION = "calharness-chat", 1
 CHAT_KEYS = ("title", "system_prompt", "model", "ui_mode", "sampling")
 MESSAGE_KEYS = ("id", "parent_id", "role", "parts", "model", "status", "error", "usage", "form_state", "selected_child_id", "created_at")
 MESSAGE_LIMIT = 50_000
+AGENT_LIMIT = 1000
 Scrub = Callable[[str], str]
 
 
@@ -47,10 +50,6 @@ def file_name(title: str, extension: str) -> str:
 
 
 # --- export ---------------------------------------------------------------
-
-def _pictures(parts: list[dict]) -> list[str]:
-    return [u for p in parts for u in ([p["url"]] if p["type"] == "image" else p.get("images", []))]
-
 
 def _extras(m: dict) -> list[dict]:
     return [{k: e[k] for k in ("title", "label", "note", "images", "data", "seconds", "shared", "tag", "numbers", "partial", "stopped", "from") if k in e} for e in m["extras"] or [] if tags.usable(e)]
@@ -87,7 +86,7 @@ def _read_compact(given: Any) -> dict | None:
     return {"text": text, "model": _text(given.get("model")) or "", "auto": given.get("auto") is True, "edited": given.get("edited") is True, "thought": _text(given.get("thought"), 200_000) or "", **numbers}
 
 
-def to_json(chat: dict, messages: list[dict], folder: Path, scrub: Scrub) -> str:
+def _rows(messages: list[dict]) -> list[dict]:
     rows = []
     for m in messages:
         row = {k: m[k] for k in MESSAGE_KEYS}
@@ -101,12 +100,85 @@ def to_json(chat: dict, messages: list[dict], folder: Path, scrub: Scrub) -> str
         if m["pinned"]:
             row["pinned"] = True
         rows.append(row)
-    files = {}
-    for url in {u for m in rows for u in [*_pictures(m["parts"]), *(u for e in m.get("extras", []) for u in [*e["images"], *(p["url"] for p in e.get("from", []) if p.get("url"))])]}:
-        if found := media.find(folder, url.removeprefix("/api/media/")):
-            files[found[0].name] = base64.b64encode(found[0].read_bytes()).decode()
-    body = _walk({"chat": {k: chat[k] for k in CHAT_KEYS}, "active": chat["active_leaf_id"], "messages": rows}, scrub)
-    return json.dumps({"format": FORMAT, "version": VERSION, **body, "media": files}, ensure_ascii=False, indent=1)
+    return rows
+
+
+def whole(chat: dict, messages: list[dict], agents: list[tuple[dict, list[dict]]], scrub: Scrub) -> dict[str, Any]:
+    """A chat with its sub-agents, as it is written to a file. The pictures are only named."""
+    one = lambda c, all_: {"id": c["id"], "chat": {k: c[k] for k in CHAT_KEYS}, "active": c["active_leaf_id"], "messages": _rows(all_)}  # noqa: E731
+    body = _walk({**one(chat, messages), **({"agents": [one(*a) for a in agents]} if agents else {})}, scrub)
+    return {"format": FORMAT, "version": VERSION, **body}
+
+
+def pictures(data: dict[str, Any], folder: Path) -> dict[str, Path]:
+    """The files of all pictures that belong to these messages."""
+    names = {n for one in [data, *data.get("agents", [])] for m in one["messages"] for n in media.shown_in(m["parts"], m.get("extras"))}
+    return {n: found[0] for n in sorted(names) if (found := media.find(folder, n))}
+
+
+def to_json(data: dict[str, Any], files: dict[str, Path]) -> str:
+    """One file of text, with the pictures as Base64."""
+    return json.dumps({**data, "media": {n: base64.b64encode(p.read_bytes()).decode() for n, p in files.items()}}, ensure_ascii=False, indent=1)
+
+
+def to_zip(data: dict[str, Any], files: dict[str, Path], out: IO[bytes]) -> None:
+    """`chat.json`, and the pictures as they are in `media/`. Those are compressed already, all but bitmaps."""
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("chat.json", json.dumps(data, ensure_ascii=False, indent=1))
+        for name, path in files.items():
+            z.write(path, f"media/{name}", zipfile.ZIP_DEFLATED if path.suffix == ".bmp" else zipfile.ZIP_STORED)
+
+
+def _without_media(m: dict, left: Set[str]) -> dict:
+    """What is left out leaves no address, or it would be found again where the picture is still there."""
+    gone = lambda url: isinstance(url, str) and url.removeprefix("/api/media/") in left  # noqa: E731
+
+    def fewer(one: dict, beside: str) -> dict:
+        if not any(map(gone, one.get("images") or [])):
+            return one
+        numbers = one.get(beside) or (list(range(1, len(one["images"]) + 1)) if beside == "numbers" else [])
+        kept = [(u, n) for u, n in zip_longest(one["images"], numbers) if u and not gone(u)]
+        return {**one, "images": [u for u, _ in kept], **({beside: [n for _, n in kept]} if numbers else {})}
+
+    parts = [{**p, "url": ""} if p["type"] == "image" and gone(p.get("url")) else fewer(p, "ids") for p in m["parts"]]
+    if not m.get("extras"):
+        return {**m, "parts": parts}
+    extras = [(e, fewer(e, "numbers")) for e in m["extras"]]
+    return {**m, "parts": parts, "extras": [
+        {**e, **({"from": [{**f, "url": ""} if gone(f.get("url")) else f for f in e["from"]]} if e.get("from") else {})}
+        for was, e in extras if e.get("images") or not was.get("images")]}
+
+
+def _without(one: dict, left: Set[str]) -> dict:
+    all_ = {m["id"]: m for m in one["messages"]}
+    parts = {id: [] if id in left else [p for i, p in enumerate(m["parts"]) if f"{id}/{i}" not in left] for id, m in all_.items()}
+    # One that was empty in the file stays. One that lost everything goes.
+    kept = {id for id, m in all_.items() if id not in left and (not m["parts"] or parts[id])}
+
+    def follow(id: str | None, key: str) -> str | None:
+        for _ in range(len(all_) + 1):
+            if id is None or id not in all_ or id in kept:
+                break
+            id = all_[id].get(key)
+        return id if id in kept else None
+
+    return {**one, "active": follow(one.get("active"), "parent_id"), "messages": [
+        _without_media({**m, "parts": parts[id], "parent_id": follow(m.get("parent_id"), "parent_id"), "selected_child_id": follow(m.get("selected_child_id"), "selected_child_id")}, left)
+        for id, m in all_.items() if id in kept]}
+
+
+def without(data: dict[str, Any], left: Set[str]) -> dict[str, Any]:
+    """Leaves out messages (by id), parts of them (`id/2`), sub-agents (by id) and pictures (by name). What follows a message that is left out joins what came before it.
+    `without` in chatFile.ts does the same for the page, all but the pictures."""
+    try:
+        out = _without(data, left)
+        if isinstance(data.get("agents"), list):
+            out["agents"] = [less for a in data["agents"] if a.get("id") not in left and (less := _without(a, left))["messages"]]
+        if isinstance(data.get("media"), dict):
+            out["media"] = {n: file for n, file in data["media"].items() if n not in left}
+        return out
+    except (KeyError, TypeError, AttributeError):
+        raise BadFile("This file is damaged.") from None
 
 
 def fenced(text: str, label: str = "") -> str:
@@ -167,10 +239,17 @@ def _tool(p: dict, folder: Path) -> dict[str, Any]:
         out["seconds"] = p["seconds"]
     if out.get("server") == plan.ID and (kept := plan.clean(p.get("data"))):
         out["data"] = kept
+    elif agent := _agent((p.get("data") or {}).get("chat") if isinstance(p.get("data"), dict) else None, "id"):
+        out["data"] = {"chat": {**agent, "agent": True}}
     out.update(_summaries(p))
     if isinstance(p.get("images"), list):
         out["images"] = [u for u in p["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))]
     return out
+
+
+def _agent(at: Any, key: str) -> dict[str, Any]:
+    """The other chat of a call that started a sub-agent, or of its task. `save` puts in the new id, if that chat came along."""
+    return {key: at[key], "title": (_text(at.get("title")) or "")} if isinstance(at, dict) and isinstance(at.get(key), str) and (at.get("agent") is True or at.get("kind") == "agent") else {}
 
 
 def _about(about: Any) -> dict[str, Any]:
@@ -209,7 +288,8 @@ def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
     if role == "assistant" and kind == "tool":
         return _tool(p, folder)
     if role == "user" and kind == "context" and isinstance(p.get("text"), str):
-        return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}), **{k: True for k in ("quiet", "gone") if p.get(k) is True}, **_about(p.get("about")), **_named(p, folder)}
+        return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}), **{k: True for k in ("quiet", "gone") if p.get(k) is True}, **_about(p.get("about")), **_named(p, folder),
+                **({"from": {**task, "kind": "agent", "hops": 1}} if (task := _agent(p.get("from"), "chat")) else {})}
     if role == "user" and kind == "image":
         try:
             own = p["tag"] if isinstance(p.get("tag"), str) and re.fullmatch(rf"{tags.IMAGE}:\d{{1,6}}", p["tag"]) else None
@@ -240,14 +320,17 @@ def brought(data: dict[str, Any]) -> set[str]:
     return out
 
 
-def read_file(data: dict[str, Any], folder: Path) -> tuple[dict, list[dict], str | None]:
-    """Checks everything and saves the images. The file can come from anywhere, so nothing is taken on trust."""
+Read = tuple[str, dict, list[dict], str | None]
+
+
+def read_file(data: dict[str, Any], folder: Path) -> list[Read]:
+    """The chat and then its sub-agents. Checks everything and saves the images. The file can come from anywhere, so nothing is taken on trust."""
     if data.get("format") != FORMAT:
         raise BadFile("This is neither a chat exported from CalHarness nor a conversation of LM Studio.")
     if data.get("version") != VERSION:
         raise BadFile("This chat was exported by a different version of CalHarness.")
-    chat, rows, files = data.get("chat"), data.get("messages"), data.get("media", {})
-    if not isinstance(chat, dict) or not isinstance(rows, list) or not isinstance(files, dict) or len(rows) > MESSAGE_LIMIT:
+    files, agents = data.get("media", {}), data.get("agents", [])
+    if not isinstance(files, dict) or not isinstance(agents, list) or len(agents) > AGENT_LIMIT or not all(isinstance(a, dict) for a in agents):
         raise BadFile("This file is damaged.")
     for encoded in files.values():
         try:
@@ -257,7 +340,13 @@ def read_file(data: dict[str, Any], folder: Path) -> tuple[dict, list[dict], str
         # Saved under the name of its content, so the name in the file does not matter.
         if kind := media.sniff(picture):
             media.save(folder, picture, kind)
+    return [_read_chat(one, folder) for one in (data, *agents)]
 
+
+def _read_chat(data: dict[str, Any], folder: Path) -> Read:
+    chat, rows = data.get("chat"), data.get("messages")
+    if not isinstance(chat, dict) or not isinstance(rows, list) or len(rows) > MESSAGE_LIMIT:
+        raise BadFile("This file is damaged.")
     seen: dict[str, str] = {}
     messages = []
     for row in rows:
@@ -288,18 +377,39 @@ def read_file(data: dict[str, Any], folder: Path) -> tuple[dict, list[dict], str
         "ui_mode": chat.get("ui_mode") if chat.get("ui_mode") in ("auto", "always", "off") else None,
         "sampling": {k: v for k, v in sampling.items() if k in SAMPLING_KEYS and type(v) in (int, float)},
     }
-    return fields, messages, data.get("active") if isinstance(data.get("active"), str) else None
+    return data["id"] if isinstance(data.get("id"), str) else "", fields, messages, data.get("active") if isinstance(data.get("active"), str) else None
 
 
-def save(c: sqlite3.Connection, fields: dict, messages: list[dict], active: str | None) -> dict[str, Any]:
-    unnamed = fields.pop("unnamed")
-    chat = store.create_chat(c, **fields)
-    if unnamed:  # As if the title was made from the first message, so the model may still find a better one.
-        c.execute("UPDATE chats SET title_auto = 2 WHERE id = ?", (chat["id"],))
-    ids = {m["id"]: store.new_id() for m in messages}
-    for m in messages:
-        store.insert_message(c, {**m, "parts": store.relinked(m["parts"], ids), "id": ids[m["id"]], "chat_id": chat["id"], "parent_id": ids.get(m["parent_id"]),
-                                 "selected_child_id": ids.get(m["selected_child_id"]) if isinstance(m["selected_child_id"], str) else None})
-    leaf = ids.get(active) or (ids[messages[-1]["id"]] if messages else None)
-    c.execute("UPDATE chats SET active_leaf_id = ? WHERE id = ?", (leaf, chat["id"]))
-    return store.get_chat(c, chat["id"])
+def _rejoined(parts: list[dict], chats: dict[str, str]) -> list[dict]:
+    """Parts that name another chat of the same file, with its new id. What names any other chat loses that."""
+    out = []
+    for p in parts:
+        if p["type"] == "tool" and (at := (p.get("data") or {}).get("chat")):
+            p = {**p, "data": {"chat": {**at, "id": chats[at["id"]]}}} if at["id"] in chats else {k: v for k, v in p.items() if k != "data"}
+        elif p["type"] == "context" and (at := p.get("from")):
+            p = {**p, "from": {**at, "chat": chats[at["chat"]]}} if at["chat"] in chats else {k: v for k, v in p.items() if k != "from"}
+        out.append(p)
+    return out
+
+
+def save(c: sqlite3.Connection, read: list[Read]) -> list[str]:
+    """The new ids of the chat and of its sub-agents."""
+    chats, made = {}, []
+    for old, fields, _, _ in read:
+        unnamed = fields.pop("unnamed")
+        chat = store.create_chat(c, **fields)
+        if unnamed:  # As if the title was made from the first message, so the model may still find a better one.
+            c.execute("UPDATE chats SET title_auto = 2 WHERE id = ?", (chat["id"],))
+        if made:
+            c.execute("UPDATE chats SET parent_id = ? WHERE id = ?", (made[0], chat["id"]))
+        made.append(chat["id"])
+        chats[old] = chat["id"]
+    chats.pop("", None)
+    for id, (_, _, messages, active) in zip(made, read, strict=True):
+        ids = {m["id"]: store.new_id() for m in messages}
+        for m in messages:
+            store.insert_message(c, {**m, "parts": _rejoined(store.relinked(m["parts"], ids), chats), "id": ids[m["id"]], "chat_id": id, "parent_id": ids.get(m["parent_id"]),
+                                     "selected_child_id": ids.get(m["selected_child_id"]) if isinstance(m["selected_child_id"], str) else None})
+        leaf = ids.get(active) or (ids[messages[-1]["id"]] if messages else None)
+        c.execute("UPDATE chats SET active_leaf_id = ? WHERE id = ?", (leaf, id))
+    return made
