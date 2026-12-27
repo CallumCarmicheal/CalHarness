@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "./api";
 import { Area, Dial, Input, NumberBox, within } from "./fields";
 import { NamePicker } from "./NamePicker";
@@ -48,6 +48,16 @@ function summary(s: PluginSetting, entry: Entry, general: Record<string, unknown
 
 export const rangeOf = (s: PluginSetting) => ({ min: s.min ?? -1e9, max: s.max ?? 1e9, step: s.step, whole: s.whole });
 
+/** Says how much still fits, when there is a limit. */
+function LongText({ setting: f, value, placeholder, onSave }: { setting: PluginSetting; value: string; placeholder: string; onSave: (value: string) => void }) {
+  const [length, setLength] = useState(value.length);
+  useEffect(() => setLength(value.length), [value]);
+  return <>
+    <Area rows={f.rows ?? 3} style={f.rows ? { minHeight: `${f.rows * 1.5 + 1.5}em` } : undefined} maxLength={f.limit} placeholder={placeholder} spellCheck={false} value={value} onInput={(e) => setLength(e.currentTarget.value.length)} onSave={onSave} />
+    {f.limit && <small className={`letters ${length >= f.limit ? "full" : ""}`}>{length.toLocaleString()} of {f.limit.toLocaleString()} letters</small>}
+  </>;
+}
+
 function Fields({ plugin, colours, fields, entry, usual: known, general, choices, first, onChange }: { plugin: string; colours: PluginSetting["colours"]; fields: PluginSetting[]; usual: PluginSetting["usual"]; entry: Entry; general: Record<string, unknown>; choices: Choices; /** Stands before all others. */ first: ReactNode; onChange: (key: string, value: unknown) => void }) {
   const shown = (f: PluginSetting) => (!f.when || entry[f.when] === true) && Object.entries(f.only ?? {}).every(([by, of]) => of.includes(String(entry[by] ?? "")));
   const groups = [...new Set(fields.map((f) => f.group ?? ""))];
@@ -67,7 +77,7 @@ function Fields({ plugin, colours, fields, entry, usual: known, general, choices
                   {f.type === "number" ? <NumberBox optional {...range} placeholder={without} value={entry[f.key] as number | undefined} onSave={save}
                     onSize={pair ? ((...size) => pair.forEach((half, i) => onChange(half.key, within(size[i], rangeOf(half))))) : undefined} />
                     : f.type === "choice" ? <select value={String(entry[f.key] ?? "")} onChange={(e) => save(e.target.value || undefined)}><option value="">{without || "Not chosen"}</option>{f.options?.map((o) => <option key={o}>{o}</option>)}</select>
-                        : f.type === "long" ? <Area rows={3} placeholder={without} spellCheck={false} value={String(entry[f.key] ?? "")} onSave={(v) => save(v.trim() ? v : undefined)} />
+                        : f.type === "long" ? <LongText setting={f} placeholder={without} value={String(entry[f.key] ?? "")} onSave={(v) => save(v.trim() ? v : undefined)} />
                       : f.from || f.options ? <NamePicker label={f.label} from={f.from} names={f.from ? offered : f.options!} empty={without} pick={f.pick} value={own} onSave={(v) => save(v || undefined)} />
                         : <Input value={own} placeholder={without} spellCheck={false} onSave={(v) => save(v.trim() || undefined)} />}
                 </Field>

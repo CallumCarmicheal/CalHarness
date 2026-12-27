@@ -1,3 +1,4 @@
+import { copyText } from "./clipboard";
 import { Fragment, lazy, memo, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { FromChat } from "./ChatLinks";
 import { olderQuote, Quoted } from "./Quoted";
@@ -194,7 +195,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
   const menu = (e: React.MouseEvent) => {
     if (live || editing || copy) return;
     openMenu(e, [
-      { label: "Copy", icon: "copy", onSelect: () => void navigator.clipboard.writeText(plainText(message)).catch(() => {}) },
+      { label: "Copy", icon: "copy", onSelect: () => void copyText(plainText(message)).catch(() => {}) },
       { label: message.pinned ? "Unpin" : "Pin, so the model always gets it as it is", icon: "pin", onSelect: () => actions.pin(message) },
       { label: "Edit", icon: "edit", disabled: busy, onSelect: () => actions.setEditing(message.id) },
       "line",

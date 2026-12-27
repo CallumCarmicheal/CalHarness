@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import ipaddress
 import os
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -29,19 +29,27 @@ def env(key: str, default: str) -> str:
     return os.environ.get(key) or read_env(ROOT / ".env").get(key) or default
 
 
-def port(key: str = "CALHARNESS_PORT", default: int = 8765) -> int:
-    given = env(key, str(default))
+def port() -> int:
+    given = env("CALHARNESS_PORT", "8765")
     if not given.isdigit() or not 0 < int(given) < 65536:
-        raise SystemExit(f"{key} must be a number from 1 to 65535, and it is {given!r}. See the .env file.")
+        raise SystemExit(f"CALHARNESS_PORT must be a number from 1 to 65535, and it is {given!r}. See the .env file.")
     return int(given)
 
 
-def outside() -> str:
-    """The address of a tunnel the user runs, such as chat.example.com. Empty: there is none."""
-    given = env("CALHARNESS_OUTSIDE", "").lower().removeprefix("https://").rstrip("/")
-    if given and not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?", given):
-        raise SystemExit(f"CALHARNESS_OUTSIDE must be an address such as chat.example.com, and it is {given!r}. See the .env file.")
-    return given
+def host() -> str:
+    """Where to listen besides this computer: every network it is in, or one address of its own."""
+    given = env("CALHARNESS_HOST", "127.0.0.1").lower().replace("localhost", "127.0.0.1")
+    try:
+        return str(ipaddress.IPv4Address(given))
+    except ValueError:
+        raise SystemExit(f"CALHARNESS_HOST must be an address such as 0.0.0.0 or 192.168.1.20, and it is {given!r}. See the .env file.") from None
+
+
+def switch(key: str) -> bool:
+    given = env(key, "0").lower()
+    if given not in ("1", "true", "yes", "on", "0", "false", "no", "off"):
+        raise SystemExit(f"{key} must be 1 or 0, and it is {given!r}. See the .env file.")
+    return given in ("1", "true", "yes", "on")
 
 
 @dataclass
@@ -49,14 +57,19 @@ class Config:
     data_dir: Path = field(default_factory=lambda: ROOT / Path(env("CALHARNESS_DATA", "data")).expanduser())  # A full path replaces ROOT.
     web_dir: Path = ROOT / "web" / "dist"
     port: int = field(default_factory=port)
-    # Not configurable on purpose: the server can start programs through MCP.
-    host: str = "127.0.0.1"
-    # Everything, through a tunnel the user runs. It gets a port of its own, so that such requests are never taken for local ones. See public.py.
-    outside: str = field(default_factory=outside)
-    outside_port: int = field(default_factory=lambda: port("CALHARNESS_OUTSIDE_PORT", port() + 1))
+    # Everyone has to sign in, wherever they come from. See users.py.
+    host: str = field(default_factory=host)
+    # As whom the page is signed in that opens at the start. None: it asks. Empty: the first user.
+    auto_login: str | None = field(default_factory=lambda: env("CALHARNESS_AUTO_LOGIN_USER", "") if switch("CALHARNESS_AUTO_LOGIN") else None)
+    auto_login_id: str = field(default_factory=lambda: env("CALHARNESS_AUTO_LOGIN_USER_ID", ""))  # Counts more than the email or name above, which can change.
 
     # LM Studio's folder, for its log and its command. None turns both off.
     lm_home: Path | None = field(default_factory=lm_studio_home)
+
+    @property
+    def listens(self) -> str | list[str]:
+        """This computer always gets in at 127.0.0.1, also when one address of a network was named."""
+        return self.host if self.host in ("127.0.0.1", "0.0.0.0") else ["127.0.0.1", self.host]
 
     @property
     def db_path(self) -> Path:

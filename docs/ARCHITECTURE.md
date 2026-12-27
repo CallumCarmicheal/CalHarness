@@ -448,7 +448,12 @@ the whole window, below a bar with the chat's name, a way back and a button that
   account, and nothing is encrypted, also not in a workspace with a password.
 - A user has a full name, an email and a password. The email is only what they sign in with, and nobody else but the first user sees it. The name works too, for
   those from before there were emails.
-- With one user and no password nobody signs in. A password brings the sign-in page, and whoever set it stays signed in. Others can only be added after that.
+- **Every request needs the cookie of a session that belongs to a user**, wherever it comes from, also from this computer (`Users.of_request`, `Users.check`). An address or a header is never a reason to let somebody in.
+  Without a session there is only what `RULES` calls "open": the files of the page, signing in, and shared links, whose own rule is checked in `links.py`.
+- **The first account** takes a code that is printed in the window of CalHarness and is another one after each start (`Users.code`). The browser that opens then has it in its address (`#setup=…`). Until there is an account nobody gets in,
+  also in a CalHarness from before, whose user had no password. No account can be without a password.
+- **Signed in at the start** (`CALHARNESS_AUTO_LOGIN`, off by default, and `CALHARNESS_AUTO_LOGIN_USER_ID`, or else `CALHARNESS_AUTO_LOGIN_USER`): the browser that CalHarness opens gets `#ticket=…`, a random secret of 256 bits. The page takes it out of the address and trades it for an ordinary session
+  (`POST /api/session/ticket`). It works once and for 30 seconds, only its hash is kept, and only in memory. Ctrl+R opens no browser, so it makes none.
 - **The welcome** (`Setup.tsx`): shown when nothing was set and no chat exists (`Users.new_here`), so never to someone who used CalHarness before. It makes the
   first user, checks LM Studio, and lets one pick a look. `POST /api/setup` works only once.
 - **Administrators**: any user can be one (`users.admin`), and at least one that is not switched off is always left. The first user (`FIRST`) is only special in that they cannot be removed. The page is `web/src/AdminPage.tsx`, with `GET /api/admin` for all of it.
@@ -491,24 +496,29 @@ the whole window, below a bar with the chat's name, a way back and a button that
   pictures into it. Its policy allows no connections, except pictures from the web when that is on in the settings.
 - **PDF**: that page printed by Edge, Chrome or Chromium of this computer without a window, with a profile of its own. At `#print` all is unfolded and light.
   No frames are drawn there, so `copy.tsx` brings a `ResizeObserver` of its own for it: without one, charts have no width.
-- The server listens on 127.0.0.1 only, so links open only on this computer, unless one is opened to the internet (below).
+- The server listens on 127.0.0.1 unless `CALHARNESS_HOST` says otherwise, so links open only on this computer, unless one is opened to the internet (below).
 
 ### Ways in from outside
-`server/public.py`. All of a tunnel's requests come from 127.0.0.1, and what they say about themselves can be made up. So **a request is known by the listener it came in at**, and each way in has a listener of its own:
+Nobody has a right because of where a request comes from or what it says about itself, so this computer, the network and a tunnel or proxy of the user's own all use the same port in the same way: only a session counts.
+Shared links on the internet are the exception, as they are for people without an account. They have a listener of their own (`server/public.py`).
 
 | Way in | Listener | What it gives |
 |---|---|---|
-| This computer | `127.0.0.1:8765`, Host `127.0.0.1` or `localhost` | everything |
+| This computer | `127.0.0.1:8765` | everything, after signing in |
 | Temporary address of Cloudflare | a free port, only while a link is open to the internet | the routes of shared links, and only for links whose owner opened them |
-| A tunnel the user runs | `127.0.0.1:8766`, only with `CALHARNESS_OUTSIDE` in `.env` | everything, after signing in |
-| Other computers of the home network | none | nothing yet, see TODO 7D |
+| A tunnel or reverse proxy the user runs | the same | everything, after signing in |
+| Other computers of the network | the same, with `CALHARNESS_HOST` in `.env` | everything, after signing in |
 
 - **The temporary one** is a Starlette app of its own (`Public.app`) without the routes of CalHarness, so there is nothing to forbid. It drops who is signed in: the listener is started by a request of the owner,
   and asyncio would hand their name on to everything that comes in there. One tunnel serves all opened links. It ends with the last one, with CalHarness, or by itself, and nothing of it is stored. Opening one takes the right to use the computer.
+- **The password of a link** opens that link alone, for a day: its text and only the pictures that its own list names. The cookie holds a random value for the path of this link, and its hash is kept in memory (`Links.opened`) with the time it ends. Each picture asks again, so it ends
+  at once when the link is removed, is no longer open to the internet, or gets another password, and for everyone with a restart.
 - `pycloudflared` only fetches the program, from Cloudflare's releases on GitHub (the newest, and without a checksum); one that is installed already is used instead. We start it ourselves, since the package neither reads on after the start, so the program stands still
   once the pipe is full, nor waits with a limit. It gets an empty `--config` and no `TUNNEL_…` variables, or it would take those of a tunnel the user runs. On Windows it is tied to CalHarness, so it also ends with a crash.
-- **The user's own**: `Outside` marks the request, and `LocalOnly` then wants that Host and `https` as Origin. While nobody has to sign in, everything is refused. Cookies get `Secure`. The address is only in `.env`, so nobody can open this way from the page.
-- A request with Cloudflare's headers at the ordinary port is refused. So a tunnel that leads to the wrong port gives nothing, even if it rewrites the Host.
+- **The network** (`CALHARNESS_HOST=0.0.0.0`, or one address of this computer): plain HTTP, so passwords and chats can be read by whoever listens in; CalHarness says so at the start. Browsers give the clipboard only to HTTPS and localhost,
+  so `clipboard.ts` falls back to the old way of copying. Pictures cannot be copied there, and there are no notifications.
+- **A tunnel or proxy of the user's own** has to pass on the Host header, because `OwnPages` (`server/security.py`) compares it with the Origin of each change. Any name is fine: a foreign one that leads here (DNS rebinding) has no cookie.
+  A page that was opened over HTTPS says so in its Origin, and then gets cookies that are `Secure`.
 - A name server that is asked for a new address too early says no and may remember that for half an hour. So `_wait_for_name` asks Cloudflare itself over HTTPS until the name is
   known, and only then this computer. If only this computer does not find it, such as behind a VPN, the link says so. `again` opens a new tunnel for the same links.
 

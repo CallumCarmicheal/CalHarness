@@ -336,7 +336,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     return found.length ? found : [...(block.settings.presets ?? []), ...(block.settings.quick_hires ?? [])].flatMap((p) => p.upscaler || []);
   }
 
-  const LAST_EDIT = "forge.edit";
+  const LAST_EDIT = "forge.edit", MOST = 4; // More pictures than that only confuse the models there are.
 
   /** The buttons that start something, the main one last. */
   const Go = ({ actions, off, go }) => h("span", { className: "forge-go" }, [...actions.slice(1), ...actions.slice(0, 1)].map((a) => a.attach === "reference"
@@ -349,10 +349,12 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const [own, setOwn] = useSaved(`${title}: instruction`, null), text = own ?? written;
     const [folded, setFolded] = useSaved(`${title}: folded`, false);
     const [picks, setPicks] = useSaved(`${title}: pictures`, {});
+    const [ownTags, setOwnTags] = useSaved(`${title}: which`, null), [adding, setAdding] = useState(false);
+    const tags = ownTags ?? props.pictures ?? [];
     const [saved, setSaved] = useSaved(`${title}: preset`, null), [quality, setQuality] = useSaved(`${title}: quality`, "");
     const [seed, setSeed] = useSaved(`${title}: seed`, ""), [count, setCount] = useSaved(`${title}: batches`, "");
     const [sent, setSent] = useState(false), [real, setReal] = useState(null);
-    const found = (props.pictures ?? []).map((tag) => ({ tag, ...block.picture(tag) })).map((p) => ({ ...p, one: p.images?.find((i) => i.tag === picks[p.tag]) ?? (p.images?.length === 1 ? p.images[0] : undefined) }));
+    const found = tags.map((tag) => ({ tag, ...block.picture(tag) })).map((p) => ({ ...p, one: p.images?.find((i) => i.tag === picks[p.tag]) ?? (p.images?.length === 1 ? p.images[0] : undefined) }));
     const spec = block.fields.find((f) => f.key === "presets"), all = (block.settings.presets ?? []).map((p) => settled(p, spec)), able = all.filter(canEdit);
     const results = block.results(title), used = results.at(-1)?.data?.Preset, by = (name) => able.find((p) => p.name === name)?.id;
     let last = null;
@@ -371,11 +373,13 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         preset: pick, ...(scene ? { id: scene } : {}), ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(better ? { megapixels: better.megapixels } : {}) } });
       setSent(false);
     };
+    const others = adding ? block.pictures().filter((p) => !found.some((f) => f.one?.tag === p.tag)) : [];
+    const swap = (n, to) => { const next = [...tags]; [next[n], next[to]] = [next[to], next[n]]; setOwnTags(next); };
     const made = h(Made, { key: "made", plugin: "forge", source: title, folded });
     return h("section", { className: "forge-prompt forge-edit", "aria-label": title, "data-card": title },
       h("header", null, h(IconButton, { icon: folded ? "right" : "down", size: 15, label: `${folded ? "Unfold" : "Fold"} ${title}`, "aria-expanded": !folded, onClick: () => setFolded(!folded) }),
         h("h4", { className: "forge-fold", onClick: () => setFolded(!folded) }, title, title !== "Edit" && h("small", null, "Edit")),
-        !folded && own !== null && own !== written && written && h(IconButton, { icon: "undo", size: 15, label: "Undo my changes", onClick: () => setOwn(null) }),
+        !folded && ((own !== null && own !== written && written) || (ownTags && props.pictures?.length && ownTags.join() !== props.pictures.join())) && h(IconButton, { icon: "undo", size: 15, label: "Undo my changes", onClick: () => { setOwn(null); setOwnTags(null); } }),
         h(CopyButton, { label: "Copy the instruction", text: () => text })),
       !folded && h(React.Fragment, null,
         h("div", { className: "forge-change" },
@@ -386,7 +390,16 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
                 : p.images?.length > 1 ? h("div", { className: "forge-which", role: "radiogroup", "aria-label": `Which picture of #${p.tag}` }, h("span", null, "Which one?"), p.images.map((i) => h("button", { key: i.tag, type: "button", role: "radio", "aria-checked": false, "aria-label": `#${i.tag}`, onClick: () => setPicks({ ...picks, [p.tag]: i.tag }) }, h("img", { src: i.url, alt: "" }))))
                   : !block.live && h("p", { className: "hint" }, p.status === "running" ? "This picture is still being made." : `There is no picture #${p.tag} in this chat.`),
               h("figcaption", null, found.length > 1 && h("b", null, `Image ${n + 1} `), `#${p.one?.tag ?? p.tag}`,
-                p.one && p.images.length > 1 && h("button", { type: "button", className: "link", onClick: () => { const { [p.tag]: _, ...rest } = picks; setPicks(rest); } }, "Another one"))))),
+                p.one && p.images.length > 1 && h("button", { type: "button", className: "link", onClick: () => { const { [p.tag]: _, ...rest } = picks; setPicks(rest); } }, "Another one"),
+                n === 0 && found.length > 1 && h("small", null, "This one is changed")),
+              !block.live && h("div", { className: "forge-order" },
+                n > 0 && h(IconButton, { icon: "left", size: 14, label: n === 1 ? `Make #${p.tag} the one to change` : `Move #${p.tag} forward`, onClick: () => swap(n, n - 1) }),
+                n < found.length - 1 && h(IconButton, { icon: "right", size: 14, label: `Move #${p.tag} back`, onClick: () => swap(n, n + 1) }),
+                h(IconButton, { icon: "close", size: 14, label: `Take out #${p.tag}`, onClick: () => setOwnTags(tags.filter((_, i) => i !== n)) })))),
+            !block.live && found.length < MOST && h("button", { type: "button", className: "forge-add", "aria-expanded": adding, title: "Another picture of this chat, to take something from. Call them image 1, image 2 in the instruction.", onClick: () => setAdding(!adding) }, h(Icon, { name: "plus", size: 16 }), found.length ? "Add a picture" : "Choose a picture")),
+          adding && !block.live && found.length < MOST && h("div", { className: "forge-choose", role: "group", "aria-label": "Pictures of this chat" },
+            others.length ? others.map((p) => h("button", { key: p.tag, type: "button", title: `${p.label}\n#${p.tag}`, "aria-label": `Add #${p.tag}`, onClick: () => { setOwnTags([...tags, p.tag]); setAdding(false); } }, h("img", { src: p.url, alt: "", loading: "lazy" })))
+              : h("p", { className: "hint" }, "There is no other picture in this chat. Attach one to a message, then it is here.")),
           h("label", { className: "forge-say" }, h("span", null, "What to change"),
             h("textarea", { rows: 3, value: text, disabled: block.live, "aria-label": `Instruction for ${title}`, placeholder: "Change the car's red paint to deep metallic blue.\nKeep everything else as it is.", onChange: (e) => setOwn(e.target.value) }),
             suffix ? h("small", { title: "From the preset. It goes on a line of its own after the instruction." }, suffix) : preset?.kind === "Anima" && h("small", null, "Anima usually needs an edit LoRA. Enter it in the preset, under Edit."))),

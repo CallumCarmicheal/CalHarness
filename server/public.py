@@ -1,8 +1,5 @@
-"""Doors to CalHarness besides the one on this computer. Each is a listener of its own on 127.0.0.1, so a request is known by where it came in.
-What a request says about itself (Host, X-Forwarded-For, Cf-…) can be made up, and everything from a tunnel seems to come from this computer.
-
-- `Public`: a temporary address from Cloudflare for single shared links. Its listener has routes for those links and nothing else.
-- `Outside`: all of CalHarness, for a tunnel the user runs. Off unless CALHARNESS_OUTSIDE names its address."""
+"""The door for shared links besides the ordinary one: a temporary address from Cloudflare for single links. It is a listener of its own, on
+127.0.0.1, with routes for those links and nothing else, so what is not shared cannot be asked for there."""
 
 from __future__ import annotations
 
@@ -29,6 +26,7 @@ from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import store, users
+from .security import secure
 
 log = logging.getLogger(__name__)
 ADDRESS = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
@@ -102,39 +100,11 @@ class OnlyShared:
                 out = MutableHeaders(scope=message)
                 _headers(out)
                 out["X-Robots-Tag"] = "noindex, nofollow"
-                _secure(out)
+                secure(out)
             await send(message)
 
         with users.acting(None):  # The listener was started by a request of its owner, whose name must not stay on what comes in here.
             await (JSONResponse({"error": "Not here"}, status_code=problem) if problem else self.app)(scope, receive, guarded)
-
-
-def _secure(headers: MutableHeaders) -> None:
-    """Cookies that were given over HTTPS are only sent over HTTPS."""
-    given = headers.getlist("set-cookie")
-    if given:
-        del headers["set-cookie"]
-        for cookie in given:
-            headers.append("set-cookie", cookie if "secure" in cookie.lower().split("; ") else f"{cookie}; Secure")
-
-
-class Outside:
-    """All of CalHarness, for the address of a tunnel the user runs. Everyone has to sign in there."""
-
-    def __init__(self, app: ASGIApp, host: str, alone: Callable[[], bool]):
-        self.app, self.host, self.alone = app, host, alone
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and self.alone():
-            text = "CalHarness has no password yet, so it is not shown here. Open it on its own computer and give your account a password first."
-            return await JSONResponse({"error": text}, status_code=403)(scope, receive, send)
-
-        async def guarded(message: Message) -> None:
-            if message["type"] == "http.response.start":
-                _secure(MutableHeaders(scope=message))
-            await send(message)
-
-        await self.app({**scope, "calharness.outside": self.host}, receive, guarded)
 
 
 def program() -> str | None:

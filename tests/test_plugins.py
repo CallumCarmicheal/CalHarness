@@ -6,6 +6,7 @@ import base64
 import io
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -856,6 +857,50 @@ def test_the_guides_follow_the_presets(forged, requests):
     prompt, tools = told(ANIMA, KLEIN, default_preset="k")
     assert "“Photo” (Flux.2 Klein): Flowing sentences" in prompt and "else “Photo”" in prompt and "up to four pictures" in prompt
     assert "list_presets" in prompt or "list_presets" in tools  # This model is so small that it gets them on demand.
+
+
+def test_the_full_guide_is_read_on_demand(forged, requests):
+    manual = "# Characters\n\nWrite the name first, such as fox girl.\n\n# Light\n\nrim light works well.\n\n" + "\n\n".join(f"Line {n} " + "word " * 60 for n in range(60))
+    drawn = {**ANIMA, "guide": "Danbooru tags,\nartist first.", "manual": manual}
+
+    def told(*presets):
+        forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": list(presets)}})
+        forged.send(forged.new_chat(), "hello")
+        return requests[-1]["messages"][0]["content"], {t["function"]["name"].split("__")[-1] for t in requests[-1].get("tools") or []}
+
+    prompt, tools = told(PLAIN)
+    assert "guides for their presets" not in prompt and "read_preset_guide" not in tools
+    prompt, tools = told({**PLAIN, "guide": "Short sentences"})
+    assert "“Old”: Short sentences" in prompt and "read_preset_guide" not in prompt and "read_preset_guide" not in tools
+    prompt, tools = told(PLAIN, drawn)
+    assert "“Drawn”: Danbooru tags, artist first. (full guide)" in prompt and "`read_preset_guide`" in prompt and "fox girl" not in prompt
+
+    chat = forged.new_chat()
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [PLAIN, {**drawn, "manual": "All of it"}]}})
+    assert "All of it" in tool_parts(forged.message(chat, forged.send(chat, 'call plugin_forge__read_preset_guide {"preset": "Drawn"}')))[0]["result"]
+
+    def read(**args):
+        from plugins.forge import plugin as forge
+        try:
+            return forge.tool(SimpleNamespace(tool="read_preset_guide", args=args, settings={"presets": [PLAIN, drawn]})).text
+        except forge.PluginError as error:
+            return str(error)
+
+    first = read(preset="drawn")
+    assert "Write the name first" in first and "Part 1 of 3. Go on with part 2" in first and "Line 59" not in first
+    assert "Line 59" in read(preset="Drawn", part=99) and "This is the end" in read(preset="Drawn", part=3)
+    found = read(preset="Drawn", find="RIM light")
+    assert "# Light\n\nrim light works well." in found and "Characters" not in found and "Part" not in found
+    assert "Nothing in the guide" in read(preset="Drawn", find="spaceship") and "There is no preset" in read(preset="Old")
+
+
+def test_limits_and_settings_from_a_file(forged):
+    long = {**PLAIN, "guide": "x" * 257}
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [long]}}, expect=400)
+    # From a file, only what does not fit stays out.
+    after = forged.call("PATCH", "/api/plugins/forge", {"fit": True, "settings": {"presets": [{**long, "from_the_future": 1}, 5], "steps": "many", "width": 768, "unknown": 1}})
+    values = next(p for p in after["plugins"] if p["id"] == "forge")["values"]
+    assert values["presets"] == [PLAIN] and values["width"] == 768 and values["steps"] != "many"
 
 
 def test_the_default_preset(forged, forge):

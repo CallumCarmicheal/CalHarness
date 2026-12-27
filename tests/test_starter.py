@@ -70,12 +70,21 @@ def test_code_that_cannot_start_waits_for_another_try(start, capsys):
     assert pressed == ["x", starter.CTRL_R]
 
 
+def claimed(program, client):
+    """Makes the first account, with the code that only the window shows."""
+    code = next(line.decode().split(": ")[1].strip() for line in program.stdout if line.startswith(b"If the page asks"))
+    client.enter(code)
+    return client
+
+
 def test_a_real_restart(tmp_path):
     """`python -m server` as start.bat runs it: the page asks, the same address answers with a new start, and closing the starter's server works."""
     port = free_port()
     env = {**os.environ, "CALHARNESS_PORT": str(port), "CALHARNESS_DATA": str(tmp_path / "data")}
     program = subprocess.Popen([sys.executable, "-m", "server"], cwd=starter.ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     client = Client(port)
+
+    claimed(program, client)
 
     def about():
         try:

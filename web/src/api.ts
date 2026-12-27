@@ -37,9 +37,15 @@ export async function stream<T>(path: string, body: unknown, onEvent: (event: T)
 export async function download(path: string, body: unknown, name: string): Promise<void> {
   const answer = await fetch(`/api${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error ?? "The file could not be made.");
+  saveBlob(await answer.blob(), decodeURIComponent(answer.headers.get("content-disposition")?.split("''")[1] ?? name));
+}
+
+function saveBlob(blob: Blob, name: string) {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(await answer.blob());
-  link.download = decodeURIComponent(answer.headers.get("content-disposition")?.split("''")[1] ?? name);
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
+
+export const saveText = (text: string, name: string) => saveBlob(new Blob([text], { type: "application/json" }), name);

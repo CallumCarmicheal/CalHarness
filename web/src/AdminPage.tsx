@@ -22,7 +22,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString(
 const ago = (at: number | null) => (!at ? "Never" : Date.now() - at < 3_600_000 ? "Just now" : day(at));
 
 /** The users of CalHarness, for those who run it. Nothing of what they write is shown here. */
-export function AdminPage({ settings, onSettings, onChats, onAccount }: { settings: Settings | null; onSettings: (changes: Partial<Settings>) => void; /** Shows the hidden chat list. */ onChats?: () => void; onAccount: () => void }) {
+export function AdminPage({ settings, onSettings, onChats }: { settings: Settings | null; onSettings: (changes: Partial<Settings>) => void; /** Shows the hidden chat list. */ onChats?: () => void; }) {
   const me = useMe();
   const [all, setAll] = useState<Overview | null>(null), [problem, setProblem] = useState("");
   const [open, setOpen] = useState<string | null>(null), [find, setFind] = useState("");
@@ -33,11 +33,11 @@ export function AdminPage({ settings, onSettings, onChats, onAccount }: { settin
   const act = (work: Promise<unknown>) => void after(work).catch((e: Error) => setProblem(e.message));
   useEffect(() => {
     void look();
-    const add = () => { if (!me.alone && takeWanted("add")) setAdding(true); };
+    const add = () => { if (takeWanted()) setAdding(true); };
     add();
     window.addEventListener("user-wanted", add);
     return () => window.removeEventListener("user-wanted", add);
-  }, [me.alone]);
+  }, []);
   const user = all?.users.find((u) => u.id === open);
   const shown = all?.users.filter((u) => `${u.name} ${u.email ?? ""}`.toLowerCase().includes(find.trim().toLowerCase())) ?? [];
   const most = Math.max(1, ...(all?.users.map((u) => sumOf(u.storage)) ?? []));
@@ -50,10 +50,9 @@ export function AdminPage({ settings, onSettings, onChats, onAccount }: { settin
           <div><h2>{user ? user.name : "Admin center"}</h2><p>{user ? user.email : all ? count(all.users.length, "user") : "Reading…"}</p></div>
           <span className="space" />
           {!user && <IconButton icon="retry" label="Read again" onClick={() => void look()} />}
-          {!user && !me.alone && <button type="button" className="primary" onClick={() => setAdding(true)}><Icon name="plus" size={14} />Add a user</button>}
+          {!user && <button type="button" className="primary" onClick={() => setAdding(true)}><Icon name="plus" size={14} />Add a user</button>}
         </header>
         {problem && <p className="outcome error" role="alert">{problem}</p>}
-        {me.alone && <p className="admin-note">You are the only one here, and CalHarness opens without asking. To add others, <button type="button" className="link" onClick={onAccount}>finish your account</button> first, with an email and a password.</p>}
         {all && user && <OneUser key={user.id} user={user} told={!!settings?.show_looks} admins={all.users.filter((u) => u.admin && !u.off).length} act={act} after={after} onGone={() => setOpen(null)} />}
         {all && !user && <>
           <dl className="admin-totals">
@@ -79,7 +78,7 @@ export function AdminPage({ settings, onSettings, onChats, onAccount }: { settin
             ))}
             {!shown.length && <li className="hint">Nobody is called that.</li>}
           </ul>
-          {settings && !me.alone && <Card title="Settings for all users">
+          {settings && <Card title="Settings for all users">
             <Switch label="Tell users about Proxy as" checked={settings.show_looks} hint="They see under “Your account” when an administrator looked at CalHarness as them, also for earlier times. The record here is always kept." onChange={(show_looks) => onSettings({ show_looks })} />
           </Card>}
         </>}
@@ -104,7 +103,7 @@ function OneUser({ user, told, admins, act, after, onGone }: { user: User; /** T
       <Card title="Account">
         <div className="admin-account"><Avatar name={user.name} size={46} /><div>
           <Input aria-label={`Name of ${user.name}`} maxLength={60} value={user.name} onSave={(name) => change({ name })} />
-          {!me.alone && <Input aria-label={`Email of ${user.name}`} type="email" maxLength={200} placeholder="Email, to sign in with" value={user.email ?? ""} onSave={(email) => change({ email })} />}
+          <Input aria-label={`Email of ${user.name}`} type="email" maxLength={200} placeholder="Email, to sign in with" value={user.email ?? ""} onSave={(email) => change({ email })} />
         </div></div>
         <p className="hint">Here since {day(user.created_at)}, last seen: {ago(user.seen_at).toLowerCase()}.</p>
         {!self && <button type="button" onClick={() => setPassword(true)}>Give a new password</button>}
@@ -124,13 +123,13 @@ function OneUser({ user, told, admins, act, after, onGone }: { user: User; /** T
           <div className="sum"><dt>In {count(user.workspaces, "workspace")}</dt><dd>{size(sumOf(user.storage))}</dd></div>
         </dl>
       </Card>
-      {!me.alone && <Card title="Signed in">
+      <Card title="Signed in">
         {user.sessions.length ? <ul className="people">{user.sessions.map((s) => (
           <li key={s.id}><Icon name="link" size={16} /><span>{s.browser || "A browser"}<small>Since {day(s.created_at)}, last used {ago(s.used_at).toLowerCase()}</small></span>
             {!self && <button type="button" aria-label={`Sign out of ${s.browser || "a browser"}`} onClick={() => act(api("DELETE", `${path}/sessions/${s.id}`))}>Sign out</button>}</li>
         ))}</ul> : <p className="hint">Nowhere at the moment.</p>}
         {!self && user.sessions.length > 1 && <button type="button" onClick={() => act(api("DELETE", `${path}/sessions/all`))}>Sign out everywhere</button>}
-      </Card>}
+      </Card>
       {!self && !user.admin && <Card title="Proxy as" hint={`See CalHarness as ${user.name} sees it, for example to find out what is wrong. You can read their chats but change nothing, and it ends after 30 minutes.${told ? ` ${user.name} can see when it was done.` : ""}`}>
         <button type="button" onClick={() => setLooking(true)}><Icon name="eye" size={15} />Proxy as {user.name}…</button>
       </Card>}

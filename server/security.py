@@ -34,26 +34,32 @@ LIVE = "; ".join([
 ])
 
 
-class LocalOnly:
-    """Checks Host on every request, and Origin and content type on every state change."""
+def secure(headers: MutableHeaders) -> None:
+    """Cookies that were given over HTTPS are only sent over HTTPS."""
+    given = headers.getlist("set-cookie")
+    if given:
+        del headers["set-cookie"]
+        for cookie in given:
+            headers.append("set-cookie", cookie if "secure" in cookie.lower().split("; ") else f"{cookie}; Secure")
 
-    def __init__(self, app: ASGIApp, port: int):
+
+class OwnPages:
+    """Only pages of CalHarness itself can use it: checks Origin and content type on every state change.
+    The name it was called by does not matter: this computer, its network, or a tunnel or proxy. Nobody gets in without a session, and browsers send
+    its cookie only to the name that it was given for, so a foreign name that leads here (DNS rebinding) brings none."""
+
+    def __init__(self, app: ASGIApp):
         self.app = app
         self.run = secrets.token_hex(6)  # A page that sees another one was loaded before a restart.
-        self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
-    def _problem(self, method: str, headers: Headers, outside: str = "") -> tuple[int, str] | None:
-        """`outside` is set by the listener for the user's own tunnel, and by nothing a request says. See public.py."""
+    @staticmethod
+    def _problem(method: str, headers: Headers) -> tuple[int, str] | None:
         host = headers.get("host", "").lower()
-        if host not in ({outside} if outside else self.hosts):
-            return 421, "Unexpected Host header"
-        if not outside and ("cf-connecting-ip" in headers or "cf-ray" in headers):  # A tunnel that leads to the wrong port would open everything without signing in.
-            return 421, "This port is only for this computer. Set CALHARNESS_OUTSIDE in the .env file and lead your tunnel to the port it names."
         if headers.get("sec-fetch-site") == "cross-site" and headers.get("sec-fetch-mode") != "navigate":
             return 403, "Cross-site request refused"
         if method not in ("GET", "HEAD"):
-            if headers.get("origin", "").lower() != f"{'https' if outside else 'http'}://{host}":
-                return 403, "Cross-origin request refused"
+            if headers.get("origin", "").lower() not in (f"http://{host}", f"https://{host}"):  # Which of the two only a proxy in front of it knows.
+                return 403, f"This page is at {headers.get('origin') or 'an unknown address'}, but the request was for {host or 'none'}. A proxy in front of CalHarness has to pass on the Host header."
             if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
                 return 415, "Send application/json"
         return None
@@ -65,15 +71,19 @@ class LocalOnly:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        problem = self._problem(scope["method"], Headers(scope=scope), scope.get("calharness.outside", ""))
+        problem = self._problem(scope["method"], Headers(scope=scope))
         if problem:
             await JSONResponse({"error": problem[1]}, status_code=problem[0])(scope, receive, send)
             return
+
+        over_https = Headers(scope=scope).get("origin", "").lower().startswith("https://")
 
         async def guarded(message):
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 headers["X-Content-Type-Options"] = "nosniff"
+                if over_https:
+                    secure(headers)
                 headers["X-CalHarness-Run"] = self.run
                 headers["Referrer-Policy"] = "no-referrer"
                 headers["Cross-Origin-Resource-Policy"] = "same-origin"

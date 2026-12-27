@@ -150,6 +150,8 @@ def fits(s: dict[str, Any], value: Any) -> bool:
         return s.get("min", value) <= value <= s.get("max", value) and (not s.get("whole") or value == int(value))
     if s["type"] == "names":
         return len(value) <= LIST_LIMIT and all(isinstance(v, str) and v.strip() for v in value)
+    if s["type"] in ("text", "long") and len(value) > s.get("limit", len(value)):
+        return False
     return s["type"] != "list" or value == entries(s, value)
 
 
@@ -232,6 +234,8 @@ class Plugin:
                     raise PluginError(f"usual of {s['key']} must name a choice, and the values for each of its options")
                 if not all(key in choices and isinstance(of, list) for f in s["fields"] for key, of in f.get("only", {}).items()):
                     raise PluginError(f"only of a field in {s['key']} must name a choice, and a list of its options")
+            if not all(type(s.get(k, 1)) is int and s.get(k, 1) > 0 for k in ("limit", "rows")):
+                raise PluginError(f"limit and rows of {s['key']} must be whole numbers")
             if s.get("of") and s["of"] not in {o.get("key") for o in settings if o.get("type") == "list"}:
                 raise PluginError(f"of {s['key']} must name a list among the settings")
             if s["type"] == "choice" and not isinstance(s.get("options"), list):
@@ -507,6 +511,10 @@ class Plugins:
         mine = {**self.saved.get(id, {})}
         if isinstance(body.get("settings"), dict):
             asked = {k: v for k, v in body["settings"].items() if k in {s["key"] for s in plugin.manifest.get("settings", [])}}
+            if body.get("fit") is True:  # From a file, maybe of another version: what does not fit stays out, and the rest comes in.
+                known = {s["key"]: s for s in plugin.manifest.get("settings", [])}
+                asked = {k: entries(known[k], v) if known[k]["type"] == "list" and isinstance(v, list) else v for k, v in asked.items()}
+                asked = {k: v for k, v in asked.items() if fits(known[k], v)}
             checked = plugin.values({**mine.get("settings", {}), **asked})
             if any(checked[k] != v for k, v in asked.items()):
                 raise store.Invalid("A setting has a value of the wrong kind")

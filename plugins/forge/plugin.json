@@ -57,6 +57,20 @@
       }
     },
     {
+      "name": "read_preset_guide",
+      "description": "Read the user's full guide for one of their image presets: how to write prompts for it, with tags, styles and examples. Use it before you write a prompt or an edit for that preset, when its short guide does not say all you need. Once in a chat is enough. A long guide comes in parts.",
+      "free": true,
+      "parameters": {
+        "type": "object",
+        "required": ["preset"],
+        "properties": {
+          "preset": {"type": "string", "description": "The name of the preset"},
+          "find": {"type": "string", "description": "Only the paragraphs with these words, each with its heading. Leave it out to read from the start."},
+          "part": {"type": "integer", "description": "Which part of a long guide. Default: 1"}
+        }
+      }
+    },
+    {
       "name": "list_presets",
       "description": "The user's presets for making and editing images, with what each is for in the user's own words. Use it before generate_image or edit_image when the picture asks for another look or model than usual, such as a photo or a drawing. If it is still not clear which one the user wants, ask them.",
       "free": true,
@@ -101,6 +115,8 @@
       "fields": [
         {"key": "kind", "group": "Preset", "label": "Type of model", "type": "choice", "options": ["SD 1.5", "SDXL", "Anima", "Flux.1", "Flux.2 Klein", "Qwen-Image", "Qwen-Image 2.1", "Z-Image Turbo", "Lumina 2", "Wan 2.2", "Ernie-Image", "Krea 2", "MOSS-Image"], "empty": "Not said", "hint": "Decides what counts in the fields you leave empty."},
         {"key": "about", "group": "Preset", "label": "Description", "type": "text", "wide": true, "empty": "Nothing", "hint": "What it is good for, in a few words. The model reads this when it picks one."},
+        {"key": "guide", "group": "Knowledge base", "fold": true, "label": "In short", "type": "long", "wide": true, "limit": 256, "rows": 3, "empty": "Nothing", "hint": "How to write prompts for it. The model always has this in mind."},
+        {"key": "manual", "group": "Knowledge base", "fold": true, "label": "In full", "type": "long", "wide": true, "limit": 100000, "rows": 12, "empty": "Nothing", "hint": "All that is worth knowing: tags, styles, characters, examples. The model is told that it is there, and reads it only when it needs it. Headings with # help it to find its way."},
         {"key": "checkpoint", "group": "Model", "label": "Checkpoint", "type": "text", "from": "checkpoints", "wide": true, "empty": "The one picked in Forge"},
         {"key": "modules", "group": "Model", "label": "VAE and text encoder", "type": "names", "from": "modules", "empty": "Those picked in Forge"},
         {"key": "low_bits", "group": "Model", "label": "Diffusion in low bits", "type": "choice", "options": ["Automatic", "Automatic (fp16 LoRA)", "float8-e4m3fn", "float8-e4m3fn (fp16 LoRA)", "float8-e5m2", "float8-e5m2 (fp16 LoRA)"], "empty": "As in Forge", "hint": "Less memory, a little less precise."},
@@ -211,7 +227,7 @@
         {"key": "hires_cfg", "group": "Hires", "label": "Hires CFG scale", "type": "number", "min": 1, "max": 30, "step": 0.5, "empty": "As the preset"}
       ]
     },
-    {"key": "width", "group": "Without a preset", "label": "Width", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true, "default": 1024},
+    {"key": "width", "group": "Without a preset", "fold": true, "label": "Width", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true, "default": 1024},
     {"key": "height", "group": "Without a preset", "label": "Height", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true, "default": 1024},
     {"key": "steps", "group": "Without a preset", "label": "Steps", "type": "number", "min": 1, "max": 150, "step": 1, "whole": true, "bar": true, "default": 25},
     {"key": "cfg", "group": "Without a preset", "label": "CFG scale", "type": "number", "min": 1, "max": 30, "step": 0.5, "bar": true, "default": 6},

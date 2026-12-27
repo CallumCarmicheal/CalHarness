@@ -38,6 +38,7 @@ const sizeOf = (i: { kind: string; size: number }) => (i.kind === "image" ? `${M
 const plural = (n: number, what: string) => `${n.toLocaleString()} ${what}${n === 1 ? "" : "s"}`;
 
 type Props = {
+  /** Changes a picture with a plugin: in its chat, or with the message being written where there is none. */ onEdit?: (chat: string | null, url: string) => void;
   /** The item that is open. */ open: string | null; onOpen: (id: string | null) => void;
   /** Changes when the model may have changed something. */ stamp: string;
   /** Whose Library. Each workspace has its own. */ workspace: Workspace; /** The others of this user, to move something there. */ others: Workspace[];
@@ -48,7 +49,7 @@ type Props = {
 /** Asks about the Library of one workspace. */
 const about = (workspace: string) => <T = unknown,>(method: string, path: string, body?: unknown) => everywhere<T>(method, `${path}${path.includes("?") ? "&" : "?"}workspace=${workspace}`, body);
 
-export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSaveChat, onError, onConfirm, onChat }: Props) {
+export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSaveChat, onError, onConfirm, onChat, onEdit }: Props) {
   const api = useMemo(() => about(workspace.id), [workspace.id]);
   const [all, setAll] = useState<All | null>(null);
   const [folder, setFolder] = useState("");
@@ -208,7 +209,7 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
     onDrop: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); setOver(false); void add([...e.dataTransfer.files]); } },
   };
 
-  if (open) return <ItemPage key={open} id={open} stamp={stamp} onBack={() => onOpen(null)} onError={onError} onChange={() => void load()} onAttach={() => attach(open)} onChat={onChat} onDelete={remove} />;
+  if (open) return <ItemPage key={open} id={open} stamp={stamp} onBack={() => onOpen(null)} onError={onError} onChange={() => void load()} onAttach={() => attach(open)} onEdit={onEdit && ((item) => { if (item.chat_id && item.chat_title !== null) onEdit(item.chat_id, item.url!); else { attach(item.id); onEdit(null, item.url!); } })} onChat={onChat} onDelete={remove} />;
   if (!all) return <div className="page"><p className="hint">Loading…</p></div>;
 
   if (gone) return (
@@ -358,7 +359,8 @@ function Row({ item, note, onOpen, children }: { item: LibraryItem; note?: strin
 }
 
 /** One item, to read and change. */
-function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onChat, onDelete }: {
+function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onEdit, onChat, onDelete }: {
+  /** Changes a picture with a plugin. */ onEdit?: (item: LibraryItem) => void;
   id: string; stamp: string; onBack: () => void; onError: (text: string) => void; onChange: () => void; onAttach: () => void; onChat: (id: string) => void; onDelete: (item: LibraryItem) => void;
 }) {
   const [item, setItem] = useState<Shown | null>(null);
@@ -384,6 +386,7 @@ function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onChat, onDe
         <button type="button" onClick={onBack}><Icon name="left" size={14} />Library</button>
         <span className="library-tools">
           {!dead && <IconButton icon="clip" size={15} label="Attach to the message" onClick={onAttach} />}
+          {!dead && onEdit && item.url && !item.made?.partial && <IconButton icon="edit" size={15} label="Edit this picture" onClick={() => onEdit(item)} />}
           {!dead && <IconButton icon="share" size={15} label="Share" onClick={() => setSharing(true)} />}
           <IconButton icon="save" size={15} label="Download" onClick={() => download(id, version)} />
           {item.chat_title !== null && <IconButton icon="chats" size={15} label={`Go to its chat: ${item.chat_title}`} onClick={() => onChat(item.chat_id!)} />}

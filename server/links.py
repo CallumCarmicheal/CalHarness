@@ -32,7 +32,7 @@ class Links:
         self.db, self.config, self.users, self.body_of = db, config, people, body_of
         self.pictures_for, self.folders_of, self.scrubber, self.tidy = pictures_for, folders_of, scrubber, tidy
         self.public = None  # The temporary addresses, see public.py. Set by the app.
-        self.opened: dict[str, set[str]] = {}  # Link -> what the cookies of those hold who gave its password.
+        self.opened: dict[str, dict[str, int]] = {}  # Link -> the hash of the cookie of each who gave its password, and until when that counts. Kept nowhere else.
 
     # --- what is shown ---
 
@@ -186,7 +186,12 @@ class Links:
                 await self.public.add(row["token"])
         else:
             await self.public.remove(row["token"])
+            self.opened.pop(row["token"], None)  # Whoever got in while it was open to everyone.
         return JSONResponse({"links": await self.db.run(self._listed, users.current(), row["kind"], row["target"])})
+
+    def _forget(self) -> None:
+        """Those whose day is over."""
+        self.opened = {t: left for t, all_ in self.opened.items() if (left := {k: until for k, until in all_.items() if until > store.now()})}
 
     # --- for whoever has the address ---
 
@@ -216,7 +221,8 @@ class Links:
             return ""
         if link["access"] == "login":
             return "" if who else "login"
-        return "" if users._key(request.cookies.get(self._cookie(link["token"]), "")) in self.opened.get(link["token"], ()) else "password"
+        until = self.opened.get(link["token"], {}).get(users._key(request.cookies.get(self._cookie(link["token"]), "")), 0)
+        return "" if until > store.now() else "password"
 
     async def _open(self, request: Request) -> dict[str, Any]:
         link = await self._there(request.path_params["token"])
@@ -242,12 +248,15 @@ class Links:
     async def enter(self, request: Request) -> Response:
         """Takes the password."""
         link, body = await self._there(request.path_params["token"]), await self.body_of(request)
-        token = link["token"]
-        if link["access"] == "password":
-            await self.users._verify(f"link {token}", body.get("password"), link["password"])
-        response, key = JSONResponse({"ok": True}), secrets.token_urlsafe(24)
-        self.opened.setdefault(token, set()).add(users._key(key))
-        response.set_cookie(self._cookie(token), key, httponly=True, samesite="strict", path=f"/api/s/{token}")
+        token, response = link["token"], JSONResponse({"ok": True})
+        if link["access"] != "password":
+            return response
+        await self.users._verify(f"link {token}", body.get("password"), link["password"])
+        now, key = store.now(), secrets.token_urlsafe(24)
+        self._forget()
+        self.opened.setdefault(token, {})[users._key(key)] = now + DAY  # A day for each visitor, however long the link itself is there.
+        asyncio.get_running_loop().call_later(DAY / 1000 + 1, self._forget)
+        response.set_cookie(self._cookie(token), key, max_age=DAY // 1000, httponly=True, samesite="strict", path=f"/api/s/{token}")
         return response
 
     async def media(self, request: Request) -> Response:

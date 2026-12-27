@@ -93,7 +93,7 @@ system prompt, which makes the model read that chat again; the app should say so
 
 ## Users and signing in
 
-- The server listens on 127.0.0.1 only, so sign-in separates people who share this computer. **It does not protect against
+- The server listened on 127.0.0.1 only when this was planned (see ARCHITECTURE.md for today), so sign-in separates people who share this computer. **It does not protect against
   someone with access to the Windows account**: the database is a plain file. The app must not suggest otherwise.
 - Passwords are optional, hashed with scrypt (in Python's standard library), with a session cookie that is `HttpOnly` and
   `SameSite=Strict`. Wrong attempts slow down.

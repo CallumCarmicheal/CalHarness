@@ -721,6 +721,68 @@ STYLE = {
 OTHERS = "comma-separated tags or short sentences, in the user's way of writing prompts."
 
 
+GUIDES = """
+
+## The user's guides for their presets
+
+The user wrote down how to write prompts for these presets. Follow this where it differs from what stands above:
+{guides}"""
+MORE = "\n\nWhere it says “full guide”, there is much more, such as tags, styles and examples. It is not shown here. Read it with `read_preset_guide` when the short text does not tell you enough for what the user wants."
+PART = 8000  # Letters of a full guide at a time, so that it also fits a small context.
+
+
+def _text_of(preset: dict, key: str) -> str:
+    return str(preset.get(key) or "").strip()
+
+
+def _guides(presets: list[dict]) -> str:
+    """The short ones in full, and that there is a longer one."""
+    lines = [f"- “{p.get('name')}”: " + (" ".join(_text_of(p, "guide").split()) or "no short text.") + (" (full guide)" if _text_of(p, "manual") else "") for p in presets if _text_of(p, "guide") or _text_of(p, "manual")]
+    return GUIDES.format(guides="\n".join(lines)) + (MORE if any(_text_of(p, "manual") for p in presets) else "") if lines else ""
+
+
+def _parts(text: str) -> list[str]:
+    """Cut between paragraphs, or else between lines, or else anywhere."""
+    out = []
+    while len(text) > PART:
+        at = next((i for cut in ("\n\n", "\n", " ") if (i := text.rfind(cut, PART // 2, PART)) > 0), PART)
+        out.append(text[:at].strip())
+        text = text[at:].strip()
+    return [*out, text]
+
+
+def _found(text: str, words: list[str]) -> str:
+    """The paragraphs with all these words, each below its heading."""
+    out, heading, told = [], "", ""
+    for piece in re.split(r"\n\s*\n", text):
+        if title := re.match(r"#{1,6} .+", piece.strip()):
+            heading = title[0]
+        if all(w in f"{heading}\n{piece}".lower() for w in words):
+            if heading and heading != told and not piece.strip().startswith(heading):
+                out.append(heading)
+            told = heading
+            out.append(piece.strip())
+    return "\n\n".join(out)
+
+
+def _guide(wish: Wish) -> Reply:
+    having = [p for p in wish.settings["presets"] if _text_of(p, "manual")]
+    if not having:
+        raise PluginError("No preset has a full guide.")
+    id = _named_preset(wish, having)
+    if not id and len(having) > 1:
+        raise PluginError(f"Say in preset whose guide you want. There are: {', '.join(p['name'] for p in having)}.")
+    preset = next((p for p in having if p["id"] == id), having[0])
+    text, words = _text_of(preset, "manual"), _said(wish, "find").lower().split()
+    if words:
+        if not (text := _found(text, words)):
+            return Reply(f"Nothing in the guide for {preset['name']} has “{' '.join(words)[:80]}”. Try one other word, or read it without find.")
+    parts, given = _parts(text), wish.args.get("part")
+    n = min(max(given if type(given) is int else 1, 1), len(parts))
+    more = f"\n\n[Part {n} of {len(parts)}. " + (f"Go on with part {n + 1} if you still need it.]" if n < len(parts) else "This is the end.]") if len(parts) > 1 else ""
+    return Reply(f"The user's guide for {preset['name']}:\n\n{parts[n - 1]}{more}")
+
+
 def _listed(presets: list[dict], about: dict[str, str], other: str = "") -> str:
     kinds = dict.fromkeys(p.get("kind", "") for p in presets)
     named = lambda kind: ", ".join(f"“{p['name']}”" for p in presets if p.get("kind", "") == kind and p.get("name"))  # noqa: E731
@@ -732,13 +794,18 @@ def told(prompt: str, settings: dict) -> str:
     presets, able = list(map(settled, settings.get("presets") or [])), edit_presets(settings)
     if any(p.get("kind") in STYLE for p in presets):
         prompt += WORDING.format(models=_listed(presets, STYLE, OTHERS), first=f"“{chosen(presets, settings['default_preset'])['name']}”" if chosen(presets, settings["default_preset"]) in presets and settings["default_preset"] else f"that of the last picture in this chat, else “{presets[0].get('name')}”")
-    return prompt + EDITING.format(models=_listed(able, EDIT_STYLE)) if able else prompt
+    return prompt + (EDITING.format(models=_listed(able, EDIT_STYLE)) if able else "") + _guides(presets)
 
 
 def tools(given: list[dict], settings: dict) -> list[dict]:
     presets, able = list(map(settled, settings.get("presets") or [])), edit_presets(settings)
     out = []
     for t in given:
+        if t["name"] == "read_preset_guide":
+            if having := [p["name"] for p in presets if _text_of(p, "manual")]:
+                t["parameters"]["properties"]["preset"]["enum"] = having
+                out.append(t)
+            continue
         mine = able if t["name"] == "edit_image" else presets
         if (t["name"] == "edit_image" and not able) or (t["name"] == "list_presets" and len(presets) < 2):
             continue
@@ -763,7 +830,7 @@ def _presets(wish: Wish) -> Reply:
     """What there is to choose from, in the user's own words."""
     out, all_ = [], list(map(settled, wish.settings["presets"]))
     for p in all_:
-        notes = [*(["can edit pictures"] if can_edit(p) else []), *(["the default for new images"] if p["id"] == wish.settings.get("default_preset") else []), *(["the default for edits"] if can_edit(p) and p["id"] == wish.settings.get("default_edit") else [])]
+        notes = [*(["can edit pictures"] if can_edit(p) else []), *(["has a full guide"] if _text_of(p, "manual") else []), *(["the default for new images"] if p["id"] == wish.settings.get("default_preset") else []), *(["the default for edits"] if can_edit(p) and p["id"] == wish.settings.get("default_edit") else [])]
         out.append(f"- {p['name']}" + (f" ({p['kind']})" if p.get("kind") else "") + (f": {p['about'].strip()}" if p.get("about", "").strip() else "") + (f" [{', '.join(notes)}]" if notes else ""))
     return Reply("The user's presets, for `preset`:\n" + "\n".join(out) if out else "There are no presets. The image generator uses the general settings.")
 
@@ -839,7 +906,7 @@ def _edit(wish: Wish) -> Reply:
 def ask(wish: Wish) -> Ask | None:
     if wish.tool == "edit_image":
         return _ask_edit(wish)
-    if wish.tool == "list_presets":
+    if wish.tool in ("list_presets", "read_preset_guide"):
         return None
     if not _said(wish, "positive"):
         raise PluginError("positive must be the whole prompt.")
@@ -857,6 +924,8 @@ def ask(wish: Wish) -> Ask | None:
 
 
 def tool(wish: Wish) -> Reply:
+    if wish.tool == "read_preset_guide":
+        return _guide(wish)
     if wish.tool in ("edit_image", "list_presets"):
         return _edit(wish) if wish.tool == "edit_image" else _presets(wish)
     title, positive, negative = _said(wish, "title")[:100] or "Image", _said(wish, "positive"), _said(wish, "negative")

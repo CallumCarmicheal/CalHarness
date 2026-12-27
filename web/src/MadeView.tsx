@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import { Again, DeletePicture, Running, useTellDone } from "./Extras";
 import { Icon } from "./icons";
+import type { Use } from "./tags";
 import type { Extra, Message } from "./types";
 import { IconButton, Picture } from "./ui";
 import { ago } from "./unread";
@@ -11,7 +12,7 @@ import { ago } from "./unread";
 type Made = Extra & { message: string; chat_id: string; chat_title: string };
 type Page = { items: Made[]; more: boolean };
 
-export function MadeView({ chat, workspace, path, onGoTo }: { chat: string | null; workspace: string | null; /** Its results say when to look again. */ path: Message[]; onGoTo: (chat: string, message: string) => void }) {
+export function MadeView({ chat, workspace, path, onGoTo, onEdit, onUse }: { /** Opens a picture to change it, in its own chat. */ onEdit?: (chat: string, url: string, message: string) => void; /** Into the message box of the chat at hand. */ onUse?: (use: Use) => void; chat: string | null; workspace: string | null; /** Its results say when to look again. */ path: Message[]; onGoTo: (chat: string, message: string) => void }) {
   const [wanted, setWanted] = useState<"chat" | "all">(() => (localStorage.getItem("made-of") === "all" ? "all" : "chat"));
   const [limit, setLimit] = useState(60);
   const [got, setGot] = useState<(Page & { of: string }) | null>(null);
@@ -70,8 +71,16 @@ export function MadeView({ chat, workspace, path, onGoTo }: { chat: string | nul
             <figcaption title={Object.entries(e.data ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n")}>
               <b>{e.label}</b>
               <small>{[e.data?.Preset, e.seconds && `${e.seconds} s`, e.started && ago(e.started)].filter(Boolean).join(" · ")}</small>
-              {here ? <IconButton icon="right" size={14} label={`Go to the reply with ${e.label}`} onClick={() => onGoTo(e.chat_id, e.message)} /> : where(e)}
+              <span className="made-tools">
+              {onEdit && e.tag && !e.partial && e.images.length === 1 && <IconButton icon="edit" size={14} label={`Edit ${e.label}`} onClick={() => onEdit(e.chat_id, e.images[0], e.message)} />}
+              {onUse && here && e.tag && e.images.length > 0 && <>
+                <IconButton icon="clip" size={14} label={`Attach ${e.label} to your message`} onClick={() => onUse({ message: e.message, extra: e.id, tag: e.tag!, as: "image" })} />
+                <IconButton icon="hash" size={14} label={`Name it in your message\n#${e.tag}`} aria-label={`Name ${e.label} in your message`} onClick={() => onUse({ message: e.message, extra: e.id, tag: e.tag!, as: "reference" })} />
+              </>}
+              {here && <IconButton icon="right" size={14} label={`Go to the reply with ${e.label}`} onClick={() => onGoTo(e.chat_id, e.message)} />}
               {e.images.length > 0 && <DeletePicture message={e.message} extra={e} onGone={() => gone(e.id)} />}
+              </span>
+              {!here && where(e)}
             </figcaption>
           </figure>
         ))}

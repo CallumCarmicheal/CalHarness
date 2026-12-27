@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
+import { fromAddress } from "./entry";
 import { applyAppearance, MODES, rememberedAppearance, type Appearance } from "./appearance";
 import { Themes } from "./AppearancePage";
 import { Icon, type IconName } from "./icons";
@@ -9,19 +10,21 @@ import { AccountFields, checkAccount, remember, type Account } from "./Users";
 
 const STEPS: { title: string; icon: IconName }[] = [{ title: "You", icon: "user" }, { title: "LM Studio", icon: "bolt" }, { title: "Look", icon: "palette" }, { title: "Ready", icon: "check" }];
 
+const CODE = fromAddress("setup");
+
 /** The first start of a new CalHarness: the first user, the model server, the look. Everything in it can be changed in the settings. */
-export function Setup({ onDone }: { onDone: () => void }) {
+export function Setup({ short = false, onDone }: { /** It was used before there had to be an account. */ short?: boolean; onDone: () => void }) {
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const next = () => setStep((n) => n + 1);
   return (
     <main className="gate setup">
-      <h1>{step === 0 ? "Welcome to CalHarness" : step === 3 ? (name ? `You are all set, ${name.split(" ")[0]}` : "You are all set") : STEPS[step].title}</h1>
-      <ol className="setup-steps" aria-label="Steps">
+      <h1>{short ? "Your account" : step === 0 ? "Welcome to CalHarness" : step === 3 ? (name ? `You are all set, ${name.split(" ")[0]}` : "You are all set") : STEPS[step].title}</h1>
+      {!short && <ol className="setup-steps" aria-label="Steps">
         {STEPS.map((s, i) => <li key={s.title} className={i < step ? "past" : ""} aria-current={i === step ? "step" : undefined}><i><Icon name={i < step ? "check" : s.icon} size={13} /></i>{s.title}</li>)}
-      </ol>
+      </ol>}
       <section key={step}>
-        {step === 0 && <You onNext={(who) => { setName(who); next(); }} />}
+        {step === 0 && <You short={short} onNext={(who) => { if (short) return onDone(); setName(who); next(); }} />}
         {step === 1 && <Server onNext={next} />}
         {step === 2 && <Look onNext={next} />}
         {step === 3 && <Ready onDone={onDone} />}
@@ -30,8 +33,9 @@ export function Setup({ onDone }: { onDone: () => void }) {
   );
 }
 
-function You({ onNext }: { onNext: (name: string) => void }) {
+function You({ short, onNext }: { short: boolean; onNext: (name: string) => void }) {
   const [account, setAccount] = useState<Account>({ name: "", email: "", password: "", again: "" });
+  const [code, setCode] = useState(CODE);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const send = (body: object, name: string) => {
@@ -44,14 +48,14 @@ function You({ onNext }: { onNext: (name: string) => void }) {
       const problem = checkAccount(account);
       if (problem) return setError(problem);
       remember({ login: account.email.trim(), name: account.name.trim() });
-      send({ name: account.name, email: account.email, password: account.password }, account.name.trim());
+      send({ code, name: account.name, email: account.email, password: account.password }, account.name.trim());
     }}>
-      <p className="hint">A private place to chat with the models on your own computer. First, who are you? You run this CalHarness, and can add other people later.</p>
+      <p className="hint">{short ? "CalHarness now asks everyone to sign in, also on this computer. Give yourself a name, an email and a password. All your chats stay as they are." : "A private place to chat with the models on your own computer. First, who are you? You run this CalHarness, and can add other people later."}</p>
+      {!CODE && <Field label="Code" hint="It stands in the window where CalHarness runs, so that nobody else can be first."><input className="code" autoComplete="off" spellCheck={false} value={code} onChange={(e) => { setCode(e.target.value); setError(""); }} /></Field>}
       <AccountFields value={account} onChange={(v) => { setAccount(v); setError(""); }} />
       {error && <p className="outcome error" role="alert">{error}</p>}
       <p className="hint">This stays on this computer. Nothing is sent to your email, and only a bcrypt hash of the password is kept. It cannot be read back, so choose one you will remember.</p>
       <footer>
-        <button type="button" className="link" disabled={busy} onClick={() => send({ skip: true }, "")}>Go on without an account</button>
         <button type="submit" className="primary" disabled={busy}>{busy ? "One moment…" : "Create my account"}</button>
       </footer>
     </form>

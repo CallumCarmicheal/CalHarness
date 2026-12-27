@@ -11,7 +11,7 @@ import { AccountGroup, useMe } from "./Users";
 import { SECTIONS, sectionInfo, type SectionInfo } from "./sections";
 import { ChatTools, ownSections, MonitorSettings, SettingsGroups, type Level } from "./SettingsViews";
 import type { Chat, Model, PluginList, Settings } from "./types";
-import { Choice, Group, IconButton } from "./ui";
+import { Choice, Group, IconButton, openPart } from "./ui";
 
 type Entry = Pick<SectionInfo, "title" | "icon"> & { id: string; parts?: string[] };
 
@@ -109,10 +109,12 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
     const [title, label] = place.split("\n");
     if (label) {
       const item = settingIn(root, title, label);
+      if (item && openPart(item)) return void requestAnimationFrame(() => goTo(place, smooth));
       if (item) root.scrollTo({ top: item.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop - root.clientHeight / 3, behavior: "instant" });
       return;
     }
     const el = root.querySelector<HTMLElement>(`[data-section="${title}"], [data-part="${title}"]`);
+    if (el?.dataset.part && openPart(el)) return void requestAnimationFrame(() => goTo(place, smooth));
     // Below the title that stays in view.
     const above = el?.dataset.part ? el.parentElement!.firstElementChild!.clientHeight : 0;
     if (el) root.scrollTo({ top: el.offsetTop - above, behavior: smooth ? "smooth" : "instant" });
@@ -214,7 +216,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
     const sections: Entry[] = fixed.filter((s) => (here ? s.chat : admin || s.all)).map((s) => ({ ...s, id: s.title }));
     if (name === "Plugins") {
       for (const p of (here ? chatPlugins : plugins)?.plugins.filter((p) => p.enabled) ?? []) {
-        sections.push({ id: pluginSection(p), title: p.name, icon: "plugin", parts: pluginParts(p).filter(Boolean) });
+        sections.push({ id: pluginSection(p), title: p.name, icon: "plugin", parts: pluginParts(p, here).filter(Boolean) });
       }
     }
     return { name, shown: sections.filter((s) => !found || found.has(s.id)) };
@@ -231,7 +233,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
     </div>
   );
   const page = (
-    <div className="settings-content" ref={content} onScroll={spy}>
+    <div className={`settings-content ${query.trim() ? "searching" : ""}`} ref={content} onScroll={spy}>
       <div>
         {error && <p className="outcome error" role="alert">{error}</p>}
         {(admin || here) && <SettingsGroups key={scope} level={level} models={models} look={look} onLook={onLook} tools={here ? <ChatTools level={level} /> : <Group title="Tools"><ServersView /></Group>} />}

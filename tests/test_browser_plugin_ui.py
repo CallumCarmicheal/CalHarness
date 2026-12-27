@@ -1081,3 +1081,134 @@ def test_the_presets_that_are_picked_already(page, client, forge_on):
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "forge-edit-preset.png")
 
+
+
+def test_settings_go_to_another_calharness(page, client, forge_on, tmp_path):
+    forge = lambda: next(p for p in client.call("GET", "/api/plugins")["plugins"] if p["id"] == "forge")["values"]  # noqa: E731
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": PRESETS, "default_preset": "b", "width": 640}})
+    page.set_viewport_size({"width": 1500, "height": 1000})
+    page.reload()
+    box = settings(page, "Forge image generator")
+    # The guides of a preset.
+    box.get_by_role("button", name=re.compile(f"^{re.escape(PRESETS[0]['name'])}")).first.click()
+    entry = box.get_by_role("region", name=PRESETS[0]["name"])
+    entry.get_by_text("Knowledge base").click()
+    short = entry.get_by_label("In short")
+    short.fill("x" * 300)
+    expect(short).to_have_value("x" * 256)
+    expect(entry).to_contain_text("256 of 256 letters")
+    short.fill("Danbooru tags, artist first.")
+    entry.get_by_label("In full").fill("# Light\n\nrim light works well.")
+    page.keyboard.press("Tab")
+    entry.get_by_text("Knowledge base").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-guide.png")
+    assert forge()["presets"][0]["guide"].startswith("Danbooru") and "rim light" in forge()["presets"][0]["manual"]
+    # Out, and back in beside what is there.
+    with page.expect_download() as got:
+        box.get_by_role("button", name="Export these settings").click()
+    file = tmp_path / got.value.suggested_filename
+    got.value.save_as(file)
+    before = forge()
+    assert file.name == "forge-settings.json" and json.loads(file.read_text("utf-8"))["settings"] == before
+    own = {"id": "z", "name": PRESETS[1]["name"], "steps": 3}
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [own], "default_preset": "z", "width": 512, "url": "http://127.0.0.1:9"}})
+    page.reload()
+    box = settings(page, "Forge image generator")
+
+    def bring():
+        box.get_by_label(re.compile("^Settings for Forge")).set_input_files(file)
+        return page.get_by_role("dialog", name=re.compile("^Import settings for"))
+
+    ask = bring()
+    ask.get_by_label(re.compile("^Connection")).uncheck()
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "forge-import.png")
+    ask.get_by_role("button", name="Import", exact=True).click()
+    expect(box.get_by_text("Imported.")).to_be_visible()
+    now = forge()
+    assert [p["name"] for p in now["presets"]] == [own["name"], PRESETS[0]["name"], f"{own['name']} 2"] and now["default_preset"] == "z" and now["width"] == 640 and now["url"] == "http://127.0.0.1:9"
+    ask = bring()
+    ask.get_by_role("radio", name="Replace mine").check()
+    ask.get_by_role("button", name="Import", exact=True).click()
+    expect(ask).to_have_count(0)
+    assert forge() == before
+
+
+def test_pictures_of_an_edit_are_chosen_in_the_card(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS, "default_edit": "k"}})
+    chat = client.new_chat()
+    pictures = [client.call("POST", "/api/attachments", {"name": f"{name}.png", "data": base64.b64encode(png(colour, size)).decode()})
+                for name, colour, size in (("car", (190, 40, 40), (600, 400)), ("hat", (40, 160, 60), (400, 600)), ("sea", (40, 60, 190), (400, 400)))]
+    message = client.send(chat, "Make it blue", attachments=pictures)
+    client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": EDIT}})
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.reload()
+    card = page.get_by_role("region", name="Blue car", exact=True)
+    card.get_by_role("button", name="Add a picture").click()
+    there = card.get_by_role("group", name="Pictures of this chat")
+    expect(there.get_by_role("button")).to_have_count(2)  # Not the one that is in it.
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-edit-choose.png")
+    there.get_by_role("button", name="Add #img:2").click()
+    expect(there).to_have_count(0)
+    expect(card.locator(".forge-state")).to_contain_text("864 × 576")
+    card.locator("figure").nth(1).hover()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-edit-two.png")
+    card.get_by_role("button", name="Make #img:2 the one to change").click()
+    expect(card.locator(".forge-state")).to_contain_text("576 × 864")  # The shape of the first.
+    card.get_by_role("button", name="Edit", exact=True).click()
+    expect(card.locator(".collage img[alt^=Made]")).to_have_count(1, timeout=8000)
+    extra = client.message(chat, message)["extras"][0]
+    assert [p["tag"] for p in extra["from"]] == ["img:2", "img:1"]
+    # Kept with the message, and it goes back to what was written.
+    page.reload()
+    expect(card.locator("figure:has(.forge-order)")).to_have_count(2)
+    card.get_by_role("button", name="Undo my changes").click()
+    expect(card.get_by_alt_text("To change: car.png")).to_be_visible()
+    card.get_by_role("button", name="Take out #img:1").click()
+    expect(card.get_by_role("button", name="Choose a picture")).to_be_visible()
+    expect(card.get_by_role("button", name="Edit", exact=True)).to_be_disabled()
+
+
+def test_pictures_are_edited_from_everywhere(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS, "default_edit": "k"}})
+    chat = client.new_chat()
+    message = client.send(chat, "Make it blue", attachments=[client.call("POST", "/api/attachments", {"name": "car.png", "data": base64.b64encode(png((190, 40, 40), (600, 400))).decode()})])
+    client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": EDIT}})
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.reload()
+    card = page.get_by_role("region", name="Blue car", exact=True)
+    card.get_by_role("button", name="Edit", exact=True).click()
+    expect(card.locator(".collage img[alt^=Made]")).to_have_count(1, timeout=8000)
+    tag = client.message(chat, message)["extras"][0]["tag"]
+    box, composer = page.get_by_role("dialog", name="Edit this picture"), page.locator("#composer")
+    # The large view can put it in the message as well.
+    card.locator(".collage img[alt^=Made]").click()
+    page.locator("dialog.spotlight").get_by_role("button", name="Name it in your message").click()
+    expect(composer).to_have_value(re.compile(re.escape(f"#{tag}")))
+    composer.fill("")
+    # From another chat, "Generated" of the workspace opens the one it belongs to.
+    other = client.new_chat()
+    client.send(other, "hello")
+    page.goto(f"{client.base}/#/chat/{other}")
+    page.get_by_role("button", name="Generated").first.click()
+    side = page.get_by_role("complementary", name="Generated")
+    side.get_by_role("radio", name="Workspace").click()
+    side.locator(".made-tools").first.scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "made-edit.png")
+    side.get_by_role("button", name=re.compile("^Edit ")).first.click()
+    expect(box.get_by_alt_text(re.compile("^To change"))).to_be_visible()
+    assert chat in page.url
+    page.keyboard.press("Escape")
+    # So does the Library, and a picture without a chat goes along with a message.
+    client.call("POST", "/api/library", {"name": "loose.png", "data": base64.b64encode(png((1, 200, 1), (300, 300))).decode()})
+    page.goto(f"{client.base}/#/chat/{other}")
+    page.get_by_role("button", name="Library", exact=True).click()
+    library = page.get_by_role("complementary", name="Library")
+    library.locator(".library-row", has_text="loose.png").click()
+    library.get_by_role("button", name="Edit this picture").click()
+    expect(composer).to_have_value("Edit this picture: ")
+    expect(page.locator(".composer img")).to_have_count(1)

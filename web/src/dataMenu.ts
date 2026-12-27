@@ -1,10 +1,11 @@
 /** What a right-click on a chart or a table can do. */
+import { copyPicture, copyText } from "./clipboard";
 import type { MenuItem } from "./ContextMenu";
 
 export type Grid = { columns: string[]; rows: string[][] };
 export type Ask = (text: string) => void;
 
-const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {});
+const copy = (text: string) => void copyText(text).catch(() => {});
 const oneLine = (cell: string) => cell.replace(/[\t\r\n]+/g, " ");
 export const toTsv = (g: Grid) => [g.columns, ...g.rows].map((r) => r.map(oneLine).join("\t")).join("\n");
 export const toCsv = (g: Grid) => [g.columns, ...g.rows].map((r) => r.map((c) => (/[",\r\n]/.test(c) ? `"${c.replaceAll('"', '""')}"` : c)).join(",")).join("\r\n");
@@ -231,7 +232,7 @@ export function chartMenu(box: HTMLElement, target: Element, x: number, y: numbe
   if (items.length) items.push("line");
   items.push({ label: what ? `Ask about ${short(what)}` : "Ask about this chart", icon: "chats", onSelect: () => ask(what ? `About ${what}${value === undefined ? "" : ` (${value})`} in the chart: ` : "About the chart: ") });
   items.push("line", ...wholeGrid(chartGrid(data)), "line",
-    { label: "Copy as picture", icon: "copy", onSelect: () => void navigator.clipboard.write([new ClipboardItem({ "image/png": picture(box) })]).catch(() => {}) },
+    { label: "Copy as picture", icon: "copy", onSelect: () => void copyPicture(picture(box)).catch(() => {}) },
     { label: "Save as picture", icon: "save", onSelect: () => void picture(box).then((b) => save(b, "chart.png"), () => {}) });
   return items;
 }

@@ -1,9 +1,10 @@
+import { copyPicture, copyText } from "./clipboard";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DONE, useProgress, type Done } from "./Extras";
 import { Icon } from "./icons";
 import { ATTACH } from "./LibraryView";
 import { localPath } from "./localImages";
-import { byUrl, type Made } from "./tags";
+import { byUrl, type Made, type Use } from "./tags";
 import { picturesOf } from "./tips";
 import type { Attachment } from "./types";
 import { IconButton } from "./ui";
@@ -31,7 +32,7 @@ function pictureAt(target: EventTarget | null): HTMLImageElement | null {
 const nameOf = ({ src, alt }: Shown) => (localPath(src) ?? "").split(/[\\/]/).pop() || (/\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(alt) ? alt : `${alt.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "Picture"}.png`);
 
 /** Opens any picture of a chat over the whole window, with the others of the same message beside it. */
-export function PictureViewer({ onAsk, onEdit, made = [], blind, onError }: { /** What was made in this chat, to compare a changed picture with the one before. */ made?: Made[]; /** Opens it to change it, by its id. */ onEdit?: (tag: string) => void; /** Missing where the user may not write. */ onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>; blind: boolean; onError: (text: string) => void }) {
+export function PictureViewer({ onAsk, onEdit, onUse, made = [], blind, onError }: { /** Into the message box: the picture, or only its id. */ onUse?: (use: Use) => void; /** What was made in this chat, to compare a changed picture with the one before. */ made?: Made[]; /** Opens it to change it, by its id. */ onEdit?: (tag: string) => void; /** Missing where the user may not write. */ onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>; blind: boolean; onError: (text: string) => void }) {
   const [open, setOpen] = useState<{ all: Shown[]; at: number; mine: boolean } | null>(null);
   useEffect(() => {
     const show = (e: MouseEvent | KeyboardEvent) => {
@@ -71,10 +72,10 @@ export function PictureViewer({ onAsk, onEdit, made = [], blind, onError }: { /*
     window.addEventListener(DONE, done);
     return () => window.removeEventListener(DONE, done);
   }, []);
-  return open && <Spotlight {...open} made={made} onEdit={open.mine ? undefined : onEdit} progress={progress} onAsk={open.mine ? undefined : onAsk} blind={blind} onError={onError} onAt={(at) => setOpen({ ...open, at })} onClose={() => setOpen(null)} />;
+  return open && <Spotlight {...open} made={made} onEdit={open.mine ? undefined : onEdit} onUse={open.mine ? undefined : onUse} progress={progress} onAsk={open.mine ? undefined : onAsk} blind={blind} onError={onError} onAt={(at) => setOpen({ ...open, at })} onClose={() => setOpen(null)} />;
 }
 
-function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onAt, onClose, onError }: { made: Made[]; onEdit?: (tag: string) => void; all: Shown[]; at: number; progress: ReturnType<typeof useProgress>; blind: boolean; onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>; onAt: (at: number) => void; onClose: () => void; onError: (text: string) => void }) {
+function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt, onClose, onError }: { made: Made[]; onEdit?: (tag: string) => void; onUse?: (use: Use) => void; all: Shown[]; at: number; progress: ReturnType<typeof useProgress>; blind: boolean; onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>; onAt: (at: number) => void; onClose: () => void; onError: (text: string) => void }) {
   const now = all[at];
   const dialog = useRef<HTMLDialogElement>(null), stage = useRef<HTMLDivElement>(null), field = useRef<HTMLTextAreaElement>(null);
   const [size, setSize] = useState<{ key: string; w: number; h: number } | null>(null);
@@ -188,7 +189,7 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onAt, onClos
         canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
         return canvas.convertToBlob({ type: "image/png" });
       });
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      await copyPicture(png);
       setSaid("Picture copied");
     } catch { setSaid("The picture could not be copied"); }
   };
@@ -210,9 +211,12 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onAt, onClos
         {was && <button type="button" className="compare" title="Hold it, or the key C, to see the picture it was made from" aria-pressed={old} onPointerDown={() => setOld(true)} onPointerUp={() => setOld(false)} onPointerLeave={() => setOld(false)} onPointerCancel={() => setOld(false)}
           onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); setOld(true); } }} onKeyUp={() => setOld(false)} onContextMenu={(e) => e.preventDefault()}>{old ? "Before" : "Hold to compare"}</button>}
         {found && onEdit && !found.made.partial && <IconButton icon="edit" label="Edit this picture" onClick={() => { onClose(); onEdit(found.tag); }} />}
+        {found && onUse && (["image", "reference"] as const).filter((as) => as === "reference" || !found.tag.startsWith("img:")).map((as) => (
+          <IconButton key={as} icon={as === "image" ? "clip" : "hash"} label={as === "image" ? "Attach to your message" : `Name it in your message\n#${found.tag}`} aria-label={as === "image" ? "Attach to your message" : "Name it in your message"}
+            onClick={() => { onClose(); onUse({ message: found.made.message, extra: found.made.extra, tag: found.tag, as }); }} />))}
         {known && most > 1 && <IconButton icon="expand" aria-pressed={fills} label={fills ? "Show at its real size (S)" : "Scale to the screen (S)"} onClick={scale} />}
         <button type="button" className="zoom" title={view ? "Fit into the window (0)" : "Show at its real size (1)"} disabled={!known || (!view && fit === 1)} onClick={() => (view ? setView(null) : real())}>{Math.round(k * 100)}%</button>
-        {path && <IconButton icon="link" label="Copy the path" onClick={() => void navigator.clipboard.writeText(path).then(() => setSaid("Path copied"))} />}
+        {path && <IconButton icon="link" label="Copy the path" onClick={() => void copyText(path).then(() => setSaid("Path copied"))} />}
         {!now.live && <><IconButton icon="copy" label="Copy the picture" onClick={() => void copy()} />
         <a className="icon-button" href={now.src} download={nameOf(now)} aria-label="Save the picture" title="Save the picture"><Icon name="save" /></a></>}
         <IconButton icon="close" label="Close (Esc)" autoFocus onClick={onClose} />

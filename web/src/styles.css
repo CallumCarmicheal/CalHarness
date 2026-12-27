@@ -1148,9 +1148,9 @@ dialog.sees { width: min(1400px, calc(100vw - 40px)); height: min(920px, 92dvh);
 .made-all .picture img { max-height: 320px; object-fit: cover; border-radius: var(--radius); }
 .made-all figcaption { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 6px; font-size: var(--small); }
 .made-all figcaption small { grid-row: 2; color: var(--muted); }
-.made-all figcaption { grid-template-columns: minmax(0, 1fr) auto auto; }
-.made-all figcaption .icon-button { grid-row: 1 / span 2; }
-.made-all figcaption .link { grid-row: 3; justify-self: start; }
+.made-all figcaption { grid-template-columns: minmax(0, 1fr); }
+.made-tools { display: flex; gap: 2px; margin-left: -6px; }
+.made-all figcaption .link { justify-self: start; }
 .made-server { display: grid; gap: 6px; }
 .line-row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .line-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -1486,6 +1486,23 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .pick-media li small { color: var(--muted); }
 .pick-media .off img { filter: grayscale(1); opacity: 0.35; }
 .pick-media .off b { opacity: 0.45; text-decoration: line-through; }
+.part > button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.part > button:hover { background: none; color: var(--text); }
+.part > button::after { content: attr(data-note); }
+.part > button svg { transition: rotate 0.15s; }
+.part > button[aria-expanded=false] svg { rotate: -90deg; }
+.own.put-away { display: none; }
+.searching .own.put-away { display: grid; }
+.letters { color: var(--muted); font-size: var(--small); }
+.letters.full { color: var(--danger); }
+.plugin-file { display: grid; gap: 8px; }
+.plugin-file p { margin: 0; }
+.bring-parts { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; border: 0; }
+.bring-parts legend { padding: 0 0 8px; }
+.bring-parts label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.bring-parts input { margin-top: 5px; }
+.bring-parts span { display: grid; min-width: 0; }
+.bring-parts small { max-width: none; color: var(--muted); overflow-wrap: anywhere; }
 .look-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .look-css { max-height: 160px; margin: 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--side); font: 0.85em var(--code-font); white-space: pre-wrap; }
 .too-large { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--radius); }

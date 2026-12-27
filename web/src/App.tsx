@@ -1,3 +1,4 @@
+import { copyText } from "./clipboard";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentsView } from "./AgentsView";
 import { Alerts } from "./Alerts";
@@ -32,7 +33,7 @@ import { AccessButton, ApprovalButton } from "./Access";
 import { PropertiesDialog } from "./Properties";
 import { ShareDialog } from "./Sharing";
 import { AdminPage } from "./AdminPage";
-import { askForUser, atLeast, otherUsers, signOut, switchUser, Unlock, useMe } from "./Users";
+import { atLeast, otherUsers, signOut, switchUser, Unlock, useMe } from "./Users";
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
 import { QueueBar, QueuePanel } from "./QueueView";
@@ -59,7 +60,7 @@ import { MadeView } from "./MadeView";
 import { PictureViewer } from "./PictureViewer";
 import { DeleteContext, WriteContext } from "./Extras";
 import { EditPicture, editorOf } from "./EditPicture";
-import { EditContext, findMade, MadeContext, madeIn, usePicture } from "./tags";
+import { byUrl, EditContext, findMade, MadeContext, madeIn, usePicture } from "./tags";
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
 import { Welcome } from "./Welcome";
@@ -600,6 +601,22 @@ export function App() {
       else setNotice("You can edit it here once the model has replied.");
     },
   }, [editor, madeAll, messages, path]);
+  // One that belongs to another chat: that one is opened first.
+  const [toEdit, setToEdit] = useState<{ chat: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!toEdit || state?.chat.id !== toEdit.chat || chatId !== toEdit.chat) return;
+    setToEdit(null);
+    const found = byUrl(madeAll, toEdit.url);
+    if (found && edits) edits.edit(found.tag);
+    else setNotice(found ? "You cannot change pictures in this chat." : "This picture is not in its chat any more. Attach it to a message and say what to change.");
+  }, [toEdit, state, chatId, madeAll, edits]);
+  /** Without a chat it goes along with the message being written, and the model starts the edit. */
+  const editIn = !editorOf((chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS) ? undefined : (chat: string | null, url: string, message?: string) => {
+    if (narrow()) setView(null);
+    if (!chat) { const box = document.getElementById("composer") as HTMLTextAreaElement | null; if (box && !box.value.trim()) composerText("Edit this picture: "); return; }
+    setToEdit({ chat, url });
+    if (chat !== chatId || cover) void openHit(chat, message);
+  };
   const changed = changing && messages?.find((m) => m.id === changing.message);
   const places = {
     share: (share: "workspace" | "folder" | "chat", id: string, name: string) => setPlacing({ share, id, name }),
@@ -607,7 +624,7 @@ export function App() {
     choose: chooseWorkspace, move: moveChat, unmountChat: (c: Chat) => moveChat(c, { workspace_id: c.workspace_id, mount_id: null, folder_id: null }), moveTo: (c: Chat) => setPlacing({ what: c, move: (where) => moveChat(c, where) }),
     moveFolder, moveFolderTo: (f: ChatFolder) => setPlacing({ what: { title: f.name, workspace_id: workspace!.id, mount_id: f.mount_id, folder_id: f.parent_id, folder: f.id }, move: (where) => moveFolder(f, where) }), settings: () => setPlacing("settings"), properties: (id: string) => setPlacing({ properties: id }), mount: () => setPlacing("mount"),
     explore: (m: Mount) => void attempt(api("POST", `/mounts/${m.id}/open`)),
-    copyPath: (m: Mount) => void navigator.clipboard.writeText(m.path).then(() => setNotice("Copied"), () => setNotice(m.path)),
+    copyPath: (m: Mount) => void copyText(m.path).then(() => setNotice("Copied"), () => setNotice(m.path)),
     renameMount: (m: Mount) => setPlacing({ title: "Rename the mount", start: m.name, action: "Rename", save: (name) => void attempt(placed("PATCH", `/mounts/${m.id}`, { name })) }),
     unmount: (m: Mount) => setConfirm({ title: `Take ${m.name} out?`, action: "Take out", text: "The chats sorted under it move to the other chats. Nothing in the folder itself changes.", run: () => void attempt(placed("DELETE", `/mounts/${m.id}`).then(loadChats)) }),
     make: () => setPlacing({ title: "New workspace", action: "Create", save: (name) => void attempt(placed("POST", "/workspaces", { name }).then((id) => { chooseWorkspace(id!); setPlacing("settings"); })) }),
@@ -693,9 +710,9 @@ export function App() {
       { id: "workspace", group, title: "Switch workspace…", icon: "layers", hint: workspace?.name, words: "project folder switch", list: () => inOrder.map((w, i) => ({ id: w.id, group: w.owner ? "Shared with you" : "Workspaces", title: w.name, hint: w.owner ?? undefined, keys: i < 9 ? `Alt+${i + 1}` : undefined, on: w.id === workspace?.id || undefined, run: bare(() => chooseWorkspace(w.id)) }) as Command).concat({ id: "make-workspace", group: "New", title: "New workspace…", icon: "plus", run: bare(places.make) }) },
       { id: "new-workspace", group, title: "New workspace…", icon: "plus", words: "project add create", quiet: true, run: bare(places.make) },
       ...(workspace?.has_password && !workspace.locked ? [{ id: "lock", group, title: "Lock this workspace", icon: "lock" as const, hint: workspace.name, words: "password close", quiet: true, run: bare(places.lock) }] : []),
-      { id: "account", group, title: "Your account", icon: "user", hint: me.alone ? undefined : me.name, words: "user name email password profile sessions browsers", quiet: true, run: () => openSettings("Your account") },
+      { id: "account", group, title: "Your account", icon: "user", hint: me.name, words: "user name email password profile sessions browsers", quiet: true, run: () => openSettings("Your account") },
       ...(me.admin ? [{ id: "admin", group, title: "Open the admin center", icon: "shield" as const, words: "users people accounts storage roles proxy manage", quiet: true, run: openAdmin }] : []),
-      ...(me.alone || me.looking ? [] : [
+      ...(me.looking ? [] : [
         { id: "switch-user", group, title: "Switch user…", icon: "branch" as const, hint: me.name, words: "account someone person", list: () => [
           ...otherUsers(me).map((k) => ({ id: k.login, group: "Users", title: k.name, hint: k.ready ? "Still signed in here" : k.login, icon: "user" as const, run: () => void switchUser(me, k).catch(fail) })),
           { id: "someone else", group: "Users", title: "Someone else…", icon: "user" as const, run: () => void switchUser(me).catch(fail) }] },
@@ -761,7 +778,7 @@ export function App() {
           onKeep={(c) => void keepChat(c.id)} onDelete={removeChat} />
       )}
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
-      {cover === "admin" && me.admin ? <div className="stage"><AdminPage settings={settings} onSettings={(changes) => attempt(api<Settings>("PATCH", "/settings", changes).then(setSettings))} onAccount={() => { openSettings("Your account"); if (me.alone) askForUser("account"); }} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "monitor" ? <div className="stage"><MonitorPage settings={settings} onPrice={() => openSettings("Monitor\nElectricity price per kWh")} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
+      {cover === "admin" && me.admin ? <div className="stage"><AdminPage settings={settings} onSettings={(changes) => attempt(api<Settings>("PATCH", "/settings", changes).then(setSettings))} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "monitor" ? <div className="stage"><MonitorPage settings={settings} onPrice={() => openSettings("Monitor\nElectricity price per kWh")} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
           <header className="topbar">
             {!sidebarOpen && (
               <>
@@ -867,8 +884,8 @@ export function App() {
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
             {shownView === "notes" && <NotesPanel live={state?.compacting ?? null} message={path.find((m) => m.id === shownNotes && m.compact) ?? path.findLast((m) => m.compact)} onStop={running ? undefined : stopNotes} onGoTo={goTo} />}
             {shownView === "library" && workspace?.owner && <div className="page"><p className="hint">This workspace belongs to {workspace.owner}, and only they see its Library. Yours are in your own workspaces.</p></div>}
-            {shownView === "library" && workspace?.owner === null && <LibraryView key={workspace.id} workspace={workspace} others={workspaces.filter((w) => w.owner === null && w.id !== workspace.id)} open={libraryItem} onOpen={setLibraryItem} stamp={libraryStamp} chat={state?.chat ?? null} onSaveChat={(changes) => void attempt(api("PATCH", `/chats/${chatId}`, changes))} onError={setNotice} onConfirm={setConfirm} onChat={(id) => { if (narrow()) setView(null); void openHit(id); }} />}
-            {shownView === "made" && <MadeView chat={state?.chat.id ?? null} workspace={state?.chat.temporary ? null : workspace?.id ?? null} path={path} onGoTo={(id, message) => { if (narrow()) setView(null); void openHit(id, message); }} />}
+            {shownView === "library" && workspace?.owner === null && <LibraryView key={workspace.id} workspace={workspace} others={workspaces.filter((w) => w.owner === null && w.id !== workspace.id)} open={libraryItem} onOpen={setLibraryItem} stamp={libraryStamp} chat={state?.chat ?? null} onSaveChat={(changes) => void attempt(api("PATCH", `/chats/${chatId}`, changes))} onError={setNotice} onConfirm={setConfirm} onChat={(id) => { if (narrow()) setView(null); void openHit(id); }} onEdit={editIn} />}
+            {shownView === "made" && <MadeView chat={state?.chat.id ?? null} workspace={state?.chat.temporary ? null : workspace?.id ?? null} path={path} onGoTo={(id, message) => { if (narrow()) setView(null); void openHit(id, message); }} onEdit={editIn} onUse={chatId && mayWrite ? usePicture : undefined} />}
             {shownView === "agents" && (family ? <AgentsView key={family.id} chat={family} current={chatId} stamp={agents.map((a) => `${a.id}${a.running}${a.needs_answer}${a.updated_at}`).join()} may={levelHere === "full" || levelHere === "own"} onOpen={open} onError={setNotice}
               onStarted={(id) => { const at = state?.chat.id === family.id && state.messages.find((m) => m.parts.some((p) => p.type === "tool" && p.data?.chat?.id === id)); return at ? () => void goTo(at.id) : null; }} /> : <p className="page hint">Open a chat to see its sub-agents.</p>)}
             {shownView === "tasks" && <TasksView workspace={workspace?.id ?? null} onOpen={(id, message) => { if (narrow()) setView(null); void openHit(id, message); }} onFile={openInLibrary} onSettings={() => openSettings("Files\nDescribe the files of the Library")} onError={setNotice} />}
@@ -886,7 +903,7 @@ export function App() {
       <Alerts chats={chats} onOpen={(id) => { if (id !== chatId || cover) open(id); if (narrow()) setView(null); setFollowing(true); }} />
       <Rail work={work} made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
-      <PictureViewer made={madeAll} onEdit={edits?.edit} blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} />
+      <PictureViewer made={madeAll} onEdit={edits?.edit} onUse={chatId && mayWrite ? usePicture : undefined} blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} />
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {allSettings && allProps && (
         <SettingsDialog onAdmin={openAdmin} key={allSettings.start} start={allSettings.start} scope={allSettings.scope} onClose={() => setAllSettings(null)} {...allProps}

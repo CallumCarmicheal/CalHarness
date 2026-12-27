@@ -1,9 +1,10 @@
 """Users, signing in, and who may do what.
 
-CalHarness only listens on this computer, so this separates people who share it. **It is no protection against someone who can open the
-files of this Windows account**: the database is a plain file.
+**No request is trusted for where it comes from**, also not from this computer: each needs the cookie of a session that belongs to a user. Without one there is only what `RULES` calls "open".
+It is no protection against someone who can open the files of this Windows account: the database is a plain file.
 
-- With one user and no password nobody signs in, and everything is as if there were no users.
+- Until the first user has a password nobody gets in. Setting it takes the code that CalHarness prints in its window, so that nobody else can be first.
+- With CALHARNESS_AUTO_LOGIN the page that opens at the start has a ticket in its address: a secret that gives one browser an ordinary session, once and within 30 seconds.
 - A workspace belongs to a user. A workspace, a folder for chats or a single chat can be shared at a level: *read*, *interact* (use the chats that
   are there) or *full*. The highest of all that apply counts. Only the owner can share, set a password for the workspace or remove it.
 - `RULES` names every route of the app and what it takes. A route that is missing there keeps the app from starting.
@@ -67,7 +68,7 @@ class Who:
     name: str
     admin: bool
     computer: bool
-    key: str = ""  # Of the session. Empty when nobody has to sign in.
+    key: str = ""  # Of the session. Empty for work that no request started.
     unlocked: set[str] = field(default_factory=set)  # Workspaces whose password was given.
     looking: str = ""  # The administrator who looks at CalHarness as this user. Then nothing can be changed.
 
@@ -288,7 +289,8 @@ class Access:
 _C, _M, _Q, _W, _F = "/api/chats/{id}", "/api/messages/{id}", "/api/queue/{id}", "/api/workspaces/{id}", "/api/folders/{id}"
 RULES: dict[tuple[str, str], Any] = {
     ("GET", "/"): "open", ("GET", "/live"): "open", ("GET", "/{path:path}"): "open",
-    ("GET", "/api/me"): "open", ("POST", "/api/setup"): "open",  # Only until there is an account.
+    ("GET", "/api/me"): "open", ("POST", "/api/setup"): "open",  # Only until there is an account, and with the code.
+    ("POST", "/api/session/ticket"): "open",  # Only with the ticket of the start.
     ("POST", "/api/session"): "open", ("DELETE", "/api/session"): "user", ("POST", "/api/session/park"): "user", ("POST", "/api/session/resume"): "open",  # Only with the cookie of that user.
     ("GET", "/api/sessions"): "user", ("DELETE", "/api/sessions/{id}"): "user",
     ("GET", "/api/admin"): "admin", ("DELETE", "/api/users/{id}/sessions/{session}"): "admin", ("POST", "/api/users/{id}/look"): "admin", ("DELETE", "/api/session/look"): "looking",  # The one thing to do while looking as somebody else.
@@ -461,6 +463,10 @@ def share(c: Conn, kind: str, target: str, user: Any, level: Any) -> None:
         raise Invalid("A level is read, interact or full")
 
 
+LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # Without those that look alike.
+TICKET = 30  # Seconds the browser has to open.
+
+
 def _key(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -468,7 +474,7 @@ def _key(token: str) -> str:
 class Users:
     """Knows who is there, and checks each request."""
 
-    def __init__(self, db, body_of, port: int, folders: dict[str, Path] | None = None):
+    def __init__(self, db, body_of, port: int, folders: dict[str, Path] | None = None, auto: str | None = None, auto_id: str = ""):
         self.db, self.body_of, self.folders = db, body_of, folders or {}  # Where the pictures and the Library are, to say how large they are.
         self.cookie = f"calharness_{port}"  # Cookies do not tell ports apart.
         self.rows: dict[str, dict[str, Any]] = {}
@@ -478,6 +484,10 @@ class Users:
         self.unlocked: dict[str, set[str]] = {}
         self.tries = Tries()
         self.fresh = True  # See new_here.
+        self.auto = auto  # Whom the page that opens at the start is signed in as. None: nobody. Empty: the first user.
+        self.auto_id = auto_id  # Counts more than that. 1 is the first user, 2 the second, or an id as it is in the database.
+        self.ticket = ("", 0.0)  # Its hash, and until when it counts.
+        self.code = "-".join("".join(secrets.choice(LETTERS) for _ in range(4)) for _ in range(3))  # For the first account. Only shown in the window of CalHarness.
 
     async def load(self) -> None:
         def read(c: Conn):
@@ -485,7 +495,7 @@ class Users:
             return {r["id"]: dict(r) for r in c.execute("SELECT * FROM users ORDER BY created_at")}, [dict(r) for r in c.execute("SELECT * FROM sessions")]
         self.rows, sessions = await self.db.run(read)
         self.sessions, self.used = {r["key"]: r["user_id"] for r in sessions}, {r["key"]: r["used_at"] for r in sessions}
-        self.fresh = self.fresh and self.alone
+        self.fresh = self.fresh and self.unclaimed
 
     async def new_here(self) -> bool:
         """Nothing was set or written yet, so the page starts with the welcome."""
@@ -494,17 +504,31 @@ class Users:
         return self.fresh
 
     @property
-    def alone(self) -> bool:
-        """Nobody has to sign in."""
+    def unclaimed(self) -> bool:
+        """Nobody can sign in yet."""
         return len(self.rows) == 1 and not self.rows[FIRST]["password"]
+
+    def auto_user(self) -> dict[str, Any] | None:
+        if self.auto is None:
+            return None
+        if self.auto_id.isdecimal() and len(self.auto_id) < 6:
+            row = next(iter([*self.rows.values()][max(int(self.auto_id), 1) - 1:]), None)  # They are in the order they were added. 0 is the first one too.
+        elif self.auto_id:
+            row = self.rows.get(self.auto_id)
+        else:
+            row = self._called(self.auto) if self.auto else self.rows[FIRST]
+        return row if row and row["password"] and not row["off"] else None
+
+    def _called(self, login: str) -> dict[str, Any] | None:
+        """By the email, or else the name."""
+        login = login.strip().lower()[:200]
+        return next((r for r in self.rows.values() if login and (r["email"] or "").lower() == login), None) or next((r for r in self.rows.values() if login and r["name"].lower() == login), None)
 
     def who(self, id: str | None, key: str = "") -> Who | None:
         row = self.rows.get(id or "")
         return Who(row["id"], row["name"], bool(row["admin"]), bool(row["admin"] or row["computer"]), key, self.unlocked.setdefault(key, set())) if row else None
 
     def of_request(self, request: Request) -> Who | None:
-        if self.alone:
-            return self.who(FIRST)
         key = _key(request.cookies.get(self.cookie, ""))
         if key in self.sessions and (look := self._look(key)):
             row = self.rows[look["user"]]
@@ -520,7 +544,7 @@ class Users:
         """Whether a page that has been open for a while may go on."""
         if who and who.looking:
             return who.key in self.sessions and bool(look := self._look(who.key)) and look["user"] == who.id
-        return who is not None and who.id in self.rows and (self.alone if not who.key else self.sessions.get(who.key) == who.id)
+        return who is not None and who.id in self.rows and self.sessions.get(who.key) == who.id
 
     # --- each request ---
 
@@ -603,17 +627,18 @@ class Users:
     async def me(self, request: Request) -> Response:
         who = current()
         # Who uses this computer is nobody's business before they signed in.
-        return JSONResponse({"user": self._whole(self.rows[who.id]) if who else None, "looking": {"by": who.looking, "until": self.looks[who.key]["until"]} if who and who.looking else None, "alone": self.alone, "new": await self.new_here(), "waiting": self._waiting(request)})
+        return JSONResponse({"user": self._whole(self.rows[who.id]) if who else None, "looking": {"by": who.looking, "until": self.looks[who.key]["until"]} if who and who.looking else None, "setup": self.unclaimed, "new": await self.new_here(), "waiting": self._waiting(request)})
 
     async def setup(self, request: Request) -> Response:
-        """The first account, or the wish to have none."""
+        """The first account. The code shows that it is made by whoever runs CalHarness."""
         body = await self.body_of(request)
-        if not await self.new_here():
+        if not self.unclaimed:
             raise Forbidden("CalHarness is set up already.")
-        if body.get("skip") is True:
-            await self.db.run(store.put_value, "set_up", True)
-            self.fresh = False
-            return JSONResponse({"ok": True})
+        self.tries.check("setup")
+        right = hmac.compare_digest(re.sub(r"[^A-Z0-9]", "", str(body.get("code") or "").upper()).encode(), self.code.replace("-", "").encode())
+        self.tries.note("setup", right)
+        if not right:
+            raise Forbidden("This is not the code. It stands in the window of CalHarness, and is another one after each start.")
         password = await asyncio.to_thread(hashed, body.get("password"), ACCOUNT)
 
         def work(c: Conn) -> None:
@@ -629,8 +654,6 @@ class Users:
         await self.db.run(lambda c: c.execute("INSERT INTO sessions(key, user_id, created_at, browser, used_at) VALUES (?, ?, ?, ?, ?)", (_key(token), id, now, browser, now)) and None)
         await self.db.run(lambda c: c.execute("UPDATE users SET seen_at = ? WHERE id = ?", (now, id)) and None)
         self.sessions[_key(token)], self.used[_key(token)] = id, now
-        if (who := current()) and who.id == id:  # What was open when nobody had to sign in stays open.
-            self.unlocked[_key(token)] = set(who.unlocked)
         if self._parked(request, id):  # Signed in anew, so the one that waited is not needed any more.
             await self._end([_key(request.cookies[f"{self.cookie}_{id}"])])
             response.delete_cookie(f"{self.cookie}_{id}", path="/")
@@ -655,12 +678,10 @@ class Users:
         return bool(token) and self.sessions.get(_key(token)) == id
 
     def _waiting(self, request: Request) -> list[dict[str, Any]]:
-        return [{"id": r["id"], "name": r["name"], "login": r["email"] or r["name"]} for r in self.rows.values() if not self.alone and self._parked(request, r["id"])]
+        return [{"id": r["id"], "name": r["name"], "login": r["email"] or r["name"]} for r in self.rows.values() if self._parked(request, r["id"])]
 
     async def park(self, request: Request) -> Response:
         who, response = current(), JSONResponse({"ok": True})
-        if not who.key:
-            raise Invalid("Nobody has to sign in here.")
         self.unlocked.pop(who.key, None)  # Workspaces with a password ask for it again.
         self._give(response, f"{self.cookie}_{who.id}", request.cookies[self.cookie])
         response.delete_cookie(self.cookie, path="/")
@@ -706,16 +727,31 @@ class Users:
         """With the email, or the name. The answer never tells whether there is such a user."""
         body = await self.body_of(request)
         login = str(body.get("login") or "").strip().lower()[:200]
-        row = next((r for r in self.rows.values() if login and (r["email"] or "").lower() == login), None) or next((r for r in self.rows.values() if login and r["name"].lower() == login), None)
+        row = self._called(login)
         what = f"user {row['id'] if row else login}"
         self.tries.check(what)
-        right = await asyncio.to_thread(matches, body.get("password"), row["password"] if row else NOBODY) and row is not None
+        right = await asyncio.to_thread(matches, body.get("password"), row["password"] if row and row["password"] else NOBODY) and row is not None and bool(row["password"])
         self.tries.note(what, right)
         if not right:
             raise Forbidden("The email or the password is not right.")
         if row["off"]:
             raise Forbidden("This account is switched off. Whoever runs CalHarness can switch it on again.")
         row["password"] = await self._renew("users", row["id"], body.get("password"), row["password"])
+        return await self._open_session(request, row["id"], JSONResponse({"ok": True}))
+
+    def new_ticket(self) -> str:
+        """For the one browser that is opened at the start. Only its hash is kept, and only here."""
+        token = secrets.token_urlsafe(32)
+        self.ticket = (_key(token), time.monotonic() + TICKET)
+        return token
+
+    async def use_ticket(self, request: Request) -> Response:
+        token = str((await self.body_of(request)).get("ticket") or "")
+        kept, until = self.ticket
+        row = self.auto_user()
+        if not kept or not row or time.monotonic() > until or not hmac.compare_digest(_key(token), kept):
+            raise Forbidden("Sign in with your password.")
+        self.ticket = ("", 0.0)
         return await self._open_session(request, row["id"], JSONResponse({"ok": True}))
 
     async def sign_out(self, request: Request) -> Response:
@@ -729,15 +765,13 @@ class Users:
 
     async def add(self, request: Request) -> Response:
         body = await self.body_of(request)
-        if self.alone:
-            raise Invalid("Give yourself an email and a password first. Without them the other user could open everything of yours.")
         password = await asyncio.to_thread(hashed, body.get("password"), ACCOUNT)
         id = await self.db.run(add, body.get("name"), body.get("email"), password, body.get("computer") is True)
         await self.load()
         return JSONResponse({"id": id, "users": [self._whole(r) for r in self.rows.values()]}, status_code=201)
 
     async def change(self, request: Request) -> Response:
-        body, id, who, before = await self.body_of(request), request.path_params["id"], current(), self.alone
+        body, id, who = await self.body_of(request), request.path_params["id"], current()
         if id != who.id and not who.admin:
             raise Forbidden("Only the person who runs CalHarness can change another user.")
         row = self.rows.get(id)
@@ -753,9 +787,7 @@ class Users:
         if "password" in body:
             if id == who.id:
                 await self._verify(f"user {id}", body.get("current"), row["password"])
-            if not body["password"] and len(self.rows) > 1:
-                raise Invalid("With more than one user, everyone needs a password")
-            fields["password"] = await asyncio.to_thread(hashed, body["password"], ACCOUNT) if body["password"] else None
+            fields["password"] = await asyncio.to_thread(hashed, body["password"], ACCOUNT)
         for key in ("computer", "admin", "off"):
             if key in body:
                 fields[key] = int(body[key] is True)
@@ -776,8 +808,7 @@ class Users:
 
         await self.db.run(work)
         await self.load()
-        response = JSONResponse({"users": [self._whole(r) for r in self.rows.values()]})
-        return await self._open_session(request, id, response) if before and not self.alone else response
+        return await self.list(request)
 
     async def remove(self, request: Request) -> Response:
         await self.db.run(remove, request.path_params["id"], current().id)
@@ -807,8 +838,6 @@ class Users:
         who, id, body = current(), request.path_params["id"], await self.body_of(request)
         if not (row := self.rows.get(id)) or id == who.id:
             raise NotFound("There is no such user")
-        if not who.key:
-            raise Invalid("Set a password for yourself first")
         if row["admin"]:
             raise Forbidden("Administrators cannot look at CalHarness as each other.")
         await self._verify(f"user {who.id}", body.get("password"), self.rows[who.id]["password"])
@@ -863,7 +892,7 @@ class Users:
     def routes(self) -> list[Route]:
         return [
             Route("/api/me", self.me), Route("/api/setup", self.setup, methods=["POST"]), Route("/api/session", self.sign_in, methods=["POST"]), Route("/api/session", self.sign_out, methods=["DELETE"]),
-            Route("/api/session/park", self.park, methods=["POST"]), Route("/api/session/resume", self.resume, methods=["POST"]), Route("/api/sessions", self.signed_in), Route("/api/sessions/{id}", self.signed_in, methods=["DELETE"]),
+            Route("/api/session/ticket", self.use_ticket, methods=["POST"]), Route("/api/session/park", self.park, methods=["POST"]), Route("/api/session/resume", self.resume, methods=["POST"]), Route("/api/sessions", self.signed_in), Route("/api/sessions/{id}", self.signed_in, methods=["DELETE"]),
             Route("/api/admin", self.overview), Route("/api/users/{id}/sessions/{session}", self.end_session, methods=["DELETE"]),
             Route("/api/users/{id}/look", self.look, methods=["POST"]), Route("/api/session/look", self.end_look, methods=["DELETE"]),
             Route("/api/users", self.list), Route("/api/users", self.add, methods=["POST"]),

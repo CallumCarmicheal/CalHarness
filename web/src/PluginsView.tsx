@@ -1,3 +1,4 @@
+import { PluginFile } from "./PluginSettingsFile";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { Address, Area, Dial, Input, NumberBox, within } from "./fields";
@@ -15,7 +16,7 @@ type Props = {
 
 export const pluginSection = (p: Plugin) => `plugin:${p.id}`;
 /** The headings inside a plugin's section, in the order they first appear. */
-export const pluginParts = (p: Plugin) => [...new Set(p.settings.map((s) => s.group ?? ""))];
+export const pluginParts = (p: Plugin, chat = false) => [...new Set(p.settings.filter((s) => !chat || s.type !== "list").map((s) => s.group ?? ""))];  // Lists are the same in every chat.
 
 /** An entry of a list of the plugin. */
 function Picked({ setting: s, value, plugin, onSave }: { setting: PluginSetting; value: string; plugin: Plugin; onSave: (value: string) => void }) {
@@ -73,20 +74,25 @@ function namesIn(settings: PluginSetting[], values: Record<string, unknown>, out
   return out;
 }
 
-function PluginSettings({ plugin: p, chat, general, run }: { plugin: Plugin; chat?: string; general?: Plugin; run: (method: string, path: string, body?: object) => void }) {
+function PluginSettings({ plugin: p, chat, general, run, onList }: { plugin: Plugin; onList: (list: PluginList) => void; chat?: string; general?: Plugin; run: (method: string, path: string, body?: object) => void }) {
   const { lists, note, asking, look } = useChoices(p, true);
+  /** Parts that were opened or closed by hand. Those that fold are closed in general, and open where a chat gets values of its own. */
+  const [turned, setTurned] = useState<Record<string, boolean>>({});
   const names = useMemo(() => ({ note, asking, look, used: namesIn(p.settings, p.values) }), [note, asking, p.settings, p.values]);
   return (
     <NamesContext value={names}>
     <Group id={pluginSection(p)} title={p.name} about={p.description} icon="plugin">
-      {pluginParts(p).filter((part) => !chat || p.settings.some((s) => (s.group ?? "") === part && s.type !== "list")).map((part) => (
+      {pluginParts(p, !!chat).map((part) => {
+        const inside = p.settings.filter((s) => (s.group ?? "") === part && !(chat && s.type === "list")), folds = !!part && !!inside[0]?.fold;
+        const at = `${chat ? "chat" : "general"}/${part}`, open = !folds || (turned[at] ?? !!chat);
+        return (
         <Fragment key={part}>
-          {part && <Part of={pluginSection(p)} name={part} />}
+          {part && (folds ? <Part of={pluginSection(p)} name={part} open={open} note={`${inside.length} settings`} onOpen={(is) => setTurned((all) => ({ ...all, [at]: is }))} /> : <Part of={pluginSection(p)} name={part} />)}
           {!!note && p.settings.some((s) => (s.group ?? "") === part && s.type === "list") && <p className="hint" role="status">{note}</p>}
-          {p.settings.filter((s) => (s.group ?? "") === part && !(chat && s.type === "list")).map((s) => {
+          {inside.map((s) => {
             const changed = !!chat && p.own.settings?.[s.key] !== undefined;
             return (
-              <div key={s.key} className={`own ${chat ? "here" : "general"} ${changed ? "changed" : ""}`}>
+              <div key={s.key} className={`own ${chat ? "here" : "general"} ${changed ? "changed" : ""} ${open ? "" : "put-away"}`}>
                 <Control setting={s} value={p.values[s.key]} plugin={p} choices={lists} onSave={(value) => run("PATCH", `/${p.id}`, { settings: { [s.key]: value } })} onSet={(settings) => run("PATCH", `/${p.id}`, { settings })} />
                 {changed && (
                   <p className="level">Only in this chat. In general: <b>{said(general?.values[s.key])}</b>
@@ -96,8 +102,10 @@ function PluginSettings({ plugin: p, chat, general, run }: { plugin: Plugin; cha
             );
           })}
         </Fragment>
-      ))}
+        );
+      })}
       {!p.settings.length && <p className="hint">This plugin has no settings.</p>}
+      {!chat && !!p.settings.length && <PluginFile plugin={p} onList={onList} />}
     </Group>
     </NamesContext>
   );
@@ -131,7 +139,7 @@ export function PluginGroups({ list, onList, chat, general }: Props) {
         )}
       </Group>
       {list?.plugins.filter((p) => p.enabled).map((p) => (
-        <PluginSettings key={p.id} plugin={p} chat={chat} general={inGeneral(p)} run={run} />
+        <PluginSettings onList={onList} key={p.id} plugin={p} chat={chat} general={inGeneral(p)} run={run} />
       ))}
     </>
   );

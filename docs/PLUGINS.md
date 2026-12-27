@@ -39,6 +39,9 @@ turn the plugin on, and the app never downloads plugins.
 - A `number` can have `min`, `max`, `step` and `"whole": true`. With `min`, `max` and `"bar": true` it also gets a bar to drag. Values outside
   the range are refused, so `run` never sees one.
 
+Every plugin with settings has "Export these settings" and "Import settings…" below them, for another CalHarness. The file has the values of `settings` by their key. What this version of the plugin
+does not know, or what does not fit, is left out when it comes in, so keys can come and go.
+
 ### Lists in the settings
 
 A setting of the type `list` holds entries the user makes, each with a name and the same fields. The presets of Forge are one.
@@ -64,7 +67,8 @@ A setting of the type `list` holds entries the user makes, each with a name and 
 - `read` adds a button to choose a file. `def read(data: bytes) -> dict` in plugin.py gives back the fields of a new entry.
 - An ordinary setting can pick an entry of a list: `{"key": "usual", "type": "text", "of": "presets", "with": "edit", "mark": "For edits"}`. It holds the entry's id. `with` offers only entries where that switch is on, and `mark` stands beside the picked one.
 - An entry can hold a list itself, one level deep, like the detectors of a preset. `by` names the field that stands for the name there.
-- `"pick": true` with `from` only lets the user choose from the offered names. `"fold": true` closes a group at first and says how many of its fields are set. A bar needs `default` to show where it stands.
+- `"pick": true` with `from` only lets the user choose from the offered names. `"fold": true` closes a group at first and says how many of its fields are set. On the first of a group of ordinary settings it does the same, and the group is open where a single chat gets its own values. A bar needs `default` to show where it stands.
+- `"limit": 256` is the most letters of a `text` or `long`, counted below the box, and `"rows": 12` makes the box of a `long` taller. Both work in lists.
 - `colours` of the list gives groups a dot in a colour: `"colours": {"Model": "#a855f7"}`.
 - `def upgrade(saved: dict) -> dict` in plugin.py turns settings saved by an older version into those of today. It must leave today's as they are.
 - Lists are the same for all chats.
@@ -114,6 +118,7 @@ export default ({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBl
 - `block.run(action, { text, title, source, data })` calls `run(job)` with `job.block.text`, `job.block.label` as the title, and `job.data`. The user can have
   changed the text, so it need not be in the reply. `block.results(source)` are the jobs that this component started, with their `status`.
 - `pictures: ["forge:fox-2", "img:1"]` in `block.run` gives the job pictures of this chat, by their ids. `block.picture(id)` says what an id stands for: `{ tag, label, status, data, images: [{ tag, url }] }`, or undefined.
+  `block.pictures()` are all finished ones of the chat to choose from, newest first: `[{ tag, url, label }]`.
 - `block.send(text, context, { title, text, source })` shows what the message is about as a quote above it, with the last picture made for `source`. A click on it leads back to the element with
   `data-card` set to that title. The model gets `context`, so put in it what it needs to know of the card.
 - `block.send(text, context)` sends a message as the user, `block.compose(text)` only puts it in the message box, `block.settings` are the plugin's settings.

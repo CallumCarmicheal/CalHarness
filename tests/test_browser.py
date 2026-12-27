@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
+from .conftest import MAIL, PASSWORD, Client
 from .fake_lmstudio import STORY
 
 SHOTS = Path(__file__).parent.parent / "test-output"
@@ -27,6 +28,7 @@ def page(browser, client):
     SHOTS.mkdir(exist_ok=True)
     context = browser.new_context(viewport={"width": 1600, "height": 900}, color_scheme="light")
     context.grant_permissions(["clipboard-read", "clipboard-write"], origin=client.base)
+    enter(context, client)
     page = context.new_page()
     page.set_default_timeout(8000)
     outside, problems = [], []
@@ -41,6 +43,13 @@ def page(browser, client):
     context.close()
     assert outside == [], "the app contacted another host"
     assert problems == []
+
+
+def enter(context, client, login=MAIL):
+    """Signs a browser in, with a session of its own."""
+    own = Client(int(client.base.rsplit(":", 1)[1]))
+    own.call("POST", "/api/session", {"login": login, "password": PASSWORD})
+    context.add_cookies([{"name": name, "value": value, "url": client.base} for name, value in own.http.cookies.items()])
 
 
 def choose_model(page, name: str):

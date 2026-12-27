@@ -1,3 +1,4 @@
+import { copyText } from "./clipboard";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Appearance } from "./appearance";
 import { MenuContext } from "./ContextMenu";
@@ -40,7 +41,7 @@ export function Thinking({ text, seconds, summary, live, look, onSummarise }: { 
       openMenu(e, [
         { label: open ? "Fold" : "Unfold", icon: "steps", onSelect: () => setChosen(!open) },
         { label: summary ? "Summarise this thought again" : "Summarise this thought", icon: "retry", onSelect: summarise },
-        { label: "Copy", icon: "copy", onSelect: () => void navigator.clipboard.writeText(text.trim()).catch(() => {}) },
+        { label: "Copy", icon: "copy", onSelect: () => void copyText(text.trim()).catch(() => {}) },
       ]);
     }}>
       <button type="button" className="fold-title" aria-expanded={open} title={live ? undefined : title} onClick={() => setChosen(!open)}>

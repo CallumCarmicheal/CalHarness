@@ -63,8 +63,9 @@ Still open:
 - [ ] **Notifications from administrators**: from the admin center, a message to one user or to everyone, such as "CalHarness restarts at six". It shows in the page at once for whoever is here, and for the others at their next visit, until they close it.
   The administrator sees who has read it and can take it back. Plain text, with an optional time after which it is no longer shown; a browser notification only where the user allowed them.
 - [ ] A storage limit for each user, with a note before it is reached. The admin center only shows how much there is.
-- [x] Links for others (27 Dec 2026): a temporary address from Cloudflare for single links, on a listener that gives out nothing else. All of CalHarness through the user's own tunnel, with `CALHARNESS_OUTSIDE`.
-- [ ] CalHarness in the home network: a listener for it, off by default, with signing in. Over plain HTTP passwords can be read on the way, so it needs a certificate or a clear warning.
+- [x] Links for others (27 Dec 2026): a temporary address from Cloudflare for single links, on a listener that gives out nothing else. All of CalHarness through the user's own tunnel, at the ordinary port.
+- [x] CalHarness in the home network (27 Dec 2026): `CALHARNESS_HOST`, off by default, with a warning at the start. Everyone signs in everywhere since then.
+- [ ] HTTPS for the network: a certificate of the user's own, or one made here.
 - [ ] Left for later: the name of the writer beside a message in a shared chat.
 
 E. - [x] The list of key features of an agent harness, below under "Features of an agent harness".
@@ -250,7 +251,7 @@ A. Ids
 - [x] When the model writes `[#forge:fox-snow-2]`, the page makes it a link with a small picture that leads there.
 
 B. Attach to the message being written, as buttons at every picture (chat, "Generated", the large view)
-- [ ] (In the chat: built. Missing in "Generated" and the large view.) **Attach as image**: the picture itself goes along, as if it was uploaded. Nothing is copied on the disk.
+- [ ] (Built in the chat, "Generated" and the large view, not yet in the Library.) **Attach as image**: the picture itself goes along, as if it was uploaded. Nothing is copied on the disk.
 - [ ] (The same.) **Attach as reference**: only the id goes along, as a tag in the text. It costs a few tokens, for a picture the model still has.
 - [x] If a reference names a picture the model does not have any more (compacted, left out, hidden), CalHarness sends the picture itself with that message and says so before sending. The model needs no tool for it.
 - [ ] A model that cannot see gets the id, the name and how the picture was made, and the user is told.
@@ -324,8 +325,9 @@ The view, its list, start now, stop for now and leave out are there, see "Tasks"
 
 ### 8p. Editing pictures with Forge (asked for on 27 Dec 2026, the main part is built)
 "Make that car blue" changes the picture that is there, with Anima or FLUX.2 Klein. How it works is in IMAGE-EDIT.md. What is left:
-- [ ] An "Edit" button in the Library and in "Generated" too. There a chat has to be chosen or started for it.
-- [ ] Several pictures in the card itself: add one, take one out, change the order. Today the model names them, or they are written into the block.
+- [x] An "Edit" button in the Library and in "Generated" too. It opens the chat of the picture. One without a chat goes along with a message, and the model starts the edit.
+- [x] Several pictures in the card itself: add one of the chat, take one out, change the order. The first is the one that is changed.
+- [ ] A new file straight into the card, by dropping or pasting it. Today it is attached to a message first.
 - [ ] FLUX.2 Klein 9B, and other quantizations, once one is installed. Presets with 6 or 8 steps if 4 are too few for an edit.
 - [ ] Qwen-Image-Edit as another row in `EDITS`.
 - [ ] A button "Presets to start with", which fills in what is usual for a model that is installed, such as Klein with its text encoder and VAE.
@@ -355,6 +357,10 @@ One page with everything that is shared by a link, over all workspaces. Today th
 - [ ] What can be reached from outside right now stands at the top, with one button that ends all of it.
 - [ ] It leads to the share dialog of the chat, and from there back.
 - [ ] Later it grows into a **privacy center**: what CalHarness keeps about a user and where, who can see what of theirs, signed-in browsers and "Proxy as" visits, and a button "Export all my data" (chats, Library, Knowledge Bases, memories, settings and links, as one file). An administrator does not get that file for somebody else.
+- [ ] **Simple numbers for each link** (asked for on 27 Dec 2026): how often it was opened, by users who are signed in (and which) and by visitors who are not, wrong passwords, right ones, downloads of its file, and tries after it was over. As a total and by day, with the last time, in the Share center and in the dialog of the link.
+      Only its owner sees them, and administrators the totals. Opening it oneself does not count, nor do its pictures, and coming back within half an hour is one visit.
+      Through the Cloudflare address everyone is a visitor, for nobody is signed in there. Previews made by Discord and the like (8r) are counted apart.
+      To decide: how long single entries stay (30 days, then only the sums?) and that no addresses are kept, so that no list of who was there is left behind. A `GET` writes nothing today: the count is kept in memory and written now and then, never by the request itself.
 
 ### 8t. Settings of the server and of each user (asked for on 27 Dec 2026, after Forge and the public links)
 Today it is mixed. Appearance belongs to each user and some settings can differ in a chat, but most of the rest is one set for everyone.
@@ -365,6 +371,15 @@ Today it is mixed. Appearance belongs to each user and some settings can differ 
 - [ ] Models: administrators choose which ones of LM Studio and of other providers can be used, and hide or switch off the rest. Later per user or group. The server checks it for every request, also for titles, summaries and judges. A chat with a model that is switched off says so and asks for another.
 - [ ] Names for models (aliases): an administrator writes what one is called, such as "Qwen3.8-27b - Danbooru" for `qwen3.8-27b-heretic-jp-…-i1@q4_k_s`. It stands everywhere in place of the id: picker, replies, monitor, exports, and searching finds both. The id stays in the details and is what LM Studio gets, so chats keep working when a name changes.
 - [ ] Who may load and unload models, since that takes memory from everyone.
+
+### 8w. Admin center: polish, registration and invites (asked for on 27 Dec 2026)
+- [ ] Polish of the admin settings: go through the whole page for order, spacing, words and phones, the way the settings were done.
+- [ ] A switch "People can register themselves", **off** by default. When it is on, the sign-in page has "Create an account". Those who register are ordinary users, never administrators.
+- [ ] While it is off: **"Create a user"** makes an invite, a link with a random key that works **once** and for **48 hours**. Whoever opens it chooses their own name, email and password, so the administrator never knows the password. Name and email can be filled in beforehand.
+- [ ] The invites that are open are listed: for whom, by whom, until when, with "Copy the link", "New link" and "Take back". The rights an account gets (role, use of the computer) are chosen with the invite and cannot be changed by who opens it.
+- [ ] Safe by itself: 256 random bits, only the hash is kept, so the link is shown once. Used, taken back or over all look the same as one that never was. Guesses are slowed down, the key leaves the address bar at once (as the ticket of the start does), and it is in no log.
+      It is used up in the same step that makes the account, so two at once cannot both get in. The new addresses are open without a session, so they belong into `test_what_is_open_without_signing_in` and the audit. Not through the Cloudflare address of shared links.
+- [ ] The same link for a forgotten password: made by an administrator, for one account, once, and it signs out the other browsers.
 
 ### 8u. Tools in the command center, tidied up (asked for on 27 Dec 2026, can be done at any time)
 The list behind `/tools` (`!` in the command palette, `web/src/Palette.tsx`) is all over the place. Each server stands there twice ("… in this chat" and "…, all chats"), then every one of its tools, all in one flat group called "Tools".
@@ -437,7 +452,7 @@ What programs of this kind usually have, and how far this one is. **Bold** is wh
 | Errors of linters and language servers after an edit | Missing |
 | Trying again and measuring: a set of recorded tasks and tool calls, to compare models, prompts and the judge of auto-approve | Missing. A few hundred judged calls would show how good auto-approve is |
 | A log of what tools did, across chats | Partly: in each chat and the monitor |
-| Use from other devices | Missing on purpose: it listens on 127.0.0.1 only. Needs HTTPS and a password for every user |
+| Use from other devices | With `CALHARNESS_HOST` in the network, or a tunnel of one's own. Everyone signs in. HTTPS in the network is still open (7D) |
 
 ## Not tried yet
 
@@ -455,7 +470,21 @@ Work that is finished but was only tested against stand-ins:
 
 ## Last of all: an audit of who can see what (asked for on 27 Dec 2026)
 Important, but only after everything else, when the routes no longer change. Every route has a rule in `users.py` today. The audit checks that the rules are right and that nothing leaks around them.
-- [ ] A list of every address there is: the API, events, media, pages of plugins, shared links, and each listener of `public.py`. For each: who may, what it gives back, and a test as a visitor, a user, a user with less than that, and an administrator.
+**What it is measured by** (the user, 27 Dec 2026): no request is trusted for where it comes from or what it says about itself, also not one from this computer. Every one needs the cookie of a session that belongs to a user who can sign in. CalHarness must be as safe
+at `127.0.0.1` as behind a public reverse proxy.
+- [ ] **What is open without a session** is as short as it can be, and nothing in it tells more than it has to: the files of the page, `GET /api/me`, signing in, the first account, the ticket, coming back to a session that waits, and shared links. `test_what_is_open_without_signing_in` holds the list.
+- [ ] **Nothing looks at the address or at headers to let somebody in**: `client`, `Host`, `X-Forwarded-For`, `Forwarded`, `Cf-…`. Search the server, the plugins and the MCP servers of our own for it.
+- [ ] **The first account**: only with the code of the window, only while there is none, slow to guess, and not in the log, a page or an answer.
+- [ ] **The ticket of the start** (`CALHARNESS_AUTO_LOGIN`): once, 30 seconds, only its hash is kept, gone from the address and the history of the browser, not in a log. Who else on this computer could read the address while the browser starts.
+- [ ] **Sessions**: `HttpOnly`, `SameSite=Strict`, `Secure` over HTTPS. They end when signed out, switched off, removed or given a new password, also in open pages and running events. Whether 90 days is too long.
+- [ ] **Behind a reverse proxy or tunnel, and in the network** (`CALHARNESS_HOST`): Origin and Host, other names that lead here (DNS rebinding), a page in a foreign frame, caches in between that keep what belongs to a user, and guessing passwords from many addresses at once. Slowing down by user also lets a stranger lock one out: is that right on the internet?
+- [ ] **The public listener** (the Cloudflare address, on a random free port): it answers only for links that are open to the internet, and for each only with what that link names. A picture that is in a link with a password is not to be had without it, also not through another link, the ordinary port, a cache
+      or a name that was guessed. Access by password ends after a day, and at once when the link goes. No list of who got in stays behind.
+- [ ] **Passwords are bcrypt wherever one is kept** (asked for on 27 Dec 2026), checked on the server: accounts, workspaces and shared links. Go through every place that takes a password and every column that keeps one, and add a test that sets each kind and then looks in the
+      database file, its journal, the logs and the exports: a bcrypt hash is there, the password itself nowhere. Old scrypt hashes still count until that password is given again: count them, and decide when they stop counting. Passwords beyond the 72 bytes that bcrypt reads have to stay refused, not cut off.
+      Keys that have to be read again (the token of LM Studio, those in `mcp.json`) cannot be hashed: list them, and how each is kept.
+- [ ] HTTPS in the network, or a clear refusal without it (7D).
+- [ ] A list of every address there is: the API, events, media, pages of plugins, shared links, and the listener of `public.py`. For each: who may, what it gives back, and a test as a visitor, a user, a user with less than that, and an administrator.
 - [ ] What only administrators may know is **left out of the answer**, not only hidden on the page: LM Studio's address and token, the address of Forge and of other plugins (unless it is set per user), tool servers and their variables, paths of this computer, the monitor.
       A user sees that something works or not, without its address. Together with 8t, which says what belongs to whom.
 - [ ] The ways around: messages of errors, the log, exports and copies, "What the model sees", tool results, search, tags (`#lib:`, `#kb:`, `#chat:`), what the model can be talked into telling, counting ids, and how long an answer takes.

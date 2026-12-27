@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
+import base64
 import json
 import sqlite3
 import sys
@@ -14,11 +14,11 @@ import httpx2
 import psutil
 import pytest
 
-from server import public
-from server.config import Config
+from server import public, store
 
-from .test_links import chat, link  # noqa: F401
-from .test_users import PASSWORD, account, visitor
+from .fake_mcp import png
+from .test_links import change, chat, link  # noqa: F401
+from .test_users import PASSWORD, visitor
 
 HOST = "some-quiet-words.trycloudflare.com"
 
@@ -122,7 +122,6 @@ def test_a_password_counts_also_when_the_owner_opened_it(app, client, chat, clou
 
 
 def test_who_may_and_what_cannot(app, client, chat, cloudflared):  # noqa: F811
-    account(client)
     assert "Nobody can sign in" in publish(client, link(client, chat, access="login"), expect=400)["error"]
     token = link(client, chat)
     publish(client, token)
@@ -161,50 +160,81 @@ def wait(done, seconds=10):
         time.sleep(0.05)
 
 
-class Own:
-    """The listener for the user's own tunnel, on a loop of its own."""
-
-    def __init__(self, app, server):
-        self.loop = server.server.servers[0].get_loop()
-        self.door = asyncio.run_coroutine_threadsafe(self._open(app), self.loop).result(10)
-
-    @staticmethod
-    async def _open(app):
-        door = public.Door(public.Outside(app, "chat.example.com", lambda: app.state.api.users.alone))
-        await door.open()
-        return door
-
-    def close(self):
-        asyncio.run_coroutine_threadsafe(self.door.close(), self.loop).result(10)
-
-
-def test_all_of_it_through_a_tunnel_of_ones_own(app, client):
-    own = Own(app, client.served)
-    try:
-        headers = {"Host": "chat.example.com", "Origin": "https://chat.example.com", "Cf-Connecting-Ip": "203.0.113.9"}
-        with httpx2.Client(base_url=f"http://127.0.0.1:{own.door.port}", headers=headers, timeout=10, trust_env=False) as web:
-            assert web.get("/api/me").status_code == 403 and "password first" in web.get("/").json()["error"]  # Nobody has to sign in yet.
-            account(client)
-            assert web.get("/").status_code == 200 and web.get("/api/me").json()["user"] is None and web.get("/api/chats").status_code == 401
-            entered = web.post("/api/session", json={"login": "me@example.com", "password": PASSWORD})
-            assert entered.status_code == 200 and all("; Secure" in c for c in entered.headers.get_list("set-cookie"))
-            cookie = {"Cookie": entered.headers["set-cookie"].split(";")[0]}
-            assert web.get("/api/settings", headers=cookie).status_code == 200
-            assert web.post("/api/chats", json={}, headers={**cookie, "Origin": "http://chat.example.com"}).status_code == 403
-            assert web.get("/api/me", headers={"Host": f"127.0.0.1:{client.served.port}"}).status_code == 421
-            assert web.get("/api/me", headers={"Host": "other.example.com"}).status_code == 421
-        # Led to the port of the page by mistake, a tunnel gets nothing.
-        for more in ({"Cf-Connecting-Ip": "203.0.113.9"}, {"Cf-Ray": "1"}, {"Host": "chat.example.com"}):
-            assert client.http.get("/api/me", headers=more).status_code == 421
-    finally:
-        own.close()
+def test_all_of_it_through_a_tunnel_or_proxy_of_ones_own(client):
+    """At the ordinary port, under whatever name, and with no more rights than anyone."""
+    headers = {"Host": "chat.example.com", "Origin": "https://chat.example.com", "X-Forwarded-For": "127.0.0.1", "Cf-Connecting-Ip": "203.0.113.9"}
+    with httpx2.Client(base_url=client.base, headers=headers, timeout=10, trust_env=False) as web:
+        assert web.get("/").status_code == 200 and web.get("/api/me").json()["user"] is None and web.get("/api/chats").status_code == 401
+        entered = web.post("/api/session", json={"login": "me@example.com", "password": PASSWORD})
+        assert entered.status_code == 200 and all("; Secure" in c for c in entered.headers.get_list("set-cookie"))
+        cookie = {"Cookie": entered.headers["set-cookie"].split(";")[0]}
+        assert web.get("/api/settings", headers=cookie).status_code == 200 and web.post("/api/chats", json={}, headers=cookie).status_code < 300
+        assert web.post("/api/chats", json={}, headers={**cookie, "Origin": "https://evil.example"}).status_code == 403
+        # One that does not pass on the name is told so.
+        assert "Host header" in web.post("/api/chats", json={}, headers={**cookie, "Host": "127.0.0.1:8765"}).json()["error"]
+    # Without HTTPS a cookie that is Secure would never come back.
+    plain = client.http.post("/api/session", json={"login": "me@example.com", "password": PASSWORD})
+    assert plain.status_code == 200 and "Secure" not in plain.headers["set-cookie"]
 
 
-def test_the_address_from_the_env_file(monkeypatch, tmp_path):
-    for given, kept in (("https://Chat.Example.com/", "chat.example.com"), ("", "")):
-        monkeypatch.setenv("CALHARNESS_OUTSIDE", given)
-        monkeypatch.setenv("CALHARNESS_PORT", "9000")
-        assert (Config(data_dir=tmp_path).outside, Config(data_dir=tmp_path).outside_port) == (kept, 9001)
-    monkeypatch.setenv("CALHARNESS_OUTSIDE", "chat example")
-    with pytest.raises(SystemExit):
-        Config(data_dir=tmp_path)
+def test_a_picture_behind_a_password_for_a_day(app, client, cloudflared, monkeypatch, tmp_path):
+    """Only through its own link, only for whoever gave the password, and no longer than a day."""
+    folder = tmp_path / "pictures"
+    folder.mkdir()
+    client.call("PATCH", "/api/settings", {"image_folders": [str(folder)]})
+
+    def shared(colour, **more):
+        id = client.new_chat()
+        client.send(id, "look", attachments=[client.call("POST", "/api/attachments", {"name": "a.png", "data": base64.b64encode(png(colour)).decode()})])
+        of_folder = folder / f"{colour[0]}.png"  # And one of a folder, which gets a number.
+        of_folder.write_bytes(png(colour))
+        before = client.state(id)
+        change(tmp_path, before["chat"]["active_leaf_id"], [{"type": "text", "text": f"![x](<{of_folder.as_posix()}>)"}])
+        token = link(client, id, **more)
+        publish(client, token)
+        return token, next(p["url"] for m in before["messages"] for p in m["parts"] if p["type"] == "image").rsplit("/", 1)[1]
+
+    (closed, secret), (free, plain) = shared((1, 2, 3), access="password", password="tell nobody"), shared((4, 5, 6))
+    links = app.state.api.links
+    with outside(app) as web:
+        assert app.state.api.public.door.port != client.served.port
+        assert web.get(f"/api/s/{free}/media/{plain}").status_code == 200
+        # Neither from its own link without the password, nor from another one, nor at its ordinary address.
+        for path in (f"/api/s/{closed}/media/{secret}", f"/api/s/{closed}/picture/0", f"/api/s/{free}/media/{secret}", f"/api/media/{secret}", f"/api/s/none/media/{secret}"):
+            assert web.get(path).status_code == 404, path
+
+        def enter():
+            entered = web.post(f"/api/s/{closed}", json={"password": "tell nobody"})
+            given = entered.headers["set-cookie"]
+            assert "Max-Age=86400" in given and f"Path=/api/s/{closed}" in given and "HttpOnly" in given and "Secure" in given
+            return {"Cookie": given.split(";")[0]}
+
+        def seen(cookie, token=closed):
+            both = {web.get(f"/api/s/{token}/{which}", headers=cookie).status_code for which in (f"media/{secret}", "picture/0" if token == closed else "picture/1")}
+            assert len(both) == 1  # An address that was copied is asked the same as the page.
+            return both.pop()
+
+        cookie = enter()
+        web.cookies.clear()
+        assert seen(cookie) == 200 and seen({}) == 404 and seen(cookie, free) == 404
+        assert "tell nobody" not in str(links.opened) and cookie["Cookie"].split("=")[1] not in str(links.opened)
+        now = store.now()
+        monkeypatch.setattr(store, "now", lambda: now + 86_400_000 + 5000)
+        assert seen(cookie) == 404 and web.get(f"/api/s/{closed}", headers=cookie).json() == {"wants": "password"}
+        links._forget()  # As the timer does it, also when nobody comes again. The link itself goes on.
+        assert not links.opened and web.get(f"/s/{closed}").status_code == 200
+        newer = enter()
+        web.cookies.clear()
+        assert seen(newer) == 200 and len(links.opened[closed]) == 1  # The one from a day ago is forgotten.
+        monkeypatch.undo()
+        # It ends with the way in, and does not come back with it.
+        publish(client, closed, on=False)
+        assert seen(newer) == 404 and closed not in links.opened
+        publish(client, closed)
+        assert seen(newer) == 404
+        last = enter()
+        web.cookies.clear()
+        client.call("DELETE", f"/api/links/{closed}")
+        assert seen(last) == 404 and not links.opened
+        web.post(f"/api/s/{free}", json={})  # One without a password has nothing to remember.
+        assert not links.opened

@@ -12,16 +12,17 @@ from server.app import create_app
 from server.config import Config
 
 from .conftest import Client, Served, free_port
-from .test_browser import SHOTS, browser, expect  # noqa: F401
+from .test_browser import SHOTS, browser, enter, expect  # noqa: F401
 from .test_browser_look import settings
 from .test_compaction import wait_for
+from .test_starter import claimed
 
 
 def test_restart_button(browser, tmp_path):  # noqa: F811
     port = free_port()
     program = subprocess.Popen([sys.executable, "-m", "server"], cwd=starter.ROOT, env={**os.environ, "CALHARNESS_PORT": str(port), "CALHARNESS_DATA": str(tmp_path / "data")},
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    client = Client(port)
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    client = claimed(program, Client(port))
 
     def about():
         try:
@@ -29,7 +30,9 @@ def test_restart_button(browser, tmp_path):  # noqa: F811
         except httpx2.HTTPError:
             return None
 
-    page = browser.new_page(viewport={"width": 1300, "height": 900})
+    context = browser.new_context(viewport={"width": 1300, "height": 900})
+    enter(context, client)
+    page = context.new_page()
     try:
         first = wait_for(about, "the server")
         client.call("PATCH", "/api/settings", {"lmstudio_url": "http://127.0.0.1:9/v1"})  # So no welcome either.
@@ -44,7 +47,7 @@ def test_restart_button(browser, tmp_path):  # noqa: F811
         expect(page.get_by_role("textbox", name="Message", exact=True)).to_be_visible(timeout=15000)
         assert about()["started"] != first["started"]
     finally:
-        page.close()
+        context.close()
         program.kill()
     wait_for(lambda: about() is None, "the end")
 
@@ -57,6 +60,8 @@ def test_open_pages_load_anew_after_a_restart(browser, tmp_path):  # noqa: F811
     served, client = start(), Client(port)
     context = browser.new_context(viewport={"width": 1300, "height": 900})
     try:
+        client.enter(served.app.state.api.users.code)
+        enter(context, client)
         client.call("PATCH", "/api/settings", {"lmstudio_url": "http://127.0.0.1:9/v1"})
         chat = client.call("POST", "/api/chats", {})["id"]
         idle, editing = context.new_page(), context.new_page()
@@ -81,7 +86,7 @@ def test_open_pages_load_anew_after_a_restart(browser, tmp_path):  # noqa: F811
         expect(editing.locator("#newer")).to_have_count(0)
         editing.get_by_role("button", name="Save").first.click()
         expect(editing.locator("#newer")).to_be_attached(timeout=15000)
-        assert Client(port).call("GET", f"/api/library/{item}")["text"] == "New text"
+        assert client.call("GET", f"/api/library/{item}")["text"] == "New text"
         # Only once.
         idle.evaluate("window.mine = 1")
         idle.wait_for_timeout(5000)

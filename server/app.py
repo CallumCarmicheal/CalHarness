@@ -46,7 +46,7 @@ from .monitor import KEPT_ROWS, Monitor
 from .plugins import PICTURE_LIMIT, PluginError, Plugins
 from .prompt import no_images
 from .search import search
-from .security import LIVE, LocalOnly, content_security_policy
+from .security import LIVE, OwnPages, content_security_policy
 from .sources import Sources
 from .starter import AGAIN
 from .tools import size
@@ -148,7 +148,7 @@ class Api:
         self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
         self.workspaces = workspaces.WorkspacesApi(self.db, body_of, self._delete_chat)
         self.models = models.Models(self.agent, body_of)
-        self.users = users.Users(self.db, body_of, config.port, {"media": config.media_dir, "library": config.library_dir})
+        self.users = users.Users(self.db, body_of, config.port, {"media": config.media_dir, "library": config.library_dir}, config.auto_login, config.auto_login_id)
         self.outbox.who = lambda id: self.users.who(id or users.FIRST)
         self.sources.visible = self.pictures_for
         self.links = links.Links(self.db, config, self.users, body_of, self.pictures_for, self.folders_of, self.scrubber, self.tidy)
@@ -1331,8 +1331,6 @@ class Api:
         who, at = users.current(), time.monotonic()
         if not names or who is None:
             return set()
-        if self.users.alone:
-            return names
         found = names & self.uploads.get(who.id, set())
         found |= {n for n in names if at - self.seen.get((who.id, n), -1e9) < 20}
 
@@ -1364,12 +1362,14 @@ class Api:
 
     def folders_of(self, c, who: users.Who | None) -> list[str]:
         """Those a user may see pictures from. The page does not say which chat it is for."""
-        if self.users.alone:
-            return store.image_folders(c)
         if who is None:
             return []
         access = users.Access(c, who)
         mine = [r["path"] for r in c.execute("SELECT * FROM mounts") if access.workspace(r["workspace_id"]) and "r" in r["access"]]
+        for id, folders in store.get_value(c, "chat_folders", {}).items() if who.computer else ():  # Allowed for one chat of theirs.
+            chat = c.execute("SELECT * FROM chats WHERE id = ?", (id,)).fetchone()
+            if chat and access.chat(dict(chat)) == users.OWN and not access.locked(chat["workspace_id"]):
+                mine += folders
         return [*(store.get_settings(c)["image_folders"] if who.admin else []), *mine]
 
     async def local_image(self, request: Request) -> Response:
@@ -1575,7 +1575,7 @@ def create_app(config: Config) -> Starlette:
 
     app = Starlette(
         routes=api.routes(),
-        middleware=[Middleware(LocalOnly, port=config.port), Middleware(users.WhoIsThere, users=api.users), Middleware(WhereItLives, db=api.db, touch=api.describer.touch)],
+        middleware=[Middleware(OwnPages), Middleware(users.WhoIsThere, users=api.users), Middleware(WhereItLives, db=api.db, touch=api.describer.touch)],
         exception_handlers={
             store.NotFound: failure(404), store.Invalid: failure(400), users.SignIn: failure(401, "Sign in first"), users.Forbidden: failure(403), users.Locked: failure(423), ConfigError: failure(400), PluginError: failure(400),
             attachments.Rejected: failure(400), transfer.BadFile: failure(400), Busy: failure(409), LLMError: failure(502), HTTPException: http_error,
@@ -1585,6 +1585,17 @@ def create_app(config: Config) -> Starlette:
     )
     app.state.api = api
     return app
+
+
+def in_network(host: str) -> list[str]:
+    """The addresses at which other computers find this one."""
+    if host != "0.0.0.0":
+        return [host]
+    try:
+        found = socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        found = []
+    return [a for a in found if not a.startswith(("127.", "169.254."))] or [socket.gethostname()]
 
 
 def already_running(url: str) -> bool:
@@ -1598,25 +1609,24 @@ class Server(uvicorn.Server):
     """Opens the browser once the server is really listening."""
 
     open_url: str | None = None
+    url = ""
+    users: users.Users | None = None
     again = False  # Whether it ends to be started again.
-    outside: tuple[Any, int] | None = None  # What is shown at the address of a tunnel the user runs, and the port for it.
-    door: public.Door | None = None
 
     async def startup(self, sockets=None) -> None:
         await super().startup(sockets)
-        if self.started and self.outside:
-            try:
-                self.door = public.Door(*self.outside)
-                await self.door.open()
-            except OSError:
-                print(f"Port {self.outside[1]} for CALHARNESS_OUTSIDE is used by another program, so CalHarness is only here for now.", flush=True)
+        if self.started and self.users and self.users.unclaimed:
+            print(f"\nThere is no account yet, and nobody gets in without one. Make yours at {self.url}/#setup={self.users.code}\nIf the page asks for the code: {self.users.code}\n", flush=True)
+            self.open_url = self.open_url and f"{self.url}/#setup={self.users.code}"
+        elif self.started and self.users and self.users.auto is not None:
+            row = self.users.auto_user()
+            if row and self.open_url:
+                self.open_url = f"{self.url}/#ticket={self.users.new_ticket()}"
+                print(f"The page that opens now is signed in as {row['name']} (CALHARNESS_AUTO_LOGIN).", flush=True)
+            elif not row:
+                print(f"CALHARNESS_AUTO_LOGIN_USER{'_ID' if self.users.auto_id else ''} is {self.users.auto_id or self.users.auto!r}, and there is nobody like that who can sign in, so the page asks.", flush=True)
         if self.started and self.open_url:
             webbrowser.open(self.open_url)
-
-    async def shutdown(self, sockets=None) -> None:
-        if self.door:
-            await self.door.close()
-        await super().shutdown(sockets)
 
 
 def until_closed(server: Server) -> None:
@@ -1638,10 +1648,10 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx2").setLevel(logging.WARNING)
     config = Config()
-    url = f"http://{config.host}:{config.port}"
+    url = f"http://127.0.0.1:{config.port}"
     open_browser = "--open" in sys.argv[1:]
     with socket.socket() as probe:
-        taken = probe.connect_ex((config.host, config.port)) == 0
+        taken = probe.connect_ex(("127.0.0.1", config.port)) == 0
     if taken:
         if already_running(url):
             print(f"CalHarness is already running at {url}")
@@ -1654,12 +1664,14 @@ def main() -> None:
     print(f"CalHarness: {url}   (close this window or press Ctrl+C to stop{", Ctrl+R to restart" if "--keys" in sys.argv else ""})", flush=True)
     app = create_app(config)
     server = Server(uvicorn.Config(
-        app, host=config.host, port=config.port,
+        app, host=config.listens, port=config.port, proxy_headers=False,
         log_level="warning", timeout_graceful_shutdown=2, server_header=False,
     ))
-    if config.outside:
-        server.outside = (public.Outside(app, config.outside, lambda: app.state.api.users.alone), config.outside_port)
-        print(f"Your own tunnel: https://{config.outside} should lead to http://127.0.0.1:{config.outside_port}", flush=True)
+    server.url, server.users = url, app.state.api.users
+    if config.host != "127.0.0.1":
+        for address in in_network(config.host):
+            print(f"In your network: http://{address}:{config.port}", flush=True)
+        print("That is plain HTTP: whoever can listen in on this network can read passwords and chats. Use it only where you trust everyone, or through a VPN.", flush=True)
     server.open_url = url if open_browser else None
     if "--child" in sys.argv:
         def restart() -> None:

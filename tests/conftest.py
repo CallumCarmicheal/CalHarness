@@ -9,10 +9,15 @@ import httpx2
 import pytest
 import uvicorn
 
+from server import users
 from server.app import create_app
 from server.config import Config
 
 from .fake_lmstudio import create_fake
+
+
+MAIL, PASSWORD = "me@example.com", "open sesame"
+users.ROUNDS = 4  # Hundreds of accounts are made here.
 
 
 def free_port() -> int:
@@ -50,6 +55,13 @@ class Client:
         r = self.http.request(method, path, json=body or {}) if method != "GET" else self.http.get(path)
         assert r.status_code == expect if expect else r.status_code < 300, f"{method} {path}: {r.status_code} {r.text}"
         return r.json()
+
+    def enter(self, code: str) -> None:
+        """Signs in as the first user, who gets an account at the first start."""
+        if self.call("GET", "/api/me")["setup"]:
+            self.call("POST", "/api/setup", {"code": code, "name": "Me", "email": MAIL, "password": PASSWORD})
+        else:
+            self.call("POST", "/api/session", {"login": MAIL, "password": PASSWORD})
 
     def state(self, chat_id: str) -> dict:
         return self.call("GET", f"/api/chats/{chat_id}")
@@ -136,6 +148,7 @@ def start_app(tmp_path, fake):
         running.append(served)
         client = Client(port)
         client.served = served
+        client.enter(served.app.state.api.users.code)
         client.fake_url = f"http://127.0.0.1:{fake.port}/v1"
         if not running[:-1]:
             client.call("PATCH", "/api/servers/images", {"enabled": False})

@@ -162,3 +162,11 @@
 - [x] Exporting a chat opens a dialog: messages, thoughts, tool calls, sub-agents and pictures can be ticked. With pictures it is packed as a ZIP file, which can be imported like the JSON file (27 Dec 2026).
 - [x] Imports have the same choices, sub-agents included. Beyond 64 MB only administrators can import, with "Import anyway" (27 Dec 2026).
 - [x] "Share your look": the appearance is copied as JSON and pasted elsewhere. CSS in it is only used when that is switched on (27 Dec 2026).
+- [x] Forge presets have a knowledge base: a short text (256 letters) that the model always has, and a full guide that it reads with a tool when it needs it (27 Dec 2026).
+- [x] Settings of a plugin can be exported to a file and imported in another CalHarness: which parts, and added to one's own or in their place (27 Dec 2026).
+- [x] No request is trusted for where it comes from: each needs a session of a user, also on this computer. The first account takes a code from the window of CalHarness. The page that opens at the start can be signed in with a link that works once, for 30 seconds (27 Dec 2026).
+- [x] CalHarness can be reached in the network with `CALHARNESS_HOST` (27 Dec 2026).
+- [x] No port of its own for a tunnel any more (`CALHARNESS_OUTSIDE` is gone): this computer, the network and a tunnel or proxy use the same port, and only a session counts (27 Dec 2026).
+- [x] Whoever gives the password of a shared link is in for a day, counted for each visitor. It ends at once when the link is removed, goes offline or gets another password (27 Dec 2026).
+- [x] The Forge settings that count without a preset fold away. They are open under "This chat" and when something in them is looked for (27 Dec 2026).
+- [x] The card of an edit lets you add pictures of the chat, take them out and change their order. "Edit" is in "Generated" and the Library too, and the large view can attach or name a picture (27 Dec 2026).

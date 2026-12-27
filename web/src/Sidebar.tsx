@@ -64,7 +64,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
     ...(whole ? [{ label: "New folder", icon: "folder" as const, onSelect: () => places.addFolder({}) }] : []),
     ...(own && me.computer ? [{ label: "Add a mount", icon: "disk" as const, onSelect: places.mount }] : []),
     ...(whole ? [{ label: "Mounts and settings", icon: "gear" as const, onSelect: places.settings }] : []),
-    ...(own && !me.alone ? [{ label: "Share this workspace…", icon: "user" as const, onSelect: () => places.share("workspace", workspace.id, workspace.name) }] : []),
+    ...(own ? [{ label: "Share this workspace…", icon: "user" as const, onSelect: () => places.share("workspace", workspace.id, workspace.name) }] : []),
     ...(workspace?.has_password && !workspace.locked ? [{ label: "Lock it now", icon: "lock" as const, onSelect: places.lock }] : []),
     { label: "New workspace", icon: "plus", onSelect: places.make },
   ];
@@ -199,7 +199,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
     const open = !closed.includes(f.id), may = atLeast(f.level, "full"), count = countIn(f.id);
     const menu: MenuItem[] = [...(may ? [...adds(where), "line" as const] : []),
       ...(may ? [{ label: "Rename", icon: "edit" as const, onSelect: () => places.rename(f) }, { label: "Move to…", icon: "forward" as const, onSelect: () => places.moveFolderTo(f) }] : []),
-      ...(!me.alone && own ? [{ label: "Share…", icon: "user" as const, onSelect: () => places.share("folder", f.id, f.name) }] : []),
+      ...(own ? [{ label: "Share…", icon: "user" as const, onSelect: () => places.share("folder", f.id, f.name) }] : []),
       ...(may ? [{ label: "Properties", icon: "gear" as const, onSelect: () => places.properties(f.id) }] : []),
       ...(may ? ["line" as const, { label: "Remove the folder", icon: "trash" as const, danger: true, onSelect: () => places.remove(f) }] : [])];
     return (

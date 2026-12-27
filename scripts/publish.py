@@ -37,10 +37,10 @@ The first start downloads the Python packages it needs and takes about a minute.
 
 If your LM Studio uses another port than 1234, change its address in the settings.
 
-To change the port or where the data is kept, copy .env.example to .env and edit it.
+To change the port, where the data is kept or who can reach it, copy .env.example to .env and edit it.
 
 Your chats, settings and images are in the folder "data", which is made at the first start. To update, unpack a newer version over this one, into the same folder. That
-folder is not part of any version, so it stays. The program only listens on this computer.
+folder is not part of any version, so it stays. The program only listens on this computer, unless you change that in .env. Everyone signs in with a password.
 """
 
 

@@ -1,3 +1,4 @@
+import { copyText } from "./clipboard";
 import { Component, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Renderer, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/react-lang";
 import { ThemeContext, useTheme } from "@openuidev/react-ui";
@@ -148,7 +149,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
   const menu = (e: React.MouseEvent) => {
     const target = e.target as Element;
     openMenu(e, target.closest("table") ? tableMenu(target, actions.compose) : partMenu(view.current!, target, actions.compose, [
-      { label: source === undefined ? "Copy OpenUI code" : "Copy the block", icon: "code", onSelect: () => void navigator.clipboard.writeText(source ?? code).catch(() => {}) },
+      { label: source === undefined ? "Copy OpenUI code" : "Copy the block", icon: "code", onSelect: () => void copyText(source ?? code).catch(() => {}) },
       { label: "View code", icon: "code", onSelect: () => setShowCode(true) },
       ...(inPanel || source !== undefined || !message.chat_id ? [] : [{ label: "Open in side panel", icon: "panel" as const, onSelect: () => { form.flush(); actions.openPanel({ message: message.id, id }); } }]),
     ]));

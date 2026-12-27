@@ -52,6 +52,8 @@ function useBlock(plugin: string) {
      *  as a quote that leads back to the element with `data-card` set to its title. */ send: block.send,
     /** What an id such as "forge:fox-2" or "img:1" stands for, or undefined. `images` has each picture with an id of its own. */
     picture: (tag: string) => { const made = findMade(all, tag); return made && { tag, label: made.label, status: made.status, data: made.data ?? {}, images: made.images.length === 1 ? [{ tag, url: made.images[0] }] : picturesIn(made) }; },
+    /** Every finished picture of this chat, newest first, each with its own id. */
+    pictures: () => all.filter((m) => m.status !== "running").flatMap((m) => picturesIn(m).map((p) => ({ ...p, label: m.label }))).reverse(),
     /** Puts a text in the message box. */ compose: block.compose,
     notify: block.notify,
     /** The names `choices` in plugin.py gives, by the name of the list. Empty for users who may not see the settings, or when there are none. */

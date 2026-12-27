@@ -117,9 +117,21 @@ def test_plugin_buttons(page, client, forge):  # noqa: F811
     panel.get_by_label("Forge address").fill(f"http://127.0.0.1:{forge.port}")
     panel.get_by_label("Forge address").press("Enter")
     nav = panel.get_by_role("navigation")
+    # What only counts without a preset is folded, until one goes there, looks for it or gives a chat its own.
+    width = panel.get_by_label("Width", exact=True)
+    expect(panel.get_by_role("heading", name="Without a preset")).to_be_visible()
+    expect(width).to_be_hidden()
+    panel.get_by_role("searchbox", name="Search settings").fill("cfg scale")
+    expect(panel.get_by_label("CFG scale").first).to_be_visible()
+    panel.get_by_role("searchbox", name="Search settings").fill("")
+    expect(width).to_be_hidden()
+    panel.get_by_role("button", name="Without a preset", expanded=False).scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "plugins-folded.png")
     nav.get_by_role("button", name="Without a preset", exact=True).click()  # A part of the plugin's own section.
     expect(nav.locator("[aria-current]")).to_have_text("Forge image generator")
     expect(panel.get_by_role("heading", name="Without a preset")).to_be_in_viewport()
+    expect(width).to_be_visible()
     page.wait_for_timeout(400)
     page.screenshot(path=SHOTS / "plugins.png")
     panel.get_by_role("button", name="Close").click()
@@ -632,3 +644,25 @@ def test_settings_over_the_whole_window(page):
     assert size() == [2600, 900]  # It stays that way.
     dialog.get_by_role("button", name="Make the window smaller").click()
     assert size()[0] <= 1400
+
+
+def test_what_folds_is_open_for_a_chat(page, client, forge):  # noqa: F811
+    client.call("PATCH", "/api/plugins/forge", {"enabled": True})
+    chat = client.new_chat()
+    client.send(chat, "hello")
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.reload()
+    panel = settings(page, "Forge image generator")
+    width, head = panel.get_by_label("Width", exact=True), panel.get_by_role("button", name="Without a preset", expanded=False)
+    expect(width).to_be_hidden()
+    head.click()
+    expect(width).to_be_visible()
+    panel.get_by_role("button", name="Without a preset", expanded=True).click()
+    expect(width).to_be_hidden()
+    panel.get_by_role("radio", name="This chat").check()
+    expect(width).to_be_visible()
+    expect(panel.get_by_role("navigation").get_by_role("button", name="Presets", exact=True)).to_be_visible()
+    expect(panel.get_by_role("navigation").get_by_role("button", name="Quick hires")).to_have_count(0)  # Not there for one chat.
+    width.scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "plugins-chat.png")

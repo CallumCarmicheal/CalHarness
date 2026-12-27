@@ -7,13 +7,21 @@ from server.config import Config
 
 from .test_browser import SHOTS, browser, expect, finished, page, say  # noqa: F401
 from .test_browser import choose_model  # noqa: F401
-from .test_users import PASSWORD, account, share, visitor
+from .test_users import PASSWORD, share, visitor
 from .conftest import Served, free_port
 from .test_workspaces import every, make
 
 
 def test_first_other_user(page, client):
     page.set_viewport_size({"width": 1500, "height": 950})
+    client.call("PATCH", "/api/users/first", {"name": "Sam Doe", "email": "sam@example.com"})
+    page.evaluate("localStorage.clear()")
+    page.context.clear_cookies()
+    page.reload()
+    page.get_by_label("Email or name").fill("sam@example.com")
+    page.get_by_label("Password").fill(PASSWORD)
+    page.get_by_role("button", name="Sign in").click()
+    expect(page.locator("#composer")).to_be_visible()
     page.keyboard.press("Control+,")
     settings = page.get_by_role("dialog", name="Settings")
     if not settings.count():
@@ -22,13 +30,6 @@ def test_first_other_user(page, client):
     def fill(box, name, email):
         for label, value in (("Full name", name), ("Email", email), ("Password", PASSWORD), ("Password once more", PASSWORD)):
             box.get_by_label(label, exact=label == "Password once more").first.fill(value)
-    # Others can only be added once there is a password.
-    expect(page.get_by_role("button", name="Add a user")).to_have_count(0)
-    page.get_by_role("button", name="Set it up").click()
-    box = page.get_by_role("dialog", name="Your account")
-    fill(box, "Sam Doe", "sam@example.com")
-    page.screenshot(path=SHOTS / "users-finish.png")
-    box.get_by_role("button", name="Save").click()
     page.get_by_role("button", name="Open the admin center").click()
     page.get_by_role("button", name="Add a user").click()
     box = page.get_by_role("dialog", name="Add a user")
@@ -87,7 +88,7 @@ def test_the_welcome(page, fake, tmp_path):
     served = Served(create_app(Config(data_dir=tmp_path / "new", port=port, lm_home=tmp_path / "lm-studio")), port)
     try:
         page.set_viewport_size({"width": 1500, "height": 1000})
-        page.goto(f"http://127.0.0.1:{port}")
+        page.goto(f"http://127.0.0.1:{port}/#setup={served.app.state.api.users.code}")
         page.outside.clear()
         expect(page.get_by_role("heading", name="Welcome to CalHarness")).to_be_visible()
         page.wait_for_timeout(500)
@@ -203,39 +204,32 @@ def test_a_locked_workspace(page, client):
     page.get_by_role("button", name="Open", exact=True).click()
     expect(side.get_by_role("button", name="a secret", exact=True)).to_be_visible()
     expect(page.locator("#composer")).to_be_visible()
-    assert not every(client)["Home"]["locked"]
+    assert not page.evaluate("fetch('/api/workspaces').then(r => r.json())")["workspaces"][0]["locked"]
 
 
 def test_the_menu_of_the_first_user(page, client):
-    """Easy to find, also before there is any password."""
     page.set_viewport_size({"width": 1500, "height": 950})
     client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
     page.reload()
-    button = page.get_by_role("button", name="Me, in Home")
+    button = page.get_by_role("button", name="Signed in as Me, in Home")
     button.click()
     menu = page.get_by_role("menu", name="User and workspace")
-    for name in ("Home", "New workspace", "Your account", "Set a password", "Add a user"):
+    for name in ("Home", "New workspace", "Your account", "Add a user", "Sign out"):
         expect(menu.get_by_text(name).first).to_be_visible()
-    expect(menu.get_by_text("Sign out")).to_have_count(0)
     page.wait_for_timeout(200)
     page.screenshot(path=SHOTS / "users-menu-alone.png")
     menu.get_by_role("menuitem", name="Add a user").click()
-    box = page.get_by_role("dialog", name="Your account")
-    expect(box).to_contain_text("you need an email and a password yourself")
-    for label, value in (("Full name", "Sam"), ("Email", "sam@example.com"), ("Password", PASSWORD), ("Password once more", PASSWORD)):
-        box.get_by_label(label, exact=label == "Password once more").first.fill(value)
-    box.get_by_role("button", name="Save").click()
     expect(page.get_by_role("dialog", name="Add a user")).to_be_visible()
 
 
 def test_two_users_at_once(page, browser, client):  # noqa: F811
     """Two browsers, one server: nothing of one shows in the other."""
     client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
-    account(client)
     bob = visitor(client, "Bob")
     there = browser.new_context(viewport={"width": 1400, "height": 900})
     try:
         two = there.new_page()
+        page.context.clear_cookies()
         for p, login in ((page, "me@example.com"), (two, bob.mail)):
             p.goto(client.base)
             p.evaluate("localStorage.clear()")
@@ -264,7 +258,6 @@ def test_two_users_at_once(page, browser, client):  # noqa: F811
 
 def test_switching_without_a_password(page, client):
     page.set_viewport_size({"width": 1500, "height": 950})
-    account(client)
     bob = visitor(client, "Bob")
     page.goto(client.base)
 
@@ -273,6 +266,7 @@ def test_switching_without_a_password(page, client):
         page.get_by_label("Password").fill(PASSWORD)
         page.get_by_role("button", name="Sign in").click()
 
+    page.context.clear_cookies()
     page.reload()
     enter("me@example.com")
     page.get_by_role("button", name="Signed in as Me").click()
@@ -308,11 +302,11 @@ def test_switching_without_a_password(page, client):
 def test_the_admin_center(page, client):
     page.set_viewport_size({"width": 1500, "height": 950})
     client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
-    account(client)
     bob = visitor(client, "Bob")
     chat = bob.new_chat()
     bob.message(chat, bob.send(chat, "a question of bob"))
     page.goto(client.base)
+    page.context.clear_cookies()
     page.reload()
     page.get_by_label("Email or name").fill("me@example.com")
     page.get_by_label("Password").fill(PASSWORD)

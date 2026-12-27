@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 import time
 
+import httpx2
 import pytest
 
 from server.db import load_migrations, migrate
@@ -133,8 +134,8 @@ def test_only_one_reply_at_a_time(client):
 
 
 @pytest.mark.parametrize("headers, status", [
-    ({"Host": "evil.example"}, 421),
-    ({"Host": "127.0.0.1:1"}, 421),
+    ({"Host": "evil.example"}, 403),
+    ({"Host": "127.0.0.1:1"}, 403),
     ({"Origin": "http://evil.example"}, 403),
     ({"Origin": "null"}, 403),
     ({"Origin": ""}, 403),
@@ -147,7 +148,8 @@ def test_requests_from_other_sites_are_refused(client, headers, status):
 
 
 def test_dns_rebinding_cannot_read(client):
-    assert client.http.get("/api/chats", headers={"Host": "evil.example"}).status_code == 421
+    # A browser sends no cookie to a name that it got none for, wherever that name leads.
+    assert httpx2.get(f"{client.base}/api/chats", headers={"Host": "evil.example"}, trust_env=False).status_code == 401
     assert client.http.get("/api/chats", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
 
 

@@ -1,3 +1,4 @@
+import { copyText } from "./clipboard";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { MenuContext, type MenuItem } from "./ContextMenu";
 import { Icon, type IconName } from "./icons";
@@ -92,7 +93,7 @@ export function CopyButton({ text, label = "Copy" }: { text: () => string; label
   }, [copied]);
   return (
     <IconButton icon={copied ? "check" : "copy"} label={copied ? "Copied" : label}
-      onClick={() => navigator.clipboard.writeText(text()).then(() => setCopied(true), () => {})} />
+      onClick={() => copyText(text()).then(() => setCopied(true), () => {})} />
   );
 }
 
@@ -108,7 +109,19 @@ export function Group({ title, id = title, about, icon, action, children }: { ti
 }
 
 /** A sub-heading in a section. Those of the app itself are listed in sections.ts. */
-export const Part = ({ of, name }: { of: string; name: string }) => <h4 className="part" data-part={`${of}/${name}`}>{name}</h4>;
+export const Part = ({ of, name, open, note, onOpen }: { of: string; name: string; /** Only for one that can be closed. */ open?: boolean; /** Beside it while it is closed. */ note?: string; onOpen?: (open: boolean) => void }) => (
+  <h4 className="part" data-part={`${of}/${name}`}>
+    {onOpen ? <button type="button" aria-expanded={open} data-note={open ? undefined : note} onClick={() => onOpen(!open)}><Icon name="down" size={13} />{name}</button> : name}
+  </h4>
+);
+/** Opens the closed part that something is in, or that it is the heading of. Says whether there was one. */
+export function openPart(el: HTMLElement): boolean {
+  let head: Element | null = el;
+  while (head && !(head instanceof HTMLElement && head.dataset.part)) head = head.previousElementSibling;
+  const button = head?.querySelector<HTMLElement>("button[aria-expanded=false]");
+  button?.click();
+  return !!button;
+}
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;

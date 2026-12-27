@@ -1,3 +1,4 @@
+import { copyText } from "./clipboard";
 import { useEffect, useState } from "react";
 import { api, download } from "./api";
 import { Icon } from "./icons";
@@ -43,8 +44,7 @@ function WhatToShow({ value, agents, onChange }: { value: Shown; agents: number;
 
 /** Everything about letting others see something. */
 export function ShareDialog({ kind, id, name, onClose }: { kind: Kind; id: string; name: string; onClose: () => void }) {
-  const { alone } = useMe();
-  const tabs = [...(kind === "chat" || kind === "file" ? ["link" as const] : []), ...(kind === "chat" ? ["file" as const] : []), ...(kind !== "file" && !alone ? ["people" as const] : [])];
+  const tabs = [...(kind === "chat" || kind === "file" ? ["link" as const] : []), ...(kind === "chat" ? ["file" as const] : []), ...(kind !== "file" ? ["people" as const] : [])];
   const [tab, setTab] = useState(tabs[0]);
   const names = { link: "Link", file: "HTML or PDF", people: "People here" };
   return (
@@ -95,11 +95,10 @@ function LinkRow({ link: l, onChange, onError, named = false }: { link: Link; on
 function CopyPublic({ address }: { address: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => { if (copied) { const timer = setTimeout(() => setCopied(false), 1500); return () => clearTimeout(timer); } }, [copied]);
-  return <button type="button" className="copy-public" aria-label="Copy the public address" onClick={() => void navigator.clipboard.writeText(address).then(() => setCopied(true), () => {})}><Icon name={copied ? "check" : "copy"} size={14} />{copied ? "Copied" : "Copy"}</button>;
+  return <button type="button" className="copy-public" aria-label="Copy the public address" onClick={() => void copyText(address).then(() => setCopied(true), () => {})}><Icon name={copied ? "check" : "copy"} size={14} />{copied ? "Copied" : "Copy"}</button>;
 }
 
 function Links({ kind, id }: { kind: "chat" | "file"; id: string }) {
-  const { alone } = useMe();
   const [links, setLinks] = useState<Link[]>([]);
   const [error, setError] = useState("");
   const [access, setAccess] = useState<Link["access"]>("open");
@@ -115,7 +114,7 @@ function Links({ kind, id }: { kind: "chat" | "file"; id: string }) {
     api<{ token: string; links: Link[] }>("POST", "/links", { kind, target: id, access, password: access === "password" ? password : undefined, days: days ? Number(days) : null, options: shown }).then(async (r) => {
       setLinks(r.links);
       setPassword("");
-      const copied = await navigator.clipboard.writeText(`${location.origin}/s/${r.token}`).then(() => true, () => false);
+      const copied = await copyText(`${location.origin}/s/${r.token}`).then(() => true, () => false);
       setMade(copied ? "The link is made and copied." : "The link is made.");
     }, (e: Error) => setError(e.message));
   };
@@ -124,11 +123,11 @@ function Links({ kind, id }: { kind: "chat" | "file"; id: string }) {
       {links.length > 0 && <ul className="links" aria-label="Links">{links.map((l) => <LinkRow key={l.token} link={l} onChange={(all) => { setLinks(all); setMade(""); }} onError={setError} />)}</ul>}
       {links.length > 0 && <h3>Another link</h3>}
       <Choice label="Who can open it" options={ACCESS} value={access} onChange={setAccess} />
-      {access === "login" && <p className="hint">{alone ? "Nobody has to sign in here yet, so for now this is the same as anyone. Set up accounts in the settings, under Users." : "Everyone with an account on this CalHarness."}</p>}
+      {access === "login" && <p className="hint">Everyone with an account on this CalHarness.</p>}
       {access === "password" && <Field label="Password of the link" hint="At least 4 characters. Only a bcrypt hash is kept, so it cannot be looked up later."><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
       {kind === "chat" && <WhatToShow agents={agents} value={shown} onChange={setShown} />}
       <Field label="It stops working"><select value={days} onChange={(e) => setDays(e.target.value)}>{Object.entries(DAYS).sort(([a], [b]) => Number(a) - Number(b)).map(([n, text]) => <option key={n} value={n}>{text}</option>)}</select></Field>
-      <p className="hint">{kind === "chat" ? "The link shows the chat as it is now. What you write later is only shown once you update the link." : "The link shows the file as it is at that time, also after changes."} It opens on this computer. To send it to others, press the globe beside the link once it is made.</p>
+      <p className="hint">{kind === "chat" ? "The link shows the chat as it is now. What you write later is only shown once you update the link." : "The link shows the file as it is at that time, also after changes."} It opens wherever this CalHarness does. To send it to others, press the globe beside the link once it is made.</p>
       {error && <p className="outcome error" role="alert">{error}</p>}
       <footer>{made && <span className="hint" role="status">{made}</span>}<button type="submit" className="primary" disabled={access === "password" && password.length < 4}>Make a link</button></footer>
     </form>

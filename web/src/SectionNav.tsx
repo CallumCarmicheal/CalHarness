@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { MenuContext, type MenuItem } from "./ContextMenu";
 import { Icon } from "./icons";
 import { sectionInfo } from "./sections";
-import { IconButton } from "./ui";
+import { IconButton, openPart } from "./ui";
 
 type Stop = { id: string; title: string; parts: string[] };
 const SCROLLER = ".page, .settings-content";
@@ -64,6 +64,7 @@ export function SectionNav({ motion, brief = false }: { motion: boolean; /** Onl
     const group = root?.querySelector<HTMLElement>(`[data-section="${CSS.escape(section)}"]`);
     const el = part ? group?.querySelector<HTMLElement>(`[data-part="${CSS.escape(`${section}/${part}`)}"]`) : group;
     if (!root || !el) return;
+    if (part) openPart(el);
     wanted.current = { section, part: part || stop?.parts[0] || "" };
     setAt(wanted.current);
     // In the settings the title of the section stays in view above its parts.

@@ -1,3 +1,4 @@
+import { copyText } from "./clipboard";
 import { useState } from "react";
 import type { Appearance } from "./appearance";
 import { lookText, readLook, type LookFile } from "./lookFile";
@@ -8,7 +9,7 @@ export function ShareLook({ look, onChange }: { look: Appearance; onChange: (nex
   const [pasting, setPasting] = useState(false);
   const [before, setBefore] = useState<Appearance | null>(null);
   const [copied, setCopied] = useState(false);
-  const copy = () => void navigator.clipboard.writeText(lookText(look)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => {});
+  const copy = () => void copyText(lookText(look)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => {});
   return (
     <Group title="Share your look">
       <div className="look-buttons">
