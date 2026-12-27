@@ -69,7 +69,7 @@ def test_old_messages_become_notes_before_the_context_is_full(client, requests):
     assert f"The first {notes['messages']} messages" in last
     assert path_of(client.state(chat))[-1]["usage"].get("left_out") is None
     size = client.call("GET", f"/api/chats/{chat}/size")
-    assert "Notes about earlier messages" in [g["name"] for g in size["groups"]] and size["left_out"] == 0
+    assert "Compaction" in [g["name"] for g in size["groups"]] and size["left_out"] == 0
     assert "40 cm" in json.dumps(client.call("GET", f"/api/chats/{chat}/context")["messages"])
 
 

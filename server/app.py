@@ -31,7 +31,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, models, outbox, project, seen, store, tags, temporary, transfer, undo, users, variables, workspaces
+from . import attachments, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, models, outbox, project, public, seen, store, tags, temporary, transfer, undo, users, variables, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -149,6 +149,7 @@ class Api:
         self.outbox.who = lambda id: self.users.who(id or users.FIRST)
         self.sources.visible = self.pictures_for
         self.links = links.Links(self.db, config, self.users, body_of, self.pictures_for, self.folders_of, self.scrubber, self.tidy)
+        self.links.public = self.public = public.Public(self.links, self.index, self.live, self.asset, config.data_dir)
         self.uploads: dict[str, set[str]] = {}  # The pictures each user brought since the app started. They may not be in a message yet.
         self.seen: dict[tuple[str, str], float] = {}
         self.drafts: Counter[str] = Counter()  # Images that were added to a message which is not sent yet.
@@ -1462,6 +1463,7 @@ def create_app(config: Config) -> Starlette:
         try:
             yield
         finally:
+            await api.public.close()
             await api.describer.close()
             await api.outbox.close()
             await api.agent.shutdown()
@@ -1508,11 +1510,24 @@ class Server(uvicorn.Server):
 
     open_url: str | None = None
     again = False  # Whether it ends to be started again.
+    outside: tuple[Any, int] | None = None  # What is shown at the address of a tunnel the user runs, and the port for it.
+    door: public.Door | None = None
 
     async def startup(self, sockets=None) -> None:
         await super().startup(sockets)
+        if self.started and self.outside:
+            try:
+                self.door = public.Door(*self.outside)
+                await self.door.open()
+            except OSError:
+                print(f"Port {self.outside[1]} for CALHARNESS_OUTSIDE is used by another program, so CalHarness is only here for now.", flush=True)
         if self.started and self.open_url:
             webbrowser.open(self.open_url)
+
+    async def shutdown(self, sockets=None) -> None:
+        if self.door:
+            await self.door.close()
+        await super().shutdown(sockets)
 
 
 def until_closed(server: Server) -> None:
@@ -1553,6 +1568,9 @@ def main() -> None:
         app, host=config.host, port=config.port,
         log_level="warning", timeout_graceful_shutdown=2, server_header=False,
     ))
+    if config.outside:
+        server.outside = (public.Outside(app, config.outside, lambda: app.state.api.users.alone), config.outside_port)
+        print(f"Your own tunnel: https://{config.outside} should lead to http://127.0.0.1:{config.outside_port}", flush=True)
     server.open_url = url if open_browser else None
     if "--child" in sys.argv:
         def restart() -> None:

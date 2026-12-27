@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -28,11 +29,19 @@ def env(key: str, default: str) -> str:
     return os.environ.get(key) or read_env(ROOT / ".env").get(key) or default
 
 
-def port() -> int:
-    given = env("CALHARNESS_PORT", "8765")
+def port(key: str = "CALHARNESS_PORT", default: int = 8765) -> int:
+    given = env(key, str(default))
     if not given.isdigit() or not 0 < int(given) < 65536:
-        raise SystemExit(f"CALHARNESS_PORT must be a number from 1 to 65535, and it is {given!r}. See the .env file.")
+        raise SystemExit(f"{key} must be a number from 1 to 65535, and it is {given!r}. See the .env file.")
     return int(given)
+
+
+def outside() -> str:
+    """The address of a tunnel the user runs, such as chat.example.com. Empty: there is none."""
+    given = env("CALHARNESS_OUTSIDE", "").lower().removeprefix("https://").rstrip("/")
+    if given and not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?", given):
+        raise SystemExit(f"CALHARNESS_OUTSIDE must be an address such as chat.example.com, and it is {given!r}. See the .env file.")
+    return given
 
 
 @dataclass
@@ -42,6 +51,9 @@ class Config:
     port: int = field(default_factory=port)
     # Not configurable on purpose: the server can start programs through MCP.
     host: str = "127.0.0.1"
+    # Everything, through a tunnel the user runs. It gets a port of its own, so that such requests are never taken for local ones. See public.py.
+    outside: str = field(default_factory=outside)
+    outside_port: int = field(default_factory=lambda: port("CALHARNESS_OUTSIDE_PORT", port() + 1))
 
     # LM Studio's folder, for its log and its command. None turns both off.
     lm_home: Path | None = field(default_factory=lm_studio_home)

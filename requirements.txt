@@ -10,3 +10,4 @@ nvidia-ml-py==13.620.70
 regex==2026.12.10
 pypdf==7.4.2
 bcrypt==5.1.0
+pycloudflared==0.3.0

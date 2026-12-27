@@ -63,7 +63,8 @@ Still open:
 - [ ] **Notifications from administrators**: from the admin center, a message to one user or to everyone, such as "CalHarness restarts at six". It shows in the page at once for whoever is here, and for the others at their next visit, until they close it.
   The administrator sees who has read it and can take it back. Plain text, with an optional time after which it is no longer shown; a browser notification only where the user allowed them.
 - [ ] A storage limit for each user, with a note before it is reached. The admin center only shows how much there is.
-- [ ] Links open only on this computer, for the server listens on 127.0.0.1. To send them to others it needs a way in for them, as an option: a listener that serves shared links and nothing else, HTTPS, and a warning.
+- [x] Links for others (27 Dec 2026): a temporary address from Cloudflare for single links, on a listener that gives out nothing else. All of CalHarness through the user's own tunnel, with `CALHARNESS_OUTSIDE`.
+- [ ] CalHarness in the home network: a listener for it, off by default, with signing in. Over plain HTTP passwords can be read on the way, so it needs a certificate or a clear warning.
 - [ ] Left for later: the name of the writer beside a message in a shared chat.
 
 E. - [x] The list of key features of an agent harness, below under "Features of an agent harness".
@@ -343,8 +344,8 @@ For Forge: the title, the prompt, what is kept out, and the ideas as a list. For
 - [ ] The Markdown export uses the same pieces.
 
 ### 8r. Previews of shared links in other programs (asked for on 27 Dec 2026)
-Discord and others show a card for a link: title, a line of text and a picture. They read it from the page itself (`og:title`, `og:description`, `og:image`), with a server of theirs. So it does nothing until links can be opened from outside this computer (7).
-- [ ] With that way in: `/s/{token}` gets these lines from the server, for the page itself is filled in by its script. The title, the first words, and a picture if there is one.
+Discord and others show a card for a link: title, a line of text and a picture. They read it from the page itself (`og:title`, `og:description`, `og:image`), with a server of theirs. That works since links can be opened to the internet for a while (27 Dec 2026).
+- [ ] On that listener `/s/{token}` gets these lines from the server, for the page itself is filled in by its script. The title, the first words, and a picture if there is one.
 - [ ] A link with a password or for signed-in users says only "A shared chat". One that is over says nothing about what it was.
 - [ ] A switch at the link, since the program that shows the card keeps a copy of it.
 
@@ -363,6 +364,7 @@ Today it is mixed. Appearance belongs to each user and some settings can differ 
 - [ ] LM Studio, other providers and access to models are only for administrators, on the server too and not only hidden on the page.
 - [ ] An access list for settings, in the admin center: for each one whether users can change it, only see it, or not see it at all. What is locked says so and by whom. Secrets are never shown to users.
 - [ ] Models: administrators choose which ones of LM Studio and of other providers can be used, and hide or switch off the rest. Later per user or group. The server checks it for every request, also for titles, summaries and judges. A chat with a model that is switched off says so and asks for another.
+- [ ] Names for models (aliases): an administrator writes what one is called, such as "Qwen3.8-27b - Danbooru" for `qwen3.8-27b-heretic-jp-…-i1@q4_k_s`. It stands everywhere in place of the id: picker, replies, monitor, exports, and searching finds both. The id stays in the details and is what LM Studio gets, so chats keep working when a name changes.
 - [ ] Who may load and unload models, since that takes memory from everyone.
 
 ### 8o. More opening cards on the home page (asked for on 26 Dec 2026, low priority)

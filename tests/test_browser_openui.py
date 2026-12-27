@@ -146,7 +146,7 @@ def test_context_panel(page, client):
     expect(part).to_contain_text("Be brief.")
     page.keyboard.press("ArrowDown")
     expect(part).to_contain_text("Date and time:")
-    expect(part.locator("aside")).to_contain_text("Added by CalHarness")
+    expect(part.locator("header")).to_contain_text("Added by CalHarness")
     dialog.locator(".map button").first.hover()
     expect(dialog.locator(".tip")).to_contain_text("App basics")
     page.screenshot(path=SHOTS / "context-panel.png")

@@ -476,7 +476,24 @@ the whole window, below a bar with the chat's name, a way back and a button that
   pictures into it. Its policy allows no connections, except pictures from the web when that is on in the settings.
 - **PDF**: that page printed by Edge, Chrome or Chromium of this computer without a window, with a profile of its own. At `#print` all is unfolded and light.
   No frames are drawn there, so `copy.tsx` brings a `ResizeObserver` of its own for it: without one, charts have no width.
-- The server still listens on 127.0.0.1 only, so links open only on this computer.
+- The server listens on 127.0.0.1 only, so links open only on this computer, unless one is opened to the internet (below).
+
+### Ways in from outside
+`server/public.py`. All of a tunnel's requests come from 127.0.0.1, and what they say about themselves can be made up. So **a request is known by the listener it came in at**, and each way in has a listener of its own:
+
+| Way in | Listener | What it gives |
+|---|---|---|
+| This computer | `127.0.0.1:8765`, Host `127.0.0.1` or `localhost` | everything |
+| Temporary address of Cloudflare | a free port, only while a link is open to the internet | the routes of shared links, and only for links whose owner opened them |
+| A tunnel the user runs | `127.0.0.1:8766`, only with `CALHARNESS_OUTSIDE` in `.env` | everything, after signing in |
+| Other computers of the home network | none | nothing yet, see TODO 7D |
+
+- **The temporary one** is a Starlette app of its own (`Public.app`) without the routes of CalHarness, so there is nothing to forbid. It drops who is signed in: the listener is started by a request of the owner,
+  and asyncio would hand their name on to everything that comes in there. One tunnel serves all opened links. It ends with the last one, with CalHarness, or by itself, and nothing of it is stored. Opening one takes the right to use the computer.
+- `pycloudflared` only fetches the program, from Cloudflare's releases on GitHub (the newest, and without a checksum); one that is installed already is used instead. We start it ourselves, since the package neither reads on after the start, so the program stands still
+  once the pipe is full, nor waits with a limit. It gets an empty `--config` and no `TUNNEL_…` variables, or it would take those of a tunnel the user runs. On Windows it is tied to CalHarness, so it also ends with a crash.
+- **The user's own**: `Outside` marks the request, and `LocalOnly` then wants that Host and `https` as Origin. While nobody has to sign in, everything is refused. Cookies get `Secure`. The address is only in `.env`, so nobody can open this way from the page.
+- A request with Cloudflare's headers at the ordinary port is refused. So a tunnel that leads to the wrong port gives nothing, even if it rewrites the Host.
 
 ## Files and commands
 

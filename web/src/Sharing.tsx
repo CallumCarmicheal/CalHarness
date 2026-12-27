@@ -5,7 +5,7 @@ import type { Shown } from "./SharedPage";
 import { Choice, Confirm, CopyButton, Dialog, Field, Group, IconButton, Switch, type ConfirmRequest } from "./ui";
 import { People, useMe } from "./Users";
 
-export type Link = { token: string; kind: "chat" | "file"; target: string; name: string; access: "open" | "login" | "password"; options: Shown; messages: number; created_at: number; updated_at: number; expires_at: number | null; over: boolean };
+export type Link = { token: string; kind: "chat" | "file"; target: string; name: string; access: "open" | "login" | "password"; options: Shown; messages: number; created_at: number; updated_at: number; expires_at: number | null; over: boolean; /** Its address for the whole internet, while there is one. */ public: string | null };
 type Kind = "workspace" | "folder" | "chat" | "file";
 
 const ACCESS = { open: "Anyone with the link", login: "Signed-in users", password: "With a password" };
@@ -52,13 +52,24 @@ export function ShareDialog({ kind, id, name, onClose }: { kind: Kind; id: strin
 function LinkRow({ link: l, onChange, onError, named = false }: { link: Link; onChange: (links: Link[]) => void; onError: (text: string) => void; /** Says what it is to. */ named?: boolean }) {
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const { computer } = useMe();
+  const publish = (on: boolean) => { setOpening(on); act(api<{ links: Link[] }>("POST", `/links/${l.token}/public`, { on }).finally(() => setOpening(false))); };
   const act = (work: Promise<{ links: Link[] }>) => { setBusy(true); void work.then((r) => onChange(r.links), (e: Error) => onError(e.message)).finally(() => setBusy(false)); };
   const facts = [ACCESS[l.access], ...(l.kind === "chat" ? [`${l.messages} message${l.messages === 1 ? "" : "s"} as of ${day(l.updated_at)}`] : []), l.over ? "Over" : l.expires_at ? `Until ${day(l.expires_at)}` : ""].filter(Boolean);
   return (
     <li className={l.over ? "over" : ""}>
       <Icon name={l.access === "open" ? "link" : l.access === "login" ? "user" : "lock"} size={16} />
-      <span>{named && <b>{l.name ?? "Deleted"}</b>}<a href={addressOf(l)} target="_blank" rel="noreferrer">{addressOf(l)}</a><small>{facts.join(", ")}</small></span>
+      <span>{named && <b>{l.name ?? "Deleted"}</b>}<a href={addressOf(l)} target="_blank" rel="noreferrer">{addressOf(l)}</a><small>{facts.join(", ")}</small>
+        {opening && <small role="status">Opening a way in through Cloudflare. The first time takes a minute…</small>}
+        {l.public && <span className="public-link"><Icon name="globe" size={14} /><a href={l.public} target="_blank" rel="noreferrer">{l.public.replace("https://", "")}</a><CopyButton label="Copy the public address" text={() => l.public!} /><button type="button" disabled={busy} onClick={() => publish(false)}>Stop</button></span>}
+      </span>
       <CopyButton label="Copy the link" text={() => addressOf(l)} />
+      {computer && l.access !== "login" && !l.over && !l.public && <IconButton icon="globe" size={15} label="Open it to the internet for a while" disabled={busy} onClick={() => setConfirm({
+        title: "Open this link to the internet?", action: "Open it",
+        text: `${l.access === "password" ? "Whoever has the address and the password can read it from anywhere." : "Whoever has the address can read it from anywhere, without a password."} Only this link can be reached, not CalHarness itself. It goes through Cloudflare, with an address that ends when you stop it or CalHarness closes. The first time, Cloudflare's program for it is downloaded (about 60 MB).`,
+        run: () => publish(true),
+      })} />}
       {l.kind === "chat" && <IconButton icon="retry" size={15} label="Update it to the chat as it is now" disabled={busy} onClick={() => act(api("PATCH", `/links/${l.token}`, { update: true }))} />}
       <IconButton icon="trash" size={15} label="Take the link back" disabled={busy} onClick={() => setConfirm({ title: "Take this link back?", action: "Take back", text: "It stops working at once, for everyone who has it.", run: () => act(api("DELETE", `/links/${l.token}`)) })} />
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}
@@ -95,7 +106,7 @@ function Links({ kind, id }: { kind: "chat" | "file"; id: string }) {
       {access === "password" && <Field label="Password of the link" hint="At least 4 characters. Only a bcrypt hash is kept, so it cannot be looked up later."><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
       {kind === "chat" && <WhatToShow value={shown} onChange={setShown} />}
       <Field label="It stops working"><select value={days} onChange={(e) => setDays(e.target.value)}>{Object.entries(DAYS).sort(([a], [b]) => Number(a) - Number(b)).map(([n, text]) => <option key={n} value={n}>{text}</option>)}</select></Field>
-      <p className="hint">{kind === "chat" ? "The link shows the chat as it is now. What you write later is only shown once you update the link." : "The link shows the file as it is at that time, also after changes."} CalHarness answers only on this computer, so the link opens only here.</p>
+      <p className="hint">{kind === "chat" ? "The link shows the chat as it is now. What you write later is only shown once you update the link." : "The link shows the file as it is at that time, also after changes."} It opens on this computer. To send it to others, press the globe beside the link once it is made.</p>
       {error && <p className="outcome error" role="alert">{error}</p>}
       <footer>{made && <span className="hint" role="status">{made}</span>}<button type="submit" className="primary" disabled={access === "password" && password.length < 4}>Make a link</button></footer>
     </form>

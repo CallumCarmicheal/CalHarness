@@ -8,6 +8,7 @@ from .fake_mcp import png
 from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say  # noqa: F401
 from .test_browser_live import CLOCK, show
 from .test_links import PARTS, change
+from .test_public import HOST, app, cloudflared, outside  # noqa: F401
 from .test_users import visitor
 
 BLOCK = 'root = Card([title, chart])\ntitle = CardHeader("Lamps", "By height")\nchart = BarChart(["Red", "Blue"], [Series("cm", [40, 25])])'
@@ -138,3 +139,45 @@ def test_a_live_view_in_the_panel_and_in_a_tab(page, client):
     tab.reload()
     with tab.expect_event("close"):
         tab.get_by_role("button", name="Go back to chat").click()
+
+
+def test_a_link_for_the_whole_internet(page, client, app, cloudflared, tmp_path):  # noqa: F811
+    """The page works with only what the listener for shared links gives out."""
+    chat = prepared(page, client, tmp_path, f"Here:\n\n```openui\n{BLOCK}\n```\n\n{CLOCK}")
+    page.set_viewport_size({"width": 1400, "height": 1000})
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.get_by_role("button", name="Share this chat").click()
+    box = page.get_by_role("dialog", name="Share “The lamps”")
+    box.get_by_role("button", name="Make a link").click()
+    box.get_by_role("button", name="Open it to the internet for a while").click()
+    ask = page.get_by_role("dialog", name="Open this link to the internet?")
+    expect(ask).to_contain_text("without a password")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "public-ask.png")
+    ask.get_by_role("button", name="Open it").click()
+    expect(box.locator(".public-link a")).to_contain_text(HOST)
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "public-link.png")
+    address = box.locator(".public-link a").get_attribute("href")
+
+    web, asked = outside(app), []
+
+    def through(route):
+        request = route.request
+        asked.append(request.url.removeprefix(f"https://{HOST}"))
+        answer = web.request(request.method, asked[-1], content=request.post_data, headers={k: v for k, v in request.headers.items() if k in ("origin", "content-type", "accept")})
+        route.fulfill(status=answer.status_code, body=answer.content, headers={k: v for k, v in answer.headers.items() if k not in ("content-encoding", "content-length", "transfer-encoding")})
+
+    page.route(f"https://{HOST}/**", through)
+    page.goto(address)
+    looks_right(page)
+    page.screenshot(path=SHOTS / "public-page.png")
+    assert not [a for a in asked if a.startswith("/api/") and not a.startswith("/api/s/")], asked
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.get_by_role("button", name="Share this chat").click()
+    box.locator(".public-link").get_by_role("button", name="Stop").click()
+    expect(box.locator(".public-link")).to_have_count(0)
+    assert not app.state.api.public.door
+    web.close()
+    assert all(HOST in url for url in page.outside)
+    page.outside.clear()  # Answered here. Nothing went out.

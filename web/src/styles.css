@@ -1902,6 +1902,10 @@ input.shade::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px;
 .links li > span { flex: 1; display: grid; min-width: 0; }
 .links a, .links b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .links a { color: var(--accent); }
+.links .public-link { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 4px; font-size: var(--small); }
+.links .public-link > svg { flex: none; color: var(--accent); }
+.links .public-link > a { flex: 0 1 auto; }
+.links .public-link > button { flex: none; }
 .links b { font-weight: 500; }
 .links small { color: var(--muted); }
 .links .over { opacity: 0.6; }

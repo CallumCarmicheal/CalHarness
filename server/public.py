@@ -1,0 +1,330 @@
+"""Doors to CalHarness besides the one on this computer. Each is a listener of its own on 127.0.0.1, so a request is known by where it came in.
+What a request says about itself (Host, X-Forwarded-For, Cf-…) can be made up, and everything from a tunnel seems to come from this computer.
+
+- `Public`: a temporary address from Cloudflare for single shared links. Its listener has routes for those links and nothing else.
+- `Outside`: all of CalHarness, for a tunnel the user runs. Off unless CALHARNESS_OUTSIDE names its address."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import uvicorn
+from starlette.applications import Starlette
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from . import store, users
+
+log = logging.getLogger(__name__)
+ADDRESS = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+WAIT = 45  # Seconds until Cloudflare has to have given an address. Without the time of the download.
+LOOK_AGAIN = 60  # How often it is checked whether the links are still there.
+
+
+class NotOpen(HTTPException):
+    def __init__(self, text: str):
+        super().__init__(502, text)
+
+
+class Door(uvicorn.Server):
+    """Another listener in the same program."""
+
+    def __init__(self, app: ASGIApp, port: int = 0):
+        super().__init__(uvicorn.Config(app, log_level="warning", lifespan="off", server_header=False, proxy_headers=False, limit_concurrency=200, timeout_graceful_shutdown=1))
+        self.socket = socket.socket()
+        try:
+            self.socket.bind(("127.0.0.1", port))
+        except OSError:
+            self.socket.close()
+            raise
+        self.port: int = self.socket.getsockname()[1]
+        self.task: asyncio.Task | None = None
+
+    def capture_signals(self):
+        return contextlib.nullcontext()  # Ctrl+C belongs to the main one.
+
+    async def open(self) -> None:
+        self.task = asyncio.create_task(self.serve([self.socket]))
+        while not self.started and not self.task.done():
+            await asyncio.sleep(0.01)
+
+    async def close(self) -> None:
+        self.should_exit = True
+        if self.task:
+            await asyncio.gather(self.task, return_exceptions=True)
+        self.socket.close()
+
+
+def _headers(headers: MutableHeaders) -> None:
+    headers["X-Content-Type-Options"] = "nosniff"
+    headers["Referrer-Policy"] = "no-referrer"
+    headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+
+
+class OnlyShared:
+    """For the listener of shared links. Nobody is signed in there, whatever cookies they send."""
+
+    def __init__(self, app: ASGIApp, host: Callable[[], str]):
+        self.app, self.host = app, host
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "websocket":
+            return await send({"type": "websocket.close", "code": 1008})
+        if scope["type"] != "http":
+            return
+        headers, host = Headers(scope=scope), self.host()
+        problem = 0
+        if not host or headers.get("host", "").lower() != host:
+            problem = 421
+        elif scope["method"] not in ("GET", "HEAD") and (headers.get("origin", "").lower() != f"https://{host}" or headers.get("content-type", "").split(";")[0].strip().lower() != "application/json"):
+            problem = 403
+
+        async def guarded(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                out = MutableHeaders(scope=message)
+                _headers(out)
+                out["X-Robots-Tag"] = "noindex, nofollow"
+                _secure(out)
+            await send(message)
+
+        with users.acting(None):  # The listener was started by a request of its owner, whose name must not stay on what comes in here.
+            await (JSONResponse({"error": "Not here"}, status_code=problem) if problem else self.app)(scope, receive, guarded)
+
+
+def _secure(headers: MutableHeaders) -> None:
+    """Cookies that were given over HTTPS are only sent over HTTPS."""
+    given = headers.getlist("set-cookie")
+    if given:
+        del headers["set-cookie"]
+        for cookie in given:
+            headers.append("set-cookie", cookie if "secure" in cookie.lower().split("; ") else f"{cookie}; Secure")
+
+
+class Outside:
+    """All of CalHarness, for the address of a tunnel the user runs. Everyone has to sign in there."""
+
+    def __init__(self, app: ASGIApp, host: str, alone: Callable[[], bool]):
+        self.app, self.host, self.alone = app, host, alone
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and self.alone():
+            text = "CalHarness has no password yet, so it is not shown here. Open it on its own computer and give your account a password first."
+            return await JSONResponse({"error": text}, status_code=403)(scope, receive, send)
+
+        async def guarded(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                _secure(MutableHeaders(scope=message))
+            await send(message)
+
+        await self.app({**scope, "calharness.outside": self.host}, receive, guarded)
+
+
+def program() -> str | None:
+    """cloudflared, if it is on this computer: the user's own, or what was fetched earlier."""
+    if found := shutil.which("cloudflared"):
+        return found
+    try:
+        from pycloudflared.util import get_info
+        path = get_info().executable
+    except (ImportError, RuntimeError):
+        return None
+    return path if os.path.isfile(f"{path}.whole") else None  # Without it the download was cut off.
+
+
+def fetch() -> str:
+    """From Cloudflare's own releases on GitHub, about 60 MB."""
+    try:
+        from pycloudflared import util
+        info = util.get_info()
+    except ImportError:
+        raise NotOpen("The package pycloudflared is missing. Start CalHarness with start.bat, or install cloudflared yourself.")
+    except RuntimeError as error:
+        raise NotOpen(f"There is no cloudflared for this computer: {error}")
+    try:
+        path = util.download(info)
+        Path(f"{path}.whole").touch()
+        return path
+    except OSError as error:
+        raise NotOpen(f"cloudflared could not be fetched from GitHub: {error}")
+
+
+def tied(pid: int):
+    """Lets a program end with this one on Windows, also when this one crashes. The tunnel must not lead to whatever gets the port next. Keep what comes back."""
+    if sys.platform != "win32":
+        return None
+    import win32api
+    import win32con
+    import win32job
+    job = win32job.CreateJobObject(None, "")
+    limits = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
+    limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, limits)
+    process = win32api.OpenProcess(win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE, False, pid)
+    win32job.AssignProcessToJobObject(job, process)
+    return job
+
+
+class Public:
+    """The temporary address. One tunnel for all links that are open to the outside, and only those can be reached through it.
+    Nothing of it is kept: once CalHarness ends, so do the addresses."""
+
+    def __init__(self, links, page, live, asset, data_dir: Path):
+        self.links, self.data_dir = links, data_dir
+        self.tokens: set[str] = set()
+        self.host = ""
+        self.lock = asyncio.Lock()
+        self.door: Door | None = None
+        self.process: asyncio.subprocess.Process | None = None
+        self.tasks: list[asyncio.Task] = []
+        self.job = None
+        self.command: Callable[[], list[str]] | None = None  # Another program in the tests.
+
+        def of(work, *methods: str) -> Callable:
+            async def handle(request: Request) -> Response:
+                if request.path_params["token"] not in self.tokens:
+                    raise store.NotFound("There is nothing at this address. The link may have been taken back, or its time is over.")
+                return await work(request)
+            return handle
+
+        async def failed(request: Request, error: Exception) -> Response:
+            status = error.status_code if isinstance(error, HTTPException) else 404 if isinstance(error, store.NotFound) else 403 if isinstance(error, users.Forbidden) else 400
+            return JSONResponse({"error": error.detail if isinstance(error, HTTPException) else str(error)}, status_code=status)
+
+        at = "/api/s/{token}"
+        inner = Starlette(routes=[
+            Route("/s/{token}", of(page)), Route("/assets/{path:path}", self._assets(asset)), Route("/icon.svg", self._icon(asset)), Route("/live", live),  # The empty frame for what the model drew itself.
+            Route(at, of(links.show)), Route(at, of(links.enter), methods=["POST"]),
+            Route(f"{at}/media/{{name}}", of(links.media)), Route(f"{at}/picture/{{at}}", of(links.picture)), Route(f"{at}/file", of(links.download)),
+        ], exception_handlers={store.NotFound: failed, store.Invalid: failed, users.Forbidden: failed, HTTPException: failed}, max_body_size=10_000)
+        self.app = OnlyShared(inner, lambda: self.host)
+
+    @staticmethod
+    def _assets(asset) -> Callable:
+        async def handle(request: Request) -> Response:
+            if not re.fullmatch(r"[\w-]+(\.[\w-]+)+", request.path_params["path"]):  # A name, and nothing that leads elsewhere.
+                raise HTTPException(404, "Not found")
+            request.path_params["path"] = f"assets/{request.path_params['path']}"
+            return await asset(request)
+        return handle
+
+    @staticmethod
+    def _icon(asset) -> Callable:
+        async def handle(request: Request) -> Response:
+            request.path_params["path"] = "icon.svg"
+            return await asset(request)
+        return handle
+
+    def address(self, token: str) -> str | None:
+        return f"https://{self.host}/s/{token}" if self.host and token in self.tokens else None
+
+    async def add(self, token: str) -> None:
+        async with self.lock:
+            if not self.host:
+                await self._start()
+            self.tokens.add(token)
+
+    async def remove(self, token: str) -> None:
+        async with self.lock:
+            self.tokens.discard(token)
+            if not self.tokens:
+                await self._stop()
+
+    async def close(self) -> None:
+        async with self.lock:
+            await self._stop()
+
+    async def _start(self) -> None:
+        await self._stop()
+        command = self.command() if self.command else [program() or await asyncio.to_thread(fetch)]
+        # An empty one of our own: with the settings of a tunnel the user runs, cloudflared would not give a temporary address, or serve theirs.
+        empty = self.data_dir / "cloudflared-empty.yml"
+        empty.write_text("# Empty on purpose, see server/public.py.\n{}\n", "utf-8")
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("TUNNEL_", "NO_AUTOUPDATE"))}
+        more = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+        try:
+            self.door = Door(self.app)
+            await self.door.open()
+            self.process = process = await asyncio.create_subprocess_exec(
+                *command, "tunnel", "--config", str(empty), "--no-autoupdate", "--url", f"http://127.0.0.1:{self.door.port}",
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env, **more)
+            self.job = tied(process.pid)
+            known: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+            self.tasks = [asyncio.create_task(self._read(process, known)), asyncio.create_task(self._watch())]
+            self.host = (await asyncio.wait_for(known, WAIT)).removeprefix("https://")
+        except BaseException as error:
+            await self._stop()
+            if isinstance(error, TimeoutError):
+                raise NotOpen("Cloudflare gave no address in time. Try it again in a moment.")
+            if isinstance(error, OSError):
+                raise NotOpen(f"cloudflared could not be started: {error}")
+            raise
+
+    async def _read(self, process: asyncio.subprocess.Process, known: asyncio.Future[str]) -> None:
+        """Reads to the end, or cloudflared would stop once nobody takes what it writes."""
+        address, last = "", ""
+        while line := await self._line(process):
+            if not address and (found := ADDRESS.search(line)):
+                address = found[0]
+                asyncio.get_running_loop().call_later(10, lambda: known.done() or known.set_result(address))  # If it says it in other words than below.
+            if " ERR " in line:
+                last = line.split(" ERR ", 1)[1].strip()[:300]
+            if address and "Registered tunnel connection" in line and not known.done():
+                known.set_result(address)
+        await process.wait()
+        if not known.done():
+            known.set_exception(NotOpen("Cloudflare opened no tunnel" + (f": {last}" if last else ".")))
+        elif self.process is process:  # It ended by itself, so the addresses are dead.
+            log.warning("The tunnel to Cloudflare ended. Shared links are not reachable from outside any more. %s", last)
+            self.host = ""
+            self.tokens.clear()
+
+    @staticmethod
+    async def _line(process: asyncio.subprocess.Process) -> str:
+        try:
+            return (await process.stderr.readline()).decode("utf-8", "replace")
+        except ValueError:
+            return "\n"  # Longer than the buffer.
+
+    async def _watch(self) -> None:
+        """Ends the tunnel once no link needs it, such as when their time is over."""
+        while True:
+            await asyncio.sleep(LOOK_AGAIN)
+            for token in [*self.tokens]:
+                try:
+                    await self.links._there(token)
+                except store.NotFound:
+                    self.tokens.discard(token)
+            if self.host and not self.tokens and not self.lock.locked():
+                asyncio.create_task(self.close())
+                return
+
+    async def _stop(self) -> None:
+        process, door, tasks, self.process, self.door, self.tasks, self.host = self.process, self.door, self.tasks, None, None, [], ""
+        self.tokens.clear()
+        if process and process.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                process.terminate()
+            try:
+                await asyncio.wait_for(process.wait(), 5)
+            except TimeoutError:
+                process.kill()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if door:
+            await door.close()

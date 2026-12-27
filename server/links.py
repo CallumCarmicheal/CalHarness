@@ -31,6 +31,7 @@ class Links:
     def __init__(self, db, config, people: users.Users, body_of: Callable[[Request], Awaitable[dict[str, Any]]], pictures_for, folders_of, scrubber, tidy):
         self.db, self.config, self.users, self.body_of = db, config, people, body_of
         self.pictures_for, self.folders_of, self.scrubber, self.tidy = pictures_for, folders_of, scrubber, tidy
+        self.public = None  # The temporary addresses, see public.py. Set by the app.
         self.opened: dict[str, set[str]] = {}  # Link -> what the cookies of those hold who gave its password.
 
     # --- what is shown ---
@@ -99,7 +100,7 @@ class Links:
         rows = c.execute("SELECT l.*, coalesce(ch.title, i.path) AS name FROM links l LEFT JOIN chats ch ON l.kind = 'chat' AND ch.id = l.target"
                          " LEFT JOIN library_items i ON l.kind = 'file' AND i.id = l.target AND i.deleted_at IS NULL"
                          " WHERE l.user_id = ?1 AND (?2 IS NULL OR l.kind = ?2 AND l.target = ?3) ORDER BY l.created_at DESC", (who.id, kind, target))
-        return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at", "name")}, "options": json.loads(r["options"]),
+        return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at", "name")}, "public": self.public.address(r["token"]), "options": json.loads(r["options"]),
                  "over": bool(r["expires_at"] and r["expires_at"] < store.now()), "messages": len(json.loads(r["data"])["messages"]) if r["data"] else 0} for r in rows]
 
     async def list(self, request: Request) -> Response:
@@ -153,6 +154,8 @@ class Links:
             fields |= {"options": json.dumps(options), "data": json.dumps(await self.copy(row["target"], options), ensure_ascii=False), "updated_at": store.now()}
         async with self.tidy(names=media.names_in(row["data"] or "")):
             await self.db.run(lambda c: c.execute(f"UPDATE links SET {', '.join(f'{k} = ?' for k in fields)} WHERE token = ?", (*fields.values(), row["token"])) and None)
+        if fields["access"] == "login":
+            await self.public.remove(row["token"])
         if "password" in fields:  # Whoever knew the old one is asked again.
             self.opened.pop(row["token"], None)
         return JSONResponse({"links": await self.db.run(self._listed, who, row["kind"], row["target"])})
@@ -162,6 +165,21 @@ class Links:
         async with self.tidy(names=media.names_in(row["data"] or "")):
             await self.db.run(lambda c: c.execute("DELETE FROM links WHERE token = ?", (row["token"],)) and None)
         self.opened.pop(row["token"], None)
+        await self.public.remove(row["token"])
+        return JSONResponse({"links": await self.db.run(self._listed, users.current(), row["kind"], row["target"])})
+
+    async def publish(self, request: Request) -> Response:
+        """Gives one link a temporary address that opens from anywhere, or takes that away."""
+        row, body = await self._own(request), await self.body_of(request)
+        if type(body.get("on")) is not bool:
+            raise Invalid("on is true or false")
+        if body["on"]:
+            if row["access"] == "login":
+                raise Invalid("Nobody can sign in at the temporary address. Make a link for anyone, or one with a password.")
+            await self._there(row["token"])
+            await self.public.add(row["token"])
+        else:
+            await self.public.remove(row["token"])
         return JSONResponse({"links": await self.db.run(self._listed, users.current(), row["kind"], row["target"])})
 
     # --- for whoever has the address ---
@@ -262,6 +280,7 @@ class Links:
         return [
             Route("/api/links", self.list), Route("/api/links", self.add, methods=["POST"]),
             Route("/api/links/{token}", self.change, methods=["PATCH"]), Route("/api/links/{token}", self.remove, methods=["DELETE"]),
+            Route("/api/links/{token}/public", self.publish, methods=["POST"]),
             Route("/api/chats/{id}/copy.{kind}", self.file, methods=["POST"]),
             Route("/api/s/{token}", self.show), Route("/api/s/{token}", self.enter, methods=["POST"]),
             Route("/api/s/{token}/media/{name}", self.media), Route("/api/s/{token}/picture/{at}", self.picture), Route("/api/s/{token}/file", self.download),

@@ -44,6 +44,13 @@ def test_shorten_read_edit_and_take_back(page, client):
     page.set_viewport_size({"width": 1600, "height": 900})
     expect(page.get_by_role("button", name="Hide chats")).to_be_visible()
     expect(page.get_by_role("complementary", name="Session")).to_be_visible()
+    page.get_by_role("button", name="What the model sees").click()
+    sees = page.get_by_role("dialog", name="What the model sees")
+    sees.get_by_role("group", name="Show only one kind").get_by_role("button", name="Compaction").click()
+    expect(sees.locator("[data-piece]")).to_have_count(1)
+    expect(sees.get_by_role("region", name="Compaction notes")).to_contain_text("The lamp is **blue**.")
+    page.screenshot(path=SHOTS / "context-compaction.png")
+    page.keyboard.press("Escape")
     line.get_by_role("button", name="Send the messages again").click()
     expect(line).to_have_count(0)
 

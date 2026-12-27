@@ -149,3 +149,6 @@
 - [x] A default preset for new images and one for edits, a description at each preset, and a tool with which the model looks up what they are for. What the model is told about writing prompts depends on the models of the presets (27 Dec 2026).
 - [x] Compaction notes are in every export (27 Dec 2026): Markdown, HTML, PDF and shared links show where the chat was compacted, with a switch to leave them out. The JSON file had them already.
 - [x] The first workspace of a new account is called "Home" (27 Dec 2026).
+- [x] A shared link can be opened to the internet for a while, with a temporary address from Cloudflare. Only that link can be reached (27 Dec 2026).
+- [x] All of CalHarness through a tunnel of your own, with signing in, when `.env` names its address (27 Dec 2026).
+- [x] "What the model sees" has kinds of their own, with their own colours, for compaction notes and for what CalHarness adds (27 Dec 2026).

@@ -25,6 +25,27 @@ function Sent({ text }: { text: string }) {
   return parts.map((part, i) => (i % 2 ? <aside key={i}><small>Added by CalHarness</small><pre>{part}</pre></aside> : part.trim() && <pre key={i}>{part}</pre>));
 }
 
+/** What CalHarness put in front of a message, by its first words. */
+const kindOf = (text: string): [name: string, group: string] => /^The first \d+ messages of this chat were replaced by notes/.test(text) ? ["Compaction notes", "Compaction"]
+  : /^(The user pinned the following|Message \d+, pinned\.)/.test(text) ? ["Pinned messages", "Pinned messages"] : ["Added by CalHarness", "System"];
+
+/** A message of the user, with each block that CalHarness added as a part of its own. */
+function userPieces(m: SentMessage, tools: Map<string, string>): Piece[] {
+  const parts: SentPart[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
+  const added: string[] = [];
+  const rest = parts.map((p) => (p.type === "text" ? { ...p, text: p.text.replace(CONTEXT, (_, inner: string) => { added.push(inner); return ""; }) } : p)).filter((p) => p.type !== "text" || p.text.trim());
+  if (!added.length) return [messagePiece(m, tools)];
+  // Pictures are worth 1000 tokens for the server, about 4000 letters.
+  const size = (p: SentPart) => (p.type === "text" ? p.text.length : 4000);
+  const all = added.reduce((n, t) => n + t.length, 0) + rest.reduce((n, p) => n + size(p), 0) || 1;
+  const pieces = added.map((text): Piece => {
+    const [name, group] = kindOf(text);
+    return { name, group, fixed: false, tokens: Math.round((m.tokens * text.length) / all), preview: text.slice(0, 160), body: <pre>{text}</pre>, raw: `<context>\n${text}\n</context>` };
+  });
+  const tokens = Math.max(0, m.tokens - pieces.reduce((n, p) => n + p.tokens, 0));
+  return rest.length ? [...pieces, messagePiece({ ...m, content: rest, tokens }, tools)] : pieces;
+}
+
 function messagePiece(m: SentMessage, tools: Map<string, string>): Piece {
   const parts: SentPart[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
   const text = parts.map((p) => (p.type === "text" ? p.text : "")).join("\n");
@@ -53,7 +74,7 @@ function piecesOf(seen: ChatContext): Piece[] {
       name: t.function.name, group: "Tools", fixed: true, tokens, preview: t.function.description ?? "", raw: JSON.stringify(t, null, 2),
       body: <>{t.function.description && <pre>{t.function.description}</pre>}<aside><small>Definition</small><pre>{JSON.stringify(t.function, null, 2)}</pre></aside></>,
     })),
-    ...seen.messages.map((m) => messagePiece(m, tools)),
+    ...seen.messages.flatMap((m) => (m.role === "user" ? userPieces(m, tools) : [messagePiece(m, tools)])),
   ];
 }
 

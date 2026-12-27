@@ -2,10 +2,13 @@ import type { ChatSize, LiveSize } from "./types";
 
 const TONES = ["var(--accent)", "var(--f)", "var(--n)", "var(--t)", "var(--s)", "var(--k)"];
 /** Each group keeps its colour, whichever others are there. */
-const NAMES = ["Your messages", "Replies", "Tool calls and results", "Tools", "Files", "Images", "Visual instructions", "Your system prompt", "App instructions", "Plugins", "Notes from tool servers", "Draft", "Notes about earlier messages", "Thoughts", "Pinned messages"];
+const NAMES = ["Your messages", "Replies", "Tool calls and results", "Tools", "Files", "Images", "Visual instructions", "Your system prompt", "App instructions", "Plugins", "Notes from tool servers", "Draft", "", "Thoughts", "Pinned messages"];
 const NEW = "New in this reply";
+/** What CalHarness itself puts into the chat stands out from what was said in it. */
+const OWN: Record<string, string> = { Compaction: "#d6409f", System: "#7c8a9e" };
 export const tone = (name: string) => {
   if (name === NEW) return "var(--text)";
+  if (OWN[name]) return OWN[name];
   const at = Math.max(0, NAMES.indexOf(name));
   return `color-mix(in oklab, ${TONES[at % TONES.length]} ${[100, 55, 30][Math.floor(at / TONES.length)]}%, var(--bg))`;
 };

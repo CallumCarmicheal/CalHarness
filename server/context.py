@@ -253,7 +253,7 @@ def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], t
             elif kind == "reasoning" and thoughts:
                 add("Thoughts", estimate_tokens(part["text"]))
             elif kind == "context":
-                add("Notes about earlier messages" if part.get("notes") else "Pinned messages" if part.get("pins") else "Your messages", estimate_tokens(part["text"]))
+                add("Compaction" if part.get("notes") else "Pinned messages" if part.get("pins") else "System", estimate_tokens(part["text"]))
             elif kind == "file":
                 add("Files", estimate_tokens(part["text"]))
             elif kind == "image":
@@ -263,7 +263,7 @@ def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], t
                 add("Images", IMAGE_TOKENS * len(part.get("images", [])))
         add("Images", IMAGE_TOKENS * sum(len(e["images"]) for e in message.get("extras") or [] if e.get("shared", True) and not e.get("attached")))
     order = ["Your system prompt", "App instructions", "Visual instructions", "Plugins", "Tools", "Notes from tool servers",
-             "Pinned messages", "Notes about earlier messages", "Your messages", "Replies", "Thoughts", "Tool calls and results", "Files", "Images"]
+             "Compaction", "Pinned messages", "System", "Your messages", "Replies", "Thoughts", "Tool calls and results", "Files", "Images"]
     factor = total / (sum(amounts.values()) or 1)
     return [{"name": name, "tokens": round(amounts[name] * factor)} for name in order if name in amounts]
 

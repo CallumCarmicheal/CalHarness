@@ -42,14 +42,17 @@ class LocalOnly:
         self.run = secrets.token_hex(6)  # A page that sees another one was loaded before a restart.
         self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
-    def _problem(self, method: str, headers: Headers) -> tuple[int, str] | None:
+    def _problem(self, method: str, headers: Headers, outside: str = "") -> tuple[int, str] | None:
+        """`outside` is set by the listener for the user's own tunnel, and by nothing a request says. See public.py."""
         host = headers.get("host", "").lower()
-        if host not in self.hosts:
+        if host not in ({outside} if outside else self.hosts):
             return 421, "Unexpected Host header"
+        if not outside and ("cf-connecting-ip" in headers or "cf-ray" in headers):  # A tunnel that leads to the wrong port would open everything without signing in.
+            return 421, "This port is only for this computer. Set CALHARNESS_OUTSIDE in the .env file and lead your tunnel to the port it names."
         if headers.get("sec-fetch-site") == "cross-site" and headers.get("sec-fetch-mode") != "navigate":
             return 403, "Cross-site request refused"
         if method not in ("GET", "HEAD"):
-            if headers.get("origin", "").lower() != f"http://{host}":
+            if headers.get("origin", "").lower() != f"{'https' if outside else 'http'}://{host}":
                 return 403, "Cross-origin request refused"
             if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
                 return 415, "Send application/json"
@@ -62,7 +65,7 @@ class LocalOnly:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        problem = self._problem(scope["method"], Headers(scope=scope))
+        problem = self._problem(scope["method"], Headers(scope=scope), scope.get("calharness.outside", ""))
         if problem:
             await JSONResponse({"error": problem[1]}, status_code=problem[0])(scope, receive, send)
             return
