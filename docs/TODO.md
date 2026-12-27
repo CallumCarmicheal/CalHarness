@@ -402,6 +402,43 @@ Today there are always the same few, such as "Look through my pictures" and "Dra
 - [ ] Some for things that are planned, each marked with what it waits for, so it shows up by itself once that is built: memories (8c), web tools (8f), tasks (8m), the JavaScript tool (9).
 - [ ] A press puts the message into the box or sends it, as today.
 
+### 8x. A plan the user can change, and goals (asked for on 27 Dec 2026, the next thing after Strata)
+Today the model alone writes the plan (`server/plan.py`), the user only sees it (`PlanBar.tsx`), and work ends with the turn.
+
+**How others do it** (looked up on 27 Dec 2026):
+
+| Program | Plan | Goal | Who says it is reached |
+|---|---|---|---|
+| OpenCode | A list of its own for the model | None built in; plugins add `/goal` | `opencode-goal`: the model itself, with a tool. `@beremaran/opencode-goal`: a second model in a session of its own |
+| Codex | | `/goal`, with `pause`, `edit`, `resume`, `clear`. One for each chat | The model, which has to show the evidence |
+| Claude Code | | `/goal`. One for each session, up to 4,000 characters | A small second model after every turn: not yet, reached, or impossible, with a reason that the next turn gets |
+| Qwen Code | | `/goal`, with the same commands and limits for turns and time | **Both**: the model proposes "done" or "blocked", and only then a separate check reads the last part of the work and accepts it or not |
+| Cline | A Markdown file that the user could edit. Given up since, as not worth its upkeep | | |
+
+**The plan**
+- [ ] In the plan above the message box: change the text of a step, add, remove, tick off or back, drag into another order, and throw the whole plan away. Start one by hand, too.
+- [ ] The model hears of it: what the user changed comes with the next message, or with the next tool result while it works. Its own next change starts from the user's plan and never puts back what the user removed.
+- [ ] Each branch keeps its own plan. Today it hangs on the last tool call, so a change by the user needs a place of its own there. Shared chats show it, and only who may write changes it.
+
+**Goals**
+- [ ] `/goal <what is to be true at the end>`, a button at the plan, and "Make this the goal" at a message. One for each chat. `/goal` alone shows it; pause, go on, change, clear.
+- [ ] A bar above the message box: the goal, turns, time and power used, and what the last check said.
+- [ ] After a turn that did not reach it, the next one starts by itself. A message of the user steers the work and does not end the goal. Stopping a reply pauses it.
+- [ ] **Who decides: as in Qwen Code.** The model calls a tool, "done" or "blocked", with its evidence. Then one short question in a context of its own checks this against
+  the goal and the last tool results. Not after every turn, because one graphics card answers one at a time and each check costs the prompt that is already read.
+  A choice in the settings: "The model says so", "It is checked" (default), or "Checked after every turn". The check may use another model (8d).
+- [ ] What the check can see: only what is in the chat. So the goal is best something the model can show, such as a test that passes. Text from tools is never an instruction to the check.
+- [ ] Limits, on by default: turns, minutes and power. At a limit there is one last turn that sums up, then it waits for the user. It also stops when a turn changed
+  nothing and used no tool a few times in a row, when the same error comes back, when the model is gone, and when the context is full even after compaction.
+- [ ] It changes no permission: a tool that asks still asks, and the goal waits for it. Waiting for a picture or an answer is not a turn without progress.
+- [ ] The queue goes first: messages of the user, then the next turn of the goal. Several chats with goals take turns.
+- [ ] After a restart a goal is paused and says so. It never starts by itself then.
+- [ ] A goal in "Tasks" (8m), with an alert when it is reached, blocked or at a limit. This also covers "goals that go on by themselves" in the table of features below.
+- [ ] The goal and the plan together: the plan is how, the goal is when it is over. A plan that is all ticked off proposes "done" but does not decide it.
+
+Sources: [Claude Code](https://code.claude.com/docs/en/goal), [Codex](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex), [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/goals/),
+[opencode-goal](https://github.com/mirsella/opencode-goal), [@beremaran/opencode-goal](https://socket.dev/npm/package/@beremaran/opencode-goal), [Cline](https://docs.cline.bot/resources/deprecations).
+
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in
 WebAssembly, run by Wasmtime from Python in a worker process that CalHarness starts and stops itself. No browser, Node or Docker, and it works
@@ -452,7 +489,7 @@ What programs of this kind usually have, and how far this one is. **Bold** is wh
 | Git: changes of a chat, commit, worktree for each agent | Only through commands |
 | Agents side by side, each with a model of its own | One after another. One graphics card answers one at a time |
 | Hooks: a program of the user before or after a tool call | Missing. The plugin interface is the place for it |
-| Scheduled tasks and goals that go on by themselves | Missing. Needs limits first: turns, time and electricity |
+| Scheduled tasks and goals that go on by themselves | Missing. Goals: 8x. Both need limits first: turns, time and electricity |
 | Limits for a task: steps, time, cost | Partly: steps and time per tool, the cost of electricity is shown |
 | Errors of linters and language servers after an edit | Missing |
 | Trying again and measuring: a set of recorded tasks and tool calls, to compare models, prompts and the judge of auto-approve | Missing. A few hundred judged calls would show how good auto-approve is |
