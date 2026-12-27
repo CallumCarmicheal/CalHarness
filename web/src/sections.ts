@@ -20,6 +20,7 @@ export const SECTIONS: Record<string, SectionInfo[]> = {
     { title: "Approval of tool calls", icon: "shieldCheck", words: "auto approve permission judge jev system one typesafe yolo", chat: true, about: "Who decides whether a call may run that would otherwise ask you." },
     { title: "When it needs you", icon: "bell", words: "notification sound alert question approval timeout", chat: true, about: "How you hear that something waits for your answer, and for how long it does." },
     { title: "Files", icon: "folder", words: "undo revert restore ssd disk clean up library summary summaries tags describe idle", chat: true, about: "Taking back what the model changed, and what happens to files nothing uses." },
+    { title: "Goals", icon: "check", words: "goal autonomous until done check verify turns minutes", chat: true, chats: true, about: "How long a chat works on a goal by itself, and who says that it is reached. /goal sets one." },
     { title: "Limits", icon: "gauge", words: "timeout steps", chat: true, chats: true, about: "How far the tools may go in one reply." },
   ],
   Appearance: [

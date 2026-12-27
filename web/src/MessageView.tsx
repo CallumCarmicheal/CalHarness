@@ -43,6 +43,7 @@ export type MessageActions = {
   share: (messageId: string, extra: string, shared: boolean) => void;
   summarise: (messageId: string, /** Only this thought. */ part?: number) => Promise<boolean>;
   pin: (m: Message) => void;
+  /** Puts its text in the message box as a goal. */ asGoal: (m: Message) => void;
   openPanel: (block: { message: string; id: string } | null) => void;
   /** Puts text in the message box, to finish by hand. */
   compose: (text: string) => void;
@@ -154,6 +155,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
     if (part.type === "reasoning" && part.brief) return <ThoughtLine key={i} summary={part.summary} seconds={part.seconds} />;
     if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} summary={part.summary} live={live && i === lastPart && part.seconds === undefined} look={thinking} onSummarise={copy || live ? undefined : () => actions.summarise(message.id, i)} />;
     if (part.type === "context" && part.gone) return <p key={i} className="hint">Picture deleted</p>;
+    if (part.type === "context" && part.goal) return <p key={i} className="hint goal-turn">{part.turn ? <><b>{part.limit ? "At the limit" : `Goal, turn ${part.turn}`}</b>{part.why ? ` ${part.why}` : ""}</> : <b>Goal</b>}</p>;
     if (part.type === "context" && part.plan_at) return <p key={i} className="hint">You changed the plan</p>;
     if (part.type === "context" && part.from) return <FromChat key={i} from={part.from} />;
     if (part.type === "context" && part.tag) return null; // Its picture is in the text already, where it is named.
@@ -206,6 +208,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
       "line",
       ...(!mine || isLast ? [{ label: mine ? "Get a reply" : "Regenerate", icon: "retry" as const, disabled: busy, onSelect: () => actions.regenerate(message) }] : []),
       ...(!mine && isLast ? [{ label: "Continue", icon: "forward" as const, disabled: busy, onSelect: () => actions.resume(message) }] : []),
+      ...(mine && plainText(message).trim() ? [{ label: "Make this the goal…", icon: "check" as const, onSelect: () => actions.asGoal(message) }] : []),
       { label: "Branch into a new chat", icon: "branch", onSelect: () => actions.branch(message) },
       "line",
       { label: "Delete", icon: "trash", danger: true, disabled: busy, onSelect: () => actions.remove(message) },

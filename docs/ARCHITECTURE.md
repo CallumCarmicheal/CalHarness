@@ -403,6 +403,10 @@ among the messages that are sent. So a memory shows up there by itself once its 
   the chat, so every branch has its own, and nothing has to be cleaned up. The page may draw it. The model only gets the text of the result.
 - `server/plan.py` uses this for the steps of the model's work. `PlanBar.tsx` shows the last one above the message box until it is finished and the next
   question comes. After compaction the plan as it stood then is part of the notes.
+- `server/goals.py` keeps a goal with the chat (`goal` in `chats`). `App.after_reply` lets the queue go first and then asks it. It counts the reply, checks a claim of
+  `report_goal` (`_check`, which sees the goal, the claim and the newest work, one entry for each reply), and writes the next message itself: a context part with
+  `goal`, `turn` and `why`, and no text of the user. While it checks, no reply runs, and pausing cancels it. The tool stays offered until the goal is cleared, so that the
+  start of the prompt does not change when it is reached. What is otherwise done after a reply (title, recap, notes) waits until the goal is over.
 - The user changes the plan in `PlanBar.tsx` (`PUT /api/chats/{id}/plan`, the whole plan, with the one they had before them as `from`). It is kept with the last message
   there is (`plan` in `messages`), with the call it comes after, so each branch has its own and a later call counts again. `plan.standing` says which one counts, here and
   in `planOf` on the page. The model hears of a change once: with the next message, or with the next result of any tool (`plan_at` marks where it was told).

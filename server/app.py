@@ -33,7 +33,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, certificate, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, seen, store, tags, tasks, temporary, transfer, undo, users, variables, whole, workspaces
+from . import attachments, certificate, chat_tools, context, goals, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, seen, store, tags, tasks, temporary, transfer, undo, users, variables, whole, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -66,6 +66,7 @@ CHOICES = {
     "send_thoughts": ("all", "reply", "none"),
     "continue_mode": ("auto", "prefill", "instruction"),
     "approval": ("ask", "auto"),
+    "goal_check": ("model", "checked", "always"),
 }
 SAMPLING_RANGES = {
     "temperature": (0, 2), "top_p": (0, 1), "repeat_penalty": (0, 2), "presence_penalty": (-2, 2), "frequency_penalty": (-2, 2),
@@ -73,7 +74,7 @@ SAMPLING_RANGES = {
 }
 WHOLE = {"top_k", "max_tokens", "seed"}
 SAMPLING_TYPES = {"stop": (str, list)}  # The others are numbers.
-RANGES = {"max_steps": (1, 200), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "attach_limit": (attachments.START, attachments.TEXT_LIMIT), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95), "answer_limit": (0, 86_400), "undo_mb": (1, 1000), "library_idle": (1, 1440)}
+RANGES = {"max_steps": (1, 200), "goal_turns": (0, 1000), "goal_minutes": (0, 10_080), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "attach_limit": (attachments.START, attachments.TEXT_LIMIT), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95), "answer_limit": (0, 86_400), "undo_mb": (1, 1000), "library_idle": (1, 1440)}
 
 
 def may_open(who: users.Who, access: Any, body: dict[str, Any]) -> None:
@@ -140,7 +141,8 @@ class Api:
         self.llm.before, self.llm.after = self.describer.give_way, self.describer.touch
         self.outbox = outbox.Outbox(self.agent, lambda c, chat_id, text, files, user: self._compose(c, chat_id, text, files, store.get_chat(c, chat_id)["active_leaf_id"], user=user))
         self.sources.builtin[chat_tools.ID] = chat_tools.ChatTools(self.agent, self.outbox)
-        self.agent.queue_of, self.agent.after_reply = outbox.shown, self.outbox.after_reply
+        self.agent.queue_of, self.agent.after_reply = outbox.shown, self.after_reply
+        self.goals = self.agent.goals = goals.Goals(self.agent)
         home, lms = config.lm_home, "lms.exe" if sys.platform == "win32" else "lms"
         self.monitor = self.llm.monitor = Monitor(home and home / "server-logs", home and home / "bin" / lms, self._loaded_models)
         self._restarting: asyncio.Task | None = None  # Waits for the last picture.
@@ -877,6 +879,28 @@ class Api:
         return store.add_message(c, chat_id, asked["id"], "assistant", [], status="streaming")
 
     # --- the queue --------------------------------------------------------
+
+    async def after_reply(self, chat_id: str, status: str) -> bool:
+        """What the user has in the queue goes first, then the goal of the chat."""
+        return await self.outbox.after_reply(chat_id, status) or await self.goals.after_reply(chat_id, status)
+
+    async def set_goal(self, request: Request) -> Response:
+        chat_id, body, who = request.path_params["id"], await body_of(request), users.current()
+        async with self.agent.locks[chat_id]:
+            await self.goals.set(chat_id, body.get("text"), lambda c, text: self._compose(c, chat_id, text, [], store.get_chat(c, chat_id)["active_leaf_id"], user=who.id))
+        return JSONResponse({"ok": True})
+
+    async def change_goal(self, request: Request) -> Response:
+        chat_id, body = request.path_params["id"], await body_of(request)
+        if body.get("seen") is True:
+            await self.goals.seen(chat_id)
+        if isinstance(body.get("paused"), bool):
+            await self.goals.pause(chat_id, body["paused"])
+        return JSONResponse({"ok": True})
+
+    async def clear_goal(self, request: Request) -> Response:
+        await self.goals.clear(request.path_params["id"])
+        return JSONResponse({"ok": True})
 
     async def change_plan(self, request: Request) -> Response:
         """The whole plan as the user wants it. `from` is the one they had before them."""
@@ -1691,6 +1715,9 @@ class Api:
             Route("/api/restart", self.restart, methods=["POST"]),
             Route("/api/permissions", self.set_permission, methods=["PUT"]),
             Route("/api/chats/{id}/command", self.plugin_command, methods=["POST"]),
+            Route("/api/chats/{id}/goal", self.set_goal, methods=["PUT"]),
+            Route("/api/chats/{id}/goal", self.change_goal, methods=["PATCH"]),
+            Route("/api/chats/{id}/goal", self.clear_goal, methods=["DELETE"]),
             Route("/api/chats/{id}/plan", self.change_plan, methods=["PUT"]),
             Route("/api/chats/{id}/queue", self.pause_queue, methods=["PATCH"]),
             Route("/api/queue/{id}", self.change_queued, methods=["PATCH"]),
@@ -1802,6 +1829,7 @@ def create_app(config: Config) -> Starlette:
             await api.describer.close()
             await api.prompts.close()
             await api.outbox.close()
+            await api.goals.close()
             await api.agent.shutdown()
             with unsaved():  # The rest goes with the memory. This takes their images away.
                 for chat_id in await api.db.run(temporary.all_ids):

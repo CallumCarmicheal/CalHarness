@@ -34,7 +34,7 @@ export type Level = {
 
 /** These are older than the other settings of a chat, and have their own place in it. */
 const COLUMNS = { system_prompt: "system_prompt", ui_mode: "ui_mode", default_model: "model", sampling: "sampling" } as const;
-type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "live_html" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit" | "attach_limit" | "answer_limit" | "approval" | "undo_files" | "project_notes";
+type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "live_html" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit" | "attach_limit" | "answer_limit" | "approval" | "undo_files" | "project_notes" | "goal_turns" | "goal_minutes" | "goal_check" | "goal_model";
 const isColumn = (key: ChatKey): key is keyof typeof COLUMNS => key in COLUMNS;
 
 /** What a chat sets for itself, or undefined where it follows the general setting. */
@@ -56,6 +56,7 @@ const SECTION_OF: Record<ChatKey, string> = {
   ui_mode: "Visual replies", openui_prompt: "Visual replies", live_html: "Visual replies", suggestions: "After a reply", continue_mode: "After a reply",
   summaries: "Thinking and tool calls", summary_model: "Thinking and tool calls", summary_min: "Thinking and tool calls", summary_tokens: "Thinking and tool calls",
   approval: "Approval of tool calls", answer_limit: "When it needs you", undo_files: "Files", max_steps: "Limits", tool_timeout: "Limits", tool_result_limit: "Limits",
+  goal_turns: "Goals", goal_minutes: "Goals", goal_check: "Goals", goal_model: "Goals",
 };
 
 /** How many things the open chat does its own way, by the section they are in. */
@@ -98,6 +99,7 @@ function PerChat<K extends ChatKey>({ of: key, level, show = plain, children }: 
   );
 }
 
+const GOAL_CHECK: Record<Settings["goal_check"], string> = { model: "The model itself", checked: "The model, and then it is checked", always: "Checked after every turn" };
 export const APPROVAL: Record<Settings["approval"], string> = { ask: "Ask me", auto: "Auto-approve" };
 
 /** Who looks at a call in place of the user. */
@@ -174,7 +176,7 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
   const set = <K extends keyof Settings>(key: K) => (value: Settings[K]) => onSave({ [key]: value });
   const [notices, setNotices] = useState(wantsNotice);
   const [noticeRefused, setNoticeRefused] = useState(false);
-  const number = (key: "max_steps" | "tool_timeout" | "tool_result_limit" | "attach_limit" | "summary_tokens" | "summary_min", label: string, min: number, max: number, hint?: string) => (
+  const number = (key: "max_steps" | "tool_timeout" | "tool_result_limit" | "attach_limit" | "summary_tokens" | "summary_min" | "goal_turns" | "goal_minutes", label: string, min: number, max: number, hint?: string) => (
     <PerChat of={key} level={level} show={(v) => v.toLocaleString()}>
       {(value, save) => <Field label={label} hint={hint}><NumberBox min={min} max={max} whole value={value} onSave={(v) => save(v!)} /></Field>}
     </PerChat>
@@ -345,6 +347,17 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
         )}
         {app && settings.library_summaries && <Field label="Minutes of quiet before that" hint="Nothing written, clicked or changed here, and no other program using the model, as far as that is known."><NumberBox min={1} max={1440} whole value={settings.library_idle} onSave={(v) => onSave({ library_idle: v! })} /></Field>}
       </Group>
+      {chats && <Group title="Goals">
+        <PerChat of="goal_check" level={level} show={(v) => GOAL_CHECK[v]}>
+          {(value, save) => <Field label="Who says that a goal is reached" hint="The check is a short question of its own, to a model that did not do the work and only goes by what the chat shows. After every turn it is asked more often, which costs time on one graphics card.">
+            <select value={value} onChange={(e) => save(e.target.value as Settings["goal_check"])}>{Object.entries(GOAL_CHECK).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>}
+        </PerChat>
+        <PerChat of="goal_model" level={level} show={(v) => v || "The model of the chat"}>
+          {(value, save) => <Field label="Model that checks"><ModelPicker value={value} models={models} empty="The model of the chat" onChange={save} /></Field>}
+        </PerChat>
+        {number("goal_turns", "Turns until it stops", 0, 1000, "Then there is one last turn that sums up. 0 is no limit. Letting it go on counts from the start again.")}
+        {number("goal_minutes", "Minutes until it stops", 0, 10080, "Without the time it waits for you. 0 is no limit.")}
+      </Group>}
       {chats && <Group title="Limits">
         {number("max_steps", "Tool steps per reply", 1, 200)}
         {number("tool_timeout", "Seconds per tool call", 1, 3600)}

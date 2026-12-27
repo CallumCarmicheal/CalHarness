@@ -17,7 +17,8 @@ export function Alerts({ chats, texts, onOpen, onTexts }: { chats: Chat[]; /** O
     document.addEventListener("keydown", key, true);
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key, true); };
   }, [open]);
-  const count = waiting.length, news = texts.length > 0;
+  const over = chats.filter((c) => c.goal && !c.goal.seen && ["done", "blocked", "limit"].includes(c.goal.state));
+  const count = waiting.length + over.length, news = texts.length > 0;
   return (
     <div className="alerts" ref={box}>
       <button type="button" className={`icon-button ${count || news ? "waiting" : ""}`} aria-expanded={open} aria-label={count ? `${count} chat${count > 1 ? "s wait" : " waits"} for you` : news ? "New texts of plugins or servers" : "Nothing waits for you"} title={count ? "Waiting for you" : "Nothing waits for you"} onClick={() => setOpen(!open)}>
@@ -34,6 +35,11 @@ export function Alerts({ chats, texts, onOpen, onTexts }: { chats: Chat[]; /** O
             <li key={c.id}><button type="button" onClick={() => { setOpen(false); onOpen(c.id); }}>
               <Icon name={c.waits_as === "approval" ? "shield" : "chats"} size={16} />
               <span><b>{c.title}</b><small>{c.waits_as === "approval" ? "Asks before it uses a tool: " : ""}{c.waits_text || "Needs your answer"}</small></span>
+            </button></li>))}
+            {over.map((c) => (
+            <li key={c.id}><button type="button" onClick={() => { setOpen(false); onOpen(c.id); }}>
+              <Icon name={c.goal!.state === "done" ? "check" : "warning"} size={16} />
+              <span><b>{c.title}</b><small>{c.goal!.state === "done" ? "Its goal is reached: " : c.goal!.state === "blocked" ? "Its goal needs you: " : "Its goal stopped at the limit: "}{c.goal!.said || c.goal!.text}</small></span>
             </button></li>))}</ul> : !texts.length && <p className="hint">No chat has a question right now. Chats that ask you something, or wait for you to allow a tool, are listed here.</p>}
         </section>
       )}

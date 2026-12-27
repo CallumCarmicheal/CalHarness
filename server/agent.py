@@ -77,6 +77,7 @@ class Run:
         self.left_out = 0  # Old messages that no longer fit.
         self.approvals: dict[str, asyncio.Future[str]] = {}  # By call id: "yes", "no" or "late".
         self.checking: set[str] = set()  # Calls that a judge looks at, or will, before the user is asked.
+        self.waited = 0.0  # Seconds that calls waited for the user.
         self.refused = 0  # Calls in a row that it did not approve.
         self.timers: dict[str, asyncio.TimerHandle] = {}  # Of a question that does not wait for ever.
         self.tools: list[tuple[str, str]] = []  # Server and name of every tool this chat may use.
@@ -183,6 +184,7 @@ class Agent:
         self.db, self.llm, self.sources, self.media_dir = db, llm, sources, media_dir
         self.plugin_prompts = lambda chat, visual: ""  # Set by the app.
         self.queue_of: Callable[..., list[dict[str, Any]]] = lambda c, chat_id: []  # Also set by the app, as is the next one.
+        self.goals: Any = None  # Set by the app, see goals.py.
         self.after_reply: Callable[[str, str], Awaitable[bool]] | None = None
         self.models: dict[str, dict[str, Any]] = {}  # Last known, by id.
         self.models_of = ""  # The address they are from.
@@ -303,6 +305,8 @@ class Agent:
         try:
             if run.context_changed:
                 run.usage["context_changed"] = run.context_changed
+            if run.waited >= 1:
+                run.usage["waited"] = round(run.waited)  # For the user.
             if run.left_out:
                 run.usage["left_out"] = run.left_out
             fields = {"parts": run.parts, "usage": run.usage or None, **outcome}
@@ -427,6 +431,8 @@ class Agent:
         in_library = offered and not chat["temporary"]
         gives = [*({} if in_library else {p["id"]: p for p in files(path[:covered])}).values(), *([] if offered else long)]
         own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"], gives, lambda id: self._whole_text(id, chat["id"]))} if covered or gives else {}
+        if self.goals and chat["goal"]:  # Also when it is over, so that the prompt stays as it is until the user clears it.
+            own[self.goals.id] = self.goals
         toolbox, known = await self.toolbox(settings, chat, model, own), await self.model(settings, model)
         articles = await self._articles(chat)
         sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"), model, project.section(await self.project_of(settings, chat, path, known.get("context_length"))), whole.section(articles))), toolbox.definitions()
@@ -746,7 +752,9 @@ class Agent:
                 part.update(until=round((time.time() + seconds) * 1000), limit=seconds)
                 run.timers[id] = asyncio.get_running_loop().call_later(seconds, lambda: waiting.done() or waiting.set_result("late"))
                 await self._show(run, part)
+            since = time.monotonic()
             answer = await waiting
+            run.waited += time.monotonic() - since
             if timer := run.timers.pop(id, None):
                 timer.cancel()
             part.pop("until", None)

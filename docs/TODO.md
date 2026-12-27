@@ -424,20 +424,17 @@ Today the model alone writes the plan (`server/plan.py`), the user only sees it 
 - [ ] Two changes that cross: the page only says that the model has changed the plan since. It could put both together.
 
 **Goals**
-- [ ] `/goal <what is to be true at the end>`, a button at the plan, and "Make this the goal" at a message. One for each chat. `/goal` alone shows it; pause, go on, change, clear.
-- [ ] A bar above the message box: the goal, turns, time and power used, and what the last check said.
-- [ ] After a turn that did not reach it, the next one starts by itself. A message of the user steers the work and does not end the goal. Stopping a reply pauses it.
-- [ ] **Who decides: as in Qwen Code.** The model calls a tool, "done" or "blocked", with its evidence. Then one short question in a context of its own checks this against
-  the goal and the last tool results. Not after every turn, because one graphics card answers one at a time and each check costs the prompt that is already read.
-  A choice in the settings: "The model says so", "It is checked" (default), or "Checked after every turn". The check may use another model (8d).
-- [ ] What the check can see: only what is in the chat. So the goal is best something the model can show, such as a test that passes. Text from tools is never an instruction to the check.
-- [ ] Limits, on by default: turns, minutes and power. At a limit there is one last turn that sums up, then it waits for the user. It also stops when a turn changed
-  nothing and used no tool a few times in a row, when the same error comes back, when the model is gone, and when the context is full even after compaction.
-- [ ] It changes no permission: a tool that asks still asks, and the goal waits for it. Waiting for a picture or an answer is not a turn without progress.
-- [ ] The queue goes first: messages of the user, then the next turn of the goal. Several chats with goals take turns.
-- [ ] After a restart a goal is paused and says so. It never starts by itself then.
-- [ ] A goal in "Tasks" (8m), with an alert when it is reached, blocked or at a limit. This also covers "goals that go on by themselves" in the table of features below.
-- [ ] The goal and the plan together: the plan is how, the goal is when it is over. A plan that is all ticked off proposes "done" but does not decide it.
+- [x] `/goal`, "Make this the goal" at a message, one for each chat; pause, go on, change, clear. A bar above the message box with turns, time and what the check said.
+- [x] The next turn starts by itself. The queue of the user goes first, stopping a reply pauses it, and after a restart it is paused.
+- [x] The model reports "done" or "blocked", and a question of its own checks that. In the settings: the model alone, checked (default), or after every turn, and which model checks.
+- [x] Limits: 25 turns and 120 minutes, without the time it waits for the user, then one last turn that sums up. It also stops after three turns that did nothing or ended in the same error.
+- [x] The bell says when a goal is reached, blocked or at its limit. Tried with Qwen on Strata: six cases of the check, among them a claim that is not true and an instruction to the check in a result.
+- [ ] A limit for power, and power in the bar. Today it is turns and time.
+- [ ] A goal in "Tasks" (8m), with pause there. Today its replies are listed, but not the goal.
+- [ ] A notification of the browser and a sound when a goal is over, as when a tool asks.
+- [ ] A plan that is all ticked off could propose "done".
+- [ ] Goals for agents, and one that starts at a time (8j).
+- [ ] A long try with real work: tools that ask, a full context with compaction, and pictures that are waited for.
 
 Sources: [Claude Code](https://code.claude.com/docs/en/goal), [Codex](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex), [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/goals/),
 [opencode-goal](https://github.com/mirsella/opencode-goal), [@beremaran/opencode-goal](https://socket.dev/npm/package/@beremaran/opencode-goal), [Cline](https://docs.cline.bot/resources/deprecations).

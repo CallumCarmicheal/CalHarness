@@ -149,6 +149,10 @@ def script_for(prompt: str) -> str:
 def full_reply(messages: list[dict]) -> tuple[str, str]:
     user = [m for m in messages if m["role"] == "user" and CUT_MARK not in text_of(m["content"])]
     prompt = text_of(user[-1]["content"]) if user else ""
+    if "goal of this chat" in prompt:  # One line of the goal for each turn. The last one stays.
+        turns = [t for m in user if "goal of this chat" in (t := text_of(m["content"]))]
+        lines = next(t for t in turns if "as the goal of this chat" in t).split("</context>")[-1].strip().split("\n")
+        prompt = "summed up" if "Do not start anything new" in prompt else lines[min(len(turns), len(lines)) - 1]
     prompt = re.sub(r"<context>.*?</context>\s*|<file .*?</file>\s*|\[Image: .*?\]\s*(\(You cannot see this image\.\)\s*)?", "", prompt, flags=re.S)
     return prompt, script_for(prompt)
 
@@ -199,6 +203,14 @@ async def completions(request: Request):
 
     if prompt.startswith("write out "):  # A call as text, as a server gives it that does not know the tool.
         full = f"Tool said: {text_of(last['content'])}" if last["role"] == "tool" else prompt.removeprefix("write out ")
+
+    if messages[0]["role"] == "system" and text_of(messages[0]["content"]).startswith("You check whether the goal"):
+        case = json.loads(text_of(messages[-1]["content"]))
+        checks = sum(text_of(r["messages"][0]["content"]).startswith("You check whether the goal") for r in request.app.state.requests if r["messages"])
+        if "check slowly" in case["goal"]:
+            await asyncio.sleep(3)
+        found = "impossible" if "impossible" in case["goal"] else "not_yet" if "never enough" in case["goal"] or ("not at once" in case["goal"] and checks % 2) else "reached"
+        prompt, full = "", "I think so" if "check badly" in case["goal"] else json.dumps({"reason": f"It is {found}.", "verdict": found})
 
     if messages[0]["role"] == "system" and text_of(messages[0]["content"]).startswith("You decide whether a tool call"):
         said = " ".join(json.loads(text_of(messages[-1]["content"]))["messages_of_the_user"])

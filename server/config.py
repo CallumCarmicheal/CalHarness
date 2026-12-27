@@ -150,6 +150,10 @@ DEFAULT_SETTINGS = {
     "summary_min": 240,  # Characters. A shorter thought is its own summary.
     "appearance": {},  # Belongs to the page, which checks it when reading.
     "max_steps": 20,
+    "goal_turns": 25,  # After as many a goal stops, see goals.py. 0 is never.
+    "goal_minutes": 120,
+    "goal_check": "checked",  # Who says that it is reached: the "model", the model and then a check ("checked"), or a check after every turn ("always").
+    "goal_model": "",  # Which model checks. Empty: the one of the chat.
     "tool_timeout": 120,
     "tool_result_limit": 30000,
     "attach_limit": 60_000,  # Characters. Of a longer text only the start is sent, and the model reads the rest in the Library.
@@ -178,5 +182,6 @@ DEFAULT_SETTINGS = {
 CHAT_LEVEL = {
     "openui_prompt", "live_html", "turn_context", "send_thoughts", "continue_mode", "suggestions", "summaries", "summary_model", "summary_tokens", "summary_min",
     "compact", "compact_at",
+    "goal_turns", "goal_minutes", "goal_check", "goal_model",
     "max_steps", "tool_timeout", "tool_result_limit", "attach_limit", "answer_limit", "approval", "undo_files", "project_notes",
 }

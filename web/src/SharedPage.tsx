@@ -105,7 +105,7 @@ function SharedChat({ copy, look, onNotice, newest }: { copy: Copy & { kind: "ch
   const actions = useMemo<MessageActions>(() => {
     const no = () => onNotice("This is a copy to read. Nothing in it reaches the model."), never = async () => { no(); return false; };
     return {
-      edit: never, regenerate: no, resume: no, undoContinue: no, branch: no, remove: no, setEditing: no, decide: never, send: never, plugin: never, share: no, summarise: never, pin: no, openPanel: no, compose: no,
+      edit: never, regenerate: no, resume: no, undoContinue: no, branch: no, remove: no, setEditing: no, decide: never, send: never, plugin: never, share: no, asGoal: no, summarise: never, pin: no, openPanel: no, compose: no,
       activate: (id) => setLeaf(endOf(messages, id)), history: () => path, notify: onNotice, goToCard: (about) => goToCard(about, () => {}),
       openLink: (url) => {
         let target: URL | null = null;

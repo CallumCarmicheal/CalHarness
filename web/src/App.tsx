@@ -54,7 +54,7 @@ import { Suggestions } from "./Suggestions";
 import { actOn, TasksView, useWork } from "./TasksView";
 import { Thread } from "./Thread";
 import { Sidebar } from "./Sidebar";
-import { activePath, goesWith, versionsOf } from "./tree";
+import { activePath, goesWith, plainText, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
 import { goToCard } from "./Quoted";
 import type { ContextPart, MarkPart, Message, Attachment, Chat, ChatSize, FileChange, ChatFolder, MadePart, Settings, Status, Mount, Plugin, PluginList, WholeFlags, Workspace } from "./types";
@@ -63,6 +63,7 @@ import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
 import { ChatsContext } from "./ChatLinks";
 import { LibraryContext, LibraryView, showFolder } from "./LibraryView";
 import { loadNames, namesNow, rememberTitles } from "./named";
+import { GoalBar } from "./GoalBar";
 import { PlanBar, planOf } from "./PlanBar";
 import { MadeView } from "./MadeView";
 import { PictureViewer } from "./PictureViewer";
@@ -361,6 +362,10 @@ export function App() {
   const plan = useMemo(() => planOf(path), [path]);
   /** The chat whose plan the user is changing. */
   const [planning, setPlanning] = useState<string | null>(null);
+  /** The chat whose goal the user is changing. */
+  const [aiming, setAiming] = useState<string | null>(null);
+  const goal = state?.chat.goal ?? null;
+  useEffect(() => { if (visible && chatId && goal && !goal.seen && ["done", "blocked", "limit"].includes(goal.state)) void api("PATCH", `/chats/${chatId}/goal`, { seen: true }).then(loadChats, () => {}); }, [visible, chatId, goal?.id, goal?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const versions = useMemo(() => versionsOf(messages ?? []), [shape]);
   const running = !!state?.running;
 
@@ -412,6 +417,7 @@ export function App() {
       if (block) setPanel(block);
       setView((now) => (block ? "visual" : now === "visual" ? null : now));
     },
+    asGoal: (m) => composerText(`/goal ${plainText(m).trim()}`),
     pin: (m) => void attempt(api("PUT", `/messages/${m.id}/pin`, { pinned: !m.pinned })),
     summarise: (id, part) => attempt(api("POST", `/messages/${id}/summarise`, { part })),
     plugin: (id, body) => attempt(api<{ extra: string; tag: string; attach: boolean | "reference" }>("POST", `/messages/${id}/plugin`, body).then((begun) => { if (begun.attach) usePicture({ message: id, extra: begun.extra, tag: begun.tag, as: begun.attach === "reference" ? "reference" : "image" }); })),
@@ -427,13 +433,27 @@ export function App() {
     notify: setNotice,
   }), [attempt, open]);
 
+  /** A chat as the page has it now, for its first message. */
+  const begin = () => api<Chat>("POST", "/chats", { ...(newModel ? { model: newModel } : {}), ...(temporary ? { temporary } : {}), ...(workspace ? { workspace_id: workspace.id } : {}), ...newPlace, ...(me.computer ? { access: newAccess } : {}), ...(newApproval ? { overrides: { approval: newApproval } } : {}) });
+  const setGoal = async (text: string) => {
+    if (mustChoose) { setAskModel((n) => n + 1); return fail(new Error("Several models are loaded. Choose the one that should answer.")); }
+    try {
+      const id = chatId ?? (await begin()).id;
+      await api("PUT", `/chats/${id}/goal`, { text });
+      if (!chatId) open(id);
+      setFollowing(true);
+      return true;
+    } catch (error) {
+      return fail(error);
+    }
+  };
   const send = async (text: string, attachments: (Attachment | MadePart | MarkPart)[], context?: string, queue = false, about?: ContextPart["about"], command?: { plugin: string; command: string }) => {
     if (mustChoose && !command) { setAskModel((n) => n + 1); return fail(new Error("Several models are loaded. Choose the one that should answer.")); }
     setFollowing(true);
     setMark(null);
     try {
       let id = chatId;
-      if (!id) id = (await api<Chat>("POST", "/chats", { ...(newModel ? { model: newModel } : {}), ...(temporary ? { temporary } : {}), ...(workspace ? { workspace_id: workspace.id } : {}), ...newPlace, ...(me.computer ? { access: newAccess } : {}), ...(newApproval ? { overrides: { approval: newApproval } } : {}) })).id;
+      if (!id) id = (await begin()).id;
       await api("POST", `/chats/${id}/send`, { text, context, about, attachments, queue, ...(command ? { command } : {}) });
       if (!chatId) open(id);
       return true;
@@ -790,6 +810,8 @@ export function App() {
         ...(last.role === "assistant" ? [{ id: "continue", slash: ["continue"], group, title: "Continue the last reply", icon: "play" as const, quiet: true, run: inChat(() => actions.resume(last)) }] : []),
         { id: "edit", slash: ["edit"], group, title: "Edit your last message", icon: "edit" as const, keys: "Alt+↑", quiet: true, run: inChat(() => setEditing(path.findLast((m) => m.role === "user")?.id ?? null)) },
       ] : []),
+      ...(mayWrite && !chat?.parent_id ? [{ id: "goal", slash: ["goal"], group, title: goal ? "Change the goal" : "Set a goal", icon: "check" as const, hint: "Works on it until it is reached", words: "goal until done autonomous loop target",
+        ask: { placeholder: "What is to be true at the end", empty: !!goal, run: (text: string) => (text.trim() ? setGoal(text) : setAiming(chat!.id)) } }] : []),
       ...(chat && last && mayWrite ? [{ id: "plan", slash: ["plan"], group, title: plan?.steps.length ? "Change the plan" : "Write a plan", icon: "steps" as const, words: "steps todo list tasks", run: inChat(() => setPlanning(chat.id)) }] : []),
       ...(chat && state.queue.length ? [{ id: "pause", group, title: chat.queue_paused ? "Go on with the queue" : "Pause the queue", icon: chat.queue_paused ? "play" as const : "pause" as const,
         run: () => void attempt(api("PATCH", `/chats/${chat.id}/queue`, { paused: !chat.queue_paused })) }] : []),
@@ -960,6 +982,8 @@ export function App() {
             {!following && path.length > 0 && (
               <IconButton icon="toEnd" size={18} label="Jump to latest" className="to-end" onClick={() => setFollowing(true)} />
             )}
+            {state && goal && <GoalBar key={goal.id} goal={goal} running={running} may={mayWrite} editing={aiming === state.chat.id} onEditing={(on) => setAiming(on ? state.chat.id : null)} onSet={setGoal}
+              onPause={(paused) => void attempt(api("PATCH", `/chats/${state.chat.id}/goal`, { paused }))} onClear={() => void attempt(api("DELETE", `/chats/${state.chat.id}/goal`))} />}
             {state && (plan || planning === state.chat.id) && <PlanBar plan={plan ?? { id: "", steps: [] }} running={running} chat={mayWrite && path.length ? state.chat.id : undefined} editing={planning === state.chat.id} onEditing={(on) => setPlanning(on ? state.chat.id : null)} />}
             {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
             {!mayWrite || (!chatId && workspace?.locked) ? <p className="no-writing">{workspace?.locked ? "" : chatId ? "You can read this chat, but not write in it." : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}</p> : <Composer commands={commands} onPalette={openPalette} onChatText={importChat} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={`${guard ?? ""} ${chatId ?? "new"}`} guard={guard} passing={state ? !!state.chat.temporary : temporary} chatId={chatId} running={running} made={madeHere.all} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}

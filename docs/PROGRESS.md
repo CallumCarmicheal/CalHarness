@@ -203,3 +203,4 @@
 - [x] Own words for what plugins and MCP servers tell the model: before, after or instead of each text, with earlier versions, a notice when the original changes, and a merge by itself or in a chat (27 Dec 2026).
 - [x] The prompt of a picture (27 Dec 2026): every picture that comes into the Library is looked through for what Forge, ComfyUI, NovelAI, InvokeAI and others wrote into it, also hidden in its pixels. It can be searched, and the model has `view_image_with_prompt`.
 - [x] The user changes the plan above the message box, or writes one with `/plan`, and the model goes by it (27 Dec 2026).
+- [x] Goals (27 Dec 2026): `/goal` keeps a chat at work until it is reached. What the model claims is checked by a question of its own, and turns and minutes are limited.

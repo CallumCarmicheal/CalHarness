@@ -47,7 +47,7 @@ export type AskControl = { id: string; kind: "choice" | "choices" | "text" | "sw
 /** A message that waits for the reply before it. */
 export type Queued = { id: string; text: string; attachments: (Attachment | MadePart | MarkPart)[]; created_at: number; /** The chat whose model wrote it. */ from?: ContextPart["from"] | null };
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
-export type ContextPart = { type: "context"; /** Tells the model what the user did to the plan. */ plan_at?: number; text: string; /** The button that asked. */ title?: string; at?: number; /** Only for the model. */ quiet?: boolean; /** A picture was here, which the user deleted. */ gone?: boolean; /** The picture that the text names. */ tag?: string; /** The card in an earlier message that this is about. */ about?: { message: string; title: string; text: string; /** Its `data-card`, when that is not the title. */ card?: string; source?: string; image?: string }; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat" } };
+export type ContextPart = { type: "context"; /** Tells the model what the user did to the plan. */ plan_at?: number; /** The app sends the model on with the goal. */ goal?: string; begins?: boolean; turn?: number; /** What is still missing. */ why?: string; limit?: string; text: string; /** The button that asked. */ title?: string; at?: number; /** Only for the model. */ quiet?: boolean; /** A picture was here, which the user deleted. */ gone?: boolean; /** The picture that the text names. */ tag?: string; /** The card in an earlier message that this is about. */ about?: { message: string; title: string; text: string; /** Its `data-card`, when that is not the title. */ card?: string; source?: string; image?: string }; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat" } };
 /** In a copy: one line for all the work, or only the pictures it made. */
 export type WorkedPart = { type: "worked"; text: string; images: string[]; /** It was only thinking, for so many seconds. */ thought?: number };
 export type Part = WorkedPart | TextPart | ToolPart | Attachment | ContextPart;
@@ -132,7 +132,16 @@ export type Workspace = {
   /** Empty when only something in it is shared. */ level: Level | ""; /** Null when it is yours. */ owner: string | null; has_password: boolean; /** What its chats use when they set nothing themselves. */ defaults: Usual; /** The look this user has only there. */ look: object | null; /** Its password was not given yet, or its time is over. */ locked: boolean; /** Hours until the password is asked for again. */ relock: number | null; /** Minutes without anyone there until it locks. */ lock_away: number | null; /** Once no window is in it, or none of CalHarness is open. */ lock_left: boolean; lock_closed: boolean; /** Seconds until it locks, and whether that is for the hours of the password or because nobody is there. */ locks_in: number | null; locks_by: "time" | "away" | null;
   id: string; name: string; system_prompt: string | null; mounts: Mount[]; folders: ChatFolder[] };
 
+/** What a chat works towards. See server/goals.py. */
+export type Goal = {
+  id: string; text: string; state: "on" | "paused" | "done" | "blocked" | "limit";
+  /** Why it is paused. */ why: "" | "user" | "stopped" | "error" | "restart" | "stuck";
+  /** What the last check said, the error, or which limit it was. */ said: string;
+  turns: number; seconds: number; tokens: number; /** This turn only sums up. */ last: boolean; /** The user saw that it is over. */ seen?: boolean;
+};
+
 export type Chat = {
+  goal: Goal | null;
   /** Of its workspace. Only for the open chat. */ usual?: Usual;
   id: string;
   /** Only in memory: a chat of its own, or a question on the side of another one. */
@@ -204,6 +213,10 @@ export type Settings = {
   show_looks: boolean;
   appearance: object;
   max_steps: number;
+  /** After how many turns or minutes a goal stops. 0 is never. */ goal_turns: number;
+  goal_minutes: number;
+  /** Who says that a goal is reached. */ goal_check: "model" | "checked" | "always";
+  /** Which model checks. Empty: that of the chat. */ goal_model: string;
   tool_timeout: number;
   tool_result_limit: number;
   attach_limit: number;

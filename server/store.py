@@ -168,6 +168,7 @@ def _chat(row: sqlite3.Row) -> dict[str, Any]:
     chat["pinned"] = bool(chat["pinned"])
     chat["title_auto"] = bool(chat["title_auto"])
     chat["servers"] = json.loads(chat["servers"]) if chat["servers"] else None
+    chat["goal"] = json.loads(chat["goal"]) if chat["goal"] else None
     chat.setdefault("temporary", "")  # Only chats in memory have this column, see db.py.
     del chat["baseline"]
     return chat
@@ -749,4 +750,6 @@ def mark_interrupted(c: Conn) -> int:
         c.execute("UPDATE messages SET extras = ? WHERE id = ?", (_dump(settle_extras(json.loads(row["extras"]), closed=True)), row["id"]))
     # The user decides whether a queue goes on after a restart.
     c.execute("UPDATE chats SET queue_paused = 'restart' WHERE queue_paused = '' AND id IN (SELECT chat_id FROM queue)")
+    # Nor does a goal go on by itself: the app may have been closed to stop it.
+    c.execute("UPDATE chats SET goal = json_set(goal, '$.state', 'paused', '$.why', 'restart') WHERE goal IS NOT NULL AND json_extract(goal, '$.state') = 'on'")
     return c.execute("UPDATE messages SET status = 'interrupted' WHERE status = 'streaming'").rowcount
