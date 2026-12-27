@@ -25,9 +25,25 @@ def read_env(file: Path) -> dict[str, str]:
     return {key.strip(): value.strip().strip("\"'") for key, _, value in pairs}
 
 
+def env_file() -> Path:
+    """The .env file: the one in the main folder, or in its place the one CALHARNESS_ENV names. With that, CalHarness can run a second time with data of its own."""
+    given = os.environ.get("CALHARNESS_ENV", "").strip().strip("\"")
+    if not given:
+        return ROOT / ".env"
+    file = Path(given).expanduser()
+    if not file.is_absolute() or not file.is_file():  # Started with the usual settings instead, it would open the usual data.
+        raise SystemExit(f"CALHARNESS_ENV must be the full path of a .env file that is there, and it is {given!r}. The file may be empty.")
+    return file
+
+
+def place(path: str) -> Path:
+    """A path from the settings. One without a drive starts in the folder of the .env file."""
+    return env_file().parent / Path(path).expanduser()
+
+
 def env(key: str, default: str) -> str:
     """What was set for this one start counts more than the .env file. Empty is the same as not set."""
-    return os.environ.get(key) or read_env(ROOT / ".env").get(key) or default
+    return os.environ.get(key) or read_env(env_file()).get(key) or default
 
 
 def port() -> int:
@@ -91,7 +107,7 @@ def own_certificate() -> tuple[Path, Path] | None:
     given = [env("CALHARNESS_HTTPS_CERT", ""), env("CALHARNESS_HTTPS_KEY", "")]
     if not any(given):
         return None
-    paths = [ROOT / Path(p).expanduser() for p in given if p]
+    paths = [place(p) for p in given if p]
     if len(paths) < 2 or not all(p.is_file() for p in paths):
         raise SystemExit("CALHARNESS_HTTPS_CERT and CALHARNESS_HTTPS_KEY belong together, and both have to be files that are there. See the .env file.")
     return paths[0], paths[1]
@@ -106,7 +122,7 @@ def switch(key: str, usual: str = "0") -> bool:
 
 @dataclass
 class Config:
-    data_dir: Path = field(default_factory=lambda: ROOT / Path(env("CALHARNESS_DATA", "data")).expanduser())  # A full path replaces ROOT.
+    data_dir: Path = field(default_factory=lambda: place(env("CALHARNESS_DATA", "data")))
     web_dir: Path = ROOT / "web" / "dist"
     port: int = field(default_factory=port)
     # Everyone has to sign in, wherever they come from. See users.py.

@@ -190,6 +190,16 @@ def test_the_env_file(tmp_path, monkeypatch):
     assert (Config().port, Config().data_dir) == (9001, tmp_path / "elsewhere")
     monkeypatch.setenv("CALHARNESS_PORT", "9002")
     assert Config().port == 9002
+    other = tmp_path / "second one" / ".env"
+    monkeypatch.setenv("CALHARNESS_ENV", str(other))
+    with pytest.raises(SystemExit, match="CALHARNESS_ENV"):
+        Config()
+    other.parent.mkdir()
+    other.write_text("CALHARNESS_PORT=9003\n")
+    assert (Config().port, Config().data_dir) == (9002, other.parent / "data")
+    monkeypatch.delenv("CALHARNESS_PORT")
+    assert Config().port == 9003
+    monkeypatch.delenv("CALHARNESS_ENV")
     monkeypatch.setenv("CALHARNESS_PORT", "99999")
     with pytest.raises(SystemExit, match="1 to 65535"):
         Config()
