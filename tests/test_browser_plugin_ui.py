@@ -1097,6 +1097,12 @@ def test_pictures_are_changed(page, client, forge_on, forge):
     page.screenshot(path=SHOTS / "forge-compare.png")
     page.mouse.up()
     expect(large.locator("img.was")).to_be_hidden()
+    page.keyboard.press("b")
+    expect(large.locator(".side-name").first).to_contain_text("car.png")
+    expect(large.locator(".half")).to_have_count(2)
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "forge-compare-beside.png")
+    page.keyboard.press("b")
     # From there on to the next change.
     large.get_by_role("button", name="Edit this picture").click()
     box = page.get_by_role("dialog", name="Edit this picture")

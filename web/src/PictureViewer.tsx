@@ -18,6 +18,11 @@ function shownIn(img: HTMLImageElement): Shown {
   const live = img.dataset.live?.split(" ") as [string, string] | undefined;
   return { src: img.src, alt: img.alt, ...(live && { live, key: `live ${live[1]}` }) };
 }
+/** The one a picture is compared with. It stays while the other side goes through the rest. */
+type Beside = { shown: Shown; left: boolean; w?: number; h?: number };
+const GAP = 14;
+/** What two pictures were not made with alike, as what the first has. */
+const differs = (one?: Made, other?: Made) => (one?.data && other?.data ? Object.keys(one.data).filter((key) => key !== "Took" && String(one.data![key]) !== String(other.data![key] ?? "")).slice(0, 4).map((key) => `${key} ${String(one.data![key]).slice(0, 40)}`) : []);
 type View = { k: number; x: number; y: number };
 /** Pictures of replies, attachments, tool results and the Library. Not those that are a link or part of another button. */
 const WHERE = ".openui-block img, .message .markdown img, .picture img, img[data-live]";
@@ -81,10 +86,13 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
   const dialog = useRef<HTMLDialogElement>(null), stage = useRef<HTMLDivElement>(null), field = useRef<HTMLTextAreaElement>(null);
   const [size, setSize] = useState<{ key: string; w: number; h: number } | null>(null);
   const [fill, setFill] = useState<boolean | null>(null); // Until it is set, only what began as a preview is made larger than it is.
-  const [room, setRoom] = useState({ w: 0, h: 0 });
+  const [whole, setRoom] = useState({ w: 0, h: 0 });
+  const [beside, setBeside] = useState<Beside | null>(null);
   const [view, setView] = useState<View | null>(null); // Null fits it into the window.
   const [asking, setAsking] = useState(false);
   const [old, setOld] = useState(false); // The picture it was made from, while a button is held.
+  // Next to each other, or one above the other where it is narrow. Each has half.
+  const rows = whole.w < whole.h * 0.9, room = !beside ? whole : rows ? { w: whole.w, h: (whole.h - GAP) / 2 } : { w: (whole.w - GAP) / 2, h: whole.h };
   const found = now.live ? undefined : byUrl(made, now.src), was = found?.made.from?.[0]?.url;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -101,15 +109,15 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  useEffect(() => { setView(null); setSaid(""); setOld(false); }, [at]);
+  useEffect(() => { if (!beside) setView(null); setSaid(""); setOld(false); }, [at]);
   useEffect(() => { if (asking) field.current?.focus(); }, [asking]);
   useEffect(() => { if (!said) return; const timer = setTimeout(() => setSaid(""), 2500); return () => clearTimeout(timer); }, [said]);
 
-  const known = size?.key === keyOf(now) ? size : null, fills = fill ?? !!now.key;
+  const known = size?.key === keyOf(now) ? size : null, fills = fill ?? !!(now.key || beside);
   const most = known ? Math.min(room.w / known.w, room.h / known.h) : 1, fit = fills ? most : Math.min(1, most);
   const loaded = (img: HTMLImageElement) => {
     const w = img.naturalWidth || 800, h = img.naturalHeight || 600;
-    if (known && known.w !== w) setView((v) => v && { ...v, k: (v.k * known.w) / w }); // The finished one is larger than its preview, and stays as large on the screen.
+    if (size && size.w !== w && (known || beside)) setView((v) => v && { ...v, k: (v.k * size.w) / w }); // The finished one is larger than its preview, and stays as large on the screen.
     setSize({ key: keyOf(now), w, h });
   };
   const { k, x, y } = view ?? { k: fit, x: 0, y: 0 };
@@ -130,12 +138,15 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
   kRef.current = k;
   const point = (e: { clientX: number; clientY: number }) => {
     const box = stage.current!.getBoundingClientRect();
-    return [e.clientX - box.left - box.width / 2, e.clientY - box.top - box.height / 2] as const;
+    const inside = (at: number, half: number, two: boolean) => (two && at > half + GAP / 2 ? at - half - GAP : at) - half / 2;
+    return [inside(e.clientX - box.left, room.w, !!beside && !rows), inside(e.clientY - box.top, room.h, !!beside && rows)] as const;
   };
+  const pointRef = useRef(point);
+  pointRef.current = point;
   useEffect(() => {
     // Not passive, so that the page behind does not scroll or zoom.
     const el = stage.current!;
-    const wheel = (e: WheelEvent) => { e.preventDefault(); zoomRef.current(kRef.current * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016)), ...point(e)); };
+    const wheel = (e: WheelEvent) => { e.preventDefault(); zoomRef.current(kRef.current * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016)), ...pointRef.current(e)); };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
   }, []);
@@ -155,13 +166,38 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
   const lift = (e: React.PointerEvent) => {
     const here = fingers.current.delete(e.pointerId);
     if (!here || moved.current || fingers.current.size) return;
-    if (!(e.target instanceof HTMLImageElement)) return onClose();
+    if (!(e.target instanceof HTMLImageElement)) return beside ? undefined : onClose();
     if (view) setView(null);
     else zoom(fit < 1 ? 1 : fit * 2, ...point(e));
   };
   const real = () => { if (fit > 1) { setFill(false); setView(null); } else zoom(1); };
   const scale = () => { if (most > 1) { setFill(!fills); setView(null); } };
-  const step = (by: number) => all.length > 1 && onAt((at + by + all.length) % all.length);
+  const other = beside && (all.find((s) => keyOf(s) === keyOf(beside.shown)) ?? beside.shown), there = other ? all.findIndex((s) => keyOf(s) === keyOf(other)) : -1;
+  const step = (by: number) => {
+    if (all.length < 2) return;
+    const next = (at + by + all.length) % all.length;
+    onAt(next === there ? (next + by + all.length) % all.length : next);
+  };
+  const compare = () => {
+    setView(null);
+    if (beside) return setBeside(null);
+    if (was) return setBeside({ shown: { src: new URL(was, location.href).href, alt: "Before" }, left: true });
+    setBeside({ shown: now, left: true });
+    onAt((at + 1) % all.length);
+  };
+  /** The other side is the one that changes from now on. */
+  const swap = () => { if (beside && there >= 0) { setBeside({ shown: now, left: !beside.left }); onAt(there); } };
+  const pick = (i: number) => (i === there ? swap() : onAt(i));
+  // Both as large as they fit in their half, and zoomed and moved alike.
+  const otherFit = beside?.w ? Math.min(room.w / beside.w, room.h / beside.h!) : 0, otherK = known ? (otherFit * k) / most : 0;
+  const otherView = beside?.w && known ? { width: beside.w * otherK, height: beside.h! * otherK, transform: `translate(${(x * beside.w * otherK) / (known.w * k)}px, ${(y * beside.h! * otherK) / (known.h * k)}px)` } : { visibility: "hidden" as const };
+  const otherMade = other ? byUrl(made, other.src)?.made : undefined;
+  // Their names begin alike when one card made them. What differs is enough then.
+  const names = other ? [other.alt, now.alt] : [], shared = names.length && names[0] !== names[1] ? names[0].split(", ").findIndex((part, n) => part !== names[1].split(", ")[n]) : 0;
+  const caption = (s: Shown, i: number, mine: Made | undefined, against: Made | undefined, chosen: boolean) => {
+    const more = differs(mine, against), name = `${i >= 0 ? `${i + 1}. ` : ""}${s.alt.split(", ").slice(Math.max(0, shared)).join(", ") || s.alt || "Picture"}`;
+    return <button type="button" className="side-name" aria-pressed={chosen} disabled={i < 0} title={i < 0 ? undefined : `${s.alt}\n${chosen ? "The arrow keys and the small pictures change this side" : "Change this side"}`} onClick={() => { if (!chosen) swap(); }}><b>{name}</b>{more.length > 0 && <small>{more.join(" · ")}</small>}</button>;
+  };
 
   const file = async () => {
     const blob = await fileOf(now.src).catch(() => { throw new Error("The picture could not be fetched from where it is."); });
@@ -202,14 +238,15 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
         const typing = e.target instanceof HTMLTextAreaElement;
         if (e.key === "Escape" || !typing) e.stopPropagation(); // Nothing behind it is meant.
         if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
-        const run = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), "+": () => zoom(k * 1.4), "=": () => zoom(k * 1.4), "-": () => zoom(k / 1.4), "0": () => setView(null), "1": () => real(), s: () => scale(), f: () => onAsk && !now.live && setAsking(true), c: () => was && setOld(true) }[e.key];
+        const run = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), "+": () => zoom(k * 1.4), "=": () => zoom(k * 1.4), "-": () => zoom(k / 1.4), "0": () => setView(null), "1": () => real(), s: () => scale(), f: () => onAsk && !now.live && setAsking(true), c: () => was && !beside && setOld(true), b: () => (was || all.length > 1) && compare() }[e.key];
         if (run) { e.preventDefault(); run(); }
       }} onKeyUp={(e) => { if (e.key === "c") setOld(false); }}>
       <header>
         <div><b>{now.alt || nameOf(now)}</b>
           <small title={path ?? undefined}>{[all.length > 1 && `${at + 1} of ${all.length}`, known && `${known.w} × ${known.h}`, path && nameOf(now), now.live && (progress?.note || "Being made"), now.note].filter(Boolean).join(" · ")}</small></div>
         <span role="status">{said}</span>
-        {was && <button type="button" className="compare" title="Hold it, or the key C, to see the picture it was made from" aria-pressed={old} onPointerDown={() => setOld(true)} onPointerUp={() => setOld(false)} onPointerLeave={() => setOld(false)} onPointerCancel={() => setOld(false)}
+        {(was || all.length > 1) && <IconButton icon="beside" aria-pressed={!!beside} label={beside ? "Only one picture (B)" : was ? "Side by side with the picture it was made from (B)" : "Side by side with another (B)"} aria-label="Side by side" onClick={compare} />}
+        {was && !beside && <button type="button" className="compare" title="Hold it, or the key C, to see the picture it was made from" aria-pressed={old} onPointerDown={() => setOld(true)} onPointerUp={() => setOld(false)} onPointerLeave={() => setOld(false)} onPointerCancel={() => setOld(false)}
           onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); setOld(true); } }} onKeyUp={() => setOld(false)} onContextMenu={(e) => e.preventDefault()}>{old ? "Before" : "Hold to compare"}</button>}
         {found && onEdit && !found.made.partial && <IconButton icon="edit" label="Edit this picture" onClick={() => { onClose(); onEdit(found.tag); }} />}
         {found && onUse && (["image", "reference"] as const).filter((as) => as === "reference" || !found.tag.startsWith("img:")).map((as) => (
@@ -223,20 +260,25 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
         <IconButton icon="close" label="Close (Esc)" autoFocus onClick={onClose} />
       </header>
       {now.live && <progress className="so-far" {...(typeof progress?.share === "number" ? { value: progress.share } : {})} aria-label="How far the picture is" />}
-      <div ref={stage} className={`stage-of-one ${view ? "large" : ""}`}
+      <div ref={stage} className={`stage-of-one ${view ? "large" : ""} ${beside ? `two ${rows ? "rows" : ""}` : ""}`}
         onPointerDown={(e) => { if (e.button) return; if (!fingers.current.size) moved.current = false; fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); }}
         onPointerMove={move} onPointerUp={lift} onPointerCancel={(e) => fingers.current.delete(e.pointerId)} onPointerLeave={(e) => fingers.current.delete(e.pointerId)}>
+        {other && <div className="half" style={{ order: beside!.left ? 0 : 2 }}>
+          <img key={keyOf(other)} src={other.src} alt={other.alt} draggable={false} style={otherView} onLoad={(e) => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; setBeside((b) => b && { ...b, w: w || 800, h: h || 600 }); }} />
+          {caption(other, there, otherMade, found?.made, false)}</div>}
+        <div className="half" style={{ order: 1 }}>
         <img key={keyOf(now)} src={now.src} alt={now.alt} draggable={false} onLoad={(e) => loaded(e.currentTarget)}
           style={known ? { width: known.w * k, height: known.h * k, transform: `translate(${x}px, ${y}px)` } : { visibility: "hidden" }} />
         {was && known && <img src={was} alt="The picture it was made from" className="was" hidden={!old} draggable={false} style={{ width: known.w * k, height: known.h * k, transform: `translate(${x}px, ${y}px)` }} />}
+        {beside && caption(now, at, found?.made, otherMade, true)}</div>
       </div>
-      {all.length > 1 && <>
+      {all.length > 1 && !beside && <>
         <IconButton icon="left" size={22} className="turn before" label="Previous picture (←)" onClick={() => step(-1)} />
         <IconButton icon="right" size={22} className="turn after" label="Next picture (→)" onClick={() => step(1)} />
       </>}
       <footer>
         {all.length > 1 && <div className="film" role="group" aria-label="Pictures of this message">
-          {all.map((p, i) => <button key={keyOf(p)} type="button" aria-pressed={i === at} aria-label={`${i + 1}. ${p.alt || "Picture"}`} ref={(el) => { if (i === at) el?.scrollIntoView({ block: "nearest", inline: "nearest" }); }} onClick={() => onAt(i)}><img src={p.src} alt="" /></button>)}
+          {all.map((p, i) => <button key={keyOf(p)} type="button" aria-pressed={i === at} className={i === there ? "there" : undefined} aria-label={`${i + 1}. ${p.alt || "Picture"}`} ref={(el) => { if (i === at) el?.scrollIntoView({ block: "nearest", inline: "nearest" }); }} onClick={() => pick(i)}><img src={p.src} alt="" /></button>)}
         </div>}
         {onAsk && (asking && !now.live ? (
           <form onSubmit={(e) => { e.preventDefault(); void attach(true); }}>

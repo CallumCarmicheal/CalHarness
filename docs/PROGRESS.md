@@ -227,3 +227,4 @@
 - [x] The port for shared links can be HTTPS itself, for a reverse proxy on another computer: `CALHARNESS_SHARE_USE_HTTPS` (27 Dec 2026).
 - [x] The command palette puts what acts on the open chat first, and says which plugin a fold command is from (27 Dec 2026).
 - [x] Sets in a Forge card: take one out by right click, Delete or its bin, and bring it back. "Smart" writes a new one from what should be different in the open one (27 Dec 2026).
+- [x] Two pictures large, side by side, zoomed and moved together, with what they were not made with alike (27 Dec 2026).

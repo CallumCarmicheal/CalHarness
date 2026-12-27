@@ -5,7 +5,7 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-1. **8zi**: sets, what is left: comparing and saved sets.
+1. **8zi**: sets, what is left: going on from one, finishing drafts, saved sets.
 2. **8zj**: `/fork-with-edits`, first its window that overflows, then faster, then to watch and talk to.
 3. **8zk**: attachments the model knows of, also after a compaction, and large files worked through part by part.
 4. What the user kept for later, below, and then whatever is most useful of the rest. The user said: "continue the TODO, do what ever you think is good next".
@@ -391,7 +391,7 @@ How it works is in ARCHITECTURE.md, "Users". Left:
 
 To build, in this order:
 - [x] Sets for `edit_image` and its card: instructions x pictures, each from its original (27 Dec 2026). Only tried with a fake Forge and a fake model. To try on the user's Qwen and Forge, ask before.
-- [ ] Comparing two of the pictures side by side, large.
+- [x] Comparing two of the pictures side by side, large (27 Dec 2026).
 - [ ] "Go on from this one", and "Finish this one" (drafts without hires fix, then with it, same seed and size).
 - [ ] Saved sets, to use with another prompt. Crossing two lists at the card.
 

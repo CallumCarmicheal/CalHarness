@@ -35,7 +35,7 @@ def create_forge() -> Starlette:
             return JSONResponse({"detail": "Sampler not found"}, status_code=404 if "missing" in body["prompt"] else 422)
         # A changed picture is green, and as large as asked for, unlike the others.
         edited = bool(body.get("alwayson_scripts", {}).get("imagestitch integrated", {}).get("args", [False])[0])
-        paint = lambda n: png((40, 170 - 9 * n, 90) if edited else (60, 120, 200 - 9 * n), (body["width"], body["height"]) if edited else (320, 200))  # noqa: E731
+        paint = lambda n: png((40, 170 - 9 * n, 90) if edited else (60, 120, 200 - 9 * n) if not app.state.varied else (len(body["prompt"]) * 53 % 200, 90, 60 + n), (body["width"], body["height"]) if edited else (320, 200))  # noqa: E731
         picture = base64.b64encode(png((60, 120, 210), (320, 200))).decode()
         count = body.get("n_iter", 1) * body.get("batch_size", 1)
         first = 4242 if body["seed"] < 0 else body["seed"]
@@ -79,6 +79,7 @@ def create_forge() -> Starlette:
         Route(f"{api}/upscalers", names("name", "None", "ESRGAN")), Route(f"{api}/latent-upscale-modes", names("name", "Latent")),
     ])
     app.state.asked, app.state.adetailer = [], True
+    app.state.varied = False  # Whether each prompt gives a picture of its own.
     app.state.scripts, app.state.options = ["imagestitch integrated", "dynamic prompts v2.17.1"], {"anima_do_reference": False, "klein_do_reference": True}
     app.state.requests, app.state.interrupts, app.state.waiting, app.state.over, app.state.now, app.state.busy, app.state.interrupted = [], [], [], [], None, False, False
     return app

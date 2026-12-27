@@ -189,6 +189,61 @@ def test_taking_out_and_saying_what_should_be_different(page, client, forge_on, 
     expect(card.get_by_role("button", name="Bring back Fails")).to_be_visible()
 
 
+def test_two_pictures_side_by_side(page, client, forge_on, forge):  # noqa: F811
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    forge.app.state.varied = True
+    fresh(page)
+    say(page, BLOCK.replace("<set>{\"title\": \"Fails\", \"add\": \"refuse\"}</set>\n", ""))
+    card = page.get_by_role("region", name="Various vehicles", exact=True)
+    card.get_by_role("button", name="Generate all 3").click()
+    images = card.locator(".forge-side img[alt^=Made]")
+    expect(images).to_have_count(3, timeout=9000)
+    page.wait_for_timeout(400)
+    images.first.click()
+    large = page.locator("dialog.spotlight")
+    large.get_by_role("button", name="Side by side").click()
+    halves, names = large.locator(".half"), large.locator(".side-name")
+    expect(halves).to_have_count(2)
+    expect(names.nth(0)).to_contain_text("1.")
+    expect(names.nth(1)).to_contain_text("2.")
+    expect(large.locator(".side-name[aria-pressed=true]")).to_contain_text("2.")
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "side-by-side.png")
+    boxes = lambda: [halves.nth(i).locator("img").bounding_box() for i in (0, 1)]  # noqa: E731
+    left, right = boxes()
+    assert abs(left["width"] - right["width"]) < 3 and left["x"] + left["width"] <= right["x"] + 1
+    # Zoomed and moved alike, at the same place of each.
+    page.mouse.move(right["x"] + right["width"] / 4, right["y"] + right["height"] / 4)
+    for _ in range(4):
+        page.mouse.wheel(0, -300)
+    page.wait_for_timeout(200)
+    inside = lambda: [(round((b["x"] - h["x"]) / b["width"], 2), round((b["y"] - h["y"]) / b["height"], 2), round(b["width"])) for b, h in zip(boxes(), [halves.nth(i).bounding_box() for i in (0, 1)])]  # noqa: E731
+    one, two = inside()
+    assert one[2] > left["width"] * 1.5 and all(abs(a - b) <= 0.02 for a, b in zip(one[:2], two[:2])), (one, two)
+    under = (right["x"] + right["width"] / 4 - boxes()[1]["x"]) / boxes()[1]["width"]
+    assert abs(under - 0.25) < 0.02, under  # What was under the mouse still is.
+    page.screenshot(path=SHOTS / "side-by-side-near.png")
+    # The arrow keys change one side, past the other, and a click on a name chooses the side.
+    page.keyboard.press("ArrowRight")
+    expect(large.locator(".side-name[aria-pressed=true]")).to_contain_text("3.")
+    page.wait_for_timeout(300)
+    assert boxes()[0]["width"] > left["width"] * 1.5  # As near as before.
+    page.keyboard.press("ArrowRight")
+    expect(large.locator(".side-name[aria-pressed=true]")).to_contain_text("2.")
+    large.locator(".side-name", has_text="1.").click()
+    page.keyboard.press("ArrowLeft")
+    expect(large.locator(".side-name[aria-pressed=true]")).to_contain_text("3.")
+    page.keyboard.press("0")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "side-by-side-phone.png")
+    a, b = boxes()
+    assert max(a["y"], b["y"]) >= min(a["y"] + a["height"], b["y"] + b["height"]) - 1  # One above the other.
+    page.keyboard.press("b")
+    expect(halves).to_have_count(1)
+    expect(names).to_have_count(0)
+
+
 def test_all_blocks_are_folded_from_the_palette(page, client, forge_on, forge):  # noqa: F811
     client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
     fresh(page)

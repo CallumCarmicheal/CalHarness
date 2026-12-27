@@ -831,6 +831,8 @@ back. The server only hands out the two files named in plugin.json, and only whi
 file as it is: `/api/local-image` never makes pictures smaller. "Follow up" uploads the picture and sends it with the text; for a file of this computer its path goes along as context.
 Pictures that are a link or part of another button, and those smaller than 48 pixels, are left alone. Live blocks are closed frames, so clicks in them stay there.
 
+Side by side (`Beside`): one picture stays, `at` is the other one, which the arrow keys and the small pictures change. Both fit in their half and share one zoom and position, as a share of each, so pictures of different sizes show the same place. Without another in the message it is the picture it was made from.
+
 ## Live blocks
 
 A block labelled `html-live`, or `svg` with a drawing in it, is shown by `LiveBlock.tsx`. Plain `html` stays code. The model hears of it through the "live" section
