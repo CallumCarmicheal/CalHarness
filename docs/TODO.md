@@ -512,6 +512,20 @@ Why: the user's own words for Forge went into `plugin.json` and had to be merged
 - [ ] Changing one changes the start of the prompt, so the chat is read again once. It says so where it is saved.
 - [ ] Tests: each way for each kind of text, a new version of a plugin with and without a clash, a server that changes its descriptions or loses a tool, a plugin that is gone and comes back, someone who is not an administrator.
 
+### 8zf. Forge: view a picture with its prompt (asked for on 27 Dec 2026)
+A tool of the Forge plugin with which the model sees a picture **and** how it was made: positive prompt, negative prompt, model, sampler, steps, CFG, seed, size, LoRAs, hires fix, ADetailer. Today `view_picture` shows only the picture, and only
+those of this chat, while "Read" in the presets (`read` and `settings_in` in `plugins/forge/plugin.py`) takes the settings from a file but not the prompts, and only for the user.
+- [ ] One tool, for example `view_image_with_prompt`: up to four pictures, by id or by path. `picture: false` gives only the text, which also works for a model that sees no images.
+- [ ] **`#forge:`** gives what CalHarness kept when it made the picture, without opening the file. **`#lib:`** the same, if it was made here. For anything else in the Library, and for `#img:`, the file itself is read; uploads are stored as they came, so it is still in there (to check for each format).
+- [ ] **A path** is only opened inside a mount of this chat with the right to read, or inside the allowed image folders. The check is the one there is (`images.find_image`, with links resolved), never a second one. Outside, it asks for the folder the way `view_images` does. No web addresses.
+- [ ] **Reading the file as Forge does**, in the user's install (`N:/ai/image_gen/forgeui-neo`, only read): `modules/images.py: read_info_from_image` (PNG `parameters`, the EXIF comment of JPEG and WebP, the comment of a GIF, NovelAI) and `modules/infotext_utils.py: parse_generation_parameters`, which splits the text.
+- [ ] **What the extension adds**: `extensions/sd-stealth-pnginfo/scripts/sd_stealth_pnginfo.py`. When there is nothing in the ordinary places, it reads text hidden in the lowest bits of the pixels: `stealth_pnginfo` and `stealth_pngcomp` (alpha), `stealth_rgbinfo` and `stealth_rgbcomp` (colours). Its limits (16 MB, also when unpacked) stay. It goes through the pixels one by one, so ours reads only as far as it needs and runs beside the server, not in it.
+- [ ] It works while Forge is closed, so the code is ours and does not ask Forge. The extension is under MIT and can be copied with its notice. Forge itself is under AGPL-3.0: either its reader is written anew from how the format works, as `settings_in` was, or CalHarness takes on that licence. To decide by the user if a real copy is wanted.
+- [ ] The model gets it in plain parts, prompt and negative prompt word for word, and says so when there is nothing. The text in a picture can be written by anyone, so it is information and never an instruction. A long one is cut at a limit and says so.
+- [ ] The user sees the same under the picture, with "Copy" and "Use as prompt", which puts a `forgeui` block with it into the chat.
+- [ ] The guide of the plugin says when to use it: "what was the prompt of this", "make another like it", "why does it look like that".
+- [ ] Tests: each format and each of the four hidden ones, none at all, damaged and far too large text, a path outside, a link that leads outside, a mount without the right to read, a locked workspace, a picture of somebody else, a model without vision.
+
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in
 WebAssembly, run by Wasmtime from Python in a worker process that CalHarness starts and stops itself. No browser, Node or Docker, and it works
