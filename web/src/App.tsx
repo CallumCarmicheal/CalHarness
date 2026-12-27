@@ -62,6 +62,7 @@ import { Sidebar } from "./Sidebar";
 import { activePath, goesWith, plainText, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
 import { goToCard } from "./Quoted";
+import { foldAll, foldings } from "./foldAll";
 import type { ContextPart, MarkPart, Message, Attachment, Chat, ChatSize, FileChange, ChatFolder, MadePart, Settings, Status, Mount, Plugin, PluginList, WholeFlags, Workspace } from "./types";
 import { WholeContext } from "./Attachments";
 import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
@@ -919,6 +920,11 @@ export function App() {
         { id: "json", group: "This chat", title: "Export as JSON or ZIP…", icon: "save" as const, words: "save download backup pictures", quiet: true, run: () => exportChat(chat.id, "json") },
         { id: "delete", slash: ["delete"], group: "This chat", title: "Delete this chat…", icon: "trash" as const, words: "remove", quiet: true, run: () => removeChat(chat) },
       ] : []),
+      ...(chat ? (chatPlugins ?? plugins)?.plugins ?? [] : []).filter((p) => p.enabled && p.ready && p.ui?.folding).flatMap((p) => {
+        const there = path.some((m) => m.extras?.some((e) => e.plugin === p.id) || p.ui!.views.some((v) => JSON.stringify(m.parts).includes(v)));
+        return foldings(p.ui!.folding!).map((f): Command => ({ id: `plugin ${p.id} ${f.id}`, group: "This chat", title: f.title, words: "collapse expand close open hide prompts images", icon: f.id.includes("pictures") ? "picture" : "layers", quiet: true,
+          off: there ? undefined : "There are none in this chat", run: inChat(() => foldAll(chatId!, p.id, f.to)) }));
+      }),
       ...((chatPlugins ?? plugins)?.plugins ?? []).filter((p) => p.enabled && p.ready).flatMap((p) => p.commands.map((c): Command => {
         if (c.shows) {
           const name = `${p.id}:${c.id}`;

@@ -110,6 +110,8 @@ export default ({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBl
 ```
 
 - `useSaved(name, initial)` is `useState` that is kept with the message. The name must be one of a kind in the block.
+- `useFolded(plugin, source)` gives `[folded, setFolded]`, kept in the same way. Give `folded` to `Made` too. With `"folding": "Forge blocks"` in `ui` of plugin.json, the command palette can fold and unfold all of them in the open chat, or only their pictures.
+  That is not saved, and a press on a single block counts from then on (`web/src/foldAll.ts`).
 - `h(Made, { plugin, source })` shows what this component started: how far it is, the pictures and the facts. Without it that is shown below the reply. With `folded` set while the component is folded, the pictures fold with it. They can be opened alone meanwhile, and once it is unfolded they are as they were before. For that, `Made` has to stay the same element: give it a `key` if other things around it come and go.
 - `block.settings` has the values of the settings, and `block.fields` the settings as in plugin.json.
 - `views` in `ui` lists labels of code blocks the script shows itself, such as `["forgeui"]`. For that it also exports `view(label, text)`, which gives back openui-lang, or null to leave the block as code. It is

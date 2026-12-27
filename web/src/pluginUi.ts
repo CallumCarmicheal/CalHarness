@@ -3,6 +3,7 @@ import { createParser, defineComponent, useGetFieldValue, useIsStreaming, useSet
 import { z } from "zod/v4";
 import { api } from "./api";
 import { Results } from "./Extras";
+import { goOwnWay, useTold } from "./foldAll";
 import { Icon } from "./icons";
 import { withPlainStrings } from "./localImages";
 import { library as own } from "./openuiLibrary";
@@ -73,13 +74,21 @@ function useSaved<T>(name: string, initial: T): [T, (value: T) => void] {
   return [value ?? initial, (next) => set(undefined, "Saved", name, next)];
 }
 
+/** Whether a component is folded, kept with the message. `source` is what it starts its jobs with, and `more` gives others that belong to it: their pictures fold with it.
+ *  With `ui.folding` in plugin.json, commands fold all of them in the chat. */
+function useFolded(plugin: string, source: string, more: () => string[] = () => []): [boolean, (folded: boolean) => void] {
+  const { message, scope } = React.useContext(BlockContext)!, place = (s: string) => `${message.id} ${scope}${s}`;
+  const [saved, setSaved] = useSaved(`${source}: folded`, false), told = useTold(message.chat_id, plugin, "blocks", place(source));
+  return [told ?? saved, (folded) => { goOwnWay(message.chat_id, plugin, "blocks", [place(source)]); goOwnWay(message.chat_id, plugin, "pictures", [source, ...more()].map(place)); setSaved(folded); }];
+}
+
 /** What this component started, with how far it is and the finished pictures. Without this it is shown below the reply. */
 function Made({ plugin, source, folded }: { plugin: string; source: string; /** The component is folded. Its pictures fold with it, and are opened on their own. */ folded?: boolean }) {
   const block = React.useContext(BlockContext)!;
   return React.createElement(Results, { message: block.message, plugin, source: block.scope + source, onShare: block.share, folded });
 }
 
-export const kit = { Made, React, h: React.createElement, z, define: defineComponent, Icon, IconButton, CopyButton, useBlock, useSaved };
+export const kit = { Made, React, h: React.createElement, z, define: defineComponent, Icon, IconButton, CopyButton, useBlock, useSaved, useFolded };
 
 const loading = new Map<string, Promise<void>>();
 const ready = new Map<string, DefinedComponent<any>[]>();

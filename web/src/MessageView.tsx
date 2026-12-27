@@ -227,7 +227,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
           {!!message.usage?.left_out && <div className="hint">The {message.usage.left_out} oldest messages no longer fit and were left out of this request.</div>}
           <Attachments files={message.parts.filter((p): p is Attachment => (p.type === "image" || p.type === "file") && (!p.named || p.type === "file" && !!(p.whole || p.size)))} onFlag={!copy && setWhole ? (file, flags) => setWhole(message.id, file.id!, flags) : undefined} />
           <ClaimContext.Provider value={claim}>{body}</ClaimContext.Provider>
-          {!!below?.length && <Extras message={message.id} extras={below} onShare={copy ? undefined : (extra, shared) => actions.share(message.id, extra, shared)} />}
+          {!!below?.length && <Extras message={message.id} chat={copy ? undefined : message.chat_id} extras={below} onShare={copy ? undefined : (extra, shared) => actions.share(message.id, extra, shared)} />}
           {live && message.phase === "waiting" && message.reading ? <ReadingPrompt reading={message.reading} /> : live && (
             <div className="waiting" role="status"><span className="shimmer">{WAITING[message.phase ?? "waiting"]}</span></div>
           )}

@@ -209,6 +209,8 @@ class Plugin:
                 raise PluginError("views of ui are the labels of the blocks it shows itself")
             if (own := ui.get("picture")) is not None and (own["view"] not in ui.get("views", []) or not isinstance(own["label"], str) or not isinstance(own.get("hint", ""), str)):
                 raise PluginError("picture of ui needs a label, and as view one of its views")
+            if not isinstance(ui.get("folding", ""), str):
+                raise PluginError("ui.folding is what the blocks are called, as text")
             if not isinstance(ui.get("prompt", ""), str):
                 raise PluginError("the prompt of ui must be text")
             Plugin._check_actions(ui.get("actions", []))
@@ -287,7 +289,7 @@ class Plugin:
             path = self.ui_file(name) if name else None
             return f"/api/plugins/{self.id}/ui/{name}?v={path.stat().st_mtime_ns}" if path else None
 
-        return {"script": address(ui["script"]), "style": address(ui.get("style")), "components": ui["components"], "actions": ui.get("actions", []), "views": ui.get("views", []), "picture": ui.get("picture")}
+        return {"script": address(ui["script"]), "style": address(ui.get("style")), "components": ui["components"], "actions": ui.get("actions", []), "views": ui.get("views", []), "picture": ui.get("picture"), "folding": ui.get("folding")}
 
     @property
     def name(self) -> str:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from .test_browser import SHOTS, browser, expect, finished, page, say  # noqa: F401
+from .test_browser_palette import palette
 from .test_browser_plugin_ui import PRESETS, forge_on, fresh  # noqa: F401
 from .test_plugins import chance, forge  # noqa: F401
 
@@ -103,3 +104,54 @@ def test_the_model_makes_sets(page, client, forge_on, forge):  # noqa: F811
     card = page.get_by_role("region", name="Cars", exact=True)
     expect(card.locator(".forge-side img[alt^=Made]")).to_have_count(3, timeout=9000)
     expect(page.locator("section.extra")).to_have_count(3)  # Each stands once.
+
+
+def test_all_blocks_are_folded_from_the_palette(page, client, forge_on, forge):  # noqa: F811
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    fresh(page)
+    say(page, BLOCK.replace("<set>{\"title\": \"Fails\", \"add\": \"refuse\"}</set>\n", ""))
+    sets = page.get_by_role("region", name="Various vehicles", exact=True)
+    sets.get_by_role("button", name="Generate all 3").click()
+    expect(sets.locator("img[alt^=Made]")).to_have_count(3, timeout=9000)
+    say(page, "one more\n```forgeui\n<id>fox</id>\n<title>Fox</title>\n<positive>\na red fox in snow\n</positive>\n```")
+    fox = page.get_by_role("region", name="Fox", exact=True)
+    fox.get_by_role("button", name="Generate", exact=True).click()
+    expect(fox.locator("img[alt^=Made]")).to_have_count(1, timeout=9000)
+    images, texts = page.locator(".forge-prompt img[alt^=Made]"), page.locator(".forge-text:visible")
+    expect(images).to_have_count(4)
+
+    def run(title):
+        palette(page, title)
+        page.get_by_role("option", name=title).first.click()
+
+    run("Fold all Forge blocks")
+    expect(images).to_have_count(0)
+    expect(texts).to_have_count(0)
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-folded.png")
+    run("Unfold all pictures of Forge blocks")
+    expect(images).to_have_count(4)
+    expect(texts).to_have_count(0)
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-only-pictures.png")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-only-pictures-phone.png")
+    page.set_viewport_size({"width": 1600, "height": 900})
+    # A press on one counts from then on, also for what is in it.
+    sets.get_by_role("button", name="Unfold Various vehicles").click()
+    expect(texts).to_have_count(1)
+    sets.get_by_role("button", name="Fold Various vehicles").click()
+    expect(sets.locator("img[alt^=Made]")).to_have_count(0)
+    expect(fox.locator("img[alt^=Made]")).to_have_count(1)
+    run("Show only the pictures of Forge blocks")
+    expect(images).to_have_count(4)
+    run("Fold all pictures of Forge blocks")
+    expect(images).to_have_count(0)
+    run("Unfold all Forge blocks")
+    expect(images).to_have_count(4)
+    expect(texts).to_have_count(2)
+    # It is a passing thing: after a load each is as it was left. The one with sets was folded by hand.
+    page.reload()
+    expect(fox.locator(".forge-text")).to_be_visible()
+    expect(sets.locator(".forge-text:visible")).to_have_count(0)

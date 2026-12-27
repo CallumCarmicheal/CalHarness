@@ -427,7 +427,7 @@ export function filled(template, picks) {
   return template.replace(/\{([^{}]+)\}/g, (whole, name) => picks[name.trim()] ?? whole);
 }
 
-export default function components({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBlock, useSaved }) {
+export default function components({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBlock, useSaved, useFolded }) {
   const { useState, useMemo, useRef, useEffect } = React;
 
   /** The prompt with its pieces to click. Commas are faint, and what a piece does gives it its colour. Sentences are left as text. */
@@ -473,7 +473,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
   function Edit({ props }) {
     const title = props.title || "Edit", written = props.text ?? "", block = useBlock("forge");
     const [own, setOwn] = useSaved(`${title}: instruction`, null), text = own ?? written;
-    const [folded, setFolded] = useSaved(`${title}: folded`, false);
+    const [folded, setFolded] = useFolded("forge", title);
     const [picks, setPicks] = useSaved(`${title}: pictures`, {});
     const [ownTags, setOwnTags] = useSaved(`${title}: which`, null), [adding, setAdding] = useState(false), [uploading, setUploading] = useState(false);
     const tags = ownTags ?? props.pictures ?? [];
@@ -675,7 +675,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const [ownType, setOwnType] = useSaved(`${title}: type`, null);
     const text = own ?? written, negative = ownNegative ?? wroteNegative, type = ownType ?? wroteType;
     const edited = text !== written || negative !== wroteNegative || type !== wroteType;
-    const [folded, setFolded] = useSaved(`${title}: folded`, false);
+    const [shut, setFolded] = useFolded("forge", title), folded = !within && shut; // Inside a card with sets, that one folds.
     const [writing, setWriting] = useState(false);
     const [picked, setPicked] = useState(null);
     const [wishes, setWishes] = useState([]);
@@ -742,7 +742,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
   /** One prompt with its sets: a tab for each, buttons that start them together, and the pictures side by side. */
   function Sets({ props, sets }) {
     const title = props.title || "Image prompt", block = useBlock("forge"), id = idOf(props);
-    const [folded, setFolded] = useSaved(`${title}: folded`, false), [open, setOpen] = useSaved(`${title}: open`, ""), [off, setOff] = useSaved(`${title}: left out`, []), [added, setAdded] = useSaved(`${title}: added`, []);
+    const [folded, setFolded] = useFolded("forge", title, () => runs.map((r) => r.source)), [open, setOpen] = useSaved(`${title}: open`, ""), [off, setOff] = useSaved(`${title}: left out`, []), [added, setAdded] = useSaved(`${title}: added`, []);
     const [sent, setSent] = useState(false), told = useRef({});
     const read = [...sets.map(readSet), ...added].filter(Boolean), unread = block.live ? 0 : sets.length + added.length - read.length;
     const main = { positive: props.positive ?? "", negative: props.negative ?? "", size: props.size ?? "", quality: props.quality ?? "", preset: props.preset ?? "", ...(props.seed ? { seed: props.seed } : {}) };

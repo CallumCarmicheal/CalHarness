@@ -1,3 +1,4 @@
+import { goOwnWay, useTold } from "./foldAll";
 import { createContext, useContext, useEffect, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
@@ -63,7 +64,7 @@ const FOLDED = "folded-pictures";
 const foldedNow = (): string[] => { try { return JSON.parse(localStorage.getItem(FOLDED) ?? "[]") as string[]; } catch { return []; } };
 
 /** What plugins made from this reply, side by side. */
-export function Extras({ message, extras, titled = true, onShare, folds = false }: { /** What they belong to is folded, so they are too. After that they are as they were. */ folds?: boolean; message: string; extras: Extra[]; /** Say what each belongs to. */ titled?: boolean; /** Missing in a copy. */ onShare?: Share }) {
+export function Extras({ message, chat, extras, titled = true, onShare, folds = false }: { /** What they belong to is folded, so they are too. After that they are as they were. */ folds?: boolean; message: string; /** The open chat, where all can be folded at once. */ chat?: string; extras: Extra[]; /** Say what each belongs to. */ titled?: boolean; /** Missing in a copy. */ onShare?: Share }) {
   const write = useContext(WriteContext), may = useContext(DeleteContext), editor = useContext(EditContext);
   const place = `${message} ${extras[0]?.source ?? ""}`;
   useTellDone(extras);
@@ -77,13 +78,14 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
   const [peek, setPeek] = useState(false); // Opened alone, while the rest is folded.
   useEffect(() => { if (!folds) setPeek(false); }, [folds]);
   const pictures = extras.reduce((n, e) => n + e.images.length, 0), running = extras.filter((e) => e.status === "running").length;
-  const folded = (folds ? !peek : shut) && pictures > 0; // Without a picture there is no line to open it with.
+  const plugin = extras[0]?.plugin ?? "", all = useTold(chat, plugin, "pictures", place);
+  const folded = (all ?? (folds ? !peek : shut)) && pictures > 0; // Without a picture there is no line to open it with.
   const told = extras.find((e) => e.id === about);
   const factsOf = (e: Extra) => [...(e.tag ? [["Id", `#${nameOf(e)}`]] : []), ...(e.seconds ? [["Time", `${e.seconds} s`]] : []), ...(e.from?.length ? [["Edited from", e.from.map((p) => `#${p.tag}`).join(", ")]] : []), ...Object.entries(e.data ?? {})];
   return (
     <div className="extras">
       {pictures > 0 && (
-        <button type="button" className="fold-pictures" aria-expanded={!folded} onClick={() => { fold(!folded); if (folds) setPeek(folded); /* The last press counts, also once the rest is open again. */ }}>
+        <button type="button" className="fold-pictures" aria-expanded={!folded} onClick={() => { goOwnWay(chat, plugin, "pictures", [place]); fold(!folded); if (folds) setPeek(folded); /* The last press counts, also once the rest is open again. */ }}>
           <Icon name={folded ? "right" : "down"} size={13} />{pictures} {pictures === 1 ? "picture" : "pictures"}{folded && running > 0 && `, ${running} in progress`}
         </button>
       )}
@@ -199,5 +201,5 @@ export function Results({ message, plugin, source, onShare, folded }: { message:
   const claim = useContext(ClaimContext);
   useEffect(() => claim?.(claimOf({ plugin, source })), [claim, plugin, source]);
   const mine = (message.extras ?? []).filter((e) => e.plugin === plugin && e.source === source);
-  return mine.length ? <Extras message={message.id} extras={mine} titled={false} folds={folded} onShare={message.chat_id ? onShare : undefined} /> : null;
+  return mine.length ? <Extras message={message.id} chat={message.chat_id} extras={mine} titled={false} folds={folded} onShare={message.chat_id ? onShare : undefined} /> : null;
 }
