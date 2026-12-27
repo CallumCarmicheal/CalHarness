@@ -359,6 +359,8 @@ export function App() {
   pathNow.current = path;
   const libraryStamp = useMemo(() => `${chatId} ${path.length} ${path.reduce((n, m) => n + m.parts.filter((p) => p.type === "tool" && p.server === "library" && p.status === "done").length + (m.extras ?? []).reduce((all, e) => all + e.images.length, 0), 0)}`, [path, chatId]);
   const plan = useMemo(() => planOf(path), [path]);
+  /** The chat whose plan the user is changing. */
+  const [planning, setPlanning] = useState<string | null>(null);
   const versions = useMemo(() => versionsOf(messages ?? []), [shape]);
   const running = !!state?.running;
 
@@ -788,6 +790,7 @@ export function App() {
         ...(last.role === "assistant" ? [{ id: "continue", slash: ["continue"], group, title: "Continue the last reply", icon: "play" as const, quiet: true, run: inChat(() => actions.resume(last)) }] : []),
         { id: "edit", slash: ["edit"], group, title: "Edit your last message", icon: "edit" as const, keys: "Alt+↑", quiet: true, run: inChat(() => setEditing(path.findLast((m) => m.role === "user")?.id ?? null)) },
       ] : []),
+      ...(chat && last && mayWrite ? [{ id: "plan", slash: ["plan"], group, title: plan?.steps.length ? "Change the plan" : "Write a plan", icon: "steps" as const, words: "steps todo list tasks", run: inChat(() => setPlanning(chat.id)) }] : []),
       ...(chat && state.queue.length ? [{ id: "pause", group, title: chat.queue_paused ? "Go on with the queue" : "Pause the queue", icon: chat.queue_paused ? "play" as const : "pause" as const,
         run: () => void attempt(api("PATCH", `/chats/${chat.id}/queue`, { paused: !chat.queue_paused })) }] : []),
       { id: "model", slash: ["model"], group, title: "Change the model…", icon: "box", hint: activeModel?.name, words: "switch llm", list: () => models.map((m) => ({
@@ -957,7 +960,7 @@ export function App() {
             {!following && path.length > 0 && (
               <IconButton icon="toEnd" size={18} label="Jump to latest" className="to-end" onClick={() => setFollowing(true)} />
             )}
-            {state && plan && <PlanBar plan={plan} running={running} />}
+            {state && (plan || planning === state.chat.id) && <PlanBar plan={plan ?? { id: "", steps: [] }} running={running} chat={mayWrite && path.length ? state.chat.id : undefined} editing={planning === state.chat.id} onEditing={(on) => setPlanning(on ? state.chat.id : null)} />}
             {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
             {!mayWrite || (!chatId && workspace?.locked) ? <p className="no-writing">{workspace?.locked ? "" : chatId ? "You can read this chat, but not write in it." : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}</p> : <Composer commands={commands} onPalette={openPalette} onChatText={importChat} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={`${guard ?? ""} ${chatId ?? "new"}`} guard={guard} passing={state ? !!state.chat.temporary : temporary} chatId={chatId} running={running} made={madeHere.all} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
               sendKey={look.sendKey} size={sizeNow} blind={activeModel?.vision === false}>

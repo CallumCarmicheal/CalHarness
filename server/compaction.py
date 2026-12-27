@@ -149,8 +149,8 @@ def note(path: list[dict[str, Any]], in_library: bool = False) -> dict[str, Any]
             text += "\nThey are in the Library. When you need one, read it with view_item or look at it with view_image, by its id."
         elif files(covered):
             text += "\nRead an attached text with the read_attachment tool when you need what it says."
-    if steps := next((kept for m in reversed(covered) for p in reversed(m["parts"]) if p["type"] == "tool" and p.get("server") == plan.ID and (kept := plan.clean(p.get("data")))), None):
-        text += "\n\nHow your plan stood by then. " + plan.told(steps)
+    if (stood := plan.standing(covered)) and stood[1]["steps"]:
+        text += "\n\nHow the plan stood by then. " + plan.told(stood[1])
     seen: dict[str, None] = {f"{p['again']} ({p['name']})": None for m in covered for p in m["parts"] if p.get("again")}
     if seen:
         text += "\n\nYou viewed these there. You do not have them any more, so call the same tool again when you need one:\n" + "\n".join(f"- {s}" for s in list(seen)[-LISTED:])

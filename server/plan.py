@@ -1,10 +1,13 @@
 """Lets the model keep a list of the steps of its work, which the user sees above the message box.
 
-The list is kept with the call that changed it last (`data` of the tool part), so each branch of a chat has its own.
+The list is kept with the call that changed it last (`data` of the tool part), so each branch of a chat has its own. What the user makes of it is kept with the
+last message there is then (`plan` of the message), together with the call it comes after. The next call builds on it, and then that one counts again.
+The model hears of the user's change once: with the next message, or with the next result of a tool while it works. Those have `plan_at`, the time of that change.
 """
 
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import Any
 
 from .asking import Call
@@ -30,6 +33,59 @@ def told(plan: dict[str, Any]) -> str:
     done = sum(s["state"] == "done" for s in steps)
     marks = {"todo": "[ ]", "now": "[now]", "done": "[done]"}
     return f"The plan, {done} of {len(steps)} done:\n" + "\n".join(f"{s['id']}. {marks[s['state']]} {s['text']}" for s in steps)
+
+
+def by_user(given: Any, at: int, after: str) -> dict[str, Any]:
+    """What the page sends, as it is kept. New steps have no number yet. No steps: the plan was thrown away."""
+    if not isinstance(given, list) or len(given) > MOST:
+        raise ToolError(f"A plan can have at most {MOST} steps.")
+    steps, top = [], max((s["id"] for s in given if isinstance(s, dict) and type(s.get("id")) is int), default=0)
+    for s in given:
+        text = " ".join(s["text"].split())[:LONGEST] if isinstance(s, dict) and isinstance(s.get("text"), str) else ""
+        if not text or s.get("state") not in STATES:
+            raise ToolError("Each step needs a text and a state.")
+        if type(s.get("id")) is int and s["id"] > 0 and s["id"] not in {x["id"] for x in steps}:
+            id = s["id"]
+        else:
+            id = top = top + 1
+        steps.append({"id": id, "text": text, "state": s["state"]})
+    return {"at": at, "after": after, "steps": steps}
+
+
+def kept(given: Any) -> dict[str, Any] | None:
+    """A change of the user from an exported chat."""
+    if not isinstance(given, dict) or type(given.get("at")) is not int or not isinstance(given.get("after"), str):
+        return None
+    with suppress(ToolError):
+        return by_user(given.get("steps"), given["at"], given["after"])
+    return None
+
+
+def last_call(message: dict[str, Any]) -> dict[str, Any] | None:
+    return next((p for p in reversed(message["parts"]) if p["type"] == "tool" and p.get("server") == ID and clean(p.get("data"))), None)
+
+
+def standing(path: list[dict[str, Any]]) -> tuple[str, dict[str, Any]] | None:
+    """The plan at the end of these messages with its id, as the page has it: that of the last call, or what the user made of it since."""
+    for m in reversed(path):
+        call, own = last_call(m), m.get("plan")
+        if own and own["after"] == (call["call_id"] if call else ""):
+            return f"user:{own['at']}", own
+        if call:
+            return call["call_id"], call["data"]
+    return None
+
+
+def news(path: list[dict[str, Any]]) -> tuple[int, str] | None:
+    """What the user changed and the model was not told yet, and when that was."""
+    if not (now := standing(path)) or not now[0].startswith("user:"):
+        return None
+    at = now[1]["at"]
+    if any(p.get("plan_at") == at for m in path for p in m["parts"]):
+        return None
+    if not now[1]["steps"]:
+        return at, "The user has thrown the plan away. Do not go on with it, and do not write it again unless they ask for it."
+    return at, f"The user has changed the plan. It is now as below, so go by this one, and do not put back what they took out.\n\n{told(now[1])}"
 
 
 def _texts(given: Any, name: str) -> list[str]:

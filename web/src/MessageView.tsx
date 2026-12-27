@@ -154,6 +154,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
     if (part.type === "reasoning" && part.brief) return <ThoughtLine key={i} summary={part.summary} seconds={part.seconds} />;
     if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} summary={part.summary} live={live && i === lastPart && part.seconds === undefined} look={thinking} onSummarise={copy || live ? undefined : () => actions.summarise(message.id, i)} />;
     if (part.type === "context" && part.gone) return <p key={i} className="hint">Picture deleted</p>;
+    if (part.type === "context" && part.plan_at) return <p key={i} className="hint">You changed the plan</p>;
     if (part.type === "context" && part.from) return <FromChat key={i} from={part.from} />;
     if (part.type === "context" && part.tag) return null; // Its picture is in the text already, where it is named.
     if (part.type === "context" && part.about) return <Quoted key={i} about={part.about} onGo={actions.goToCard} />;

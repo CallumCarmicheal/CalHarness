@@ -47,7 +47,7 @@ export type AskControl = { id: string; kind: "choice" | "choices" | "text" | "sw
 /** A message that waits for the reply before it. */
 export type Queued = { id: string; text: string; attachments: (Attachment | MadePart | MarkPart)[]; created_at: number; /** The chat whose model wrote it. */ from?: ContextPart["from"] | null };
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
-export type ContextPart = { type: "context"; text: string; /** The button that asked. */ title?: string; at?: number; /** Only for the model. */ quiet?: boolean; /** A picture was here, which the user deleted. */ gone?: boolean; /** The picture that the text names. */ tag?: string; /** The card in an earlier message that this is about. */ about?: { message: string; title: string; text: string; /** Its `data-card`, when that is not the title. */ card?: string; source?: string; image?: string }; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat" } };
+export type ContextPart = { type: "context"; /** Tells the model what the user did to the plan. */ plan_at?: number; text: string; /** The button that asked. */ title?: string; at?: number; /** Only for the model. */ quiet?: boolean; /** A picture was here, which the user deleted. */ gone?: boolean; /** The picture that the text names. */ tag?: string; /** The card in an earlier message that this is about. */ about?: { message: string; title: string; text: string; /** Its `data-card`, when that is not the title. */ card?: string; source?: string; image?: string }; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat" } };
 /** In a copy: one line for all the work, or only the pictures it made. */
 export type WorkedPart = { type: "worked"; text: string; images: string[]; /** It was only thinking, for so many seconds. */ thought?: number };
 export type Part = WorkedPart | TextPart | ToolPart | Attachment | ContextPart;
@@ -101,6 +101,7 @@ export type Message = {
   /** Notes for the model in place of this message and all above it. */
   compact: { text: string; model: string; at: number; auto: boolean; edited?: boolean; /** How many messages they stand for. */ messages: number; before: number; after: number; /** What the model thought first. */ thought?: string; seconds?: number } | null;
   /** Always sent as it is. */ pinned: boolean;
+  /** The plan as the user changed it here, after the call that wrote the last one (or none). Without steps it was thrown away. */ plan: { at: number; after: string; steps: PlanStep[] } | null;
   form_state: Record<string, Record<string, unknown>> | null;
   created_at: number;
   phase?: "waiting" | "thinking" | "writing" | "calling" | "approval" | "checking" | "tool" | "compacting";

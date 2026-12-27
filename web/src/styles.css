@@ -426,6 +426,12 @@ dl { display: grid; gap: 7px; margin: 0; }
 .plan-list .now { font-weight: 600; }
 .plan-list .done i { border-color: var(--accent); background: var(--accent); color: var(--bg); }
 .plan-list .done span { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--muted) 60%, transparent); }
+.plan-editor { display: grid; gap: 8px; padding: 4px 6px 6px; }
+.plan-editor ol { display: grid; gap: 4px; max-height: min(320px, 40dvh); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.plan-editor li { display: flex; align-items: center; gap: 6px; }
+.plan-editor li input[type=text] { flex: 1; min-width: 0; padding: 5px 9px; }
+.plan-editor p { margin: 0; }
+.plan-editor .throw-away { margin-left: auto; color: var(--danger); }
 .tool-body .plan-list { margin: 0 0 6px; }
 .paused .fold-queue svg { color: var(--n); }
 .pause { display: inline-flex; flex: none; align-items: center; gap: 7px; padding: 3px 11px; font-size: var(--small); }

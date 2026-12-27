@@ -14,7 +14,7 @@ from .config import CHAT_LEVEL, DEFAULT_SETTINGS
 
 Conn = sqlite3.Connection
 CHAT_FIELDS = {"title", "system_prompt", "model", "ui_mode", "sampling", "pinned", "servers", "overrides"}
-JSON_FIELDS = {"parts", "usage", "form_state", "undo", "extras", "suggestions", "compact"}
+JSON_FIELDS = {"parts", "usage", "form_state", "undo", "extras", "suggestions", "compact", "plan"}
 
 
 class NotFound(Exception):
@@ -714,7 +714,7 @@ def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title
     for old in path:
         status = "stopped" if old["status"] == "streaming" else old["status"]
         copy = add_message(c, chat["id"], parent, old["role"], relinked(settle(old["parts"]), ids), status=status, model=old["model"])
-        update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"], extras=[e for e in old["extras"] or [] if tags.usable(e)] or None, compact=old["compact"], pinned=old["pinned"])
+        update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"], extras=[e for e in old["extras"] or [] if tags.usable(e)] or None, compact=old["compact"], pinned=old["pinned"], plan=old["plan"])
         parent = ids[old["id"]] = copy["id"]
     from . import memories  # It builds on this module.
     memories.copy(c, source["id"], chat["id"])

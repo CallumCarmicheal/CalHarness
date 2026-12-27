@@ -33,7 +33,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, certificate, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, project, public, seen, store, tags, tasks, temporary, transfer, undo, users, variables, whole, workspaces
+from . import attachments, certificate, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, seen, store, tags, tasks, temporary, transfer, undo, users, variables, whole, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -53,7 +53,7 @@ from .security import CERTIFICATE, LIVE, OwnPages, ToHttps, content_security_pol
 from .sources import Sources
 from .starter import AGAIN
 from .texts import HOW, changes, joined
-from .tools import size
+from .tools import ToolError, size
 from .version import about
 
 MAX_BODY = 64 * 1024 * 1024
@@ -859,6 +859,8 @@ class Api:
         """Saves a message of the user and the empty reply to it."""
         files = [q for p in files if not p.get("ref") for q in (store.attach_extra(c, p["message"], p["extra"]) if p["type"] == "made" else [p])]
         parts = context.turn_context(store.settings_for(c, chat_id), store.path_to(c, parent))
+        if news := plan.news(store.path_to(c, parent)):
+            parts.append({"type": "context", "text": news[1], "plan_at": news[0], "quiet": True})
         if extra.strip() or about:
             parts.append({"type": "context", "text": extra.strip() or f"This is about “{about['title']}”:\n{about['text']}", **({"about": about} if about else {})})
         chat = store.get_chat(c, chat_id)
@@ -875,6 +877,30 @@ class Api:
         return store.add_message(c, chat_id, asked["id"], "assistant", [], status="streaming")
 
     # --- the queue --------------------------------------------------------
+
+    async def change_plan(self, request: Request) -> Response:
+        """The whole plan as the user wants it. `from` is the one they had before them."""
+        chat_id, body = request.path_params["id"], await body_of(request)
+
+        def work(c):
+            path = store.path_to(c, store.get_chat(c, chat_id)["active_leaf_id"])
+            if not path:
+                raise store.Invalid("Write a message first")
+            if run := self.agent.runs.get(chat_id):  # What is being written is saved only now and then.
+                path[-1] = {**path[-1], "parts": run.parts} if path[-1]["id"] == run.message_id else path[-1]
+            now = plan.standing(path)
+            if body.get("from") != (now[0] if now else ""):
+                raise store.Invalid("The model has changed the plan just now. Look at it again.")
+            call = plan.last_call(path[-1])
+            try:
+                own = plan.by_user(body.get("steps"), store.now(), call["call_id"] if call else "")
+            except ToolError as error:
+                raise store.Invalid(str(error)) from None
+            store.update_message(c, path[-1]["id"], plan=own)
+
+        await self.db.run(work)
+        await self.agent.publish_state(chat_id)
+        return JSONResponse({"ok": True})
 
     async def pause_queue(self, request: Request) -> Response:
         await self.outbox.pause(request.path_params["id"], (await body_of(request)).get("paused") is True)
@@ -1665,6 +1691,7 @@ class Api:
             Route("/api/restart", self.restart, methods=["POST"]),
             Route("/api/permissions", self.set_permission, methods=["PUT"]),
             Route("/api/chats/{id}/command", self.plugin_command, methods=["POST"]),
+            Route("/api/chats/{id}/plan", self.change_plan, methods=["PUT"]),
             Route("/api/chats/{id}/queue", self.pause_queue, methods=["PATCH"]),
             Route("/api/queue/{id}", self.change_queued, methods=["PATCH"]),
             Route("/api/queue/{id}", self.remove_queued, methods=["DELETE"]),

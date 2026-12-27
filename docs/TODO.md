@@ -417,9 +417,11 @@ Today the model alone writes the plan (`server/plan.py`), the user only sees it 
 | Cline | A Markdown file that the user could edit. Given up since, as not worth its upkeep | | |
 
 **The plan**
-- [ ] In the plan above the message box: change the text of a step, add, remove, tick off or back, drag into another order, and throw the whole plan away. Start one by hand, too.
-- [ ] The model hears of it: what the user changed comes with the next message, or with the next tool result while it works. Its own next change starts from the user's plan and never puts back what the user removed.
-- [ ] Each branch keeps its own plan. Today it hangs on the last tool call, so a change by the user needs a place of its own there. Shared chats show it, and only who may write changes it.
+- [x] In the plan above the message box: change the text of a step, add, remove, tick off or back, move, and throw the whole plan away. `/plan` starts one by hand.
+- [x] The model hears of it with the next message or tool result, and its own next change starts from the user's plan.
+- [x] Each branch keeps its own. Whoever may write in the chat may change it.
+- [ ] Drag a step into another order. Today there are arrows and Alt+↑ and Alt+↓.
+- [ ] Two changes that cross: the page only says that the model has changed the plan since. It could put both together.
 
 **Goals**
 - [ ] `/goal <what is to be true at the end>`, a button at the plan, and "Make this the goal" at a message. One for each chat. `/goal` alone shows it; pause, go on, change, clear.

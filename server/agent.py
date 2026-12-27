@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import attachments, context, knowledge, library, media, memories, project, store, tags, undo, users, whole, workspaces
+from . import attachments, context, knowledge, library, media, memories, plan, project, store, tags, undo, users, whole, workspaces
 from .background import Background
 from .asking import BadAnswer, Call, checked, lasted, limit_for
 from .compaction import ROUNDS, Compactor, Earlier, Failed, files, latest, note, numbered, pin_parts
@@ -50,7 +50,10 @@ def in_context(run: Run, request: Request, source: str) -> list[Any]:
 
 def kept_data(path: list[dict[str, Any]]) -> dict[str, Any]:
     """What each source of tools kept last on this path."""
-    return {p["server"]: p["data"] for m in path for p in m["parts"] if p["type"] == "tool" and p.get("server") and p.get("data") is not None}
+    kept = {p["server"]: p["data"] for m in path for p in m["parts"] if p["type"] == "tool" and p.get("server") and p.get("data") is not None}
+    if own := plan.standing(path):  # The user can have changed it since.
+        kept[plan.ID] = own[1]
+    return kept
 
 
 class Run:
@@ -775,6 +778,15 @@ class Agent:
             return None
         return round(length - context.reply_room(length, request.body.get("max_tokens")) - request.tokens(run.left_out, len(request.path), run.parts))
 
+    async def _as_it_is(self, run: Run) -> dict[str, Any]:
+        """The message that is being written, with what the user made of the plan meanwhile."""
+        own = await self.db.run(lambda c: store.get_message(c, run.message_id)["plan"])
+        return {"parts": run.parts, "plan": own}
+
+    async def _plan_now(self, run: Run) -> Any:
+        own = plan.standing([await self._as_it_is(run)])
+        return own[1] if own else None
+
     async def _run_call(self, run: Run, request: Request, part: dict[str, Any]) -> None:
         part["status"] = "running"
         await self._show(run, part)
@@ -789,7 +801,7 @@ class Agent:
                 raise ToolError(f"The server {part['server']} was turned off.")
             async with asyncio.timeout(None if getattr(source, "patient", False) else seconds):
                 if hasattr(source, "run"):
-                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}, lambda: self._room(run, request), tell, in_context(run, request, part["server"]), run.message_id, part["call_id"], last_data(run.parts, part["server"]) or request.data.get(part["server"])))
+                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}, lambda: self._room(run, request), tell, in_context(run, request, part["server"]), run.message_id, part["call_id"], (await self._plan_now(run) if part["server"] == plan.ID else last_data(run.parts, part["server"])) or request.data.get(part["server"])))
                 else:
                     result = await source.call(part["tool"], part["input"])
             whole = result.whole
@@ -819,6 +831,9 @@ class Agent:
         part["result"], full = cut(text, len(text) if whole else request.settings["tool_result_limit"])
         if full:
             part["full_length"] = full
+        if news := plan.news([*request.path, await self._as_it_is(run)]):
+            part["plan_at"], said = news
+            part["result"] += f"\n\n[This is not from the tool. {said}]"
         part.update(status=status, seconds=round(time.monotonic() - started, 1))
         await self._show(run, part)
 

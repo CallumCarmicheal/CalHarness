@@ -378,7 +378,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", f"{_C}/size"): ("chat", READ), ("GET", f"{_C}/export.{{kind}}"): ("chat", READ), ("GET", f"{_C}/export"): ("chat", READ), ("POST", f"{_C}/export"): ("chat", READ), ("POST", f"{_C}/send"): ("chat", INTERACT),
     ("POST", f"{_C}/suggest-title"): ("chat", FULL), ("POST", f"{_C}/compact"): ("chat", FULL), ("DELETE", f"{_C}/compact"): ("chat", FULL),
     ("POST", f"{_C}/post-process"): ("chat", FULL), ("DELETE", f"{_C}/post-process"): ("chat", FULL), ("POST", f"{_C}/stop"): ("chat", INTERACT),
-    ("POST", f"{_C}/approve"): ("chat", INTERACT), ("POST", f"{_C}/command"): ("chat", INTERACT, "computer"), ("PATCH", f"{_C}/queue"): ("chat", INTERACT),
+    ("POST", f"{_C}/approve"): ("chat", INTERACT), ("POST", f"{_C}/command"): ("chat", INTERACT, "computer"), ("PATCH", f"{_C}/queue"): ("chat", INTERACT), ("PUT", f"{_C}/plan"): ("chat", INTERACT),
     ("PATCH", _Q): ("queue", INTERACT), ("DELETE", _Q): ("queue", INTERACT), ("POST", f"{_Q}/send"): ("queue", INTERACT),
     ("PATCH", _M): ("message", INTERACT), ("DELETE", _M): ("message", FULL), ("PUT", f"{_M}/pin"): ("message", INTERACT), ("PUT", f"{_M}/whole"): ("message", INTERACT),
     ("PATCH", f"{_M}/compact"): ("message", FULL), ("DELETE", f"{_M}/compact"): ("message", FULL), ("POST", f"{_M}/plugin"): ("message", INTERACT, "computer"), ("POST", f"{_M}/pictures"): ("message", INTERACT), ("POST", f"{_M}/extras/{{extra}}/again"): ("message", INTERACT, "computer"), ("POST", f"{_M}/extras/{{extra}}/stop"): ("message", INTERACT, "computer"),

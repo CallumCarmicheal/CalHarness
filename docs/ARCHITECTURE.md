@@ -403,6 +403,9 @@ among the messages that are sent. So a memory shows up there by itself once its 
   the chat, so every branch has its own, and nothing has to be cleaned up. The page may draw it. The model only gets the text of the result.
 - `server/plan.py` uses this for the steps of the model's work. `PlanBar.tsx` shows the last one above the message box until it is finished and the next
   question comes. After compaction the plan as it stood then is part of the notes.
+- The user changes the plan in `PlanBar.tsx` (`PUT /api/chats/{id}/plan`, the whole plan, with the one they had before them as `from`). It is kept with the last message
+  there is (`plan` in `messages`), with the call it comes after, so each branch has its own and a later call counts again. `plan.standing` says which one counts, here and
+  in `planOf` on the page. The model hears of a change once: with the next message, or with the next result of any tool (`plan_at` marks where it was told).
 - `Tool.free` says that a tool runs without asking as long as the user has not chosen otherwise. Only for tools of the app that can do no harm; a tool server
   can never set it.
 - `Ask.always = False` is for questions that must come every time, so the page does not offer to stop asking.
