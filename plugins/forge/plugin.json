@@ -46,7 +46,7 @@
     },
     {
       "name": "edit_image",
-      "description": "Change something in a picture that is already in this chat, and keep the rest of it, such as “Make the car blue” or “Take off her hat”. It works for pictures made here and for those the user attached. For a new picture, another scene or “Try again”, use generate_image. Changes add up: when the user asks for one change after another, each edit starts from the result of the one before, not from the first picture. If that result is still being made, call wait_for_picture first. The picture it starts from stays as it is, and the changed one is added.",
+      "description": "Change something in a picture that is already in this chat, and keep the rest of it, such as “Make the car blue” or “Take off her hat”. It works for pictures made here and for those the user attached. For a new picture, another scene or “Try again”, use generate_image. Changes add up: when the user asks for one change after another, each edit starts from the result of the one before, not from the first picture. If that result is still being made, call wait_for_picture with its id first. The picture it starts from stays as it is, and the changed one is added.",
       "free": true,
       "parameters": {
         "type": "object",
@@ -72,9 +72,9 @@
     },
     {
       "name": "wait_for_picture",
-      "description": "Wait until all pictures that are being made in this chat are finished, and get their ids. Use this when you need the result of something you queued, above all when the user already asks for the next change to it: wait, then give the id you get to edit_image. “Queued” does not mean out of reach, so never take the older picture in its place. It can take minutes. If nothing is being made, it returns at once with the latest id.",
+      "description": "Wait until a picture that is being made is finished, and get its id. Say in pictures which one, by the id it was queued as, such as [\"#forge:red-car-2\"]. It returns as soon as that one is finished, whatever else is in the queue. Use this when you need the result of something you queued, above all when the user already asks for the next change to it: wait, then give the id you get to edit_image. “Queued” does not mean out of reach, so never take the older picture in its place. It can take minutes. If the picture is finished already, it returns at once.",
       "free": true,
-      "parameters": {"type": "object", "properties": {}}
+      "parameters": {"type": "object", "properties": {"pictures": {"type": "array", "items": {"type": "string"}, "description": "The ids they were queued as. Without it, only the one that was queued last."}}}
     },
     {
       "name": "view_picture",

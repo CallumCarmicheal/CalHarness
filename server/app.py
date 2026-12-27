@@ -775,6 +775,28 @@ class Api:
         await self.agent.publish_state(chat_id)
         return JSONResponse({"chat_id": chat_id, "message_id": message["id"]}, status_code=201)
 
+    async def add_picture(self, request: Request) -> Response:
+        """A picture for a card in this reply. It goes to the question above it, where it gets a number like every attached one."""
+        _, files = await self._written({"attachments": [(await body_of(request)).get("picture")]})
+        if files[0]["type"] != "image":
+            raise HTTPException(400, "Only a picture can be added here.")
+
+        def work(c):
+            message = store.get_message(c, request.path_params["id"])
+            while message["role"] != "user":
+                if not message["parent_id"]:
+                    raise HTTPException(400, "There is no message this could belong to.")
+                message = store.get_message(c, message["parent_id"])
+            chat, added = message["chat_id"], tags.number(c, message["chat_id"], files)
+            if not store.get_chat(c, chat)["temporary"]:
+                library.adopt(c, self.config.library_dir, self.config.media_dir, added, chat)
+            store.update_message(c, message["id"], parts=[*message["parts"], *added])
+            return chat, added[0]["tag"]
+
+        chat, tag = await self.db.run(work)
+        await self.agent.publish_state(chat)
+        return JSONResponse({"tag": tag}, status_code=201)
+
     async def _written(self, body: dict[str, Any], chat_id: str | None = None) -> tuple[str, list[dict[str, Any]]]:
         """The text and files of a message, checked."""
         given = body.get("attachments") or []
@@ -1517,7 +1539,7 @@ class Api:
             Route("/api/plugins/{id}/choices", self.plugin_choices), Route("/api/plugins/{id}/read", self.plugin_read, methods=["POST"]),
             Route("/api/chats/{id}/made", self.made), Route("/api/workspaces/{id}/made", self.made),
             Route("/api/messages/{id}/progress", self.plugin_progress),
-            Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]),
+            Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]), Route("/api/messages/{id}/pictures", self.add_picture, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}/again", self.extra_again, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}/stop", self.stop_extra, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}", self.share_extra, methods=["PATCH"]),

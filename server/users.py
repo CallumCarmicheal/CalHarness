@@ -60,6 +60,48 @@ class Locked(Exception):
     pass
 
 
+GRACE = 15  # Seconds after the last window went, as it does for a moment when the page loads anew.
+SILENT = 300  # Seconds without a word until a window counts as gone. A browser lets one in the background speak only once a minute.
+
+
+@dataclass
+class Presence:
+    """Whether somebody is there in a session, as its windows say. Only the server counts, so that a closed browser or a computer that sleeps is away too."""
+
+    active: float = 0.0  # The last key, pointer or touch.
+    windows: dict[str, tuple[str | None, float]] = field(default_factory=dict)  # The workspace each one is in, and when it was heard.
+    inside: dict[str, float] = field(default_factory=dict)  # By workspace: when the last window left it.
+    open: float = 0.0  # When the last window of all went.
+
+    def hear(self, window: str, workspace: str | None, active: bool, gone: bool) -> str | None:
+        """The answer is a workspace that was left on purpose, when no other window is in it."""
+        now = time.time()
+        for id, (place, heard) in list(self.windows.items()):
+            if heard + SILENT < now:
+                self._out(id, heard + SILENT)
+        place = self.windows.get(window, (None, 0))[0]
+        if gone:
+            self._out(window, now)
+        else:
+            self.windows[window] = (workspace, now)
+            if place and place != workspace:
+                self.inside[place] = now
+        if active:
+            self.active = now
+        return place if not gone and place != workspace and all(p != place for p, _ in self.windows.values()) else None
+
+    def _out(self, window: str, at: float) -> None:
+        place, _ = self.windows.pop(window, (None, 0))
+        self.open = max(self.open, at)
+        if place:
+            self.inside[place] = max(self.inside.get(place, 0), at)
+
+    def last(self, workspace: str | None = None) -> float:
+        """When a window was open last, or in this workspace."""
+        now = time.time()
+        return max([self.inside.get(workspace, 0) if workspace else self.open, *(min(now, heard + SILENT) for place, heard in self.windows.values() if not workspace or place == workspace)])
+
+
 @dataclass
 class Who:
     """The user a request or a reply is for."""
@@ -70,6 +112,7 @@ class Who:
     computer: bool
     key: str = ""  # Of the session. Empty for work that no request started.
     unlocked: dict[str, float] = field(default_factory=dict)  # Workspaces whose password was given, and when.
+    presence: Presence = field(default_factory=Presence)
     looking: str = ""  # The administrator who looks at CalHarness as this user. Then nothing can be changed.
 
     def may_use(self, source: str) -> bool:
@@ -176,7 +219,15 @@ class Access:
         if not w or not w["password"]:
             return False
         given = self.who.unlocked.get(workspace) if self.who else None
-        return given is None or bool(w["relock"]) and not 0 <= time.time() - given < w["relock"] * 3600
+        if given is None or time.time() < given or any(left <= 0 for left, _ in self._left(w, given)):
+            return True
+        there = self.who.presence
+        return bool(w["lock_left"]) and time.time() - max(given, there.last(workspace)) >= GRACE or bool(w["lock_closed"]) and time.time() - max(given, there.last()) >= GRACE
+
+    def _left(self, w: dict[str, Any], given: float) -> list[tuple[float, str]]:
+        """The seconds until it locks, by each of the times that are set."""
+        now = time.time()
+        return [*([(given + w["relock"] * 3600 - now, "time")] if w["relock"] else []), *([(max(given, self.who.presence.active) + w["lock_away"] * 60 - now, "away")] if w["lock_away"] else [])]
 
     def workspace(self, id: str) -> int:
         w = self.workspaces.get(id)
@@ -231,11 +282,12 @@ class Access:
             folders = [f for f in self.folders.values() if f["workspace_id"] == w["id"] and self.folder(f["id"])]
             if not level and not folders and w["id"] not in chats:
                 continue
-            shown = {k: v for k, v in w.items() if k not in ("password", "user_id")}
+            shown = {k: bool(v) if k in ("lock_left", "lock_closed") else v for k, v in w.items() if k not in ("password", "user_id")}
+            left = min(self._left(w, self.who.unlocked[w["id"]]), default=None) if w["password"] and not self.locked(w["id"]) else None
             row = {**shown, "level": self._named(level), "owner": None if w["user_id"] == self.me else owners.get(w["user_id"], "?"), "has_password": bool(w["password"]), "locked": self.locked(w["id"]), "mounts": [], "folders": [], "defaults": json.loads(w["defaults"]) if w["defaults"] else {},
                    "look": json.loads(looks[w["id"]]) if w["id"] in looks and not self.locked(w["id"]) else None,
                    # For the page, which closes it then by itself. What counts is `locked`.
-                   "locks_in": max(0, round(self.who.unlocked[w["id"]] + w["relock"] * 3600 - time.time())) if w["password"] and w["relock"] and not self.locked(w["id"]) else None}
+                   "locks_in": max(0, round(left[0])) if left else None, "locks_by": left[1] if left else None}
             if row["locked"]:
                 row["system_prompt"], row["defaults"] = None, {}
             else:
@@ -312,7 +364,9 @@ RULES: dict[tuple[str, str], Any] = {
     ("POST", "/api/models/load"): "admin", ("POST", "/api/models/unload"): "admin",
     ("GET", "/api/settings"): "user", ("PATCH", "/api/settings"): "user", ("POST", "/api/judge/try"): "admin",
     ("GET", "/api/workspaces"): "user", ("POST", "/api/workspaces"): "user", ("PATCH", _W): ("workspace", FULL), ("DELETE", _W): ("workspace", OWN),
-    ("PUT", f"{_W}/password"): ("workspace", OWN), ("PUT", f"{_W}/relock"): ("workspace", OWN), ("PUT", f"{_W}/look"): ("workspace", READ),  # Only how it is for oneself.
+    ("PUT", f"{_W}/password"): ("workspace", OWN), ("PUT", f"{_W}/relock"): ("workspace", OWN), ("PUT", f"{_W}/autolock"): ("workspace", OWN), ("POST", "/api/session/here"): "user",
+    ("GET", f"{_W}/drafts"): ("workspace", READ), ("PUT", f"{_W}/drafts"): ("workspace", "locked"),  # What was typed last is kept, also when it just locked.
+    ("PUT", f"{_W}/look"): ("workspace", READ),  # Only how it is for oneself.
     ("POST", f"{_W}/unlock"): ("workspace", "locked"), ("POST", f"{_W}/lock"): ("workspace", "locked"),
     ("POST", f"{_W}/mounts"): ("workspace", OWN, "computer"), ("POST", f"{_W}/folders"): "user",
     ("PATCH", "/api/mounts/{id}"): ("mount", OWN, "computer"), ("DELETE", "/api/mounts/{id}"): ("mount", OWN), ("POST", "/api/mounts/{id}/open"): ("mount", READ, "computer"),
@@ -326,7 +380,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("POST", f"{_C}/approve"): ("chat", INTERACT), ("POST", f"{_C}/command"): ("chat", INTERACT, "computer"), ("PATCH", f"{_C}/queue"): ("chat", INTERACT),
     ("PATCH", _Q): ("queue", INTERACT), ("DELETE", _Q): ("queue", INTERACT), ("POST", f"{_Q}/send"): ("queue", INTERACT),
     ("PATCH", _M): ("message", INTERACT), ("DELETE", _M): ("message", FULL), ("PUT", f"{_M}/pin"): ("message", INTERACT),
-    ("PATCH", f"{_M}/compact"): ("message", FULL), ("DELETE", f"{_M}/compact"): ("message", FULL), ("POST", f"{_M}/plugin"): ("message", INTERACT, "computer"), ("POST", f"{_M}/extras/{{extra}}/again"): ("message", INTERACT, "computer"), ("POST", f"{_M}/extras/{{extra}}/stop"): ("message", INTERACT, "computer"),
+    ("PATCH", f"{_M}/compact"): ("message", FULL), ("DELETE", f"{_M}/compact"): ("message", FULL), ("POST", f"{_M}/plugin"): ("message", INTERACT, "computer"), ("POST", f"{_M}/pictures"): ("message", INTERACT), ("POST", f"{_M}/extras/{{extra}}/again"): ("message", INTERACT, "computer"), ("POST", f"{_M}/extras/{{extra}}/stop"): ("message", INTERACT, "computer"),
     ("PATCH", f"{_M}/extras/{{extra}}"): ("message", INTERACT), ("DELETE", f"{_M}/extras/{{extra}}"): ("message", INTERACT), ("DELETE", f"{_M}/extras/{{extra}}/pictures/{{name}}"): ("message", FULL), ("POST", f"{_M}/summarise"): ("message", INTERACT), ("PUT", f"{_M}/form-state"): ("message", INTERACT),
     ("POST", f"{_M}/regenerate"): ("message", INTERACT), ("POST", f"{_M}/continue"): ("message", INTERACT), ("POST", f"{_M}/undo-continue"): ("message", INTERACT),
     ("POST", f"{_M}/files"): ("message", FULL, "computer"), ("GET", "/api/file-changes"): "admin", ("DELETE", "/api/file-changes"): "admin",
@@ -490,6 +544,7 @@ class Users:
         self.looks: dict[str, dict[str, Any]] = {}  # By session: as whom its administrator looks around. Gone after a restart.
         self.used: dict[str, int] = {}  # When each session was last used, as it is in the database.
         self.unlocked: dict[str, dict[str, float]] = {}
+        self.presence: dict[str, Presence] = {}
         self.tries = Tries()
         self.fresh = True  # See new_here.
         self.auto = auto  # Whom the page that opens at the start is signed in as. None: nobody. Empty: the first user.
@@ -534,13 +589,13 @@ class Users:
 
     def who(self, id: str | None, key: str = "") -> Who | None:
         row = self.rows.get(id or "")
-        return Who(row["id"], row["name"], bool(row["admin"]), bool(row["admin"] or row["computer"]), key, self.unlocked.setdefault(key, {})) if row else None
+        return Who(row["id"], row["name"], bool(row["admin"]), bool(row["admin"] or row["computer"]), key, self.unlocked.setdefault(key, {}), self.presence.setdefault(key, Presence())) if row else None
 
     def of_request(self, request: Request) -> Who | None:
         key = _key(request.cookies.get(self.cookie, ""))
         if key in self.sessions and (look := self._look(key)):
             row = self.rows[look["user"]]
-            return Who(row["id"], row["name"], False, False, key, {}, look["by"])  # No rights over the app, and what has a password stays closed.
+            return Who(row["id"], row["name"], False, False, key, {}, looking=look["by"])  # No rights over the app, and what has a password stays closed.
         return self.who(self.sessions.get(key), key)
 
     def _look(self, key: str) -> dict[str, Any] | None:
@@ -676,7 +731,7 @@ class Users:
         await self.db.run(lambda c: c.executemany("DELETE FROM sessions WHERE key = ?", [(k,) for k in keys]) and None)
         for key in keys:
             await self._end_look(key)
-            for kept in (self.sessions, self.used, self.unlocked):
+            for kept in (self.sessions, self.used, self.unlocked, self.presence):
                 kept.pop(key, None)
 
     # Someone can stay signed in while another user has this browser. Their session then waits in a cookie of its own.
@@ -691,6 +746,7 @@ class Users:
     async def park(self, request: Request) -> Response:
         who, response = current(), JSONResponse({"ok": True})
         self.unlocked.pop(who.key, None)  # Workspaces with a password ask for it again.
+        self.presence.pop(who.key, None)
         self._give(response, f"{self.cookie}_{who.id}", request.cookies[self.cookie])
         response.delete_cookie(self.cookie, path="/")
         return response
@@ -889,6 +945,65 @@ class Users:
         await self.db.run(lambda c: c.execute("UPDATE workspaces SET relock = ? WHERE id = ?", (hours, request.path_params["id"])) and None)
         return JSONResponse({"ok": True})
 
+    async def autolock(self, request: Request) -> Response:
+        """When it locks by itself. Counted from now, also for whoever is in it already."""
+        body, id = await self.body_of(request), request.path_params["id"]
+        away, left, closed = body.get("away"), body.get("left"), body.get("closed")
+        if away is not None and (type(away) is not int or not 5 <= away <= 1440):
+            raise Invalid("away is a whole number of minutes from 5 to 1440, or null")
+        if type(left) is not bool or type(closed) is not bool:
+            raise Invalid("left and closed are true or false")
+        await self.db.run(self._settle, current())
+        for there in self.presence.values():
+            there.active = there.open = there.inside[id] = time.time()
+        await self.db.run(lambda c: c.execute("UPDATE workspaces SET lock_away = ?, lock_left = ?, lock_closed = ? WHERE id = ?", (away, left, closed, id)) and None)
+        return JSONResponse({"ok": True})
+
+    @staticmethod
+    def _settle(c: Conn, who: Who) -> None:
+        """What is locked by now stays so until the password is given, whoever comes back."""
+        access = Access(c, who)
+        for id in [id for id in who.unlocked if access.locked(id)]:
+            who.unlocked.pop(id, None)
+
+    async def here(self, request: Request) -> Response:
+        """A window says where it is and whether somebody is there. The answer is what is open for this session."""
+        body, who = await self.body_of(request), current()
+        window, place = body.get("window"), body.get("workspace")
+        if not isinstance(window, str) or not 0 < len(window) <= 40 or not (place is None or isinstance(place, str) and len(place) <= 40):
+            raise Invalid("window is a short name, and workspace an id or null")
+        if len(who.presence.windows) >= 200 and window not in who.presence.windows:
+            raise Invalid("Too many windows")
+        await self.db.run(self._settle, who)
+        left = who.presence.hear(window, place, body.get("active") is True, body.get("gone") is True)
+
+        def settle(c: Conn) -> None:
+            if left in who.unlocked and c.execute("SELECT 1 FROM workspaces WHERE id = ? AND lock_left", (left,)).fetchone():
+                who.unlocked.pop(left, None)  # At once, as there is no page to wait for that is only loaded anew.
+            self._settle(c, who)
+        await self.db.run(settle)
+        return JSONResponse({"open": sorted(who.unlocked)})
+
+    async def drafts(self, request: Request) -> Response:
+        """What this user began to write in the chats of a workspace with a password."""
+        id, me = request.path_params["id"], current().id
+        if request.method == "GET":
+            rows = await self.db.run(lambda c: [dict(r) for r in c.execute(
+                "SELECT d.chat_id AS chat, d.text, d.files FROM drafts d LEFT JOIN chats c ON c.id = d.chat_id WHERE d.user_id = ? AND coalesce(c.workspace_id, d.workspace_id) = ?", (me, id))])
+            return JSONResponse({"drafts": [{**r, "files": json.loads(r["files"])} for r in rows]})
+        body = await self.body_of(request)
+        chat, text, files = body.get("chat"), body.get("text"), body.get("files")
+        kept = json.dumps(files, ensure_ascii=False)
+        if not (chat is None or isinstance(chat, str)) or not isinstance(text, str) or len(text) > 2_000_000 or not isinstance(files, list) or len(kept) > 200_000:
+            raise Invalid("A draft has a text and a list of files")
+
+        def save(c: Conn) -> None:
+            c.execute("DELETE FROM drafts WHERE user_id = ? AND (chat_id = ? OR ? IS NULL AND chat_id IS NULL AND workspace_id = ?)", (me, chat, chat, id))
+            if (text or files) and (chat is None or c.execute("SELECT 1 FROM chats WHERE id = ? AND workspace_id = ?", (chat, id)).fetchone()):
+                c.execute("INSERT INTO drafts(user_id, workspace_id, chat_id, text, files) VALUES (?, ?, ?, ?, ?)", (me, id, chat, text, kept))
+        await self.db.run(save)
+        return JSONResponse({"ok": True})
+
     async def place_look(self, request: Request) -> Response:
         """How one workspace looks for whoever asks, or null for as everywhere else."""
         look, key = (await self.body_of(request)).get("look"), (current().id, request.path_params["id"])
@@ -927,7 +1042,8 @@ class Users:
             Route("/api/users", self.list), Route("/api/users", self.add, methods=["POST"]),
             Route("/api/users/{id}", self.change, methods=["PATCH"]), Route("/api/users/{id}", self.remove, methods=["DELETE"]),
             Route("/api/shares/{kind}/{id}", self.shares), Route("/api/shares/{kind}/{id}", self.shares, methods=["PUT"]),
-            Route("/api/workspaces/{id}/password", self.set_lock, methods=["PUT"]), Route("/api/workspaces/{id}/relock", self.relock, methods=["PUT"]), Route("/api/workspaces/{id}/look", self.place_look, methods=["PUT"]), Route("/api/workspaces/{id}/unlock", self.unlock, methods=["POST"]),
+            Route("/api/workspaces/{id}/password", self.set_lock, methods=["PUT"]), Route("/api/workspaces/{id}/relock", self.relock, methods=["PUT"]), Route("/api/workspaces/{id}/autolock", self.autolock, methods=["PUT"]),
+            Route("/api/session/here", self.here, methods=["POST"]), Route("/api/workspaces/{id}/drafts", self.drafts), Route("/api/workspaces/{id}/drafts", self.drafts, methods=["PUT"]), Route("/api/workspaces/{id}/look", self.place_look, methods=["PUT"]), Route("/api/workspaces/{id}/unlock", self.unlock, methods=["POST"]),
             Route("/api/workspaces/{id}/lock", self.lock, methods=["POST"]),
         ]
 

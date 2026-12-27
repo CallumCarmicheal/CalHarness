@@ -35,6 +35,8 @@ import { AccessButton, ApprovalButton } from "./Access";
 import { PropertiesDialog } from "./Properties";
 import { ShareDialog } from "./Sharing";
 import { AdminPage } from "./AdminPage";
+import { dropDrafts } from "./drafts";
+import { usePresence } from "./presence";
 import { atLeast, otherUsers, signOut, switchUser, Unlock, useMe } from "./Users";
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
@@ -214,16 +216,27 @@ export function App() {
   const { state, online, visible } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); }, onLocked: () => shut(chatId!) });
   // A chat whose workspace was locked, by its own time or elsewhere. It opens again with the password.
   const waiting = useRef<string | null>(null);
-  const shut = (id: string) => { open(null); waiting.current = id; loadWorkspaces(); loadChats(); };
+  const shut = (id: string) => {
+    if (cover === "workspaces") { setChatId(null); setPanel(null); } else open(null); // On the page with all of them, one stays there.
+    waiting.current = id;
+    loadWorkspaces();
+    loadChats();
+  };
   const inLocked = state && workspaces.find((w) => w.id === state.chat.workspace_id)?.locked ? state.chat.id : null;
   useEffect(() => { if (inLocked) shut(inLocked); }, [inLocked]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const left = workspaces.flatMap((w) => (w.locks_in === null ? [] : [w.locks_in]));
+    // A minute before, there is a notice.
+    const left = workspaces.flatMap((w) => (w.locks_in === null ? [] : [w.locks_in > 60 ? w.locks_in - 60 : w.locks_in]));
     if (!left.length) return;
     // A browser counts no further than 24 days.
     const timer = window.setTimeout(() => { loadWorkspaces(); loadChats(); }, Math.min(Math.min(...left) + 1, 86_400) * 1000);
     return () => clearTimeout(timer);
   }, [workspaces, loadChats, loadWorkspaces]);
+  useEffect(() => { for (const w of workspaces) if (w.locked) dropDrafts(w.id); }, [workspaces]);
+  const soon = !!workspace && !workspace.locked && workspace.locks_in !== null && workspace.locks_in <= 60 && cover !== "workspaces";
+  const stay = usePresence({ workspaces: me.looking ? [] : workspaces, place: cover === "workspaces" ? null : workspace?.id ?? null, reading: !!state?.running, soon: soon && workspace.locks_by === "away", onChange: () => { loadWorkspaces(); loadChats(); } });
+  const chatPlace = chats.find((c) => c.id === chatId)?.workspace_id ?? state?.chat.workspace_id;
+  const guard = workspaces.find((w) => w.id === (chatId ? chatPlace ?? workspace?.id : workspace?.id))?.has_password ? (chatId ? chatPlace ?? workspace!.id : workspace!.id) : null;
 
   // The list shows the workspace of the chat that is open.
   const inWorkspace = state?.chat.workspace_id;
@@ -912,7 +925,7 @@ export function App() {
             )}
             {state && plan && <PlanBar plan={plan} running={running} />}
             {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
-            {!mayWrite || (!chatId && workspace?.locked) ? <p className="no-writing">{workspace?.locked ? "" : chatId ? "You can read this chat, but not write in it." : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}</p> : <Composer commands={commands} onPalette={openPalette} onChatText={importChat} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} made={madeHere.all} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
+            {!mayWrite || (!chatId && workspace?.locked) ? <p className="no-writing">{workspace?.locked ? "" : chatId ? "You can read this chat, but not write in it." : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}</p> : <Composer commands={commands} onPalette={openPalette} onChatText={importChat} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={`${guard ?? ""} ${chatId ?? "new"}`} guard={guard} passing={state ? !!state.chat.temporary : temporary} chatId={chatId} running={running} made={madeHere.all} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
               sendKey={look.sendKey} size={sizeNow} blind={activeModel?.vision === false}>
               {mayChange && <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus} onManage={() => setManaging(true)}
                 onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />}
@@ -968,6 +981,7 @@ export function App() {
       <Rail agents={family && agents.length && !cover ? { count: agents.length, busy: agents.some((a) => a.running), open: agentsOpen, onToggle: () => setAgentsOpen(!agentsOpen) } : null} work={work} made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
       <PictureViewer made={madeAll} onEdit={edits?.edit} onUse={chatId && mayWrite ? usePicture : undefined} blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} />
+      {soon && !notice && <div className="toast" role="status">{workspace.locks_by === "away" ? <>“{workspace.name}” locks in a minute, as nobody seems to be here. <button type="button" className="link" onClick={stay}>Stay</button></> : `“${workspace.name}” asks for its password again in a minute. What you typed is kept.`}</div>}
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {allSettings && allProps && (
         <SettingsDialog onAdmin={openAdmin} key={allSettings.start} start={allSettings.start} scope={allSettings.scope} onClose={() => setAllSettings(null)} {...allProps}

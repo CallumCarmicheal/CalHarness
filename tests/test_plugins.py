@@ -889,10 +889,10 @@ def test_the_model_goes_on_with_the_latest_picture(editing, forge):
     source = client.message(chat, slow)["extras"][-1]["from"][0]["tag"]
     for name in ("latest", source, "img:1"):
         text, none = edit("Boots", [name])
-        assert none is None and "“Slow one” is still being made" in text and "call wait_for_picture" in text
-    assert "“Slow one” is still being made" in said("last_pictures")[0]
+        assert none is None and "“Slow one” (#forge:" in text and "call wait_for_picture" in text
+    assert "“Slow one” (#forge:" in said("last_pictures")[0]
     client.call("POST", f"/api/messages/{slow}/extras/{client.message(chat, slow)['extras'][-1]['id']}/stop")
-    assert re.search("“Slow one” was not finished: Stopped|Nothing is being made. The latest is #", said("wait_for_picture")[0])
+    assert re.search("“Slow one” \\(#forge:[^)]+\\) was not finished: Stopped|Nothing is being made. The latest is #", said("wait_for_picture")[0])
     # What the user attaches after that is the latest.
     photo = client.call("POST", "/api/attachments", {"name": "b.png", "data": base64.b64encode(png((1, 200, 30), (300, 200))).decode()})
     client.send(chat, "look", attachments=[photo])
@@ -917,6 +917,7 @@ def test_the_guides_follow_the_presets(forged, requests, monkeypatch):
     assert "Changing a picture" in prompt and "“Drawn” (Anima): made for drawn" in prompt and "Klein" not in prompt and set(tools) == {"generate_image", "edit_image", "last_pictures", "wait_for_picture", "view_picture"}
     prompt, tools = told(ANIMA, KLEIN, default_preset="k")
     assert "<preset>Photo</preset>" in prompt and "Then it is “Photo”, the user's default." in prompt and "These can edit: “Drawn”, “Photo”." in prompt
+    assert all("preset" not in t["parameters"].get("properties", {}) for name, t in tools.items() if name not in ("generate_image", "edit_image", "read_preset_guide"))
     assert "“Photo” (Flux.2 Klein): Flowing sentences" in prompt and "else “Photo”" in prompt and "up to four pictures" in prompt
     assert "list_presets" in prompt or "list_presets" in tools  # This model is so small that it gets them on demand.
 
@@ -1135,8 +1136,26 @@ def test_the_model_waits_for_a_picture_and_looks_at_it(editing, forge, requests)
     assert client.message(chat, shirt)["extras"][-1]["from"][0]["tag"] == f"{tag}.1"
     call("wait_for_picture")
     _, failed = call("edit_image", title="Bad", pictures=["latest"], instruction="very slow refuse this")
-    assert "“Bad” was not finished" in call("wait_for_picture")[1]["result"]
+    assert "“Bad” (#forge:" in call("wait_for_picture")[1]["result"]
     assert "no picture #img:9" in call("view_picture", pictures=["img:9"])[1]["result"]
+    # Only the one that is meant, whatever else is in the queue. The model knows its id from the start.
+    first, said = call("edit_image", title="Boots", pictures=["latest"], instruction="slow boots")
+    boots = client.message(chat, first)["extras"][-1]["tag"]
+    assert f"queued as #{boots}." in said["result"] and f'["#{boots}"]' in said["result"]
+    last, _ = call("generate_image", title="Endless", positive="endless sea")
+    sea = client.message(chat, last)["extras"][-1]["tag"]
+    assert f"(#{sea}) is still being made. Call wait_for_picture with that id" in call("last_pictures")[1]["result"]
+    assert f"(#{boots}) is still being made" in call("edit_image", title="Laces", pictures=[boots], instruction="laces")[1]["result"] or client.message(chat, first)["extras"][-1]["status"] == "done"
+    began = time.monotonic()
+    _, got = call("wait_for_picture", pictures=[f"#{boots}"])
+    assert time.monotonic() - began < 10 and f"“Boots” is finished: #{boots}.1" in got["result"] and f"“Endless” (#{sea}) is still being made" in got["result"]
+    assert "is finished" in call("wait_for_picture", pictures=[f"{boots}.1"])[1]["result"]  # It was before.
+    assert "is not being made" in call("wait_for_picture", pictures=["forge:none-1"])[1]["result"]
+    client.call("POST", f"/api/messages/{last}/extras/{client.message(chat, last)['extras'][-1]['id']}/stop")
+    for _ in range(50):
+        if client.message(chat, last)["extras"][-1]["status"] != "running":
+            break
+        time.sleep(0.1)
     # Stopping the reply ends the waiting, and not the picture.
     going, _ = call("edit_image", title="On", pictures=["latest"], instruction="very slow")
     client.send(chat, "call plugin_forge__wait_for_picture {}", wait=False)
@@ -1250,3 +1269,16 @@ def test_saved_size_lists_get_the_one_for_klein():
     assert lists[0] == mine and lists[1]["kind"] == "Flux.2 Klein" and {"id": "s13", "label": "Super Ultrawide — 32:9", "width": 1920, "height": 544} in lists[1]["sizes"]
     own = [{**mine, "kind": "Flux.2 Klein"}]
     assert after(own) == own and after([]) == [] and after(None) is None
+
+
+def test_a_picture_is_added_to_a_card(editing, forge):
+    client, chat, message = editing
+    photo = client.call("POST", "/api/attachments", {"name": "hat.png", "data": base64.b64encode(png((9, 9, 200), (300, 200))).decode()})
+    tag = client.call("POST", f"/api/messages/{message}/pictures", {"picture": photo}, expect=201)["tag"]
+    assert tag == "img:2"
+    question = path_of(client.state(chat))[0]
+    assert [p["tag"] for p in question["parts"] if p["type"] == "image"] == ["img:1", "img:2"] and question["role"] == "user"
+    extra = change(client, chat, message, pictures=["img:1", tag], preset="k")
+    assert [p["tag"] for p in extra["from"]] == ["img:1", "img:2"] and len(sizes_in(forge.app.state.requests[-1])) == 2
+    for bad in ({"type": "text", "text": "x"}, {**photo, "url": "/api/media/none.png"}, None):
+        client.call("POST", f"/api/messages/{message}/pictures", {"picture": bad}, expect=400)

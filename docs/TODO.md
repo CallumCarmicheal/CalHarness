@@ -5,7 +5,7 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-**First of all: 8y, workspaces that lock by themselves** (asked for on 27 Dec 2026). General / Chat settings are built, see ARCHITECTURE.md.
+General / Chat settings and workspaces that lock by themselves are built, see ARCHITECTURE.md.
 - Left of it: one table in the code that says for each key where it belongs, together with 8t.
 
 Editing pictures is built (8p has what is left). After that come these, which the user kept for later:
@@ -17,15 +17,6 @@ Editing pictures is built (8p has what is left). After that come these, which th
 
 The order the user set on 26 Dec 2026: Forge as it is being built now (ids, `#forge:`, pictures in the message box), then what is missing on the page for users and workspaces (7D), then the rest of 8k with all it needs first, such as
 "Pictures the model was shown" in 8i.
-
-### 8y. Workspaces with a password lock by themselves (asked for on 27 Dec 2026)
-Beside "Expire password session", each with a box of its own, off by default, in the settings of the workspace:
-- [ ] **Lock when away: after 30 minutes** (the number can be changed). Away means no key, pointer or touch in any window of this session. The page says that somebody is there, at most once a minute, and the **server** counts: a closed browser or a computer that sleeps is away too. Reading along while a reply is written does not count as away as long as the window is in front.
-- [ ] **Lock when the workspace is left:** going to another workspace or to the page with all of them. With several windows, once none of them is in it any more. A reload or a lost connection of a few seconds is not leaving.
-- [ ] **Lock when CalHarness is closed in the browser** (the last window of it), with the same few seconds.
-- [ ] Together with the time that is there: whichever comes first. A notice one minute before, with "Stay". What was being written in the message box is kept and is there again after the password, but not readable in the browser's storage until then.
-- [ ] A reply, a picture or a task that is running goes on, and is there after the password.
-- [ ] Tests as in `tests/test_locked.py`: after each kind of locking nothing comes out at any address, also in the other window.
 
 ### 7. Mounts, permissions, auto-approve, users (asked for on 26 Dec 2026)
 In this order. A box is ticked when it is built and tested.

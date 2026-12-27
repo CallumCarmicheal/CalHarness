@@ -130,7 +130,7 @@ After “Give her a scarf”, “Now make her jumper blue” is about the pictur
 
 - `edit_image` takes `["latest"]`, or `["ask"]` when the model is not sure: the user then picks from the pictures.
 - An edit of a picture that was changed since is refused with the id of its newest version, or with `wait_for_picture` while that is still being made. `older: true` goes back on purpose.
-- `wait_for_picture` waits until everything is finished and gives the ids. `view_picture` shows up to four pictures to the model. `last_pictures` lists the newest runs with their instructions.
+- `generate_image` and `edit_image` say the id of the run they queued. `wait_for_picture` waits for the runs it is given, or else for the one queued last, whatever else is in the queue, and gives the ids of the pictures. `view_picture` shows up to four pictures to the model. `last_pictures` lists the newest runs with their instructions.
 - Ids: `#forge:scarf-2.1` is the first picture of the second run. The page and the tools always write both numbers, so a further run changes nothing about what was named before. `#forge:scarf-2` is the run itself: while it is being made, or as a short form where it has one picture. Numbers are never given again, also after a picture was deleted. The table `picture_numbers` keeps the highest one of each name in a chat. Runs of the same prompt count as one set, so none of them is newer. A run that made several is refused as a source with the list of its pictures.
 - `/forge:gen` and `/forge:edit` show the same cards without the model.
 

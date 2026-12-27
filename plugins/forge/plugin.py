@@ -671,7 +671,7 @@ EDITING = """
 
 The image generator can also edit. It takes a picture of this chat and changes only what an instruction says. You find the id of each picture before it, such as #forge:red-car-1.1 for one it made, or #img:2 for one the user attached.
 
-A picture that was made here appears for the user when it is finished. When the user goes on, they mean **the one that was made last**, not the one it was made from: after “give her a scarf”, “now make her jumper blue” is about the picture with the scarf. Give `edit_image` ["latest"] for it, or ["ask"] when you are not sure which picture is meant. If that one is still being made, you can have it all the same: call `wait_for_picture`, then edit it by the id you get. You do not see it by itself. Look at it with `view_picture` when the instruction needs something you do not know, such as what she wears now. For a block, get its id with `last_pictures`.
+A picture that was made here appears for the user when it is finished. When the user goes on, they mean **the one that was made last**, not the one it was made from: after “give her a scarf”, “now make her jumper blue” is about the picture with the scarf. Give `edit_image` ["latest"] for it, or ["ask"] when you are not sure which picture is meant. If that one is still being made, you can have it all the same: call `wait_for_picture` with the id it was queued as, then edit it by the id you get. You do not see it by itself. Look at it with `view_picture` when the instruction needs something you do not know, such as what she wears now. For a block, get its id with `last_pictures`.
 
 First decide what the user wants:
 - Something in a picture that is there should be different, and the rest should stay: “make the car blue”, “take off her hat”, “put snow on the roof”. Edit that picture. Call `edit_image` if you have it, or else write this block, which the user starts with a button:
@@ -832,7 +832,7 @@ def tools(given: list[dict], settings: dict) -> list[dict]:
             continue
         if t["name"] == "generate_image" and able:
             t["description"] = NEW
-        if len(mine) > 1 and t["name"] != "list_presets":
+        if len(mine) > 1 and t["name"] in ("generate_image", "edit_image"):
             t["parameters"]["properties"]["preset"] = {"type": "string", "enum": [p["name"] for p in mine], "description": "Which of the user's presets. Leave it out for their default. When another one may fit better, look with list_presets what each is for, and ask the user if you are not sure."}
         out.append(t)
     return out
@@ -894,26 +894,47 @@ def _coming(wish: Wish, tag: str) -> dict | None:
     return next((e for e in reversed(wish.running) if (e.get("from") or [{}])[0].get("tag") in line), None)
 
 
+def _newest(running: list[dict]) -> dict:
+    return max(running, key=lambda e: e.get("started") or 0)
+
+
+def _run_of(name: str) -> str:
+    """The run a picture is from: forge:scarf-2 for forge:scarf-2.1. While it is being made, that is the only id there is."""
+    return name.replace("@", "-").partition(".")[0]
+
+
 def _unfinished(extra: dict) -> str:
-    return (f"“{extra.get('label') or 'The last picture'}” is still being made, and it is the picture the user goes on with. You can get it: call wait_for_picture, which gives you its id when it is finished. "
+    return (f"“{extra.get('label') or 'The last picture'}” (#{extra['tag']}) is still being made. You can get it: call wait_for_picture with [\"{extra['tag']}\"], which gives you the id of the picture when it is finished. "
             "Then call this again with that id. Do not take the older picture instead.")
 
 
 def _wait(wish: Wish) -> Reply:
-    if wish.running and not wish.waited:
-        return Reply("", wait=True)
-    if not wish.waited:
+    """Only for the runs that are meant. Others may be in the queue before and after them."""
+    results, running = _results(wish), {e["tag"]: e for e in wish.running if e.get("tag")}
+    ready, failed = {e["tag"]: (e, its) for e, its in results}, {e["tag"]: e for e in wish.waited if e.get("tag")}
+    if named := list(dict.fromkeys(_run_of(n) for n in _names(wish) if n not in ("latest", "ask"))):
+        if missing := [n for n in named if n not in running and n not in ready and n not in failed]:
+            raise PluginError(f"#{missing[0]} is not being made, and there is no such picture. " + (f"Being made now: {', '.join(f'#{t}' for t in running)}." if running else "Nothing is being made."))
+    elif failed:
+        named = list(failed)
+    elif running:
+        named = [_newest(wish.running)["tag"]]
+    else:
         return Reply(f"Nothing is being made. The latest is {_ids(latest)}." if (latest := _latest(wish)) else "Nothing is being made, and there is no picture in this chat yet.")
-    left, out = dict((e["id"], its) for e, its in _results(wish) if e.get("id")), []
-    for e in wish.waited:
-        name = f"“{e.get('label') or 'Picture'}”"
-        if its := left.get(e["id"]):
+    if left := [running[n]["id"] for n in named if n in running]:
+        return Reply("", wait=left)
+    out, done = [], []
+    for n in named:
+        if n in ready:
+            e, its = ready[n]
             source = ", ".join(f"#{p['tag']}" for p in e.get("from") or [])
-            out.append(f"- {name} is finished: {_ids(its)}" + (f", edited from {source}" if source else ""))
+            out.append(f"- “{e.get('label') or 'Picture'}” is finished: {_ids(its)}" + (f", edited from {source}" if source else ""))
+            done += its
         else:
-            out.append(f"- {name} was not finished: {e.get('note') or 'It failed.'}")
+            out.append(f"- “{failed[n].get('label') or 'Picture'}” (#{n}) was not finished: {failed[n].get('note') or 'It failed.'}")
+    out += [f"- “{e.get('label') or 'Picture'}” (#{t}) is still being made." for t, e in running.items()]
     text = "\n".join(out)
-    if done := [p for e in wish.waited for p in left.get(e["id"], [])]:
+    if done:
         return Reply(f"{text}\n" + ("The user sees it, and you do not yet. Look at it with view_picture if you need to know how it looks. To change it, use its id in edit_image." if len(done) == 1 else
                                     "The user sees them, and you do not yet. Look at them with view_picture if you need to know how they look. To change one, use its id in edit_image, or [\"ask\"] if the user did not say which one, so they pick it."))
     return Reply(f"{text}\nTell the user, and ask whether to try it again or to go on from the picture before it.")
@@ -945,7 +966,7 @@ def _last_pictures(wish: Wish) -> Reply:
     made = [(e, its) for e, its in reversed(_results(wish))]
     own = [(None, [p]) for p in reversed(wish.pictures) if p["tag"].startswith("img:")]
     order = [*[x for x in own if x[1][0]["tag"] in latest], *made, *[x for x in own if x[1][0]["tag"] not in latest]]
-    out = [f"- “{e.get('label') or 'Picture'}” is still being made. It will be the latest. Call wait_for_picture to get its id when it is finished." for e in reversed(wish.running)]
+    out = [f"- “{e.get('label') or 'Picture'}” (#{e['tag']}) is still being made. Call wait_for_picture with that id to get the picture." for e in reversed(wish.running)]
     for e, its in order[:min(20, max(1, asked)) if type(asked) is int else 5]:
         notes = ["the latest"] if its[0]["tag"] in latest else []
         if not e:
@@ -992,7 +1013,9 @@ def _picture(wish: Wish) -> list[dict]:
     elif "ask" in named and known:  # There is only one, so there is no question.
         named = [next(iter(known)) if n == "ask" else n for n in named]
     if "latest" in named and wish.running:
-        raise PluginError(_unfinished(wish.running[-1]))
+        raise PluginError(_unfinished(_newest(wish.running)))
+    if soon := next((e for n in named for e in wish.running if e.get("tag") == _run_of(n)), None):
+        raise PluginError(_unfinished(soon))
     if not known:
         raise PluginError("There is no picture in this chat that could be changed. The user can attach one, or you make a new one with generate_image.")
     if not named:
@@ -1082,8 +1105,8 @@ def _edit(wish: Wish) -> Reply:
     block = "\n".join([f"<title>{title}</title>", f"<picture>{' '.join(f'#{n}' for n in names)}</picture>", f"<edit>\n{text}\n</edit>", f"<preset>{preset}</preset>"])
     if way == "show":
         return Reply("The user sees the edit with buttons to change it and to start it. Nothing is made yet. Do not write the instruction again.", ("forgeedit", block))
-    return Reply("It is queued. The changed picture appears in the chat by itself when it is finished, " + ("and you are then asked to review it. " if way == "review" else "for the user only. ")
-                 + "The old one stays as it is. You cannot see the new one yet, so do not say how it looks or that it is done. Say in one short sentence what you asked for. If the user then wants something else changed, go on from the new one, not from the old one: wait_for_picture gives you its id.",
+    return Reply("It is queued as {id}. The changed picture appears in the chat by itself when it is finished, " + ("and you are then asked to review it. " if way == "review" else "for the user only. ")
+                 + "The old one stays as it is. You cannot see the new one yet, so do not say how it looks or that it is done. Say in one short sentence what you asked for. If the user then wants something else changed, go on from the new one, not from the old one: call wait_for_picture with [\"{id}\"] first.",
                  ("forgeedit", block), Start("edit-review" if way == "review" else "edit", text, title, title, {"preset": preset, **({"id": name} if name else {})}, names))
 
 
@@ -1114,6 +1137,7 @@ def write(wish: Wish) -> tuple[str, str]:
         return "forgeui", "\n".join([*([f"<id>{'-'.join(words[:3]).lower()[:60]}</id>"] if words else []), f"<title>{title}</title>", f"<positive>\n{text.strip().strip(',')}\n</positive>", *([f"<negative>\n{negative.strip()}\n</negative>"] if negative.strip() else [])])
     if not edit_presets(wish.settings):
         raise PluginError(NO_PRESET)
+    text = re.sub(r"#img(?=\d)", "#img:", text)
     known, named = {p["tag"] for p in wish.pictures}, []
 
     def name(m: re.Match) -> str:
@@ -1156,7 +1180,7 @@ def _answer(wish: Wish) -> Reply:
     if way == "show":
         return Reply("The user sees the prompt with buttons to change it and to start the image. Nothing is generated yet. Do not write the prompt again.", ("forgeui", block))
     data = {"negative": negative, "type": "append", "preset": preset, **({"id": name} if name else {}), **({"seed": seed} if seed is not None else {})}
-    return Reply("It is queued. The image appears in the chat by itself when it is finished, " + ("and you are then asked to review it. " if way == "review" else "for the user only. ")
+    return Reply("It is queued as {id}. The image appears in the chat by itself when it is finished, " + ("and you are then asked to review it. " if way == "review" else "for the user only. ")
                  + "You cannot see it yet, so do not describe it. Do not write the prompt again. Say in one short sentence what you changed or made.",
                  ("forgeui", block), Start(way, positive, title, title, data))
 

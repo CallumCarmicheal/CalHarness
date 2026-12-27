@@ -13,6 +13,7 @@ test("tags in a text", () => {
 
 test("what fits while it is written", () => {
   const names = (text: string) => readTag(text, text.length, all)?.items.map((m) => m.tag);
+  expect(readTag("#img1", 5, [made("img:1", "car.png"), made("img:2", "hat.png")])?.items.map((m) => m.tag)).toEqual(["img:1"]);
   expect(names("#")).toEqual(["forge:sea-1.1", "forge:fox-2.1", "forge:fox-2.2", "forge:fox-1.1"]);
   expect(names("like #forge:f")).toEqual(["forge:fox-2.1", "forge:fox-2.2", "forge:fox-1.1"]);
   expect(names("(#sno")).toEqual(["forge:fox-2.1", "forge:fox-2.2", "forge:fox-1.1"]);

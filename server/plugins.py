@@ -95,7 +95,7 @@ class Wish:
     made: list[dict[str, Any]]  # What this plugin made in this chat so far, oldest first: title, label, data, images, message.
     answers: dict[str, Any] = field(default_factory=dict)  # What the user chose, by the id of the control.
     running: list[dict[str, Any]] = field(default_factory=list)  # What it is making right now, as in `made` but without images.
-    waited: list[dict[str, Any]] = field(default_factory=list)  # After a `Reply(wait=True)`: what came of all that was running then, also what failed (`status`, `note`).
+    waited: list[dict[str, Any]] = field(default_factory=list)  # After a `Reply(wait=…)`: what came of those, also what failed (`status`, `note`).
     pictures: list[dict[str, str]] = field(default_factory=list)  # Every picture of this chat, oldest first: tag, label, url. Also those the user attached.
 
 
@@ -115,10 +115,10 @@ class Start:
 class Reply:
     """What comes of a tool call."""
 
-    text: str  # For the model.
+    text: str  # For the model. With `start`, {id} in it becomes the id of what was started.
     show: tuple[str, str] | None = None  # (label, text) of a block that the page shows below the call, as if the model had written it.
     start: Start | None = None
-    wait: bool = False  # Waits until what this plugin is making in the chat is finished. Then `tool` is called again with a new `Wish`, and its next answer counts.
+    wait: list[str] = field(default_factory=list)  # `id` of results in `Wish.running` to wait for. Then `tool` is called again with a new `Wish`, and its next answer counts.
     pictures: list[str] = field(default_factory=list)  # Ids of pictures of this chat that the model gets to see.
     keep: dict[str, Any] = field(default_factory=dict)  # Settings the user chose in the question. They are saved where the control "access" says: "chat" or "always". See `lasting`.
 
@@ -407,7 +407,7 @@ class PluginTools:
         wish, chat = await self._wish(call)
         try:
             while (reply := tool(wish)).wait:
-                ids = [e["id"] for e in wish.running if e["id"] in self.plugins.ended]
+                ids = [e["id"] for e in wish.running if e["id"] in reply.wait]
                 for id in ids:
                     if event := self.plugins.ended.get(id):
                         await event.wait()
@@ -415,8 +415,10 @@ class PluginTools:
                 was = await self.plugins.db.run(lambda c, chat_id=chat["id"], ids=ids: [e for m in store.path_to(c, store.get_chat(c, chat_id)["active_leaf_id"]) for e in m.get("extras") or [] if e["id"] in ids])
                 wish.waited, wish.running = was, [e for e in wish.running if e["id"] not in ids]
             place = f"tool-{call.call_id}"  # The page names the block so too.
+            text = reply.text
             if start := reply.start:
-                await self.plugins.begin_for_tool(self.plugin, start, wish.settings, call.message_id, f"{place}/{start.source}" if reply.show else "")
+                begun = await self.plugins.begin_for_tool(self.plugin, start, wish.settings, call.message_id, f"{place}/{start.source}" if reply.show else "")
+                text = text.replace("{id}", f"#{begun['tag']}")
         except PluginError as error:
             raise ToolError(str(error)) from None
         where = (call.answers.get("access") or [""])[0]
@@ -426,7 +428,7 @@ class PluginTools:
                 await self.plugins.change(self.plugin.id, {"settings": reply.keep})
         if reply.pictures:
             return await self._look(call, reply)
-        return ToolResult(reply.text, data={"show": {"id": place, "label": reply.show[0], "text": reply.show[1]}} if reply.show else None)
+        return ToolResult(text, data={"show": {"id": place, "label": reply.show[0], "text": reply.show[1]}} if reply.show else None)
 
 
     async def _look(self, call: Call, reply: Reply) -> ToolResult:
@@ -654,13 +656,13 @@ class Plugins:
             raise PluginError("This works when the reply is finished.")
         return await self._begin(plugin, action, Job(action_id, Block(title, text), [], self.values(plugin, chat), data), message, source, given=await self._named(message["chat_id"], pictures or []))
 
-    async def begin_for_tool(self, plugin: Plugin, start: Start, settings: dict[str, Any], message_id: str, source: str) -> None:
+    async def begin_for_tool(self, plugin: Plugin, start: Start, settings: dict[str, Any], message_id: str, source: str) -> dict[str, Any]:
         """What a tool of the plugin starts hangs below the reply that called it, which is still being written."""
         action = next((a for a in (plugin.manifest.get("ui") or {}).get("actions", []) if a["id"] == start.action), None)
         if not action or not ((who := users.current()) and who.computer):
             raise PluginError("This cannot be started here.")
         message = await self.db.run(store.get_message, message_id)
-        await self._begin(plugin, action, Job(start.action, Block(start.title, start.text), [], settings, start.data), message, source, given=await self._named(message["chat_id"], start.pictures))
+        return await self._begin(plugin, action, Job(start.action, Block(start.title, start.text), [], settings, start.data), message, source, given=await self._named(message["chat_id"], start.pictures))
 
     async def _named(self, chat_id: str, names: list[str]) -> list[dict[str, str]]:
         try:

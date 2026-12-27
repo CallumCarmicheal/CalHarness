@@ -271,6 +271,19 @@ export function WorkspacePassword({ workspace, onSaved }: { workspace: Workspace
     if (hours !== null && unit === "hours" && n % 24 === 0) setMany(String(n / 24));
     void api("PUT", `/workspaces/${workspace.id}/relock`, { hours }).then(() => { setError(""); onSaved(); }, (e: Error) => setError(e.message));
   };
+  const [away, setAway] = useState(String(workspace.lock_away ?? 30));
+  const [auto, setAuto] = useState({ away: workspace.lock_away, left: workspace.lock_left, closed: workspace.lock_closed });
+  const lock = (to: Partial<typeof auto>) => {
+    const next = { ...auto, ...to };
+    setAuto(next); // At once, so that a second change right after it knows of the first.
+    void api("PUT", `/workspaces/${workspace.id}/autolock`, next).then(() => { setError(""); onSaved(); }, (e: Error) => { setAuto(auto); setError(e.message); });
+  };
+  const awayFor = (text: string) => {
+    const n = Number(text);
+    if (!Number.isInteger(n) || n < 5 || n > 1440) return setError("A whole number of minutes, from 5 to 1440.");
+    setError("");
+    if (n !== auto.away) lock({ away: n });
+  };
   return (
     <Group title="Password" icon="lock" about="Asked for before this workspace opens. It is only a check: nothing is encrypted, and someone who can open the files of this computer can still read the chats.">
       <button type="button" onClick={() => setOpen(true)}>{workspace.has_password ? "Change or remove the password" : "Set a password"}</button>
@@ -282,6 +295,13 @@ export function WorkspacePassword({ workspace, onSaved }: { workspace: Workspace
           </div>
         </Field>
       )}
+      {workspace.has_password && <>
+        <Switch label="Lock when you are away" hint="Once there was no key, mouse or touch in any window of CalHarness for so long. A closed browser and a computer that sleeps count too. Reading a reply while it is written does not." checked={auto.away !== null} onChange={(on) => lock({ away: on ? 30 : null })} />
+        {auto.away !== null && <Field label="Minutes away"><div className="relock"><input type="number" min={5} max={1440} value={away} onChange={(e) => setAway(e.target.value)} onBlur={() => awayFor(away)} onKeyDown={(e) => { if (e.key === "Enter") awayFor(away); }} /></div></Field>}
+        <Switch label="Lock when you leave it" hint="At once when you go to another workspace or to the page with all of them, and when CalHarness is closed in the browser. With several windows, when the last one leaves. Loading the page anew is not leaving." checked={auto.left} onChange={(left) => lock({ left })} />
+        {!auto.left && <Switch label="Lock when CalHarness is closed" hint="When its last window in this browser is closed." checked={auto.closed} onChange={(closed) => lock({ closed })} />}
+        <p className="hint">Replies and pictures that are being made go on while it is locked. What you were typing is there again after the password.</p>
+      </>}
       {error && <p className="outcome error" role="alert">{error}</p>}
       {open && <PasswordDialog title={`Password of ${workspace.name}`} has={workspace.has_password} about="After CalHarness restarts, or when you lock the workspace, it is asked for again."
         save={(current, password) => api("PUT", `/workspaces/${workspace.id}/password`, { current, password }).then(onSaved)} onClose={() => setOpen(false)} />}

@@ -178,6 +178,9 @@
 - [x] Edits go on from the latest picture (27 Dec 2026), with tools to wait for one, to look at it and to let the user pick. See IMAGE-EDIT.md.
 - [x] Picture ids that always name one picture and are never given twice (27 Dec 2026). See IMAGE-EDIT.md.
 - [x] The model can choose the preset of an image card with `<preset>name</preset>` (27 Dec 2026). The guide lists the presets with their descriptions. Before, the card only knew their internal ids.
+- [x] Workspaces with a password lock by themselves (27 Dec 2026): when nobody is there, when they are left, when CalHarness is closed. With a notice a minute before, and what was typed is kept on the server. See ARCHITECTURE.md.
+- [x] Pictures and Library names are suggested after `/forge:edit` and `/aside` too (27 Dec 2026).
+- [x] The model waits for the one picture it names, not for the whole queue, and an edit card takes pictures from the computer (27 Dec 2026).
 - [x] Sizes for Flux.2 Klein, also added to saved settings (036), and two automatic sizes for edits (27 Dec 2026).
 - [x] `/forge:gen` and `/forge:edit`, the choice to not be asked again about images, and a restart from the command palette (27 Dec 2026).
 - [x] Closed (27 Dec 2026): someone with access to the computer, but not an administrator, could open an image folder for every chat in the question of a tool, as the check did not know the form in which the page sends such a choice.

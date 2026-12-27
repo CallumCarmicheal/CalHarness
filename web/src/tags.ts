@@ -76,7 +76,7 @@ export function readTag(text: string, cursor: number, all: Made[], named: Named[
   const made = (KINDS[prefix] ? [] : [...all].reverse()).flatMap((m) => (m.images.length ? picturesIn(m) : [{ tag: m.tag, url: null }]).map((p) => ({ ...p, made: m }))).filter(({ tag, made: { label } }) => {
     const [kind, name] = tag.split(":");
     if (prefix) return kind === prefix && (name.includes(rest) || label.toLowerCase().includes(rest)) && name !== rest;
-    return !rest || kind.startsWith(rest) || name.includes(rest) || label.toLowerCase().includes(rest);
+    return !rest || kind.startsWith(rest) || `${kind}${name}`.startsWith(rest) || name.includes(rest) || label.toLowerCase().includes(rest);
   }).slice(0, prefix ? 12 : 8);
   // "#12" is a number far more often than a file.
   const mine = prefix ? KINDS[prefix] : /^\d+$/.test(rest) ? undefined : "any";

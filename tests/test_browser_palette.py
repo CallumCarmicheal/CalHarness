@@ -269,6 +269,22 @@ def test_a_forge_prompt_without_the_model(page, client, forged, requests):  # no
     page.wait_for_timeout(900)
     page.screenshot(path=SHOTS / "forge-edit.png")
     assert len(requests) == before
+    # The pictures of the chat are suggested after a command too.
+    expect(page.get_by_role("button", name="Edit", exact=True).last).to_be_visible()
+    box = page.get_by_label("Message", exact=True)
+    box.fill("/forge:edit ")
+    box.press_sequentially("make #for")
+    names = page.get_by_role("listbox", name="What can be named")
+    expect(names.get_by_role("option").first).to_contain_text("#forge:")
+    page.screenshot(path=SHOTS / "forge-edit-names.png")
+    page.keyboard.press("Enter")
+    expect(box).to_have_value(re.compile(r"^make #forge:\S+\.1 $"))
+    expect(page.locator(".slash-chip")).to_have_text("/forge:edit")
+    expect(page.locator(".composer-tags mark")).to_have_count(1)
+    box.press_sequentially("green")
+    page.keyboard.press("Enter")
+    expect(page.locator(".forge-pictures, .forge-card, .message.assistant").last).to_be_visible()
+    expect(box).to_have_value("")
     # What cannot work leaves the text where it was.
     page.get_by_label("Message", exact=True).fill("/forge:edit #img:9 blue")
     page.keyboard.press("Enter")

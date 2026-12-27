@@ -1,3 +1,4 @@
+import { flushDrafts, heldDraft, holdDraft, loadDrafts } from "./drafts";
 import { Icon } from "./icons";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Attachments } from "./Attachments";
@@ -65,16 +66,32 @@ function savedFiles(key: string): (Attachment | MadePart)[] {
 
 const NOTHING: Named[] = [];
 
-export function Composer({ made, chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onCompact, onChatText, commands, onPalette, onLook }: {
-  /** What can be attached or named here. */ made: Made[]; chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
+export function Composer({ guard, passing, made, chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onCompact, onChatText, commands, onPalette, onLook }: {
+  /** The workspace, if it has a password. */ guard: string | null; /** The chat is kept nowhere. */ passing: boolean; /** What can be attached or named here. */ made: Made[]; chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
   /** Opens the command palette with this typed. */ onPalette: (start: string) => void; sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: (Attachment | MadePart)[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; onCompact?: () => void; /** A chat was dropped or pasted, to open it. */ onChatText: (chat: string | File) => void; /** For a slash at the start. */ commands: () => Command[]; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
 }) {
   const openMenu = useContext(MenuContext);
   const key = `draft:${chatId ?? "new"}`;
   /** What is in the Library, by name. The box has the names, and what is kept or sent has the ids. */
   const library = useNames() ?? NOTHING, known = useRef(library);
-  const [text, setText] = useState(() => show(sessionStorage.getItem(key) ?? "", library));
-  const [files, setFiles] = useState(() => savedFiles(`files:${key}`));
+  // Behind a password nothing stays in the browser. What was there before there was one goes over to the server.
+  const [text, setText] = useState(() => show((guard && heldDraft(guard, chatId)?.text) || (guard && !chatId ? "" : sessionStorage.getItem(key) ?? ""), library));
+  const [files, setFiles] = useState(() => (guard && (heldDraft(guard, chatId)?.files as (Attachment | MadePart)[] | undefined)) || (guard && !chatId ? [] : savedFiles(`files:${key}`)));
+  const latest = useRef({ text, files });
+  latest.current = { text, files };
+  useEffect(() => {
+    if (!guard) return;
+    if (chatId) { sessionStorage.removeItem(key); sessionStorage.removeItem(`files:${key}`); }
+    let here = true;
+    void loadDrafts(guard).then(() => {
+      const kept = heldDraft(guard, chatId);
+      if (!here || !kept || latest.current.text || latest.current.files.length) return;
+      setText(show(kept.text, known.current));
+      setFiles(kept.files as (Attachment | MadePart)[]);
+    });
+    return () => { here = false; flushDrafts(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (guard) holdDraft(guard, chatId, { text: hide(text, library), files }, !passing); }, [text, files]); // eslint-disable-line react-hooks/exhaustive-deps
   const [uploading, setUploading] = useState(0);
   const [dragging, setDragging] = useState<"files" | "named" | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -86,13 +103,14 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
     el.style.height = `${el.scrollHeight}px`;
   }, [text]);
   useEffect(() => {
+    if (guard) return;
     try {
       if (files.length) sessionStorage.setItem(`files:${key}`, JSON.stringify(files));
       else sessionStorage.removeItem(`files:${key}`);
     } catch {
       // Too large to keep over a reload. It is still attached.
     }
-  }, [files, key]);
+  }, [files, key, guard]);
 
   // Something got another name, or the names have just come.
   useEffect(() => {
@@ -103,6 +121,7 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
 
   const change = (value: string) => {
     setText(value);
+    if (guard) return;
     if (value) sessionStorage.setItem(key, hide(value, library));
     else sessionStorage.removeItem(key);
   };
@@ -227,28 +246,30 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
   // --- pictures of this chat ---
   /** As they are right now. The box only keeps which ones they are. */
   const now = files.map((f) => { const one = f.type === "made" && made.find((m) => m.extra === f.extra); return one ? partOf(one) : f; });
-  const pieces = cutTags(text, made, library);
+  /** What stands in the box: after the name of a command, or everything. */
+  const slash = readSlash(text, commands), command = slash?.state === "rest" ? slash.command : null, typed = slash?.state === "rest" ? slash.rest : text;
+  const nameable = !command || !!command.ask?.files; // Commands that take pictures understand their names too.
+  const rewrite = (next: string) => change(command ? `/${command.slash![0]} ${next}` : next);
+  const pieces = cutTags(typed, nameable ? made : [], nameable ? library : []);
   const names = [...new Map(pieces.flatMap((p) => (p.made ? [[p.made.extra, partOf(p.made, true)] as const] : []))).values()];
   const lost = now.some((f) => f.type === "made" && f.status !== "running" && !f.images?.length && made.length > 0);
   const waits = [...now, ...names].some((f) => f.type === "made" && f.status === "running");
   const remove = (index: number) => {
     if (index < files.length) { const file = files[index]; if (file.type !== "made") dropFile(file); return setFiles(files.filter((_, i) => i !== index)); }
     const gone = names[index - files.length].extra;
-    change(pieces.filter((p) => p.made?.extra !== gone).map((p) => p.text).join("").replace(/ {2,}/g, " ").trimStart());
+    rewrite(pieces.filter((p) => p.made?.extra !== gone).map((p) => p.text).join("").replace(/ {2,}/g, " ").trimStart());
   };
   const [tagAt, setTagAt] = useState(0), [tagClosed, setTagClosed] = useState<string | null>(null);
-  const tagging = tagClosed === text || text.startsWith("/") ? null : readTag(text, cursor, made, library);
+  const tagging = tagClosed === text || !nameable || (slash && !command) ? null : readTag(typed, cursor, made, library);
   const tagChosen = tagging?.items[Math.min(tagAt, tagging.items.length - 1)];
   useEffect(() => setTagAt(0), [text]);
   useEffect(() => { document.getElementById("tag-at")?.scrollIntoView({ block: "nearest" }); }, [tagChosen?.key]);
-  const pickTag = (m: Choice) => write.current(tagging!.from, cursor, `#${m.tag}${/^\s/.test(text.slice(cursor)) ? "" : " "}`);
+  const pickTag = (m: Choice) => write.current(tagging!.from, cursor, `#${m.tag}${/^\s/.test(typed.slice(cursor)) ? "" : " "}`);
   // --- slash commands ---
-  const slash = readSlash(text, commands);
   const [at, setAt] = useState(0);
   const [closed, setClosed] = useState<string | null>(null); // The text for which the list was closed with Escape.
   const items = slash && closed !== text ? slash.items : null;
   const chosen = items?.[Math.min(at, items.length - 1)];
-  const command = slash?.state === "rest" ? slash.command : null;
   useEffect(() => setAt(0), [text]);
   useEffect(() => { document.getElementById("slash-at")?.scrollIntoView({ block: "nearest" }); }, [chosen]);
   /** Runs it, or puts it into the box when it wants more. */
@@ -272,9 +293,10 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
     if (command && slash?.state === "rest") {
       if (!command.ask) return;
       const given = command.ask.files ? files.filter((f) => f.type !== "made") : [], [was, had] = [text, files];
+      const picked = command.ask.files ? files.flatMap((f) => (f.type === "made" && !typed.includes(`#${f.tag}`) ? [`#${f.tag}`] : [])) : []; // Pictures of this chat go by their names.
       change("");
       if (command.ask.files) setFiles([]);
-      if (await command.ask.run(hide(slash.rest.trim(), library), given) === false) { change(was); setFiles(had); } // It did not work, so nothing typed is lost.
+      if (await command.ask.run(hide([...picked, slash.rest.trim()].join(" ").trim(), library), given) === false) { change(was); setFiles(had); } // It did not work, so nothing typed is lost.
       return;
     }
     const [oldText, oldFiles] = [text, files];
@@ -294,7 +316,7 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
   return (
       <form className={`composer ${dragging ? "dragging" : ""} ${running ? "queueing" : ""}`} onContextMenu={(e) => openMenu(e, onLook)} onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <Attachments files={[...now, ...names]} onRemove={remove} onPutBack={putBack} />
-        {lost ? <p className="hint" role="status">There is no picture to send. Take it out, or run it again where it was made.</p> : waits && <p className="hint" role="status">What you send now waits in the queue until the picture is finished.</p>}
+        {lost ? <p className="hint" role="status">There is no picture to send. Take it out, or run it again where it was made.</p> : waits && !command && <p className="hint" role="status">What you send now waits in the queue until the picture is finished.</p>}
         {blind && [...now, ...names].some((f) => f.type !== "file") && <p className="hint">This model cannot see images. It is only told their names.</p>}
         {uploading > 0 && <p className="hint" role="status">Adding {uploading === 1 ? "a file" : `${uploading} files`}…</p>}
         {items && (
@@ -327,11 +349,11 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
         {command && <span className="slash-chip" title={command.off ?? command.title}>/{command.slash![0]}</span>}
         <div className="composer-box">
         {/* Colours the tags. The words themselves are those of the box above it, so writing, undo and spell checking stay as they are. */}
-        {pieces.some((p) => p.made || p.item) && !command && <div className="composer-tags" ref={under} aria-hidden="true">{pieces.map((p) => (p.made || p.item ? <mark key={p.at}>{p.text}</mark> : p.text))}{"\n"}</div>}
-        <textarea ref={box} id="composer" rows={1} value={slash?.state === "rest" ? slash.rest : text} autoFocus aria-label="Message" aria-autocomplete="list" aria-controls={items ? "slash-list" : undefined} aria-activedescendant={chosen ? "slash-at" : undefined}
+        {pieces.some((p) => p.made || p.item) && <div className="composer-tags" ref={under} aria-hidden="true">{pieces.map((p) => (p.made || p.item ? <mark key={p.at}>{p.text}</mark> : p.text))}{"\n"}</div>}
+        <textarea ref={box} id="composer" rows={1} value={typed} autoFocus aria-label="Message" aria-autocomplete="list" aria-controls={items ? "slash-list" : undefined} aria-activedescendant={chosen ? "slash-at" : undefined}
           placeholder={command ? command.off ?? command.ask?.placeholder ?? "Type to find one" : dragging === "named" ? "Drop to name it here" : dragging ? "Drop to attach" : running ? "Write the next message. It is sent when this reply is done." : "Write a message, or / for commands"}
           onScroll={(e) => { if (under.current) under.current.scrollTop = e.currentTarget.scrollTop; }} onSelect={(e) => setCursor(e.currentTarget.selectionEnd)}
-          onChange={(e) => { setCursor(e.target.selectionEnd); change(command ? `/${command.slash![0]} ${e.target.value}` : e.target.value); }}
+          onChange={(e) => { setCursor(e.target.selectionEnd); rewrite(e.target.value); }}
           onPaste={(e) => {
             // Copied cells and pages come with a picture of themselves; their text is what is wanted.
             const pasted = e.clipboardData.getData("text/plain");
@@ -352,7 +374,7 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
               if (e.key === "Tab" || e.key === "Enter") { taken(); return pickTag(tagChosen!); }
             }
             // A tag goes as a whole. The browser itself deletes what is selected.
-            if (plain && (e.key === "Backspace" || e.key === "Delete") && !command && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) {
+            if (plain && (e.key === "Backspace" || e.key === "Delete") && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) {
               const at = e.currentTarget.selectionEnd;
               const tag = pieces.find((p) => (p.made || p.item) && (e.key === "Backspace" ? p.at < at && at <= p.at + p.text.length : p.at <= at && at < p.at + p.text.length));
               if (tag) e.currentTarget.setSelectionRange(tag.at, tag.at + tag.text.length);

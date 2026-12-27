@@ -10,6 +10,7 @@ import { splitReply } from "./segments";
 import { findMade, MadeContext, picturesIn } from "./tags";
 import type { Extra, Message, Plugin } from "./types";
 import { CopyButton, IconButton } from "./ui";
+import { upload } from "./upload";
 
 // Components that plugins add to the OpenUI toolkit. How to write one is in docs/PLUGINS.md. What `kit` holds is a promise to plugins.
 
@@ -54,6 +55,8 @@ function useBlock(plugin: string) {
     picture: (tag: string) => { const made = findMade(all, tag); return made && { tag, label: made.label, status: made.status, data: made.data ?? {}, images: made.images.length === 1 ? [{ tag, url: made.images[0] }] : picturesIn(made) }; },
     /** Every finished picture of this chat, newest first, each with its own id. */
     pictures: () => all.filter((m) => m.status !== "running").flatMap((m) => picturesIn(m).map((p) => ({ ...p, label: m.label }))).reverse(),
+    /** Adds a picture from this computer to the chat, and gives its id, such as "img:3". */
+    add: (file: File) => upload(file).then((picture) => api<{ tag: string }>("POST", `/messages/${block.message.id}/pictures`, { picture })).then((r) => r.tag),
     /** Puts a text in the message box. */ compose: block.compose,
     notify: block.notify,
     /** The names `choices` in plugin.py gives, by the name of the list. Empty for users who may not see the settings, or when there are none. */

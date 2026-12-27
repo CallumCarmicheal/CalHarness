@@ -140,3 +140,116 @@ def test_the_password_counts_for_a_while(client, shut, monkeypatch):
     client.call("PUT", f"/api/workspaces/{work}/relock", {"hours": None})
     monkeypatch.setattr("server.users.time.time", lambda: now + 30 * 86_400)
     assert not row(client)["locked"]
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """The time of the server, to go on by hand."""
+    at = {"now": time.time()}
+    monkeypatch.setattr("server.users.time.time", lambda: at["now"])
+    return lambda seconds: at.update(now=at["now"] + seconds)
+
+
+def test_it_locks_when_nobody_is_there(client, shut, clock):
+    ids, other = shut
+    work, chat = ids["workspace"], ids["chat"]
+    row = lambda who=client: next(w for w in who.call("GET", "/api/workspaces")["workspaces"] if w["id"] == work)  # noqa: E731
+    here = lambda window="a", workspace=work, who=client, **more: work in who.call("POST", "/api/session/here", {"window": window, "workspace": workspace, **more})["open"]  # noqa: E731
+    auto = lambda away=None, left=False, closed=False, expect=200: client.call("PUT", f"/api/workspaces/{work}/autolock", {"away": away, "left": left, "closed": closed}, expect=expect)  # noqa: E731
+    opened = lambda: client.call("POST", f"/api/workspaces/{work}/unlock", {"password": "pw"})  # noqa: E731
+    for bad in (4, 1441, "30", True, 5.5):
+        auto(bad, expect=400)
+    auto(left="yes", expect=400)
+    assert other.http.put(f"/api/workspaces/{work}/autolock", json={"away": None, "left": False, "closed": False}).status_code == 423
+
+    def closed():
+        assert client.http.get(f"/api/chats/{chat}").status_code == 423 and client.http.get(ids["picture"]).status_code == 404 and row()["locked"]
+
+    # Away: no key, pointer or touch in any window.
+    clock(7200)
+    auto(30)
+    assert row()["locks_in"] == 1800 and row()["locks_by"] == "away"
+    clock(1700)
+    assert here("b", None, active=True) and row()["locks_in"] == 1800  # Somebody is in another workspace.
+    clock(1799)
+    assert here() and row()["locks_in"] == 1  # Open, but nobody touched it.
+    clock(2)
+    closed()
+    assert not here(active=True) and row()["locked"]  # Coming back too late changes nothing.
+    closed()
+    opened()
+    assert row()["locks_in"] == 1800
+    # With a time that is over sooner.
+    client.call("PUT", f"/api/workspaces/{work}/relock", {"hours": 1})
+    clock(1799), here(active=True), clock(1000), here(active=True), clock(799)
+    assert row()["locks_by"] == "time" and row()["locks_in"] == 2
+    here(active=True), clock(3)
+    closed()
+    client.call("POST", f"/api/workspaces/{work}/unlock", {"password": "pw"})
+    client.call("PUT", f"/api/workspaces/{work}/relock", {"hours": None})
+
+    # Left: once no window is in it.
+    auto(left=True)
+    here("a"), here("b")
+    clock(100)
+    assert here("a", "default") and here("b")
+    assert not here("b", None)  # The page with all workspaces.
+    closed()
+    opened(), here("a")
+    client.call("POST", "/api/session/here", {"window": "a", "workspace": None, "gone": True})
+    clock(5)
+    assert here("c")  # It was only loaded anew.
+    clock(290)
+    assert row()["locked"] is False  # One in the background is seldom heard.
+    clock(400)  # The browser crashed, or the computer sleeps.
+    assert not here("c")
+    closed()
+    # Closed: any window of CalHarness keeps it open.
+    opened()
+    auto(closed=True)
+    here("c", "default")
+    clock(200)
+    assert here("c", "default")
+    here("c", "default", gone=True)
+    clock(10)
+    assert not row()["locked"]
+    clock(10)
+    closed()
+    # Another session has its own time.
+    other.call("POST", f"/api/workspaces/{work}/unlock", {"password": "pw"})
+    assert here("x", who=other) and not row(other)["locked"]
+    closed()
+
+
+def test_what_was_typed_waits_behind_the_password(client, shut):
+    ids, other = shut
+    work, chat, path = ids["workspace"], ids["chat"], f"/api/workspaces/{ids['workspace']}/drafts"
+    client.call("PUT", path, {"chat": chat, "text": f"half a {SECRET}", "files": []})
+    client.call("PUT", path, {"chat": None, "text": "new one", "files": [{"type": "image", "url": ids["picture"], "name": "x.png"}]})
+    client.call("POST", f"/api/workspaces/{work}/lock")
+    client.call("GET", path, expect=423)
+    client.call("PUT", path, {"chat": chat, "text": f"half a {SECRET}, and more", "files": []})  # It locked while something was typed.
+    assert other.http.get(path).status_code == 423
+    client.call("POST", f"/api/workspaces/{work}/unlock", {"password": "pw"})
+    assert {d["chat"]: d["text"] for d in client.call("GET", path)["drafts"]} == {chat: f"half a {SECRET}, and more", None: "new one"}
+    client.call("PUT", path, {"chat": None, "text": "", "files": []})
+    client.call("PUT", path, {"chat": "none", "text": "x", "files": []})
+    client.call("PUT", path, {"chat": chat, "text": "x", "files": "y"}, expect=400)
+    client.call("DELETE", f"/api/chats/{chat}")
+    assert client.call("GET", path)["drafts"] == []
+
+
+def test_a_reply_goes_on_behind_the_password(client, shut):
+    ids, _ = shut
+    work, chat = ids["workspace"], ids["chat"]
+    before = len(client.state(chat)["messages"])
+    client.call("POST", f"/api/chats/{chat}/send", {"text": "slow please"})
+    client.call("POST", f"/api/workspaces/{work}/lock")
+    time.sleep(3)
+    client.call("POST", f"/api/workspaces/{work}/unlock", {"password": "pw"})
+    for _ in range(80):
+        if client.state(chat)["messages"][-1]["status"] == "done":
+            break
+        time.sleep(0.1)
+    messages = client.state(chat)["messages"]
+    assert len(messages) == before + 2 and messages[-1]["status"] == "done" and any(p.get("text") for p in messages[-1]["parts"])

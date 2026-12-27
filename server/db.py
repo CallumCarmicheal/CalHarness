@@ -41,7 +41,7 @@ def with_shelves(conn: sqlite3.Connection) -> sqlite3.Connection:
 
 # Settings and the like. Chats that are not saved use the same ones as all others.
 SHARED = ("settings", "tool_permissions", "requests", "energy", "library_versions", "library_items", "library_folders", "library_places", "library_order", "library_drafts",
-          "knowledge", "knowledge_indexed", "knowledge_sections", "workspaces", "mounts", "folders", "users", "sessions", "shares", "links", "looks", "workspace_looks")
+          "knowledge", "knowledge_indexed", "knowledge_sections", "workspaces", "mounts", "folders", "users", "sessions", "shares", "links", "looks", "workspace_looks", "drafts")
 # Whether the work at hand is about a chat that is only in memory. Tasks inherit it from the request that started them.
 _unsaved: ContextVar[bool] = ContextVar("unsaved", default=False)
 

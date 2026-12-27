@@ -1154,7 +1154,7 @@ def test_pictures_of_an_edit_are_chosen_in_the_card(page, client, forge_on, forg
     card = page.get_by_role("region", name="Blue car", exact=True)
     card.get_by_role("button", name="Add a picture").click()
     there = card.get_by_role("group", name="Pictures of this chat")
-    expect(there.get_by_role("button")).to_have_count(2)  # Not the one that is in it.
+    expect(there.get_by_role("button")).to_have_count(3)  # Not the one that is in it, and the one to upload.
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "forge-edit-choose.png")
     there.get_by_role("button", name="Add #img:2").click()
@@ -1259,3 +1259,26 @@ def test_klein_has_sizes_of_its_own(page, client, forge_on):
     size.select_option("Portrait — 3:4")
     expect(card.locator(".forge-state")).to_contain_text("880 × 1184")
     page.screenshot(path=SHOTS / "forge-klein-sizes.png")
+
+
+def test_a_picture_is_uploaded_to_an_edit(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS, "default_edit": "k"}})
+    chat = client.new_chat()
+    photo = client.call("POST", "/api/attachments", {"name": "car.png", "data": base64.b64encode(png((190, 40, 40), (600, 400))).decode()})
+    message = client.send(chat, "Make it blue", attachments=[photo])
+    client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": EDIT}})
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.reload()
+    card = page.get_by_role("region", name="Blue car", exact=True)
+    card.get_by_role("button", name="Add a picture").click()
+    choose = card.get_by_role("group", name="Pictures of this chat")
+    expect(choose.get_by_text("Upload")).to_be_visible()
+    page.screenshot(path=SHOTS / "forge-upload.png")
+    choose.get_by_label("Upload a picture").set_input_files([{"name": "wheels.png", "mimeType": "image/png", "buffer": png((60, 60, 200), (300, 300))}])
+    expect(card.get_by_alt_text(re.compile("wheels.png"))).to_be_visible()
+    expect(choose).to_have_count(0)
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-uploaded.png")
+    card.get_by_role("button", name="Edit", exact=True).click()
+    expect(card.locator(".collage img[alt^=Made]")).to_have_count(1, timeout=8000)
+    assert [p["tag"] for p in client.message(chat, message)["extras"][0]["from"]] == ["img:1", "img:2"]

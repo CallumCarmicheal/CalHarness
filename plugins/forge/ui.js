@@ -360,7 +360,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const [own, setOwn] = useSaved(`${title}: instruction`, null), text = own ?? written;
     const [folded, setFolded] = useSaved(`${title}: folded`, false);
     const [picks, setPicks] = useSaved(`${title}: pictures`, {});
-    const [ownTags, setOwnTags] = useSaved(`${title}: which`, null), [adding, setAdding] = useState(false);
+    const [ownTags, setOwnTags] = useSaved(`${title}: which`, null), [adding, setAdding] = useState(false), [uploading, setUploading] = useState(false);
     const tags = ownTags ?? props.pictures ?? [];
     const [saved, setSaved] = useSaved(`${title}: preset`, null), [quality, setQuality] = useSaved(`${title}: quality`, "");
     const [seed, setSeed] = useSaved(`${title}: seed`, ""), [count, setCount] = useSaved(`${title}: batches`, "");
@@ -386,6 +386,18 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       setSent(false);
     };
     const others = adding ? block.pictures().filter((p) => !found.some((f) => f.one?.tag === p.tag)) : [];
+    const bring = async (files) => {
+      setUploading(true);
+      try {
+        const added = [];
+        for (const file of [...files].slice(0, MOST - found.length)) added.push(await block.add(file));
+        setOwnTags([...tags, ...added]);
+        setAdding(false);
+      } catch (error) {
+        block.notify(error.message);
+      }
+      setUploading(false);
+    };
     const swap = (n, to) => { const next = [...tags]; [next[n], next[to]] = [next[to], next[n]]; setOwnTags(next); };
     const made = h(Made, { key: "made", plugin: "forge", source: title, folded });
     return h("section", { className: "forge-prompt forge-edit", "aria-label": title, "data-card": title },
@@ -408,10 +420,11 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
                 n > 0 && h(IconButton, { icon: "left", size: 14, label: n === 1 ? `Make #${p.tag} the one to change` : `Move #${p.tag} forward`, onClick: () => swap(n, n - 1) }),
                 n < found.length - 1 && h(IconButton, { icon: "right", size: 14, label: `Move #${p.tag} back`, onClick: () => swap(n, n + 1) }),
                 h(IconButton, { icon: "close", size: 14, label: `Take out #${p.tag}`, onClick: () => setOwnTags(tags.filter((_, i) => i !== n)) })))),
-            !block.live && found.length < MOST && h("button", { type: "button", className: "forge-add", "aria-expanded": adding, title: "Another picture of this chat, to take something from. Call them image 1, image 2 in the instruction.", onClick: () => setAdding(!adding) }, h(Icon, { name: "plus", size: 16 }), found.length ? "Add a picture" : "Choose a picture")),
+            !block.live && found.length < MOST && h("button", { type: "button", className: "forge-add", "aria-expanded": adding, title: "Another picture, from this chat or from your computer, to take something from. Call them image 1, image 2 in the instruction.", onClick: () => setAdding(!adding) }, h(Icon, { name: "plus", size: 16 }), found.length ? "Add a picture" : "Choose a picture")),
           adding && !block.live && found.length < MOST && h("div", { className: "forge-choose", role: "group", "aria-label": "Pictures of this chat" },
-            others.length ? others.map((p) => h("button", { key: p.tag, type: "button", title: `${p.label}\n#${p.tag}`, "aria-label": `Add #${p.tag}`, onClick: () => { setOwnTags([...tags, p.tag]); setAdding(false); } }, h("img", { src: p.url, alt: "", loading: "lazy" })))
-              : h("p", { className: "hint" }, "There is no other picture in this chat. Attach one to a message, then it is here.")),
+            h("label", { className: "forge-add", title: "It is added to this chat, with an id of its own" }, h(Icon, { name: "picture", size: 16 }), uploading ? "Adding…" : "Upload",
+              h("input", { type: "file", accept: "image/*", multiple: true, "aria-label": "Upload a picture", disabled: uploading, onChange: (e) => { const files = [...e.target.files]; e.target.value = ""; if (files.length) void bring(files); } })),
+            others.map((p) => h("button", { key: p.tag, type: "button", title: `${p.label}\n#${p.tag}`, "aria-label": `Add #${p.tag}`, onClick: () => { setOwnTags([...tags, p.tag]); setAdding(false); } }, h("img", { src: p.url, alt: "", loading: "lazy" })))),
           h("label", { className: "forge-say" }, h("span", null, "What to change"),
             h("textarea", { rows: 3, value: text, disabled: block.live, "aria-label": `Instruction for ${title}`, placeholder: "Change the car's red paint to deep metallic blue.\nKeep everything else as it is.", onChange: (e) => setOwn(e.target.value) }),
             suffix ? h("small", { title: "From the preset. It goes on a line of its own after the instruction." }, suffix) : preset?.kind === "Anima" && h("small", null, "Anima usually needs an edit LoRA. Enter it in the preset, under Edit."))),

@@ -118,6 +118,7 @@ export default ({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBl
 - `block.run(action, { text, title, source, data })` calls `run(job)` with `job.block.text`, `job.block.label` as the title, and `job.data`. The user can have
   changed the text, so it need not be in the reply. `block.results(source)` are the jobs that this component started, with their `status`.
 - `pictures: ["forge:fox-2", "img:1"]` in `block.run` gives the job pictures of this chat, by their ids. `block.picture(id)` says what an id stands for: `{ tag, label, status, data, images: [{ tag, url }] }`, or undefined.
+  `await block.add(file)` adds a picture from the computer to the chat and gives its id.
   `block.pictures()` are all finished ones of the chat to choose from, newest first: `[{ tag, url, label }]`.
 - `block.send(text, context, { title, text, source })` shows what the message is about as a quote above it, with the last picture made for `source`. A click on it leads back to the element with
   `data-card` set to that title. The model gets `context`, so put in it what it needs to know of the card.
@@ -203,7 +204,7 @@ other program closes meanwhile, "Run it again" starts the job with the same `job
   had pressed it.
 - `ask(wish)` is optional and gives the question the user sees first, with controls. What they chose is in `wish.answers`. Without a question the tool runs at once, so ask before anything that costs something.
 - `"free": true` leaves out the general question of the app, because `ask` has a better one.
-- `Reply(wait=True)` waits until what the plugin is making in this chat is finished, and then calls `tool` again. The new `wish.waited` says what came of it, also of what failed. The time limit for tools does not count, and stopping the reply ends only the waiting.
+- `Reply(wait=[id, …])` waits until those results of `wish.running` are finished, and then calls `tool` again. The new `wish.waited` says what came of it, also of what failed. The time limit for tools does not count, and stopping the reply ends only the waiting.
 - `Reply(pictures=["img:1"])` lets the model see pictures of the chat. Such a tool has `"vision": true` in plugin.json, so models that cannot see do not get it.
 - `lasting(again, chat, always)` gives a control for `ask`: ask again, or not again in this chat or in every chat. `Reply(keep={"direct": "Generate"})` says which settings the last two save. The app checks who may choose them.
 - A choice whose label is the id of a picture, such as `#img:2`, shows the picture.

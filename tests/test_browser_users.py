@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 
 from server.app import create_app
@@ -431,3 +432,98 @@ def test_the_password_of_the_last_workspace(page, client):
     expect(asked).to_be_visible(timeout=12_000)
     expect(page.get_by_text("a secret")).to_have_count(0)
     expect(side.locator("li")).to_have_count(0)
+
+
+def test_a_workspace_locks_by_itself(page, client, monkeypatch):
+    at = {"on": 0.0}
+    real = time.time
+    monkeypatch.setattr("server.users.time.time", lambda: real() + at["on"])
+    client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
+    chat = client.new_chat()
+    client.send(chat, "a secret")
+    page.set_viewport_size({"width": 1500, "height": 1000})
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.reload()
+    me = lambda path, method="GET", body=None: page.evaluate("([p, m, b]) => fetch('/api' + p, { method: m, headers: b ? { 'Content-Type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }).then(r => r.json())", [path, method, body])  # noqa: E731
+    work = me("/workspaces")["workspaces"][0]["id"]
+    me("/workspaces", "POST", {"name": "Other"})
+    me(f"/workspaces/{work}/password", "PUT", {"password": "pw"})
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.reload()
+    page.locator(".workspace-button").click()
+    page.get_by_role("menuitem", name="Mounts and settings").click()
+    page.get_by_role("switch", name="Lock when CalHarness is closed").check()
+    page.get_by_role("switch", name="Lock when you leave it").check()
+    expect(page.get_by_role("switch", name="Lock when CalHarness is closed")).to_have_count(0)  # Closing is leaving.
+    page.get_by_role("switch", name="Lock when you are away").check()
+    minutes = page.get_by_label("Minutes away")
+    minutes.fill("3")
+    minutes.press("Enter")
+    expect(page.get_by_text("from 5 to 1440")).to_be_visible()
+    minutes.fill("20")
+    minutes.press("Enter")
+    expect(page.get_by_text("from 5 to 1440")).to_have_count(0)
+    page.get_by_role("switch", name="Lock when you are away").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "auto-lock-settings.png")
+    row = me("/workspaces")["workspaces"][0]
+    assert (row["lock_away"], row["lock_left"], row["lock_closed"], row["locked"]) == (20, True, True, False)
+    page.get_by_role("button", name="Close", exact=True).first.click()
+
+    # Loading it anew is not leaving. What is typed is kept, and not in the browser.
+    box, stored = page.locator("#composer"), lambda: page.evaluate("JSON.stringify(sessionStorage) + JSON.stringify(localStorage)")
+    box.fill("half a sentence")
+    page.wait_for_timeout(1200)
+    assert "half a" not in stored()
+    page.reload()
+    expect(box).to_have_value("half a sentence")
+    page.wait_for_timeout(300)
+
+    # To the page with all of them.
+    unlock = page.get_by_label("Password of Home")
+    box.press_sequentially(", and more")
+    page.locator(".workspace-button").click()
+    page.get_by_role("menuitem", name="All workspaces").click()
+    expect(page.locator(".padlock:not(.open)").first).to_be_visible()
+    expect(page).to_have_url(re.compile("#/workspaces$"))
+    assert "half a" not in stored() and me("/workspaces")["workspaces"][0]["locked"]
+    page.screenshot(path=SHOTS / "auto-lock-left.png")
+    page.get_by_role("button", name=re.compile("^Home")).last.click()
+    unlock.fill("pw")
+    page.get_by_role("button", name="Open", exact=True).click()
+    expect(page.locator("article.user")).to_contain_text("a secret")  # Where it was.
+    expect(box).to_have_value("half a sentence, and more")
+
+    # Another window keeps it open.
+    second = page.context.new_page()
+    second.goto(f"{client.base}/#/chat/{chat}")
+    expect(second.locator("article.user")).to_contain_text("a secret")
+    second.wait_for_timeout(400)
+    page.keyboard.press("Alt+2")
+    expect(page.locator(".workspace-button")).to_contain_text("Other")
+    page.wait_for_timeout(400)
+    assert not me("/workspaces")["workspaces"][0]["locked"]
+    second.close(run_before_unload=False)
+    at["on"] += 400
+    assert me("/workspaces")["workspaces"][0]["locked"]
+
+    # Away: a notice first, and anything done keeps it open.
+    me(f"/workspaces/{work}/unlock", "POST", {"password": "pw"})
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.reload()
+    expect(box).to_be_visible()
+    page.wait_for_timeout(400)
+    me(f"/workspaces/{work}/autolock", "PUT", {"away": 20, "left": False, "closed": False})
+    at["on"] += 20 * 60 - 45
+    page.reload()
+    notice = page.get_by_role("status").filter(has_text="locks in a minute")
+    expect(notice).to_be_visible()
+    page.screenshot(path=SHOTS / "auto-lock-notice.png")
+    notice.get_by_role("button", name="Stay").click()
+    expect(notice).to_have_count(0)
+    assert me("/workspaces")["workspaces"][0]["locks_in"] > 1100
+    at["on"] += 20 * 60 + 1
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")  # As when the computer wakes up.
+    expect(unlock).to_be_visible()
+    expect(page.locator("article")).to_have_count(0)
+    page.screenshot(path=SHOTS / "auto-lock-locked.png")
