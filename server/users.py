@@ -49,7 +49,7 @@ SESSION_DAYS = 90
 LOOK_LIMIT = 30 * 60_000  # How long an administrator can look at CalHarness as somebody else before it ends by itself.
 USED_EVERY, SHORT = 10 * 60_000, 16  # How exactly the last use of a session is kept, and how much of its hash names it.
 # Tools that touch nothing but the chats themselves and the Library of the user, see library.open_to. All others take the right `computer`.
-HARMLESS = {"user", "plan", "chats", "library", "knowledge"}
+HARMLESS = {"user", "plan", "memory", "chats", "library", "knowledge"}
 
 
 class Forbidden(Exception):
@@ -360,6 +360,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/api/tasks"): "user", ("POST", "/api/tasks"): "user", ("GET", f"{_C}/agents"): ("chat", READ),
     ("GET", "/api/links"): "user", ("POST", "/api/links"): "user", ("PATCH", "/api/links/{token}"): "user", ("DELETE", "/api/links/{token}"): "user", ("POST", "/api/links/{token}/public"): "computer",  # It starts a program and opens a way in.
     ("POST", f"{_C}/copy.{{kind}}"): ("chat", READ),
+    ("POST", f"{_C}/memories"): ("chat", INTERACT), ("PATCH", f"{_C}/memories/{{number}}"): ("chat", INTERACT), ("DELETE", f"{_C}/memories/{{number}}"): ("chat", INTERACT),
     ("GET", "/api/status"): "user", ("GET", "/api/variables"): "user", ("GET", "/api/about"): "user", ("POST", "/api/restart"): "admin", ("GET", "/api/unfinished"): "user", ("POST", "/api/unfinished"): "computer",
     ("POST", "/api/models/load"): "admin", ("POST", "/api/models/unload"): "admin",
     ("GET", "/api/settings"): "user", ("PATCH", "/api/settings"): "user", ("POST", "/api/judge/try"): "admin",

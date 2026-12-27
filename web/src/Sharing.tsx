@@ -1,24 +1,41 @@
 import { copyText } from "./clipboard";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, download } from "./api";
 import { Icon } from "./icons";
-import type { Shown } from "./SharedPage";
-import { Choice, Confirm, CopyButton, Dialog, Field, Group, IconButton, Switch, type ConfirmRequest } from "./ui";
+import { readAppearance } from "./appearance";
+import type { Copy, Shown } from "./SharedPage";
+import { Confirm, CopyButton, Dialog, Field, Group, IconButton, Slant, Switch, type ConfirmRequest } from "./ui";
 import { People, useMe } from "./Users";
 
-export type Link = { token: string; kind: "chat" | "file"; target: string; name: string; access: "open" | "login" | "password"; options: Shown; messages: number; /** Sub-agents that are in it. */ agents: number; created_at: number; updated_at: number; expires_at: number | null; over: boolean; /** Its address for the whole internet, while there is one. */ public: string | null; /** Why that does not open on this computer. */ trouble?: string };
+export type Link = { token: string; kind: "chat" | "file"; target: string; name: string; access: "open" | "login"; /** It has a password. */ locked: boolean; /** Its copy is encrypted with that. */ sealed?: boolean; options: Shown; messages: number; /** Sub-agents that are in it. */ agents: number; created_at: number; updated_at: number; expires_at: number | null; over: boolean; /** Its address for the whole internet, while there is one. */ public: string | null; /** Why that does not open on this computer. */ trouble?: string };
 type Kind = "workspace" | "folder" | "chat" | "file";
 
-const ACCESS = { open: "Anyone with the link", login: "Signed-in users", password: "With a password" };
-const THINKING = { on: "Shown", off: "Hidden" };
-const TOOLS: Record<Shown["tools"], string> = { full: "Everything", summaries: "Each, without contents", summary: "One summary", none: "Hidden" };
-const TOOL_HINTS: Record<Shown["tools"], string> = {
-  full: "Every tool call, with what the tool was given and what came back.", summaries: "Which tools were used and how it went, but not what went in or came out.",
-  summary: "One line for all the work before an answer.", none: "Only the answers. Pictures that a tool made are still shown.",
+const ACCESS = { open: "Anyone with the link", login: "Signed-in users" };
+const WHO = { open: "Anyone", login: "Signed-in" };
+const WORK = { batched: "Batched", each: "One by one" };
+const BATCH = { open: "Opens", line: "Summary only" };
+const THINKING: Record<Shown["thinking"], string> = { full: "Full", summary: "Summary", none: "None" };
+const TOOLS: Record<Shown["tools"], string> = { full: "Full", summaries: "Names", none: "None" };
+/** What each choice does, and when it is the right one. */
+const WHY = {
+  access: { open: "No account needed. The easiest to send to a friend.", login: "Only people with an account on this CalHarness. For things that stay in the house." },
+  work: { batched: "The work between two texts is folded into one line, so the conversation reads well.", each: "Every thought and tool call stands in the open, in order. For following exactly how the model got there." },
+  batch: { open: "Readers see what was done, and can open it for what you allow below. A tidy page, with the work still there for the curious.", line: "Only what was done, with nothing behind it. For readers who care about the answer and not the steps." },
+  thinking: { full: "Every word the model thought. For showing how it reasons.", summary: "One sentence for each thought. The gist, without the rambling.", none: "Left out. Keeps the reasoning to yourself." },
+  tools: { full: "What went in and what came out, with paths and file contents. For debugging, or to prove it was done.", summaries: "Which tools ran and how it went. Paths, searches and results stay private.", none: "Left out. Pictures that a tool made are still shown." },
 };
 const DAYS = { "": "Never", 1: "After a day", 7: "After a week", 30: "After 30 days", 365: "After a year" };
-const START: Shown = { thinking: true, tools: "full", notes: true, versions: false, raw: false, agents: false };
-const remembered = (): Shown => { try { return { ...START, ...JSON.parse(localStorage.getItem("shared-options") ?? "{}") }; } catch { return START; } };
+const START: Shown = { work: "batched", line: false, thinking: "full", tools: "full", notes: true, versions: false, raw: false, agents: false };
+const remembered = (): Shown => {
+  try {
+    const kept = JSON.parse(localStorage.getItem("shared-options") ?? "{}");
+    if (typeof kept.thinking === "boolean") kept.thinking = kept.thinking ? "full" : "none"; // From before there were batches.
+    if (kept.tools === "summary") Object.assign(kept, { tools: "full", line: true });
+    return { ...START, ...kept };
+  } catch { return START; }
+};
+/** What cannot be seen in the form counts for nothing. */
+const sent = (shown: Shown): Shown => (shown.work !== "each" && shown.line ? { ...shown, thinking: "full", tools: "full" } : shown);
 const addressOf = (l: Link) => `${location.origin}/s/${l.token}`;
 const day = (at: number) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
@@ -29,16 +46,51 @@ function useAgents(chat: string): number {
   return count;
 }
 
+/** One setting on one line, and below it what the choice means. */
+const Row = ({ name, why, children }: { name: string; why?: string; children: ReactNode }) => <div className="share-row"><span aria-hidden="true">{name}</span>{children}{why && <small aria-live="polite">{why}</small>}</div>;
+
 function WhatToShow({ value, agents, onChange }: { value: Shown; agents: number; onChange: (next: Shown) => void }) {
+  const whole = value.work === "each" || !value.line;
+  const hides = !whole || value.thinking !== "full" || value.tools !== "full";
   return (
-    <>
-      <Choice label="Thinking" options={THINKING} value={value.thinking ? "on" : "off"} onChange={(v) => onChange({ ...value, thinking: v === "on" })} />
-      <div><Choice label="Tool calls" options={TOOLS} value={value.tools} onChange={(tools) => onChange({ ...value, tools })} /><p className="hint">{TOOL_HINTS[value.tools]}</p></div>
-      {agents > 0 && <Switch label={agents === 1 ? "Its sub-agent" : `Its ${agents} sub-agents`} hint="The whole chat of each, to open from where it was started and from a list at the top. What you choose here counts for them too." checked={!!value.agents} onChange={(on) => onChange({ ...value, agents: on })} />}
-      <Switch label="Notes of compactions" hint="Where the chat was compacted, with what the model kept of the messages before. They can repeat what you hide above, such as the result of a tool." checked={value.notes !== false} onChange={(notes) => onChange({ ...value, notes })} />
-      <Switch label="Previous and next versions" hint="Other versions of replies and messages, to page through. Without it, only the ones on screen now." checked={value.versions} onChange={(versions) => onChange({ ...value, versions })} />
-      <Switch label="Raw data" hint="The source text of each message, its numbers, attached files in full, and facts that were sent along. What is hidden above stays hidden." checked={value.raw} onChange={(raw) => onChange({ ...value, raw })} />
-    </>
+    <div className="share-rows">
+      <Row name="Steps" why={WHY.work[value.work ?? "batched"]}><Slant label="Steps" options={WORK} value={value.work ?? "batched"} onChange={(work) => onChange({ ...value, work })} /></Row>
+      {value.work !== "each" && <Row name="A batch" why={WHY.batch[value.line ? "line" : "open"]}><Slant label="A batch" options={BATCH} value={value.line ? "line" : "open"} onChange={(v) => onChange({ ...value, line: v === "line" })} /></Row>}
+      {whole && <>
+        <Row name="Thinking" why={WHY.thinking[value.thinking]}><Slant label="Thinking" options={THINKING} value={value.thinking} onChange={(thinking) => onChange({ ...value, thinking })} /></Row>
+        <Row name="Tool calls" why={WHY.tools[value.tools]}><Slant label="Tool calls" options={TOOLS} value={value.tools} onChange={(tools) => onChange({ ...value, tools })} /></Row>
+      </>}
+      {agents > 0 && <Switch label={agents === 1 ? "Its sub-agent" : `Its ${agents} sub-agents`} hint="Each one\'s whole chat, to open from where it was started. Your choices above count for them too." checked={!!value.agents} onChange={(on) => onChange({ ...value, agents: on })} />}
+      <Switch label="Notes of compactions" hint={hides && value.notes !== false ? "What the model kept of older messages. They can repeat what you hide above." : "What the model kept of older messages when the chat got long."} checked={value.notes !== false} onChange={(notes) => onChange({ ...value, notes })} />
+      <Switch label="Previous and next versions" hint="Your retries and edits, to page through. Off shows only the ones you settled on." checked={value.versions} onChange={(versions) => onChange({ ...value, versions })} />
+      <Switch label="Raw data" hint="A button at each message for its source, numbers and attached files in full. For the technical reader. What you hide above stays hidden." checked={value.raw} onChange={(raw) => onChange({ ...value, raw })} />
+    </div>
+  );
+}
+
+/** Only once it is needed: it draws whole messages. */
+const CopyPreview = lazy(() => import("./SharedPage").then((m) => ({ default: m.CopyPreview })));
+
+/** What others would see with these choices. The server makes it, just as for the link. */
+function Preview({ id, shown }: { id: string; shown: Shown }) {
+  const [copy, setCopy] = useState<(Copy & { kind: "chat" }) | null>(null);
+  const [error, setError] = useState("");
+  const pane = useRef<HTMLDivElement>(null), first = useRef(true);
+  const wanted = JSON.stringify(sent(shown));
+  useEffect(() => {
+    let over = false;
+    const timer = setTimeout(() => {
+      api<{ copy: Copy & { kind: "chat" } }>("POST", `/chats/${id}/copy.json`, { options: JSON.parse(wanted) }).then((r) => { if (!over) { setCopy(r.copy); setError(""); } }, (e: Error) => { if (!over) setError(e.message); });
+    }, first.current ? 0 : 200);
+    first.current = false;
+    return () => { over = true; clearTimeout(timer); };
+  }, [id, wanted]);
+  const look = useMemo(() => readAppearance(copy?.look), [copy]);
+  return (
+    <section className="share-preview" aria-label="Preview">
+      <header><Icon name="eye" size={14} />Preview</header>
+      <div ref={pane} tabIndex={0}>{error ? <p className="outcome error" role="alert">{error}</p> : copy && <Suspense fallback={null}><CopyPreview copy={copy} look={look} /></Suspense>}</div>
+    </section>
   );
 }
 
@@ -46,11 +98,13 @@ function WhatToShow({ value, agents, onChange }: { value: Shown; agents: number;
 export function ShareDialog({ kind, id, name, onClose }: { kind: Kind; id: string; name: string; onClose: () => void }) {
   const tabs = [...(kind === "chat" || kind === "file" ? ["link" as const] : []), ...(kind === "chat" ? ["file" as const] : []), ...(kind !== "file" ? ["people" as const] : [])];
   const [tab, setTab] = useState(tabs[0]);
+  const [adding, setAdding] = useState(false);
+  const large = kind === "chat" && (tab === "file" || tab === "link" && adding);
   const names = { link: "Link", file: "HTML or PDF", people: "People here" };
   return (
-    <Dialog title={`Share “${name}”`} className="share-dialog" onClose={onClose}>
+    <Dialog title={`Share “${name}”`} className={`share-dialog${large ? " with-preview" : ""}`} onClose={onClose}>
       {tabs.length > 1 && <div className="share-tabs" role="tablist">{tabs.map((t) => <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t === "link" ? "link" : t === "file" ? "save" : "user"} size={15} />{names[t]}</button>)}</div>}
-      {tab === "link" && kind !== "workspace" && kind !== "folder" && <Links kind={kind} id={id} />}
+      {tab === "link" && kind !== "workspace" && kind !== "folder" && <Links kind={kind} id={id} adding={adding} onAdd={setAdding} />}
       {tab === "file" && <AsFile id={id} />}
       {tab === "people" && kind !== "file" && <People kind={kind} id={id} />}
     </Dialog>
@@ -64,17 +118,17 @@ function LinkRow({ link: l, onChange, onError, named = false }: { link: Link; on
   const { computer } = useMe();
   const publish = (on: boolean, again = false) => { setOpening(on); act(api<{ links: Link[] }>("POST", `/links/${l.token}/public`, { on, again }).finally(() => setOpening(false))); };
   const act = (work: Promise<{ links: Link[] }>) => { setBusy(true); void work.then((r) => onChange(r.links), (e: Error) => onError(e.message)).finally(() => setBusy(false)); };
-  const facts = [ACCESS[l.access], ...(l.kind === "chat" ? [`${l.messages} message${l.messages === 1 ? "" : "s"} as of ${day(l.updated_at)}`, ...(l.agents ? [`${l.agents} sub-agent${l.agents === 1 ? "" : "s"}`] : [])] : []), l.over ? "Over" : l.expires_at ? `Until ${day(l.expires_at)}` : ""].filter(Boolean);
+  const facts = [l.locked ? `${ACCESS[l.access]}, with a password${l.sealed ? ", encrypted" : ""}` : ACCESS[l.access], ...(l.kind === "chat" ? [`${l.messages} message${l.messages === 1 ? "" : "s"} as of ${day(l.updated_at)}`, ...(l.agents ? [`${l.agents} sub-agent${l.agents === 1 ? "" : "s"}`] : [])] : []), l.over ? "Over" : l.expires_at ? `Until ${day(l.expires_at)}` : ""].filter(Boolean);
   return (
     <li className={l.over ? "over" : ""}>
-      <Icon name={l.access === "open" ? "link" : l.access === "login" ? "user" : "lock"} size={16} />
+      <Icon name={l.locked ? "lock" : l.access === "login" ? "user" : "link"} size={16} />
       <span>{named && <b>{l.name ?? "Deleted"}</b>}<a href={addressOf(l)} target="_blank" rel="noreferrer">{addressOf(l)}</a><small>{facts.join(", ")}</small>
         {opening && <small role="status">Opening a way in through Cloudflare. The first time takes a minute…</small>}
       </span>
       <CopyButton label="Copy the link" text={() => addressOf(l)} />
       {computer && l.access !== "login" && !l.over && !l.public && <IconButton icon="globe" size={15} label="Open it to the internet for a while" disabled={busy} onClick={() => setConfirm({
         title: "Open this link to the internet?", action: "Open it",
-        text: `${l.access === "password" ? "Whoever has the address and the password can read it from anywhere." : "Whoever has the address can read it from anywhere, without a password."} Only this link can be reached, not CalHarness itself. It goes through Cloudflare, with an address that ends when you stop it or CalHarness closes. The first time, Cloudflare's program for it is downloaded (about 60 MB).`,
+        text: `${l.locked ? "Whoever has the address and the password can read it from anywhere." : "Whoever has the address can read it from anywhere, without a password."} Only this link can be reached, not CalHarness itself. It goes through Cloudflare, with an address that ends when you stop it or CalHarness closes. The first time, Cloudflare's program for it is downloaded (about 60 MB).`,
         run: () => publish(true),
       })} />}
       {l.kind === "chat" && <IconButton icon="retry" size={15} label={l.public ? "Update it to the chat as it is now, for both addresses" : "Update it to the chat as it is now"} disabled={busy} onClick={() => act(api("PATCH", `/links/${l.token}`, { update: true }))} />}
@@ -98,40 +152,54 @@ function CopyPublic({ address }: { address: string }) {
   return <button type="button" className="copy-public" aria-label="Copy the public address" onClick={() => void copyText(address).then(() => setCopied(true), () => {})}><Icon name={copied ? "check" : "copy"} size={14} />{copied ? "Copied" : "Copy"}</button>;
 }
 
-function Links({ kind, id }: { kind: "chat" | "file"; id: string }) {
-  const [links, setLinks] = useState<Link[]>([]);
+function Links({ kind, id, adding, onAdd }: { kind: "chat" | "file"; id: string; adding: boolean; onAdd: (on: boolean) => void }) {
+  const [links, setLinks] = useState<Link[] | null>(null);
   const [error, setError] = useState("");
   const [access, setAccess] = useState<Link["access"]>("open");
+  const [locked, setLocked] = useState(false);
+  const [sealed, setSealed] = useState(false);
   const [password, setPassword] = useState("");
   const [days, setDays] = useState("");
   const [shown, setShown] = useState(remembered);
   const [made, setMade] = useState("");
   const agents = useAgents(kind === "chat" ? id : "");
   useEffect(() => { api<{ links: Link[] }>("GET", `/links?kind=${kind}&target=${id}`).then((r) => setLinks(r.links), (e: Error) => setError(e.message)); }, [kind, id]);
+  const least = sealed && kind === "chat" ? 8 : 4;
   const make = () => {
     setError("");
     if (kind === "chat") localStorage.setItem("shared-options", JSON.stringify(shown));
-    api<{ token: string; links: Link[] }>("POST", "/links", { kind, target: id, access, password: access === "password" ? password : undefined, days: days ? Number(days) : null, options: shown }).then(async (r) => {
+    api<{ token: string; links: Link[] }>("POST", "/links", { kind, target: id, access, password: locked ? password : null, sealed: locked && sealed && kind === "chat", days: days ? Number(days) : null, options: sent(shown) }).then(async (r) => {
       setLinks(r.links);
       setPassword("");
       const copied = await copyText(`${location.origin}/s/${r.token}`).then(() => true, () => false);
       setMade(copied ? "The link is made and copied." : "The link is made.");
+      onAdd(false);
     }, (e: Error) => setError(e.message));
   };
-  return (
-    <form onSubmit={(e) => { e.preventDefault(); make(); }}>
-      {links.length > 0 && <ul className="links" aria-label="Links">{links.map((l) => <LinkRow key={l.token} link={l} onChange={(all) => { setLinks(all); setMade(""); }} onError={setError} />)}</ul>}
-      {links.length > 0 && <h3>Another link</h3>}
-      <Choice label="Who can open it" options={ACCESS} value={access} onChange={setAccess} />
-      {access === "login" && <p className="hint">Everyone with an account on this CalHarness.</p>}
-      {access === "password" && <Field label="Password of the link" hint="At least 4 characters. Only a bcrypt hash is kept, so it cannot be looked up later."><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
-      {kind === "chat" && <WhatToShow agents={agents} value={shown} onChange={setShown} />}
-      <Field label="It stops working"><select value={days} onChange={(e) => setDays(e.target.value)}>{Object.entries(DAYS).sort(([a], [b]) => Number(a) - Number(b)).map(([n, text]) => <option key={n} value={n}>{text}</option>)}</select></Field>
-      <p className="hint">{kind === "chat" ? "The link shows the chat as it is now. What you write later is only shown once you update the link." : "The link shows the file as it is at that time, also after changes."} It opens wherever this CalHarness does. To send it to others, press the globe beside the link once it is made.</p>
+  if (!adding) return (
+    <div className="share-list">
+      {!!links?.length && <ul className="links" aria-label="Links">{links.map((l) => <LinkRow key={l.token} link={l} onChange={(all) => { setLinks(all); setMade(""); }} onError={setError} />)}</ul>}
+      {links && !links.length && <p className="hint">There is no link to this {kind} yet.</p>}
       {error && <p className="outcome error" role="alert">{error}</p>}
-      <footer>{made && <span className="hint" role="status">{made}</span>}<button type="submit" className="primary" disabled={access === "password" && password.length < 4}>Make a link</button></footer>
+      <footer>{made && <span className="hint" role="status">{made}</span>}<button type="button" className="primary" onClick={() => { setMade(""); setError(""); onAdd(true); }}><Icon name="plus" size={14} />Add a new one</button></footer>
+    </div>
+  );
+  const form = (
+    <form onSubmit={(e) => { e.preventDefault(); make(); }}>
+      <div className="share-rows">
+        <Row name="Who can open it" why={WHY.access[access]}><Slant label="Who can open it" options={WHO} value={access} onChange={setAccess} /></Row>
+        <Row name="It stops working"><select aria-label="It stops working" value={days} onChange={(e) => setDays(e.target.value)}>{Object.entries(DAYS).sort(([a], [b]) => Number(a) - Number(b)).map(([n, text]) => <option key={n} value={n}>{text}</option>)}</select></Row>
+        <Switch label="Ask for a password" checked={locked} onChange={setLocked} />
+        {locked && <Field label="Password of the link" hint={`At least ${least} characters. It cannot be looked up later.`}><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
+        {locked && kind === "chat" && <Switch label="Encrypt the shared copy" hint={sealed ? "Only the password opens its text, for you too. If it is forgotten, make a new link. The chat itself and the picture files stay as they are." : undefined} checked={sealed} onChange={setSealed} />}
+      </div>
+      {kind === "chat" && <WhatToShow agents={agents} value={shown} onChange={setShown} />}
+      <p className="hint">{kind === "chat" ? "It shows the chat as it is now, until you update it." : "It shows the file as it is at that time, also after changes."} To send it outside your network, press the globe beside the link once it is made.</p>
+      {error && <p className="outcome error" role="alert">{error}</p>}
+      <footer><button type="button" onClick={() => { setError(""); onAdd(false); }}>Back</button><button type="submit" className="primary" disabled={locked && password.length < least}>Make a link</button></footer>
     </form>
   );
+  return kind === "chat" ? <div className="share-new">{form}<Preview id={id} shown={shown} /></div> : form;
 }
 
 function AsFile({ id }: { id: string }) {
@@ -144,19 +212,19 @@ function AsFile({ id }: { id: string }) {
     setBusy(kind);
     setError("");
     try {
-      await download(`/chats/${id}/copy.${kind}`, { options: shown }, `chat.${kind}`);
+      await download(`/chats/${id}/copy.${kind}`, { options: sent(shown) }, `chat.${kind}`);
     } catch (e) {
       setError((e as Error).message);
     }
     setBusy("");
   };
   return (
-    <form onSubmit={(e) => e.preventDefault()}>
+    <div className="share-new"><form onSubmit={(e) => e.preventDefault()}>
       <WhatToShow agents={agents} value={shown} onChange={setShown} />
       <p className="hint">The HTML file holds everything it needs, also the pictures, and works without CalHarness. In the PDF all that is shown is unfolded, and other versions are not in it.</p>
       {error && <p className="outcome error" role="alert">{error}</p>}
       <footer><button type="button" disabled={!!busy} onClick={() => void save("pdf")}>{busy === "pdf" ? "Printing…" : "Export as PDF"}</button><button type="button" className="primary" disabled={!!busy} onClick={() => void save("html")}>{busy === "html" ? "Writing…" : "Export as HTML"}</button></footer>
-    </form>
+    </form><Preview id={id} shown={shown} /></div>
   );
 }
 

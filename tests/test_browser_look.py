@@ -149,8 +149,11 @@ def test_plugin_buttons(page, client, forge):  # noqa: F811
     page.screenshot(path=SHOTS / "plugin-image.png")
     extra = last(page).locator(".extra")
     expect(extra).to_contain_text("Seed 4242")
+    eye = lambda name: extra.get_by_role("button", name=name).locator("path").get_attribute("d")  # noqa: E731
+    hidden = eye("Show to the model")
     extra.get_by_role("button", name="Show to the model").click()
     expect(extra.get_by_role("button", name="Hide from the model")).to_be_visible()
+    assert eye("Hide from the model") != hidden  # The icon says it as well.
     last(page).get_by_role("button", name="Generate and review").click()
     expect(page.locator("article")).to_have_count(4, timeout=15000)
     finished(page, "You said")

@@ -13,21 +13,27 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
-from . import media, store, tags
+from . import media, store, summaries, tags
 from .images import Refused, find_image
 
-TOOLS = ("full", "summaries", "summary", "none")
-START = {"thinking": True, "tools": "full", "notes": True, "versions": False, "raw": False, "agents": False}
+WORK = ("batched", "each")
+THINKING = ("full", "summary", "none")
+TOOLS = ("full", "summaries", "none")
+START = {"work": "batched", "line": False, "thinking": "full", "tools": "full", "notes": True, "versions": False, "raw": False, "agents": False}
 TOOL_KEYS = ("type", "call_id", "name", "args", "input", "raw", "server", "tool", "status", "result", "full_length", "seconds", "images")
 PICTURE = re.compile(r"""(?:file:/{2,3}|\b[a-z]:(?:/|\\{1,2}))[^\n"'<>|*?`]{1,400}?\.(?:png|jpe?g|gif|webp|avif|bmp)\b""", re.I)
 
 
 def options(given: Any) -> dict[str, Any]:
     given = given if isinstance(given, dict) else {}
-    tools = given.get("tools", START["tools"])
-    if tools not in TOOLS:
-        raise store.Invalid(f"tools is one of {', '.join(TOOLS)}")
-    return {**{k: bool(given.get(k, START[k])) for k in ("thinking", "notes", "versions", "raw", "agents")}, "tools": tools}
+    if given.get("tools") == "summary":  # Links from before there were batches.
+        given = {**given, "tools": "full", "work": "batched", "line": True}
+    if isinstance(given.get("thinking"), bool):
+        given = {**given, "thinking": "full" if given["thinking"] else "none"}
+    for key, of in (("work", WORK), ("thinking", THINKING), ("tools", TOOLS)):
+        if given.get(key, START[key]) not in of:
+            raise store.Invalid(f"{key} is one of {', '.join(of)}")
+    return {k: given.get(k, v) if isinstance(v, str) else bool(given.get(k, v)) for k, v in START.items()}
 
 
 def _question(p: dict) -> bool:
@@ -61,37 +67,51 @@ def _made(run: list[dict]) -> list[str]:
     return [u for p in run if p["type"] == "tool" and not str(p.get("tool")).startswith("view_image") for u in p.get("images") or []]
 
 
-def _steps(run: list[dict], o: dict) -> list[dict]:
+def _thought(p: dict, o: dict) -> dict[str, Any]:
+    if o["thinking"] == "full":
+        return {k: p[k] for k in ("type", "text", "seconds", "summary") if k in p}
+    return {"type": "reasoning", "text": "", "brief": True, **{k: p[k] for k in ("seconds", "summary") if k in p}}
+
+
+def _line(run: list[dict], tools: list[dict], o: dict, said: str) -> list[dict]:
+    """A batch as nothing but its summary."""
+    if not tools:
+        text = " ".join(p["summary"] for p in run if p.get("summary"))
+        return [{"type": "worked", "text": text, "images": [], "thought": sum(p.get("seconds") or 0 for p in run)}] if o["thinking"] != "none" else []
+    names = list(dict.fromkeys(str(t.get("tool") or t["name"]) for t in tools))
+    return [{"type": "worked", "text": said or f"Used {', '.join(names)}", "images": _made(run)}]
+
+
+def _steps(run: list[dict], o: dict, said: str) -> list[dict]:
     tools = [p for p in run if p["type"] == "tool"]
-    worked = run[0].get("worked") or {}
-    said = worked.get("text", "") if worked.get("steps") == len(run) else ""
+    if o["work"] == "batched" and o["line"]:
+        return _line(run, tools, o, said)
     out: list[dict] = []
     for p in run:
         if p["type"] == "reasoning":
-            if o["thinking"]:
-                out.append({k: p[k] for k in ("type", "text", "seconds", "summary") if k in p})
+            if o["thinking"] != "none":
+                out.append(_thought(p, o))
         elif o["tools"] == "full":
             out.append(_tool(p, o))
         elif o["tools"] == "summaries":
             out.append(_brief(p, o))
-        elif p is tools[0]:
-            names = list(dict.fromkeys(str(t.get("tool") or t["name"]) for t in tools))
-            text = (said or f"Used {', '.join(names)}") if o["tools"] == "summary" else ""
-            if text or _made(run):
-                out.append({"type": "worked", "text": text, "images": _made(run)})
-    if said and out and o["tools"] in ("full", "summaries") and tools:
+        elif p is tools[0] and _made(run):
+            out.append({"type": "worked", "text": "", "images": _made(run)})
+    if said and out and o["tools"] != "none" and o["work"] == "batched":
         out[0]["worked"] = {"text": said, "steps": len(out)}
     return out
 
 
 def _parts(parts: list[dict], o: dict, names: dict[str, str]) -> list[dict]:
-    out, run = [], []
-    for p in [*store.settle(parts), None]:
+    out, run, parts = [], [], store.settle(parts)
+    # What was summed up can go on after a question. Then the summary stands at the first part of it.
+    said = {id(parts[a]): parts[a]["worked"]["text"] for a, b in summaries.runs(parts) if (parts[a].get("worked") or {}).get("steps") == b - a}
+    for p in [*parts, None]:
         if p and (p["type"] == "reasoning" or p["type"] == "tool" and not _question(p)):
             run.append(p)
             continue
         if run:
-            out += _steps(run, o)
+            out += _steps(run, o, said.get(id(run[0]), ""))
             run = []
         if not p:
             break

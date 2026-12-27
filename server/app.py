@@ -32,7 +32,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, models, outbox, project, public, seen, store, tags, tasks, temporary, transfer, undo, users, variables, whole, workspaces
+from . import attachments, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, project, public, seen, store, tags, tasks, temporary, transfer, undo, users, variables, whole, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -960,6 +960,19 @@ class Api:
         await self.agent.publish_state(chat_id)
         return JSONResponse({"ok": True})
 
+    async def memory(self, request: Request) -> Response:
+        """The user writes, changes or takes away what is remembered in this chat."""
+        chat_id, number = request.path_params["id"], request.path_params.get("number")
+        text = None if request.method == "DELETE" else (await body_of(request)).get("text")
+        if number is not None:
+            number = int(number) if number.isdecimal() and len(number) < 9 else 0
+        if number is None:
+            await self.db.run(memories.add, chat_id, text)
+        else:
+            await self.db.run(memories.change, chat_id, number, text if request.method == "DELETE" else text or "")
+        await self.agent.publish_state(chat_id)
+        return JSONResponse({"memories": await self.db.run(memories.shown, chat_id)}, status_code=201 if number is None else 200)
+
     async def pin(self, request: Request) -> Response:
         """A pinned message is always sent as it was. This can be changed at any time, also during a reply, which has its messages already."""
         message_id, pinned = request.path_params["id"], (await body_of(request)).get("pinned")
@@ -1568,6 +1581,7 @@ class Api:
             Route("/api/attachments", self.attach, methods=["POST"]),
             Route("/api/attachments/{name}", self.drop_attachment, methods=["DELETE"]),
             Route("/api/chats/{id}/send", self.send, methods=["POST"]),
+            Route("/api/chats/{id}/memories", self.memory, methods=["POST"]), Route("/api/chats/{id}/memories/{number}", self.memory, methods=["PATCH", "DELETE"]),
             Route("/api/chats/{id}/suggest-title", self.suggest_title, methods=["POST"]),
             Route("/api/chats/{id}/compact", self.compact, methods=["POST"]),
             Route("/api/chats/{id}/compact", self.stop_compact, methods=["DELETE"]),

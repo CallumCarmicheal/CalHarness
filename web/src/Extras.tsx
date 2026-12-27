@@ -120,7 +120,7 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
                 <div className="made">
                   {factsOf(e).length > 0 && <button type="button" className="link" aria-expanded={about === e.id} title="How it was made" onClick={() => setAbout(about === e.id ? null : e.id)}>{(e.partial ? [] : [e.seconds && `${e.seconds} s`, e.data?.Seed !== undefined && `Seed ${e.data.Seed}`]).filter(Boolean).join(" · ") || "How it was made"}</button>}
                   {onShare && e.images.length > 0 && (e.attached ? <span className="hint" title="It went with a message of yours, or with the question to review it.">The model has it</span>
-                    : <IconButton icon="eye" size={15} aria-pressed={shared} label={shared ? "Hide from the model" : "Show to the model"} onClick={() => onShare(e.id, !shared)} />)}
+                    : <IconButton icon={shared ? "eye" : "eyeOff"} size={15} aria-pressed={shared} label={shared ? "Hide from the model" : "Show to the model"} onClick={() => onShare(e.id, !shared)} />)}
                   {onShare && write && e.tag && e.images.length > 0 && <>
                     <IconButton icon="clip" size={15} label="Attach to your message" onClick={() => write({ message, extra: e.id, tag: nameOf(e), as: "image" })} />
                     <IconButton icon="hash" size={15} label={e.images.length > 1 ? `Name these ${e.images.length} pictures together in your message\n#${e.tag}` : `Name it in your message\n#${nameOf(e)}`} aria-label={e.images.length > 1 ? "Name all in your message" : "Name it in your message"} onClick={() => write({ message, extra: e.id, tag: nameOf(e), as: "reference" })} />

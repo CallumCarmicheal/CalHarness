@@ -13,6 +13,7 @@ from .guides import Guides
 from .knowledge import Knowledge
 from .library_tools import LibraryTools
 from .mcp_host import McpHost
+from .memories import Memories
 from .plan import Plan
 from . import users
 from .tools import Options, Source, api_names, definition, size
@@ -22,7 +23,7 @@ class Sources:
     def __init__(self, db: Database, config: Config):
         self.db = db
         self.host = McpHost(db, config.mcp_path)
-        self.builtin: dict[str, Source] = {s.id: s for s in (LocalImages(self._image_folders, self._allow_folders, config.media_dir, lambda names: self.visible(names)), AskUser(), Plan(), Guides(db), LibraryTools(db, config.library_dir, config.media_dir), Knowledge(db, config.library_dir), Files(db))}
+        self.builtin: dict[str, Source] = {s.id: s for s in (LocalImages(self._image_folders, self._allow_folders, config.media_dir, lambda names: self.visible(names)), AskUser(), Plan(), Memories(db), Guides(db), LibraryTools(db, config.library_dir, config.media_dir), Knowledge(db, config.library_dir), Files(db))}
 
     async def _image_folders(self, chat_id: str) -> list[str]:
         return await self.db.run(store.image_folders, chat_id)

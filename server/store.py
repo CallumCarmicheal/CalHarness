@@ -716,6 +716,8 @@ def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title
         copy = add_message(c, chat["id"], parent, old["role"], relinked(settle(old["parts"]), ids), status=status, model=old["model"])
         update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"], extras=[e for e in old["extras"] or [] if tags.usable(e)] or None, compact=old["compact"], pinned=old["pinned"])
         parent = ids[old["id"]] = copy["id"]
+    from . import memories  # It builds on this module.
+    memories.copy(c, source["id"], chat["id"])
     project.copy(c, source["id"], chat["id"], next((m["id"] for m in reversed(path_to(c, parent)) if m["compact"]), ""))
     return get_chat(c, chat["id"])
 

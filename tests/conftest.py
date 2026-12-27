@@ -153,7 +153,7 @@ def start_app(tmp_path, fake):
         if not running[:-1]:
             client.call("PATCH", "/api/servers/images", {"enabled": False})
             client.call("PATCH", "/api/servers/user", {"enabled": False})
-            for own in ("guides", "plan", "library", "knowledge", "chats", "files"):
+            for own in ("guides", "plan", "memory", "library", "knowledge", "chats", "files"):
                 client.call("PATCH", f"/api/servers/{own}", {"enabled": False})
         client.call("PATCH", "/api/settings", {
             "smart_titles": False,

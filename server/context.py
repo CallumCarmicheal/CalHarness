@@ -258,7 +258,7 @@ def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], t
             elif kind == "reasoning" and thoughts:
                 add("Thoughts", estimate_tokens(part["text"]))
             elif kind == "context":
-                add("Compaction" if part.get("notes") else "Pinned messages" if part.get("pins") else "System", estimate_tokens(part["text"]))
+                add("Memories" if part.get("memories") else "Compaction" if part.get("notes") else "Pinned messages" if part.get("pins") else "System", estimate_tokens(part["text"]))
             elif kind == "file" and part.get("whole"):
                 if (same := (part.get("id"), part["text"])) not in seen:
                     seen.add(same)
@@ -273,7 +273,7 @@ def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], t
                 add("Images", IMAGE_TOKENS * len(part.get("images", [])))
         add("Images", IMAGE_TOKENS * sum(len(e["images"]) for e in message.get("extras") or [] if e.get("shared", True) and not e.get("attached")))
     order = ["Your system prompt", "App instructions", "Visual instructions", "Plugins", "Tools", "Notes from tool servers",
-             "Compaction", "Pinned messages", "System", "Your messages", "Replies", "Thoughts", "Tool calls and results", WHOLE, "Files", "Images"]
+             "Compaction", "Memories", "Pinned messages", "System", "Your messages", "Replies", "Thoughts", "Tool calls and results", WHOLE, "Files", "Images"]
     factor = total / (sum(amounts.values()) or 1)
     return [{"name": name, "tokens": round(amounts[name] * factor), **({"files": [{**f, "tokens": round(f["tokens"] * factor)} for f in whole]} if name == WHOLE else {})} for name in order if name in amounts]
 

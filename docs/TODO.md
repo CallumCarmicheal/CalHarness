@@ -102,6 +102,7 @@ The icon is done: it no longer looks like the one for export.
 - [ ] The choosing is the one that is there (`PickChat.tsx`: messages, thoughts, tool calls, sub-agents, pictures), for every source.
 
 ### 8c. Memories (asked for on 26 Dec 2026)
+**The tier "chat" is there in a simple form** (27 Dec 2026, `server/memories.py`): without summaries, expiry, search or an "as above". It is not in exported chats yet.
 A mix of how ChatGPT and Claude remember. ChatGPT shows only a summary and hides the entries; here **both** are shown.
 - [ ] Four tiers: **chat, folder, mount and workspace**. A chat is given its own memories and those of every tier it is in.
 - [ ] **Optional.** On, off or "as above" for each chat, folder, mount and workspace. What is not set follows its parent: the chat its folder, a folder the one it is in, the top

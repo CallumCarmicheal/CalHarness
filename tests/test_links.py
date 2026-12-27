@@ -9,7 +9,7 @@ import sqlite3
 
 import pytest
 
-from server import copies, pdf
+from server import copies, pdf, seal
 
 from .fake_mcp import png
 from .test_users import visitor
@@ -46,11 +46,15 @@ def opened(who, token, expect=200):
 
 @pytest.mark.parametrize(("options", "there", "gone"), [
     ({}, ["SECRET-THOUGHT", "SECRET-ARGS", "SECRET-RESULT"], ["SECRET-FILE", "OTHER-VERSION"]),
+    ({"tools": "summary"}, ["Looked at the plan."], ["SECRET-THOUGHT", "SECRET-GIST", "SECRET-ARGS", "files__read"]),
     ({"tools": "none"}, ["SECRET-THOUGHT"], ["SECRET-ARGS", "SECRET-RESULT", "files__read"]),
     ({"tools": "summaries"}, ["SECRET-THOUGHT", "files__read"], ["SECRET-ARGS", "SECRET-RESULT"]),
     ({"thinking": False}, ["SECRET-ARGS", "SECRET-RESULT"], ["SECRET-THOUGHT", "SECRET-GIST"]),
     ({"thinking": False, "tools": "summaries"}, ["files__read", "Looked at the plan."], ["SECRET-THOUGHT", "SECRET-ARGS", "SECRET-RESULT"]),
     ({"thinking": False, "tools": "summary"}, ["Looked at the plan."], ["SECRET-THOUGHT", "SECRET-ARGS", "files__read"]),
+    ({"thinking": "summary"}, ["SECRET-GIST", "SECRET-ARGS", "Looked at the plan."], ["SECRET-THOUGHT"]),
+    ({"work": "each", "thinking": "summary", "tools": "none"}, ["SECRET-GIST"], ["SECRET-THOUGHT", "SECRET-ARGS", "files__read", "Looked at the plan."]),
+    ({"work": "batched", "line": True, "raw": True}, ["Looked at the plan."], ["SECRET-THOUGHT", "SECRET-GIST", "SECRET-ARGS", "files__read"]),
     ({"thinking": False, "tools": "none", "raw": True, "versions": True}, ["SECRET-FILE", "OTHER-VERSION"], ["SECRET-THOUGHT", "SECRET-ARGS", "SECRET-RESULT"]),
 ])
 def test_what_is_hidden_is_not_in_there(client, chat, options, there, gone):
@@ -69,9 +73,9 @@ def test_who_gets_in(client, chat, tmp_path):
     signed = link(client, chat, access="login")
     assert opened(stranger, signed) == {"wants": "login"}
     assert opened(bob, signed)["copy"]["title"]
-    link(client, chat, access="password", expect=400)
-    link(client, chat, access="password", password="abc", expect=400)
-    locked = link(client, chat, access="password", password="tell nobody")
+    link(client, chat, access="password", password="tell nobody", expect=400)  # That is a choice of its own.
+    link(client, chat, password="abc", expect=400)
+    locked = link(client, chat, password="tell nobody")
     assert opened(bob, locked) == {"wants": "password"} and opened(client, locked)["copy"]  # The owner needs none.
     assert "not the password" in stranger.call("POST", f"/api/s/{locked}", {"password": "wrong"}, expect=403)["error"]
     stranger.call("POST", f"/api/s/{locked}", {"password": "tell nobody"})
@@ -83,6 +87,101 @@ def test_who_gets_in(client, chat, tmp_path):
     assert opened(stranger, locked) == {"wants": "password"}
     said = [stranger.call("POST", f"/api/s/{locked}", {"password": "no"}, expect=403)["error"] for _ in range(6)]
     assert "Too many" in said[-1]
+
+
+def test_a_password_for_signed_in_users(client, chat):
+    bob, stranger = visitor(client, "Bob"), visitor(client)
+    both = link(client, chat, access="login", password="tell nobody")
+    assert opened(stranger, both) == {"wants": "login"} and opened(bob, both) == {"wants": "password"}
+    stranger.call("POST", f"/api/s/{both}", {"password": "tell nobody"}, expect=404)  # Without an account it is of no use.
+    bob.call("POST", f"/api/s/{both}", {"password": "tell nobody"})
+    assert opened(bob, both)["copy"] and opened(stranger, both) == {"wants": "login"}
+    client.call("PATCH", f"/api/links/{both}", {"access": "open"})  # The password stays as it is.
+    assert opened(stranger, both) == {"wants": "password"} and client.call("GET", "/api/links")["links"][0]["locked"]
+    client.call("PATCH", f"/api/links/{both}", {"password": None})
+    assert opened(stranger, both)["copy"]
+
+
+def test_an_encrypted_copy(client, tmp_path):
+    chat = client.new_chat()
+    picture = client.call("POST", "/api/attachments", {"name": "a.png", "data": base64.b64encode(png()).decode()})
+    client.send(chat, "a very particular question", attachments=[picture])
+    name = picture["url"].rsplit("/", 1)[1]
+    link(client, chat, sealed=True, expect=400)
+    link(client, chat, sealed=True, password="short", expect=400)
+    token = link(client, chat, sealed=True, password="tell nobody")
+
+    def row():
+        db = sqlite3.connect(tmp_path / "chat.db")
+        try:
+            return db.execute("SELECT data, seal, about, password FROM links WHERE token = ?", (token,)).fetchone()
+        finally:
+            db.close()
+
+    assert "particular" not in str(row()) and "tell nobody" not in str(row()) and name in row()[2]
+    mine = client.call("GET", "/api/links")["links"][0]
+    assert mine["sealed"] and mine["messages"] == 2 and mine["agents"] == 0
+    stranger = visitor(client)
+    assert opened(client, token) == opened(stranger, token) == {"wants": "password"}  # Not even its owner.
+    stranger.call("POST", f"/api/s/{token}", {"password": "tell someone"}, expect=403)
+    stranger.call("POST", f"/api/s/{token}", {"password": "tell nobody"})
+    assert "a very particular question" in json.dumps(opened(stranger, token))
+    assert stranger.http.get(f"/api/s/{token}/media/{name}").status_code == 200
+    # It is renewed without the password, and whoever is in stays in.
+    before = row()
+    client.send(chat, "written later")
+    client.call("PATCH", f"/api/links/{token}", {"update": True})
+    assert row()[1] == before[1] and "written later" not in str(row()) and "written later" in json.dumps(opened(stranger, token))
+    # Another password locks it anew.
+    client.call("PATCH", f"/api/links/{token}", {"password": "another one"})
+    assert row()[1] != before[1] and opened(stranger, token) == {"wants": "password"}
+    stranger.call("POST", f"/api/s/{token}", {"password": "another one"})
+    assert "written later" in json.dumps(opened(stranger, token))
+    # A picture that only this copy still has is kept.
+    client.call("DELETE", f"/api/messages/{client.state(chat)['messages'][0]['id']}")
+    assert stranger.http.get(f"/api/s/{token}/media/{name}").status_code == 200
+    client.call("PATCH", f"/api/links/{token}", {"password": None})
+    assert row()[1:] == (None, None, None) and json.loads(row()[0])["messages"] is not None
+    item = client.call("POST", "/api/library", {"name": "plan.md", "text": "# One"})
+    link(client, item["id"], kind="file", sealed=True, password="tell nobody", expect=400)
+
+
+def test_what_is_locked_opens_with_nothing_else():
+    lock = seal.make("tell nobody")
+    boxes = [seal.close(lock, "läuft") for _ in range(2)]
+    assert boxes[0] != boxes[1] and [seal.open(seal.key(lock, "tell nobody"), b) for b in boxes] == ["läuft"] * 2
+    with pytest.raises(seal.Closed):
+        seal.key(lock, "tell nobody ")
+    raw = bytearray(base64.b64decode(boxes[0]))
+    raw[-1] ^= 1
+    with pytest.raises(seal.Closed):
+        seal.open(seal.key(lock, "tell nobody"), base64.b64encode(raw).decode())
+    with pytest.raises(seal.Closed):
+        seal.open(seal.key(seal.make("tell nobody"), "tell nobody"), boxes[0])
+
+
+def test_one_summary_is_all_there_is_of_the_work():
+    o = copies.options({"line": True})
+    assert o == copies.options({"tools": "summary", "thinking": True})  # As it was called before.
+    with pytest.raises(Exception, match="thinking is one of"):
+        copies.options({"thinking": "some"})
+    asked = {"type": "tool", "call_id": "q", "name": "ask_user", "server": "user", "tool": "ask_user", "args": {}, "status": "done", "result": "yes"}
+    thought = {"type": "reasoning", "text": "SECRET-THOUGHT", "seconds": 1, "summary": "SECRET-GIST"}
+    show = lambda parts: copies._parts(parts, o, {})  # noqa: E731
+    line = {"type": "worked", "text": "Looked at the plan.", "images": []}
+    assert o["thinking"] == "full" and show(PARTS) == [line, {"type": "text", "text": "The answer."}]
+    # Two stretches of work are two lines, and the summary also stands when a question came in between.
+    first = {**PARTS[0], "worked": {"text": "Looked at the plan.", "steps": 4}}
+    kinds = show([first, TOOL, asked, thought, PARTS[2], TOOL])
+    assert [p["type"] for p in kinds] == ["worked", "tool", "worked", "text", "worked"] and kinds[0] == line and kinds[-1]["text"] == "Used read"
+    assert show([thought, PARTS[2]])[0] == {"type": "worked", "text": "SECRET-GIST", "images": [], "thought": 1}  # Only thinking: what that came to.
+    assert len(copies._parts([thought, PARTS[2]], {**o, "thinking": "none"}, {})) == 1
+    # One by one there are no batches, and so no summary of one.
+    each = copies._parts(PARTS, copies.options({"work": "each"}), {})
+    assert [p["type"] for p in each] == ["reasoning", "tool", "text"] and "worked" not in each[0]
+    # A thought without a summary says how long it took, and nothing of what it was.
+    short = copies._parts([{**thought, "summary": ""}, PARTS[2]], copies.options({"thinking": "summary"}), {})
+    assert short[0] == {"type": "reasoning", "text": "", "brief": True, "seconds": 1, "summary": ""}
 
 
 def test_only_the_owner_makes_and_takes_back(client, chat, tmp_path):
@@ -136,7 +235,7 @@ def test_pictures_come_with_the_link_and_no_others(client, tmp_path):
     assert stranger.http.get(mine["url"]).status_code == 401  # The address of the original stays closed.
     assert stranger.http.get(f"/api/s/{token}/media/{theirs.rsplit('/', 1)[1]}").status_code == 404
     assert stranger.http.get(f"/api/s/{token}/picture/1").status_code == 404
-    closed = link(client, chat, access="password", password="tell nobody")
+    closed = link(client, chat, password="tell nobody")
     assert stranger.http.get(f"/api/s/{closed}/picture/0").status_code == 404
     page = client.http.post(f"/api/chats/{chat}/copy.html", json={}).text
     assert page.count("data:image/png;base64,") == 2 and "connect-src data: blob:;" in page and "https: http:" not in page.split("<title>")[0]

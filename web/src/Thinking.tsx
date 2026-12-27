@@ -11,6 +11,11 @@ export function duration(seconds: number): string {
   return `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`;
 }
 
+/** A thought in a copy that says only what it came to. */
+export const ThoughtLine = ({ summary, seconds }: { summary?: string; seconds?: number }) => (
+  <div className="worked-line"><p><Icon name="bulb" size={15} /><strong>{seconds ? `Thought for ${duration(seconds)}` : "Thought"}</strong>{summary && <span>{summary}</span>}</p></div>
+);
+
 /** While the model thinks this is a small area that always shows the newest text, and unfolding it is the way to read. After that it is one line: what the thought came to. */
 export function Thinking({ text, seconds, summary, live, look, onSummarise }: { text: string; seconds?: number; summary?: string; live: boolean; look: Appearance["thinking"]; /** Missing in a copy, and while the reply is written. */ onSummarise?: () => Promise<boolean> }) {
   const [chosen, setChosen] = useState<boolean | null>(useContext(OpenContext) || null);

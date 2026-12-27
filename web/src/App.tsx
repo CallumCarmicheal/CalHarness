@@ -960,7 +960,7 @@ export function App() {
           <Inspector motion={look.motion} key={shownView === "settings" || shownView === "library" || shownView === "made" ? shownView : "other"} view={shownView} onClose={() => setView(null)}
             onPopOut={shownView === "settings" ? () => { setAllSettings(place.current); setView(null); } : undefined}>
             {shownView === "session" && (
-              <SessionView chat={state?.chat ?? null} path={path} model={activeModel} size={sizeNow} onDetails={() => setDialog("context")} onCompact={compact} onTools={() => openSettings("Tools")} onGoTo={goTo} onUnpin={actions.pin}
+              <SessionView chat={state?.chat ?? null} memories={state?.memories ?? []} path={path} model={activeModel} size={sizeNow} onDetails={() => setDialog("context")} onCompact={compact} onTools={() => openSettings("Tools")} onGoTo={goTo} onUnpin={actions.pin}
                 onSave={(changes) => attempt(api("PATCH", `/chats/${chatId}`, changes))} />
             )}
             {shownView === "chat" && (state && !mayChange ? <p className="page hint">Only someone with full access to this chat can change its settings.</p> : state ? (

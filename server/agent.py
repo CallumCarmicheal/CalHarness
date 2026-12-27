@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import attachments, context, knowledge, library, media, project, store, tags, undo, users, whole, workspaces
+from . import attachments, context, knowledge, library, media, memories, project, store, tags, undo, users, whole, workspaces
 from .background import Background
 from .asking import BadAnswer, Call, checked, lasted, limit_for
 from .compaction import ROUNDS, Compactor, Earlier, Failed, files, latest, note, numbered, pin_parts
@@ -96,13 +96,14 @@ class Request:
     note: dict[str, Any] | None = None  # The notes, if there are any.
     pins: list[tuple[int, dict[str, Any]]] = field(default_factory=list)  # Pinned messages that the notes stand for, with their place in the chat.
     articles: list[dict[str, Any]] = field(default_factory=list)  # Of the Knowledge Base, those that always go along in full.
+    memories: list[dict[str, Any]] = field(default_factory=list)  # What is remembered in this chat, also what was forgotten.
     covered: int = 0  # How many messages the notes stand for.
     own: dict[str, Source] = field(default_factory=dict)  # Tools that only this chat has.
     data: dict[str, Any] = field(default_factory=dict)  # What each source kept last in this chat, see `ToolResult.data`.
 
     def lead(self, start: int) -> list[dict[str, Any]]:
-        """What goes in front of the first message that is sent: pinned ones that are not sent in their own place, then the notes."""
-        return [*pin_parts([*self.pins, *numbered(self.path[:start], self.covered)]), *([self.note] if self.note else [])]
+        """What goes in front of the first message that is sent: pinned ones that are not sent in their own place, the notes, and memories that nothing below tells."""
+        return [*pin_parts([*self.pins, *numbered(self.path[:start], self.covered)]), *([self.note] if self.note else []), *memories.told(self.memories, self.path[start:])]
 
     def messages(self, start: int, end: int, load: LoadImage, notes: bool = True) -> list[dict[str, Any]]:
         """These messages of the path as they are sent, behind the notes."""
@@ -198,15 +199,15 @@ class Agent:
             messages = store.list_messages(c, chat_id)
             tags.give(c, chat_id, messages)
             whole.tell_newer(c, chat_id, messages)
-            return store.get_chat(c, chat_id), messages, self.queue_of(c, chat_id), undo.shown(c, chat_id, messages)
+            return store.get_chat(c, chat_id), messages, self.queue_of(c, chat_id), undo.shown(c, chat_id, messages), memories.shown(c, chat_id)
 
-        chat, messages, queue, changes = await self.db.run(read)
+        chat, messages, queue, changes, remembered = await self.db.run(read)
         run = self.runs.get(chat_id)
         if run:
             for message in messages:
                 if message["id"] == run.message_id:
                     message.update(parts=[dict(p) for p in run.parts], status="streaming", phase=run.phase, **({"reading": run.reading} if run.reading else {}), **({"size": run.size} if run.size else {}))
-        return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None, "queue": queue, "compacting": self.compactor.watched(chat_id), "working": self.background.work_of(chat_id), "changes": changes}
+        return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None, "queue": queue, "compacting": self.compactor.watched(chat_id), "working": self.background.work_of(chat_id), "changes": changes, "memories": remembered}
 
     def publish(self, chat_id: str, event: dict[str, Any]) -> None:
         for queue in self.subscribers.get(chat_id, ()):
@@ -430,7 +431,7 @@ class Agent:
         if tools:
             body["tools"] = tools
         return Request(
-            url=settings["lmstudio_url"], body=body, path=path[covered:], note=note(path, in_library), pins=numbered(path[:covered]), articles=articles, covered=covered, own=own, data=kept_data(path), system=context.system_text(sections), history=[],
+            url=settings["lmstudio_url"], body=body, path=path[covered:], note=note(path, in_library), pins=numbered(path[:covered]), articles=articles, memories=await self.db.run(memories.every, chat["id"]), covered=covered, own=own, data=kept_data(path), system=context.system_text(sections), history=[],
             context_length=known.get("context_length"), vision=known.get("vision") is not False,
             scale=context.scale(path), toolbox=toolbox, settings=settings,
         ), sections
@@ -502,6 +503,8 @@ class Agent:
             await self.db.run(store.update_message, message["id"], model=model)
         await self.project_of(settings, chat, path, (await self.model(settings, model)).get("context_length"), save=True)
         request, sections = await self.prepare(settings, chat, path, model)
+        mine = {p.get("call_id") for p in run.parts}  # What this reply saved itself stands in it.
+        request.memories = [m for m in request.memories if not m["last_call"] or m["last_call"] not in mine]
         new = context.fingerprint(sections, request.body.get("tools", []))
         sent = await self.db.run(store.swap_baseline, chat["id"], new)
         if sent is not None and any(m["role"] == "assistant" for m in path):

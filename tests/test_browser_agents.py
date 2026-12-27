@@ -114,6 +114,7 @@ def test_many_agents(chats, client):
     # Sharing.
     page.get_by_role("button", name="Share this chat").click()
     box = page.get_by_role("dialog", name="Share “The garden”")
+    box.get_by_role("button", name="Add a new one").click()
     box.get_by_label("Its 5 sub-agents").click()
     page.wait_for_timeout(200)
     page.screenshot(path=SHOTS / "agents-share.png")

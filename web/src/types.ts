@@ -1,6 +1,6 @@
 /** On the first of several steps: what they got done together. Only valid while there are that many. */
 type Worked = { worked?: { text: string; steps: number } };
-export type TextPart = { type: "text" | "reasoning"; text: string; /** How long the model thought. */ seconds?: number; /** A sentence about it, made in the background. */ summary?: string } & Worked;
+export type TextPart = { type: "text" | "reasoning"; text: string; /** How long the model thought. */ seconds?: number; /** A sentence about it, made in the background. */ summary?: string; /** In a copy that shows no more of it than that. */ brief?: boolean } & Worked;
 /** One step of the plan the model keeps, see server/plan.py. */
 export type PlanStep = { id: number; text: string; state: "todo" | "now" | "done" };
 
@@ -49,7 +49,7 @@ export type Queued = { id: string; text: string; attachments: (Attachment | Made
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
 export type ContextPart = { type: "context"; text: string; /** The button that asked. */ title?: string; at?: number; /** Only for the model. */ quiet?: boolean; /** A picture was here, which the user deleted. */ gone?: boolean; /** The picture that the text names. */ tag?: string; /** The card in an earlier message that this is about. */ about?: { message: string; title: string; text: string; /** Its `data-card`, when that is not the title. */ card?: string; source?: string; image?: string }; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat" } };
 /** In a copy: one line for all the work, or only the pictures it made. */
-export type WorkedPart = { type: "worked"; text: string; images: string[] };
+export type WorkedPart = { type: "worked"; text: string; images: string[]; /** It was only thinking, for so many seconds. */ thought?: number };
 export type Part = WorkedPart | TextPart | ToolPart | Attachment | ContextPart;
 
 /** Something a plugin made from a reply. */
@@ -278,8 +278,11 @@ export type LiveNotes = {
   /** How long it had taken, and when the page was told. */ seconds: number; at: number;
 };
 
+/** Something that is remembered in one chat, see server/memories.py. */
+export type Memory = { number: number; text: string; by: "model" | "user"; created_at: number; updated_at: number };
+
 export type ServerEvent =
-  | { type: "state"; chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; changes: FileChange[]; /** The notes that are being written. */ compacting: Omit<LiveNotes, "at"> | null; working: Working | null }
+  | { type: "state"; chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; changes: FileChange[]; memories: Memory[]; /** The notes that are being written. */ compacting: Omit<LiveNotes, "at"> | null; working: Working | null }
   | { type: "working"; working: Working | null }
   | { type: "delta"; message_id: string; index: number; kind: "text" | "reasoning"; text: string }
   | { type: "part"; message_id: string; index: number; part: Part }

@@ -364,6 +364,12 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - While notes are written, `Compactor.live` holds the phase, the thoughts and the text. The state has all of it, and `notes` events bring what is new, so a
   page that is opened later shows the same. The thoughts are kept with the notes and are never sent to the model.
 
+## Memories of a chat (`server/memories.py`)
+
+Short notes in the table `memories` (040), numbered in each chat. The model has `save_memory`, `change_memory` and `forget_memory`, which run without asking, and the user the same under "Session".
+**A saved memory must not make the model read the chat again**, so they are not in the system message. `Request.lead` puts them in front of the first message that is sent, behind pins and notes, and `told` leaves out each one whose last call is still
+among the messages that are sent. So a memory shows up there by itself once its call was compacted, no longer fits, or is on another branch, or when the user wrote it. What the user took away is named as long as the chat still shows it.
+
 ## Whole files (`server/whole.py`)
 - A file part of a message with `whole` goes along in full, whatever `attach_limit` says. With `keep` it also stays when its message is replaced by notes or left
   out: `compaction.numbered` gives such a message with only its kept files, and `Request.lead` puts them where pinned messages go, before the notes. So a kept file
@@ -529,8 +535,12 @@ the whole window, below a bar with the chat's name, a way back and a button that
 
 `server/links.py`, `server/copies.py`, `server/pdf.py`, migration 026, `web/src/Sharing.tsx` (the dialog), `web/src/SharedPage.tsx` (what others see), `web/src/copy.tsx`.
 
-- **A copy** (`copies.make`) is what others get of a chat. Thinking is shown or hidden; tool calls are shown whole, each without contents, as one summary, or not at all;
-  other versions and raw data can be added. **It is filtered on the server**, so what is hidden is not in the page or file. Where the chat was compacted, the notes stand
+- **Who can open it** (`access`: anyone with the link, or signed-in users) and **a password** are two choices, so a link can need both (039). Without an account nobody can try passwords for a link that needs one.
+- **An encrypted copy** (`server/seal.py`, `links.seal`): the text of the copy, with the title and the paths in it, is locked with a public key (X25519, HKDF, AES-GCM). The private key is locked with the password (scrypt, 64 MB), so the owner can update
+  the link without it, but not read it. Once someone gave the password, their key is in memory for that day and nowhere else. `links.about` stays readable: how many messages and agents, and the names of its pictures, so that these are not cleaned up.
+  The chat itself, the picture files and the options are not encrypted. A new password makes a new copy. Only for chats, as a file is shown as it is now.
+- **A copy** (`copies.make`) is what others get of a chat. `work` is `batched` or `each`. A batch is what was thought and done between two texts: it opens, or with `line` it is its summary and nothing else.
+  Otherwise `thinking` is full, only the sentence about each thought, or left out, and `tools` are whole, names only, or left out. Options from before (`tools: "summary"`, `thinking: true`) are still understood. Other versions and raw data can be added. **It is filtered on the server**, so what is hidden is not in the page or file. Where the chat was compacted, the notes stand
   as a folded line, unless `notes` is off; they can repeat what is hidden elsewhere, which the switch says. The system prompt, form entries, and names of other chats and files are never in it. Secrets of tool servers are taken out as in the other exports. Questions the
   model asked stay, for they are part of the conversation. A new kind of message part is left out until `_parts` names it.
 - **A link** (`/s/<token>`) opens for anyone, for users who are signed in, or with a password (bcrypt, with the same slowing down of guesses). Only the owner of

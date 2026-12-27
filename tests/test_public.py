@@ -110,7 +110,7 @@ def test_only_the_links_that_were_opened(app, client, chat, cloudflared):  # noq
 
 def test_a_password_counts_also_when_the_owner_opened_it(app, client, chat, cloudflared):  # noqa: F811
     """The listener is started by a request of the owner, who would see it without the password."""
-    token = link(client, chat, access="password", password="open sesame")
+    token = link(client, chat, password="open sesame")
     publish(client, token)
     with outside(app) as web:
         assert web.get(f"/api/s/{token}").json() == {"wants": "password"}
@@ -194,7 +194,7 @@ def test_a_picture_behind_a_password_for_a_day(app, client, cloudflared, monkeyp
         publish(client, token)
         return token, next(p["url"] for m in before["messages"] for p in m["parts"] if p["type"] == "image").rsplit("/", 1)[1]
 
-    (closed, secret), (free, plain) = shared((1, 2, 3), access="password", password="tell nobody"), shared((4, 5, 6))
+    (closed, secret), (free, plain) = shared((1, 2, 3), password="tell nobody"), shared((4, 5, 6))
     links = app.state.api.links
     with outside(app) as web:
         assert app.state.api.public.door.port != client.served.port

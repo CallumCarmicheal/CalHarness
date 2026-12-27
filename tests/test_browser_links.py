@@ -41,10 +41,12 @@ def test_a_shared_chat(page, client, tmp_path):
     page.goto(f"{client.base}/#/chat/{chat}")
     page.get_by_role("button", name="Share this chat").click()
     box = page.get_by_role("dialog", name="Share “The lamps”")
-    box.get_by_role("radio", name="With a password").check(force=True)
+    expect(box).to_contain_text("There is no link to this chat yet.")
+    box.get_by_role("button", name="Add a new one").click()
+    box.get_by_role("switch", name="Ask for a password").click()
     box.get_by_label("Password of the link").fill("tell nobody")
-    box.get_by_role("radio", name="Each, without contents").check(force=True)
-    box.get_by_label("Raw data").check(force=True)
+    box.get_by_role("group", name="Tool calls", exact=True).get_by_role("radio", name="Names").click()
+    box.get_by_label("Raw data").click()
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "share-link.png")
     box.get_by_role("button", name="Make a link").click()
@@ -70,6 +72,75 @@ def test_a_shared_chat(page, client, tmp_path):
     page.goto(f"{client.base}/s/nothing")
     expect(page.get_by_role("alert")).to_contain_text("nothing at this address")
     page.problems[:] = [p for p in page.problems if "404" not in p]
+
+
+def test_one_summary_and_an_encrypted_copy(page, client, tmp_path):
+    chat = prepared(page, client, tmp_path, "The answer.")
+    page.set_viewport_size({"width": 1500, "height": 1300})
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.get_by_role("button", name="Share this chat").click()
+    box = page.get_by_role("dialog", name="Share “The lamps”")
+    box.get_by_role("button", name="Add a new one").click()
+    seen = box.get_by_role("region", name="Preview")
+    expect(seen.locator(".steps-title")).to_contain_text("Looked at the plan.")
+    expect(seen.locator(".attachments img")).to_be_visible()
+    seen.locator(".steps-title").click()
+    expect(seen.get_by_role("region", name="Thinking")).to_be_visible()
+    box.get_by_role("switch", name="Ask for a password").click()
+    box.get_by_role("switch", name="Encrypt the shared copy").click()
+    pick = lambda group, name: box.get_by_role("group", name=group, exact=True).get_by_role("radio", name=name, exact=True).click()  # noqa: E731
+    pick("Thinking", "Summary")
+    expect(seen.locator(".worked-line")).to_contain_text("SECRET-GIST")
+    expect(box).to_contain_text("The gist, without the rambling.")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "share-preview.png")
+    pick("Thinking", "None")
+    expect(seen.locator(".worked-line")).to_have_count(0)
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "share-tiers.png")
+    pick("A batch", "Summary only")
+    expect(box.get_by_role("group", name="Thinking", exact=True)).to_have_count(0)
+    expect(seen.locator(".steps-title")).to_have_count(0)
+    expect(seen.locator(".worked-line")).to_have_text("WorkedLooked at the plan.")
+    box.get_by_label("Password of the link").fill("tell")
+    expect(box.get_by_role("button", name="Make a link")).to_be_disabled()
+    box.get_by_label("Password of the link").fill("tell nobody")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "share-encrypted.png")
+    box.get_by_role("button", name="Make a link").click()
+    expect(box.get_by_role("list", name="Links")).to_contain_text("with a password, encrypted, 2 messages")
+    page.goto(page.evaluate("navigator.clipboard.readText()"))
+    page.get_by_label("Password of the link").fill("tell nobody")
+    page.get_by_role("button", name="Open").click()
+
+    def one_line():
+        reply = page.locator("article").last
+        expect(reply.locator(".worked-line")).to_have_text("WorkedLooked at the plan.")
+        expect(reply.get_by_text("The answer.")).to_be_visible()
+        assert reply.locator("[aria-expanded], .thinking, .tool-card, .steps").count() == 0  # Nothing in it opens.
+        assert "SECRET" not in reply.inner_html()
+
+    one_line()
+    page.screenshot(path=SHOTS / "share-one-summary.png")
+    out = tmp_path / "copy.html"
+    out.write_text(client.http.post(f"/api/chats/{chat}/copy.html", json={"options": {"line": True}}).text, "utf-8")
+    page.goto(out.as_uri())
+    one_line()
+    # What was thought, as one sentence each, one by one or in a batch that opens.
+    for work in ("each", "batched"):
+        out.write_text(client.http.post(f"/api/chats/{chat}/copy.html", json={"options": {"work": work, "thinking": "summary", "tools": "summaries"}}).text, "utf-8")
+        page.goto(out.as_uri())
+        reply = page.locator("article").last
+        if work == "batched":
+            expect(reply.locator(".steps-title")).to_contain_text("Looked at the plan.")
+            expect(reply.locator(".worked-line")).to_have_count(0)
+            reply.locator(".steps-title").click()
+        expect(reply.locator(".steps-title")).to_have_count(1 if work == "batched" else 0)
+        expect(reply.locator(".worked-line")).to_have_text("Thought for 2.0 secondsSECRET-GIST")
+        assert "SECRET-THOUGHT" not in page.content()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "share-batch-open.png")
+    page.outside[:] = [u for u in page.outside if not u.startswith("file:")]
 
 
 def test_the_exported_file_needs_nothing_else(page, client, tmp_path):
@@ -148,6 +219,7 @@ def test_a_link_for_the_whole_internet(page, client, app, cloudflared, tmp_path)
     page.goto(f"{client.base}/#/chat/{chat}")
     page.get_by_role("button", name="Share this chat").click()
     box = page.get_by_role("dialog", name="Share “The lamps”")
+    box.get_by_role("button", name="Add a new one").click()
     box.get_by_role("button", name="Make a link").click()
     box.get_by_role("button", name="Open it to the internet for a while").click()
     ask = page.get_by_role("dialog", name="Open this link to the internet?")

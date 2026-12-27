@@ -14,7 +14,7 @@ import { ClaimContext, claimOf, Extras } from "./Extras";
 import { NewLine } from "./NewLine";
 import { Reply } from "./Reply";
 import { Steps } from "./Steps";
-import { Thinking } from "./Thinking";
+import { Thinking, ThoughtLine } from "./Thinking";
 import { plainText } from "./tree";
 import type { Attachment, ContextPart, FileChange, Message, Model, Part, Plugin, TextPart, ToolPart } from "./types";
 import { isQuestion, ToolCard, type Answer } from "./ToolCard";
@@ -151,6 +151,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
   const below = message.extras?.filter((e) => !claimed.includes(claimOf(e)));
 
   const show = (part: Part, i: number): ReactNode => {
+    if (part.type === "reasoning" && part.brief) return <ThoughtLine key={i} summary={part.summary} seconds={part.seconds} />;
     if (part.type === "reasoning") return <Thinking key={i} text={part.text} seconds={part.seconds} summary={part.summary} live={live && i === lastPart && part.seconds === undefined} look={thinking} onSummarise={copy || live ? undefined : () => actions.summarise(message.id, i)} />;
     if (part.type === "context" && part.gone) return <p key={i} className="hint">Picture deleted</p>;
     if (part.type === "context" && part.from) return <FromChat key={i} from={part.from} />;
@@ -163,6 +164,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
       return shown ? <Fragment key={i}>{card}<Suspense fallback={null}><PluginView message={message} id={shown.id} label={shown.label} code={shown.text} actions={actions} plugins={plugins}>{null}</PluginView></Suspense></Fragment> : card;
     }
     if (part.type === "worked") {
+      if (part.thought !== undefined) return <ThoughtLine key={i} summary={part.text} seconds={part.thought} />;
       return <div key={i} className="worked-line">{part.text && <p><Icon name="steps" size={15} /><strong>Worked</strong><span>{part.text}</span></p>}
         {part.images.length > 0 && <div className="tool-images">{part.images.map((url) => <Picture key={url} src={url} alt="Made by a tool" />)}</div>}</div>;
     }
@@ -178,7 +180,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
     const inText = news?.part === i && news.chars > 0 && message.parts[i].type === "text";
     if (news && news.part >= i && news.part < Math.max(end, i + 1) && !inText) body.push(<NewLine key="new" />);
     const run = message.parts.slice(i, end) as (TextPart | ToolPart)[];
-    if (steps === "grouped" && run.length > 1 && run.some((p) => p.type === "tool")) {
+    if (steps === "grouped" && (run.length > 1 && run.some((p) => p.type === "tool") || copy && run[0]?.worked)) {
       // What still goes on, or needs an answer, stays in view below the line.
       const goesOn = (p: TextPart | ToolPart, at: number) => live && (p.type === "tool" ? ["waiting", "approval", "running"].includes(p.status) : at === lastPart && p.seconds === undefined);
       const shown = run.map((p, n) => ({ p, at: i + n }));

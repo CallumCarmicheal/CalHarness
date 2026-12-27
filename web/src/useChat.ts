@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { applyDelta } from "./tree";
-import type { Chat, FileChange, LiveNotes, Message, Queued, ServerEvent, Working } from "./types";
+import type { Memory, Chat, FileChange, LiveNotes, Message, Queued, ServerEvent, Working } from "./types";
 
-export type ChatState = { chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; compacting: LiveNotes | null; working: Working | null; changes: FileChange[] };
+export type ChatState = { chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; compacting: LiveNotes | null; working: Working | null; changes: FileChange[]; memories: Memory[] };
 
 type Handlers = { onNotice: (text: string) => void; onGone: () => void; /** Its workspace wants its password. */ onLocked?: () => void; onChange: () => void };
 
@@ -52,6 +52,7 @@ export function useChat(chatId: string | null, handlers: Handlers) {
             queue: event.queue,
             working: event.working,
             changes: event.changes,
+            memories: event.memories,
             compacting: event.compacting && { ...event.compacting, at: Date.now(), reading: event.compacting.reading && { ...event.compacting.reading, at: Date.now() } },
             // Keep unchanged messages as the same objects, so only real changes re-render.
             messages: event.messages.map((message) => {

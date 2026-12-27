@@ -4,8 +4,9 @@ import { ChatServers } from "./ChatServers";
 import { ContextBreakdown, short } from "./ContextBreakdown";
 import { Icon, type IconName } from "./icons";
 import { titleOf } from "./JumpMarks";
+import { MemoriesList } from "./MemoriesList";
 import { IconButton } from "./ui";
-import type { Chat, ChatSize, Message, Model, Server, ServerList } from "./types";
+import type { Chat, ChatSize, Memory, Message, Model, Server, ServerList } from "./types";
 
 function Row({ name, value }: { name: string; value: string | number | null | undefined }) {
   return value === null || value === undefined || value === "" ? null : <div className="fact"><dt>{name}</dt><dd>{value}</dd></div>;
@@ -31,8 +32,8 @@ function Section({ id, icon, title, value, under, children }: { id: string; icon
 }
 
 /** Everything about the open chat at a glance, with its tools within reach. */
-export function SessionView({ chat, path, model, size, onSave, onDetails, onCompact, onTools, onGoTo, onUnpin }: {
-  chat: Chat | null; path: Message[]; model?: Model; size: ChatSize | null;
+export function SessionView({ chat, memories, path, model, size, onSave, onDetails, onCompact, onTools, onGoTo, onUnpin }: {
+  chat: Chat | null; memories: Memory[]; path: Message[]; model?: Model; size: ChatSize | null;
   onSave: (changes: Partial<Chat>) => Promise<boolean>; onDetails: () => void; onCompact?: () => void; onTools: () => void; onGoTo: (id: string) => void; onUnpin: (m: Message) => void;
 }) {
   const [servers, setServers] = useState<Server[] | null>(null);
@@ -82,6 +83,7 @@ export function SessionView({ chat, path, model, size, onSave, onDetails, onComp
           </ul>
         </Section>
       )}
+      {chat && <Section id="memories" icon="bulb" title="Memories" value={memories.length || ""}><MemoriesList key={chat.id} chat={chat.id} memories={memories} /></Section>}
       {chat && (
         <Section id="chat" icon="chats" title="This chat" value={`${path.length} messages`}>
           <dl>

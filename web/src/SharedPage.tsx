@@ -24,7 +24,7 @@ export type Copy = {
 /** A chat that worked for the shared one. */
 type SharedAgent = { id: string; title: string; messages: Message[]; leaf: string | null };
 /** What of a chat others see. */
-export type Shown = { thinking: boolean; tools: "full" | "summaries" | "summary" | "none"; /** What the model kept of older messages when the chat was compacted. */ notes?: boolean; versions: boolean; raw: boolean; agents?: boolean };
+export type Shown = { /** Thinking and tool calls between two texts in one batch. Missing in older links, which look as the owner has it. */ work?: "batched" | "each"; /** A batch is nothing but its summary. */ line?: boolean; thinking: "full" | "summary" | "none"; tools: "full" | "summaries" | "none"; /** What the model kept of older messages when the chat was compacted. */ notes?: boolean; versions: boolean; raw: boolean; agents?: boolean };
 
 /** The newest message below this one. */
 function endOf(messages: Message[], id: string): string {
@@ -82,7 +82,20 @@ export function SharedPage({ copy, download, print = false }: { copy: Copy; /** 
   );
 }
 
-function SharedChat({ copy, look, onNotice }: { copy: Copy & { kind: "chat" }; look: Appearance; onNotice: (text: string) => void }) {
+/** The newest messages of a copy, as others would see them, beside what decides about it. */
+export function CopyPreview({ copy, look }: { copy: Copy & { kind: "chat" }; look: Appearance }) {
+  const [notice, setNotice] = useState("");
+  useEffect(() => { if (notice) { const timer = setTimeout(() => setNotice(""), 4000); return () => clearTimeout(timer); } }, [notice]);
+  const nowhere = useMemo(() => ({ chats: [], open: () => setNotice("In the link this opens the sub-agent."), reload: () => {} }), []);
+  return (
+    <ChatsContext.Provider value={nowhere}>
+      <SharedChat copy={copy} look={look} onNotice={setNotice} newest={30} />
+      {notice && <p className="preview-notice" role="status">{notice}</p>}
+    </ChatsContext.Provider>
+  );
+}
+
+function SharedChat({ copy, look, onNotice, newest }: { copy: Copy & { kind: "chat" }; look: Appearance; onNotice: (text: string) => void; /** No more than so many messages. */ newest?: number }) {
   const messages = useMemo(() => withPictures(copy.messages), [copy]);
   const [leaf, setLeaf] = useState(copy.leaf);
   const path = useMemo(() => activePath(messages, leaf), [messages, leaf]);
@@ -102,10 +115,11 @@ function SharedChat({ copy, look, onNotice }: { copy: Copy & { kind: "chat" }; l
   }, [messages, path, onNotice]);
   return (
     <div className="thread">
-      {path.map((m) => (
+      {!!newest && path.length > newest && <p className="hint">The preview shows the last {newest} of {path.length} messages.</p>}
+      {(newest ? path.slice(-newest) : path).map((m) => (
         <Fragment key={m.id}>
         <MessageView message={m} versions={versions.get(m.id)!} isLast={false} busy={false} found={false} editing={false} models={[]} panel={null} plugins={[]} news={null}
-          thinking={look.thinking === "open" ? "open" : "title"} steps={look.steps} showModel actions={actions} copy={copy.options} />
+          thinking={look.thinking === "open" ? "open" : "title"} steps={copy.options.work ? (copy.options.work === "each" ? "shown" : "grouped") : look.steps} showModel actions={actions} copy={copy.options} />
         {m.compact && <CopiedNotes notes={m.compact} />}
         </Fragment>
       ))}
