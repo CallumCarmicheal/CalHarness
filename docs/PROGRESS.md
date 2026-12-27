@@ -173,3 +173,8 @@
 - [x] Workspaces and their passwords (27 Dec 2026): sub-agents drop down from the bar at the right; a wider workspace menu with the last three and a page with all of them; the user menu only has what is of the user; padlocks.
   The last workspace asks for its password when CalHarness opens, and Cancel leads to all workspaces. "Expire password session" after hours or days. Checked at every address without the password, which found four gaps, now closed:
   names in the list of one's shared links, pictures up to 20 seconds after locking, pictures the browser had kept, and pictures from the mounts of a locked workspace.
+- [x] Settings as General / Chat, with Defaults / Current under Chat (27 Dec 2026): sliders cut at an angle, nothing about chats in General, searching looks on both sides. A workspace can have a default model, default presets of plugins, and an appearance of its own for each user.
+  Picking two pictures for an edit and turning their order was tried on the real Forge with Flux.2 Klein. Not tried there: the same with Anima.
+- [x] Edits go on from the latest picture (27 Dec 2026), with tools to wait for one, to look at it and to let the user pick. See IMAGE-EDIT.md.
+- [x] `/forge:gen` and `/forge:edit`, the choice to not be asked again about images, and a restart from the command palette (27 Dec 2026).
+- [x] Closed (27 Dec 2026): someone with access to the computer, but not an administrator, could open an image folder for every chat in the question of a tool, as the check did not know the form in which the page sends such a choice.

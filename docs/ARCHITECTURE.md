@@ -175,7 +175,12 @@ No AI attribution in commits, ever. A global hook enforces it; never bypass it.
   computer), smart titles (made once), and looks.
 - `overrides.plugins` holds `{id: {enabled?, settings?}}` and is changed with `/api/plugins/{id}?chat=`. It is not exported, so an
   imported file can never turn a plugin on.
-- On the page, `PerChat` in `SettingsViews.tsx` wraps such a setting: one description serves the general window, "This chat" in that
+- **The settings window has sides** (`Place.scope` in `SettingsDialog.tsx`): *General* is what belongs to the app, and *Chat* is either *Defaults* (what every chat uses where it sets nothing) or *Current* (the open chat). A setting inside `PerChat` is never in General. `sections.ts` says it
+  for whole sections: `chats` (nothing of it is in General) and `plain` (no defaults, such as tools and plugins). `Level.side` says which one is drawn; without it both are, which is how searching finds everything, and the palette too. A link to a setting goes to the side it is on. The switch is `Slant` in `ui.tsx`.
+- **Which value counts** is decided on the server, by the id of the chat and never by what is open on the page: the chat's own, then a few things of its workspace, then the general one (`store.settings_for`, `Plugins.values`). A job of a plugin keeps the settings it began with.
+- **A workspace** sets only a system prompt, a default model, and which entry of a plugin's list is used, such as a Forge preset (`workspaces.defaults`, migration 033; `get_chat` carries it as `usual`). `Plugins.values` takes nothing else from there, so nobody sets an address that way. A full level for workspaces was left out on purpose.
+- **A look of its own for a workspace** (`workspace_looks`, migration 034) belongs to the user who set it, also in a workspace that is shared. It is a whole look, not a difference to the shared one. `App.tsx` draws `placeLook ?? shared` and saves to whichever it is; `LookPlace.tsx` has the checkbox and the mark beside each section. Links and copies of a chat use the look of its workspace.
+- On the page, `PerChat` in `SettingsViews.tsx` wraps such a setting: one description serves "Defaults", "Current" in that
   window, and the sidebar. A new one needs its key in `CHAT_LEVEL` and `ChatKey`. `sections.ts` has the titles, icons and second lines.
 
 ## What the model sees
@@ -207,7 +212,7 @@ The line goes with a click, with a message of the reader, or by itself ten secon
 
 ## Settings in the sidebar
 
-`SettingsDialog` has a `docked` form with the same groups, for the right sidebar. `App.tsx` carries the section and "This chat" over between the two.
+`SettingsDialog` has a `docked` form with the same groups, for the right sidebar. `App.tsx` carries the section and the side over between the two.
 Each plugin that is on gets its own section; `group` on a setting in `plugin.json` makes the headings in it.
 
 ## Deleting a message

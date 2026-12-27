@@ -71,6 +71,8 @@ RULES: list[tuple[re.Pattern[str], str]] = [
 def needs_user(part: dict[str, Any]) -> str | None:
     """Why this call is not for a judge, or None."""
     ask = part.get("ask")
+    if ask and any(o["value"] == "again" for c in ask["controls"] if c.get("id") == "access" for o in c["options"]):
+        return "You are asked each time, until you choose below that you are not."
     if ask and (not ask.get("auto") or ask["controls"]):
         return "This is always yours to decide."
     text = json.dumps(part["input"], ensure_ascii=False)

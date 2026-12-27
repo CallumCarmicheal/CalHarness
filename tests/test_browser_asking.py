@@ -127,3 +127,25 @@ def test_about(page):
     box.get_by_role("searchbox", name="Search settings").fill("version")
     expect(box.locator(".about")).to_contain_text("The source code")
     page.screenshot(path=SHOTS / "about.png")
+
+
+def test_choices_that_are_pictures(page, client):
+    import base64
+
+    from .fake_mcp import png
+
+    chat = client.new_chat()
+    for i, colour in enumerate(((200, 60, 50), (40, 120, 200), (60, 160, 90))):
+        photo = client.call("POST", "/api/attachments", {"name": f"{i}.png", "data": base64.b64encode(png(colour, (300, 200 + 100 * i))).decode()})
+        client.send(chat, "look", attachments=[photo])
+    client.send(chat, 'call user__ask_user {"question": "Which picture do you mean?", "choices": ["#img:1", "#img:2", "#img:3"]}', wait=False)
+    page.goto(f"{client.base}/#/chat/{chat}")
+    card = page.locator(".tool-ask")
+    page.wait_for_timeout(500)
+    page.screenshot(path=SHOTS / "choices-pictures.png")
+    expect(card.locator(".choices label img")).to_have_count(3)
+    card.get_by_role("radio", name="#img:2").check()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "choices-pictures.png")
+    card.get_by_role("button", name="Send answer").click()
+    expect(page.locator(".settled")).to_contain_text("#img:2")

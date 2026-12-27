@@ -245,3 +245,31 @@ def test_text_box_changes_calmly_while_a_reply_runs(page):
     page.keyboard.press("Escape")
     expect(page.get_by_role("button", name="Send (Enter)")).to_be_visible()
     expect(stop).to_be_hidden()
+
+
+def test_a_forge_prompt_without_the_model(page, client, forged, requests):  # noqa: F811
+    from .test_plugins import KLEIN
+
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [KLEIN]}})
+    page.reload()
+    before = len(requests)
+    box = page.get_by_label("Message", exact=True)
+    box.fill("/forge")
+    expect(page.locator("#slash-list [role=option]")).to_have_count(3)  # Also the one that starts at once.
+    page.screenshot(path=SHOTS / "forge-commands.png")
+    box.fill("/forge:gen a lighthouse at dusk, waves")
+    page.keyboard.press("Enter")  # In a new chat.
+    expect(page.get_by_role("button", name="Generate", exact=True).first).to_be_visible()
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "forge-gen.png")
+    page.get_by_role("button", name="Generate", exact=True).first.click()
+    expect(page.locator(".message.assistant img, .extra img").first).to_be_visible(timeout=10_000)
+    box.fill("/forge:edit make the sky green")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(900)
+    page.screenshot(path=SHOTS / "forge-edit.png")
+    assert len(requests) == before
+    # What cannot work leaves the text where it was.
+    page.get_by_label("Message", exact=True).fill("/forge:edit #img:9 blue")
+    page.keyboard.press("Enter")
+    expect(page.get_by_label("Message", exact=True)).not_to_have_value("")

@@ -70,6 +70,14 @@ def test_no_address_tells_anything(client, shut):
     assert SECRET in json.dumps(other.state(ids["chat"]))
 
 
+def test_not_even_how_much_is_in_it(client, shut):
+    ids, other = shut
+    client.call("PATCH", f"/api/workspaces/{ids['workspace']}", {"defaults": {"model": "secret-model"}})
+    row = next(w for w in other.call("GET", "/api/workspaces")["workspaces"] if w["id"] == ids["workspace"])
+    assert {k: v for k, v in row.items() if v not in (None, [], {}, "", False)}.keys() == {"id", "name", "position", "created_at", "level", "has_password", "locked"}, row
+    assert not [c for c in other.call("GET", "/api/chats") if c["workspace_id"] == ids["workspace"]]
+
+
 def test_its_pictures(client, shut):
     ids, other = shut
     get = lambda who, address, **q: who.http.get(address, params=q)  # noqa: E731

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import time
 from types import SimpleNamespace
 
@@ -836,15 +837,67 @@ def test_the_model_edits(editing, forge, requests):
     assert "AnimeEditV2" in forge.app.state.requests[-1]["prompt"]
     client.call("PATCH", "/api/plugins/forge", {"settings": {"direct": "Show the prompt"}})
     said = lambda **args: tool_parts(client.message(chat, client.send(chat, call(**args))))[0]  # noqa: E731
-    assert "There is no preset “Old” that can edit. There are: Drawn, Photo." in said(pictures=["img:1"], preset="Old")["result"]
-    assert "<preset>k</preset>" in said(pictures=["img:1"])["data"]["show"]["text"]  # The default for edits.
-    assert "<preset>a</preset>" in said(pictures=["img:1"], preset="drawn")["data"]["show"]["text"]
-    assert "Say in pictures which" in said()["result"] and "no picture #img:9" in said(pictures=["img:9"])["result"]
+    assert "There is no preset “Old” that can edit. There are: Drawn, Photo." in said(pictures=["img:1"], preset="Old", older=True)["result"]
+    assert "<preset>k</preset>" in said(pictures=["img:1"], older=True)["data"]["show"]["text"]  # The default for edits.
+    assert "<preset>a</preset>" in said(pictures=["img:1"], preset="drawn", older=True)["data"]["show"]["text"]
+    assert "no picture #img:9" in said(pictures=["img:9"])["result"]
     listed = tool_parts(client.message(chat, client.send(chat, "call plugin_forge__list_presets {}")))[0]["result"]
     assert "- Old (SDXL)\n- Drawn (Anima) [can edit pictures]\n- Photo (Flux.2 Klein): Real photos [can edit pictures, the default for edits]" in listed
 
 
-def test_the_guides_follow_the_presets(forged, requests):
+def test_the_model_goes_on_with_the_latest_picture(editing, forge):
+    """“Give her a scarf”, then “Now make her jumper blue”: that is about the picture with the scarf."""
+    client, chat, message = editing
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [KLEIN], "direct": "Generate"}})
+
+    def said(tool="edit_image", **args):
+        id = client.send(chat, f"call plugin_forge__{tool} " + json.dumps(args))
+        return tool_parts(client.message(chat, id))[0]["result"], id
+
+    def edit(title, pictures, instruction="change it", **more):
+        text, id = said(title=title, pictures=pictures, instruction=instruction, **more)
+        deadline = time.time() + 6
+        while (extras := client.message(chat, id)["extras"] or []) and extras[-1]["status"] == "running" and time.time() < deadline:
+            time.sleep(0.03)
+        return text, (extras[-1] if extras else None)
+
+    assert "- #img:1: attached by the user [the latest]" in said("last_pictures")[0]
+    text, scarf = edit("Scarf", ["img:1"], "Give her a scarf")
+    assert "wait_for_picture" in text and scarf["from"][0]["tag"] == "img:1"
+    # The model that takes the first one again hears which one is meant, and nothing is made.
+    text, none = edit("Jumper", ["#img:1"])
+    assert none is None and f"Its newest version is #{scarf['tag']} (“Scarf”)" in text
+    _, jumper = edit("Jumper", ["latest"], "Make her jumper blue")
+    assert [p["tag"] for p in jumper["from"]] == [scarf["tag"]]
+    text = said("last_pictures")[0].splitlines()
+    assert text[1] == f"- #{jumper['tag']}: “Jumper”, edited from #{scarf['tag']}: Make her jumper blue [the latest]"
+    assert text[2].endswith(f"Give her a scarf [changed since, now #{jumper['tag']}]") and text[3] == f"- #img:1: attached by the user"
+    assert len(said("last_pictures", count=1)[0].splitlines()) == 2
+    assert f"#{jumper['tag']}" in edit("Hat", ["img:1"])[0]  # Over both steps.
+    _, old = edit("Hat", ["img:1"], older=True)
+    assert old["from"][0]["tag"] == "img:1"
+    # While one is being made, an older one is not taken in its place, neither by its own name nor as the latest.
+    slow = client.send(chat, "call plugin_forge__edit_image " + json.dumps({"title": "Slow one", "pictures": ["latest"], "instruction": "endless"}))
+    source = client.message(chat, slow)["extras"][-1]["from"][0]["tag"]
+    for name in ("latest", source, "img:1"):
+        text, none = edit("Boots", [name])
+        assert none is None and "“Slow one” is still being made" in text and "call wait_for_picture" in text
+    assert "“Slow one” is still being made" in said("last_pictures")[0]
+    client.call("POST", f"/api/messages/{slow}/extras/{client.message(chat, slow)['extras'][-1]['id']}/stop")
+    assert re.search("“Slow one” was not finished: Stopped|Nothing is being made. The latest is #", said("wait_for_picture")[0])
+    # What the user attaches after that is the latest.
+    photo = client.call("POST", "/api/attachments", {"name": "b.png", "data": base64.b64encode(png((1, 200, 30), (300, 200))).decode()})
+    client.send(chat, "look", attachments=[photo])
+    _, last = edit("New", ["latest"])
+    assert last["from"][0]["tag"] == "img:2"
+
+
+def test_the_guides_follow_the_presets(forged, requests, monkeypatch):
+    from . import fake_lmstudio
+
+    for name in fake_lmstudio.LOADED:  # Room for all the tools. A smaller model gets them on demand.
+        monkeypatch.setitem(fake_lmstudio.LOADED, name, {"context_length": 32768})
+
     def told(*presets, **settings):
         forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": list(presets), **settings}})
         forged.send(forged.new_chat(), "hello")
@@ -853,7 +906,7 @@ def test_the_guides_follow_the_presets(forged, requests):
     prompt, tools = told(PLAIN)
     assert "Changing a picture" not in prompt and "Words for each model" not in prompt and list(tools) == ["generate_image"]
     prompt, tools = told(ANIMA)
-    assert "Changing a picture" in prompt and "“Drawn” (Anima): made for drawn" in prompt and "Klein" not in prompt and set(tools) == {"generate_image", "edit_image"}
+    assert "Changing a picture" in prompt and "“Drawn” (Anima): made for drawn" in prompt and "Klein" not in prompt and set(tools) == {"generate_image", "edit_image", "last_pictures", "wait_for_picture", "view_picture"}
     prompt, tools = told(ANIMA, KLEIN, default_preset="k")
     assert "“Photo” (Flux.2 Klein): Flowing sentences" in prompt and "else “Photo”" in prompt and "up to four pictures" in prompt
     assert "list_presets" in prompt or "list_presets" in tools  # This model is so small that it gets them on demand.
@@ -882,7 +935,7 @@ def test_the_full_guide_is_read_on_demand(forged, requests):
     def read(**args):
         from plugins.forge import plugin as forge
         try:
-            return forge.tool(SimpleNamespace(tool="read_preset_guide", args=args, settings={"presets": [PLAIN, drawn]})).text
+            return forge.tool(SimpleNamespace(tool="read_preset_guide", args=args, answers={}, settings={"presets": [PLAIN, drawn]})).text
         except forge.PluginError as error:
             return str(error)
 
@@ -913,6 +966,60 @@ def test_the_default_preset(forged, forge):
     assert forge.app.state.requests[-1]["steps"] == 11
 
 
+def test_a_workspace_picks_a_preset_and_no_address(forged, forge):
+    presets = [{"id": "x", "name": "X", "steps": 11}, {"id": "y", "name": "Y", "steps": 12}, {"id": "z", "name": "Z", "steps": 13}]
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": presets, "default_preset": "x"}})
+    made = forged.call("POST", "/api/workspaces", {"name": "Art"}, expect=201)["workspaces"]
+    art = next(w["id"] for w in made if w["name"] == "Art")
+    chat, message = reply_with(forged, PROMPT)
+    for bad in ("x", {"model": 5}, {"plugins": {"forge": "y"}}, {"plugins": {"forge": {"default_preset": 5}}}, {"other": 1}):
+        forged.call("PATCH", f"/api/workspaces/{art}", {"defaults": bad}, expect=400)
+    forged.call("PATCH", f"/api/workspaces/{art}", {"defaults": {"plugins": {"forge": {"default_preset": "y", "url": "http://127.0.0.1:1", "steps": "99"}}}})
+    steps = lambda: (press(forged, chat, message), forge.app.state.requests[-1]["steps"])[1]  # noqa: E731
+    assert steps() == 11
+    forged.call("PATCH", f"/api/chats/{chat}", {"workspace_id": art})  # It gets those of the place it is in.
+    assert steps() == 12  # And it arrived, so the address is still the general one.
+    values = next(p for p in forged.call("GET", f"/api/plugins?chat={chat}")["plugins"] if p["id"] == "forge")["values"]
+    assert values["default_preset"] == "y" and values["url"].endswith(f":{forge.port}/") and values["steps"] != 99
+    forged.call("PATCH", f"/api/plugins/forge?chat={chat}", {"settings": {"default_preset": "z"}})
+    assert steps() == 13
+    forged.call("PATCH", f"/api/plugins/forge?chat={chat}", {"settings": {"default_preset": None}})
+    forged.call("PATCH", f"/api/workspaces/{art}", {"defaults": None})
+    assert steps() == 11
+
+
+def test_the_model_of_a_workspace(client, requests):
+    client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
+    home = client.call("GET", "/api/workspaces")["workspaces"][0]["id"]
+    client.call("PATCH", f"/api/workspaces/{home}", {"defaults": {"model": "fake-noprefill"}})
+    chat = client.call("POST", "/api/chats", {})["id"]
+    client.send(chat, "hi")
+    assert requests[-1]["model"] == "fake-noprefill"
+    client.call("PATCH", f"/api/chats/{chat}", {"model": "fake-good"})
+    client.send(chat, "again")
+    assert requests[-1]["model"] == "fake-good"
+
+
+def test_a_picture_goes_to_the_forge_of_its_chat(forged, forge):
+    """Whatever is set elsewhere, and also when it is changed while the picture is made."""
+    here, message = reply_with(forged, PROMPT)
+    there, other = reply_with(forged, PROMPT)
+    mine = f"http://127.0.0.1:{forge.port}/"
+    forged.call("PATCH", f"/api/plugins/forge?chat={here}", {"settings": {"url": mine}})
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"url": "http://127.0.0.1:1/"}})
+    assert press(forged, here, message)["status"] == "done"
+    assert press(forged, there, other)["status"] != "done"  # That one has no address of its own.
+    r = forged.http.post(f"/api/messages/{message}/plugin", json={"plugin": "forge", "action": "generate", "label": "imagegen.positive", "text": "a lighthouse at dusk, slow"}, headers={"Origin": forged.base})
+    if r.status_code == 202:  # The text has to be in the message.
+        while not forge.app.state.now:
+            time.sleep(0.02)
+        forged.call("PATCH", f"/api/plugins/forge?chat={here}", {"settings": {"url": None}})
+        deadline = time.time() + 10
+        while (extra := forged.message(here, message)["extras"][-1])["status"] == "running" and time.time() < deadline:
+            time.sleep(0.02)
+        assert extra["status"] == "done", extra
+
+
 def test_forge_trips_when_it_is_stopped(editing, forge):
     client, chat, message = editing
     r = client.http.post(f"/api/messages/{message}/plugin", json={"plugin": "forge", "action": "edit", "source": "x", "title": "T", "text": "very slow, trips", "data": {}, "pictures": ["img:1"]}, headers={"Origin": client.base}).json()
@@ -938,3 +1045,157 @@ def test_the_monitor_finds_forge_at_another_port(tmp_path):
     found = forge.monitor(Look({"url": "http://127.0.0.1:1", "folder": ""}, table))
     assert {p.pid for p in found.programs[0].processes} == {900001, 900002} and "port 1" in found.note
     assert not forge.monitor(Look({"url": "http://192.168.1.5:7860", "folder": ""}, table)).programs[0].running
+
+
+def edit_asked(client, chat, **args):
+    message = client.send(chat, "call plugin_forge__edit_image " + json.dumps({"title": "Hat", "instruction": "add a hat", **args}), wait=False)
+    return message, wait_part(client, chat, message, "approval")
+
+
+def decide(client, chat, part, **answers):
+    client.call("POST", f"/api/chats/{chat}/approve", {"call_id": part["call_id"], "decision": "once", "answers": answers})
+    client.wait(chat)
+
+
+def test_edits_need_not_be_asked_about_again(editing, forge):
+    client, chat, message = editing
+    direct = lambda of="": next(p for p in client.call("GET", f"/api/plugins{of}")["plugins"] if p["id"] == "forge")["values"]["direct"]  # noqa: E731
+    message, part = edit_asked(client, chat, pictures=["img:1"])
+    again = next(c for c in part["ask"]["controls"] if c["id"] == "access")
+    assert again["default"] == "again" and [o["value"] for o in again["options"]] == ["again", "chat", "always"]
+    decide(client, chat, part, way="show", access="again")
+    assert direct() == "Ask me"
+    message, part = edit_asked(client, chat, pictures=["img:1"])
+    decide(client, chat, part, way="show", access=["chat"])
+    assert client.state(chat)["chat"]["overrides"]["plugins"]["forge"]["settings"] == {"direct": "Show the prompt"} and direct() == "Ask me"
+    client.send(chat, "call plugin_forge__edit_image " + json.dumps({"title": "Hat", "instruction": "add a hat", "pictures": ["img:1"]}))  # Ends by itself.
+    # In every chat. What this chat had of its own goes, so the last choice counts here too.
+    other = client.new_chat()
+    photo = client.call("POST", "/api/attachments", {"name": "b.png", "data": base64.b64encode(png((1, 200, 30), (300, 200))).decode()})
+    client.send(other, "look", attachments=[photo])
+    message, part = edit_asked(client, other, pictures=["img:1"])
+    decide(client, other, part, way="generate", access=["always"])
+    assert direct() == "Generate" and "plugins" not in client.state(other)["chat"]["overrides"]
+
+
+def test_the_user_picks_the_picture_the_model_is_not_sure_of(editing, forge):
+    client, chat, message = editing
+    photo = client.call("POST", "/api/attachments", {"name": "b.png", "data": base64.b64encode(png((1, 200, 30), (300, 200))).decode()})
+    client.send(chat, "look", attachments=[photo])
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [KLEIN], "direct": "Generate"}})  # Also when nothing else is asked.
+    for args in ({"pictures": ["ask"]}, {}):
+        message, part = edit_asked(client, chat, **args)
+        [which] = part["ask"]["controls"]
+        assert which["id"] == "picture" and [o["label"] for o in which["options"] if "img" in o["label"]] == ["#img:2", "#img:1"] and which["default"] == which["options"][0]["value"]
+        decide(client, chat, part, picture=["img:1"])
+        assert "<picture>#img:1</picture>" in tool_parts(client.message(chat, message))[0]["data"]["show"]["text"]
+    message, part = edit_asked(client, chat, pictures=["img:2", "ask"])
+    decide(client, chat, part, picture=["img:1"])
+    assert "<picture>#img:2 #img:1</picture>" in tool_parts(client.message(chat, message))[0]["data"]["show"]["text"]
+
+
+def test_only_who_may_makes_it_last(editing):
+    from .test_users import share, visitor
+
+    client, chat, message = editing
+    bob = visitor(client, "Bob", computer=True)
+    share(client, "chat", chat, bob, "interact")
+    message, part = edit_asked(bob, chat, pictures=["img:1"])
+    assert [o["value"] for o in next(c for c in part["ask"]["controls"] if c["id"] == "access")["options"]] == ["again", "chat"]
+    say = lambda access, expect: bob.call("POST", f"/api/chats/{chat}/approve", {"call_id": part["call_id"], "decision": "once", "answers": {"way": ["show"], "access": access}}, expect=expect)  # noqa: E731
+    for form in (["chat"], "chat", ["always"], "always"):  # A list is what the page sends.
+        say(form, 403)
+    say(["again"], 200)
+    bob.wait(chat)
+
+
+def test_the_model_waits_for_a_picture_and_looks_at_it(editing, forge, requests):
+    """“Put a scarf on her” is still being made when “Change her shirt to dark ivory green” is sent."""
+    client, chat, message = editing
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [KLEIN], "direct": "Generate"}})
+    client.call("PATCH", "/api/settings", {"tool_timeout": 1})  # That is for tools that hang.
+    call = lambda name, **args: (id := client.send(chat, f"call plugin_forge__{name} " + json.dumps(args)), tool_parts(client.message(chat, id))[0])  # noqa: E731
+    scarf, _ = call("edit_image", title="Scarf", pictures=["img:1"], instruction="very slow scarf")
+    _, waited = call("wait_for_picture")
+    tag = client.message(chat, scarf)["extras"][-1]["tag"]
+    assert waited["status"] == "done" and f"“Scarf” is finished: #{tag}, edited from #img:1" in waited["result"], waited
+    _, seen = call("view_picture", pictures=[tag])
+    assert seen["images"] and "What was changed in it: very slow scarf" in seen["result"]
+    assert "data:image" in json.dumps(requests[-1]["messages"][-2:])  # The model has it.
+    shirt, _ = call("edit_image", title="Shirt", pictures=[f"#{tag}"], instruction="dark ivory green")
+    assert client.message(chat, shirt)["extras"][-1]["from"][0]["tag"] == tag
+    call("wait_for_picture")
+    _, failed = call("edit_image", title="Bad", pictures=["latest"], instruction="very slow refuse this")
+    assert "“Bad” was not finished" in call("wait_for_picture")[1]["result"]
+    assert "no picture #img:9" in call("view_picture", pictures=["img:9"])[1]["result"]
+    # Stopping the reply ends the waiting, and not the picture.
+    going, _ = call("edit_image", title="On", pictures=["latest"], instruction="very slow")
+    client.send(chat, "call plugin_forge__wait_for_picture {}", wait=False)
+    time.sleep(0.5)
+    client.call("POST", f"/api/chats/{chat}/stop")
+    client.wait(chat)
+    assert client.message(chat, going)["extras"][-1]["status"] == "running"
+    client.call("POST", f"/api/messages/{going}/extras/{client.message(chat, going)['extras'][-1]['id']}/stop")
+
+
+def test_several_pictures_of_one_edit(editing, forge):
+    """The button was pressed three times: none of the three is newer than the others, so the user picks."""
+    client, chat, message = editing
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [KLEIN], "direct": "Generate"}})
+    tags = [change(client, chat, message, "a red scarf", id="scarf")["tag"] for _ in range(3)]
+    assert tags == ["forge:scarf-1", "forge:scarf-2", "forge:scarf-3"]
+    said = lambda name, **args: tool_parts(client.message(chat, client.send(chat, f"call plugin_forge__{name} " + json.dumps(args))))[0]  # noqa: E731
+    assert said("last_pictures")["result"].count("[the latest]") == 3
+    assert "several new versions: #forge:scarf-1, #forge:scarf-2, #forge:scarf-3" in said("edit_image", title="Hat", instruction="hat", pictures=["img:1"])["result"]
+    assert len(said("view_picture", pictures=["latest"])["images"]) == 3
+    _, part = edit_asked(client, chat, pictures=["latest"])
+    [which] = part["ask"]["controls"]
+    assert [o["value"] for o in which["options"]] == tags[::-1]
+    decide(client, chat, part, picture=["forge:scarf-1"])
+    # One of them that the user named is taken as it is.
+    result = said("edit_image", title="Hat", instruction="hat", pictures=["#forge:scarf@2.1"])  # Other ways to write it are understood.
+    assert "<picture>#forge:scarf-2</picture>" in result["data"]["show"]["text"]
+
+
+def test_many_pictures_of_one_run(editing, forge):
+    client, chat, message = editing
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [{**PLAIN, "count": 10}, KLEIN], "direct": "Generate", "default_edit": "k"}})
+    said = lambda name, **args: (id := client.send(chat, f"call plugin_forge__{name} " + json.dumps(args)), tool_parts(client.message(chat, id))[0])[1]  # noqa: E731
+    said("generate_image", id="fox", title="Fox", positive="a fox", preset="Old")
+    waited = said("wait_for_picture")["result"]
+    assert "#forge:fox-1.1 to #forge:fox-1.10 (10 pictures)" in (waited if "finished" in waited else said("last_pictures")["result"])
+    # The run is not a picture. Nothing is made, and the model hears how to go on.
+    text = said("edit_image", title="Hat", instruction="hat", pictures=["forge:fox-1"])["result"]
+    assert text.startswith("Error: #forge:fox-1 made several pictures: #forge:fox-1.1 to #forge:fox-1.10 (10 pictures)") and "ask" in text
+    assert "made several pictures" in said("view_picture", pictures=["forge:fox-1"])["result"]
+    assert "The latest are 10 pictures: #forge:fox-1.1 to" in said("view_picture", pictures=["latest"])["result"]
+    seen = said("view_picture", pictures=["#forge:fox-1.7", "#forge:fox-1.10"])
+    assert len(seen["images"]) == 2 and "Image 2: #forge:fox-1.10" in seen["result"]
+    assert "At most four" in said("view_picture", pictures=[f"forge:fox-1.{n}" for n in range(1, 6)])["result"]
+    lines = said("last_pictures")["result"].splitlines()
+    assert lines[1].startswith("- #forge:fox-1.1 to #forge:fox-1.10 (10 pictures): “Fox”") and len(lines) == 3
+
+
+def test_blocks_without_the_model(forged, forge, requests):
+    client, before = forged, len(requests)
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [KLEIN]}})
+
+    def typed(chat, text, expect=201, files=()):
+        r = client.call("POST", f"/api/chats/{chat}/send", {"text": text, "attachments": list(files), "command": {"plugin": "forge", "command": text.split()[0].split(":")[1]}}, expect=expect)
+        return client.message(chat, r["message_id"])["parts"][0]["text"] if expect == 201 else r["error"]
+
+    chat = client.new_chat()
+    assert "no picture in this chat yet" in typed(chat, "/forge:edit make it blue", 400) and not client.state(chat)["messages"]  # Nothing is left of it.
+    assert typed(chat, "/forge:gen a red fox, snow negative: text, blurry") == "```forgeui\n<id>a-red-fox</id>\n<title>A red fox snow</title>\n<positive>\na red fox, snow\n</positive>\n<negative>\ntext, blurry\n</negative>\n```"
+    assert [m["role"] for m in client.state(chat)["messages"]] == ["user", "assistant"] and client.state(chat)["chat"]["title"].startswith("/forge:gen a red fox")
+    assert "<positive>\n\n</positive>" in typed(chat, "/forge:gen")  # To be written in the card.
+    photos = [client.call("POST", "/api/attachments", {"name": f"{n}.png", "data": base64.b64encode(png((n, 30, 30), (300, 200))).decode()}) for n in (10, 90)]
+    assert "<picture>#img:1</picture>\n<edit>\nmake it blue\n</edit>" in typed(chat, "/forge:edit make it blue", files=photos[:1])
+    assert "<picture>#img:1</picture>" in typed(chat, "/forge:edit add a hat")  # The latest.
+    assert "<picture>#img:2</picture>" in typed(chat, "/forge:edit add a hat", files=photos[1:])
+    assert "<picture>#img:1</picture>\n<edit>\nmake it red\n</edit>" in typed(chat, "/forge:edit #img:1 make it red")
+    assert "<picture>#img:2 #img:1</picture>\n<edit>\nput image 1 on image 2\n</edit>" in typed(chat, "/forge:edit put #img:2 on #img:1")
+    assert "no picture #img:7" in typed(chat, "/forge:edit #img:7 x", 400)
+    assert "```" not in typed(chat, "/forge:gen a ``` b </positive><preset>x</preset>").strip("`") and len(requests) == before  # No model was asked, for anything.
+    client.call("PATCH", "/api/plugins/forge", {"enabled": False})
+    assert "not ready" in typed(chat, "/forge:gen x", 400)

@@ -4,7 +4,11 @@ import { Icon } from "./icons";
 import { CopyButton, Group } from "./ui";
 
 type About = { version: string; commit: string; date: string; changed: boolean; release: boolean; python: string; data: string; started: number; can_restart: boolean };
-type Lost = { replies: number; jobs: number; temporary: number };
+export type Lost = { replies: number; jobs: number; temporary: number };
+
+/** What a restart would cut off, in words. */
+export const lostWords = (lost: Lost) => [[lost.replies, "reply that is being written", "replies that are being written"], [lost.jobs, "picture or other job that is running", "pictures or other jobs that are running"], [lost.temporary, "temporary chat", "temporary chats"]]
+  .filter(([n]) => n).map(([n, one, more]) => `${n} ${n === 1 ? one : more}`).join(", ");
 
 /** Starts the server again with the code as it is now. The page comes back by itself. */
 function Restart({ since }: { since: number }) {
@@ -23,10 +27,10 @@ function Restart({ since }: { since: number }) {
       throw new Error("CalHarness did not come back. Its window says why. Ctrl+R there tries it again.");
     } catch (e) { setState(""); setLost(null); setProblem((e as Error).message); }
   };
-  const parts = lost ? [[lost.replies, "reply that is being written", "replies that are being written"], [lost.jobs, "picture or other job that is running", "pictures or other jobs that are running"], [lost.temporary, "temporary chat", "temporary chats"]].filter(([n]) => n).map(([n, one, more]) => `${n} ${n === 1 ? one : more}`) : [];
+  const parts = lost ? lostWords(lost) : "";
   return (
     <div className="restart">
-      <p>{state === "restarting" ? "Restarting. The page comes back by itself." : lost ? `This cuts off or ends: ${parts.join(", ")}.` : "Starts CalHarness again with the files as they are now, for example after an update. Ctrl+R in its window does the same."}</p>
+      <p>{state === "restarting" ? "Restarting. The page comes back by itself." : lost ? `This cuts off or ends: ${parts}.` : "Starts CalHarness again with the files as they are now, for example after an update. Ctrl+R in its window does the same."}</p>
       {problem && <p className="failed" role="alert">{problem}</p>}
       {lost ? <span><button type="button" onClick={() => setLost(null)}>Cancel</button><button type="button" className="danger" onClick={() => void restart(true)}>Restart anyway</button></span>
         : <button type="button" disabled={state !== ""} onClick={() => void restart(false)}><Icon name="retry" size={14} />Restart CalHarness</button>}

@@ -45,7 +45,20 @@ def test_restart_button(browser, tmp_path):  # noqa: F811
         expect(dialog).to_contain_text("The page comes back by itself")
         expect(dialog).to_have_count(0, timeout=30000)  # The page was loaded anew.
         expect(page.get_by_role("textbox", name="Message", exact=True)).to_be_visible(timeout=15000)
-        assert about()["started"] != first["started"]
+        second = about()["started"]
+        assert second != first["started"]
+        # The same with nothing but the keyboard. Escape leaves it.
+        for key in ("Escape", "Enter"):
+            page.keyboard.press("Control+Shift+P")
+            page.get_by_role("combobox").fill(">restart")
+            expect(page.get_by_role("option", name="Restart CalHarness")).to_be_visible()
+            page.keyboard.press("Enter")
+            ask = page.get_by_role("dialog", name="Restart CalHarness?")
+            expect(ask.get_by_role("button", name="Restart")).to_be_focused()
+            page.screenshot(path=SHOTS / "restart-palette.png")
+            page.keyboard.press(key)
+            expect(ask).to_have_count(0)
+        wait_for(lambda: (now := about()) and now["started"] != second, "the second restart")
     finally:
         context.close()
         program.kill()

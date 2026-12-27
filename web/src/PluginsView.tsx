@@ -5,7 +5,7 @@ import { Address, Area, Dial, Input, NumberBox, within } from "./fields";
 import { NamePicker, NamesContext } from "./NamePicker";
 import { EntryList, rangeOf, type Choices } from "./PluginEntries";
 import { sizeFields } from "./sizes";
-import type { Plugin, PluginList, PluginSetting } from "./types";
+import type { Plugin, PluginList, PluginSetting, Usual } from "./types";
 import { Field, Group, Part, Switch } from "./ui";
 
 type Props = {
@@ -112,6 +112,10 @@ function PluginSettings({ plugin: p, chat, general, run, onList }: { plugin: Plu
 }
 
 /** The list of plugins to turn on and off, then a section for each one that is on. */
+/** The general settings as they are for the chats of one workspace. */
+export const usualPlugins = (list: PluginList | null, usual: Usual | undefined): PluginList | null =>
+  list && usual?.plugins ? { ...list, plugins: list.plugins.map((p) => ({ ...p, values: { ...p.values, ...usual.plugins![p.id] } })) } : list;
+
 export function PluginGroups({ list, onList, chat, general }: Props) {
   const [error, setError] = useState("");
   const run = (method: string, path: string, body?: object) =>

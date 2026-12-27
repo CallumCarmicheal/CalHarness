@@ -5,7 +5,8 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-**First of all: 8x, settings as General / Chat**, and with it 8y, locking by itself (both asked for on 27 Dec 2026).
+**First of all: 8y, workspaces that lock by themselves** (asked for on 27 Dec 2026). General / Chat settings are built, see ARCHITECTURE.md.
+- Left of it: one table in the code that says for each key where it belongs, together with 8t.
 
 Editing pictures is built (8p has what is left). After that come these, which the user kept for later:
 - Small `#` on everything attached, with `#attachment:` (8k). `#img:` is there for pictures.
@@ -16,22 +17,6 @@ Editing pictures is built (8p has what is left). After that come these, which th
 
 The order the user set on 26 Dec 2026: Forge as it is being built now (ids, `#forge:`, pictures in the message box), then what is missing on the page for users and workspaces (7D), then the rest of 8k with all it needs first, such as
 "Pictures the model was shown" in 8i.
-
-### 8x. Settings as General / Chat (asked for on 27 Dec 2026, the next thing)
-
-**Decided with the user:** two levels, not three. A full level for each workspace was looked at and left out: every setting would have three places it can come from, preset lists would need rules for mixing, and moving a chat would quietly change it.
-
-**How it is today.** "All chats" and "This chat", but "All chats" also holds what is only about chats. The address of Forge is one for the whole app. A chat can have its own (`overrides.plugins`, `Plugins.values`), and "Generate" uses the settings of the chat the block is in, whatever workspace is open.
-
-- [ ] One switch in the settings: `[ GENERAL / CHAT ]`, as a slider with a cut at an angle between the parts and a marker that slides. It must look good in every look and size, work with the arrow keys and on a phone, say its names to screen readers, and keep still with less motion.
-- [ ] **General**: what belongs to the app. LM Studio, addresses and presets of plugins, tool servers, looks, the monitor, accounts, links. **No setting of chats is in there.**
-- [ ] **Chat** has a second slider of the same kind, `[ DEFAULTS / CURRENT ]`. Defaults is what chats use when they set nothing themselves: model, system prompt, sampling, thinking, visual replies, suggestions, compaction and so on. Current is this chat, with what differs marked as now. Without an open chat there is only Defaults.
-- [ ] Say on the page that Defaults also count for chats that are there already, where they set nothing of their own. That is how it works today, and it stays so.
-- [ ] A setting of a plugin that is general but that a chat can change (such as the preset for edits) stands in General and in Current. One table in the code says for each key where it belongs, shared with 8t (server or user), so this is sorted once.
-- [ ] Search finds a setting on every side and says where it is. Links to a setting ("Open in settings") land on the right side.
-- [ ] Beside each setting in Current: one press to take it back to the default.
-- [ ] A test that "Generate", its progress and its Stop go to the address of the chat the block is in, also from the tasks and another window, and that a change of the address while a picture is made does not split the job.
-- [ ] **A few settings of a workspace**, in its own "Mounts and settings" where its system prompt is: the default model and the default preset of Forge, for new chats in it. No addresses. More only when there is a use for it.
 
 ### 8y. Workspaces with a password lock by themselves (asked for on 27 Dec 2026)
 Beside "Expire password session", each with a box of its own, off by default, in the settings of the workspace:

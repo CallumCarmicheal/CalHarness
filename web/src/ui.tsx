@@ -1,5 +1,5 @@
 import { copyText } from "./clipboard";
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
 import { MenuContext, type MenuItem } from "./ContextMenu";
 import { Icon, type IconName } from "./icons";
 import { sectionInfo } from "./sections";
@@ -38,11 +38,13 @@ export function Dialog({ title, onClose, children, wide, className = "" }: {
   );
 }
 
-export type ConfirmRequest = { title: string; text: string; action: string; safe?: boolean; /** Something more to do with it, off at first. */ check?: { label: string; hint?: string; /** What to be warned of, and what the button says, once it is on. */ warning?: string; action?: string; text?: string; /** Asked once more before it is done. */ sure?: { title: string; text: string; action: string } }; run: (checked: boolean) => void };
+export type ConfirmRequest = { title: string; text: string; action: string; safe?: boolean; /** Enter does it, and Escape does not. For what was started with the keyboard. */ enter?: boolean; /** Something more to do with it, off at first. */ check?: { label: string; hint?: string; /** What to be warned of, and what the button says, once it is on. */ warning?: string; action?: string; text?: string; /** Asked once more before it is done. */ sure?: { title: string; text: string; action: string } }; run: (checked: boolean) => void };
 
 export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose: () => void }) {
   const [checked, setChecked] = useState(false), [asking, setAsking] = useState(false);
   const sure = checked ? request.check?.sure : undefined;
+  const go = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (request.enter) go.current?.focus(); }, [request]); // The window has opened by now, and has put the focus on its first button.
   if (sure && asking) return (
     <Dialog key="sure" title={sure.title} onClose={onClose}>
       <p className="confirm-warning" role="alert"><Icon name="warning" size={26} /><b>{sure.text}</b></p>
@@ -58,8 +60,8 @@ export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose
       {request.check && <label className={`confirm-check ${checked && request.check.warning ? "risky" : ""}`}><input type="checkbox" role={request.check.warning ? "switch" : undefined} checked={checked} onChange={(e) => setChecked(e.target.checked)} /><span>{request.check.label}{request.check.hint && <small>{request.check.hint}</small>}</span></label>}
       {checked && request.check?.warning && <p className="confirm-warning" role="alert"><Icon name="warning" size={26} /><b>{request.check.warning}</b></p>}
       <footer>
-        <button type="button" autoFocus onClick={onClose}>Cancel</button>
-        <button type="button" className={request.safe ? "primary" : "danger"} onClick={() => { if (sure) return setAsking(true); onClose(); request.run(checked); }}>{(checked && request.check?.action) || request.action}</button>
+        <button type="button" autoFocus={!request.enter} onClick={onClose}>Cancel{request.enter && <kbd>Esc</kbd>}</button>
+        <button ref={go} type="button" className={request.safe ? "primary" : "danger"} onClick={() => { if (sure) return setAsking(true); onClose(); request.run(checked); }}>{(checked && request.check?.action) || request.action}{request.enter && <kbd>Enter</kbd>}</button>
       </footer>
     </Dialog>
   );
@@ -152,6 +154,22 @@ export function Choice<T extends string>({ label, options, value, onChange }: {
         {(Object.entries(options) as [T, string][]).map(([id, text]) => (
           <label key={id}><input type="radio" name={name} checked={value === id} onChange={() => onChange(id)} /><span>{text}</span></label>
         ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** One of a few that are always there, as a bar with cuts at an angle and a marker that slides. */
+export function Slant<T extends string>({ label, options, value, off = [], onChange }: {
+  label: string; options: Partial<Record<T, ReactNode>>; value: T; /** Those that cannot be chosen now. */ off?: T[]; onChange: (value: T) => void;
+}) {
+  const name = useId(), all = Object.entries(options) as [T, ReactNode][], at = all.findIndex(([id]) => id === value);
+  return (
+    <fieldset className="slant" style={{ "--of": all.length, "--at": at } as CSSProperties} data-end={at === 0 ? "first" : at === all.length - 1 ? "last" : undefined}>
+      <legend>{label}</legend>
+      <div>
+        <i aria-hidden="true" />
+        {all.map(([id, text]) => <label key={id}><input type="radio" name={name} checked={value === id} disabled={off.includes(id)} onChange={() => onChange(id)} /><span>{text}</span></label>)}
       </div>
     </fieldset>
   );

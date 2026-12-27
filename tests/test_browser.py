@@ -222,7 +222,7 @@ def test_errors_and_settings(page, client):
     page.get_by_role("spinbutton", name="Temperature").fill("0.3")
     page.screenshot(path=SHOTS / "chat-settings.png")
     page.keyboard.press("Tab")  # Saved when the field is left.
-    expect(page.locator("[data-section=Sampling] .level")).to_contain_text("In general: LM Studio's values")
+    expect(page.locator("[data-section=Sampling] .level")).to_contain_text("By default: LM Studio's values")
     # Boxes for numbers take nothing else, and stay in their range. The bar does the same by dragging.
     chat = page.url.rsplit("/", 1)[1]
     sampling = lambda: client.state(chat)["chat"]["sampling"]  # noqa: E731
@@ -254,8 +254,12 @@ def test_errors_and_settings(page, client):
     page.get_by_label("LM Studio address").fill("nowhere")
     page.keyboard.press("Tab")
     expect(page.get_by_text("This must start with http://")).to_be_visible()
+    dialog = page.get_by_role("dialog", name="Settings")
+    dialog.get_by_role("radio", name="Chat", exact=True).check()
+    dialog.get_by_role("radio", name="Defaults").check()
     page.get_by_role("dialog", name="Settings").get_by_role("spinbutton", name="Temperature").scroll_into_view_if_needed()
     page.screenshot(path=SHOTS / "sampling-window.png")
+    dialog.get_by_role("radio", name="General", exact=True).check()
     page.get_by_label("LM Studio address").fill("http://127.0.0.1:9/v1")
     page.keyboard.press("Escape")  # Closing saves what was typed.
     expect(page.locator(".banner")).to_contain_text("not reachable")

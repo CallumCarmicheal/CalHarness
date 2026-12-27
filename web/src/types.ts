@@ -65,7 +65,7 @@ export type Plugin = {
   /** Components for visual replies. Without a script the plugin is off. */
   ui: { script: string | null; style: string | null; components: string[]; actions: { id: string; label: string; hint?: string; /** The component it is for, if not for all. */ for?: string }[]; /** Labels of code blocks it shows in a way of its own. */ views: string[]; /** What it can do with a picture that is there: one of its views, for a block that names the picture. */ picture?: { view: string; label: string; hint?: string } | null } | null;
   /** What it makes is worth a view of its own. */ overview: boolean;
-  commands: { id: string; label: string; hint?: string; /** It works on a text. */ input?: boolean; placeholder?: string }[];
+  commands: { /** Puts a block into the chat, with its buttons, and asks no model. */ shows?: boolean; files?: boolean; id: string; label: string; hint?: string; /** It works on a text. */ input?: boolean; placeholder?: string }[];
 };
 export type PluginList = { folder: string; plugins: Plugin[] };
 
@@ -124,10 +124,11 @@ export type Person = { id: string; name: string; /** Only of oneself, and all of
 /** Sorts chats. What is null comes from the folder around it, or else the mount, or else the workspace. */
 export type ChatFolder = { level?: Level; id: string; mount_id: string | null; parent_id: string | null; name: string; access: string | null; system_prompt: string | null };
 export type Workspace = {
-  /** Empty when only something in it is shared. */ level: Level | ""; /** Null when it is yours. */ owner: string | null; has_password: boolean; /** Its password was not given yet, or its time is over. */ locked: boolean; /** Hours until the password is asked for again. */ relock: number | null; /** Seconds that are left of them. */ locks_in: number | null;
+  /** Empty when only something in it is shared. */ level: Level | ""; /** Null when it is yours. */ owner: string | null; has_password: boolean; /** What its chats use when they set nothing themselves. */ defaults: Usual; /** The look this user has only there. */ look: object | null; /** Its password was not given yet, or its time is over. */ locked: boolean; /** Hours until the password is asked for again. */ relock: number | null; /** Seconds that are left of them. */ locks_in: number | null;
   id: string; name: string; system_prompt: string | null; mounts: Mount[]; folders: ChatFolder[] };
 
 export type Chat = {
+  /** Of its workspace. Only for the open chat. */ usual?: Usual;
   id: string;
   /** Only in memory: a chat of its own, or a question on the side of another one. */
   temporary: "" | "chat" | "aside";
@@ -315,3 +316,6 @@ export type MonitorState = {
   cache: { prompts: number; used: number; limit: number } | null; /** LM Studio's log is being read. */ log: boolean; point: MonitorPoint; programs?: ProgramUse[] | null;
   history?: MonitorPoint[]; rows?: RequestRow[]; energy?: Energy;
 };
+
+/** What a workspace sets for its chats: a model, and which one of a plugin's list, such as a preset. */
+export type Usual = { model?: string; plugins?: Record<string, Record<string, string>> };

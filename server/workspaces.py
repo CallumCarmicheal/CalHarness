@@ -99,6 +99,21 @@ def change(c: Conn, id: str, body: dict[str, Any]) -> None:
         c.execute("UPDATE workspaces SET name = ? WHERE id = ?", (_name(body["name"]), id))
     if "system_prompt" in body:
         c.execute("UPDATE workspaces SET system_prompt = ? WHERE id = ?", (_prompt(body["system_prompt"]), id))
+    if "defaults" in body:
+        c.execute("UPDATE workspaces SET defaults = ? WHERE id = ?", (_defaults(body["defaults"]), id))
+
+
+def _defaults(value: Any) -> str | None:
+    """The model and the presets for its chats. Which settings of a plugin count is decided where they are read, in `Plugins.values`."""
+    name = lambda v: isinstance(v, str) and len(v) <= 500  # noqa: E731
+    given = value if value is not None else {}
+    plugins = given.get("plugins", {}) if isinstance(given, dict) and set(given) <= {"model", "plugins"} else None
+    if not isinstance(plugins, dict) or len(plugins) > 100 or not name(given.get("model") or "") or not all(
+            name(id) and isinstance(own, dict) and len(own) <= 50 and all(name(k) and name(v) for k, v in own.items()) for id, own in plugins.items()):
+        raise Invalid("defaults is a model and the presets of plugins")
+    plugins = {id: kept for id, own in plugins.items() if (kept := {k: v for k, v in own.items() if v})}
+    out = {**({"model": given["model"]} if given.get("model") else {}), **({"plugins": plugins} if plugins else {})}
+    return json.dumps(out, ensure_ascii=False) if out else None
 
 
 def remove(c: Conn, id: str) -> None:

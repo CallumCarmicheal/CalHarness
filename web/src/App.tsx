@@ -20,7 +20,9 @@ import { Inspector, Rail, VIEWS, type View } from "./Inspector";
 import { useAttention } from "./attention";
 import { LookContext, AskContext } from "./look";
 import { Palette } from "./Palette";
-import { PluginGroups } from "./PluginsView";
+import { lostWords, type Lost } from "./About";
+import { LookPlaceContext, type LookPlace } from "./LookPlace";
+import { PluginGroups, usualPlugins } from "./PluginsView";
 import { SettingsDialog, type Place } from "./SettingsDialog";
 import { SessionView } from "./SessionView";
 import { ContextMenus, type MenuItem } from "./ContextMenu";
@@ -107,6 +109,17 @@ export function App() {
   const [workspaceId, setWorkspaceId] = useState(() => localStorage.getItem(workspaceKey) ?? FIRST);
   const workspace = workspaces.find((w) => w.id === workspaceId) ?? workspaces.find((w) => !w.owner) ?? workspaces[0];
   useEffect(() => localStorage.setItem(workspaceKey, workspaceId), [workspaceKey, workspaceId]);
+  /** The look of this user everywhere, and those of single workspaces as they were changed here. The list of workspaces has the saved ones. */
+  const [shared, setShared] = useState(() => rememberedAppearance("appearance-shared"));
+  const [placeLooks, setPlaceLooks] = useState<Record<string, Appearance | null>>({});
+  const [first] = useState(() => rememberedAppearance());
+  const placeLook = useMemo(() => {
+    if (!workspace || workspace.locked) return null;
+    const here = placeLooks[workspace.id];
+    return here !== undefined ? here : workspace.look ? readAppearance(workspace.look) : null;
+  }, [workspace, placeLooks]);
+  // Until the workspaces are there, it stays as it was last. A page that just opened does not change its colours twice.
+  const look = workspace ? placeLook ?? shared : first;
   /** Where the next new chat goes. */
   const [newPlace, setNewPlace] = useState<Where | null>(null);
   /** What the next new chat may do in the mounts, where that differs from them. */
@@ -129,7 +142,6 @@ export function App() {
   const [dialog, setDialog] = useState<"context" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("sidebar") !== "closed" && !narrow());
-  const [look, setLook] = useState(rememberedAppearance);
   const [view, setView] = useState<View | "visual" | null>(savedView);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const [plugins, setPlugins] = useState<PluginList | null>(null);
@@ -230,7 +242,7 @@ export function App() {
     loadChats();
     api<Settings>("GET", "/settings").then((s) => {
       setSettings(s);
-      if (Object.keys(s.appearance).length) setLook(readAppearance(s.appearance));
+      if (Object.keys(s.appearance).length) setShared(readAppearance(s.appearance));
     }, fail);
   }, [loadChats, fail]);
   useEffect(() => {
@@ -286,12 +298,24 @@ export function App() {
     applyAppearance(look);
     localStorage.setItem("appearance", JSON.stringify(look));
   }, [look]);
-  const saving = useRef<number | undefined>(undefined);
-  const changeLook = (next: Appearance) => {
-    setLook(next);
-    clearTimeout(saving.current);
-    saving.current = window.setTimeout(() => void attempt(api("PATCH", "/settings", { appearance: next })), 400);
+  useEffect(() => localStorage.setItem("appearance-shared", JSON.stringify(shared)), [shared]);
+  /** What is about to be saved, and for which workspace ("" for the shared look). */
+  const saving = useRef<{ of: string; timer: number; now: () => void } | null>(null);
+  const saveLook = (of: string, next: Appearance | null, wait = 400) => {
+    clearTimeout(saving.current?.timer);
+    if (saving.current && saving.current.of !== of) saving.current.now();
+    const now = () => { saving.current = null; void attempt(of ? api("PUT", `/workspaces/${of}/look`, { look: next }) : api("PATCH", "/settings", { appearance: next })); };
+    saving.current = { of, now, timer: window.setTimeout(now, wait) };
   };
+  const changeLook = (next: Appearance) => {
+    if (placeLook && workspace) setPlaceLooks((all) => ({ ...all, [workspace.id]: next }));
+    else setShared(next);
+    saveLook(placeLook && workspace ? workspace.id : "", next);
+  };
+  const lookPlace: LookPlace = workspace && workspace.level && !workspace.locked ? {
+    name: workspace.name, own: !!placeLook,
+    onOwn: (own) => { const next = own ? look : null; setPlaceLooks((all) => ({ ...all, [workspace.id]: next })); saveLook(workspace.id, next, 0); },
+  } : null;
   useEffect(() => { if (!putAway.current.sidebar) localStorage.setItem("sidebar", sidebarOpen ? "open" : "closed"); }, [sidebarOpen]);
   useEffect(() => { document.title = cover ? `${cover === "admin" ? "Admin center" : cover === "workspaces" ? "Workspaces" : "Monitor"} · CalHarness` : state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null, cover]);
   useEffect(() => {
@@ -320,7 +344,10 @@ export function App() {
   const running = !!state?.running;
 
   // Without a chosen model this is what the server would use too: the default, the one that answered last, or the only one that is loaded.
-  const wantedModel = (state ? state.chat.model : newModel) || settings?.default_model || "";
+  // What the workspace of the open chat gives its chats. The list knows of a change first, but not for everyone.
+  const itsPlace = state && workspaces.find((w) => w.id === state.chat.workspace_id);
+  const usual = itsPlace && atLeast(itsPlace.level, "full") ? itsPlace.defaults : state?.chat.usual;
+  const wantedModel = (state ? state.chat.model || usual?.model : newModel || workspace?.defaults.model) || settings?.default_model || "";
   const loaded = models.filter((m) => m.loaded !== false);
   const lastModel = path.findLast((m) => m.model)?.model;
   const activeModel = models.find((m) => m.id === wantedModel) ?? (wantedModel ? undefined : loaded.find((m) => m.id === lastModel) ?? (loaded.length === 1 ? loaded[0] : undefined));
@@ -379,14 +406,14 @@ export function App() {
     notify: setNotice,
   }), [attempt, open]);
 
-  const send = async (text: string, attachments: (Attachment | MadePart)[], context?: string, queue = false, about?: ContextPart["about"]) => {
-    if (mustChoose) { setAskModel((n) => n + 1); return fail(new Error("Several models are loaded. Choose the one that should answer.")); }
+  const send = async (text: string, attachments: (Attachment | MadePart)[], context?: string, queue = false, about?: ContextPart["about"], command?: { plugin: string; command: string }) => {
+    if (mustChoose && !command) { setAskModel((n) => n + 1); return fail(new Error("Several models are loaded. Choose the one that should answer.")); }
     setFollowing(true);
     setMark(null);
     try {
       let id = chatId;
       if (!id) id = (await api<Chat>("POST", "/chats", { ...(newModel ? { model: newModel } : {}), ...(temporary ? { temporary } : {}), ...(workspace ? { workspace_id: workspace.id } : {}), ...newPlace, ...(me.computer ? { access: newAccess } : {}), ...(newApproval ? { overrides: { approval: newApproval } } : {}) })).id;
-      await api("POST", `/chats/${id}/send`, { text, context, about, attachments, queue });
+      await api("POST", `/chats/${id}/send`, { text, context, about, attachments, queue, ...(command ? { command } : {}) });
       if (!chatId) open(id);
       return true;
     } catch (error) {
@@ -430,7 +457,7 @@ export function App() {
   const live = running ? path.at(-1)?.size : undefined;
   const sizeNow = useMemo(() => (chatId ? live ? liveSize(size, live) : size : null), [chatId, size, live]);
   // The buttons on code blocks follow the settings of the chat.
-  const ownPlugins = JSON.stringify(state?.chat.overrides.plugins ?? null);
+  const ownPlugins = JSON.stringify([state?.chat.overrides.plugins, usual?.plugins]);
   useEffect(() => {
     if (!chatId) return setChatPlugins(null);
     let current = true;
@@ -488,7 +515,10 @@ export function App() {
   const place = useRef<Place>({ start: null, scope: "general" });
   const onPlace = useCallback((next: Place) => { place.current = next; }, []);
   const docked = view === "settings" && !cover;
-  const openSettings = (start: string | null = null) => { if (view === "settings") setView(null); setAllSettings({ start, scope: "general" }); };
+  const openSettings = (start: string | null = null, scope: Place["scope"] = "general") => { if (view === "settings") setView(null); setAllSettings({ start, scope }); };
+  // The answer to a question can change settings of a plugin, see `lasting` in server/plugins.py.
+  const settingsShown = !!allSettings || docked;
+  useEffect(() => { if (settingsShown) api<PluginList>("GET", "/plugins").then(setPlugins, () => {}); }, [settingsShown]);
   // The image rule is part of the page's security policy, so a change needs a fresh page once the settings are closed.
   const remoteImages = useRef<boolean | null>(null);
   useEffect(() => {
@@ -497,7 +527,9 @@ export function App() {
     if (!allSettings && !docked && settings.load_remote_images !== remoteImages.current) location.reload();
   }, [settings, allSettings, docked]);
   const home = state && inherited(workspaces.find((w) => w.id === state.chat.workspace_id), state.chat, "system_prompt");
-  const allProps = settings && {
+  const usualModel = usual?.model ? { value: usual.model, from: itsPlace?.name ?? "its workspace" } : null;
+  const pluginsThere = useMemo(() => usualPlugins(plugins, usual), [plugins, usual]);
+  const allProps = settings && { usualModel, usual: pluginsThere,
     settings, models, look, onLook: changeLook, plugins, onPlugins: setPlugins, chatPlugins, onChatPlugins: setChatPlugins, chat: state?.chat ?? null, home, onMove: onPlace,
     onSaveChat: async (changes: Partial<Chat>) => { await api("PATCH", `/chats/${state!.chat.id}`, changes); },
     onSave: async (changes: Partial<Settings>) => { setSettings(await api<Settings>("PATCH", "/settings", changes)); loadStatus(); },
@@ -679,6 +711,15 @@ export function App() {
     ...Object.entries(WIDTHS).map(([id, name]) => ({ label: name, checked: String(look.width) === id, onSelect: () => changeLook({ ...look, width: Number(id) }) })),
   ];
 
+  /** Like the button in About. The page loads anew by itself when the server is back, see restarts.ts. */
+  const askRestart = () => {
+    const restart = async (force: boolean) => {
+      const { lost } = await api<{ lost?: Lost }>("POST", "/restart", { force });
+      if (lost) setConfirm({ title: "Restart anyway?", text: `This cuts off or ends: ${lostWords(lost)}.`, action: "Restart anyway", enter: true, run: () => void attempt(restart(true)) });
+      else setNotice("CalHarness is restarting. The page comes back by itself.");
+    };
+    setConfirm({ title: "Restart CalHarness?", text: "It starts again with the files as they are now. The page comes back by itself.", action: "Restart", safe: true, enter: true, run: () => void attempt(restart(false)) });
+  };
   /** What the command palette offers beside tools, settings and chats. */
   /** `slash` is for what acts on this chat or on what is being written. What belongs to the app (its look, its windows, workspaces, users) is only in the palette. */
   const commands = (): Command[] => {
@@ -737,6 +778,7 @@ export function App() {
       ]),
       { id: "workspace-settings", group, title: "Mounts and settings of the workspace", icon: "disk", words: "folder project directory files access read write execute", quiet: true, run: bare(() => setPlacing("settings")) },
       { id: "models", group, title: "Load or unload models", icon: "box", words: "lm studio vram context length", run: () => setManaging(true) },
+      ...(me.admin ? [{ id: "restart", group, title: "Restart CalHarness…", icon: "retry" as const, words: "reload server reboot update", quiet: true, run: bare(askRestart) }] : []),
       { id: "settings", group, title: "Settings", icon: "gear", run: () => openSettings() },
       ...(plugins?.plugins.some((p) => p.ready && p.overview) ? [{ id: "made", group, title: "What was generated", icon: "picture" as const, words: "images pictures forge overview progress", run: show("made") }] : []),
       { id: "settings-side", group, title: "Settings beside the chat", icon: "panel", words: "dock sidebar", quiet: true, run: show("settings") },
@@ -772,6 +814,11 @@ export function App() {
         { id: "delete", slash: ["delete"], group: "This chat", title: "Delete this chat…", icon: "trash" as const, words: "remove", quiet: true, run: () => removeChat(chat) },
       ] : []),
       ...((chatPlugins ?? plugins)?.plugins ?? []).filter((p) => p.enabled && p.ready).flatMap((p) => p.commands.map((c): Command => {
+        if (c.shows) {
+          const name = `${p.id}:${c.id}`;
+          return { id: `plugin ${p.id} ${c.id}`, slash: [name], group: "Plugins", title: c.label, hint: c.hint ?? p.name, words: `${p.name} ${name}`, icon: "picture", off: running ? "Wait for the reply" : !mayWrite ? "You can only read here" : undefined,
+            ask: { placeholder: c.placeholder ?? "Text", empty: true, files: c.files, run: async (text, files = []) => { setAllSettings(null); if (cover) open(chatId); return send(`/${name} ${text}`.trim(), files, undefined, false, undefined, { plugin: p.id, command: c.id }); } } };
+        }
         const start = (text: string) => { setFollowing(true); void attempt(api("POST", `/chats/${chatId}/command`, { plugin: p.id, command: c.id, text })); };
         return { id: `plugin ${p.id} ${c.id}`, slash: [c.id], group: "Plugins", title: c.label, hint: p.name, words: c.hint, icon: "plugin", off: below,
           ...(c.input ? { ask: { placeholder: c.placeholder ?? "Text", run: (text) => inChat(() => start(text))() } } : { run: inChat(() => start("")) }) };
@@ -782,7 +829,7 @@ export function App() {
   };
 
   return (
-    <LookContext.Provider value={lookForScripts}>
+    <LookPlaceContext.Provider value={lookPlace}><LookContext.Provider value={lookForScripts}>
     <ContextMenus>
     <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
       {sidebarOpen && (
@@ -896,8 +943,8 @@ export function App() {
                 onSave={(changes) => attempt(api("PATCH", `/chats/${chatId}`, changes))} />
             )}
             {shownView === "chat" && (state && !mayChange ? <p className="page hint">Only someone with full access to this chat can change its settings.</p> : state ? (
-              settings && <ChatView key={state.chat.id} models={models} look={look} onLook={changeLook} plugins={chatPlugins} general={plugins} onPlugins={setChatPlugins} onAll={() => openSettings()}
-                level={{ settings, chat: state.chat, home, here: true, onSave: () => {}, onSaveChat: (changes) => void attempt(api("PATCH", `/chats/${state.chat.id}`, changes)) }} />
+              settings && <ChatView key={state.chat.id} models={models} look={look} onLook={changeLook} plugins={chatPlugins} general={pluginsThere} onPlugins={setChatPlugins} onAll={() => openSettings(null, me.admin ? "defaults" : "general")}
+                level={{ settings, chat: state.chat, home, usualModel, here: true, onSave: () => {}, onSaveChat: (changes) => void attempt(api("PATCH", `/chats/${state.chat.id}`, changes)) }} />
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
             {shownView === "notes" && <NotesPanel live={state?.compacting ?? null} message={path.find((m) => m.id === shownNotes && m.compact) ?? path.findLast((m) => m.compact)} onStop={running ? undefined : stopNotes} onGoTo={goTo} />}
             {shownView === "library" && workspace?.owner && <div className="page"><p className="hint">This workspace belongs to {workspace.owner}, and only they see its Library. Yours are in your own workspaces.</p></div>}
@@ -941,7 +988,7 @@ export function App() {
       {retitling && <TitleDialog chat={retitling} onRename={(title) => rename(retitling, title)} onClose={() => setRetitling(null)} />}
       {!!importing.length && <ImportDialog files={importing} onImport={runImport} onClose={() => setImporting([])} />}
       {exporting && <ExportDialog key={exporting.id} id={exporting.id} name={exporting.name} onClose={() => setExporting(null)} />}
-      {placing === "settings" ? workspace && <WorkspaceDialog key={workspace.id} workspace={workspace} general={settings?.system_prompt ?? ""} onWorkspaces={(all) => { setWorkspaces(all); loadChats(); }} onConfirm={setConfirm} onRemoved={() => { setPlacing(null); setWorkspaceId(FIRST); loadChats(); }} onClose={() => setPlacing(null)} />
+      {placing === "settings" ? workspace && <WorkspaceDialog key={workspace.id} models={models} plugins={plugins} workspace={workspace} general={settings?.system_prompt ?? ""} onWorkspaces={(all) => { setWorkspaces(all); loadChats(); }} onLook={() => { setPlacing(null); openSettings("Where it counts"); }} onConfirm={setConfirm} onRemoved={() => { setPlacing(null); setWorkspaceId(FIRST); loadChats(); }} onClose={() => setPlacing(null)} />
         : placing === "mount" ? workspace && <MountDialog workspace={workspace} onDone={setWorkspaces} onClose={() => setPlacing(null)} />
         : placing && "properties" in placing ? workspace && <PropertiesDialog key={placing.properties} workspace={workspace} id={placing.properties} chats={chats} general={settings?.system_prompt ?? ""} onWorkspaces={setWorkspaces}
           onExplore={(id) => places.explore(workspace.mounts.find((m) => m.id === id)!)} onClose={() => setPlacing(null)}
@@ -956,6 +1003,6 @@ export function App() {
       )}
     </div>
     </ContextMenus>
-    </LookContext.Provider>
+    </LookContext.Provider></LookPlaceContext.Provider>
   );
 }

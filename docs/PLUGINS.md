@@ -198,10 +198,15 @@ other program closes meanwhile, "Run it again" starts the job with the same `job
 "tools": [{ "name": "make_word", "description": "When to use it", "free": true, "parameters": { "type": "object", "properties": { "word": { "type": "string" } } } }]
 ```
 
-- `tool(wish: Wish) -> Reply` answers the call. `wish.args` is what the model wrote, so check it. `wish.made` is what this plugin made in the chat so far.
+- `tool(wish: Wish) -> Reply` answers the call. `wish.args` is what the model wrote, so check it. `wish.made` is what this plugin made in the chat so far, and `wish.running` what it is making right now.
 - `Reply(text, show, start)`: `text` goes to the model, `show` is a block (label, text) that appears below the call with all its buttons, and `start` is a `Start` that runs one of `ui.actions`, as if the user
   had pressed it.
 - `ask(wish)` is optional and gives the question the user sees first, with controls. What they chose is in `wish.answers`. Without a question the tool runs at once, so ask before anything that costs something.
 - `"free": true` leaves out the general question of the app, because `ask` has a better one.
+- `Reply(wait=True)` waits until what the plugin is making in this chat is finished, and then calls `tool` again. The new `wish.waited` says what came of it, also of what failed. The time limit for tools does not count, and stopping the reply ends only the waiting.
+- `Reply(pictures=["img:1"])` lets the model see pictures of the chat. Such a tool has `"vision": true` in plugin.json, so models that cannot see do not get it.
+- `lasting(again, chat, always)` gives a control for `ask`: ask again, or not again in this chat or in every chat. `Reply(keep={"direct": "Generate"})` says which settings the last two save. The app checks who may choose them.
+- A choice whose label is the id of a picture, such as `#img:2`, shows the picture.
+- A command with `"shows": true` puts a block into the chat without asking the model: `/forge:gen a fox` calls `write(wish) -> (label, text)` with the text in `wish.args["text"]` and the ids of the files that came with it in `wish.args["attached"]` (`"files": true` lets it have some). A `PluginError` leaves no message behind.
 - `wish.pictures` lists the pictures of the chat, `{"tag", "label", "url"}`, oldest first, also those the user attached. `Start(…, pictures=["img:1"])` starts a job with some of them, and `Ask(…, images=[url])` shows them in the question.
 - `def tools(given, settings) -> list` can leave out tools or change their words, and `def told(prompt, settings) -> str` what the model is told about the plugin, both by the settings of the chat. The Forge plugin explains editing only once a preset can.

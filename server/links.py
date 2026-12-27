@@ -51,9 +51,10 @@ class Links:
         copy["pictures"] = await asyncio.to_thread(copies.allowed, copy["pictures"], await self.db.run(self.folders_of, who))
         return copy
 
-    async def look(self, user: str) -> Any:
-        """The colours and fonts of whoever shares it. Their own CSS stays theirs."""
-        own = self.users.rows.get(user, {}).get("appearance")
+    async def look(self, user: str, chat: str) -> Any:
+        """The colours and fonts of whoever shares it, as they have them where the chat is. Their own CSS stays theirs."""
+        there = await self.db.run(lambda c: c.execute("SELECT l.appearance FROM workspace_looks l JOIN chats c ON c.workspace_id = l.workspace_id WHERE l.user_id = ? AND c.id = ?", (user, chat)).fetchone())
+        own = there["appearance"] if there else self.users.rows.get(user, {}).get("appearance")
         look = json.loads(own) if own else (await self.db.run(store.get_settings))["appearance"]
         return {k: v for k, v in (look or {}).items() if k not in ("css", "colours")}
 
@@ -67,7 +68,7 @@ class Links:
         if not template.is_file():
             raise HTTPException(500, "The web build is missing its page for copies. Run pnpm build in web/.")
         copy = await self.copy(id, copies.options(body.get("options")))
-        settings, folders, look = await self.db.run(store.get_settings), await self.db.run(self.folders_of, who), await self.look(who.id)
+        settings, folders, look = await self.db.run(store.get_settings), await self.db.run(self.folders_of, who), await self.look(who.id, id)
         page = await asyncio.to_thread(lambda: copies.to_html(template.read_text("utf-8"), copy, self.config.media_dir, folders, look, settings["load_remote_images"]))
         if kind == "pdf":
             try:
@@ -244,7 +245,7 @@ class Links:
             data = json.loads(link["data"])
             given = {f"/api/media/{n}": f"{at}/media/{n}" for n in data.pop("media")} | {copies.plain(p): f"{at}/picture/{i}" for i, p in enumerate(data.pop("pictures"))}
             shown = {"kind": "chat", **data, "given": given}
-        return JSONResponse({"copy": {**shown, "look": await self.look(link["user_id"])}}, headers={"Cache-Control": "no-store"})
+        return JSONResponse({"copy": {**shown, "look": await self.look(link["user_id"], link["target"])}}, headers={"Cache-Control": "no-store"})
 
     async def enter(self, request: Request) -> Response:
         """Takes the password."""

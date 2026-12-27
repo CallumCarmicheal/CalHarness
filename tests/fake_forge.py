@@ -24,7 +24,7 @@ def create_forge() -> Starlette:
             await asyncio.sleep(0.02)
         state.waiting.remove(task)
         state.now, state.interrupted = task, False
-        end = asyncio.get_running_loop().time() + 1.5 * ("slow" in body["prompt"]) + 5 * ("very slow" in body["prompt"])
+        end = asyncio.get_running_loop().time() + 1.5 * ("slow" in body["prompt"]) + 5 * ("very slow" in body["prompt"]) + 60 * ("endless" in body["prompt"])
         while asyncio.get_running_loop().time() < end and not state.interrupted:
             await asyncio.sleep(0.02)
         state.now = None

@@ -260,7 +260,7 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
   };
   /** The list of a command was closed. It is still a command, so it opens again and nothing is sent. */
   const shut = !!slash?.items && closed === text;
-  const ready = !shut && !(slash?.state === "name" && !items?.length) && (command ? !command.off && (items ? !!chosen : !!slash && slash.state === "rest" && !!slash.rest.trim()) : items?.length ? !chosen?.off : !!text.trim() || files.length > 0) && !uploading && !lost;
+  const ready = !shut && !(slash?.state === "name" && !items?.length) && (command ? !command.off && (items ? !!chosen : !!slash && slash.state === "rest" && (!!command.ask?.empty || !!slash.rest.trim())) : items?.length ? !chosen?.off : !!text.trim() || files.length > 0) && !uploading && !lost;
   const elsewhere = slash?.state === "name" && slash.elsewhere ? slash : null;
   /** What was typed after the name stays in the box. */
   const toPalette = () => { change(elsewhere!.after ?? ""); onPalette(`>${elsewhere!.query}`); };
@@ -271,10 +271,11 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
     if (items?.length) return pick(chosen);
     if (command && slash?.state === "rest") {
       if (!command.ask) return;
-      const given = command.ask.files ? files.filter((f) => f.type !== "made") : [];
+      const given = command.ask.files ? files.filter((f) => f.type !== "made") : [], [was, had] = [text, files];
       change("");
       if (command.ask.files) setFiles([]);
-      return command.ask.run(hide(slash.rest.trim(), library), given);
+      if (await command.ask.run(hide(slash.rest.trim(), library), given) === false) { change(was); setFiles(had); } // It did not work, so nothing typed is lost.
+      return;
     }
     const [oldText, oldFiles] = [text, files];
     change("");

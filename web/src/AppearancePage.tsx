@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { ACCENTS, BACKDROPS, COMPOSER_WIDTHS, COMPOSERS, CONTRASTS, DENSITIES, FONTS, FULL_WIDTH, isDark, JUMP_LIMITS, MESSAGES, MODES, PLAIN_LOOKS, PLAIN_SIDES, readAppearance, restored, SEND_KEYS, themeValues, THINKING, WIDTHS, type Appearance, type LookSection } from "./appearance";
 import { ColourPicker } from "./ColourPicker";
 import { RAINBOWS, roundOf } from "./rainbow";
 import { NumberBox } from "./fields";
 import { still } from "./appearance";
 import { nameOfTheme, sideOf, THEMES, type AnyTheme, type OwnSide, type ThemeId } from "./themes";
+import { LookChip, LookPlaceContext, OwnLook } from "./LookPlace";
 import { ShareLook } from "./ShareLook";
 import { Choice, Confirm, Field, Group, Part, Slider, Switch } from "./ui";
 
@@ -12,6 +13,7 @@ import { Choice, Confirm, Field, Group, Part, Slider, Switch } from "./ui";
 export function StepsSettings({ look, onChange }: { look: Appearance; onChange: (next: Appearance) => void }) {
   return (
     <>
+      <LookChip />
       <Switch label="Compact reasoning and tool calls into “Worked”" hint="Off shows each step in the text, one quiet line at a time."
         checked={look.steps === "grouped"} onChange={(on) => onChange({ ...look, steps: on ? "grouped" : "shown" })} />
       <Choice label="While the model thinks" options={THINKING} value={look.thinking} onChange={(thinking) => onChange({ ...look, thinking })} />
@@ -85,15 +87,17 @@ const STILL = (look: Appearance) => `It stands still now, because animations are
 export function AppearanceGroups({ look, onChange, children }: { look: Appearance; onChange: (next: Appearance) => void; children?: ReactNode }) {
   const set = <K extends keyof Appearance>(key: K) => (value: Appearance[K]) => onChange({ ...look, [key]: value });
   const accent = (colour: string) => onChange({ ...look, accent: colour, rainbow: "" });
+  const place = useContext(LookPlaceContext);
   const [asking, setAsking] = useState<LookSection | "everything" | null>(null);
   const restore = (section: LookSection) => (
-    <button type="button" className="restore" aria-label={`Restore defaults: ${section}`} disabled={JSON.stringify(restored(look, section)) === JSON.stringify(look)} onClick={() => setAsking(section)}>Restore defaults</button>
+    <span className="look-actions"><LookChip /><button type="button" className="restore" aria-label={`Restore defaults: ${section}`} disabled={JSON.stringify(restored(look, section)) === JSON.stringify(look)} onClick={() => setAsking(section)}>Restore defaults</button></span>
   );
   return (
     <>
       {asking && <Confirm onClose={() => setAsking(null)} request={asking === "everything"
         ? { title: "Go back to the original look?", text: "All appearance settings return to their defaults. Your own CSS, theme and saved colours are kept.", action: "Restore", run: () => onChange({ ...readAppearance(null), css: look.css, colours: look.colours, own: look.own }) }
         : { title: `Restore “${asking}” to its defaults?`, text: asking === "Custom styles" ? "Your own CSS is deleted. This cannot be undone." : "Only this section changes. Your choices in it are lost.", action: "Restore", run: () => onChange(restored(look, asking)) }} />}
+      {place && <Group title="Where it counts"><OwnLook /></Group>}
       <Group title="Colours and theme" action={restore("Colours and theme")}>
         <Part of="Colours and theme" name="Theme" />
         <Choice label="Light or dark" options={MODES} value={look.mode} onChange={set("mode")} />

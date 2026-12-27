@@ -123,3 +123,15 @@ After each of them, also after one that was stopped and made Forge itself fail, 
 
 Forge's own code: `backend/diffusion_engine/{base,anima,flux2,qwen,qwen21}.py`, `backend/nn/anima.py`, `backend/misc/image_resize.py`, `extensions-builtin/sd_forge_image_stitch`, `modules/processing.py`, `modules/api/api.py`.
 [Anima Edit in Forge Neo](https://note.com/hirorohi03/n/na72233a8d6a4?hl=en), [notes on version 2](https://prompthero.com/ai-models/anima-edit-2650553-download/anima-edit-v20-beta), [AnimaEdit with SnapRef](https://civarchive.com/models/3041608?modelVersionId=3457314), [anima-ref-adapter-neo](https://github.com/LeonWGal/anima-ref-adapter-neo). The page of the LoRA on Civitai could not be read, so its licence is not checked.
+
+## Which picture the user means
+
+After “Give her a scarf”, “Now make her jumper blue” is about the picture with the scarf. The model starts jobs without seeing their results. It took the first picture again, as it thought that the new one was out of reach. The tools in `plugins/forge/plugin.py` lead it to the right one:
+
+- `edit_image` takes `["latest"]`, or `["ask"]` when the model is not sure: the user then picks from the pictures.
+- An edit of a picture that was changed since is refused with the id of its newest version, or with `wait_for_picture` while that is still being made. `older: true` goes back on purpose.
+- `wait_for_picture` waits until everything is finished and gives the ids. `view_picture` shows up to four pictures to the model. `last_pictures` lists the newest runs with their instructions.
+- Ids: `#forge:scarf-2` is the second run, and `#forge:scarf-2.3` the third picture of it when it made several. Runs of the same prompt count as one set, so none of them is newer. A run that made several is refused as a source with the list of its pictures.
+- `/forge:gen` and `/forge:edit` show the same cards without the model.
+
+Tried on 27 Dec 2026 with Qwen3.8 27B and Flux.2 Klein 4B: a scarf for a fox, and right after it a summer meadow in place of the snow. The model called `wait_for_picture` and edited the picture with the scarf. That was before the descriptions were rewritten.

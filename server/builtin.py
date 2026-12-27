@@ -129,7 +129,7 @@ class AskUser:
 
     def tools(self) -> list[Tool]:
         return [Tool(self.id, "ask_user", (
-            "Ask the user a question in the middle of your work and wait for the answer. Use it when their choice changes what you do next and you "
+            "Ask the user a question in the middle of your work and wait for the answer. For a picture of this chat, its id alone as a choice, such as #img:2, shows it to the user. Use it when their choice changes what you do next and you "
             "cannot find it out yourself. Do not use it for a question that can stand at the end of your reply. The user can always write an answer of their own."
         ), {"type": "object", "required": ["question"], "properties": {
             "question": {"type": "string", "description": "One clear question. The user may see only this, so it must make sense alone."},

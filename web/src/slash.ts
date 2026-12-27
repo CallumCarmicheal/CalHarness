@@ -15,7 +15,7 @@ export function matching(commands: Command[], query: string): Command[] {
   const rank = (c: Command) => {
     const [name, ...others] = c.slash!;
     if (name === q) return 0;
-    if (others.includes(q)) return 1;
+    if (others.includes(q) || (q && name.split(":")[1] === q)) return 1;
     if (name.startsWith(q)) return 2;
     if (others.some((o) => o.startsWith(q))) return 3;
     return q.length > 1 && clean(`${c.title} ${c.words ?? ""}`).split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(q)) ? 4 : 9;
@@ -25,7 +25,7 @@ export function matching(commands: Command[], query: string): Command[] {
 
 /** Only at the very start, and only a word: `/usr/bin` and `and/or` are text. A slash and a word is never a message, whether there is such a command or not. A space before it makes it one. */
 export function readSlash(text: string, commands: () => Command[]): Slash {
-  const found = /^\/([\p{L}\p{N}_-]*)(\s[\s\S]*)?$/u.exec(text);
+  const found = /^\/([\p{L}\p{N}_-]*(?::[\p{L}\p{N}_-]*)?)(\s[\s\S]*)?$/u.exec(text);
   if (!found || (!found[1] && found[2]) || /^\d/.test(found[1])) return null;
   const all = commands(), known = all.filter((c) => c.slash);
   /** By its title, and not a message or a single setting. */

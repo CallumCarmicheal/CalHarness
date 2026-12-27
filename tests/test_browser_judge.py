@@ -35,7 +35,6 @@ def test_auto_approve(page, client, project):  # noqa: F811
     page.get_by_role("button", name="Tool calls: Auto-approve").click()
     page.get_by_role("menuitem", name="Settings of auto-approve").click()
     box = page.get_by_role("dialog", name="Settings")
-    expect(box.get_by_label("Calls that would ask you")).to_be_visible()
     expect(box.get_by_label("Its API key")).to_have_count(0)
     field = box.get_by_label("Address of a System One server")
     field.fill(client.fake_url.replace("/v1", "/v1/systemone"))

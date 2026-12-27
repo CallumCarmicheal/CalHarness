@@ -225,23 +225,25 @@ class Access:
         """The workspaces this user has a part in, with only what they may see of them."""
         chats = {r["workspace_id"] for r in self.c.execute("SELECT workspace_id FROM chats c JOIN shares s ON s.kind = 'chat' AND s.target = c.id WHERE s.user_id = ?", (self.me,))}
         owners, out = {r["id"]: r["name"] for r in self.c.execute("SELECT id, name FROM users")}, []
+        looks = {r["workspace_id"]: r["appearance"] for r in self.c.execute("SELECT workspace_id, appearance FROM workspace_looks WHERE user_id = ?", (self.me,))}
         for w in sorted(self.workspaces.values(), key=lambda w: (w["user_id"] != self.me, w["position"], w["created_at"])):
             level = self.workspace(w["id"])
             folders = [f for f in self.folders.values() if f["workspace_id"] == w["id"] and self.folder(f["id"])]
             if not level and not folders and w["id"] not in chats:
                 continue
             shown = {k: v for k, v in w.items() if k not in ("password", "user_id")}
-            row = {**shown, "level": self._named(level), "owner": None if w["user_id"] == self.me else owners.get(w["user_id"], "?"), "has_password": bool(w["password"]), "locked": self.locked(w["id"]), "mounts": [], "folders": [],
+            row = {**shown, "level": self._named(level), "owner": None if w["user_id"] == self.me else owners.get(w["user_id"], "?"), "has_password": bool(w["password"]), "locked": self.locked(w["id"]), "mounts": [], "folders": [], "defaults": json.loads(w["defaults"]) if w["defaults"] else {},
+                   "look": json.loads(looks[w["id"]]) if w["id"] in looks and not self.locked(w["id"]) else None,
                    # For the page, which closes it then by itself. What counts is `locked`.
                    "locks_in": max(0, round(self.who.unlocked[w["id"]] + w["relock"] * 3600 - time.time())) if w["password"] and w["relock"] and not self.locked(w["id"]) else None}
             if row["locked"]:
-                row["system_prompt"] = None
+                row["system_prompt"], row["defaults"] = None, {}
             else:
                 ids = {f["id"] for f in folders}
                 row["folders"] = [{**f, "level": self._named(self.folder(f["id"])), "parent_id": f["parent_id"] if f["parent_id"] in ids else None, "mount_id": f["mount_id"] if level else None} for f in sorted(folders, key=lambda f: f["position"])]
                 row["mounts"] = [dict(m) for m in self.c.execute("SELECT * FROM mounts WHERE workspace_id = ? ORDER BY position", (w["id"],))] if level else []
                 if level < FULL:
-                    row["system_prompt"] = None
+                    row["system_prompt"], row["defaults"] = None, {}
                 for place in (*row["mounts"], *row["folders"]):
                     if (self.folder(place["id"]) if "level" in place else level) < FULL:
                         place["system_prompt"] = None
@@ -310,7 +312,8 @@ RULES: dict[tuple[str, str], Any] = {
     ("POST", "/api/models/load"): "admin", ("POST", "/api/models/unload"): "admin",
     ("GET", "/api/settings"): "user", ("PATCH", "/api/settings"): "user", ("POST", "/api/judge/try"): "admin",
     ("GET", "/api/workspaces"): "user", ("POST", "/api/workspaces"): "user", ("PATCH", _W): ("workspace", FULL), ("DELETE", _W): ("workspace", OWN),
-    ("PUT", f"{_W}/password"): ("workspace", OWN), ("PUT", f"{_W}/relock"): ("workspace", OWN), ("POST", f"{_W}/unlock"): ("workspace", "locked"), ("POST", f"{_W}/lock"): ("workspace", "locked"),
+    ("PUT", f"{_W}/password"): ("workspace", OWN), ("PUT", f"{_W}/relock"): ("workspace", OWN), ("PUT", f"{_W}/look"): ("workspace", READ),  # Only how it is for oneself.
+    ("POST", f"{_W}/unlock"): ("workspace", "locked"), ("POST", f"{_W}/lock"): ("workspace", "locked"),
     ("POST", f"{_W}/mounts"): ("workspace", OWN, "computer"), ("POST", f"{_W}/folders"): "user",
     ("PATCH", "/api/mounts/{id}"): ("mount", OWN, "computer"), ("DELETE", "/api/mounts/{id}"): ("mount", OWN), ("POST", "/api/mounts/{id}/open"): ("mount", READ, "computer"),
     ("GET", "/api/browse"): "computer", ("PATCH", _F): ("folder", FULL), ("DELETE", _F): ("folder", FULL),
@@ -886,6 +889,18 @@ class Users:
         await self.db.run(lambda c: c.execute("UPDATE workspaces SET relock = ? WHERE id = ?", (hours, request.path_params["id"])) and None)
         return JSONResponse({"ok": True})
 
+    async def place_look(self, request: Request) -> Response:
+        """How one workspace looks for whoever asks, or null for as everywhere else."""
+        look, key = (await self.body_of(request)).get("look"), (current().id, request.path_params["id"])
+        text = json.dumps(look, ensure_ascii=False)
+        if look is not None and not isinstance(look, dict) or len(text) > 200_000:
+            raise Invalid("look is the appearance settings, or null")
+        if look is None:
+            await self.db.run(lambda c: c.execute("DELETE FROM workspace_looks WHERE user_id = ? AND workspace_id = ?", key) and None)
+        else:
+            await self.db.run(lambda c: c.execute("INSERT OR REPLACE INTO workspace_looks(user_id, workspace_id, appearance) VALUES (?, ?, ?)", (*key, text)) and None)
+        return JSONResponse({"ok": True})
+
     async def unlock(self, request: Request) -> Response:
         body, id = await self.body_of(request), request.path_params["id"]
         kept = (await self.db.run(lambda c: c.execute("SELECT password FROM workspaces WHERE id = ?", (id,)).fetchone()))["password"]
@@ -912,7 +927,7 @@ class Users:
             Route("/api/users", self.list), Route("/api/users", self.add, methods=["POST"]),
             Route("/api/users/{id}", self.change, methods=["PATCH"]), Route("/api/users/{id}", self.remove, methods=["DELETE"]),
             Route("/api/shares/{kind}/{id}", self.shares), Route("/api/shares/{kind}/{id}", self.shares, methods=["PUT"]),
-            Route("/api/workspaces/{id}/password", self.set_lock, methods=["PUT"]), Route("/api/workspaces/{id}/relock", self.relock, methods=["PUT"]), Route("/api/workspaces/{id}/unlock", self.unlock, methods=["POST"]),
+            Route("/api/workspaces/{id}/password", self.set_lock, methods=["PUT"]), Route("/api/workspaces/{id}/relock", self.relock, methods=["PUT"]), Route("/api/workspaces/{id}/look", self.place_look, methods=["PUT"]), Route("/api/workspaces/{id}/unlock", self.unlock, methods=["POST"]),
             Route("/api/workspaces/{id}/lock", self.lock, methods=["POST"]),
         ]
 

@@ -31,6 +31,9 @@ def test_a_chat_keeps_its_day(client, requests):
 
 def test_on_the_page(page, client):  # noqa: F811
     page.get_by_role("button", name="App settings").click()
+    dialog = page.get_by_role("dialog", name="Settings")
+    dialog.get_by_role("radio", name="Chat", exact=True).check()
+    dialog.get_by_role("radio", name="Defaults").check()
     box = page.get_by_label("System prompt")
     box.fill("You live in ")
     page.get_by_role("button", name="{{year}}").click()

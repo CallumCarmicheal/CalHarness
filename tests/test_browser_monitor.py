@@ -220,14 +220,14 @@ def test_settings_in_the_sidebar(page, client):
     assert page.locator(".message.user").evaluate("e => getComputedStyle(e).marginBottom") == "60px"
     panel.get_by_label("Settings section").select_option("Visual replies")
     expect(panel.get_by_role("heading", name="Visual replies")).to_be_in_viewport()
-    panel.get_by_role("radio", name="This chat").check()
+    panel.get_by_role("radio", name="Chat", exact=True).check()
     panel.get_by_label("Search settings").fill("steps")
     expect(panel.get_by_label("Tool steps per reply")).to_be_visible()
     assert too_wide(page, ".inspector") == []
     page.screenshot(path=SHOTS / "settings-docked.png")
     panel.get_by_role("button", name="Open in a large window").click()
     dialog = page.get_by_role("dialog", name="Settings")
-    expect(dialog.get_by_role("radio", name="This chat")).to_be_checked()
+    expect(dialog.get_by_role("radio", name="Current")).to_be_checked()
     expect(panel).to_have_count(0)
     dialog.get_by_role("button", name="Move to the sidebar").click()
     page.reload()

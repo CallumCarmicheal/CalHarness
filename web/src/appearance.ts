@@ -156,9 +156,9 @@ export const isDark = (a: Appearance) => (a.mode === "system" ? matchMedia("(pre
 export const charts = (a: Appearance) => chartColours(themeOn(a, isDark(a)), isDark(a), drawn(a), a.own);
 
 /** The last look is kept in the browser, so the page does not flash while the settings load. */
-export function rememberedAppearance(): Appearance {
+export function rememberedAppearance(key = "appearance"): Appearance {
   try {
-    return readAppearance(JSON.parse(localStorage.getItem("appearance") ?? "null") ?? { mode: localStorage.getItem("theme") });
+    return readAppearance(JSON.parse(localStorage.getItem(key) ?? localStorage.getItem("appearance") ?? "null") ?? { mode: localStorage.getItem("theme") });
   } catch {
     return readAppearance(null);
   }

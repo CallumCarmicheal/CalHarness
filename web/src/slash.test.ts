@@ -38,3 +38,10 @@ test("knows a command from text", () => {
   const model = read("/model be");
   expect(model?.state === "rest" && model.items?.map((c) => c.id)).toEqual(["b"]);
 });
+
+test("commands of plugins have its name before a colon", () => {
+  const forge = [...COMMANDS, { id: "gen", group: "", title: "Write a prompt", slash: ["forge:gen"], ask: { placeholder: "", empty: true, run: () => {} } }];
+  expect(readSlash("/forge:gen a red fox", () => forge)).toMatchObject({ state: "rest", rest: "a red fox", command: { id: "gen" } });
+  for (const typed of ["/forge", "/forge:", "/gen"]) expect(readSlash(typed, () => forge)).toMatchObject({ state: "name", items: [{ id: "gen" }] });
+  expect(readSlash("/a:b:c", () => forge)).toBeNull();
+});

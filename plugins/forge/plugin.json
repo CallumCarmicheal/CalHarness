@@ -27,7 +27,9 @@
     "picture": {"view": "forgeedit", "label": "Edit this picture", "hint": "Change something in it by an instruction. The picture itself stays as it is."}
   },
   "commands": [
-    {"id": "generate", "label": "Generate an image from text", "running": "Generating the image", "input": true, "placeholder": "What should the image show?", "hint": "Forge makes it from exactly this text. It appears below the last reply."}
+    {"id": "generate", "label": "Generate an image from text", "running": "Generating the image", "input": true, "placeholder": "What should the image show?", "hint": "Forge makes it from exactly this text. It appears below the last reply."},
+    {"id": "gen", "label": "Write an image prompt yourself", "input": true, "shows": true, "placeholder": "The prompt, or nothing yet. Add “negative: …” for what to keep out", "hint": "Shows the prompt with its buttons. The model is not asked."},
+    {"id": "edit", "label": "Edit a picture yourself", "input": true, "shows": true, "files": true, "placeholder": "What to change. Attach a picture or name one with #, or it is the latest", "hint": "Shows the edit with its buttons. The model is not asked."}
   ],
   "tools": [
     {
@@ -44,15 +46,46 @@
     },
     {
       "name": "edit_image",
-      "description": "Change something in a picture that is already in this chat, and keep the rest of it. Use this when the user wants one thing about a picture different, such as “Make the car blue” or “Take off her hat”, whether the picture was made here or attached by the user. For a new picture, another scene or “Try again”, use generate_image. The picture that is there stays as it is, and the changed one is added. The user is asked whether to start it at once or to see it first.",
+      "description": "Change something in a picture that is already in this chat, and keep the rest of it, such as “Make the car blue” or “Take off her hat”. It works for pictures made here and for those the user attached. For a new picture, another scene or “Try again”, use generate_image. Changes add up: when the user asks for one change after another, each edit starts from the result of the one before, not from the first picture. If that result is still being made, call wait_for_picture first. The picture it starts from stays as it is, and the changed one is added.",
       "free": true,
       "parameters": {
         "type": "object",
         "required": ["pictures", "instruction", "title"],
         "properties": {
-          "pictures": {"type": "array", "items": {"type": "string"}, "description": "The id of the picture to change, as it stands before that picture, such as #forge:red-car-1 or #img:2. More than one only to put them together: the first is image 1, the next is image 2."},
-          "instruction": {"type": "string", "description": "In plain sentences: exactly what changes and to what, then what stays. For example: Change the car's red paint to deep metallic blue. Keep the car model, wheels, background, lighting and camera angle unchanged."},
-          "title": {"type": "string", "description": "A few words, such as Blue car"}
+          "pictures": {"type": "array", "items": {"type": "string"}, "description": "The picture to start from, one of these:\n- [\"latest\"]: the one made or attached last. Take this whenever the user goes on: after “Give her a scarf”, “Now make her jumper blue” is about the picture with the scarf.\n- [\"ask\"]: you are not sure which one is meant. The user picks it.\n- Its id, such as #img:2 for one the user attached or #forge:red-car-1 for one made here. If that run made several, each has its own number: #forge:red-car-1.2.\nName more than one only to put them together: the first is image 1, the next is image 2."},
+          "instruction": {"type": "string", "description": "In plain sentences: exactly what changes and to what, then what stays. For example: Change the car's red paint to deep metallic blue. Keep the car model, wheels, background, lighting and camera angle unchanged. Name also what earlier edits added, such as her scarf, so that it stays."},
+          "title": {"type": "string", "description": "A few words, such as Blue car"},
+          "older": {"type": "boolean", "description": "true only when the user clearly wants to go back to an older version, such as “without the scarf after all” or “from the first one”. Default: false"}
+        }
+      }
+    },
+    {
+      "name": "last_pictures",
+      "description": "List the newest pictures of this chat, the latest first: the id of each, what it was asked to be or what was changed in it, which one it was made from, and what is still being made. Use this when you do not know the id of a picture or which one the user means.",
+      "free": true,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "count": {"type": "integer", "description": "How many runs, 1 to 20. All pictures of one run count as one. Default: 5"}
+        }
+      }
+    },
+    {
+      "name": "wait_for_picture",
+      "description": "Wait until all pictures that are being made in this chat are finished, and get their ids. Use this when you need the result of something you queued, above all when the user already asks for the next change to it: wait, then give the id you get to edit_image. “Queued” does not mean out of reach, so never take the older picture in its place. It can take minutes. If nothing is being made, it returns at once with the latest id.",
+      "free": true,
+      "parameters": {"type": "object", "properties": {}}
+    },
+    {
+      "name": "view_picture",
+      "description": "Look at pictures of this chat by their ids. You do not see pictures that were made here until you call this. Use it when you have to know how one looks: to name what stays in an edit, to compare several of one run, or when the user asks about it. You do not need it only to pass a picture on to edit_image.",
+      "free": true,
+      "vision": true,
+      "parameters": {
+        "type": "object",
+        "required": ["pictures"],
+        "properties": {
+          "pictures": {"type": "array", "items": {"type": "string"}, "description": "Up to four ids, or [\"latest\"]. #img:2 is one the user attached, #forge:red-car-1 one made here. If a run made several, look at each by its own number, such as #forge:red-car-1.1 and #forge:red-car-1.2."}
         }
       }
     },
@@ -80,7 +113,7 @@
   "settings": [
     {"key": "url", "group": "Connection", "label": "Forge address", "type": "url", "default": "http://127.0.0.1:7860"},
     {"key": "folder", "group": "Connection", "label": "Forge folder", "type": "text", "default": "", "hint": "Where Forge is installed. The monitor uses it to find Forge's own Python and show its memory. Empty finds it by the address above, or by its folder while it runs."},
-    {"key": "direct", "group": "Connection", "label": "When the model wants to make an image", "type": "choice", "default": "Ask me", "options": ["Ask me", "Generate", "Generate and review", "Show the prompt"], "hint": "The model can start Forge itself, for example when you say “Change the hair style”. You can turn that off under Tools."},
+    {"key": "direct", "group": "Asking first", "label": "When the model wants to make or edit an image", "type": "choice", "default": "Ask me", "options": ["Ask me", "Generate", "Generate and review", "Show the prompt"], "hint": "The model can start Forge itself, for example when you say “Change the hair style”. Generate does it without asking. You can also choose this in the question. If it is not clear which picture you mean, you are still asked for that."},
     {"key": "colours", "group": "Prompts in a chat", "label": "Colours in a prompt", "type": "choice", "default": "Word by word", "options": ["Word by word", "Whole phrases", "Green", "None"], "hint": "Words and phrases get a colour by what they are about: who, looks, place, light, camera or style. Green gives every tag the same one, and blue to those in brackets. New words are underlined with each of them."},
     {"key": "default_preset", "group": "Presets", "label": "Preset for new images", "type": "text", "of": "presets", "mark": "Default", "default": "", "empty": "The one used last, or else the first", "hint": "Picked already at each image prompt, and used when the model names no other."},
     {"key": "default_edit", "group": "Presets", "label": "Preset for edits", "type": "text", "of": "presets", "with": "edit", "mark": "For edits", "default": "", "empty": "The one the picture was made with, or else the first that can", "hint": "Picked already at each edit. Presets are listed here once “Supports edit” is on in them."},

@@ -54,7 +54,8 @@ export function ModelPicker({ value, models, empty, placeholder = "Choose a mode
         {current && <i className={current.loaded ? "on" : ""} />}
         <span>{name}</span><Icon name="down" size={13} />
       </button>
-      <div ref={list} popover="auto" className="model-list" onToggle={(e) => setOpen(e.newState === "open")}>
+      {/* In a label, a click in the list would press the button again and open it anew. */}
+      <div ref={list} popover="auto" className="model-list" onClick={(e) => e.preventDefault()} onToggle={(e) => setOpen(e.newState === "open")}>
         <input type="search" role="combobox" aria-label="Search models" aria-expanded aria-controls={id} aria-activedescendant={rows[at] ? `${id}-${at}` : undefined}
           placeholder="Search models" value={query} onChange={(e) => { setQuery(e.target.value); setAt(0); }}
           onKeyDown={(e) => {

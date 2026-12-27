@@ -5,7 +5,9 @@ import { Flags } from "./Access";
 import { atLeast, useMe, WorkspacePassword } from "./Users";
 import { Icon } from "./icons";
 import { MountDialog } from "./MountDialog";
-import type { Mount, Workspace } from "./types";
+import { OwnLook } from "./LookPlace";
+import { ModelPicker } from "./ModelPicker";
+import type { Model, Mount, PluginList, Usual, Workspace } from "./types";
 import { Dialog, Field, Group, IconButton, type ConfirmRequest } from "./ui";
 
 /** Where a chat is, or where a new one goes. The most exact one counts. */
@@ -41,8 +43,8 @@ export function NameDialog({ title, start = "", action, onSave, onClose }: { tit
 }
 
 /** Everything about one workspace. */
-export function WorkspaceDialog({ workspace, general, onWorkspaces, onConfirm, onRemoved, onClose }: {
-  workspace: Workspace; /** The system prompt of all chats. */ general: string; onWorkspaces: (all: Workspace[]) => void; onConfirm: (request: ConfirmRequest) => void; onRemoved: () => void; onClose: () => void;
+export function WorkspaceDialog({ workspace, general, models, plugins, onLook, onWorkspaces, onConfirm, onRemoved, onClose }: {
+  /** Opens the settings of the look. */ onLook: () => void; models: Model[]; plugins: PluginList | null; workspace: Workspace; /** The system prompt of all chats. */ general: string; onWorkspaces: (all: Workspace[]) => void; onConfirm: (request: ConfirmRequest) => void; onRemoved: () => void; onClose: () => void;
 }) {
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
@@ -50,6 +52,7 @@ export function WorkspaceDialog({ workspace, general, onWorkspaces, onConfirm, o
   const attempt = (method: string, path: string, body?: unknown) =>
     api<{ workspaces: Workspace[] }>(method, path, body).then((r) => { onWorkspaces(r.workspaces); setError(""); return ""; }, (e: Error) => e.message);
   const now = (method: string, path: string, body?: unknown) => void attempt(method, path, body).then(setError);
+  const usual = (defaults: Usual) => now("PATCH", `/workspaces/${workspace.id}`, { defaults });
   return (
     <Dialog title="Workspace" className="workspace-dialog" wide onClose={onClose}>
       {error && <p className="outcome error" role="alert">{error}</p>}
@@ -77,6 +80,20 @@ export function WorkspaceDialog({ workspace, general, onWorkspaces, onConfirm, o
         {workspace.system_prompt === null ? <button type="button" onClick={() => now("PATCH", `/workspaces/${workspace.id}`, { system_prompt: general })}>Give it its own</button> : <>
           <Area aria-label="System prompt of this workspace" rows={6} value={workspace.system_prompt} onSave={(system_prompt) => now("PATCH", `/workspaces/${workspace.id}`, { system_prompt })} />
           <button type="button" className="link" onClick={() => now("PATCH", `/workspaces/${workspace.id}`, { system_prompt: null })}>Use the general one</button></>}
+      </Group>
+      <Group title="Model and presets" icon="box" about="For the chats of this workspace that set nothing themselves, in place of the general ones.">
+        <Field label="Default model"><ModelPicker value={workspace.defaults.model ?? ""} models={models} empty="As in general" onChange={(model) => usual({ ...workspace.defaults, model })} /></Field>
+        {plugins?.plugins.filter((p) => p.enabled).flatMap((p) => p.settings.filter((s) => s.of).map((s) => {
+          const mine = workspace.defaults.plugins?.[p.id] ?? {}, list = ((p.values[s.of!] ?? []) as { id: string; name?: string; [key: string]: unknown }[]).filter((e) => !s.with || e[s.with] === true);
+          return list.length > 0 && <Field key={`${p.id}/${s.key}`} label={`${p.name}: ${s.label.charAt(0).toLowerCase()}${s.label.slice(1)}`}>
+            <select value={list.some((e) => e.id === mine[s.key]) ? mine[s.key] : ""} onChange={(e) => usual({ ...workspace.defaults, plugins: { ...workspace.defaults.plugins, [p.id]: { ...mine, [s.key]: e.target.value } } })}>
+              <option value="">As in general</option>{list.map((e) => <option key={e.id} value={e.id}>{e.name || "Without a name"}</option>)}
+            </select></Field>;
+        }))}
+      </Group>
+      <Group title="Appearance" icon="palette" about="How this workspace looks for you. Others who use it have their own.">
+        <OwnLook />
+        <button type="button" onClick={onLook}>Change the appearance</button>
       </Group>
       {own && <WorkspacePassword workspace={workspace} onSaved={() => now("GET", "/workspaces")} />}
       {workspace.id !== FIRST && own && <footer><button type="button" className="danger" onClick={() => onConfirm({

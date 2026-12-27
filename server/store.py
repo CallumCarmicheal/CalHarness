@@ -62,6 +62,8 @@ def settings_for(c: Conn, chat_id: str) -> dict[str, Any]:
         if place["system_prompt"] is not None:
             settings["system_prompt"] = place["system_prompt"]
             break
+    if chat["usual"].get("model"):
+        settings["default_model"] = chat["usual"]["model"]
     settings = {**settings, **{k: v for k, v in chat["overrides"].items() if k in CHAT_LEVEL}}
     return {**settings, "sampling": {**settings["sampling"], **chat["sampling"]}}
 
@@ -198,7 +200,13 @@ def get_chat(c: Conn, chat_id: str) -> dict[str, Any]:
     row = c.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
     if not row:
         raise NotFound("Chat not found")
-    return _chat(row)
+    return {**_chat(row), "usual": usual_in(c, row["workspace_id"])}
+
+
+def usual_in(c: Conn, workspace: str) -> dict[str, Any]:
+    """What a workspace sets for its chats, see migration 033."""
+    row = c.execute("SELECT defaults FROM workspaces WHERE id = ?", (workspace,)).fetchone()
+    return json.loads(row["defaults"]) if row and row["defaults"] else {}
 
 
 def create_chat(c: Conn, **fields: Any) -> dict[str, Any]:

@@ -1,3 +1,4 @@
+import { LookChip } from "./LookPlace";
 import { copyText } from "./clipboard";
 import { useState } from "react";
 import type { Appearance } from "./appearance";
@@ -11,7 +12,7 @@ export function ShareLook({ look, onChange }: { look: Appearance; onChange: (nex
   const [copied, setCopied] = useState(false);
   const copy = () => void copyText(lookText(look)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => {});
   return (
-    <Group title="Share your look">
+    <Group title="Share your look" action={<LookChip />}>
       <div className="look-buttons">
         <button type="button" onClick={copy}>{copied ? "Copied" : "Copy my look"}</button>
         <button type="button" onClick={() => setPasting(true)}>Paste a look…</button>

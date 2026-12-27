@@ -197,7 +197,7 @@ class Api:
         """What can stand in a system prompt, with the values for this chat, or for one that starts now."""
         id = request.query_params.get("chat")
         chat = await self.db.run(store.get_chat, id) if id else None
-        model = (chat or {}).get("model") or (await self.db.run(store.get_settings))["default_model"] or next((m["id"] for m in self.agent.models.values() if m["loaded"]), "")
+        model = (chat or {}).get("model") or (await self.db.run(lambda c: store.settings_for(c, id) if id else store.get_settings(c)))["default_model"] or next((m["id"] for m in self.agent.models.values() if m["loaded"]), "")
         return JSONResponse(variables.listed(chat, model))
 
     async def about(self, request: Request) -> Response:
@@ -743,6 +743,9 @@ class Api:
         extra = body.get("context")  # Set when a button in a reply was pressed.
         async with self.agent.locks[chat_id]:
             goes_with = any(p["type"] == "made" for p in files)
+            command = body.get("command")
+            if command is not None:
+                return await self._write(chat_id, text, files, text_of(command if isinstance(command, dict) else {}, "plugin"), text_of(command, "command"), who.id)
             if body.get("queue") is True or goes_with:
                 def waits(c):
                     return outbox.state_of(c, files) == "running" or not store.get_chat(c, chat_id)["queue_paused"] and bool(outbox.listed(c, chat_id))
@@ -757,6 +760,20 @@ class Api:
                 return self._compose(c, chat_id, text, files, parent, extra if isinstance(extra, str) else "", store.quote(c, chat_id, body.get("about")), user=who.id)
 
             return await self._begin(await self.db.run(work))
+
+    async def _write(self, chat_id: str, text: str, files: list[dict[str, Any]], plugin: str, command: str, user: str) -> Response:
+        """A message such as “/forge:gen a lighthouse”, which a plugin answers with a block at once. No model is asked."""
+        self.agent.ensure_idle(chat_id)
+
+        def work(c):  # All or nothing: when the plugin cannot do it, there is no message either.
+            reply = self._compose(c, chat_id, text, files, store.get_chat(c, chat_id)["active_leaf_id"], user=user)
+            attached = list(tags.attached([store.get_message(c, reply["parent_id"])]))
+            block = self.plugins.write(c, chat_id, plugin, command, (text.split(None, 1)[1:] or [""])[0], attached)
+            return store.update_message(c, reply["id"], parts=[{"type": "text", "text": block}], status="done")
+
+        message = await self.db.run(work)
+        await self.agent.publish_state(chat_id)
+        return JSONResponse({"chat_id": chat_id, "message_id": message["id"]}, status_code=201)
 
     async def _written(self, body: dict[str, Any], chat_id: str | None = None) -> tuple[str, list[dict[str, Any]]]:
         """The text and files of a message, checked."""
@@ -1063,9 +1080,10 @@ class Api:
         if part and not who.may_use(part["server"]):
             raise users.Forbidden("You may not allow this, because it uses files or programs of this computer. You can only deny it.")
         lasting = given.get("access") if part and (part.get("ask") or {}).get("kind") != "question" else None
-        if (decision in ("always", "always_server") or lasting == "always") and not who.admin:
+        lasting = lasting if isinstance(lasting, list) else [lasting]  # The page sends a list, also for one choice.
+        if (decision in ("always", "always_server") or "always" in lasting) and not who.admin:
             raise users.Forbidden("Only the person who runs CalHarness can allow this in every chat.")
-        if decision == "always_chat" or lasting == "chat":
+        if decision == "always_chat" or "chat" in lasting:
             await self.db.run(lambda c: users.Access(c, who).need("chat", chat_id, users.FULL))
 
     # --- tool servers -----------------------------------------------------

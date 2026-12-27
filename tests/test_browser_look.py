@@ -35,9 +35,13 @@ def open_view(page, name: str):
         page.get_by_role("toolbar", name="Right sidebar").get_by_role("button", name=name, exact=True).click()
 
 
-def settings(page, section: str | None = None):
+def settings(page, section: str | None = None, chats: bool = False):
+    """`chats`: on the side of what chats start with."""
     open_view(page, "Settings")
     dialog = page.get_by_role("dialog", name="Settings")
+    if chats:
+        dialog.get_by_role("radio", name="Chat", exact=True).check()
+        dialog.get_by_role("radio", name="Defaults").check()
     if section:
         dialog.get_by_role("navigation").get_by_role("button", name=section, exact=True).click()
     return dialog
@@ -286,6 +290,7 @@ def test_settings_search_and_scroll_spy(page, client):
     expect(dialog.get_by_role("status")).to_contain_text("No setting matches")
     page.keyboard.press("Escape")
     expect(search).to_have_value("")
+    dialog.get_by_role("radio", name="Chat", exact=True).check()
     dialog.get_by_label("Tool steps per reply").fill("7")
     dialog.get_by_label("Tool steps per reply").press("Enter")
     dialog.get_by_label("Seconds per tool call").fill("0")  # Not allowed, so not sent.
@@ -371,15 +376,15 @@ def test_smart_title_reaches_the_list(page, client):
 def test_settings_of_one_chat(page, client):
     say(page, "hello")
     finished(page, "You said: hello")
-    dialog = settings(page, "Visual replies")
+    dialog = settings(page, "Visual replies", chats=True)
     dialog.get_by_label("Visual replies").select_option("always")
     page.wait_for_timeout(300)
-    page.screenshot(path=SHOTS / "settings-general.png")
+    page.screenshot(path=SHOTS / "settings-defaults.png")
     # The title stays in view while its settings scroll by.
     dialog.locator(".settings-content").evaluate("e => e.scrollBy(0, 260)")
     title = dialog.get_by_role("heading", name="Visual replies").bounding_box()
     assert abs(title["y"] - dialog.locator(".settings-content").bounding_box()["y"]) < 40
-    dialog.get_by_role("radio", name="This chat (1)").check()  # Its model was chosen.
+    dialog.get_by_role("radio", name="Current (1)").check()  # Its model was chosen.
     nav = dialog.get_by_role("navigation")
     expect(nav.get_by_role("button", name="Colours and theme")).to_have_count(0)
     expect(dialog.get_by_label("LM Studio address")).to_have_count(0)
@@ -387,10 +392,10 @@ def test_settings_of_one_chat(page, client):
     expect(box).to_have_value("always")
     box.select_option("off")
     replies = dialog.locator("[data-section='Visual replies']")
-    expect(replies.get_by_text("Only in this chat")).to_contain_text("In general: Always")
+    expect(replies.get_by_text("Only in this chat")).to_contain_text("By default: Always")
     dialog.get_by_label("Tool steps per reply").fill("5")
     page.keyboard.press("Tab")
-    expect(dialog.get_by_text("This chat (3)")).to_be_visible()
+    expect(dialog.get_by_text("Current (3)")).to_be_visible()
     # The list says where they are, and a button goes from one to the next.
     expect(nav.locator(".own-count")).to_have_text(["1", "1", "1"])
     expect(nav.get_by_role("button", name="Limits").locator(".own-count")).to_be_visible()
@@ -402,10 +407,10 @@ def test_settings_of_one_chat(page, client):
         expect(dialog.locator(".found-setting").last).to_be_in_viewport()
     chat = client.call("GET", "/api/chats")[0]
     assert (chat["ui_mode"], chat["overrides"]) == ("off", {"max_steps": 5})
-    dialog.get_by_role("radio", name="All chats").check()
+    dialog.get_by_role("radio", name="Defaults").check()
     expect(dialog.get_by_text("The open chat has its own: Off")).to_be_visible()
-    dialog.get_by_role("radio", name="This chat (3)").check()
-    replies.get_by_role("button", name="Use general").click()
+    dialog.get_by_role("radio", name="Current (3)").check()
+    replies.get_by_role("button", name="Use the default").click()
     expect(dialog.get_by_label("Visual replies")).to_have_value("always")
     dialog.get_by_label("Search settings").fill("steps")
     expect(dialog.get_by_label("Tool steps per reply")).to_be_visible()
@@ -567,6 +572,8 @@ def test_the_sidebar_says_where_you_are(page, client):
     box = view(page, "Appearance")
     nav = box.get_by_role("navigation", name="Sections of this view")
     here, part = nav.get_by_role("button", name="Section:"), nav.locator(".parts [aria-current]")
+    expect(here).to_contain_text("Where it counts")
+    nav.get_by_role("button", name="Next section").click()
     expect(here).to_contain_text("Colours and theme")
     expect(part).to_have_text("Theme")
     nav.get_by_role("button", name="Behind the chat").click()
@@ -582,8 +589,7 @@ def test_the_sidebar_says_where_you_are(page, client):
     # It goes along when the reader scrolls.
     box.locator(".page").hover()
     page.mouse.wheel(0, -20000)
-    expect(here).to_contain_text("Colours and theme")
-    expect(part).to_have_text("Theme")
+    expect(here).to_contain_text("Where it counts")
     expect(nav.get_by_role("button", name="Section before this one")).to_be_disabled()
     page.mouse.wheel(0, 20000)
     expect(nav.get_by_role("button", name="Next section")).to_be_disabled()
@@ -616,10 +622,10 @@ def test_a_chat_is_compared_with_the_prompt_of_its_place(page, client):
     finished(page, "You said: hello")
     client.call("PATCH", f"/api/workspaces/{client.call('GET', '/api/workspaces')['workspaces'][0]['id']}", {"system_prompt": "You are of this place."})
     page.reload()
-    dialog = settings(page, "Model and prompt")
+    dialog = settings(page, "Model and prompt", chats=True)
     names = dialog.get_by_role("navigation").locator("h3").all_inner_texts()
-    assert [n.lower() for n in names[-3:]] == ["appearance", "plugins", "calharness"]
-    dialog.get_by_role("radio", name="This chat").check()
+    assert [n.lower() for n in names] == ["model", "replies", "tools and files"]  # What chats start with, and nothing of the app.
+    dialog.get_by_role("radio", name="Current").check()
     box = dialog.get_by_label("System prompt")
     expect(box).to_have_value("You are of this place.")
     expect(dialog.get_by_text("This is the one of")).to_be_visible()
@@ -659,10 +665,134 @@ def test_what_folds_is_open_for_a_chat(page, client, forge):  # noqa: F811
     expect(width).to_be_visible()
     panel.get_by_role("button", name="Without a preset", expanded=True).click()
     expect(width).to_be_hidden()
-    panel.get_by_role("radio", name="This chat").check()
+    panel.get_by_role("radio", name="Chat", exact=True).check()
     expect(width).to_be_visible()
     expect(panel.get_by_role("navigation").get_by_role("button", name="Presets", exact=True)).to_be_visible()
     expect(panel.get_by_role("navigation").get_by_role("button", name="Quick hires")).to_have_count(0)  # Not there for one chat.
     width.scroll_into_view_if_needed()
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "plugins-chat.png")
+
+
+def test_general_and_chat_settings(page, client):
+    dialog = settings(page, "LM Studio connection")
+    general, chats = dialog.get_by_role("radio", name="General"), dialog.get_by_role("radio", name="Chat", exact=True)
+    nav = dialog.get_by_role("navigation")
+    expect(general).to_be_checked()
+    expect(dialog.get_by_role("radio", name="Defaults")).to_have_count(0)
+    for gone in ("System prompt", "Temperature", "Tool steps per reply", "Suggest follow-up messages"):
+        expect(dialog.get_by_text(gone, exact=True)).to_have_count(0)  # Nothing about chats is in general.
+    for section in ("Model and prompt", "Sampling", "Long chats", "Limits"):
+        expect(nav.get_by_role("button", name=section, exact=True)).to_have_count(0)
+    expect(dialog.get_by_label("Smart chat titles")).to_be_attached()
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "settings-general.png")
+    chats.check()
+    expect(dialog.get_by_role("radio", name="Defaults")).to_be_checked()
+    expect(dialog.get_by_role("radio", name="Current")).to_be_disabled()  # No chat is open.
+    expect(dialog.get_by_label("LM Studio address")).to_have_count(0)
+    expect(dialog.get_by_label("Smart chat titles")).to_have_count(0)
+    expect(nav.get_by_role("button", name="Plugins")).to_have_count(0)
+    dialog.get_by_label("Tool steps per reply").fill("7")
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(400)
+    assert client.call("GET", "/api/settings")["max_steps"] == 7
+    page.screenshot(path=SHOTS / "settings-defaults-alone.png")
+    # Searching looks on both sides.
+    dialog.get_by_label("Search settings").fill("address")
+    expect(dialog.get_by_label("LM Studio address")).to_be_visible()
+    dialog.get_by_label("Search settings").fill("")
+    chats.focus()
+    page.keyboard.press("ArrowLeft")
+    expect(general).to_be_checked()
+    dialog.get_by_label("Search settings").fill("temperature")
+    expect(dialog.get_by_text("Temperature", exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="Close").click()
+    # From the palette it opens on the right side.
+    page.keyboard.press("Control+Shift+P")
+    page.get_by_role("dialog", name="Command palette").get_by_role("combobox").fill("steps per reply")
+    page.get_by_role("option", name="Tool steps per reply").first.click()
+    expect(dialog.get_by_role("radio", name="Defaults")).to_be_checked()
+    expect(dialog.get_by_label("Tool steps per reply")).to_be_in_viewport()
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "settings-sides-phone.png")
+    assert too_wide(page, ".settings-content") == []
+
+
+def test_the_model_of_a_workspace(page, client):
+    page.locator(".workspace-button").click()
+    page.get_by_role("menuitem", name="Mounts and settings").click()
+    box = page.get_by_role("dialog", name="Workspace")
+    box.locator("[data-section='Model and presets'] .model-picker button").first.click()
+    page.get_by_role("option", name="Fake Good").first.click()
+    expect(page.get_by_role("listbox", name="Models")).to_be_hidden()  # It does not open again.
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "workspace-defaults.png")
+    assert client.call("GET", "/api/workspaces")["workspaces"][0]["defaults"] == {"model": "fake-good"}
+    box.get_by_role("button", name="Close").click()
+    expect(page.get_by_role("button", name="Model: Fake Good")).to_be_visible()  # For the next chat.
+    say(page, "hello")
+    finished(page, "You said: hello")
+
+
+def test_a_look_of_its_own_for_a_workspace(page, client):
+    accent = lambda: page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")  # noqa: E731
+
+    def remembers(colour):
+        assert any(colour in (page.evaluate("localStorage.getItem('appearance')") or "") or page.wait_for_timeout(100) for _ in range(50)), colour
+
+    before = {w["id"] for w in client.call("GET", "/api/workspaces")["workspaces"]}
+    red = next(w["id"] for w in client.call("POST", "/api/workspaces", {"name": "Red"}, expect=201)["workspaces"] if w["id"] not in before)
+    client.call("PATCH", "/api/settings", {"appearance": {"accent": "#2255cc", "size": 17}})
+    page.reload()
+    expect(page.locator(".workspace-button")).to_contain_text("Home")
+    remembers("#2255cc")
+    blue = accent()
+    go = lambda name: (page.locator(".workspace-button").click(), page.get_by_role("menuitemradio", name=re.compile(name)).click())  # noqa: E731
+    go("Red")
+    assert accent() == blue
+    dialog = settings(page, "Where it counts")
+    own = dialog.get_by_role("switch", name="Different appearance for this workspace")
+    expect(own).not_to_be_checked()
+    expect(dialog.locator(".look-chip")).to_have_count(0)
+    own.click()
+    expect(own).to_be_checked()
+    assert accent() == blue  # It starts from what there was.
+    expect(dialog.locator(".look-chip").first).to_contain_text("Only Red")
+    dialog.get_by_label("Theme").first.scroll_into_view_if_needed()
+    client.call("PUT", f"/api/workspaces/{red}/look", {"look": {"accent": "#cc2222", "size": 17}})
+    dialog.get_by_role("button", name="Close").click()
+    page.reload()
+    remembers("#cc2222")
+    assert accent() != blue
+    dialog = settings(page, "Where it counts")
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "look-of-workspace.png")
+    dialog.get_by_role("button", name="Close").click()
+    go("Home")
+    remembers("#2255cc")
+    assert accent() == blue
+    # A change here is shared, and leaves the other one alone.
+    dialog = settings(page, "Message display")
+    dialog.get_by_role("radio", name="Dark").check()
+    page.wait_for_timeout(700)
+    looks = {w["name"]: w["look"] for w in client.call("GET", "/api/workspaces")["workspaces"]}
+    assert client.call("GET", "/api/settings")["appearance"]["mode"] == "dark" and looks["Home"] is None and looks["Red"] == {"accent": "#cc2222", "size": 17}
+    dialog.get_by_role("button", name="Close").click()
+    go("Red")
+    dialog = settings(page, "Message display")
+    dialog.get_by_role("radio", name="Light").check()
+    page.wait_for_timeout(700)
+    looks = {w["name"]: w["look"] for w in client.call("GET", "/api/workspaces")["workspaces"]}
+    assert client.call("GET", "/api/settings")["appearance"]["mode"] == "dark" and looks["Red"]["mode"] == "light"
+    # And back to the shared one, from the settings of the workspace.
+    dialog.get_by_role("button", name="Close").click()
+    page.locator(".workspace-button").click()
+    page.get_by_role("menuitem", name="Mounts and settings").click()
+    box = page.get_by_role("dialog", name="Workspace")
+    box.get_by_role("switch", name="Different appearance for this workspace").click()
+    page.get_by_role("button", name="Use the shared look").click()
+    remembers("#2255cc")
+    page.wait_for_timeout(300)
+    assert next(w for w in client.call("GET", "/api/workspaces")["workspaces"] if w["id"] == red)["look"] is None

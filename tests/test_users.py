@@ -592,3 +592,24 @@ def test_reading_as_another_user_changes_nothing(client, tmp_path):
         assert client.http.get(where).status_code < 500, where
         asked += 1
     assert asked > 20 and sorted(set(kept()) ^ set(before)) == []
+
+
+def test_the_look_of_a_workspace_is_each_users_own(client):
+    work, bob = make(client, "workspaces", {"name": "Work"}), visitor(client, "Bob")
+    client.call("PUT", f"/api/workspaces/{work}/look", {"look": {"accent": "#ff0000"}})
+    bob.call("PUT", f"/api/workspaces/{work}/look", {"look": {}}, expect=404)
+    share(client, "workspace", work, bob, "read")
+    assert every(bob)["Work"]["look"] is None and every(client)["Work"]["look"] == {"accent": "#ff0000"}
+    bob.call("PUT", f"/api/workspaces/{work}/look", {"look": {"accent": "#0000ff"}})  # It only changes how it is for them.
+    assert every(client)["Work"]["look"] == {"accent": "#ff0000"} and every(bob)["Work"]["look"] == {"accent": "#0000ff"}
+    for bad in ("red", 5, {"css": "x" * 200_001}):
+        client.call("PUT", f"/api/workspaces/{work}/look", {"look": bad}, expect=400)
+    client.call("PUT", f"/api/workspaces/{work}/look", {"look": None})
+    assert every(client)["Work"]["look"] is None and every(bob)["Work"]["look"]
+    chat = client.new_chat(workspace_id=work)
+    client.send(chat, "hi")
+    client.call("PUT", f"/api/workspaces/{work}/look", {"look": {"accent": "#ff0000", "css": "body{}"}})
+    token = client.call("POST", "/api/links", {"kind": "chat", "target": chat}, expect=201)["token"]
+    assert client.call("GET", f"/api/s/{token}")["copy"]["look"] == {"accent": "#ff0000"}  # As the chat looks there, without their CSS.
+    client.call("DELETE", f"/api/workspaces/{work}")
+    assert "Work" not in every(bob)
