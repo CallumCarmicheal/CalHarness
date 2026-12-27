@@ -660,7 +660,7 @@ def test_pictures_named_in_a_message(page, client, forge_on, forge):
     for _ in range(len(" with the sea")):
         page.keyboard.press("ArrowLeft")
     page.keyboard.type("#nig")
-    choices = page.get_by_role("listbox", name="Pictures in this chat")
+    choices = page.get_by_role("listbox", name="What can be named")
     expect(choices.get_by_role("option")).to_have_count(1)
     page.screenshot(path=SHOTS / "tag-list.png")
     page.keyboard.press("Enter")
@@ -813,6 +813,8 @@ def test_a_preview_goes_on_in_the_large_view(page, client, forge_on, forge):
     assert abs(picture.evaluate(wide) - before) < 40
     expect(box.get_by_role("button", name="Follow up")).to_be_visible()
     # Stopped, it says so and keeps what was there.
+    for i in client.call("GET", "/api/library")["items"]:  # The Forge of the tests makes the same picture again, and one is kept only once.
+        client.call("DELETE", f"/api/library/{i['id']}")
     page.keyboard.press("Escape")
     card.get_by_role("button", name="Generate", exact=True).click()
     card.get_by_role("img", name="How it looks so far").click()
@@ -829,6 +831,19 @@ def test_a_preview_goes_on_in_the_large_view(page, client, forge_on, forge):
     card.get_by_text("Stopped.").scroll_into_view_if_needed()
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "forge-stopped.png")
+    # It can be named, and the Library has it with how it was made.
+    card.get_by_role("button", name="Name it in your message").last.click()
+    expect(page.locator("#composer")).to_have_value(re.compile(r"^#forge:tower-\d+ $"))
+    item = next(i for i in client.call("GET", "/api/library")["items"] if "not finished" in i["path"])
+    page.get_by_role("button", name="Library", exact=True).first.click()
+    page.get_by_role("list", name="Library").get_by_text("Forge").click()
+    page.get_by_role("list", name="Library").get_by_text(item["path"].split("/")[-1]).click()
+    how = page.get_by_role("region", name="How it was made")
+    expect(how).to_contain_text("This picture is not finished. You stopped it")
+    expect(how).to_contain_text("Seed")
+    how.scroll_into_view_if_needed()
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "forge-partial-library.png")
 
 
 def test_phrases_have_colours(page, client, forge_on):

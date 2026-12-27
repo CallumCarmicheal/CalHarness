@@ -31,7 +31,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, chat_tools, context, judge, library, links, lmstudio_chat, mcp_config, media, models, outbox, project, seen, store, tags, temporary, transfer, undo, users, variables, workspaces
+from . import attachments, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, models, outbox, project, seen, store, tags, temporary, transfer, undo, users, variables, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -132,7 +132,7 @@ class Api:
         self.agent = Agent(self.db, self.llm, self.sources, config.media_dir)
         self.describer = Describer(self.agent, config.library_dir, config.media_dir)
         self.llm.before, self.llm.after = self.describer.give_way, self.describer.touch
-        self.outbox = outbox.Outbox(self.agent, lambda c, chat_id, text, files: self._compose(c, chat_id, text, files, store.get_chat(c, chat_id)["active_leaf_id"]))
+        self.outbox = outbox.Outbox(self.agent, lambda c, chat_id, text, files, user: self._compose(c, chat_id, text, files, store.get_chat(c, chat_id)["active_leaf_id"], user=user))
         self.sources.builtin[chat_tools.ID] = chat_tools.ChatTools(self.agent, self.outbox)
         self.agent.queue_of, self.agent.after_reply = outbox.shown, self.outbox.after_reply
         home, lms = config.lm_home, "lms.exe" if sys.platform == "win32" else "lms"
@@ -347,7 +347,7 @@ class Api:
                 if id not in self.agent.runs:
                     await self._end_chat(id)
             async with self.agent.locks[aside["id"]]:
-                await self._begin(await self.db.run(self._compose, aside["id"], text, files, aside["active_leaf_id"]))
+                await self._begin(await self.db.run(self._compose, aside["id"], text, files, aside["active_leaf_id"], user=who.id))
             return JSONResponse(aside, status_code=201)
 
     async def keep_chat(self, request: Request) -> Response:
@@ -653,7 +653,7 @@ class Api:
     async def send(self, request: Request) -> Response:
         """Add a user message below parent_id (default: the current end) and start a reply. With `queue` it may wait for its turn."""
         chat_id, body = request.path_params["id"], await body_of(request)
-        text, files = await self._written(body, chat_id)
+        (text, files), who = await self._written(body, chat_id), users.current()
         extra = body.get("context")  # Set when a button in a reply was pressed.
         async with self.agent.locks[chat_id]:
             goes_with = any(p["type"] == "made" for p in files)
@@ -668,7 +668,7 @@ class Api:
 
             def work(c):
                 parent = body["parent_id"] if "parent_id" in body else store.get_chat(c, chat_id)["active_leaf_id"]
-                return self._compose(c, chat_id, text, files, parent, extra if isinstance(extra, str) else "", store.quote(c, chat_id, body.get("about")))
+                return self._compose(c, chat_id, text, files, parent, extra if isinstance(extra, str) else "", store.quote(c, chat_id, body.get("about")), user=who.id)
 
             return await self._begin(await self.db.run(work))
 
@@ -694,11 +694,11 @@ class Api:
             found = outbox.result(c, ids)
             if not found or store.get_message(c, ids["message"])["chat_id"] != chat_id:
                 raise store.NotFound("This picture is not there any more")
-            return {**ids, "name": found["label"][:200]}
+            return {**ids, "name": found["label"][:200], **({"as_is": True} if found.get("partial") else {})}
 
         return await self.db.run(work)
 
-    def _compose(self, c, chat_id: str, text: str, files: list[dict[str, Any]], parent: str | None, extra: str = "", about: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _compose(self, c, chat_id: str, text: str, files: list[dict[str, Any]], parent: str | None, extra: str = "", about: dict[str, Any] | None = None, *, user: str) -> dict[str, Any]:
         """Saves a message of the user and the empty reply to it."""
         files = [q for p in files if not p.get("ref") for q in (store.attach_extra(c, p["message"], p["extra"]) if p["type"] == "made" else [p])]
         parts = context.turn_context(store.settings_for(c, chat_id), store.path_to(c, parent))
@@ -707,12 +707,13 @@ class Api:
         chat = store.get_chat(c, chat_id)
         if chat["temporary"] == "aside" and parent == chat["starts_after"]:
             parts.append({"type": "context", "text": temporary.NOTE, "quiet": True})
+        files = [*library_tags.parts(c, self.config.library_dir, chat_id, text, user), *files]
         if not chat["temporary"]:
             library.adopt(c, self.config.library_dir, self.config.media_dir, files, chat_id)
             files = library.shortened(c, files, chat_id)
-        user = store.add_message(c, chat_id, parent, "user", [*parts, *tags.parts(c, chat_id, text), *files, *([{"type": "text", "text": text}] if text.strip() else [])])
-        store.auto_title(c, chat_id, text if text.strip() else files[0]["name"] or "Image")
-        return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
+        asked = store.add_message(c, chat_id, parent, "user", [*parts, *tags.parts(c, chat_id, text), *files, *([{"type": "text", "text": text}] if text.strip() else [])])
+        store.auto_title(c, chat_id, tags.readable(text, tags.titles([asked])) if text.strip() else files[0]["name"] or "Image")
+        return store.add_message(c, chat_id, asked["id"], "assistant", [], status="streaming")
 
     # --- the queue --------------------------------------------------------
 
@@ -766,22 +767,38 @@ class Api:
             def work(c):
                 message = store.get_message(c, message_id)
                 parent = message["parent_id"] if message["role"] == "assistant" else message["id"]
+                if not parent or store.get_message(c, parent)["role"] != "user":
+                    raise store.Invalid("The message this one answered was deleted, so there is nothing to answer again. Write a new message instead.")
                 return store.add_message(c, chat_id, parent, "assistant", [], status="streaming", model=body.get("model"))
 
             return await self._begin(await self.db.run(work))
+
+    def _retagged(self, c, chat_id: str, message: dict[str, Any], parts: list[dict[str, Any]], user: str) -> list[dict[str, Any]]:
+        """After an edit, what the text names now goes with it. What it named before stays as it was sent."""
+        text = "\n".join(p["text"] for p in parts if p["type"] == "text")
+        if message["role"] != "user" or text == "\n".join(p["text"] for p in message["parts"] if p["type"] == "text"):
+            return parts
+        tag_of = lambda p: p.get("tag") if p["type"] == "context" else p.get("named")  # noqa: E731
+        now = {f"{m[1]}:{m[2]}" for m in tags.TAG.finditer(text) if m[1] in tags.LIBRARY}
+        kept = [p for p in parts if str(tag_of(p)).split(":")[0] not in tags.LIBRARY or tag_of(p) in now]
+        had = {tag_of(p) for p in kept}
+        new = [p for p in library_tags.parts(c, self.config.library_dir, chat_id, text, user) if tag_of(p) not in had]
+        if not store.get_chat(c, chat_id)["temporary"]:
+            new = library.shortened(c, new, chat_id)
+        return [*new, *kept]
 
     async def edit(self, request: Request) -> Response:
         message_id, body = request.path_params["id"], await body_of(request)
         texts, regenerate = body.get("texts"), bool(body.get("regenerate"))
         if not isinstance(texts, dict):
             raise HTTPException(400, "texts is required")
-        chat_id = await self._chat_of(message_id)
+        chat_id, who = await self._chat_of(message_id), users.current()
         async with self.agent.locks[chat_id], self.tidy(chat_id):
             self.agent.ensure_idle(chat_id)
 
             def work(c):
                 message = store.get_message(c, message_id)
-                parts = store.edit_texts(message, texts)
+                parts = self._retagged(c, chat_id, message, store.edit_texts(message, texts), who.id)
                 if not regenerate:
                     # Undoing an earlier Continue would silently drop this edit.
                     store.update_message(c, message_id, parts=parts, undo=None, suggestions=None, recap=None)
@@ -934,7 +951,7 @@ class Api:
         async with self.agent.locks[chat_id]:
             self.agent.ensure_idle(chat_id)
             async with self.tidy(chat_id):
-                await self.db.run(store.delete_message, message_id)
+                await self.db.run(store.delete_message, message_id, request.query_params.get("below") == "1")
         await self.agent.publish_state(chat_id)
         return JSONResponse({"ok": True})
 
@@ -1413,6 +1430,9 @@ def first_library(c, config: Config) -> None:
     if not store.get_value(c, "library_made"):  # The same for pictures from before they were filed.
         library.file_all_made(c, config.library_dir, config.media_dir)
         store.put_value(c, "library_made", True)
+    if not store.get_value(c, "library_facts"):  # And how they were made.
+        library.note_facts(c)
+        store.put_value(c, "library_facts", True)
 
 
 def create_app(config: Config) -> Starlette:

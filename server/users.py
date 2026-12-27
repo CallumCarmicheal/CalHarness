@@ -331,7 +331,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/api/plugins"): "user", ("POST", "/api/plugins/reload"): "admin", ("PATCH", "/api/plugins/{id}"): "admin", ("GET", "/api/plugins/{id}/ui/{file}"): "user",
     ("GET", "/api/plugins/{id}/choices"): "admin", ("POST", "/api/plugins/{id}/read"): "admin", ("GET", f"{_M}/progress"): ("message", READ),
     **{(m, p): "library" for m, p in (
-        ("GET", "/api/library"), ("POST", "/api/library"), ("GET", "/api/library/search"), ("POST", "/api/library/restore"), ("POST", "/api/library/remove"),
+        ("GET", "/api/library"), ("POST", "/api/library"), ("GET", "/api/library/names"), ("GET", "/api/library/search"), ("POST", "/api/library/restore"), ("POST", "/api/library/remove"),
         ("POST", "/api/library/folders"), ("PATCH", "/api/library/folders"), ("DELETE", "/api/library/folders"), ("PUT", "/api/library/knowledge"), ("POST", "/api/library/knowledge/suggest"), ("PUT", "/api/library/order"), ("POST", "/api/library/move"),
         ("GET", "/api/library/describing"), ("POST", "/api/library/{id}/describe"),
         ("GET", "/api/library/{id}"), ("PATCH", "/api/library/{id}"), ("DELETE", "/api/library/{id}"), ("POST", "/api/library/{id}/attach"), ("GET", "/api/library/{id}/file"))},
@@ -489,7 +489,7 @@ class Users:
     async def new_here(self) -> bool:
         """Nothing was set or written yet, so the page starts with the welcome."""
         if self.fresh:
-            self.fresh = await self.db.run(lambda c: not c.execute("SELECT 1 FROM settings WHERE key NOT IN ('library_filled', 'library_made') AND key NOT LIKE 'server_known:%' UNION ALL SELECT 1 FROM chats LIMIT 1").fetchone())
+            self.fresh = await self.db.run(lambda c: not c.execute("SELECT 1 FROM settings WHERE key NOT IN ('library_filled', 'library_made', 'library_facts') AND key NOT LIKE 'server_known:%' UNION ALL SELECT 1 FROM chats LIMIT 1").fetchone())
         return self.fresh
 
     @property

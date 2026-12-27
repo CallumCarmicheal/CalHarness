@@ -375,8 +375,8 @@ async def drop(url: str, task: str) -> None:
             await asyncio.sleep(0.5)
 
 
-async def watch(job: Job, url: str, task: str) -> None:
-    """Tells how far Forge is, with its preview if it makes one."""
+async def watch(job: Job, url: str, task: str, shown: list[bool]) -> None:
+    """Tells how far Forge is, with its preview if it makes one. `shown` is no longer empty once there was one."""
     seen = -1
     async with client_for(10) as client:
         while True:
@@ -392,6 +392,8 @@ async def watch(job: Job, url: str, task: str) -> None:
                 picture, left = now.get("live_preview"), now.get("eta")
                 seen = now.get("id_live_preview") if isinstance(now.get("id_live_preview"), int) else seen
                 fine = isinstance(picture, str) and picture.startswith("data:image/") and len(picture) < PREVIEW_LIMIT
+                if fine:
+                    shown[:] = [True]
                 job.tell(share=now.get("progress"), picture=picture if fine else None, note=f"about {math.ceil(left)} s left" if isinstance(left, (int, float)) and left >= 1 else "")
 
 
@@ -404,6 +406,14 @@ def facts(info: str | None) -> dict[str, str | int | float]:
     known = {"sd_model_name": "Model", "seed": "Seed", "steps": "Steps", "cfg_scale": "CFG scale", "sampler_name": "Sampler"}
     out = {name: used[key] for key, name in known.items() if isinstance(used.get(key), (str, int, float))}
     return {**out, "Size": f"{used['width']} × {used['height']}"} if used.get("width") and used.get("height") else out
+
+
+def asked_for(body: dict, preset: dict) -> dict[str, str | int | float]:
+    """The same as far as it is known before Forge has answered."""
+    known = {"seed": "Seed", "steps": "Steps", "cfg_scale": "CFG scale", "sampler_name": "Sampler"}
+    model = (body.get("override_settings") or {}).get("sd_model_checkpoint")
+    out = {**({"Preset": preset["name"]} if preset.get("name") else {}), **({"Model": PureWindowsPath(model.split(" [")[0]).stem} if model else {}), **{name: body[key] for key, name in known.items() if isinstance(body.get(key), (str, int, float)) and body[key] != -1}}
+    return {**out, "Size": f"{body['width']} × {body['height']}"} if body.get("width") and body.get("height") else out
 
 
 def picked(found: dict) -> tuple[list[str], list[int], str | None]:
@@ -428,7 +438,9 @@ def size_of(body: dict) -> str:
 async def run(job: Job) -> Result:
     job.saved = job.saved or prepare(job)
     url, body, preset, task = address(job.settings), copy.deepcopy(job.saved["body"]), job.saved["preset"], f"task(calharness-{uuid.uuid4().hex[:12]})"
-    watcher = asyncio.create_task(watch(job, url, task))
+    shown: list[bool] = []
+    job.tell(data=asked_for(body, preset))  # Kept with what there is of the picture, should it be stopped or fail.
+    watcher = asyncio.create_task(watch(job, url, task, shown))
 
     async def make() -> tuple[str, httpx2.Response]:
         # Forge works through waiting requests one after another, so this can take as long as its queue.
@@ -463,8 +475,10 @@ async def run(job: Job) -> Result:
     sent, seeds, grid = picked(found)
     images = [base64.b64decode(i.split(",", 1)[-1]) for i in sent]
     if job.stopping.is_set():
-        images = images[:-body.get("batch_size", 1)]  # The last one is not finished.
+        last, images = sent[-1:], images[:-body.get("batch_size", 1)]  # The last one is not finished.
         if not images:
+            if last and shown:  # Larger and clearer than the preview.
+                job.tell(picture=f"data:image/png;base64,{last[0].split(',', 1)[-1]}")
             raise Stopped()
         note = "Stopped before the rest was made."
     if not images:

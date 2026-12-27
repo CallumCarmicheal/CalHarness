@@ -21,7 +21,7 @@ from .db import Database, look_in_memory
 from .judge import GIVE_UP, Judge, Verdict, case, needs_user, said_by_user, shown
 from .library_tools import ID as LIBRARY
 from .llm import LLMError, LMStudio
-from .prompt import LoadImage, assistant_messages, build_messages, no_images, sampling_params
+from .prompt import LoadImage, assistant_messages, build_messages, in_turns, no_images, sampling_params
 from .sources import Sources
 from .tools import Options, Source, Toolbox, ToolError, cut, parse_args
 
@@ -106,8 +106,8 @@ class Request:
         """These messages of the path as they are sent, behind the notes."""
         path = self.path[start:end]
         if notes and (lead := self.lead(start)):
-            first = path[0] if path else {"role": "user", "parts": []}
-            path = [{**first, "parts": [*lead, *first["parts"]]}, *path[1:]]
+            first, rest = (path[0], path[1:]) if path and path[0]["role"] == "user" else ({"role": "user", "parts": []}, path)
+            path = [{**first, "parts": [*lead, *first["parts"]]}, *rest]
         return build_messages(path, self.system, self.settings["turn_context"], load, self.settings["send_thoughts"] == "all")
 
     def tokens(self, start: int, end: int, parts: list[dict[str, Any]] = (), notes: bool = True) -> float:
@@ -865,8 +865,7 @@ class Agent:
     async def _try_continue(self, run: Run, message: dict, method: str, undo: dict) -> dict[str, Any] | None:
         """Returns the outcome, or None when this method did not produce a continuation."""
         request = await self._context(run, message)
-        history = request.history + await asyncio.to_thread(
-            build_messages, [message], "", True, self.loader(request))
+        history = in_turns(request.history + await asyncio.to_thread(assistant_messages, message["parts"], self.loader(request)))
         if method == "instruction":
             history.append({"role": "user", "content": instruction(message["parts"][-1]["text"])})
         old = message["parts"][-1]["text"]

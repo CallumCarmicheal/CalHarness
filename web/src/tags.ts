@@ -1,14 +1,16 @@
 import { createContext } from "react";
+import type { IconName } from "./icons";
+import { findNamed, type Named } from "./named";
 import type { Extra, MadePart, Message } from "./types";
 
 /** `#forge:fox-snow-2`, a picture in this chat by its id. The same rule as in server/tags.py. */
 export const TAG = /(?<![\w/#&])#([a-z][\w-]*):([\p{L}\p{N}][\p{L}\p{N}_-]*)(?:\.(\d{1,3})(?!\w))?/gu;
 
 /** Something a plugin made in this chat, or still makes. */
-export type Made = { message: string; extra: string; tag: string; label: string; status: Extra["status"]; images: string[]; numbers?: number[] };
+export type Made = { message: string; extra: string; tag: string; label: string; status: Extra["status"]; /** Only how far it got. */ partial?: boolean; images: string[]; numbers?: number[] };
 
 export const madeIn = (messages: Message[]): Made[] =>
-  messages.flatMap((m) => (m.extras ?? []).flatMap((e) => (e.tag && (e.images.length || e.status === "running") ? [{ message: m.id, extra: e.id, tag: e.tag, label: e.label, status: e.status, images: e.images, numbers: e.numbers }] : [])));
+  messages.flatMap((m) => (m.extras ?? []).flatMap((e) => (e.tag && (e.images.length || e.status === "running") ? [{ message: m.id, extra: e.id, tag: e.tag, label: e.label, status: e.status, ...(e.partial ? { partial: true } : {}), images: e.images, numbers: e.numbers }] : [])));
 
 export const MadeContext = createContext<{ all: Made[]; go: (made: Made) => void }>({ all: [], go: () => {} });
 
@@ -21,32 +23,51 @@ export function findMade(all: Made[], id: string): Made | undefined {
   return one ? { ...made, images: [one] } : undefined;
 }
 
-/** A text in pieces: those with `made` are tags of something there is. */
-export function cutTags(text: string, all: Made[]): { text: string; at: number; made?: Made }[] {
-  const out: { text: string; at: number; made?: Made }[] = [];
-  let from = 0;
+/** A text in pieces: those with `made` or `item` are tags of something there is. */
+export type Piece = { text: string; at: number; made?: Made; item?: Named };
+export function cutTags(text: string, all: Made[], named: Named[] = []): Piece[] {
+  const tags: Piece[] = findNamed(text, named).map(({ at, text, item }) => ({ at, text, item }));
   for (const m of text.matchAll(TAG)) {
     const made = findMade(all, m[0].slice(1));
-    if (!made) continue;
-    if (m.index > from) out.push({ text: text.slice(from, m.index), at: from });
-    out.push({ text: m[0], at: m.index, made });
-    from = m.index + m[0].length;
+    if (made) tags.push({ text: m[0], at: m.index, made });
+  }
+  const out: Piece[] = [];
+  let from = 0;
+  for (const tag of tags.sort((a, b) => a.at - b.at)) {
+    if (tag.at < from) continue;
+    if (tag.at > from) out.push({ text: text.slice(from, tag.at), at: from });
+    out.push(tag);
+    from = tag.at + tag.text.length;
   }
   if (from < text.length || !out.length) out.push({ text: text.slice(from), at: from });
   return out;
 }
 
+/** Something to choose from the list below a `#`. */
+export type Choice = { key: string; tag: string; label: string; note: string; image: string | null; icon: IconName };
+const KINDS: Record<string, "lib" | "kb"> = { lib: "lib", library: "lib", kb: "kb", knowledge: "kb" };
+
 /** The tag that is being written before the cursor, and what fits it, newest first. */
-export function readTag(text: string, cursor: number, all: Made[]): { from: number; items: Made[] } | null {
-  const word = text.slice(0, cursor).match(/(?:^|[\s([“"'])#([\p{L}\p{N}_:.-]*)$/u);
-  if (!word || /^[\p{L}\p{N}_:.-]/u.test(text.slice(cursor))) return null;
+export function readTag(text: string, cursor: number, all: Made[], named: Named[] = []): { from: number; items: Choice[] } | null {
+  const word = text.slice(0, cursor).match(/(?:^|[\s([“"'])#([\p{L}\p{N}_:./-]*)$/u);
+  if (!word || /^[\p{L}\p{N}_:./-]/u.test(text.slice(cursor))) return null;
   const wanted = word[1].toLowerCase(), from = cursor - word[1].length - 1;
   const [prefix, rest] = wanted.includes(":") ? [wanted.slice(0, wanted.indexOf(":")), wanted.slice(wanted.indexOf(":") + 1)] : ["", wanted];
-  const items = all.filter((m) => {
+  const made = KINDS[prefix] ? [] : all.filter((m) => {
     const [kind, name] = m.tag.split(":");
     if (prefix) return kind === prefix && (name.includes(rest) || m.label.toLowerCase().includes(rest)) && name !== rest;
     return !rest || kind.startsWith(rest) || name.includes(rest) || m.label.toLowerCase().includes(rest);
-  }).reverse().slice(0, 12);
+  }).reverse().slice(0, prefix ? 12 : 8);
+  // "#12" is a number far more often than a file.
+  const mine = prefix ? KINDS[prefix] : /^\d+$/.test(rest) ? undefined : "any";
+  const starts = (i: Named) => Number(i.name.toLowerCase().startsWith(rest));
+  const shown = new Set<string | null>(made.flatMap((m) => m.images)); // Its file in the Library is the same picture.
+  const files = !mine ? [] : named.filter((i) => !(i.url && shown.has(i.url)) && (mine !== "kb" || i.base) && (!rest || i.path.toLowerCase().includes(rest) || (!prefix && ["lib", "kb"].some((k) => k.startsWith(rest) && (k === "lib" || i.base)))) && i.name.toLowerCase() !== rest)
+    .sort((a, b) => starts(b) - starts(a) || (mine === "kb" ? Number(b.kind === "folder") - Number(a.kind === "folder") : 0) || b.updated_at - a.updated_at);
+  const items: Choice[] = [
+    ...made.map((m) => ({ key: m.extra, tag: m.tag, label: m.label, note: `${m.partial ? "Not finished · " : ""}#${m.tag}`, image: m.images[0] ?? null, icon: "picture" as const })),
+    ...files.slice(0, 12 - made.length).map((i) => ({ key: i.id, tag: `${KINDS[prefix] ?? (i.base ? "kb" : "lib")}:${i.name}`, label: i.name, note: i.base ? (i.kind === "folder" ? "Knowledge Base" : "In a Knowledge Base") : i.kind === "folder" ? "Folder" : i.path.split("/").slice(0, -1).join("/") || "Library", image: i.url, icon: (i.kind === "folder" ? (i.base ? "book" : "folder") : i.kind === "image" ? "picture" : "text") as IconName })),
+  ];
   return items.length ? { from, items } : null;
 }
 

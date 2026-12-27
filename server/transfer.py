@@ -53,7 +53,7 @@ def _pictures(parts: list[dict]) -> list[str]:
 
 
 def _extras(m: dict) -> list[dict]:
-    return [{k: e[k] for k in ("title", "label", "note", "images", "data", "seconds", "shared", "tag", "numbers") if k in e} for e in m["extras"] or [] if e["status"] == "done"]
+    return [{k: e[k] for k in ("title", "label", "note", "images", "data", "seconds", "shared", "tag", "numbers", "partial", "stopped") if k in e} for e in m["extras"] or [] if tags.usable(e)]
 
 
 def _read_extras(given: Any, folder: Path) -> list[dict] | None:
@@ -64,6 +64,7 @@ def _read_extras(given: Any, folder: Path) -> list[dict] | None:
                 "id": store.new_id(), "plugin": "", "status": "done", "title": _text(e.get("title"), 100) or "", "label": _text(e.get("label"), 100) or "",
                 "note": _text(e.get("note")) or "", "started": 0, "shared": e.get("shared") is not False,
                 "data": {k[:60]: v for k, v in list(e["data"].items())[:30] if type(v) in (int, float) or isinstance(v, str) and len(v) <= 500} if isinstance(e.get("data"), dict) else {},
+                **{k: True for k in ("partial", "stopped") if e.get(k) is True},
                 **({"tag": e["tag"]} if isinstance(e.get("tag"), str) and tags.TAG.fullmatch(f"#{e['tag']}") else {}),
                 "seconds": e["seconds"] if type(e.get("seconds")) in (int, float) else None,
                 "images": (images := [u for u in e["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))]),
@@ -109,12 +110,12 @@ def fenced(text: str, label: str = "") -> str:
 
 def to_markdown(chat: dict, path: list[dict], scrub: Scrub) -> str:
     """The version of the chat that is on screen, without reasoning."""
-    out = [f"# {chat['title']}"]
+    out, names = [f"# {chat['title']}"], tags.titles(path)
     for m in path:
         out.append("## You" if m["role"] == "user" else f"## {m['model'] or 'Assistant'}")
         for p in m["parts"]:
             if p["type"] == "text" and p["text"].strip():
-                out.append(p["text"].strip())
+                out.append(tags.readable(p["text"].strip(), names))
             elif p["type"] == "image":
                 out.append(f"*Image: {p.get('name') or 'unnamed'}*")
             elif p["type"] == "file":
@@ -169,9 +170,15 @@ def _about(about: Any) -> dict[str, Any]:
     return {"about": {"message": about["message"][:64], "title": about["title"][:200], "text": about["text"][:400], **({"card": about["card"][:300]} if isinstance(about.get("card"), str) else {})}}
 
 
+def _library_tag(tag: Any) -> bool:
+    return isinstance(tag, str) and len(tag) < 80 and tag.startswith(("lib:", "kb:")) and bool(tags.TAG.fullmatch(f"#{tag}"))
+
+
 def _named(p: dict[str, Any], folder: Path) -> dict[str, Any]:
     """The pictures a message names, as far as they came along."""
     images, ids = p.get("images"), p.get("ids")
+    if _library_tag(tag := p.get("tag")) and isinstance(p.get("about"), dict):
+        return {"tag": tag}
     if not isinstance(p.get("tag"), str) or not isinstance(p.get("about"), dict) or not isinstance(images, list) or not isinstance(ids, list):
         return {}
     kept = []
@@ -195,11 +202,11 @@ def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
         return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}), **{k: True for k in ("quiet", "gone") if p.get(k) is True}, **_about(p.get("about")), **_named(p, folder)}
     if role == "user" and kind == "image":
         try:
-            return attachments.clean(folder, p)
+            return {**attachments.clean(folder, p), **({"named": p["named"]} if _library_tag(p.get("named")) else {})}
         except attachments.Rejected:
             return {"type": "text", "text": f"[Image missing from the file: {_text(p.get('name'), 200) or 'unnamed'}]"}
     if role == "user" and kind == "file":
-        return attachments.clean(folder, p)
+        return {**attachments.clean(folder, p), **({"named": p["named"]} if _library_tag(p.get("named")) else {})}
     raise BadFile("This file holds a kind of message this version does not know.")
 
 

@@ -135,7 +135,10 @@
 - [x] A custom hires fix at an image prompt, and qualities that show the size they make (26 Dec 2026).
 - [x] Lists of our own for checkpoints, VAE, upscalers, samplers, schedule types and detectors in the settings of plugins, with search, folders and "Look again" (27 Dec 2026).
 - [x] A slash and a word is never sent to the model by accident. `/auto` and `/pin` say what they did.
-- [x] A picture that was stopped keeps its last preview, only to look at (27 Dec 2026).
+- [x] A picture that was stopped or failed keeps how far it got (27 Dec 2026): in the Library, marked as not finished, and with a `#forge:` name. The model is told that it is not finished.
+- [x] Generated pictures in the Library have their prompt, seed and other details beside them (27 Dec 2026).
+- [x] Deleting a message takes only that one. A switch in the dialog, off at first, also deletes its other versions and everything after them, and asks once more (27 Dec 2026).
+- [x] Files, folders and Knowledge Bases can be dragged from the Library into the message, or named with `#`. The name follows when they are renamed or moved (27 Dec 2026).
 - [x] A preview opened over the whole window follows Forge until the finished picture, and small pictures can be scaled to the screen (27 Dec 2026).
 - [x] Pictures that were opened on a folded prompt card stay open when the card unfolds (27 Dec 2026).
 - [x] Colours in an image prompt: word by word, whole phrases, green, or none (a setting of Forge, 27 Dec 2026). More words are known.

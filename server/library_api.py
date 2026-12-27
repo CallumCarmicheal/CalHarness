@@ -13,7 +13,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import attachments, describing, knowledge, library, media, store, users
+from . import attachments, describing, knowledge, library, library_tags, media, store, users
 from .config import Config
 from .db import Database
 
@@ -38,9 +38,14 @@ class LibraryApi:
 
     async def all(self, request: Request) -> Response:
         def read(c):
-            return {"items": self._titles(c, library.listed(c)), "deleted": self._titles(c, library.listed(c, deleted=True)), "folders": library.folders(c), "knowledge": knowledge.bases(c)}
+            items = [{**i, "made": {"partial": True} if (i["made"] or {}).get("partial") else None} for i in library.listed(c)]  # The rest is on its own page.
+            return {"items": self._titles(c, items), "deleted": self._titles(c, library.listed(c, deleted=True)), "folders": library.folders(c), "knowledge": knowledge.bases(c)}
 
         return JSONResponse(await self._on(request, read))
+
+    async def names(self, request: Request) -> Response:
+        """What can be named in a message, with the id it is kept by."""
+        return JSONResponse(await self._on(request, library_tags.names))
 
     async def find(self, request: Request) -> Response:
         words = request.query_params.get("q", "")[:200].strip()
@@ -198,6 +203,7 @@ class LibraryApi:
         return [
             Route("/api/library", self.all),
             Route("/api/library", self.add, methods=["POST"]),
+            Route("/api/library/names", self.names),
             Route("/api/library/search", self.find),
             Route("/api/library/restore", self.restore, methods=["POST"]),
             Route("/api/library/remove", self.remove, methods=["POST"]),

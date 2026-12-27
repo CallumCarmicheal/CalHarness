@@ -5,7 +5,7 @@ A plugin puts buttons on code blocks with a certain label, and can tell the mode
 Start labels with the name of your plugin, so that two plugins for the same kind of work can be on together.
 
 Your own plugins go in `data/plugins/<id>/` (the Plugins view shows the full path); bundled ones are in `plugins/`. The id is the folder's name:
-lower-case letters, digits, `-` and `_`. After adding or changing one, press "Look for plugins again".
+lower-case letters, digits, `-` and `_`, but not `lib` or `kb`. After adding or changing one, press "Look for plugins again".
 
 **A plugin is Python that runs inside the server with your rights.** It is not sandboxed. Nothing is imported until you
 turn the plugin on, and the app never downloads plugins.
@@ -151,6 +151,7 @@ async def run(job: Job) -> Result:
 - What runs has a "Stop". It cuts `run` off. If there is something to tell the program first, write `"stop": true` in plugin.json: then only `job.stopping` is set, an `asyncio.Event`, and `run` ends itself, by
   raising `Stopped` or with what is finished.
 - `job.tell(share=0.4, note="about 12 s left", picture="data:image/jpeg;base64,…")` says how far a long job is. All three are optional. It is kept in memory only.
+  But if the job is stopped or fails, the last `picture` stays as one that is not finished. `job.tell(data={"Seed": 42})` gives it its facts, so say them at the start.
 - Raise `PluginError` for problems worth reading. Other errors are logged and shown as a general failure.
 - `run` must be async. Use `asyncio.to_thread` for slow blocking work, or the whole server waits. A job may take an hour.
 

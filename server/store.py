@@ -379,7 +379,7 @@ def put_extra(c: Conn, message_id: str, extra: dict[str, Any]) -> str:
 def attach_extra(c: Conn, message_id: str, extra_id: str) -> list[dict[str, Any]]:
     """The pictures a plugin made, as parts of a message of the user. The first one says how they were made."""
     try:
-        extra = next((e for e in get_message(c, message_id)["extras"] or [] if e["id"] == extra_id and e["status"] == "done" and e["images"]), None)
+        extra = next((e for e in get_message(c, message_id)["extras"] or [] if e["id"] == extra_id and tags.usable(e) and e["images"]), None)
     except NotFound:
         extra = None
     if not extra:
@@ -391,7 +391,7 @@ def attach_extra(c: Conn, message_id: str, extra_id: str) -> list[dict[str, Any]
 
 def share_extra(c: Conn, message_id: str, extra_id: str, shared: bool) -> None:
     """Whether the model gets to see what a plugin made."""
-    extra = next((e for e in get_message(c, message_id)["extras"] or [] if e["id"] == extra_id and e["status"] == "done"), None)
+    extra = next((e for e in get_message(c, message_id)["extras"] or [] if e["id"] == extra_id and tags.usable(e)), None)
     if not extra:
         raise NotFound("This result is not there")
     put_extra(c, message_id, {**extra, "shared": shared})
@@ -400,7 +400,7 @@ def share_extra(c: Conn, message_id: str, extra_id: str, shared: bool) -> None:
 def drop_extra(c: Conn, message_id: str, extra_id: str) -> None:
     """Takes away what went wrong. What was made stays."""
     extras = get_message(c, message_id)["extras"] or []
-    if not any(e["id"] == extra_id and e["status"] == "error" for e in extras):
+    if not any(e["id"] == extra_id and e["status"] == "error" and not e.get("partial") for e in extras):
         raise NotFound("There is no failed result to take away")
     update_message(c, message_id, extras=[e for e in extras if e["id"] != extra_id] or None)
 
@@ -409,7 +409,7 @@ def drop_pictures(c: Conn, message_id: str, extra_id: str, name: str = "") -> se
     """Deletes a picture that a plugin made, or all from one start: from its reply, and from every message of this chat it went with.
     Returns the addresses, for the Library and the files."""
     message = get_message(c, message_id)
-    extra = next((e for e in message["extras"] or [] if e["id"] == extra_id and e["status"] == "done"), None)
+    extra = next((e for e in message["extras"] or [] if e["id"] == extra_id and tags.usable(e)), None)
     gone = {u for u in extra["images"] if not name or u == f"/api/media/{name}"} if extra else set()
     if not gone:
         raise NotFound("This picture is not there any more")
@@ -537,7 +537,7 @@ def quote(c: Conn, chat_id: str, about: Any) -> dict[str, str] | None:
     message = get_message(c, given["message"])
     if message["chat_id"] != chat_id:
         raise Invalid("What the message is about belongs to another chat")
-    made = [url for e in message["extras"] or [] if given.get("source") and e.get("source") == given["source"] and e["status"] == "done" for url in e["images"]]
+    made = [url for e in message["extras"] or [] if given.get("source") and e.get("source") == given["source"] and tags.usable(e) for url in e["images"]]
     return {"text": "", **given, **({"image": made[-1]} if made else {})}
 
 
@@ -607,18 +607,43 @@ def _edit_args(part: dict[str, Any], text: str) -> None:
     part.pop("raw", None)
 
 
-def delete_message(c: Conn, message_id: str) -> str:
-    """Delete a message and everything below it. Returns the chat id."""
+def _lift(c: Conn, message: dict[str, Any]) -> bool:
+    """Hangs what is below a message onto the one above it, with all versions. False when nothing is below."""
+    id, parent_id = message["id"], message["parent_id"]
+    below = [r["id"] for r in c.execute("SELECT id FROM messages WHERE parent_id = ? ORDER BY (id = (SELECT selected_child_id FROM messages WHERE id = ?)) DESC, seq DESC", (id, id))]
+    if not below:
+        return False
+    alone = c.execute("SELECT COUNT(*) FROM messages WHERE chat_id = ? AND parent_id IS ?", (message["chat_id"], parent_id)).fetchone()[0] == 1
+    if message["compact"] and alone:  # The notes stand for what is before, so the reply before this one keeps them. Other versions never had them.
+        above = next((m for m in reversed(path_to(c, parent_id)) if m["role"] == "assistant"), None)
+        if above and not above["compact"]:
+            update_message(c, above["id"], compact=message["compact"])
+    c.execute("UPDATE messages SET parent_id = ? WHERE parent_id = ?", (parent_id, id))
+    c.execute("UPDATE messages SET selected_child_id = ? WHERE id = ? AND selected_child_id = ?", (below[0], parent_id, id))
+    if get_chat(c, message["chat_id"]).get("starts_after") == id:  # Only chats that are not saved have this.
+        c.execute("UPDATE chats SET starts_after = ? WHERE id = ?", (parent_id, message["chat_id"]))
+    return True
+
+
+def delete_message(c: Conn, message_id: str, below: bool = False) -> str:
+    """Delete a message, or with `below` all its versions and everything after them. Returns the chat id."""
     message = get_message(c, message_id)
     chat_id, parent_id = message["chat_id"], message["parent_id"]
+    if not below and _lift(c, message):
+        leaf = get_chat(c, chat_id)["active_leaf_id"]
+        c.execute("DELETE FROM messages WHERE id = ?", (message_id,))
+        set_active_leaf(c, chat_id, leaf)
+        touch_chat(c, chat_id)
+        return chat_id
     active = [m["id"] for m in path_to(c, get_chat(c, chat_id)["active_leaf_id"])]
     c.execute(
         """WITH RECURSIVE down(id) AS (
-               SELECT ? UNION ALL SELECT m.id FROM messages m JOIN down ON m.parent_id = down.id
+               SELECT id FROM messages WHERE id = ?1 OR (?2 AND chat_id = ?3 AND parent_id IS ?4)
+               UNION ALL SELECT m.id FROM messages m JOIN down ON m.parent_id = down.id
            ) DELETE FROM messages WHERE id IN (SELECT id FROM down)""",
-        (message_id,),
+        (message_id, below, chat_id, parent_id),
     )
-    if message_id in active:
+    if not active or not c.execute("SELECT 1 FROM messages WHERE id = ?", (active[-1],)).fetchone():
         # Fall back to the nearest remaining version, otherwise to the message above.
         sibling = c.execute(
             "SELECT id FROM messages WHERE chat_id = ? AND parent_id IS ? ORDER BY ABS(seq - ?) LIMIT 1",
@@ -646,7 +671,7 @@ def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title
     for old in path:
         status = "stopped" if old["status"] == "streaming" else old["status"]
         copy = add_message(c, chat["id"], parent, old["role"], relinked(settle(old["parts"]), ids), status=status, model=old["model"])
-        update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"], extras=[e for e in old["extras"] or [] if e["status"] == "done"] or None, compact=old["compact"], pinned=old["pinned"])
+        update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"], extras=[e for e in old["extras"] or [] if tags.usable(e)] or None, compact=old["compact"], pinned=old["pinned"])
         parent = ids[old["id"]] = copy["id"]
     project.copy(c, source["id"], chat["id"], next((m["id"] for m in reversed(path_to(c, parent)) if m["compact"]), ""))
     return get_chat(c, chat["id"])

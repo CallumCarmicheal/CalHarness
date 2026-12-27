@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
-from . import media, store
+from . import media, store, tags
 from .images import Refused, find_image
 
 TOOLS = ("full", "summaries", "summary", "none")
@@ -77,7 +77,7 @@ def _steps(run: list[dict], o: dict) -> list[dict]:
     return out
 
 
-def _parts(parts: list[dict], o: dict) -> list[dict]:
+def _parts(parts: list[dict], o: dict, names: dict[str, str]) -> list[dict]:
     out, run = [], []
     for p in [*store.settle(parts), None]:
         if p and (p["type"] == "reasoning" or p["type"] == "tool" and not _question(p)):
@@ -91,7 +91,10 @@ def _parts(parts: list[dict], o: dict) -> list[dict]:
         if p["type"] == "tool":
             out.append({**_tool(p, o), **{k: p[k] for k in ("ask", "answers", "late") if k in p}})
         elif p["type"] == "text":
-            out.append({"type": "text", "text": p["text"]})
+            out.append({"type": "text", "text": tags.readable(p["text"], names)})
+        elif p.get("named") and p["type"] != "context":
+            if o["raw"]:
+                out.append({k: p[k] for k in ("type", "url", "name", "text", "named") if k in p})
         elif p["type"] == "image":
             out.append({k: p[k] for k in ("type", "url", "name") if k in p})
         elif p["type"] == "file":
@@ -101,13 +104,13 @@ def _parts(parts: list[dict], o: dict) -> list[dict]:
     return out
 
 
-def _message(m: dict, o: dict) -> dict[str, Any]:
+def _message(m: dict, o: dict, names: dict[str, str]) -> dict[str, Any]:
     usage = {k: m["usage"].get(k) for k in ("prompt_tokens", "completion_tokens", "estimated", "tokens_per_second", "finish_reason")} if m["usage"] else None
-    extras = [{"id": e["id"], "plugin": "", "status": "done", "shared": True, **{k: e[k] for k in ("title", "label", "note", "images", *(("data", "seconds") if o["raw"] else ())) if k in e}}
-              for e in m["extras"] or [] if e["status"] == "done"]
+    extras = [{"id": e["id"], "plugin": "", "status": "done", "shared": True, **{k: e[k] for k in ("title", "label", "note", "images", "partial", "stopped", *(("data", "seconds") if o["raw"] else ())) if k in e}}
+              for e in m["extras"] or [] if tags.usable(e)]
     return {
         **{k: m[k] for k in ("id", "parent_id", "role", "model", "created_at")}, "chat_id": "", "status": "stopped" if m["status"] == "streaming" else m["status"],
-        "error": m["error"], "parts": _parts(m["parts"], o), "usage": usage, "extras": extras or None, "undo": None, "suggestions": None, "compact": None, "pinned": False, "form_state": None,
+        "error": m["error"], "parts": _parts(m["parts"], o, names), "usage": usage, "extras": extras or None, "undo": None, "suggestions": None, "compact": None, "pinned": False, "form_state": None,
     }
 
 
@@ -121,7 +124,8 @@ def plain(path: str) -> str:
 
 def make(chat: dict, messages: list[dict], path: list[dict], o: dict, scrub: Callable[[str], str]) -> dict[str, Any]:
     """`media` and `pictures` are what it names. Whoever calls this keeps only those its owner may show."""
-    shown = [_message(m, o) for m in (messages if o["versions"] else path)]
+    names = tags.titles(messages)
+    shown = [_message(m, o, names) for m in (messages if o["versions"] else path)]
 
     def walk(value: Any) -> Any:
         return scrub(value) if isinstance(value, str) else [walk(v) for v in value] if isinstance(value, list) else {k: walk(v) for k, v in value.items()} if isinstance(value, dict) else value

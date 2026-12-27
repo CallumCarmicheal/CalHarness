@@ -215,7 +215,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
             <div className="hint">Changed since the last reply: {message.usage.context_changed.join(", ")}. The model had to reread the chat.</div>
           )}
           {!!message.usage?.left_out && <div className="hint">The {message.usage.left_out} oldest messages no longer fit and were left out of this request.</div>}
-          <Attachments files={message.parts.filter((p): p is Attachment => p.type === "image" || p.type === "file")} />
+          <Attachments files={message.parts.filter((p): p is Attachment => (p.type === "image" || p.type === "file") && !p.named)} />
           <ClaimContext.Provider value={claim}>{body}</ClaimContext.Provider>
           {!!below?.length && <Extras message={message.id} extras={below} onShare={copy ? undefined : (extra, shared) => actions.share(message.id, extra, shared)} />}
           {live && message.phase === "waiting" && message.reading ? <ReadingPrompt reading={message.reading} /> : live && (

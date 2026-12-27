@@ -13,6 +13,7 @@ export function guessHeight(m: Message, width: number): number {
   let height = mine ? 60 : 40;
   let steps = 0;
   for (const p of m.parts) {
+    if ((p.type === "image" || p.type === "file") && p.named) continue;
     if (p.type === "image") height += 200;
     else if (p.type === "file") height += 60;
     else if (p.type === "reasoning" || p.type === "tool") steps++;

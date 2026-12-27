@@ -4,19 +4,21 @@ import { Attachments } from "./Attachments";
 import { MadePreview } from "./Extras";
 import { Icon } from "./icons";
 import type { Chat, Queued } from "./types";
+import { hide, namesNow, readable, show } from "./named";
 import { IconButton } from "./ui";
 import { upload } from "./upload";
 
 const WHY: Record<Chat["queue_paused"], string> = {
   "": "", user: "Paused.", stopped: "Paused, because you stopped the reply.", error: "Paused, because the last reply failed.", restart: "Paused, because CalHarness was restarted.",
-  made: "Paused, because the picture for the next message was not finished. Go on sends it without.",
+  made: "Paused, because the picture for the next message was not finished. Go on sends it with what there is of the picture, or without it.",
 };
 
 type Props = { chat: Chat; queue: Queued[]; running: boolean; onError: (text: string) => void };
 
 /** Also tells the server that a message is being edited, so it is not sent meanwhile. */
 function Edit({ item, onError, onClose }: { item: Queued; onError: (text: string) => void; onClose: () => void }) {
-  const [text, setText] = useState(item.text);
+  const [names] = useState(namesNow);
+  const [text, setText] = useState(() => show(item.text, names));
   const [files, setFiles] = useState(item.attachments);
   const [busy, setBusy] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -31,7 +33,7 @@ function Edit({ item, onError, onClose }: { item: Queued; onError: (text: string
     if (busy || (!text.trim() && !files.length)) return;
     setBusy(true);
     try {
-      await api("PATCH", `/queue/${item.id}`, { text, attachments: files, editing: false });
+      await api("PATCH", `/queue/${item.id}`, { text: hide(text, names), attachments: files, editing: false });
       saved.current = true;
       onClose();
     } catch (error) {
@@ -64,7 +66,7 @@ function Edit({ item, onError, onClose }: { item: Queued; onError: (text: string
   );
 }
 
-const name = (item: Queued) => item.text.trim().replace(/\s+/g, " ").slice(0, 60) || item.attachments[0]?.name || "message";
+const name = (item: Queued) => readable(item.text).trim().replace(/\s+/g, " ").slice(0, 60) || item.attachments[0]?.name || "message";
 
 /** The messages in the order they will be sent. Drag one by its number, or use the arrows. */
 export function QueueList({ queue, running, onError }: Omit<Props, "chat">) {
@@ -92,8 +94,8 @@ export function QueueList({ queue, running, onError }: Omit<Props, "chat">) {
               <span className="grip" draggable title="Drag to move" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("application/x-queued", item.id); setDragged(item.id); }}
                 onDragEnd={() => { setDragged(null); setOver(null); }}>{i + 1}</span>
               {made(item).map((f) => <MadePreview key={f.extra} part={f} />)}
-              <div className="queued" title={item.text}>
-                {item.text.trim() && <p>{item.text}</p>}
+              <div className="queued" title={readable(item.text)}>
+                {item.text.trim() && <p>{readable(item.text)}</p>}
                 {item.from && <small><Icon name="chats" size={12} /> From {item.from.title}</small>}
                 {waits(item) && <small className="waits">Sent as soon as the picture is finished</small>}
                 {item.attachments.length > made(item).length && <small><Icon name="clip" size={12} /> {item.attachments.filter((f) => f.type !== "made").map((f) => f.name || "Image").join(", ")}</small>}

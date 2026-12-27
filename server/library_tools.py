@@ -23,6 +23,8 @@ WRITES = {"write_item", "edit_item", "move_item", "create_folder", "delete_item"
 def _line(item: dict[str, Any]) -> str:
     """One item in a list."""
     what = f"image, {item['size'] // 1024 + 1:,} KB" if item["kind"] == "image" else f"{item['size']:,} characters"
+    if (item["made"] or {}).get("partial"):
+        what += ", not finished"
     about = item["about"] or item["summary"] or (f"starts with: {item['start'][:100]}" if item["start"] else "")
     return f"- {item['path']} (id {item['id']}, {what}, {datetime.fromtimestamp(item['updated_at'] / 1000):%Y-%m-%d})" + (f": {about}" if about else "") + (f" [{item['tags']}]" if item["tags"] else "")
 
@@ -242,7 +244,7 @@ class LibraryTools:
                 if not found:
                     raise pictures.Unreadable("It is not an image." if not item["url"] else "Its file is missing.")
                 images.append(pictures.scaled(found[0], TOOL_SIDE))
-                lines.append(f"Image {len(images)}: {item['path']}. Its address for an openui-lang block: {item['url']}")
+                lines.append(f"Image {len(images)}: {item['path']}. Its address for an openui-lang block: {item['url']}" + (f"\n{how}" if (how := library.how_made(item)) else ""))
             except pictures.Unreadable as error:
                 lines.append(f"Not shown: {item['path']}. {error}")
         return ToolResult("\n".join(lines), images, error=not images, captioned=True)

@@ -75,6 +75,8 @@ def test_delete_removes_what_follows_and_picks_a_neighbour(client):
     b = client.call("POST", f"/api/messages/{a}/regenerate")["message_id"]
     client.wait(chat)
     client.send(chat, "below b")
+    client.call("DELETE", f"/api/messages/{path_of(client.state(chat))[-1]['id']}")
+    client.call("DELETE", f"/api/messages/{path_of(client.state(chat))[-1]['id']}")
     client.call("DELETE", f"/api/messages/{b}")
     state = client.state(chat)
     assert state["chat"]["active_leaf_id"] == a and len(state["messages"]) == 2
@@ -85,6 +87,48 @@ def test_delete_removes_what_follows_and_picks_a_neighbour(client):
     assert state["messages"] == [] and state["chat"]["active_leaf_id"] is None
     client.send(chat, "fresh")
     assert texts(client.state(chat)) == ["fresh", "You said: fresh"]
+
+
+def test_delete_takes_only_the_one_message(client, requests):
+    chat = client.new_chat()
+    a = client.send(chat, "one")
+    client.send(chat, "two")
+    c = client.send(chat, "three")
+    first, _, two, reply = (m["id"] for m in path_of(client.state(chat))[:4])
+    client.call("DELETE", f"/api/messages/{a}")
+    assert texts(client.state(chat)) == ["one", "two", "You said: two", "three", "You said: three"] and client.state(chat)["chat"]["active_leaf_id"] == c
+    # Without the first question the model still gets one first, and never two replies in a row.
+    client.call("DELETE", f"/api/messages/{first}")
+    client.call("DELETE", f"/api/messages/{two}")
+    assert texts(client.state(chat)) == ["You said: two", "three", "You said: three"]
+    assert client.http.post(f"/api/messages/{reply}/regenerate", json={}, headers={"Origin": client.base}).status_code == 400
+    client.call("DELETE", f"/api/messages/{path_of(client.state(chat))[1]['id']}")
+    client.send(chat, "four")
+    sent = [m for m in requests[-1]["messages"] if m["role"] != "system"]
+    assert [m["role"] for m in sent] == ["user", "assistant", "user"] and "deleted the message" in sent[0]["content"] and sent[1]["content"] == "You said: two\n\nYou said: three"
+
+
+def test_delete_with_everything_after_takes_all_versions(client):
+    chat = client.new_chat()
+    a = client.send(chat, "one")
+    client.send(chat, "below a")
+    b = client.call("POST", f"/api/messages/{a}/regenerate")["message_id"]
+    client.wait(chat)
+    client.send(chat, "below b")
+    client.call("DELETE", f"/api/messages/{b}?below=1")
+    state = client.state(chat)
+    assert texts(state) == ["one"] and len(state["messages"]) == 1
+
+
+def test_delete_one_message_with_versions_below(client):
+    chat = client.new_chat()
+    a = client.send(chat, "one")
+    b = client.send(chat, "two")
+    other = client.call("POST", f"/api/messages/{b}/regenerate")["message_id"]
+    client.wait(chat)
+    client.call("DELETE", f"/api/messages/{path_of(client.state(chat))[2]['id']}")
+    state = client.state(chat)
+    assert state["chat"]["active_leaf_id"] == other and {m["id"] for m in state["messages"] if m["parent_id"] == a} == {b, other}  # Both versions are kept.
 
 
 def test_deleting_a_hidden_version_keeps_the_view(client):
@@ -134,7 +178,7 @@ def test_very_deep_chat_can_be_deleted(client):
     loop.run_until_complete(api.db.run(grow))
     loop.close()
     root = client.state(chat)["messages"][0]["id"]
-    client.call("DELETE", f"/api/messages/{root}")
+    client.call("DELETE", f"/api/messages/{root}?below=1")
     assert client.state(chat)["messages"] == []
 
 

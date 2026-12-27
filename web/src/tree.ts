@@ -1,3 +1,4 @@
+import { readable } from "./named";
 import type { Message, Part, ServerEvent } from "./types";
 
 /** Messages from the root down to the active leaf. */
@@ -19,6 +20,16 @@ export function versionsOf(messages: Message[]): Map<string, string[]> {
   return new Map(messages.map((m) => [m.id, byParent.get(m.parent_id)!]));
 }
 
+/** What is deleted with a message and everything after it: how many versions it has, and how many messages that is in all. */
+export function goesWith(messages: Message[] | undefined, message: Message): { versions: number; all: number } {
+  const beside = (messages ?? []).filter((m) => m.parent_id === message.parent_id), gone = new Set(beside.map((m) => m.id));
+  for (let n = -1; n !== gone.size;) { // Until no more are found below.
+    n = gone.size;
+    for (const m of messages ?? []) if (m.parent_id && gone.has(m.parent_id)) gone.add(m.id);
+  }
+  return { versions: beside.length, all: gone.size };
+}
+
 export function applyDelta(message: Message, event: Extract<ServerEvent, { type: "delta" }>): Message {
   const parts: Part[] = [...message.parts];
   const part = parts[event.index];
@@ -30,5 +41,5 @@ export function applyDelta(message: Message, event: Extract<ServerEvent, { type:
 }
 
 export function plainText(message: Message): string {
-  return message.parts.map((p) => (p.type === "text" ? p.text : "")).filter(Boolean).join("\n\n");
+  return message.parts.map((p) => (p.type === "text" ? readable(p.text) : "")).filter(Boolean).join("\n\n");
 }

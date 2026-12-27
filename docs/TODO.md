@@ -248,7 +248,7 @@ B. Attach to the message being written, as buttons at every picture (chat, "Gene
 - [ ] A model that cannot see gets the id, the name and how the picture was made, and the user is told.
 
 C. Tags in the message box
-- [ ] `#` alone opens a list of what can be tagged, like `/` does, so nobody has to know the prefixes. Typing on without a prefix looks in all of them. Pictures have small previews, the newest first.
+- [x] (With `#forge:`, `#lib:` and `#kb:` so far.) `#` alone opens a list of what can be tagged, like `/` does, so nobody has to know the prefixes. Typing on without a prefix looks in all of them. Pictures have small previews, the newest first.
 
 | Prefix | Also | What it finds | What the model gets |
 |---|---|---|---|
@@ -264,17 +264,17 @@ C. Tags in the message box
 | `#tool:` | `#mcp:` | Tools and tool servers that are on in this chat | A wish to use it. It allows nothing: questions and flags stay as they are |
 | `#mem:` | `#memory:` | Memories, once they are built (8c) | That memory in full |
 
-- [ ] First `#forge:`, `#img:`, `#attachment:` and `#lib:`, as they share most of the work. Then `#prompt:`, `#msg:` and `#file:`, then the rest.
+- [ ] (`#forge:`, `#lib:` and `#kb:` are built.) First `#forge:`, `#img:`, `#attachment:` and `#lib:`, as they share most of the work. Then `#prompt:`, `#msg:` and `#file:`, then the rest.
 - [ ] The long and the short form are the same and turn into one chip. A prefix has one meaning only: `#file:` is always the disk, `#attachment:` always this chat, `#lib:` always the Library.
 - [ ] A kind with nothing in it is not listed, such as `#forge:` in a chat without pictures from it. `/` does something, `#` names something: no command becomes a tag.
 - [ ] A source says itself what can be tagged (`prefixes`, `find(text)`, `resolve(id)`), like `in_chat` today, so that tool sources and plugins can add theirs.
 - [x] A chosen tag is a chip with a small picture or the icon of the file. Backspace takes it out as a whole, a click shows it large. The box is a plain text field today, so this needs either a layer above it or an
       editor of its own: decide that first, with undo, pasting, spell checking and phones in mind.
-- [ ] A `#lib:` tag hands over the file as the paperclip does now: short texts in full, long ones with their start and the id to read on. Who may see what is checked by the server when it is sent, not by the page.
+- [x] A `#lib:` tag hands over the file as the paperclip does now: short texts in full, long ones with their start and the id to read on. Who may see what is checked by the server when it is sent, not by the page.
 - [ ] **A small `#` in the corner of everything attached** (asked for on 26 Dec 2026): pictures and texts in a message, in the message box, in "Generated" and in the Library. A press puts its id in the message being written,
       so nothing has to be uploaded or attached again. One rule for every kind: the id alone goes along while the model still has the thing, and the thing itself goes along again once it is compacted, left out or hidden, as with `#forge:` today.
       An attached file is in the Library already, so its id is that of the Library (`#lib:`), and `#img:` and `#attachment:` only look among those of this chat. Deleted from the Library, the tag says so.
-- [ ] **Drag from the Library or a Knowledge Base into the message box** (asked for on 27 Dec 2026): the item becomes a chip there, `#kb:` for something in a Knowledge Base and `#lib:` for the rest. A folder that is a Knowledge Base can be dragged too.
+- [x] **Drag from the Library or a Knowledge Base into the message box** (asked for on 27 Dec 2026): the item becomes a chip there, `#kb:` for something in a Knowledge Base and `#lib:` for the rest. A folder that is a Knowledge Base can be dragged too.
       - What is kept is the id: `#kb:<ID>`, so renaming or moving the file never breaks it. The user only sees the title, as it is now, like with `#forge:`: in the box, in the chat, in quotes and in exports. A press opens the item.
       - Every item needs an id that stays. Files of the Library have one. Folders and Knowledge Bases are only known by their path today, so they need one too, given to those that are there with a migration.
       - The model gets the id with the title and the path as they are now, to read or search with the Library tools. A short text goes along in full, as with the paperclip. If the item is gone, the chip and the model are told so.

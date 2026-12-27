@@ -65,7 +65,7 @@ export function MadeView({ chat, workspace, path, onGoTo }: { chat: string | nul
       <div className="made-all">
         {done.map((e) => (
           <figure key={e.id}>
-            {e.images.length ? e.images.map((url) => <Picture key={url} src={url} alt={`Made from ${e.label}`} />) : <p className={e.status === "error" && !e.stopped ? "failed" : "hint"}>{e.note || "Finished."}</p>}
+            {e.images.length ? e.images.map((url) => <span key={url} className={e.partial ? "unfinished" : undefined}><Picture src={url} alt={`${e.partial ? "Not finished:" : "Made from"} ${e.label}`} /></span>) : <p className={e.status === "error" && !e.stopped ? "failed" : "hint"}>{e.note || "Finished."}</p>}
             {e.status === "error" && e.again && <Again message={e.message} extra={e} />}
             <figcaption title={Object.entries(e.data ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n")}>
               <b>{e.label}</b>

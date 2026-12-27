@@ -168,6 +168,37 @@ def test_other_model_delete_branch_and_chats(page):
     expect(page.locator(".sidebar li:not(.group-name)")).to_have_count(1)
 
 
+def test_deleting_one_message_or_all_after_it(page):
+    for n, text in enumerate(("one", "two", "three")):
+        say(page, text)
+        finished(page, f"You said: {text}")
+    ask = page.get_by_role("dialog", name="Delete this message?")
+    remove = lambda n: page.locator("article").nth(n).get_by_role("button", name="Delete", exact=True).click()  # noqa: E731
+    remove(1)
+    expect(ask.get_by_role("switch")).not_to_be_checked()
+    expect(ask).to_contain_text("the 4 messages after it stay")
+    page.screenshot(path=SHOTS / "delete-one.png")
+    ask.get_by_role("button", name="Delete", exact=True).click()
+    expect(page.locator("article")).to_have_count(5)
+    remove(2)
+    ask.get_by_text("Also delete everything after it").click()
+    expect(ask.get_by_role("alert")).to_contain_text("This deletes this message and everything after it, in every version.")
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "delete-after.png")
+    ask.get_by_role("button", name="Delete everything…").click()
+    sure = page.get_by_role("dialog", name="Really delete 3 messages?")
+    expect(sure.get_by_role("button", name="Yes, delete 3 messages")).not_to_be_focused()  # Enter alone deletes nothing.
+    page.screenshot(path=SHOTS / "delete-sure.png")
+    sure.get_by_role("button", name="Go back").click()
+    expect(ask.get_by_role("switch")).to_be_checked()
+    expect(page.locator("article")).to_have_count(5)
+    ask.get_by_role("button", name="Delete everything…").click()
+    sure.get_by_role("button", name="Yes, delete 3 messages").click()
+    expect(page.locator("article")).to_have_count(2)
+    remove(1)
+    expect(ask.get_by_role("switch")).to_have_count(0)  # Nothing is after it.
+
+
 def test_raw_html_and_bad_links_are_inert(page):
     say(page, '<img src=x onerror=alert(1)> [bad](javascript:alert(1)) <script>alert(2)</script>')
     finished(page, "onerror")

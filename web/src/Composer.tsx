@@ -8,7 +8,8 @@ import type { Command } from "./commands";
 import { readSlash, takesMore } from "./slash";
 import { dropFile, upload } from "./upload";
 import { ATTACH } from "./LibraryView";
-import { cutTags, partOf, readTag, USE, type Made, type Use } from "./tags";
+import { CARRIED, hide, loadNames, NAME, nameInMessage, namesNow, show, tagOf, useNames, type Named } from "./named";
+import { cutTags, partOf, readTag, USE, type Choice, type Made, type Use } from "./tags";
 import type { Attachment, ChatSize, MadePart } from "./types";
 import { IconButton } from "./ui";
 
@@ -61,16 +62,20 @@ function savedFiles(key: string): (Attachment | MadePart)[] {
   }
 }
 
+const NOTHING: Named[] = [];
+
 export function Composer({ made, chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onCompact, onChatText, commands, onPalette, onLook }: {
   /** What can be attached or named here. */ made: Made[]; chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
   /** Opens the command palette with this typed. */ onPalette: (start: string) => void; sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: (Attachment | MadePart)[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; onCompact?: () => void; /** A chat was dropped or pasted, to open it. */ onChatText: (text: string) => void; /** For a slash at the start. */ commands: () => Command[]; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
 }) {
   const openMenu = useContext(MenuContext);
   const key = `draft:${chatId ?? "new"}`;
-  const [text, setText] = useState(() => sessionStorage.getItem(key) ?? "");
+  /** What is in the Library, by name. The box has the names, and what is kept or sent has the ids. */
+  const library = useNames() ?? NOTHING, known = useRef(library);
+  const [text, setText] = useState(() => show(sessionStorage.getItem(key) ?? "", library));
   const [files, setFiles] = useState(() => savedFiles(`files:${key}`));
   const [uploading, setUploading] = useState(0);
-  const [dragging, setDragging] = useState(false);
+  const [dragging, setDragging] = useState<"files" | "named" | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null), under = useRef<HTMLDivElement>(null);
 
@@ -88,9 +93,16 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
     }
   }, [files, key]);
 
+  // Something got another name, or the names have just come.
+  useEffect(() => {
+    const before = known.current;
+    known.current = library;
+    if (before !== library) setText((now) => show(hide(now, before), library));
+  }, [library]);
+
   const change = (value: string) => {
     setText(value);
-    if (value) sessionStorage.setItem(key, value);
+    if (value) sessionStorage.setItem(key, hide(value, library));
     else sessionStorage.removeItem(key);
   };
   const add = async (list: File[]) => {
@@ -137,32 +149,49 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
     el.setSelectionRange(from, to);
     if (!document.execCommand("insertText", false, put)) { el.setRangeText(put, from, to, "end"); el.dispatchEvent(new Event("input", { bubbles: true })); }
   };
+  /** A tag where the cursor is, with a space on each side. */
+  const put = useRef((tag: string) => {
+    const el = box.current!, at = el.selectionEnd, before = el.value.slice(0, at), after = el.value.slice(at);
+    write.current(at, at, `${before && !/\s$/.test(before) ? " " : ""}${tag}${/^\s/.test(after) ? "" : " "}`);
+  });
   useEffect(() => {
     const take = (e: Event) => {
       const { as, message, extra, tag } = (e as CustomEvent<Use>).detail, el = box.current!;
       if (as === "image") { setFiles((old) => (old.some((f) => f.type === "made" && f.extra === extra) ? old : [...old, { type: "made", message, extra, tag }])); return el.focus(); }
-      const at = el.selectionEnd, before = el.value.slice(0, at), after = el.value.slice(at);
-      write.current(at, at, `${before && !/\s$/.test(before) ? " " : ""}#${tag}${/^\s/.test(after) ? "" : " "}`);
+      put.current(`#${tag}`);
+    };
+    const name = async (e: Event) => {
+      const id = (e as CustomEvent<string>).detail, is = (i: Named) => i.id === id;
+      const item = namesNow().find(is) ?? (await loadNames()).find(is);
+      if (item) put.current(tagOf(item));
     };
     window.addEventListener(USE, take);
-    return () => window.removeEventListener(USE, take);
+    window.addEventListener(NAME, name);
+    return () => { window.removeEventListener(USE, take); window.removeEventListener(NAME, name); };
   }, []);
 
   // Files can be dropped anywhere. Without this the browser would leave the app to open them.
   useEffect(() => {
     let leaving: number | undefined;
+    /** Files from outside, or something of the Library, which has its own use for both. */
+    const what = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ? "files"
+      : e.dataTransfer?.types.includes(CARRIED) && !(e.target as Element).closest?.(".library-page") && !document.querySelector("dialog[open]") ? "named" : null;
     const over = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes("Files")) return;
+      const kind = what(e);
+      if (!kind) return;
       e.preventDefault();
-      setDragging(true);
+      if (kind === "named") e.dataTransfer!.dropEffect = "copy";
+      setDragging(kind);
       clearTimeout(leaving);
-      leaving = window.setTimeout(() => setDragging(false), 300);
+      leaving = window.setTimeout(() => setDragging(null), 300);
     };
     const drop = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes("Files")) return;
+      const kind = what(e);
+      if (!kind) return;
       e.preventDefault();
-      setDragging(false);
-      if (!document.querySelector("dialog[open]")) void addRef.current([...e.dataTransfer.files]);
+      setDragging(null);
+      if (kind === "named") nameInMessage(e.dataTransfer!.getData(CARRIED));
+      else if (!document.querySelector("dialog[open]")) void addRef.current([...e.dataTransfer!.files]);
     };
     window.addEventListener("dragover", over);
     window.addEventListener("drop", drop);
@@ -197,7 +226,7 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
   // --- pictures of this chat ---
   /** As they are right now. The box only keeps which ones they are. */
   const now = files.map((f) => { const one = f.type === "made" && made.find((m) => m.extra === f.extra); return one ? partOf(one) : f; });
-  const pieces = cutTags(text, made);
+  const pieces = cutTags(text, made, library);
   const names = [...new Map(pieces.flatMap((p) => (p.made ? [[p.made.extra, partOf(p.made, true)] as const] : []))).values()];
   const lost = now.some((f) => f.type === "made" && f.status !== "running" && !f.images?.length && made.length > 0);
   const waits = [...now, ...names].some((f) => f.type === "made" && f.status === "running");
@@ -207,11 +236,11 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
     change(pieces.filter((p) => p.made?.extra !== gone).map((p) => p.text).join("").replace(/ {2,}/g, " ").trimStart());
   };
   const [tagAt, setTagAt] = useState(0), [tagClosed, setTagClosed] = useState<string | null>(null);
-  const tagging = tagClosed === text || text.startsWith("/") ? null : readTag(text, cursor, made);
+  const tagging = tagClosed === text || text.startsWith("/") ? null : readTag(text, cursor, made, library);
   const tagChosen = tagging?.items[Math.min(tagAt, tagging.items.length - 1)];
   useEffect(() => setTagAt(0), [text]);
-  useEffect(() => { document.getElementById("tag-at")?.scrollIntoView({ block: "nearest" }); }, [tagChosen]);
-  const pickTag = (m: Made) => write.current(tagging!.from, cursor, `#${m.tag}${/^\s/.test(text.slice(cursor)) ? "" : " "}`);
+  useEffect(() => { document.getElementById("tag-at")?.scrollIntoView({ block: "nearest" }); }, [tagChosen?.key]);
+  const pickTag = (m: Choice) => write.current(tagging!.from, cursor, `#${m.tag}${/^\s/.test(text.slice(cursor)) ? "" : " "}`);
   // --- slash commands ---
   const slash = readSlash(text, commands);
   const [at, setAt] = useState(0);
@@ -244,18 +273,19 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
       const given = command.ask.files ? files.filter((f) => f.type !== "made") : [];
       change("");
       if (command.ask.files) setFiles([]);
-      return command.ask.run(slash.rest.trim(), given);
+      return command.ask.run(hide(slash.rest.trim(), library), given);
     }
     const [oldText, oldFiles] = [text, files];
     change("");
     setFiles([]);
-    if (!(await onSend(oldText, oldFiles))) {
+    if (!(await onSend(hide(oldText, library), oldFiles))) {
       change(oldText);
       setFiles(oldFiles);
     }
   };
   const draft = text.length / CHARS_PER_TOKEN
-    + files.reduce((n, f) => n + (f.type !== "file" ? IMAGE_TOKENS : f.text.length / CHARS_PER_TOKEN), 0);
+    + files.reduce((n, f) => n + (f.type !== "file" ? IMAGE_TOKENS : f.text.length / CHARS_PER_TOKEN), 0)
+    + [...new Set(pieces.flatMap((p) => p.item ?? []))].reduce((n, i) => n + (i.kind === "image" ? IMAGE_TOKENS : Math.min(i.size, 60_000) / CHARS_PER_TOKEN), 0);
 
   const submitLabel = command ? `Run /${command.slash![0]}` : items?.length ? `Choose ${chosen!.title}` : `${running || waits ? "Add to the queue" : "Send"} (${sendKey === "enter" ? "Enter" : "Ctrl+Enter"})`;
 
@@ -282,10 +312,10 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
           </div>
         )}
         {tagging && (
-          <div className="slash-list tag-list" id="tag-list" role="listbox" aria-label="Pictures in this chat">
+          <div className="slash-list tag-list" id="tag-list" role="listbox" aria-label="What can be named">
             {tagging.items.map((m, i) => (
-              <div key={m.extra} id={m === tagChosen ? "tag-at" : undefined} role="option" aria-selected={m === tagChosen} onPointerMove={() => m !== tagChosen && setTagAt(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickTag(m)}>
-                {m.images[0] ? <img src={m.images[0]} alt="" /> : <Icon name="picture" size={18} />}<span>{m.label}</span><small>#{m.tag}</small>
+              <div key={m.key} id={m.key === tagChosen?.key ? "tag-at" : undefined} role="option" aria-selected={m.key === tagChosen?.key} onPointerMove={() => m.key !== tagChosen?.key && setTagAt(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickTag(m)}>
+                {m.image ? <img src={m.image} alt="" /> : <Icon name={m.icon} size={18} />}<span>{m.label}</span><small>{m.note}</small>
               </div>
             ))}
             <p className="palette-foot"><kbd>↑↓</kbd> choose <kbd>Enter</kbd> name it <kbd>Esc</kbd> close</p>
@@ -295,9 +325,9 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
         {command && <span className="slash-chip" title={command.off ?? command.title}>/{command.slash![0]}</span>}
         <div className="composer-box">
         {/* Colours the tags. The words themselves are those of the box above it, so writing, undo and spell checking stay as they are. */}
-        {names.length > 0 && !command && <div className="composer-tags" ref={under} aria-hidden="true">{pieces.map((p) => (p.made ? <mark key={p.at}>{p.text}</mark> : p.text))}{"\n"}</div>}
+        {pieces.some((p) => p.made || p.item) && !command && <div className="composer-tags" ref={under} aria-hidden="true">{pieces.map((p) => (p.made || p.item ? <mark key={p.at}>{p.text}</mark> : p.text))}{"\n"}</div>}
         <textarea ref={box} id="composer" rows={1} value={slash?.state === "rest" ? slash.rest : text} autoFocus aria-label="Message" aria-autocomplete="list" aria-controls={items ? "slash-list" : undefined} aria-activedescendant={chosen ? "slash-at" : undefined}
-          placeholder={command ? command.off ?? command.ask?.placeholder ?? "Type to find one" : dragging ? "Drop to attach" : running ? "Write the next message. It is sent when this reply is done." : "Write a message, or / for commands"}
+          placeholder={command ? command.off ?? command.ask?.placeholder ?? "Type to find one" : dragging === "named" ? "Drop to name it here" : dragging ? "Drop to attach" : running ? "Write the next message. It is sent when this reply is done." : "Write a message, or / for commands"}
           onScroll={(e) => { if (under.current) under.current.scrollTop = e.currentTarget.scrollTop; }} onSelect={(e) => setCursor(e.currentTarget.selectionEnd)}
           onChange={(e) => { setCursor(e.target.selectionEnd); change(command ? `/${command.slash![0]} ${e.target.value}` : e.target.value); }}
           onPaste={(e) => {
@@ -322,7 +352,7 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
             // A tag goes as a whole. The browser itself deletes what is selected.
             if (plain && (e.key === "Backspace" || e.key === "Delete") && !command && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) {
               const at = e.currentTarget.selectionEnd;
-              const tag = pieces.find((p) => p.made && (e.key === "Backspace" ? p.at < at && at <= p.at + p.text.length : p.at <= at && at < p.at + p.text.length));
+              const tag = pieces.find((p) => (p.made || p.item) && (e.key === "Backspace" ? p.at < at && at <= p.at + p.text.length : p.at <= at && at < p.at + p.text.length));
               if (tag) e.currentTarget.setSelectionRange(tag.at, tag.at + tag.text.length);
             }
             if (items && plain) {

@@ -37,17 +37,28 @@ export function Dialog({ title, onClose, children, wide, className = "" }: {
   );
 }
 
-export type ConfirmRequest = { title: string; text: string; action: string; safe?: boolean; /** Something more to do with it, off at first. */ check?: { label: string; hint: string }; run: (checked: boolean) => void };
+export type ConfirmRequest = { title: string; text: string; action: string; safe?: boolean; /** Something more to do with it, off at first. */ check?: { label: string; hint?: string; /** What to be warned of, and what the button says, once it is on. */ warning?: string; action?: string; text?: string; /** Asked once more before it is done. */ sure?: { title: string; text: string; action: string } }; run: (checked: boolean) => void };
 
 export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose: () => void }) {
-  const [checked, setChecked] = useState(false);
+  const [checked, setChecked] = useState(false), [asking, setAsking] = useState(false);
+  const sure = checked ? request.check?.sure : undefined;
+  if (sure && asking) return (
+    <Dialog key="sure" title={sure.title} onClose={onClose}>
+      <p className="confirm-warning" role="alert"><Icon name="warning" size={26} /><b>{sure.text}</b></p>
+      <footer className="sure">
+        <button type="button" autoFocus onClick={() => setAsking(false)}>Go back</button>
+        <button type="button" className="danger" onClick={() => { onClose(); request.run(true); }}>{sure.action}</button>
+      </footer>
+    </Dialog>
+  );
   return (
-    <Dialog title={request.title} onClose={onClose}>
-      <p className="confirm-text">{request.text}</p>
-      {request.check && <label className="confirm-check"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} /><span>{request.check.label}<small>{request.check.hint}</small></span></label>}
+    <Dialog key="first" title={request.title} onClose={onClose}>
+      <p className="confirm-text">{(checked && request.check?.text) || request.text}</p>
+      {request.check && <label className={`confirm-check ${checked && request.check.warning ? "risky" : ""}`}><input type="checkbox" role={request.check.warning ? "switch" : undefined} checked={checked} onChange={(e) => setChecked(e.target.checked)} /><span>{request.check.label}{request.check.hint && <small>{request.check.hint}</small>}</span></label>}
+      {checked && request.check?.warning && <p className="confirm-warning" role="alert"><Icon name="warning" size={26} /><b>{request.check.warning}</b></p>}
       <footer>
         <button type="button" autoFocus onClick={onClose}>Cancel</button>
-        <button type="button" className={request.safe ? "primary" : "danger"} onClick={() => { onClose(); request.run(checked); }}>{request.action}</button>
+        <button type="button" className={request.safe ? "primary" : "danger"} onClick={() => { if (sure) return setAsking(true); onClose(); request.run(checked); }}>{(checked && request.check?.action) || request.action}</button>
       </footer>
     </Dialog>
   );

@@ -138,6 +138,7 @@ def test_what_each_level_shows(page, client):
         client.send(chats[level], f"about {level}")
         client.call("PATCH", f"/api/chats/{chats[level]}", {"title": f"Chat {level}"})
         share(client, "chat", chats[level], bob, level)
+    page.goto("about:blank")  # Nobody else's page is still open.
     page.context.clear_cookies()
     page.context.add_cookies([{"name": c.name, "value": c.value, "url": client.base} for c in bob.http.cookies.jar])
     composer = page.locator("#composer")
@@ -157,6 +158,7 @@ def test_what_each_level_shows(page, client):
     say(page, "written by Bob")
     finished(page, "written by Bob")
     # The owner shares a folder in the page.
+    page.goto("about:blank")  # Nobody else's page is still open.
     page.context.clear_cookies()
     page.context.add_cookies([{"name": c.name, "value": c.value, "url": client.base} for c in client.http.cookies.jar])
     page.goto(client.base)

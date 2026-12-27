@@ -307,15 +307,16 @@ def test_stopping_hits_only_ones_own_picture(forged, forge):
     assert (done["status"], done["note"], done["stopped"], done["images"], state.interrupts) == ("error", "Stopped.", True, [], [mine])
     assert len(forged.call("GET", f"/api/chats/{chat}")["messages"]) == 2  # No review of nothing.
     stop()  # It is over, so nothing happens.
-    assert "preview" not in done  # Forge had not sent one yet.
-    # With one, the last stays to be looked at, and is no picture for anyone else.
+    assert not done.get("partial")  # Forge had not sent a preview yet.
+    # With one, what there is stays as a picture that is not finished. The model does not get it by itself.
     begin(forged, message)
     extra = forged.message(chat, message)["extras"][-1]["id"]
     while not forged.call("GET", f"/api/messages/{message}/progress").get(extra, {}).get("picture"):
         time.sleep(0.05)
     stop()
     done = settled(forged, chat, message)
-    assert done["images"] == [] and forged.http.get(done["preview"]).content.startswith(b"\x89PNG")
+    assert (done["status"], done["partial"], done["shared"], len(done["images"])) == ("error", True, False, 1) and forged.http.get(done["images"][0]).content.startswith(b"\x89PNG")
+    assert done["data"]["Seed"] and done["data"]["Steps"]
     state.interrupts.pop()
     # One that waits behind someone else's is given up at once. Theirs goes on, and this one stops when its turn comes.
     state.busy = True
@@ -628,3 +629,71 @@ def test_a_block_that_slipped_into_the_format_of_a_tool_call(forged, forge):
     start(forged, message, '<title>Car</title>\n<parameter name="positive">a white car, rain</parameter>\n</function>\n</tool_call>', "generate")
     wait_for(forged, chat, message)
     assert forge.app.state.requests[-1]["prompt"] == "best quality, a white car, rain"
+
+
+def halted(forged, message, chat):
+    """Starts a picture and stops it after its first preview."""
+    begin(forged, message)
+    extra = forged.message(chat, message)["extras"][-1]["id"]
+    while not forged.call("GET", f"/api/messages/{message}/progress").get(extra, {}).get("picture"):
+        time.sleep(0.05)
+    forged.call("POST", f"/api/messages/{message}/extras/{extra}/stop")
+    return settled(forged, chat, message)
+
+
+def test_a_picture_that_is_not_finished_can_be_named(forged, forge, requests):
+    chat, message = reply_with(forged, "```forgeui\nslow\n```")
+    done = halted(forged, message, chat)
+    url, tag, seed = done["images"][0], done["tag"], done["data"]["Seed"]
+    # In the Library it is marked, with how it was made.
+    item = next(i for i in forged.call("GET", "/api/library")["items"] if i["url"] == url)
+    assert item["path"].endswith("(not finished).png") and item["made"] == {"partial": True}
+    made = forged.call("GET", f"/api/library/{item['id']}")["made"]
+    assert (made["prompt"], made["partial"], made["stopped"], made["data"]["Seed"]) == ("slow", True, True, seed)
+    # The model does not get it by itself, but when it is named, with a word on what it is.
+    requests.clear()
+    forged.send(chat, "hello")
+    assert "NOT finished" not in json.dumps(requests[-1]["messages"]) and "image_url" not in json.dumps(requests[-1]["messages"])
+    forged.send(chat, f"The hands in #{tag} are bad")
+    sent = json.dumps(requests[-1]["messages"])
+    assert "NOT finished: the user stopped it" in sent and f"Seed: {seed}" in sent and "image_url" in sent
+    # From the Library the same, in another chat.
+    other = forged.new_chat()
+    forged.send(other, f"Look at #lib:{item['id']}")
+    sent = json.dumps(requests[-1]["messages"])
+    assert "NOT finished: the user stopped it" in sent and f"Seed: {seed}" in sent and "Its prompt:" in sent and "image_url" in sent
+    # Run again, it is another picture, and what there was stays.
+    forged.call("POST", f"/api/messages/{message}/extras/{done['id']}/again")
+    settled(forged, chat, message)
+    first, second = forged.message(chat, message)["extras"]
+    assert first["images"] == [url] and first["partial"] and (second["status"], second["data"]["Seed"]) == ("done", seed) and second["tag"] != tag
+
+
+def test_a_message_that_waits_is_not_sent_with_half_a_picture(forged, forge, requests):
+    chat, message = reply_with(forged, "```forgeui\nslow\n```")
+    begin(forged, message)
+    extra = forged.message(chat, message)["extras"][-1]
+    requests.clear()
+    forged.call("POST", f"/api/chats/{chat}/send", {"text": f"What about #{extra['tag']}?"})
+    assert len(forged.state(chat)["queue"]) == 1 and not requests
+    while not forged.call("GET", f"/api/messages/{message}/progress").get(extra["id"], {}).get("picture"):
+        time.sleep(0.05)
+    forged.call("POST", f"/api/messages/{message}/extras/{extra['id']}/stop")
+    settled(forged, chat, message)
+    end = time.monotonic() + 5
+    while forged.state(chat)["chat"]["queue_paused"] != "made" and time.monotonic() < end:
+        time.sleep(0.05)
+    assert forged.state(chat)["chat"]["queue_paused"] == "made" and not requests
+    # The user goes on with what there is.
+    forged.call("PATCH", f"/api/chats/{chat}/queue", {"paused": False})
+    forged.wait(chat)
+    assert "NOT finished" in json.dumps(requests[-1]["messages"]) and not forged.state(chat)["queue"]
+
+
+def test_a_picture_that_failed_keeps_how_far_it_got(forged, forge, requests):
+    chat, message = reply_with(forged, "```forgeui\nslow refuse\n```")
+    begin(forged, message, text="slow refuse")
+    done = settled(forged, chat, message)
+    assert (done["status"], done["partial"], done.get("stopped"), len(done["images"])) == ("error", True, None, 1) and "Sampler not found" in done["note"]
+    forged.send(chat, f"Why is #{done['tag']} like this?")
+    assert "NOT finished: it failed (Forge refused this" in json.dumps(requests[-1]["messages"])

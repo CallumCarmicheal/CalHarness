@@ -195,6 +195,12 @@ The line goes with a click, with a message of the reader, or by itself ten secon
 `SettingsDialog` has a `docked` form with the same groups, for the right sidebar. `App.tsx` carries the section and "This chat" over between the two.
 Each plugin that is on gets its own section; `group` on a setting in `plugin.json` makes the headings in it.
 
+## Deleting a message
+
+- `DELETE /api/messages/{id}` takes only that message: what is below moves up to the message above it, in all versions (`store._lift`), so two questions or two replies can follow each other. With `?below=1` all versions of it and everything after them go too; the page asks twice for that.
+- `build_messages` joins such neighbours and puts a word in front when a chat now begins with a reply, since many chat templates refuse both. A reply whose question is gone cannot be made again.
+- Notes of compaction move to the reply before, unless there are other versions beside it: then they are written again when needed. What the notes say about a deleted message stays in them.
+
 ## Queued messages
 
 - `server/outbox.py` owns the table `queue`. The page sends with `queue: true`; the message waits if a reply runs or others wait already.
@@ -205,7 +211,7 @@ Each plugin that is on gets its own section; `group` on a setting in `plugin.jso
 - **Send now** (`send_now`) stops the reply that is being written, keeps it, and sends that message next. The rest goes on after it, unless the user had paused the queue.
 - **Pictures of plugins are in the Library** too (`library.file_made`), in a folder named after the plugin, but not those of temporary chats. Both sides share one file in `data/media`. `store.drop_pictures` deletes one for good: from its result, from the messages of this chat it went with (the model is told), from the Library, and the file unless a branch or a link still uses it. The others from the same start keep their number (`numbers`), and its id is not given again while a message names it.
 - **A message can wait for a picture** ("Review and Attach"). The picture stands in the message box while it is made, and a message sent before that holds a part `{"type": "made", "message", "extra"}`. `go_on` leaves it until the job is done and then puts the pictures in its place. If the job
-  failed, the queue pauses with the reason `made`: "Go on" sends the message without them, and "Run it again" makes it wait once more.
+  failed or was stopped, the queue pauses with the reason `made`: "Go on" sends the message with what there is of the picture (`as_is`), or without it, and "Run it again" makes it wait once more.
 - The queue is part of the chat's `state` event. It is not exported and not copied to branches. Its pictures count as in use.
 - Pasted text above `pasteLimit` (appearance settings) goes through the normal upload and becomes a `file` part. New file and image parts have
   an `id` that never changes. It is not sent to the model yet.
@@ -353,6 +359,11 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
   database; folders exist because an item is in them or because they are in `library_folders`. No path here is ever used to open a file.
 - One gzip file per version of a text in `data/library/ab/<version>.gz`, written once. gzip and not zstd, because the app also runs on Python 3.11.
   Images stay in `data/media`, where a version only points to them.
+- **Ids that last**: an item has had one from the start. Folders and Knowledge Bases have theirs in `library_places`, which outlives the folder and follows it when it is moved or renamed (`_give_ids`, `place`).
+- **`#lib:<id>` and `#kb:<id>`** stand in the stored text of a message. `web/src/named.ts` shows the name in its place, in the message box as well (`show`, `hide`), so a new name or place changes nothing. `library_tags.parts`
+  adds what each names when the message is sent: a text or a picture as with the paperclip, a folder or a Knowledge Base as a word on where to look. Only the owner of the Library can name things in it, and the server checks that.
+  A file that is named and still in the request goes along only once.
+- **How a picture was made** is kept beside it (`library_items.made`, JSON from `_facts`): its prompt, seed, preset and the rest, and `partial`. It stays when the chat is deleted. `how_made` says it to the model.
 - **Files of messages** are entered when the message is saved (`adopt`), under the id of the message part. The message keeps its own copy, so what was sent
   never changes when the item is edited. Older chats were taken in once (`library_filled`). Chats that are not saved leave nothing here.
 - With "Delete files that nothing uses any more", an attached file goes when its last message does, unless it was moved out of `Attachments`, described or
@@ -591,6 +602,9 @@ back. The server only hands out the two files named in plugin.json, and only whi
 - A job belongs to a message (`extras`) and to the component that started it (`source`), so the picture comes back to its place, also when the page was closed. `Extras.tsx` leaves out
   below the reply what a component shows itself (`ClaimContext`).
 - Progress and Forge's preview are asked for every second while a job is on screen, at `/api/messages/{id}/progress`. Nothing of it is saved.
+- **A picture that was stopped or failed** keeps what there is of it: the last preview, or the larger one that Forge hands over when it is interrupted. The result stays an `error` with "Run it again", but has `images` and `partial: true`,
+  so it has a `#forge:` name, a place in the Library and all buttons. Ask `tags.usable(extra)` and not `status == "done"` when it is about whether there is a picture. It is hidden from the model until the user names, attaches or shows it, and then
+  `tags.unfinished` says what it is. "Run it again" makes another picture beside it. When CalHarness is closed while a picture is made, nothing of it is kept.
 - "Generated" (`MadeView.tsx`) shows the `extras` of a chat (`/api/chats/{id}/made`) or of all chats in the workspace the user sees (`/api/workspaces/{id}/made`). It asks again every few seconds, since
   other chats tell the page nothing. An index holds the few messages that have some.
 - **Stop**: Forge's interrupt hits whatever it works on, whoever started it. So it is only sent while Forge says that our own picture is the current one. A picture that still waits cannot be taken out of its queue:

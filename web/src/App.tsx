@@ -42,13 +42,14 @@ import { liveSize } from "./ContextBreakdown";
 import { Suggestions } from "./Suggestions";
 import { Thread } from "./Thread";
 import { Sidebar } from "./Sidebar";
-import { activePath, versionsOf } from "./tree";
+import { activePath, goesWith, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
 import { goToCard } from "./Quoted";
 import type { ContextPart, Message, Attachment, Chat, ChatSize, FileChange, ChatFolder, MadePart, Settings, Status, Mount, Plugin, PluginList, Workspace } from "./types";
 import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
 import { ChatsContext } from "./ChatLinks";
-import { LibraryContext, LibraryView } from "./LibraryView";
+import { LibraryContext, LibraryView, showFolder } from "./LibraryView";
+import { loadNames, namesNow, rememberTitles } from "./named";
 import { PlanBar, planOf } from "./PlanBar";
 import { MadeView } from "./MadeView";
 import { PictureViewer } from "./PictureViewer";
@@ -142,7 +143,12 @@ export function App() {
   const [mark, setMark] = useState<Mark | null>(null);
   const [seenAt, setSeenAt] = useState<number | undefined>();
   const [libraryItem, setLibraryItem] = useState<string | null>(null);
-  const openInLibrary = useCallback((id: string) => { setLibraryItem(id); setView("library"); }, []);
+  const openInLibrary = useCallback((id: string) => {
+    const folder = namesNow().find((i) => i.id === id && i.kind === "folder");
+    if (folder) showFolder(folder.path);
+    setLibraryItem(folder ? null : id);
+    setView("library");
+  }, []);
   const pathNow = useRef<Message[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -301,6 +307,8 @@ export function App() {
 
   const pathRef = useRef(path);
   pathRef.current = path;
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const actions = useMemo<MessageActions>(() => ({
     history: () => pathRef.current,
     edit: (m, texts, regenerate) => attempt(api("PATCH", `/messages/${m.id}`, { texts, regenerate })),
@@ -309,11 +317,21 @@ export function App() {
     undoContinue: (m) => void attempt(api("POST", `/messages/${m.id}/undo-continue`)),
     activate: (id) => void attempt(api("POST", `/messages/${id}/activate`)),
     branch: (m) => void attempt(api<Chat>("POST", `/messages/${m.id}/branch`).then((c) => open(c.id))),
-    remove: (m) => setConfirm({
-      title: "Delete this message?", action: "Delete",
-      text: "Everything below it is deleted too. Other versions are kept. This cannot be undone.",
-      run: () => void attempt(api("DELETE", `/messages/${m.id}`)),
-    }),
+    remove: (m) => {
+      const at = pathRef.current.findIndex((p) => p.id === m.id), after = at < 0 ? 0 : pathRef.current.length - 1 - at;
+      const { versions, all } = goesWith(messagesRef.current, m), others = versions - 1;
+      const what = `this message${others ? `, its ${others} other version${others > 1 ? "s" : ""}` : ""} and everything after ${others ? "them" : "it"}`;
+      setConfirm({
+        title: "Delete this message?", action: "Delete",
+        text: `Only this ${others ? "version of the message" : "message"} is deleted${after ? `, and the ${after === 1 ? "message after it stays" : `${after} messages after it stay`}` : ""}. This cannot be undone.`,
+        ...(after ? { check: {
+          label: "Also delete everything after it", text: "This cannot be undone.", action: "Delete everything…",
+          warning: `This deletes ${what}, in every version.`,
+          sure: { title: `Really delete ${all} messages?`, text: `You are about to delete ${what}: ${all} messages with all versions. They are gone for good.`, action: `Yes, delete ${all} messages` },
+        } } : {}),
+        run: (below) => void attempt(api("DELETE", `/messages/${m.id}${below ? "?below=1" : ""}`)),
+      });
+    },
     setEditing,
     decide: (chat, call_id, answer) => attempt(api("POST", `/chats/${chat}/approve`, { call_id, ...answer })),
     send: (text, context, about) => sendRef.current(text, [], context, false, about),
@@ -404,7 +422,9 @@ export function App() {
     if (message) setFollowing(false);
     setTarget(message ?? null);
   };
-  const madeAll = useMemo(() => madeIn(messages ?? []), [messages]);
+  const madeAll = useMemo(() => { rememberTitles(messages ?? []); return madeIn(messages ?? []); }, [messages]);
+  const shelf = workspace?.owner === null && !workspace.locked ? workspace.id : null;
+  useEffect(() => { void loadNames(shelf); }, [shelf, libraryStamp]);
   const madeHere = useMemo(() => ({ all: madeAll, go: (m: { message: string; label: string }) => { setFollowing(false); goToCard({ message: m.message, title: m.label, text: "" }, () => void openHitRef.current(m.message)); } }), [madeAll]);
   /** To a message of this chat, also one in a version that is not in view. */
   const openHitRef = useRef<(id: string) => unknown>(() => {});

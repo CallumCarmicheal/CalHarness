@@ -103,6 +103,8 @@ def test_a_question_on_the_side(client, tmp_path):
     assert path[2]["parts"][0] == {"type": "context", "text": temporary.NOTE, "quiet": True}
     client.send(aside["id"], "and this?")
     assert [p["type"] for p in path_of(client.state(aside["id"]))[-2]["parts"]] == ["text"]  # The note is said once.
+    client.call("DELETE", f"/api/messages/{client.state(aside['id'])['chat']['starts_after']}")  # The copy in the aside. It begins after the one before now.
+    assert client.state(aside["id"])["chat"]["starts_after"] == path_of(client.state(aside["id"]))[0]["id"] and len(path_of(client.state(chat))) == 2
     assert client.state(chat)["messages"] == before["messages"]
     assert [c["id"] for c in client.call("GET", "/api/chats")] == [chat] and b"zebra" not in raw(tmp_path)
     client.call("DELETE", f"/api/chats/{chat}")

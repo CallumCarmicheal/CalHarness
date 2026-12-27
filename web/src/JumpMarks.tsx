@@ -1,3 +1,4 @@
+import { readable } from "./named";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Message } from "./types";
 
@@ -20,7 +21,7 @@ function findTitle({ role, parts, status }: Message): string {
   for (const part of parts) {
     if (part.type !== "text") continue;
     let fence = "";
-    for (const line of part.text.slice(0, 4000).split("\n")) {
+    for (const line of readable(part.text.slice(0, 4000)).split("\n")) {
       const mark = line.match(/^\s*(`{3,}|~{3,})\s*(\S*)/);
       if (mark) { if (!fence) { fence = mark[1]; block ||= mark[2] || "code"; } else if (mark[1].startsWith(fence)) fence = ""; continue; }
       const text = fence ? "" : line.replace(/^\s*(#+|[-*+>]|\d+\.)\s+/, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(\*\*|__|`)/g, "").replace(/^[\s|:-]+$/, "").trim();

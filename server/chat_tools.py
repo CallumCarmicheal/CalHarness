@@ -178,7 +178,7 @@ class ChatTools:
             raise ToolError("Chats have started work in each other several times without the user. Do it yourself.")
         run = self.agent.runs[call.chat_id]
         note = {"type": "context", "text": AGENT.format(title=chat["title"]), "from": {"chat": chat["id"], "title": chat["title"], "kind": "agent", "hops": origin.get("hops", 0) + 1}}
-        title = store.short_title(task)
+        title, who = store.short_title(task), users.current()
 
         def begin(c):
             if with_context:
@@ -196,7 +196,7 @@ class ChatTools:
             store.update_chat(c, child["id"], {"model": run.message["model"]})
             if not with_context:
                 project.copy(c, chat["id"], child["id"])
-            reply = self.outbox.compose(c, child["id"], task, [note])
+            reply = self.outbox.compose(c, child["id"], task, [note], who.id if who else users.FIRST)
             # Its task is never forgotten, however long it works.
             store.update_message(c, reply["parent_id"], pinned=True)
             return reply

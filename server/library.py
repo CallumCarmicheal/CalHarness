@@ -24,7 +24,7 @@ from typing import Any
 
 import regex
 
-from . import store
+from . import store, tags
 from .attachments import TEXT_LIMIT, shorten
 from .store import Invalid, NotFound, now
 
@@ -116,6 +116,7 @@ COLUMNS = """SELECT i.*, v.id AS version, v.media, v.size, v.start, v.by, (SELEC
 def _item(row: sqlite3.Row) -> dict[str, Any]:
     out = dict(row)
     media = out.pop("media")
+    out["made"] = json.loads(out["made"]) if out["made"] else None
     return {**out, "url": f"/api/media/{media}" if media else None}
 
 
@@ -160,6 +161,24 @@ def folders(c: Conn) -> list[str]:
             if str(parent) != ".":
                 out.setdefault(str(parent).lower(), str(parent))
     return sorted(out.values(), key=_order(c))
+
+
+def _give_ids(c: Conn, path: str, itself: bool = False) -> None:
+    """Every folder on the way to this path has an id from the start, so that nothing has to be written when one is only looked at."""
+    for folder in ([path] if itself else []) + [str(p) for p in PurePosixPath(path).parents if str(p) != "."]:
+        if not c.execute("SELECT 1 FROM library_places WHERE workspace_id = here() AND path = ?", (folder,)).fetchone():
+            c.execute("INSERT INTO library_places(id, workspace_id, path) VALUES (?, here(), ?)", (uuid.uuid4().hex[:12], folder))
+
+
+def place_ids(c: Conn) -> dict[str, str]:
+    """The id of each folder, by its path in small letters. Also of folders that are gone."""
+    return {r["path"].lower(): r["id"] for r in c.execute("SELECT id, path FROM library_places WHERE on_shelf(workspace_id) ORDER BY rowid DESC")}
+
+
+def place(c: Conn, id: str) -> str | None:
+    """Where the folder with this id is now, if it is still there."""
+    row = c.execute("SELECT path FROM library_places WHERE on_shelf(workspace_id) AND id = ?", (id,)).fetchone()
+    return next((f for f in folders(c) if f.lower() == row["path"].lower()), None) if row else None
 
 
 def inside(c: Conn, folder: str) -> tuple[list[tuple[str, int]], list[dict[str, Any]]]:
@@ -251,6 +270,7 @@ def add(c: Conn, folder: Path, path: str, *, text: str | None = None, media: str
         size = len(text)
     c.execute("INSERT INTO library_items(workspace_id, id, path, kind, about, origin, chat_id, created_at, updated_at) VALUES (here(), ?, ?, ?, ?, ?, ?, ?, ?)",
               (id, path, "text" if text is not None else "image", _about(about), origin, chat_id, at, at))
+    _give_ids(c, path)
     _keep(c, folder, id, text, media, size, "model" if origin == "model" else "user")
     return find(c, id)
 
@@ -290,6 +310,7 @@ def move(c: Conn, item: str, to: str) -> dict[str, Any]:
     if _taken(c, path, old["id"]):
         raise Invalid(f"There is already something called {path}")
     c.execute("UPDATE library_items SET path = ? WHERE id = ?", (path, old["id"]))
+    _give_ids(c, path)
     _moved_in_order(c, old["path"], path)
     return find(c, old["id"])
 
@@ -299,6 +320,7 @@ def make_folder(c: Conn, path: str) -> str:
     if _taken(c, path):
         raise Invalid(f"There is already a file called {path}")
     c.execute("INSERT OR IGNORE INTO library_folders(workspace_id, path) VALUES (here(), ?)", (path,))
+    _give_ids(c, path, itself=True)
     return path
 
 
@@ -328,6 +350,8 @@ def move_folder(c: Conn, path: str, to: str) -> str:
         if (row["folder"] + "/").lower().startswith((path + "/").lower()):
             c.execute("UPDATE OR REPLACE library_order SET folder = ? WHERE workspace_id = here() AND folder = ?", (to + row["folder"][len(path):], row["folder"]))
     where, values = _below(path)
+    c.execute(f"UPDATE library_places SET path = ? || substr(path, ?) WHERE workspace_id = here() AND ({where} OR path = ?)", (to, len(path) + 1, *values, path))
+    _give_ids(c, to, itself=True)
     for row in c.execute(f"SELECT path FROM library_folders WHERE workspace_id = here() AND ({where} OR path = ?)", (*values, path)).fetchall():
         c.execute("DELETE FROM library_folders WHERE workspace_id = here() AND path = ?", (row["path"],))
         c.execute("INSERT OR IGNORE INTO library_folders(workspace_id, path) VALUES (here(), ?)", (to + row["path"][len(path):],))
@@ -354,6 +378,7 @@ def delete_folder(c: Conn, path: str) -> int:
 def restore(c: Conn, item: str) -> dict[str, Any]:
     old = find(c, item, deleted=True)
     c.execute("UPDATE library_items SET deleted_at = NULL, path = ? WHERE id = ?", (_free(c, old["path"], old["id"]), old["id"]))
+    _give_ids(c, old["path"])
     return find(c, old["id"])
 
 
@@ -375,12 +400,14 @@ def transfer(c: Conn, to: str, *, item: str = "", folder: str = "", everything: 
         folder = "" if everything else known_folder(c, folder)
         items = listed(c, folder) + (listed(c, deleted=True) if everything else [])
         where, values = _below(folder)
+        c.execute(f"UPDATE library_places SET workspace_id = ? WHERE workspace_id = here() AND ({where} OR path = ?)", (to, *values, folder))
         for table in ("library_folders", "knowledge"):
             c.execute(f"UPDATE OR IGNORE {table} SET workspace_id = ? WHERE workspace_id = here() AND ({where} OR path = ?)", (to, *values, folder))
             c.execute(f"DELETE FROM {table} WHERE workspace_id = here() AND ({where} OR path = ?)", (*values, folder))
     for one in items:
         with on(c, to):
             path = one["path"] if one["deleted_at"] else _free(c, one["path"])
+            _give_ids(c, path)
         c.execute("UPDATE library_items SET workspace_id = ?, path = ? WHERE id = ?", (to, path, one["id"]))
     return len(items)
 
@@ -419,6 +446,28 @@ def _name(text: Any) -> str:
     return " ".join(re.sub(r"[/\\\x00-\x1f]", " ", str(text or "")).split()).strip(".")[:200]
 
 
+def _facts(extra: dict[str, Any], prompt: str) -> str:
+    """How a picture was made, to keep beside it. Its chat can be deleted."""
+    kept = {k: extra[k] for k in ("plugin", "title", "label", "data", "seconds", "tag", "partial", "stopped") if extra.get(k)}
+    return json.dumps({**kept, **({"prompt": prompt.strip()[:20_000]} if prompt.strip() else {}), **({"note": extra["note"]} if extra.get("partial") and extra.get("note") else {})}, ensure_ascii=False)
+
+
+def note_facts(c: Conn) -> None:
+    """For pictures from before this was kept."""
+    for row in c.execute("SELECT extras FROM messages WHERE extras IS NOT NULL").fetchall():
+        for extra in json.loads(row["extras"]) or []:
+            for url in extra["images"] if tags.usable(extra) else []:
+                c.execute("UPDATE library_items SET made = ? WHERE made IS NULL AND id IN (SELECT item_id FROM library_versions WHERE media = ?)", (_facts(extra, ""), url.removeprefix("/api/media/")))
+
+
+def how_made(item: dict[str, Any]) -> str:
+    """The same in words, for the model."""
+    if not (made := item.get("made")):
+        return ""
+    said = [f"Made with {made.get('title') or 'a plugin'}.", tags.unfinished(made), *tags.facts(made), f"Its prompt:\n{made['prompt']}" if made.get("prompt") else ""]
+    return "\n".join(line for line in said if line)
+
+
 def file_made(c: Conn, folder: Path, media_dir: Path, chat_id: str, extra: dict[str, Any], about: str = "") -> None:
     """Pictures that a plugin made go in a folder of the Library with the name of the plugin. Its prompt says what they are, so no model has to."""
     if store.get_chat(c, chat_id)["temporary"]:
@@ -427,15 +476,15 @@ def file_made(c: Conn, folder: Path, media_dir: Path, chat_id: str, extra: dict[
         for url in extra["images"]:
             path = media_dir / url.removeprefix("/api/media/")
             if path.is_file() and not _with_picture(c, path.name):
-                name = _name(extra.get("label")) or "Picture"
+                name = (_name(extra.get("label")) or "Picture") + (" (not finished)" if extra.get("partial") else "")
                 item = add(c, folder, f"{(extra.get('plugin') or 'generated').capitalize()}/{name}{path.suffix}", media=path.name, size=path.stat().st_size, about=about or name, chat_id=chat_id)
-                c.execute("UPDATE library_items SET summary_of = ? WHERE id = ?", (item["version"], item["id"]))
+                c.execute("UPDATE library_items SET summary_of = ?, made = ? WHERE id = ?", (item["version"], _facts(extra, about), item["id"]))
 
 
 def file_all_made(c: Conn, folder: Path, media_dir: Path, chat_id: str | None = None) -> None:
     for row in c.execute("SELECT chat_id, extras FROM messages WHERE extras IS NOT NULL AND (?1 IS NULL OR chat_id = ?1) ORDER BY seq", (chat_id,)).fetchall():
         for extra in json.loads(row["extras"]) or []:
-            if extra["status"] == "done" and extra["images"]:
+            if tags.usable(extra) and extra["images"]:
                 file_made(c, folder, media_dir, row["chat_id"], extra)
 
 

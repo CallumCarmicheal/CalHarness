@@ -2,6 +2,7 @@ import { useUnsaved } from "./restarts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import type { MessageActions } from "./MessageView";
+import { hide, namesNow, show } from "./named";
 import { brief } from "./ToolCard";
 import type { Message, Part, TextPart, ToolPart } from "./types";
 import { IconButton } from "./ui";
@@ -22,9 +23,10 @@ function problemWith(json: string): string | null {
 /** Everything a message consists of, in its order: text, and for replies also the thoughts and what tools were asked and answered. */
 export function Editor({ message, actions }: { message: Message; actions: MessageActions }) {
   const mine = message.role === "user";
+  const [names] = useState(namesNow); // Something of the Library is read and written by its name.
   const found = message.parts.map((p, i) => ({ p, i })).filter((x): x is Row => canEdit(x.p));
   const rows: Row[] = found.some(({ p }) => p.type === "text") ? found : [...found, { p: { type: "text", text: "" }, i: message.parts.length }];
-  const saved: Record<string, string> = Object.fromEntries(rows.flatMap(({ p, i }) => p.type !== "tool" ? [[String(i), p.text]]
+  const saved: Record<string, string> = Object.fromEntries(rows.flatMap(({ p, i }) => p.type !== "tool" ? [[String(i), mine && p.type === "text" ? show(p.text, names) : p.text]]
     : [[`${i}:args`, argsOf(p)], ...(p.result !== undefined ? [[String(i), p.result]] : [])]));
   const [texts, setTexts] = useState(saved);
   const [gone, setGone] = useState<number[]>([]);
@@ -46,7 +48,7 @@ export function Editor({ message, actions }: { message: Message; actions: Messag
 
   const save = async (regenerate: boolean) => {
     if (broken) return;
-    const kept = Object.entries(texts).filter(([key, text]) => !gone.includes(parseInt(key)) && (regenerate || text !== saved[key]));
+    const kept = Object.entries(texts).filter(([key, text]) => !gone.includes(parseInt(key)) && (regenerate || text !== saved[key])).map(([key, text]) => [key, mine && text !== null ? hide(text, names) : text] as const);
     if (await actions.edit(message, { ...Object.fromEntries(kept), ...Object.fromEntries(gone.map((i) => [i, null])) }, regenerate)) actions.setEditing(null);
   };
   const change = (key: string, text: string) => setTexts((old) => ({ ...old, [key]: text }));

@@ -20,7 +20,7 @@ log = logging.getLogger("calharness")
 EDIT_SECONDS = 25  # The page says again and again that a message is being edited. A closed page stops doing so.
 
 # (c, chat_id, text, files) -> the reply to start.
-Compose = Callable[[sqlite3.Connection, str, str, list[dict[str, Any]]], dict[str, Any]]
+Compose = Callable[[sqlite3.Connection, str, str, list[dict[str, Any]], str], dict[str, Any]]  # The last one is who wrote it.
 
 
 def _row(row: sqlite3.Row) -> dict[str, Any]:
@@ -52,8 +52,9 @@ def _seen(c: sqlite3.Connection, part: dict[str, Any]) -> dict[str, Any]:
 
 
 def state_of(c: sqlite3.Connection, files: list[dict[str, Any]]) -> str:
-    """`running` while something a message goes with is not finished, `lost` when it never will be."""
-    states = [(result(c, p) or {"status": "error"})["status"] for p in files if p["type"] == "made"]
+    """`running` while something a message goes with is not finished, `lost` when it never will be. With what there is of it, the user first says so (`as_is`)."""
+    found = [(p, result(c, p) or {"status": "error"}) for p in files if p["type"] == "made"]
+    states = ["" if p.get("as_is") and e.get("partial") else e["status"] for p, e in found]
     return "running" if "running" in states else "lost" if "error" in states else ""
 
 
@@ -139,8 +140,9 @@ class Outbox:
         def work(c):
             store.get_chat(c, chat_id)
             if not paused and store.get_chat(c, chat_id)["queue_paused"] == "made" and (first := next(iter(listed(c, chat_id)), None)):
-                # The user knows that there is no picture, and goes on without it.
-                left = [p for p in first["attachments"] if state_of(c, [p]) != "lost"]
+                # The user knows that the picture is not finished, and goes on with what there is of it, or without it.
+                left = [{**p, "as_is": True} if p["type"] == "made" and (result(c, p) or {}).get("partial") else p for p in first["attachments"]]
+                left = [p for p in left if state_of(c, [p]) != "lost"]
                 if left or first["text"].strip():
                     c.execute("UPDATE queue SET attachments = ? WHERE id = ?", (json.dumps(left, ensure_ascii=False), first["id"]))
                 else:
@@ -228,7 +230,7 @@ class Outbox:
         def work(c):
             row = _get(c, item)
             _remove(c, chat_id, item)
-            return self.compose(c, chat_id, row["text"], row["attachments"]), row["user_id"]
+            return self.compose(c, chat_id, row["text"], row["attachments"], row["user_id"] or users.FIRST), row["user_id"]
 
         reply, sender = await self.db.run(work)
         self.editing.pop(item, None)

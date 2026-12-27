@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from . import tags
+
 ASK = (
     "Write a title for this chat so far: 2 to 6 words, in the language the user writes in, specific, no quotes, no emoji. "
     "Do not use tools or blocks. Answer right away without thinking it over, with the title only."
@@ -29,6 +31,7 @@ def clean(text: str) -> str | None:
 
 def said(message: dict[str, Any] | None) -> str:
     text = "\n".join(p["text"] for p in (message or {}).get("parts", []) if p["type"] == "text").strip()
+    text = tags.readable(text, tags.titles([message])) if message else text
     return text if len(text) <= PIECE else f"{text[:PIECE]} […]"
 
 

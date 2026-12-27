@@ -4,6 +4,7 @@ import { api, api as everywhere } from "./api";
 import { Code } from "./Code";
 import { Area, Input } from "./fields";
 import { Icon } from "./icons";
+import { CARRIED, loadNames, nameInMessage, namesNow, type Named } from "./named";
 import { Markdown } from "./Markdown";
 import { ShareDialog } from "./Sharing";
 import type { Attachment, Chat, Workspace } from "./types";
@@ -14,7 +15,7 @@ import { fileData } from "./upload";
 
 export type LibraryItem = {
   id: string; workspace_id: string; path: string; kind: "text" | "image"; about: string; /** Written by the model while nothing else was to do, of the version `summary_of`. */ summary: string; tags: string; summary_of: string | null; origin: "attached" | "user" | "model"; chat_id: string | null; chat_title: string | null;
-  created_at: number; updated_at: number; deleted_at: number | null; version: string; size: number; start: string; by: "user" | "model"; versions: number; url: string | null;
+  created_at: number; updated_at: number; deleted_at: number | null; version: string; size: number; start: string; by: "user" | "model"; versions: number; url: string | null; /** Of a picture a plugin made. In the list only `partial`. */ made: { title?: string; label?: string; prompt?: string; data?: Record<string, string | number>; seconds?: number; tag?: string; partial?: boolean; note?: string } | null;
 };
 type Shown = LibraryItem & { text: string | null; history: { id: string; size: number; by: "user" | "model"; created_at: number }[] };
 type Base = { path: string; about: string; listed: boolean };
@@ -25,6 +26,10 @@ type Hit = { id: string; places: number; lines: { line: number; hit: boolean; te
 /** Opens an item in the Library, from anywhere in the page. */
 export const LibraryContext = createContext<(id: string) => void>(() => {});
 export const ATTACH = "calharness:attach";
+const FOLDER = "calharness:folder";
+let wantedFolder: string | null = null;
+/** Shows a folder, also when the Library is only about to open. */
+export const showFolder = (path: string) => { wantedFolder = path; window.dispatchEvent(new Event(FOLDER)); };
 
 const nameOf = (path: string) => path.split("/").pop()!;
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
@@ -47,6 +52,12 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
   const api = useMemo(() => about(workspace.id), [workspace.id]);
   const [all, setAll] = useState<All | null>(null);
   const [folder, setFolder] = useState("");
+  useEffect(() => {
+    const take = () => { if (wantedFolder !== null) { setFolder(wantedFolder); setQuery(""); setGone(false); wantedFolder = null; } };
+    take();
+    window.addEventListener(FOLDER, take);
+    return () => window.removeEventListener(FOLDER, take);
+  }, []);
   const [query, setQuery] = useState(""), [searching, setSearching] = useState(false);
   const [fresh, setFresh] = useState(false), [again, setAgain] = useState(0); // The list is asked for again.
   const [found, setFound] = useState<{ query: string; hits: Hit[]; more: boolean } | null>(null);
@@ -62,7 +73,7 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
   const [writing, setWriting] = useState(false);
   const [oldAbout, setOldAbout] = useState<{ path: string; about: string } | null>(null);
 
-  const load = useCallback(() => api<All>("GET", "/library").then(setAll, (e: Error) => onError(e.message)), [api, onError]);
+  const load = useCallback(() => api<All>("GET", "/library").then((a) => { setAll(a); void loadNames(); }, (e: Error) => onError(e.message)), [api, onError]);
   useEffect(() => { void load(); }, [load, stamp]);
   const refresh = () => { setFresh(true); setAgain((n) => n + 1); void Promise.all([load(), new Promise((done) => setTimeout(done, 500))]).then(() => setFresh(false)); }; // Long enough to see that something happened.
   // Descriptions come in one by one, also while nobody does anything.
@@ -138,10 +149,13 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
     void act(api("PATCH", `/library/${all!.items.find((i) => i.path === path)!.id}`, { path: `${to}` }));
   };
   /** Dropped on the edge of a row it goes there. Dropped on a folder it goes into it. */
-  const carry = (path: string, folder: boolean) => words ? {} : {
+  const idOf = (path: string, folder: boolean) => (folder ? namesNow() : all!.items).find((i) => i.path.toLowerCase() === path.toLowerCase() && (!folder || (i as Named).kind === "folder"))?.id ?? "";
+  /** To the message box it takes its id, from everywhere. */
+  const lift = (path: string, folder: boolean) => (e: React.DragEvent) => { e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("text/plain", path); e.dataTransfer.setData(CARRIED, idOf(path, folder)); };
+  const carry = (path: string, folder: boolean) => words ? { draggable: true, onDragStart: lift(path, folder) } : {
     draggable: true,
     className: `${folder ? "folder" : ""} ${held?.path === path ? "held" : ""} ${aim?.path === path ? `aim-${aim.where}` : ""}`,
-    onDragStart: (e: React.DragEvent) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", path); setHeld({ path, folder }); },
+    onDragStart: (e: React.DragEvent) => { lift(path, folder)(e); setHeld({ path, folder }); },
     onDragEnd: () => { setHeld(null); setAim(null); },
     onDragOver: (e: React.DragEvent) => {
       if (!held || held.path === path) return;
@@ -179,6 +193,7 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
 
   const menuOf = (i: LibraryItem, among: string[]): MenuItem[] => [
     ...moveMenu(i.path, among),
+    { label: "Name it in the message", icon: "hash", onSelect: () => nameInMessage(i.id) },
     { label: "Attach to the message", icon: "clip", onSelect: () => attach(i.id) },
     { label: "Download", icon: "save", onSelect: () => download(i.id) },
     ...(i.chat_title !== null ? [{ label: `Go to its chat`, icon: "chats" as const, onSelect: () => onChat(i.chat_id!) }] : []),
@@ -291,7 +306,7 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
           return (
             <li key={path} className="folder" {...carry(path, true)}>
               <button type="button" className="library-row" onClick={() => setFolder(path)}><Icon name={marked ? "book" : "folder"} size={18} /><span><b>{nameOf(path)}</b><small>{count ? plural(count, "item") : "Empty"}{marked && " · Knowledge Base"}</small></span></button>
-              <Menu icon="more" size={15} label={`More for the folder ${nameOf(path)}`} items={[...moveMenu(path, inside), ...elsewhere({ folder: path }), { label: "Delete", icon: "trash", danger: true, onSelect: () => removeFolder(path) }]} />
+              <Menu icon="more" size={15} label={`More for the folder ${nameOf(path)}`} items={[...moveMenu(path, inside), { label: "Name it in the message", icon: "hash", onSelect: () => nameInMessage(idOf(path, true)) }, ...elsewhere({ folder: path }), { label: "Delete", icon: "trash", danger: true, onSelect: () => removeFolder(path) }]} />
             </li>
           );
         })}
@@ -308,7 +323,7 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
         : !items.length && !inside.length && <p className="hint">{here ? "This folder is empty." : "Files you attach and texts the model writes are kept here. Drop files here to add some."}</p>}
       {!words && describing && (describing.now ? <p className="hint describing" role="status"><span className="spinner" />Describing {nameOf(describing.now)}{describing.left > 1 && `, ${describing.left - 1} more to go`}</p>
         : describing.on && describing.left > 0 && !!all.items.length && <p className="hint">{plural(describing.left, "file")} without a summary. The model writes them when nothing happened for {plural(describing.minutes, "minute")}, and stops as soon as you need it.</p>)}
-      {!words && !!(inside.length + items.length > 1) && <p className="hint">Drag to change the order, or onto a folder to move something there. <button type="button" className="link" onClick={() => arrange(here, [])}>Sort by name</button></p>}
+      {!words && !!(inside.length + items.length > 1) && <p className="hint">Drag to change the order, onto a folder to move something there, or into the message to name it. <button type="button" className="link" onClick={() => arrange(here, [])}>Sort by name</button></p>}
       {words && found?.more && <p className="hint">There may be more. Type more to narrow it down.</p>}
     </div>
   );
@@ -335,7 +350,7 @@ function Row({ item, note, onOpen, children }: { item: LibraryItem; note?: strin
         <b>{nameOf(item.path)}</b>
         {children || (text && <small className="library-about">{text}</small>)}
         {!children && !!item.tags && <small className="library-tags">{item.tags.split(", ").map((t) => <i key={t}>{t}</i>)}</small>}
-        <small>{[note, sizeOf(item), item.origin === "attached" && item.versions === 1 ? "Attached" : `${item.by === "model" ? "Model" : "You"}`, ago(item.updated_at)].filter(Boolean).join(" · ")}</small>
+        <small>{[note, item.made?.partial && "Not finished", sizeOf(item), item.origin === "attached" && item.versions === 1 ? "Attached" : `${item.by === "model" ? "Model" : "You"}`, ago(item.updated_at)].filter(Boolean).join(" · ")}</small>
       </span>
     </>
   );
@@ -398,6 +413,7 @@ function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onChat, onDe
       </p>
       {old && <div className="banner" role="status">This is an older version. <button type="button" disabled={dead} onClick={() => void change({ version })}>Use it again</button></div>}
       {item.url && <Picture src={item.url} alt={nameOf(item.path)} />}
+      {item.made && <HowMade made={item.made} />}
       {item.text !== null && (draft !== null ? (
         <div className="library-edit">
           <textarea aria-label="Text" className={["md", "txt", ""].includes(ending) ? "" : "code"} autoFocus value={draft} onChange={(e) => setDraft(e.target.value)}
@@ -415,6 +431,19 @@ function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onChat, onDe
         </>
       ))}
     </div>
+  );
+}
+
+/** The prompt, the seed and the rest, which stay here when the chat is gone. */
+function HowMade({ made }: { made: NonNullable<LibraryItem["made"]> }) {
+  const facts = [...Object.entries(made.data ?? {}), ...(made.seconds ? [["Time", `${made.seconds} s`]] : []), ...(made.tag ? [["Id in its chat", `#${made.tag}`]] : [])];
+  return (
+    <section className="how-made" aria-label="How it was made">
+      <h4>How it was made</h4>
+      {made.partial && <p className="hint">This picture is not finished. {made.note === "Stopped." ? "You stopped it while it was being made." : made.note}</p>}
+      {made.prompt && <Code code={made.prompt} label="prompt" />}
+      {facts.length > 0 && <dl className="made-facts">{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
+    </section>
   );
 }
 

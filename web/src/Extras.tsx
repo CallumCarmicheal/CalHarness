@@ -36,7 +36,7 @@ export const DONE = "made-done";
 export type Done = { id: string; images: string[]; alt: string; note: string };
 export function useTellDone(extras: Extra[]) {
   const over = extras.filter((e) => e.status !== "running"), stamp = over.map((e) => e.id + e.images.length + (e.preview ?? "")).join();
-  useEffect(() => { for (const e of over) window.dispatchEvent(new CustomEvent<Done>(DONE, { detail: { id: e.id, images: e.images.length ? e.images : e.preview ? [e.preview] : [], alt: e.images.length ? `Made from ${e.label}` : `Not finished: ${e.label}`, note: e.status === "error" ? e.note || "Stopped" : "" } })); }, [stamp]);
+  useEffect(() => { for (const e of over) window.dispatchEvent(new CustomEvent<Done>(DONE, { detail: { id: e.id, images: e.images.length ? e.images : e.preview ? [e.preview] : [], alt: e.images.length && !e.partial ? `Made from ${e.label}` : `Not finished: ${e.label}`, note: e.status === "error" ? e.note || "Stopped" : "" } })); }, [stamp]);
 }
 
 export function Running({ message, extra, }: { message: string; extra: Extra }) {
@@ -91,13 +91,14 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
         {extras.map((e) => {
           const shared = e.shared !== false;
           return (
-            <section key={e.id} className={`extra ${e.status}`} aria-label={e.title}>
+            <section key={e.id} className={`extra ${e.partial ? "partial" : e.status}`} aria-label={e.title}>
               {e.status === "running" ? <Running message={message} extra={e} />
                 : e.preview && <span className="unfinished"><Picture src={e.preview} alt={`Not finished: ${e.label}`} /></span>}
-              {e.status !== "running" && (e.note || !e.images.length) && <div className="told"><p className={e.status === "error" && !e.stopped ? "failed" : "hint"} role={e.status === "error" ? (e.stopped ? "status" : "alert") : undefined}>{e.note || "Finished."}</p>{e.status === "error" && onShare && <Dismiss message={message} extra={e} />}</div>}
+              {e.status !== "running" && (e.note || !e.images.length) && <div className="told"><p className={e.status === "error" && !e.stopped ? "failed" : "hint"} role={e.status === "error" ? (e.stopped ? "status" : "alert") : undefined}>{e.note || "Finished."}</p>{e.status === "error" && !e.partial && onShare && <Dismiss message={message} extra={e} />}</div>}
               {e.images.length > 0 && <div className="tool-images">
                 {e.images.map((url, i) => {
-                  const picture = <Picture key={url} src={url} alt={`Made from ${e.label}`} />, n = e.numbers?.[i] ?? i + 1, tag = `${e.tag}.${n}`;
+                  const picture = <Picture key={url} src={url} alt={`${e.partial ? "Not finished:" : "Made from"} ${e.label}`} />, n = e.numbers?.[i] ?? i + 1, tag = `${e.tag}.${n}`;
+                  if (e.partial) return <span key={url} className="unfinished">{picture}</span>;
                   if ((e.images.length === 1 && !e.numbers) || !onShare) return picture;
                   const seed = String(e.data?.Seeds ?? "").split(", ")[n - 1];
                   return (
@@ -113,9 +114,9 @@ export function Extras({ message, extras, titled = true, onShare, folds = false 
               </div>}
               {e.status === "error" && e.again && onShare && <Again message={message} extra={e} />}
               {titled && e.source && e.status === "done" && <p className="hint">{e.label}</p>}
-              {e.status === "done" && (
+              {(e.status === "done" || e.partial) && (
                 <div className="made">
-                  {factsOf(e).length > 0 && <button type="button" className="link" aria-expanded={about === e.id} title="How it was made" onClick={() => setAbout(about === e.id ? null : e.id)}>{[e.seconds && `${e.seconds} s`, e.data?.Seed !== undefined && `Seed ${e.data.Seed}`].filter(Boolean).join(" · ") || "Details"}</button>}
+                  {factsOf(e).length > 0 && <button type="button" className="link" aria-expanded={about === e.id} title="How it was made" onClick={() => setAbout(about === e.id ? null : e.id)}>{(e.partial ? [] : [e.seconds && `${e.seconds} s`, e.data?.Seed !== undefined && `Seed ${e.data.Seed}`]).filter(Boolean).join(" · ") || "How it was made"}</button>}
                   {onShare && e.images.length > 0 && (e.attached ? <span className="hint" title="It went with a message of yours, or with the question to review it.">The model has it</span>
                     : <IconButton icon="eye" size={15} aria-pressed={shared} label={shared ? "Hide from the model" : "Show to the model"} onClick={() => onShare(e.id, !shared)} />)}
                   {onShare && write && e.tag && e.images.length > 0 && <>

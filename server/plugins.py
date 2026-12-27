@@ -20,7 +20,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import library, media, programs, store, users
+from . import library, media, programs, store, tags, users
 from .asking import Ask, Call
 from .config import ROOT, Config
 from .db import Database
@@ -384,7 +384,7 @@ class Plugins:
         found: dict[str, Plugin] = {}
         for base, bundled in ((ROOT / "plugins", True), (self.config.data_dir / "plugins", False)):
             for folder in sorted(base.iterdir()) if base.is_dir() else []:
-                if ID.fullmatch(folder.name) and (folder / "plugin.json").is_file():
+                if ID.fullmatch(folder.name) and folder.name not in tags.LIBRARY and (folder / "plugin.json").is_file():
                     found[folder.name] = Plugin(folder, bundled)
         for plugin in found.values():
             if (self.enabled(plugin.id) or plugin.id in in_chats) and not plugin.error:
@@ -538,13 +538,16 @@ class Plugins:
 
         message, chat = await self.db.run(read)
         extra = next((e for e in message["extras"] or [] if e["id"] == extra_id), None)
+        # How far it got stays, and this becomes another picture. But a message that waits for this one gets the finished one.
+        waited = await self.db.run(lambda c: bool(c.execute("SELECT 1 FROM queue WHERE instr(attachments, ?)", (extra_id,)).fetchone()))
+        at = "" if (extra or {}).get("partial") and not waited else extra_id
         plugin, old = self.all.get(extra["plugin"]) if extra else None, (extra or {}).get("again")
         if not extra or extra["status"] != "error" or not old:
             raise PluginError("There is nothing to run again.")
         if not plugin or not self.ready(plugin, chat):
             raise PluginError("This plugin is not ready.")
         block, *after = (Block(**b) for b in old["blocks"])
-        await self._begin(plugin, old["action"], Job(old["job"], block, after, self.values(plugin, chat), old["data"], old["saved"]), message, extra.get("source", ""), extra_id)
+        await self._begin(plugin, old["action"], Job(old["job"], block, after, self.values(plugin, chat), old["data"], old["saved"]), message, extra.get("source", ""), at)
 
     async def component(self, message_id: str, plugin_id: str, action_id: str, text: str, title: str, source: str, data: dict[str, Any]) -> dict[str, Any]:
         """A button in one of the plugin's own components. The user may have changed the text there, so it need not stand in the message."""
@@ -623,8 +626,8 @@ class Plugins:
         except store.NotFound:
             return None  # The message was deleted meanwhile.
 
-    async def _last(self, told: dict[str, Any]) -> dict[str, str]:
-        """How a picture looked when it was stopped. Only to look at: it is not one of the pictures, so the model and the Library do not get it."""
+    async def _last(self, told: dict[str, Any]) -> dict[str, Any]:
+        """How far a picture got when it was stopped or failed. It counts as a picture that is marked as not finished, and the model only gets it when the user names, attaches or shows it."""
         head, _, data = str(told.get("picture") or "").partition(",")
         if not head.startswith("data:image/") or not head.endswith(";base64"):
             return {}
@@ -633,7 +636,7 @@ class Plugins:
             url = (kind := media.sniff(raw)) and await asyncio.to_thread(media.save, self.config.media_dir, raw, kind)
         except (ValueError, OSError):
             return {}
-        return {"preview": url} if url else {}
+        return {"images": [url], "partial": True, "shared": False, "data": dict(told.get("data") or {})} if url else {}
 
     async def _work(self, plugin: Plugin, job: Job, message: dict[str, Any], extra: dict[str, Any], action: dict[str, Any]) -> None:
         closing = False
@@ -657,15 +660,15 @@ class Plugins:
         except Stopped as error:
             extra = {**extra, "status": "error", "title": plugin.name, "note": str(error) or "Stopped.", "stopped": True, **await self._last(told)}
         except TimeoutError:
-            extra = {**extra, "status": "error", "title": plugin.name, "note": "This took more than an hour, so CalHarness stopped waiting."}
+            extra = {**extra, "status": "error", "title": plugin.name, "note": "This took more than an hour, so CalHarness stopped waiting.", **await self._last(told)}
         except PluginError as error:
-            extra = {**extra, "status": "error", "title": plugin.name, "note": str(error)}
+            extra = {**extra, "status": "error", "title": plugin.name, "note": str(error), **await self._last(told)}
         except Exception as error:
             log.exception("Plugin %s failed", plugin.id)
-            extra = {**extra, "status": "error", "title": plugin.name, "note": f"The plugin failed: {type(error).__name__}"}
+            extra = {**extra, "status": "error", "title": plugin.name, "note": f"The plugin failed: {type(error).__name__}", **await self._last(told)}
         finally:
             self.running.pop(extra["id"], None)
-        if await self._save(message, extra) and extra["status"] == "done" and extra["images"]:
+        if await self._save(message, extra) and tags.usable(extra) and extra["images"]:
             try:
                 await self.db.run(library.file_made, self.config.library_dir, self.config.media_dir, message["chat_id"], extra, job.block.text)
             except Exception:  # The picture is with its reply all the same.

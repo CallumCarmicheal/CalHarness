@@ -39,7 +39,7 @@ export type ImagePart = { type: "image"; url: string; name?: string; /** What a 
 /** What a plugin still makes, for a message that waits for it. */
 export type MadePart = { type: "made"; message: string; extra: string; /** Only named in the text by its id. */ ref?: boolean; tag?: string; name?: string; status?: Extra["status"]; images?: string[] };
 export type FilePart = { type: "file"; name: string; text: string; /** Characters of the whole text, when this is only its start. The rest is in the Library. */ size?: number };
-export type Attachment = (ImagePart | FilePart) & { /** Stays the same for good. Older files have none. */ id?: string };
+export type Attachment = (ImagePart | FilePart) & { /** It came along because the text names it, and has its place there. */ named?: string; /** Stays the same for good. Older files have none. */ id?: string };
 export type AskControl = { id: string; kind: "choice" | "choices" | "text" | "switch"; label: string; options: { value: string; label: string; hint?: string }[]; other: boolean; default: unknown; required: boolean };
 /** A message that waits for the reply before it. */
 export type Queued = { id: string; text: string; attachments: (Attachment | MadePart)[]; created_at: number; /** The chat whose model wrote it. */ from?: ContextPart["from"] | null };
@@ -50,7 +50,7 @@ export type WorkedPart = { type: "worked"; text: string; images: string[] };
 export type Part = WorkedPart | TextPart | ToolPart | Attachment | ContextPart;
 
 /** Something a plugin made from a reply. */
-export type Extra = { id: string; plugin: string; /** Its id in this chat, such as `forge:fox-snow-2`. */ tag?: string; /** The component of a plugin that asked for it. */ source?: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[]; /** One picture with all of them on it. */ sheet?: string; /** Of each picture, once others from the same start were deleted. */ numbers?: number[];
+export type Extra = { /** Stopped or failed: the pictures are how far it got. */ partial?: boolean; id: string; plugin: string; /** Its id in this chat, such as `forge:fox-snow-2`. */ tag?: string; /** The component of a plugin that asked for it. */ source?: string; title: string; label: string; status: "running" | "done" | "error"; note: string; images: string[]; /** One picture with all of them on it. */ sheet?: string; /** Of each picture, once others from the same start were deleted. */ numbers?: number[];
   /** How it was made. */ data?: Record<string, string | number>; seconds?: number | null; started?: number; /** By the user. */ stopped?: boolean; /** How it looked when it was stopped. */ preview?: string; /** The model gets it too. */ shared?: boolean; /** It went into a message of the user. */ attached?: boolean; /** Kept until it is finished, to run it again as it was. */ again?: { saved?: { body?: { seed?: number } } } | null };
 
 export type PluginSetting = { key: string; /** Of a list: for a choice, what is usual for each of its options. */ usual?: Record<string, Record<string, Record<string, unknown>>>; /** Shown only for these options of a choice. "" is none. */ only?: Record<string, string[]>; /** A heading above it. */ group?: string; label: string; type: "text" | "long" | "url" | "number" | "switch" | "choice" | "names" | "list"; default?: unknown; /** These are for numbers. */ min?: number; max?: number; step?: number; whole?: boolean; /** A bar to drag. */ bar?: boolean; hint?: string; options?: string[];

@@ -1433,6 +1433,8 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .tag-chip { display: inline-flex; align-items: stretch; max-width: 100%; overflow: hidden; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--accent) 14%, transparent); color: inherit; font-size: 0.93em; line-height: 1.4; vertical-align: middle; translate: 0 -1px; }
 .tag-chip > svg { align-self: center; margin-left: 5px; }
 .tag-chip button { padding: 1px 3px; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; }
+.tag-chip.named .go { padding-left: 5px; }
+.tag-chip.gone { opacity: 0.65; text-decoration: line-through; }
 .tag-chip .picture { flex: none; display: grid; place-items: center; }
 .tag-chip .go { min-width: 0; padding: 1px 7px 1px 3px; overflow-wrap: anywhere; text-align: left; }
 .tag-chip button:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 26%, transparent); }
@@ -1585,6 +1587,9 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .user-button span > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-button span > b { font-weight: 500; }
 .user-button small { color: var(--muted); }
+.how-made { display: grid; gap: 8px; }
+.how-made h4 { margin: 0; font-weight: 500; }
+.how-made p { margin: 0; }
 /* --- Admin center --- */
 .monitor.admin > .inner { max-width: 1180px; }
 .admin .primary, .admin-card > button, .to-admin > button { display: inline-flex; align-items: center; gap: 8px; }
@@ -1703,6 +1708,16 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .confirm-check { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; cursor: pointer; }
 .confirm-check input { flex: none; width: auto; margin-top: 4px; accent-color: var(--accent); }
 .confirm-check small { display: block; margin-top: 2px; }
+.confirm-check:has([role="switch"]) { align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); transition: border-color 0.2s, background 0.2s; }
+.confirm-check input[role="switch"] { width: 44px; height: 26px; margin: 0; border-radius: 13px; transition: background 0.2s; }
+.confirm-check input[role="switch"]::before { width: 18px; height: 18px; margin: 4px; transition: translate 0.25s cubic-bezier(0.3, 1.5, 0.6, 1); }
+.confirm-check input[role="switch"]:checked { background: var(--danger); }
+.confirm-check input[role="switch"]:checked::before { translate: 18px; background: var(--bg); }
+.confirm-check.risky { border-color: var(--danger); }
+.confirm-warning { display: flex; align-items: center; gap: 14px; margin: 12px 0 0; padding: 14px 16px; border-radius: var(--radius); background: var(--danger); color: var(--bg); font-size: 1.1em; animation: warn 0.25s ease-out; }
+.confirm-check:has([role="switch"]) ~ footer, footer.sure { margin-top: 16px; }
+.confirm-warning svg { flex: none; }
+@keyframes warn { from { opacity: 0; transform: translateY(-6px); } }
 /* Tips above the controls of the message box. The first line is the name. */
 .hover-tip { position: fixed; inset: auto; width: max-content; max-width: min(320px, 90vw); margin: 0; padding: 5px 10px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.7); background: var(--raised); color: var(--text); box-shadow: 0 4px 16px rgb(0 0 0 / 0.22); font-size: var(--small); line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; }
 .hover-tip.shows { max-width: 96vw; padding: 6px; }
