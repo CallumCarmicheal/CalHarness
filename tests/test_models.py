@@ -69,3 +69,20 @@ def test_on_the_page(page, client, changes):  # noqa: F811
     row.get_by_role("button", name="Unload").click()
     other.get_by_role("button", name="Load…").click()
     expect(form.get_by_label("Context length")).to_have_value("3000")
+
+
+def test_what_a_standard_model_list_says_beyond_the_name():
+    """Strata has no list like that of LM Studio, but adds the same facts to the standard one."""
+    from server.llm import LMStudio
+
+    entry = {"id": "qwen4", "object": "model", "owned_by": "strata", "status": {"value": "loaded"}, "context_length": 262144,
+             "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]}, "meta": {"label": "Qwen 4", "n_ctx": 262144}}
+    model = LMStudio._plain_model(entry)
+    assert model == {"id": "qwen4", "name": "Qwen 4", "loaded": True, "context_length": 262144, "vision": True, "tools": None, "can_skip_thinking": True}
+    assert LMStudio._plain_model({**entry, "status": {"value": "unloaded"}})["loaded"] is False
+    assert LMStudio._plain_model({**entry, "id": "other", "alias_of": "qwen4"}) is None  # The same model twice.
+    assert LMStudio._plain_model({"id": "painter", "architecture": {"output_modalities": ["image"]}}) is None
+    assert LMStudio._plain_model({"id": "text-embedding-x"}) is None
+    # A server that says nothing more than it must, or something odd.
+    for odd in ({}, {"status": "loaded", "meta": None, "architecture": "llama", "context_length": "8k"}):
+        assert LMStudio._plain_model({"id": "a", **odd}) == {"id": "a", "name": "a", "loaded": None, "context_length": None, "vision": None, "tools": None, "can_skip_thinking": False}

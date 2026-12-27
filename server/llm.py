@@ -164,15 +164,28 @@ class LMStudio:
             response = await self._client.get(f"{base_url.rstrip('/')}/models", headers=self._headers(), timeout=5.0)
             if response.status_code != 200:
                 raise classify_error(_error_text(response.text))
-            return [
-                {"id": m["id"], "name": m["id"], "loaded": None, "context_length": None, "vision": None, "tools": None}
-                for m in response.json().get("data", [])
-                if "embed" not in m["id"].lower()
-            ]
+            return [m for entry in response.json().get("data", []) if (m := self._plain_model(entry))]
         except httpx2.HTTPError as error:
             raise LLMError("unreachable", f"LM Studio is not reachable at {base_url}. Start its local server.") from error
         except (ValueError, KeyError, TypeError) as error:
             raise LLMError("llm_error", "LM Studio sent a model list this app does not understand.") from error
+
+    @staticmethod
+    def _plain_model(entry: dict[str, Any]) -> dict[str, Any] | None:
+        """A model of the standard list. The standard has only its name, but Strata and others add what they know."""
+        def part(key: str) -> dict[str, Any]:
+            return entry[key] if isinstance(entry.get(key), dict) else {}
+
+        id, shape, state = entry["id"], part("architecture"), part("status").get("value")
+        if "embed" in id.lower() or entry.get("alias_of") or "text" not in (shape.get("output_modalities") or ["text"]):
+            return None
+        size = next((n for n in (entry.get("context_length"), entry.get("max_model_len"), part("meta").get("n_ctx")) if type(n) is int and n > 0), None)
+        strata = entry.get("owned_by") == "strata"
+        return {
+            "id": id, "name": str(part("meta").get("label") or id), "loaded": {"loaded": True, "unloaded": False}.get(state) if isinstance(state, str) else None, "context_length": size,
+            "vision": "image" in shape["input_modalities"] if isinstance(shape.get("input_modalities"), list) else None, "tools": None,
+            "can_skip_thinking": strata,  # Each of its models takes "none" as the effort.
+        }
 
     @staticmethod
     def _native_model(entry: dict[str, Any]) -> dict[str, Any] | None:

@@ -420,7 +420,9 @@ while no page is open.
 ### 10. Other programs than LM Studio (stretch goal, the last part)
 Asked for on 26 Dec 2026, not needed soon.
 - Any address that speaks the OpenAI API: `/v1/chat/completions`.
-- **Strata.** It serves the OpenAI API at `/v1`, by default on `127.0.0.1:8080`. Whether it has more than that is not known yet.
+- **Strata.** Chatting works since 27 Dec 2026: its address goes where that of LM Studio goes. The app answers at `127.0.0.1:<its port>/v1` and `strata serve` at
+  `127.0.0.1:8080/v1`. The context length, pictures and what is loaded come from its model list. Still to do: loading and unloading, reading progress, speeds, and texts
+  that do not say "LM Studio".
 - **LM Studio stays the main one.** What only it can do becomes optional and is hidden for a program that cannot do it, instead of failing: which models
   are loaded and their context length, loading and unloading, how far the prompt was read, statistics of a reply, its server log in the monitor, taking
   over its tool servers and chats. Where the context length is not told, the user types it in, because compaction and the meter depend on it.
