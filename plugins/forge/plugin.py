@@ -686,7 +686,9 @@ Keep the car model, wheels, background, lighting and camera angle unchanged. Let
 ```
 
 - A new picture, another scene, or “try again”: that is a new image, made as above from its prompt.
-- Only the wording of a prompt: change the prompt.
+- Only the wording of a prompt: change the prompt."""
+
+EDIT_HOW = """
 
 How to write the instruction:
 - Plain English sentences, not tags. No quality words, no weights such as (blue:1.2), no `<lora:…>`, nothing to keep out. The user's preset adds what the model needs, and the prompt of the picture is not needed.
@@ -701,7 +703,7 @@ What each model is good at:
 When an edit is not right, look at what went wrong. Go back to the picture before it with a clearer instruction and `older: true`, and do not edit the failed one again. The same instruction can also work with another seed, so you can suggest to start it once more."""
 
 EDIT_STYLE = {
-    "Anima": "made for drawn and anime-like pictures. Colours, clothes, hair, expressions, objects and small parts of the background work. Poses, large changes and photos often fail. Give it one picture.",
+    "Anima": "for drawn and realistic pictures alike, as its checkpoint goes. Good with people and characters: faces, expressions, hair, clothes, accessories, anatomy and adult content. Large changes of pose or scene are less sure, so go in small steps. Give it one picture.",
     "Flux.2 Klein": "good with photos and drawings alike. Colours, materials, clothes, objects, backgrounds, light and poses work. It can put up to four pictures together: name them all in order, and say in the instruction what each is for, "
                     "such as “Using image 1 as the scene, replace the person on the right with the person from image 2. Match the light and perspective of image 1”.",
 }
@@ -729,7 +731,10 @@ The user's presets are for different models, and each wants another kind of prom
 
 Write for the preset that will be used: the one the user names, else {first}. When you choose another one, write for that. When you cannot tell which one the user wants, ask."""
 
+TAGGED = "comma-separated tags or short phrases, as its checkpoint wants. Illustrious and similar ones want booru tags. First how many and who, then looks, clothes, expression and pose, framing, place, light, and the medium."
 STYLE = {
+    "SDXL": TAGGED,
+    "Anima": "for drawn and photographic images alike, as its checkpoint goes. Tags for the subject, looks and medium, and then sentences for actions, composition and where things are. For a photo, write like a photographer and leave out anime words. For a drawing, leave out camera words.",
     "Flux.2 Klein": "Flowing sentences, as if you describe a photo or a painting to somebody. Never a list of tags, quality words or weights. Who or what it is and how it looks, then the surroundings, composition and camera, light and colours, "
                     "the medium such as a photo or an oil painting, and the details that matter. Leave the negative prompt out: it does nothing here.",
 }
@@ -744,6 +749,39 @@ The user wrote down how to write prompts for these presets. Follow this where it
 {guides}"""
 MORE = "\n\nWhere it says “full guide”, there is much more, such as tags, styles and examples. It is not shown here. Read it with `read_preset_guide` when the short text does not tell you enough for what the user wants."
 PART = 8000  # Letters of a full guide at a time, so that it also fits a small context.
+
+
+DETAILS = "\n\n## More about prompts\n\n`read_image_guide` has more on these, with examples. Read a chapter when you are not sure how to write for a model, when a request is complicated, or when the last image missed what the user wanted:\n{chapters}"
+
+
+def _chapters() -> dict[str, tuple[str, set[str], str]]:
+    """guide.md: each chapter with what is in it and the models it is for. It begins with a line such as <!-- anima | what is in it | Anima -->."""
+    found = re.split(r"^<!-- (.+?) -->\n", Path(__file__).with_name("guide.md").read_text(encoding="utf-8"), flags=re.M)[1:]
+    out = {}
+    for head, text in zip(found[::2], found[1::2], strict=True):
+        name, about, *kinds = (p.strip() for p in head.split("|"))
+        out[name] = (about, {k.strip() for k in kinds[0].split(",")} if kinds else set(), text.strip())
+    return out
+
+
+CHAPTERS = _chapters()
+
+
+def _useful(settings: dict) -> dict[str, tuple[str, str]]:
+    """The chapters for the user's own models. All models count when the type of one is not known."""
+    presets, able = list(map(settled, settings.get("presets") or [])), {p["kind"] for p in edit_presets(settings)}
+    kinds = {p.get("kind") for p in presets}
+    if not presets or not all(kinds):
+        kinds |= {k for _, of, _ in CHAPTERS.values() for k in of if not k.endswith("edit")}
+    has = {*kinds, *(["edit"] if able else []), *(f"{k} edit" for k in able)}
+    return {name: (about, text) for name, (about, of, text) in CHAPTERS.items() if not of or of & has}
+
+
+def _image_guide(wish: Wish) -> Reply:
+    there, name = _useful(wish.settings), _said(wish, "chapter").lower()
+    if name not in there:
+        raise PluginError(f"There is no chapter “{name[:80]}”. There are: {', '.join(there)}.")
+    return Reply(there[name][1])
 
 
 def _text_of(preset: dict, key: str) -> str:
@@ -807,6 +845,7 @@ def _listed(presets: list[dict], about: dict[str, str], other: str = "") -> str:
 def told(prompt: str, settings: dict) -> str:
     """The guide for editing once a preset can, and how to write for each model once one wants it in another way."""
     presets, able = list(map(settled, settings.get("presets") or [])), edit_presets(settings)
+    full, chapters = settings.get("details") == "Full", _useful(settings)
     named = [p for p in presets if str(p.get("name") or "").strip()]
     if len(named) > 1:
         usual = next((p for p in named if p["id"] == settings.get("default_preset")), None)
@@ -814,14 +853,22 @@ def told(prompt: str, settings: dict) -> str:
         if editing := [p for p in able if p in named]:
             prompt += EDIT_CHOICE.format(names=", ".join(f"“{p['name']}”" for p in editing))
     if any(p.get("kind") in STYLE for p in presets):
-        prompt += WORDING.format(models=_listed(presets, STYLE, OTHERS), first=f"“{chosen(presets, settings['default_preset'])['name']}”" if chosen(presets, settings["default_preset"]) in presets and settings["default_preset"] else f"that of the last picture in this chat, else “{presets[0].get('name')}”")
-    return prompt + (EDITING.format(models=_listed(able, EDIT_STYLE)) if able else "") + _guides(presets)
+        prompt += WORDING.format(models=_listed(presets, dict.fromkeys(STYLE, "see its chapter below.") if full else STYLE, OTHERS), first=f"“{chosen(presets, settings['default_preset'])['name']}”" if chosen(presets, settings["default_preset"]) in presets and settings["default_preset"] else f"that of the last picture in this chat, else “{presets[0].get('name')}”")
+    if able:
+        prompt += EDITING + ("" if full else EDIT_HOW.format(models=_listed(able, EDIT_STYLE)))
+    prompt += "".join(f"\n\n{text}" for _, text in chapters.values()) if full else DETAILS.format(chapters="\n".join(f"- {name}: {about}" for name, (about, _) in chapters.items()))
+    return prompt + _guides(presets)
 
 
 def tools(given: list[dict], settings: dict) -> list[dict]:
     presets, able = list(map(settled, settings.get("presets") or [])), edit_presets(settings)
     out = []
     for t in given:
+        if t["name"] == "read_image_guide":
+            if settings.get("details") != "Full":  # Then it is all there already.
+                t["parameters"]["properties"]["chapter"]["enum"] = list(_useful(settings))
+                out.append(t)
+            continue
         if t["name"] == "read_preset_guide":
             if having := [p["name"] for p in presets if _text_of(p, "manual")]:
                 t["parameters"]["properties"]["preset"]["enum"] = having
@@ -1113,7 +1160,7 @@ def _edit(wish: Wish) -> Reply:
 def ask(wish: Wish) -> Ask | None:
     if wish.tool == "edit_image":
         return _ask_edit(wish)
-    if wish.tool in ("list_presets", "read_preset_guide", "last_pictures", "wait_for_picture", "view_picture"):
+    if wish.tool in ("list_presets", "read_preset_guide", "read_image_guide", "last_pictures", "wait_for_picture", "view_picture"):
         return None
     if not _said(wish, "positive"):
         raise PluginError("positive must be the whole prompt.")
@@ -1165,6 +1212,8 @@ def tool(wish: Wish) -> Reply:
 def _answer(wish: Wish) -> Reply:
     if wish.tool == "read_preset_guide":
         return _guide(wish)
+    if wish.tool == "read_image_guide":
+        return _image_guide(wish)
     if other := {"last_pictures": _last_pictures, "wait_for_picture": _wait, "view_picture": _view}.get(wish.tool):
         return other(wish)
     if wish.tool in ("edit_image", "list_presets"):

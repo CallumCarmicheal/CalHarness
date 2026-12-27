@@ -179,6 +179,7 @@
 - [x] Picture ids that always name one picture and are never given twice (27 Dec 2026). See IMAGE-EDIT.md.
 - [x] The model can choose the preset of an image card with `<preset>name</preset>` (27 Dec 2026). The guide lists the presets with their descriptions. Before, the card only knew their internal ids.
 - [x] Workspaces with a password lock by themselves (27 Dec 2026): when nobody is there, when they are left, when CalHarness is closed. With a notice a minute before, and what was typed is kept on the server. See ARCHITECTURE.md.
+- [x] A full prompting guide for Forge (`plugins/forge/guide.md`, from the user's audit), Compact or Full in the settings, with `read_image_guide` to look up a chapter. Anima is no longer described as only for drawings (27 Dec 2026).
 - [x] Pictures and Library names are suggested after `/forge:edit` and `/aside` too (27 Dec 2026).
 - [x] The model waits for the one picture it names, not for the whole queue, and an edit card takes pictures from the computer (27 Dec 2026).
 - [x] Sizes for Flux.2 Klein, also added to saved settings (036), and two automatic sizes for edits (27 Dec 2026).

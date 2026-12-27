@@ -912,14 +912,49 @@ def test_the_guides_follow_the_presets(forged, requests, monkeypatch):
         return requests[-1]["messages"][0]["content"], {t["function"]["name"].split("__")[-1]: t["function"] for t in requests[-1].get("tools") or [] if "forge" in t["function"]["name"]}
 
     prompt, tools = told(PLAIN)
-    assert "Changing a picture" not in prompt and "Words for each model" not in prompt and "Which preset" not in prompt and list(tools) == ["generate_image"]
+    assert "Changing a picture" not in prompt and "“Old” (SDXL): comma-separated tags" in prompt and "Which preset" not in prompt and set(tools) == {"generate_image", "read_image_guide"}
     prompt, tools = told(ANIMA)
-    assert "Changing a picture" in prompt and "“Drawn” (Anima): made for drawn" in prompt and "Klein" not in prompt and set(tools) == {"generate_image", "edit_image", "last_pictures", "wait_for_picture", "view_picture"}
+    assert "Changing a picture" in prompt and "“Drawn” (Anima): for drawn and realistic" in prompt and "Klein" not in prompt.replace("FLUX.2 Klein, and what", "") and set(tools) == {"generate_image", "read_image_guide", "edit_image", "last_pictures", "wait_for_picture", "view_picture"}
     prompt, tools = told(ANIMA, KLEIN, default_preset="k")
     assert "<preset>Photo</preset>" in prompt and "Then it is “Photo”, the user's default." in prompt and "These can edit: “Drawn”, “Photo”." in prompt
     assert all("preset" not in t["parameters"].get("properties", {}) for name, t in tools.items() if name not in ("generate_image", "edit_image", "read_preset_guide"))
     assert "“Photo” (Flux.2 Klein): Flowing sentences" in prompt and "else “Photo”" in prompt and "up to four pictures" in prompt
     assert "list_presets" in prompt or "list_presets" in tools  # This model is so small that it gets them on demand.
+
+
+def test_compact_and_full_details(forged, requests, monkeypatch):
+    from plugins.forge import plugin as forge
+
+    from . import fake_lmstudio
+
+    for name in fake_lmstudio.LOADED:
+        monkeypatch.setitem(fake_lmstudio.LOADED, name, {"context_length": 32768})
+
+    def told(*presets, **settings):
+        forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": list(presets), **settings}})
+        forged.send(forged.new_chat(), "hello")
+        found = {t["function"]["name"].split("__")[-1]: t["function"] for t in requests[-1].get("tools") or []}
+        return requests[-1]["messages"][0]["content"], found.get("read_image_guide", {"parameters": {"properties": {"chapter": {"enum": []}}}})["parameters"]["properties"]["chapter"]["enum"]
+
+    # Only what the user's own models need.
+    assert told({k: v for k, v in PLAIN.items() if k != "kind"})[1] == ["general", "sdxl", "anima", "klein"]  # It could be any.
+    assert told(PLAIN)[1] == ["general", "sdxl"]
+    assert told(ANIMA)[1] == ["general", "anima", "editing", "edit-models", "failed"]
+    prompt, chapters = told(ANIMA, KLEIN)
+    assert "references" in chapters and "- anima: Anima: drawn and realistic" in prompt and "## Building any image prompt" not in prompt and "How to write the instruction" in prompt
+    limit = "Adult content is only ever about adults."
+    assert prompt.count(limit) == 1  # In both, and with no preset.
+    chat = forged.new_chat()
+    read = lambda name: tool_parts(forged.message(chat, forged.send(chat, f'call plugin_forge__read_image_guide {{"chapter": "{name}"}}')))[0]["result"]  # noqa: E731
+    assert "and photorealism**" in read("anima") and "There is no chapter “sdxl”. There are: general, anima" in read("sdxl")
+    # All of it, each thing once, and no tool to look it up.
+    prompt, chapters = told(ANIMA, KLEIN, details="Full")
+    assert chapters == [] and "read_image_guide" not in prompt and "How to write the instruction" not in prompt
+    assert all(prompt.count(text) == 1 for name, (_, _, text) in forge.CHAPTERS.items() if name != "sdxl") and "## SDXL" not in prompt
+    assert "“Drawn” (Anima): see its chapter below." in prompt and "```forgeedit" in prompt and "<!--" not in prompt and prompt.count(limit) == 1
+    manifest = json.loads((Path(forge.__file__).parent / "plugin.json").read_text(encoding="utf-8"))
+    assert limit in manifest["prompt"] and limit in manifest["ui"]["prompt"]
+    told(PLAIN, details="Compact")
 
 
 def test_the_full_guide_is_read_on_demand(forged, requests):
