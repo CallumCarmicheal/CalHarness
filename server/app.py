@@ -139,6 +139,7 @@ class Api:
         self.agent.queue_of, self.agent.after_reply = outbox.shown, self.outbox.after_reply
         home, lms = config.lm_home, "lms.exe" if sys.platform == "win32" else "lms"
         self.monitor = self.llm.monitor = Monitor(home and home / "server-logs", home and home / "bin" / lms, self._loaded_models)
+        self._restarting: asyncio.Task | None = None  # Waits for the last picture.
         self.plugins = Plugins(self.db, config, self.agent.publish_state)
         self.monitor.home, self.monitor.plugins, self.monitor.llm = home, self.plugins.monitors, self.llm
         self.agent.plugin_prompts = self.plugins.prompts
@@ -209,6 +210,10 @@ class Api:
         if not callable(again):
             raise store.Invalid("CalHarness was not started in a way that lets it restart itself.")
         body = await request.json()
+        if body.get("wait") is True:  # For the pictures only. Those that are begun meanwhile count too.
+            if not self._restarting:
+                self._restarting = asyncio.create_task(self._restart_later(again))
+            return JSONResponse({"waiting": len(self.plugins.jobs)}, status_code=202)
         with unsaved():
             temporary_chats = len(await self.db.run(temporary.all_ids))
         lost = {"replies": len(self.agent.runs), "jobs": len(self.plugins.jobs), "temporary": temporary_chats}
@@ -216,6 +221,11 @@ class Api:
             return JSONResponse({"lost": lost}, status_code=200)
         # Not before this answer is out.
         return JSONResponse({"restarting": True}, status_code=202, background=BackgroundTask(again))
+
+    async def _restart_later(self, again: Callable[[], Any]) -> None:
+        while self.plugins.jobs:
+            await asyncio.wait(list(self.plugins.jobs))
+        again()
 
     async def _loaded_models(self) -> list[dict[str, Any]]:
         try:
@@ -1306,6 +1316,37 @@ class Api:
         await self.outbox.picture_again(await self._chat_of(message_id))
         return JSONResponse({"ok": True}, status_code=202)
 
+    async def _unfinished(self) -> list[dict[str, Any]]:
+        """Only in the workspaces of this user, and only those that are open."""
+        who = users.current()
+
+        def work(c):
+            access = users.Access(c, who)
+            return store.unfinished(c, [chat for chat in store.list_chats(c) if not access.locked(chat["workspace_id"]) and access.workspace(chat["workspace_id"]) == users.OWN and access.chat(chat)])
+
+        return await self.db.run(work)
+
+    async def unfinished(self, request: Request) -> Response:
+        return JSONResponse({"items": await self._unfinished()}, headers={"Cache-Control": "no-store"})
+
+    async def finish_jobs(self, request: Request) -> Response:
+        """What was cut off when CalHarness closed: all of it once more, or not."""
+        run = (await body_of(request)).get("run")
+        if not isinstance(run, bool):
+            raise store.Invalid("run must be true or false")
+        begun, problem = 0, ""
+        for one in await self._unfinished():
+            if run:
+                try:
+                    await self.plugins.again(one["message"], one["id"])
+                    await self.outbox.picture_again(one["chat_id"])
+                    begun += 1
+                except PluginError as error:  # It stays as it is, and is asked about again.
+                    problem = str(error)
+            else:
+                await self.db.run(store.leave_unfinished, one["message"], one["id"])
+        return JSONResponse({"begun": begun, "problem": problem})
+
     async def _review(self, chat_id: str, message_id: str, extra_id: str, title: str, question: str) -> None:
         """Lets the model look at what a plugin just made, if the chat still ends there. Otherwise it goes with the next message."""
         def work(c):
@@ -1543,6 +1584,8 @@ class Api:
             Route("/api/messages/{id}/progress", self.plugin_progress),
             Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]), Route("/api/messages/{id}/pictures", self.add_picture, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}/again", self.extra_again, methods=["POST"]),
+            Route("/api/unfinished", self.unfinished),
+            Route("/api/unfinished", self.finish_jobs, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}/stop", self.stop_extra, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}", self.share_extra, methods=["PATCH"]),
             Route("/api/messages/{id}/extras/{extra}", self.drop_extra, methods=["DELETE"]),

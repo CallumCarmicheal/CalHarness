@@ -12,7 +12,7 @@ from .conftest import path_of
 from .fake_mcp import png
 from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say  # noqa: F401
 from .test_browser_look import settings
-from .test_plugins import chance, forge  # noqa: F401
+from .test_plugins import chance, forge, start, until  # noqa: F401
 
 MANIFEST = {
     "name": "Counter", "prompt": "Write drafts in a code block.",
@@ -1310,3 +1310,39 @@ def test_several_questions_do_not_share_their_choices(page, client, forge_on, fo
     asks.nth(0).get_by_role("button", name="Proceed").click()
     expect(asks).to_have_count(2)
     assert [c[0] for c in chosen()] == [after[1][0], "Show me the edit first"]
+
+
+def test_pictures_that_were_cut_off_are_offered(page, client, forge):  # noqa: F811
+    client.call("PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": f"http://127.0.0.1:{forge.port}"}})
+    chat = client.new_chat("fake-good")
+    message = client.send(chat, "Here")
+    client.wait(chat)
+    jobs = client.served.app.state.api.plugins.jobs
+
+    def cut_off(*names):
+        for name in names:
+            start(client, message, name)
+        for job in list(jobs):
+            job.get_loop().call_soon_threadsafe(job.cancel)  # As when CalHarness closes.
+        until(lambda: not jobs)
+        page.reload()
+
+    cut_off("slow a", "slow b")
+    offer = page.locator(".unfinished")
+    expect(offer).to_contain_text("2 pictures were not finished when CalHarness closed, in ")
+    page.screenshot(path=SHOTS / "unfinished.png")
+    page.set_viewport_size({"width": 430, "height": 850})
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "unfinished-430.png")
+    page.set_viewport_size({"width": 1600, "height": 900})
+    offer.get_by_role("button", name="Make them now").click()
+    expect(offer).to_have_count(0)
+    until(lambda: {e["status"] for e in client.message(chat, message)["extras"]} == {"done"}, 20)
+    cut_off("slow c")
+    offer.get_by_role("button", name="Leave it").click()
+    expect(offer).to_have_count(0)
+    # Without asking.
+    client.call("PATCH", "/api/settings", {"finish_jobs": True})
+    cut_off("slow d")
+    until(lambda: client.message(chat, message)["extras"][-1]["status"] == "done", 20)
+    assert client.message(chat, message)["extras"][-2]["status"] == "error"

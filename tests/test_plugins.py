@@ -494,6 +494,36 @@ def test_run_again_as_it_was(forged, forge, start_app):
     assert again.http.post(f"/api/messages/{message}/extras/{extra['id']}/again", json={}, headers={"Origin": again.base}).status_code == 400
 
 
+def test_what_was_waiting_at_a_close_is_made_again(forged, forge, start_app):
+    chat, message = reply_with(forged, "Here")
+    for name in ("very slow a", "very slow b", "very slow c"):
+        start(forged, message, name)
+    until(lambda: len(forge.app.state.requests) == 3)
+    forged.served.stop()  # Forge goes on with all three.
+    app, old = start_app(), [r["force_task_id"] for r in forge.app.state.requests]
+    items = app.call("GET", "/api/unfinished")["items"]
+    assert len(items) == 3 and {i["chat_id"] for i in items} == {chat}
+    app.call("POST", "/api/unfinished", {"run": "yes"}, expect=400)
+    assert app.call("POST", "/api/unfinished", {"run": True}) == {"begun": 3, "problem": ""}
+    assert app.call("GET", "/api/unfinished")["items"] == []
+    until(lambda: len(forge.app.state.requests) == 6)
+    # The old ones are taken back as soon as each has its turn, and only they are.
+    until(lambda: set(old) <= set(forge.app.state.interrupts), 25)
+    assert not {r["force_task_id"] for r in forge.app.state.requests[3:]} & {*old, *forge.app.state.interrupts}
+    until(lambda: all(e["status"] == "done" for e in app.message(chat, message)["extras"]), 30)
+
+
+def test_what_is_left_is_not_asked_about_again(forged, start_app):
+    chat, message = reply_with(forged, "Here")
+    start(forged, message, "slow a")
+    forged.served.stop()
+    app = start_app()
+    assert len(app.call("GET", "/api/unfinished")["items"]) == 1
+    app.call("POST", "/api/unfinished", {"run": False})
+    [extra] = app.message(chat, message)["extras"]
+    assert app.call("GET", "/api/unfinished")["items"] == [] and extra["status"] == "error" and extra["again"]  # Its own button is still there.
+
+
 def test_a_quote_goes_with_a_copy(forged, client):
     """A branch and an import have new ids, and the quote follows them."""
     chat = client.new_chat()
@@ -577,6 +607,13 @@ def shelf(client):
     return {i["path"]: i for i in client.call("GET", "/api/library")["items"]}
 
 
+def until(ready, seconds=10):
+    deadline = time.time() + seconds
+    while not ready():
+        assert time.time() < deadline, "It did not happen in time"
+        time.sleep(0.02)
+
+
 def wait_for(client, chat, message):
     deadline = time.time() + 8
     while (extra := client.message(chat, message)["extras"][-1])["status"] == "running":
@@ -591,7 +628,8 @@ def test_pictures_are_in_the_library_and_can_be_deleted(forged, requests):
     extra = wait_for(forged, chat, message)
     time.sleep(0.2)
     item = shelf(forged)["Forge/Tower.png"]
-    assert item["url"] == extra["images"][0] and item["about"] == "" and item["summary_of"] is None and item["made"]["prompt"] == "a tower"
+    assert item["url"] == extra["images"][0] and item["about"] == "" and item["summary_of"] is None
+    assert forged.call("GET", f"/api/library/{item['id']}")["made"]["prompt"] == "a tower"
 
     # Attached, it is still only one item. The message, the quote of its id and the Library all lose it.
     forged.call("POST", f"/api/chats/{chat}/send", {"text": f"#{begun['tag']} is nice", "attachments": about(message, begun["extra"])})

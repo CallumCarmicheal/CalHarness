@@ -289,7 +289,7 @@ async def completions(request: Request):
         for i in range(0, len(reasoning), 6):
             yield chunk({"reasoning_content": reasoning[i:i + 6]})
         out = tagged + text
-        step = 5 if len(prompt) < 500 or system.startswith("You describe files") else 500  # Long echoes need not take long.
+        step = 5 if len(prompt) < 500 or delay == 0.12 or system.startswith("You describe files") else 500  # Long echoes need not take long.
         pieces = [out[i:i + step] for i in range(0, len(out), step)]
         finish = "stop"
         for n, piece in enumerate(pieces):

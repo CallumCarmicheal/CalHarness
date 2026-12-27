@@ -109,6 +109,7 @@ DEFAULT_SETTINGS = {
     "smart_titles": True,
     "suggestions": True,
     "recaps": True,  # Where each chat stands, for the chat list.
+    "finish_jobs": False,  # Pictures that were cut off when CalHarness closed are made as soon as a page is open again, without asking.
     "summaries": True,
     "compact": True,  # Replace old messages by notes, for the model only, before the context is full.
     "compact_at": 80,  # Percent of the context.

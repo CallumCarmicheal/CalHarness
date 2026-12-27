@@ -189,6 +189,7 @@ export type Settings = {
   summary_tokens: number;
   summary_min: number;
   recaps: boolean;
+  finish_jobs: boolean;
   /** Notes in place of old messages before the context is full. */
   compact: boolean;
   compact_at: number;

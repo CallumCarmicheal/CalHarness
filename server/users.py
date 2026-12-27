@@ -360,7 +360,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/api/tasks"): "user", ("POST", "/api/tasks"): "user", ("GET", f"{_C}/agents"): ("chat", READ),
     ("GET", "/api/links"): "user", ("POST", "/api/links"): "user", ("PATCH", "/api/links/{token}"): "user", ("DELETE", "/api/links/{token}"): "user", ("POST", "/api/links/{token}/public"): "computer",  # It starts a program and opens a way in.
     ("POST", f"{_C}/copy.{{kind}}"): ("chat", READ),
-    ("GET", "/api/status"): "user", ("GET", "/api/variables"): "user", ("GET", "/api/about"): "user", ("POST", "/api/restart"): "admin",
+    ("GET", "/api/status"): "user", ("GET", "/api/variables"): "user", ("GET", "/api/about"): "user", ("POST", "/api/restart"): "admin", ("GET", "/api/unfinished"): "user", ("POST", "/api/unfinished"): "computer",
     ("POST", "/api/models/load"): "admin", ("POST", "/api/models/unload"): "admin",
     ("GET", "/api/settings"): "user", ("PATCH", "/api/settings"): "user", ("POST", "/api/judge/try"): "admin",
     ("GET", "/api/workspaces"): "user", ("POST", "/api/workspaces"): "user", ("PATCH", _W): ("workspace", FULL), ("DELETE", _W): ("workspace", OWN),

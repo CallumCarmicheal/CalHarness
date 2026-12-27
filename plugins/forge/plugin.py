@@ -272,7 +272,16 @@ def prepare(job: Job) -> dict:
     for key in ("seed", "subseed"):
         if body.get(key) == -1:
             body[key] = random.randrange(4294967294)
-    return {"body": body, "preset": preset}
+    return {"body": body, "preset": preset, "task": new_task()}
+
+
+def new_task() -> str:
+    return f"task(calharness-{uuid.uuid4().hex[:12]})"
+
+
+def prepare_again(job: Job) -> dict:
+    """The same picture as a new request. Forge may still have the old one: it goes on without whoever asked."""
+    return {**job.saved, "task": new_task(), "old": job.saved.get("task")}
 
 
 def many(job: Job, preset: dict, key: str, most: int) -> int:
@@ -504,6 +513,11 @@ async def drop(url: str, task: str) -> None:
             await asyncio.sleep(0.5)
 
 
+def later(url: str, task: str) -> None:
+    _dropping.add(one := asyncio.create_task(drop(url, task)))
+    one.add_done_callback(_dropping.discard)
+
+
 async def watch(job: Job, url: str, task: str, shown: list[bool]) -> None:
     """Tells how far Forge is, with its preview if it makes one. `shown` is no longer empty once there was one."""
     seen = -1
@@ -566,7 +580,9 @@ def size_of(body: dict) -> str:
 
 async def run(job: Job) -> Result:
     job.saved = job.saved or prepare(job)
-    url, body, preset, task = address(job.settings), copy.deepcopy(job.saved["body"]), job.saved["preset"], f"task(calharness-{uuid.uuid4().hex[:12]})"
+    url, body, preset, task = address(job.settings), copy.deepcopy(job.saved["body"]), job.saved["preset"], job.saved.get("task") or new_task()
+    if old := job.saved.get("old"):
+        later(url, old)  # So that it is not made twice.
     shown: list[bool] = []
     job.tell(data=asked_for(body, preset))  # Kept with what there is of the picture, should it be stopped or fail.
     watcher = asyncio.create_task(watch(job, url, task, shown))
@@ -588,8 +604,7 @@ async def run(job: Job) -> Result:
                 if await interrupt(client, url, task) == "stopped":
                     await asyncio.wait({made}, timeout=30)  # It still hands over what it has.
             if not made.done():
-                _dropping.add(late := asyncio.create_task(drop(url, task)))
-                late.add_done_callback(_dropping.discard)
+                later(url, task)
                 raise Stopped()
         note, answer = await made
     except httpx2.ConnectError:

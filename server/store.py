@@ -470,6 +470,21 @@ def drop_summaries(c: Conn, message_id: str, only: int | None = None) -> None:
     update_message(c, message_id, parts=[{k: v for k, v in p.items() if k not in gone} if only in (None, i) else p for i, p in enumerate(parts)])
 
 
+def unfinished(c: Conn, chats: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What was cut off in these chats when CalHarness closed, as long as nobody decided about it. Oldest first."""
+    named = {chat["id"]: chat["title"] for chat in chats}
+    rows = c.execute("SELECT id, chat_id, extras FROM messages WHERE extras LIKE '%\"closed\"%'").fetchall()
+    found = [{"message": r["id"], "chat_id": r["chat_id"], "chat_title": named[r["chat_id"]], "id": e["id"], "label": e["label"], "started": e.get("started") or 0}
+             for r in rows if r["chat_id"] in named for e in json.loads(r["extras"]) or [] if e.get("closed") and e["status"] == "error" and e.get("again")]
+    return sorted(found, key=lambda e: e["started"])
+
+
+def leave_unfinished(c: Conn, message_id: str, extra_id: str) -> None:
+    """It is not asked about any more. Its own button still makes it."""
+    extras = get_message(c, message_id)["extras"] or []
+    update_message(c, message_id, extras=[{k: v for k, v in e.items() if k != "closed"} if e["id"] == extra_id else e for e in extras])
+
+
 def made(c: Conn, chats: list[dict[str, Any]], limit: int) -> dict[str, Any]:
     """What plugins made in these chats, newest first."""
     found = []
@@ -480,9 +495,10 @@ def made(c: Conn, chats: list[dict[str, Any]], limit: int) -> dict[str, Any]:
     return {"items": found[:limit], "more": len(found) > limit}
 
 
-def settle_extras(extras: list[dict] | None) -> list[dict] | None:
+def settle_extras(extras: list[dict] | None, closed: bool = False) -> list[dict] | None:
+    """`closed`: the user is asked once whether they are to be finished."""
     note = "CalHarness closed before this finished."
-    return [{**e, "status": "error", "note": note} if e["status"] == "running" else e for e in extras or []] or None
+    return [{**e, "status": "error", "note": note, **({"closed": True} if closed else {})} if e["status"] == "running" else e for e in extras or []] or None
 
 
 def save_form_state(c: Conn, message_id: str, block: str, state: dict[str, Any]) -> None:
@@ -718,7 +734,7 @@ def mark_interrupted(c: Conn) -> int:
     for row in c.execute("SELECT id, parts FROM messages WHERE status = 'streaming'").fetchall():
         c.execute("UPDATE messages SET parts = ? WHERE id = ?", (_dump(settle(json.loads(row["parts"]))), row["id"]))
     for row in c.execute("SELECT id, extras FROM messages WHERE extras LIKE '%\"running\"%'").fetchall():
-        c.execute("UPDATE messages SET extras = ? WHERE id = ?", (_dump(settle_extras(json.loads(row["extras"]))), row["id"]))
+        c.execute("UPDATE messages SET extras = ? WHERE id = ?", (_dump(settle_extras(json.loads(row["extras"]), closed=True)), row["id"]))
     # The user decides whether a queue goes on after a restart.
     c.execute("UPDATE chats SET queue_paused = 'restart' WHERE queue_paused = '' AND id IN (SELECT chat_id FROM queue)")
     return c.execute("UPDATE messages SET status = 'interrupted' WHERE status = 'streaming'").rowcount

@@ -193,6 +193,9 @@ Buttons only work on finished replies, and only the user can press them. The mod
 `def prepare(job: Job) -> dict` is optional. What it returns comes to `run` as `job.saved`, and is kept in the database with the block, `job.data` and the action until the job is finished. If CalHarness or the
 other program closes meanwhile, "Run it again" starts the job with the same `job.saved`. Settle there whatever is left to chance: the Forge plugin puts its whole request with the seeds in it. No secrets: it is stored as it is.
 
+`def prepare_again(job: Job) -> dict` is optional too. It gets the old `job.saved` when a job is run again, and returns what to use now. The Forge plugin gives the request a new id there and remembers the old one, so
+that `run` can take back a request that Forge still has.
+
 ### Tools for the model
 
 ```json

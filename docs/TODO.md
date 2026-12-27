@@ -335,14 +335,6 @@ The view, its list, start now, stop for now and leave out are there, see "Tasks"
 - [ ] Qwen-Image-Edit as another row in `EDITS`.
 - [ ] A button "Presets to start with", which fills in what is usual for a model that is installed, such as Klein with its text encoder and VAE.
 
-### 8z. Images that were waiting when CalHarness closed (asked for on 27 Dec 2026, the next thing after Strata)
-Today each says "CalHarness closed before this finished." and has a button to run it again with the same prompt, settings and seed, one at a time. Forge goes on with the
-requests it already has and saves those pictures in its own folder only (read in its code, not tried), so running them again makes them twice.
-- [ ] At the start, one notice: "5 images were not finished", with "Run all again" and "Leave them". A setting to do it by itself.
-- [ ] Forge hands a picture only to the request that asked for it and keeps none for later (`modules/progress.py`, `api.py`), so a finished one cannot be fetched afterwards. What is left: before an image is made again,
-      its old request is taken back if Forge still has it waiting or is making it (`interrupt` and `drop` do this for "Stop" already), so it is not made twice. The id of the task has to be kept with the result for this.
-- [ ] A question before closing while images are waiting: wait for them, or close and go on at the next start.
-
 ### 8q. Read-only looks for the blocks of plugins (asked for on 27 Dec 2026)
 In a shared link, and in the HTML and PDF files, a block of a plugin such as `forgeui` stands there as raw text with its tags. A plugin should be able to say how it is shown there: not the whole card with its buttons, only something that is easy to read.
 For Forge: the title, the prompt, what is kept out, and the ideas as a list. For an edit: which picture, and the instruction.

@@ -288,6 +288,8 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
           <>
             <Switch label="Recaps in the chat list" hint="Point at a chat in the list to read where it stands. The model writes this after a reply, in the same request as the suggested messages when those are on."
               checked={settings.recaps} onChange={set("recaps")} />
+            <Switch label="Finish pictures that were cut off" hint="Pictures that were still to be made when CalHarness closed are made once you open it again. When this is off, you are asked."
+              checked={settings.finish_jobs} onChange={set("finish_jobs")} />
             <Switch label="Smart chat titles" hint="After the first reply, the model is asked for a short title. Titles you typed yourself are never changed."
               checked={settings.smart_titles} onChange={set("smart_titles")} />
           </>

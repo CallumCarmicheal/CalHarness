@@ -638,7 +638,10 @@ class Plugins:
         if not plugin or not self.ready(plugin, chat):
             raise PluginError("This plugin is not ready.")
         block, *after = (Block(**b) for b in old["blocks"])
-        await self._begin(plugin, old["action"], Job(old["job"], block, after, self.values(plugin, chat), old["data"], old["saved"]), message, extra.get("source", ""), at, extra.get("from") or [])
+        job = Job(old["job"], block, after, self.values(plugin, chat), old["data"], old["saved"])
+        if job.saved and callable(renew := getattr(plugin.module, "prepare_again", None)):
+            job.saved = renew(job)
+        await self._begin(plugin, old["action"], job, message, extra.get("source", ""), at, extra.get("from") or [])
 
     async def component(self, message_id: str, plugin_id: str, action_id: str, text: str, title: str, source: str, data: dict[str, Any], pictures: list[str] | None = None) -> dict[str, Any]:
         """A button in one of the plugin's own components. The user may have changed the text there, so it need not stand in the message."""
@@ -784,7 +787,7 @@ class Plugins:
         except asyncio.CancelledError:
             stopped = job.stopping.is_set()
             closing = not stopped
-            extra = {**extra, "status": "error", "title": plugin.name, "note": "Stopped." if stopped else "CalHarness closed before this finished.", **({"stopped": True, **await self._last(told)} if stopped else {})}
+            extra = {**extra, "status": "error", "title": plugin.name, "note": "Stopped." if stopped else "CalHarness closed before this finished.", **({"stopped": True, **await self._last(told)} if stopped else {"closed": True})}
         except Stopped as error:
             extra = {**extra, "status": "error", "title": plugin.name, "note": str(error) or "Stopped.", "stopped": True, **await self._last(told)}
         except TimeoutError:

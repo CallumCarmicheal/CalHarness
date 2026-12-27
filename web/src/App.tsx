@@ -68,6 +68,7 @@ import { EditPicture, editorOf } from "./EditPicture";
 import { byUrl, EditContext, findMade, MadeContext, madeIn, usePicture } from "./tags";
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
+import { Unfinished } from "./Unfinished";
 import { Welcome } from "./Welcome";
 import { WorkspaceHome, workspaceUsed } from "./WorkspaceHome";
 import { FIRST, MoveDialog, NameDialog, placeName, WorkspaceDialog, type Moved, type Where } from "./Workspaces";
@@ -728,9 +729,11 @@ export function App() {
 
   /** Like the button in About. The page loads anew by itself when the server is back, see restarts.ts. */
   const askRestart = () => {
-    const restart = async (force: boolean) => {
-      const { lost } = await api<{ lost?: Lost }>("POST", "/restart", { force });
-      if (lost) setConfirm({ title: "Restart anyway?", text: `This cuts off or ends: ${lostWords(lost)}.`, action: "Restart anyway", enter: true, run: () => void attempt(restart(true)) });
+    const restart = async (force: boolean, wait = false) => {
+      const { lost, waiting } = await api<{ lost?: Lost; waiting?: number }>("POST", "/restart", { force, wait });
+      if (waiting) return setNotice("CalHarness restarts when the last picture is finished");
+      if (lost) setConfirm({ title: "Restart anyway?", text: `This cuts off or ends: ${lostWords(lost)}.`, action: "Restart anyway", enter: true,
+        ...(lost.jobs ? { check: { label: "Wait for the pictures first", hint: "Otherwise you are asked after the restart whether they are to be made again.", action: "Restart after that" } } : {}), run: (wait) => void attempt(restart(true, wait)) });
       else setNotice("CalHarness is restarting. The page comes back by itself.");
     };
     setConfirm({ title: "Restart CalHarness?", text: "It starts again with the files as they are now. The page comes back by itself.", action: "Restart", safe: true, enter: true, run: () => void attempt(restart(false)) });
@@ -984,6 +987,7 @@ export function App() {
 
       <PictureViewer made={madeAll} onEdit={edits?.edit} onUse={chatId && mayWrite ? usePicture : undefined} blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} />
       {soon && !notice && <div className="toast" role="status">{workspace.locks_by === "away" ? <>“{workspace.name}” locks in a minute, as nobody seems to be here. <button type="button" className="link" onClick={stay}>Stay</button></> : `“${workspace.name}” asks for its password again in a minute. What you typed is kept.`}</div>}
+      {settings && me.computer && !notice && !soon && <Unfinished stamp={workspaces.map((w) => `${w.id}${w.locked}`).join()} byItself={settings.finish_jobs} onOpen={open} onNotice={setNotice} />}
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {allSettings && allProps && (
         <SettingsDialog onAdmin={openAdmin} key={allSettings.start} start={allSettings.start} scope={allSettings.scope} onClose={() => setAllSettings(null)} {...allProps}

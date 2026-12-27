@@ -192,3 +192,4 @@
 - [x] Made pictures are described from what is seen, in plain sentences. Before, their prompt stood there and kept them from ever being described. It is now with the facts, also for old ones, and can still be searched (27 Dec 2026).
 - [x] Each search of the model (Library, Knowledge Base, chats, earlier messages, files) says where a place is from and which tool reads on (27 Dec 2026).
 - [x] A tool call that comes as text at the end of a reply is run, with the usual permissions. Strata gives calls of tools on demand that way when the model calls them directly (27 Dec 2026).
+- [x] Pictures that were waiting when CalHarness closed: asked once after the start ("Make them now", "Leave them"), or made without asking (a switch under "After a reply"). What Forge still has of the old requests is taken back, so nothing is made twice. Before a restart the app can wait for the pictures (27 Dec 2026).
