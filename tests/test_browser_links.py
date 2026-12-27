@@ -35,6 +35,40 @@ def looks_right(page):
     expect(page.get_by_role("button", name="Regenerate")).to_have_count(0)
 
 
+def test_a_link_until_a_date_and_time(page, client, tmp_path):
+    chat = prepared(page, client, tmp_path, "Hello")
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.get_by_role("button", name="Share this chat").click()
+    box = page.get_by_role("dialog", name="Share “The lamps”")
+    box.get_by_role("button", name="Add a new one").click()
+    box.get_by_label("It stops working", exact=True).select_option("At a date and time…")
+    when, make = box.get_by_label("Date and time it stops working"), box.get_by_role("button", name="Make a link")
+    assert page.evaluate("(v) => new Date(v) - Date.now()", when.input_value()) > 86_000_000
+    when.fill("2020-01-01T10:00")
+    expect(box).to_contain_text("That time is over already.")
+    expect(make).to_be_disabled()
+    ahead = page.evaluate("new Date().getFullYear() + 2")
+    when.fill(f"{ahead}-03-04T17:45")
+    page.screenshot(path=SHOTS / "share-until.png")
+    make.click()
+    row = box.get_by_role("list", name="Links").locator("li")
+    expect(row).to_contain_text(f"{ahead}")
+    kept = lambda: client.call("GET", "/api/links")["links"][0]["expires_at"]
+    assert kept() == page.evaluate("(v) => new Date(v).getTime()", f"{ahead}-03-04T17:45")
+    row.get_by_role("button", name="Change when it stops working").click()
+    expect(row.get_by_label("Date and time it stops working")).to_have_value(f"{ahead}-03-04T17:45")
+    row.get_by_label("Date and time it stops working").fill(f"{ahead}-03-05T08:30")
+    page.screenshot(path=SHOTS / "share-until-change.png")
+    row.get_by_role("button", name="Save").click()
+    expect(row.locator(".link-end")).to_have_count(0)
+    assert kept() == page.evaluate("(v) => new Date(v).getTime()", f"{ahead}-03-05T08:30")
+    row.get_by_role("button", name="Change when it stops working").click()
+    row.get_by_label("It stops working", exact=True).select_option("Never")
+    row.get_by_role("button", name="Save").click()
+    expect(row.locator(".link-end")).to_have_count(0)
+    assert kept() is None
+
+
 def test_a_shared_chat(page, client, tmp_path):
     chat = prepared(page, client, tmp_path, f"Here:\n\n```openui\n{BLOCK}\n```\n\n{CLOCK}")
     page.set_viewport_size({"width": 1500, "height": 1100})

@@ -157,6 +157,11 @@ class Links:
             if days is not None and (type(days) is not int or not 1 <= days <= 3650):
                 raise Invalid("days is a whole number from 1 to 3650, or null")
             out["expires_at"] = store.now() + days * DAY if days else None
+        elif "until" in body:  # An exact time, in milliseconds since 1970 as everywhere.
+            until, now = body["until"], store.now()
+            if until is not None and (type(until) is not int or not now < until <= now + 3650 * DAY):
+                raise Invalid("until is a time in the future, at most ten years away, or null")
+            out["expires_at"] = until
         return out
 
     async def add(self, request: Request) -> Response:

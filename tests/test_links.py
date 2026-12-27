@@ -6,6 +6,7 @@ import base64
 import json
 import re
 import sqlite3
+import time
 
 import pytest
 
@@ -206,6 +207,16 @@ def test_only_the_owner_makes_and_takes_back(client, chat, tmp_path):
     assert gone == opened(bob, "never-was", expect=404) and client.call("GET", "/api/links")["links"][0]["over"]
     client.call("PATCH", f"/api/links/{token}", {"days": 7})
     assert opened(bob, token)
+    # At an exact time.
+    now = int(time.time() * 1000)
+    until = lambda at, expect=200: client.call("PATCH", f"/api/links/{token}", {"until": at}, expect=expect)
+    for bad in (now - 1000, "2030-01-01", True, now + 4000 * 86_400_000):
+        until(bad, 400)
+    assert until(now + 90_000)["links"][0]["expires_at"] == now + 90_000 and opened(bob, token)
+    until(int(time.time() * 1000) + 700)
+    time.sleep(1)
+    opened(bob, token, expect=404)
+    assert until(None)["links"][0]["expires_at"] is None and opened(bob, token)
     client.call("DELETE", f"/api/links/{token}")
     opened(bob, token, expect=404)
     again = link(client, chat)

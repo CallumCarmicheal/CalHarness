@@ -24,7 +24,17 @@ const WHY = {
   thinking: { full: "Every word the model thought. For showing how it reasons.", summary: "One sentence for each thought. The gist, without the rambling.", none: "Left out. Keeps the reasoning to yourself." },
   tools: { full: "What went in and what came out, with paths and file contents. For debugging, or to prove it was done.", summaries: "Which tools ran and how it went. Paths, searches and results stay private.", none: "Left out. Pictures that a tool made are still shown." },
 };
-const DAYS = { "": "Never", 1: "After a day", 7: "After a week", 30: "After 30 days", 365: "After a year" };
+const ENDS = [["", "Never"], ["1", "After a day"], ["7", "After a week"], ["30", "After 30 days"], ["365", "After a year"], ["at", "At a date and time…"]];
+type End = { /** Days from now, "at" for the time in `at`, empty for never. */ after: string; /** As the field for a date and time has it, in the time of this place. */ at: string };
+const field = (at: number) => { const d = new Date(at); return new Date(at - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
+/** Tomorrow, at the next full hour. */
+const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(d.getHours() + 1, 0, 0, 0); return field(d.getTime()); };
+const wrong = (end: End) => {
+  if (end.after !== "at") return "";
+  const at = new Date(end.at).getTime();
+  return Number.isNaN(at) ? "Choose a date and a time." : at <= Date.now() ? "That time is over already." : at > Date.now() + 3650 * 86_400_000 ? "At most ten years from now." : "";
+};
+const until = (end: End) => (end.after === "at" ? { until: new Date(end.at).getTime() } : { days: end.after ? Number(end.after) : null });
 const START: Shown = { work: "batched", line: false, thinking: "full", tools: "full", notes: true, versions: false, raw: false, agents: false };
 const remembered = (): Shown => {
   try {
@@ -37,6 +47,7 @@ const remembered = (): Shown => {
 /** What cannot be seen in the form counts for nothing. */
 const sent = (shown: Shown): Shown => (shown.work !== "each" && shown.line ? { ...shown, thinking: "full", tools: "full" } : shown);
 const addressOf = (l: Link) => `${location.origin}/s/${l.token}`;
+const moment = (at: number) => new Date(at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const day = (at: number) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
 /** How many sub-agents a chat has. */
@@ -48,6 +59,16 @@ function useAgents(chat: string): number {
 
 /** One setting on one line, and below it what the choice means. */
 const Row = ({ name, why, children }: { name: string; why?: string; children: ReactNode }) => <div className="share-row"><span aria-hidden="true">{name}</span>{children}{why && <small aria-live="polite">{why}</small>}</div>;
+
+/** When a link stops working. */
+function Ends({ value, onChange }: { value: End; onChange: (next: End) => void }) {
+  return (
+    <Row name="It stops working" why={wrong(value) || undefined}>
+      <select aria-label="It stops working" value={value.after} onChange={(e) => onChange({ after: e.target.value, at: value.at || tomorrow() })}>{ENDS.map(([n, text]) => <option key={n} value={n}>{text}</option>)}</select>
+      {value.after === "at" && <input type="datetime-local" aria-label="Date and time it stops working" min={field(Date.now())} value={value.at} onChange={(e) => onChange({ ...value, at: e.target.value })} />}
+    </Row>
+  );
+}
 
 function WhatToShow({ value, agents, onChange }: { value: Shown; agents: number; onChange: (next: Shown) => void }) {
   const whole = value.work === "each" || !value.line;
@@ -115,10 +136,11 @@ function LinkRow({ link: l, onChange, onError, named = false }: { link: Link; on
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [end, setEnd] = useState<End | null>(null);
   const { computer } = useMe();
   const publish = (on: boolean, again = false) => { setOpening(on); act(api<{ links: Link[] }>("POST", `/links/${l.token}/public`, { on, again }).finally(() => setOpening(false))); };
   const act = (work: Promise<{ links: Link[] }>) => { setBusy(true); void work.then((r) => onChange(r.links), (e: Error) => onError(e.message)).finally(() => setBusy(false)); };
-  const facts = [l.locked ? `${ACCESS[l.access]}, with a password${l.sealed ? ", encrypted" : ""}` : ACCESS[l.access], ...(l.kind === "chat" ? [`${l.messages} message${l.messages === 1 ? "" : "s"} as of ${day(l.updated_at)}`, ...(l.agents ? [`${l.agents} sub-agent${l.agents === 1 ? "" : "s"}`] : [])] : []), l.over ? "Over" : l.expires_at ? `Until ${day(l.expires_at)}` : ""].filter(Boolean);
+  const facts = [l.locked ? `${ACCESS[l.access]}, with a password${l.sealed ? ", encrypted" : ""}` : ACCESS[l.access], ...(l.kind === "chat" ? [`${l.messages} message${l.messages === 1 ? "" : "s"} as of ${day(l.updated_at)}`, ...(l.agents ? [`${l.agents} sub-agent${l.agents === 1 ? "" : "s"}`] : [])] : []), l.over ? "Over" : l.expires_at ? `until ${moment(l.expires_at)}` : ""].filter(Boolean);
   return (
     <li className={l.over ? "over" : ""}>
       <Icon name={l.locked ? "lock" : l.access === "login" ? "user" : "link"} size={16} />
@@ -132,7 +154,12 @@ function LinkRow({ link: l, onChange, onError, named = false }: { link: Link; on
         run: () => publish(true),
       })} />}
       {l.kind === "chat" && <IconButton icon="retry" size={15} label={l.public ? "Update it to the chat as it is now, for both addresses" : "Update it to the chat as it is now"} disabled={busy} onClick={() => act(api("PATCH", `/links/${l.token}`, { update: true }))} />}
+      <IconButton icon="clock" size={15} label="Change when it stops working" disabled={busy} onClick={() => setEnd(end ? null : l.expires_at && !l.over ? { after: "at", at: field(l.expires_at) } : { after: l.over ? "at" : "", at: tomorrow() })} />
       <IconButton icon="trash" size={15} label="Take the link back" disabled={busy} onClick={() => setConfirm({ title: "Take this link back?", action: "Take back", text: `It stops working at once, for everyone who has it.${l.public ? " So does its address on the internet." : ""}`, run: () => act(api("DELETE", `/links/${l.token}`)) })} />
+      {end && <form className="link-end" onSubmit={(e) => { e.preventDefault(); act(api<{ links: Link[] }>("PATCH", `/links/${l.token}`, until(end)).then((r) => { setEnd(null); return r; })); }}>
+        <Ends value={end} onChange={setEnd} />
+        <footer><button type="button" onClick={() => setEnd(null)}>Cancel</button><button type="submit" className="primary" disabled={busy || !!wrong(end)}>Save</button></footer>
+      </form>}
       {l.public && <div className="public-link">
         <Icon name="globe" size={16} />
         <a href={l.public} target="_blank" rel="noreferrer">{l.public.replace("https://", "")}</a>
@@ -159,7 +186,7 @@ function Links({ kind, id, adding, onAdd }: { kind: "chat" | "file"; id: string;
   const [locked, setLocked] = useState(false);
   const [sealed, setSealed] = useState(false);
   const [password, setPassword] = useState("");
-  const [days, setDays] = useState("");
+  const [end, setEnd] = useState<End>({ after: "", at: "" });
   const [shown, setShown] = useState(remembered);
   const [made, setMade] = useState("");
   const agents = useAgents(kind === "chat" ? id : "");
@@ -168,7 +195,7 @@ function Links({ kind, id, adding, onAdd }: { kind: "chat" | "file"; id: string;
   const make = () => {
     setError("");
     if (kind === "chat") localStorage.setItem("shared-options", JSON.stringify(shown));
-    api<{ token: string; links: Link[] }>("POST", "/links", { kind, target: id, access, password: locked ? password : null, sealed: locked && sealed && kind === "chat", days: days ? Number(days) : null, options: sent(shown) }).then(async (r) => {
+    api<{ token: string; links: Link[] }>("POST", "/links", { kind, target: id, access, password: locked ? password : null, sealed: locked && sealed && kind === "chat", ...until(end), options: sent(shown) }).then(async (r) => {
       setLinks(r.links);
       setPassword("");
       const copied = await copyText(`${location.origin}/s/${r.token}`).then(() => true, () => false);
@@ -188,7 +215,7 @@ function Links({ kind, id, adding, onAdd }: { kind: "chat" | "file"; id: string;
     <form onSubmit={(e) => { e.preventDefault(); make(); }}>
       <div className="share-rows">
         <Row name="Who can open it" why={WHY.access[access]}><Slant label="Who can open it" options={WHO} value={access} onChange={setAccess} /></Row>
-        <Row name="It stops working"><select aria-label="It stops working" value={days} onChange={(e) => setDays(e.target.value)}>{Object.entries(DAYS).sort(([a], [b]) => Number(a) - Number(b)).map(([n, text]) => <option key={n} value={n}>{text}</option>)}</select></Row>
+        <Ends value={end} onChange={setEnd} />
         <Switch label="Ask for a password" checked={locked} onChange={setLocked} />
         {locked && <Field label="Password of the link" hint={`At least ${least} characters. It cannot be looked up later.`}><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
         {locked && kind === "chat" && <Switch label="Encrypt the shared copy" hint={sealed ? "Only the password opens its text, for you too. If it is forgotten, make a new link. The chat itself and the picture files stay as they are." : undefined} checked={sealed} onChange={setSealed} />}
@@ -196,7 +223,7 @@ function Links({ kind, id, adding, onAdd }: { kind: "chat" | "file"; id: string;
       {kind === "chat" && <WhatToShow agents={agents} value={shown} onChange={setShown} />}
       <p className="hint">{kind === "chat" ? "It shows the chat as it is now, until you update it." : "It shows the file as it is at that time, also after changes."} To send it outside your network, press the globe beside the link once it is made.</p>
       {error && <p className="outcome error" role="alert">{error}</p>}
-      <footer><button type="button" onClick={() => { setError(""); onAdd(false); }}>Back</button><button type="submit" className="primary" disabled={locked && password.length < least}>Make a link</button></footer>
+      <footer><button type="button" onClick={() => { setError(""); onAdd(false); }}>Back</button><button type="submit" className="primary" disabled={locked && password.length < least || !!wrong(end)}>Make a link</button></footer>
     </form>
   );
   return kind === "chat" ? <div className="share-new">{form}<Preview id={id} shown={shown} /></div> : form;

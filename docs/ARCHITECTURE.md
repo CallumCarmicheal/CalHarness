@@ -536,6 +536,7 @@ the whole window, below a bar with the chat's name, a way back and a button that
 `server/links.py`, `server/copies.py`, `server/pdf.py`, migration 026, `web/src/Sharing.tsx` (the dialog), `web/src/SharedPage.tsx` (what others see), `web/src/copy.tsx`.
 
 - **Who can open it** (`access`: anyone with the link, or signed-in users) and **a password** are two choices, so a link can need both (039). Without an account nobody can try passwords for a link that needs one.
+- **When it ends**: `days` from now, or `until`, an exact time. Both can be changed at a link that is there, also at one that is over, which then works again.
 - **An encrypted copy** (`server/seal.py`, `links.seal`): the text of the copy, with the title and the paths in it, is locked with a public key (X25519, HKDF, AES-GCM). The private key is locked with the password (scrypt, 64 MB), so the owner can update
   the link without it, but not read it. Once someone gave the password, their key is in memory for that day and nowhere else. `links.about` stays readable: how many messages and agents, and the names of its pictures, so that these are not cleaned up.
   The chat itself, the picture files and the options are not encrypted. A new password makes a new copy. Only for chats, as a file is shown as it is now.

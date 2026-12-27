@@ -2061,7 +2061,11 @@ input.shade::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px;
 .share-row { display: grid; grid-template-columns: minmax(0, 1fr) 196px; align-items: center; gap: 10px; }
 .share-row > small, .share-rows .switch-row small { grid-column: 1 / -1; color: var(--muted); font-size: 0.8rem; line-height: 1.4; }
 .share-row > small { margin-top: -5px; }
-.share-row select { padding: 3px 8px; }
+.share-row select, .share-row input[type="datetime-local"] { width: 100%; padding: 3px 8px; }
+.share-row input[type="datetime-local"] { grid-column: 2; margin-top: -4px; }
+.links .link-end { flex: 1 0 100%; display: grid; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.8); background: var(--raised); }
+.links .link-end footer { display: flex; justify-content: flex-end; gap: 8px; }
+.links .link-end footer button { padding: 5px 13px; }
 .share-row .slant { --cut: 7px; }
 .share-row .slant label > span { padding: 2px 4px; font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .share-row .slant i { background: color-mix(in oklab, var(--accent) 20%, var(--raised)); }
