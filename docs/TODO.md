@@ -479,6 +479,17 @@ Asked for: `https://` on the LAN with a self-signed certificate. That each compu
 - [ ] cloudflared: how it reaches an address with this certificate, or keeps its own plain listener on this computer. The listener for shared links stays as restricted as it is.
 - [ ] Tests: start with and without, a changed address, an expired certificate, the cookie, the event stream, a restart. Look first at what uvicorn needs, and at `cryptography` as the only new package.
 
+### 8zc. The model can choose the size of a picture (asked for on 27 Dec 2026)
+Asked for: "make it 1280x1280", "widescreen" or "portrait", and the model sets that itself when it makes a picture, over what the preset says.
+Today: only the user picks a size, from the size list at the image prompt. The model is told to leave it out.
+- [ ] `size` in the tool that makes pictures, in the ```` ```forgeui ```` block (`<size>`) and in `ImagePrompt`. Either exact, `1280x1280`, or a shape: square, portrait, landscape, widescreen, ultrawide, or a ratio such as `3:2`. Left out, the preset counts as now.
+- [ ] A shape takes the fitting entry of the size list that belongs to the preset, in the quality that is chosen, so the model does not need to know which sizes a checkpoint likes. A ratio that is not in the list is worked out at the same megapixels. An exact size is used as asked, rounded to the step of the list.
+- [ ] Limits: 64 to 4096 at a side, and a most of megapixels that the user can set. Beyond it the model is told what is allowed, and nothing is made smaller without a word. Hires fix goes by its scale then, not by the fixed size of the preset.
+- [ ] The instructions say: only set it when the user asks for a size or shape, and keep it for later versions of that scene. The result tells the model the size that was made.
+- [ ] At the image prompt the size the model chose stands in the size list, marked as its choice, and the user can change it. Generate again and recovered pictures keep it.
+- [ ] For edits the picture decides the shape. The same word there makes the result another shape only where the kind of model can do that.
+- [ ] Tests: exact, each shape for each size list, a ratio not in the list, too large, left out, with hires fix, a new version of the same scene.
+
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in
 WebAssembly, run by Wasmtime from Python in a worker process that CalHarness starts and stops itself. No browser, Node or Docker, and it works
