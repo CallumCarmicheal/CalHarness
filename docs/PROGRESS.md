@@ -213,3 +213,8 @@
 - [x] Who opened a shared link (27 Dec 2026): the bell and a notification say so, and the link shows visits by day, who and with which browser, wrong passwords and downloads. No network addresses are kept.
 - [x] The texts of plugins and servers as a page beside the chats, opened from the Plugins section. The model there compares and merges three versions (the original from back then, the own text, the original now), can undo, and suggests improvements to it (27 Dec 2026).
 - [x] A port for shared links alone, for a public reverse proxy of the user's own, with its domain and HTTPS or HTTP in `.env` (27 Dec 2026). The share dialog makes and copies links with that domain.
+- [x] Invites and registration (27 Dec 2026): an administrator sends a link that works once and for 48 hours, for a new account or a new password. "People can register themselves" is a switch, off by default.
+- [x] Fixed: while a reply was written, scrolling up a little was pulled back to the end (27 Dec 2026).
+- [x] An appearance for one device, kept in a cookie of that browser (27 Dec 2026).
+- [x] When the model asks another chat something (`chats__ask`), the question is a sub-agent: it can be watched, stopped and gone on with (27 Dec 2026).
+- [x] The model can choose a quality as well as a size, for new pictures and for edits, and knows the size and ratio of each preset. Without a choice it stays with the preset and "Recommended" (27 Dec 2026).

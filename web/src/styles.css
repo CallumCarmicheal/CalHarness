@@ -539,6 +539,7 @@ dl { display: grid; gap: 7px; margin: 0; }
 .from-chat svg { flex: none; }
 .from-chat > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .topbar .from-chat { min-width: 0; }
+.from-chat + .from-chat { margin-left: 14px; }
 .wrote-items { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .wrote-item { display: inline-flex; align-items: center; gap: 11px; max-width: 100%; padding: 8px 14px 8px 11px; border-color: var(--line); background: var(--raised); text-align: left; }
 .wrote-item svg { flex: none; color: var(--accent); }
@@ -1768,7 +1769,11 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .gate .chosen .avatar { margin-bottom: 8px; }
 .gate > .link { justify-self: center; }
 .avatar { display: grid; flex: none; place-items: center; border-radius: 50%; background: oklch(0.52 0.11 var(--hue)); color: #fff; font-style: normal; font-weight: 600; letter-spacing: 0.02em; }
-.account-form { display: grid; gap: 14px; }
+.account-form, .made-link { display: grid; gap: 14px; }
+.made-link p { margin: 0; }
+.made-link input { width: 100%; }
+.made-link footer button { display: inline-flex; align-items: center; gap: 8px; }
+.admin-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .avatar.square { border-radius: 27%; }
 .user-button { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; padding: 4px 9px 4px 5px; border: 0; background: none; text-align: left; }
 .user-button > span { display: grid; min-width: 0; line-height: 1.25; }

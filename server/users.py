@@ -356,6 +356,8 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/"): "open", ("GET", "/live"): "open", ("GET", "/{path:path}"): "open",
     ("GET", "/api/me"): "open", ("POST", "/api/setup"): "open",  # Only until there is an account, and with the code.
     ("POST", "/api/session/ticket"): "open",  # Only with the ticket of the start.
+    ("POST", "/api/invite"): "open", ("POST", "/api/invite/use"): "open", ("POST", "/api/register"): "open",  # With the key of an invite, or while an administrator allows it. See invites.py.
+    ("GET", "/api/invites"): "admin", ("POST", "/api/invites"): "admin", ("POST", "/api/invites/{id}/renew"): "admin", ("DELETE", "/api/invites/{id}"): "admin",
     ("POST", "/api/session"): "open", ("DELETE", "/api/session"): "user", ("POST", "/api/session/park"): "user", ("POST", "/api/session/resume"): "open",  # Only with the cookie of that user.
     ("GET", "/api/sessions"): "user", ("DELETE", "/api/sessions/{id}"): "user",
     ("GET", "/api/admin"): "admin", ("GET", "/api/admin/settings"): "admin", ("PATCH", "/api/admin/settings"): "admin", ("DELETE", "/api/users/{id}/sessions/{session}"): "admin", ("POST", "/api/users/{id}/look"): "admin", ("DELETE", "/api/session/look"): "looking",  # The one thing to do while looking as somebody else.
@@ -468,7 +470,7 @@ def remove(c: Conn, id: str, to: str = FIRST) -> None:
     _keeps_admin(c, id)
     library.give_up(c, id, c.execute("SELECT id FROM workspaces WHERE user_id = ? ORDER BY position, created_at", (id,)).fetchone()["id"])
     c.execute("UPDATE workspaces SET user_id = ?, password = NULL, name = name || ' (' || ? || ')' WHERE user_id = ?", (to, user["name"], id))
-    for table, column in (("shares", "user_id"), ("sessions", "user_id"), ("links", "user_id"), ("looks", "user_id"), ("user_settings", "user_id"), ("users", "id")):
+    for table, column in (("shares", "user_id"), ("sessions", "user_id"), ("links", "user_id"), ("looks", "user_id"), ("user_settings", "user_id"), ("invites", "user_id"), ("invites", "by_id"), ("users", "id")):
         c.execute(f"DELETE FROM {table} WHERE {column} = ?", (id,))
     c.execute("DELETE FROM shares WHERE user_id = ? AND kind = 'workspace' AND target IN (SELECT id FROM workspaces WHERE user_id = ?)", (to, to))
 
@@ -703,7 +705,7 @@ class Users:
     async def me(self, request: Request) -> Response:
         who = current()
         # Who uses this computer is nobody's business before they signed in.
-        return JSONResponse({"user": self._whole(self.rows[who.id]) if who else None, "looking": {"by": who.looking, "until": self.looks[who.key]["until"]} if who and who.looking else None, "setup": self.unclaimed, "new": await self.new_here(), "waiting": self._waiting(request)})
+        return JSONResponse({"user": self._whole(self.rows[who.id]) if who else None, "looking": {"by": who.looking, "until": self.looks[who.key]["until"]} if who and who.looking else None, "setup": self.unclaimed, "new": await self.new_here(), "register": not self.unclaimed and await self.db.run(lambda c: store.get_settings(c)["registration"] is True), "waiting": self._waiting(request)})
 
     async def setup(self, request: Request) -> Response:
         """The first account. The code shows that it is made by whoever runs CalHarness."""
@@ -880,6 +882,7 @@ class Users:
                 c.execute(f"UPDATE users SET {key} = ? WHERE id = ?", (value, id))
             if "password" in fields:  # Whoever is signed in with the old one is not any more.
                 c.execute("DELETE FROM sessions WHERE user_id = ? AND key != ?", (id, who.key))
+                c.execute("DELETE FROM invites WHERE user_id = ?", (id,))
             if fields.get("off"):
                 c.execute("DELETE FROM sessions WHERE user_id = ?", (id,))
 

@@ -85,7 +85,7 @@ export function restored(look: Appearance, section: LookSection): Appearance {
   return { ...look, ...Object.fromEntries(SECTION_KEYS[section].map((key) => [key, original[key]])) };
 }
 
-const quoted = (name: string) => `"${name.replace(/["\\\n;{}]/g, "")}"`;
+export const quoted = (name: string) => `"${name.replace(/["\\;{}\x00-\x1f\x7f]/g, "")}"`;
 const TOKEN = /^--openui-text-/;
 const STEPS: Record<string, number> = { "3xs": 0.1, "2xs": 0.2, xs: 0.4, s: 0.6, m: 0.8, l: 1, xl: 1.2, "2xl": 1.4, "3xl": 1.6 };
 

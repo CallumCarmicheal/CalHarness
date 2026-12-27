@@ -48,7 +48,7 @@ export type AskControl = { id: string; kind: "choice" | "choices" | "text" | "sw
 /** A message that waits for the reply before it. */
 export type Queued = { id: string; text: string; attachments: (Attachment | MadePart | MarkPart)[]; created_at: number; /** The chat whose model wrote it. */ from?: ContextPart["from"] | null };
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
-export type ContextPart = { type: "context"; /** Tells the model what the user did to the plan. */ plan_at?: number; /** The app sends the model on with the goal. */ goal?: string; begins?: boolean; turn?: number; /** What is still missing. */ why?: string; limit?: string; text: string; /** The button that asked. */ title?: string; at?: number; /** Only for the model. */ quiet?: boolean; /** A picture was here, which the user deleted. */ gone?: boolean; /** The picture that the text names. */ tag?: string; /** The card in an earlier message that this is about. */ about?: { message: string; title: string; text: string; /** Its `data-card`, when that is not the title. */ card?: string; source?: string; image?: string }; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat" } };
+export type ContextPart = { type: "context"; /** Tells the model what the user did to the plan. */ plan_at?: number; /** The app sends the model on with the goal. */ goal?: string; begins?: boolean; turn?: number; /** What is still missing. */ why?: string; limit?: string; text: string; /** The button that asked. */ title?: string; at?: number; /** Only for the model. */ quiet?: boolean; /** A picture was here, which the user deleted. */ gone?: boolean; /** The picture that the text names. */ tag?: string; /** The card in an earlier message that this is about. */ about?: { message: string; title: string; text: string; /** Its `data-card`, when that is not the title. */ card?: string; source?: string; image?: string }; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat"; /** The chat that is asked. */ about?: { id: string; title: string } } };
 /** In a copy: one line for all the work, or only the pictures it made. */
 export type WorkedPart = { type: "worked"; text: string; images: string[]; /** It was only thinking, for so many seconds. */ thought?: number };
 export type Part = WorkedPart | TextPart | ToolPart | Attachment | ContextPart;
@@ -223,6 +223,7 @@ export type Settings = {
   energy_price: number;
   energy_currency: string;
   /** Users see when "Proxy as" was used on them. */
+  registration: boolean;
   show_looks: boolean;
   appearance: object;
   max_steps: number;

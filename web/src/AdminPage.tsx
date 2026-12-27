@@ -5,7 +5,8 @@ import { Icon } from "./icons";
 import type { Person, Settings } from "./types";
 import { Confirm, Dialog, Field, IconButton, Switch, type ConfirmRequest } from "./ui";
 import { AdminSettings } from "./AdminSettings";
-import { AccountDialog, Avatar, day, PasswordDialog, takeWanted, useMe, type Look } from "./Users";
+import { AddUser, MadeLink, OpenInvites, type Invite } from "./Invites";
+import { Avatar, day, PasswordDialog, takeWanted, useMe, type Look } from "./Users";
 
 type User = Person & {
   off: boolean; /** Made with CalHarness itself. */ first: boolean; created_at: number; seen_at: number | null; workspaces: number; chats: number; messages: number; /** In the Library. */ files: number;
@@ -28,7 +29,8 @@ export function AdminPage({ onChanged, settings, onSettings, onChats }: { /** So
   const [all, setAll] = useState<Overview | null>(null), [problem, setProblem] = useState("");
   const [open, setOpen] = useState<string | null>(null), [find, setFind] = useState("");
   const [adding, setAdding] = useState(false);
-  const look = () => api<Overview>("GET", "/admin").then((o) => { setAll(o); setProblem(""); }, (e: Error) => setProblem(e.message));
+  const [invites, setInvites] = useState<Invite[]>([]);
+  const look = () => Promise.all([api<Overview>("GET", "/admin"), api<{ invites: Invite[] }>("GET", "/invites")]).then(([o, i]) => { setAll(o); setInvites(i.invites); setProblem(""); }, (e: Error) => setProblem(e.message));
   /** Something was changed, so it is read again, also by the rest of the page. */
   const after = (work: Promise<unknown>) => work.then(() => { window.dispatchEvent(new Event("users-changed")); return look(); });
   const act = (work: Promise<unknown>) => void after(work).catch((e: Error) => setProblem(e.message));
@@ -79,13 +81,15 @@ export function AdminPage({ onChanged, settings, onSettings, onChats }: { /** So
             ))}
             {!shown.length && <li className="hint">Nobody is called that.</li>}
           </ul>
-          {settings && <Card title="Settings for all users">
+          <OpenInvites invites={invites} onChanged={() => void look()} onError={setProblem} />
+          {settings && <Card title="Accounts">
+            <Switch label="People can register themselves" checked={settings.registration} hint="The sign-in page then has “Create an account”, for everyone who can reach it. They become ordinary users who may not use this computer." onChange={(registration) => onSettings({ registration })} />
             <Switch label="Tell users about Proxy as" checked={settings.show_looks} hint="They see under “Your account” when an administrator looked at CalHarness as them, also for earlier times. The record here is always kept." onChange={(show_looks) => onSettings({ show_looks })} />
           </Card>}
           <AdminSettings onChanged={onChanged} />
         </>}
       </div>
-      {adding && <AccountDialog title="Add a user" action="Add" other onSave={(body) => after(api("POST", "/users", body))} onClose={() => setAdding(false)} />}
+      {adding && <AddUser onSaved={() => { window.dispatchEvent(new Event("users-changed")); void look(); }} onClose={() => setAdding(false)} />}
     </div>
   );
 }
@@ -98,7 +102,7 @@ function Card({ title, hint, children }: { title: string; hint?: ReactNode; chil
 
 function OneUser({ user, told, admins, act, after, onGone }: { user: User; /** They see when Proxy as was used. */ told: boolean; /** How many can run the app. */ admins: number; act: (work: Promise<unknown>) => void; after: (work: Promise<unknown>) => Promise<unknown>; onGone: () => void }) {
   const me = useMe(), self = user.id === me.id, last = user.admin && !user.off && admins < 2, path = `/users/${user.id}`;
-  const [asking, setAsking] = useState<ConfirmRequest | null>(null), [password, setPassword] = useState(false), [looking, setLooking] = useState(false);
+  const [asking, setAsking] = useState<ConfirmRequest | null>(null), [password, setPassword] = useState(false), [looking, setLooking] = useState(false), [secret, setSecret] = useState("");
   const change = (body: object) => act(api("PATCH", path, body));
   return (
     <div className="admin-one">
@@ -108,7 +112,10 @@ function OneUser({ user, told, admins, act, after, onGone }: { user: User; /** T
           <Input aria-label={`Email of ${user.name}`} type="email" maxLength={200} placeholder="Email, to sign in with" value={user.email ?? ""} onSave={(email) => change({ email })} />
         </div></div>
         <p className="hint">Here since {day(user.created_at)}, last seen: {ago(user.seen_at).toLowerCase()}.</p>
-        {!self && <button type="button" onClick={() => setPassword(true)}>Give a new password</button>}
+        {!self && <div className="admin-buttons">
+          <button type="button" disabled={user.off} onClick={() => act(api<{ key: string }>("POST", "/invites", { user: user.id }).then((r) => setSecret(r.key)))}>Link for a new password</button>
+          <button type="button" onClick={() => setPassword(true)}>Give a new password</button>
+        </div>}
       </Card>
       <Card title="Rights">
         <Switch label="Administrator" disabled={last || user.off} checked={user.admin} hint={last ? "The last administrator stays one. Make somebody else one first." : "Settings, tool servers, plugins, models, and everybody's account. As much as you can do."}
@@ -141,6 +148,7 @@ function OneUser({ user, told, admins, act, after, onGone }: { user: User; /** T
       </Card>}
       {asking && <Confirm request={asking} onClose={() => setAsking(null)} />}
       {password && <PasswordDialog title={`Password of ${user.name}`} has={false} keep about={`This replaces the password of ${user.name}, who then has to sign in again.`} save={(_, word) => after(api("PATCH", path, { password: word })).then(() => {})} onClose={() => setPassword(false)} />}
+      {secret && <Dialog title={`New password for ${user.name}`} onClose={() => setSecret("")}><MadeLink secret={secret} password onClose={() => setSecret("")} /></Dialog>}
       {looking && <ProxyDialog user={user} told={told} onClose={() => setLooking(false)} />}
     </div>
   );

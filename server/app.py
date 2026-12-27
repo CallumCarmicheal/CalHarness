@@ -33,7 +33,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, certificate, chat_tools, context, goals, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, users, variables, visits, whole, workspaces
+from . import attachments, certificate, chat_tools, context, goals, invites, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, users, variables, visits, whole, workspaces
 from .agent import Agent, Busy
 from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config
 from .db import Database, unsaved
@@ -1827,7 +1827,7 @@ class Api:
 
     def routes(self) -> list[Route]:
         return self.users.guard([
-            *self.users.routes(),
+            *self.users.routes(), *invites.Invites(self.users).routes(),
             Route("/", self.index),
             Route(CERTIFICATE, self.certificate), Route("/api/https", self.https), Route("/live", self.live), Route("/s/{token}", self.links.page(self.index)), Route("/view/{chat}/{message}/{block}", self.index), *self.links.routes(), *self.tasks.routes(),
             Route("/api/status", self.status),

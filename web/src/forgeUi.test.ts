@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 // @ts-ignore
-import { aboutRuns, byScale, wished, cutRuns, changesBetween, editSize, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, parseEdit, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without, presetNamed } from "../../plugins/forge/ui.js";
+import { aboutRuns, byScale, wished, cutRuns, changesBetween, editSize, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, parseEdit, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without, presetNamed, qualityAsked } from "../../plugins/forge/ui.js";
 
 const TAGS = "1girl, (red hair, long hair:1.2), <lora:ink:0.8>, night sky,\nmasterpiece";
 const PROSE = "A woman in a red coat, seen from behind. She waits at a tram stop at 2.5 degrees.";
@@ -88,6 +88,9 @@ test("sizes and their qualities", () => {
   const [draft, usual, high] = list.qualities;
   expect([sized([1024, 1024], draft, list, true), sized([832, 1216], usual, list, true), sized([1024, 1024], high, list, true), sized([832, 1216], undefined, list, false)])
     .toEqual([[768, 768], [832, 1216], [1280, 1280], [832, 1216]]);
+  expect([qualityAsked("high", list, "16:9"), qualityAsked("Recommended", list, ""), qualityAsked("High", list, "1280x720"), qualityAsked("", list, ""), qualityAsked("best", list, "")]).toEqual([high, null, null, null, undefined]);
+  expect(view("forgeui", "<positive>a</positive><quality>High</quality>")).toContain('"", "", "", "", "High")');
+  expect(view("forgeedit", "<picture>#img:1</picture><edit>x</edit><quality>High</quality>")).toContain('["img:1"], "", "", "High")');
   expect(sized([1536, 1536], usual, list, false)).toEqual([1024, 1024]); // One of a preset goes by its area.
   expect([typedSize("960x1680"), typedSize("961 × 20"), typedSize("960")]).toEqual([[960, 1680], [960, 64], null]);
   const anima = { kind: "Anima" }, any = { name: "Any" };
@@ -134,6 +137,9 @@ test("the size the model asked for", () => {
   const at = (said: string, usual = [1024, 1024], most?: number) => wished(said, usual, list, most);
   expect([at("1280x1280"), at("1283 × 721 px"), at("widescreen"), at("16:9"), at("portrait"), at("Landscape"), at("3:2"), at("super-ultrawide")]).toEqual(
     [[1280, 1280], [1280, 720], [1344, 768], [1344, 768], [832, 1216], [1280, 832], [1280, 832], [1920, 512]]);
+  list.sizes.push({ label: "Phone wallpaper", width: 640, height: 1408 });
+  expect(["Landscape — 16:9", "landscape - 16:9, 1344 x 768", "Portrait – 2:3, 832 × 1216", "phone wallpaper", "Landscape - 3:2", "portrait 3:2", "tablet wallpaper"].map((s) => at(s))).toEqual(
+    [[1344, 768], [1344, 768], [832, 1216], [640, 1408], [1280, 832], [832, 1216], undefined]);
   expect([at(""), at("square"), at("portrait", [896, 1152])]).toEqual([null, null, null]);
   expect([at("huge"), at("4096x4096"), at("20x20"), at("0:3"), at("1280x1280", [1024, 1024], 1)]).toEqual([undefined, undefined, undefined, undefined, undefined]);
   expect(byScale({ hires_width: 1536, hires_height: 1536 }, [1024, 1024])).toEqual({ hires_width: 0, hires_height: 0, hires_scale: 1.5 });

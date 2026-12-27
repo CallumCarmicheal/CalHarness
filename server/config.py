@@ -217,6 +217,7 @@ DEFAULT_SETTINGS = {
     "judge_llm": "",  # Which model decides without such a server. Empty: the one of the chat.
     "judge_rules": "",  # What the user wants a judge to know.
     "attention_sound": True,  # When something waits for the user. Notifications are a choice of each browser.
+    "registration": False,  # Whoever reaches the sign-in page can make an account.
     "show_looks": False,  # Users see when an administrator used "Proxy as" on them. Administrators always do.
     "monitor_log": True,
     "monitor_seconds": 1,
@@ -233,7 +234,7 @@ SERVER_LEVEL = {
     "lmstudio_url", "lmstudio_token", "load_options", "model_rules", "load_by", "setting_access",
     "delete_unused_files", "library_summaries", "library_idle", "image_folders", "undo_mb", "answer_limits",
     "judge_url", "judge_key", "judge_model", "judge_threshold", "judge_llm", "judge_rules",
-    "show_looks", "monitor_log", "monitor_seconds", "energy_price", "energy_currency",
+    "registration", "show_looks", "monitor_log", "monitor_seconds", "energy_price", "energy_currency",
 }
 # These have ways of their own: the look is kept with the user, see Users.appearance.
 USER_LEVEL = DEFAULT_SETTINGS.keys() - SERVER_LEVEL - {"appearance"}

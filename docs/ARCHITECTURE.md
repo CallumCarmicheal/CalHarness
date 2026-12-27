@@ -177,7 +177,7 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | Server: model server | `lmstudio_url` `lmstudio_token` `load_options` `model_rules` `load_by` |
 | Server: judge of tool calls | `judge_url` `judge_key` `judge_model` `judge_threshold` `judge_llm` `judge_rules` |
 | Server: files and the computer | `image_folders` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` |
-| Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `show_looks` `setting_access` |
+| Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
 | User, and each chat | `default_model` `system_prompt` `sampling` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
 | User only | `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `attention_sound` |
 | User, and each workspace | `appearance` |
@@ -369,6 +369,13 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - One for each message, in a window of `jumpCount` marks or as many as fit. The two at each end move the window along while the mouse is on them.
   Each mark has 7 px for itself (`MARK`), and `styles.css` must agree with that.
 
+- **A look of one device** (`web/src/deviceLook.ts`): a cookie for this port and user, so it goes along in no export and to no other browser. Anybody can write a cookie, so only known settings with allowed values are taken from it (`readAppearance`),
+  never CSS or saved colours. One that is broken or above 4096 letters counts as none. It goes before the look of the workspace.
+
+## Following the end of a chat (`web/src/atEnd.ts`)
+- One place for all lists that grow at the end: chats, asides, the notes. It goes by the **direction** in which the reader moves, not by how far they are from the end. The first step up lets go, and coming back to the end follows again.
+  With a distance, the next words of the reply pulled small steps back before they added up. `tests/test_browser_follow.py` tries wheel, a few pixels, and the bar.
+
 ## Long chats in the page
 - `Thread.tsx` and `window.ts`. Up to 40 messages everything is drawn. In a longer chat each message keeps an `<article>` with its height, and only those near
   the view have their contents. `Drawn` tells just the message that changes, so scrolling does not render the page again.
@@ -499,7 +506,8 @@ among the messages that are sent. So a memory shows up there by itself once its 
 
 - `server/chat_tools.py`, four tools: `find`, `ask`, `send` and `run_agent`. The first three touch other chats of the user, so they ask first as all tools do.
 - `reachable` is the one place that says which chats a chat may know of. Workspaces will narrow it there. Any other id gets the answer of one that does not exist.
-- **ask** sends one request with the other chat's history and one question at its end, with the model of the caller, so that none is loaded for it. Nothing is saved.
+- **ask** makes a sub-agent (`_ask`) that holds only the question, the thinking and the answer, so it can be watched, stopped and gone on with. `chats.asks` (051) names the other chat, and `behind` in `agent.py` reads that one anew for each reply,
+  with the rights of whoever writes. Nothing of it is copied: who sees the asking chat, or a link to it, must not get to read all of the other one. It has no tools, uses the model of the caller, and says so when the other chat is gone. The other chat is never changed.
 - **send** goes through the queue of the other chat. The message has a `context` part with `from`: the model there reads that the user did not write it, and the page
   shows where it came from. `from.hops` counts turns that chats started in each other. After three, only the user can go on.
 - **An agent** is a chat with `parent_id`, with the settings and tools of its chat, and its task pinned. It is started as any reply, and the call waits for it
@@ -561,6 +569,9 @@ the whole window, below a bar with the chat's name, a way back and a button that
 - Open pages: events look every two seconds whether the chat is still shared and the workspace open.
 - Passwords are kept only as bcrypt hashes (12 rounds), also those of workspaces. bcrypt looks at 72 bytes, so longer ones are refused, not cut. Hashes from before
   (scrypt) still count and are replaced when the password is given. After five wrong ones the wait doubles, up to five minutes. Sessions last 90 days, the database holds only the hash of the cookie's value.
+- **Invites** (`server/invites.py`, 050, `web/src/Invites.tsx`): a link with 256 random bits after `#invite=`, for a new account or a new password. Only its hash is kept. It works once, for 48 hours, and only while whoever made it is an active administrator.
+  Role and rights stand in the invite, never in what the opener sends. It is used up in the same transaction that makes the account. Used, over and unknown look the same, and a wrong one takes half a second. It does not work at the addresses for shared links.
+- **Registering** (`registration`, off, for the whole server): then the sign-in page has "Create an account". It makes ordinary users only, 20 an hour at most.
 - Removing a user gives their workspaces to the first user, so no chat is lost.
 - **Workspaces with a password** (`Access.locked`, `Users.unlocked`: session -> workspace -> when the password was given, only in memory). A workspace opened with its password stays open for that session until it is locked, CalHarness restarts,
   or its time is over (`workspaces.relock`, hours, migration 032, off by default: "Expire password session"). The time is compared at each request, so a change of it counts at once. `locks_in` is only for the page, which then asks again by itself (`App.tsx`).
@@ -783,7 +794,10 @@ back. The server only hands out the two files named in plugin.json, and only whi
 - Wan: `batch_size` is the number of frames. The API sends each frame as a picture, and never the video, so `moving` puts them together. Its low noise model goes in as the refiner.
 - ADetailer has no route that runs it. It goes along as `alwayson_scripts: {"ADetailer": {"args": [on, skip the picture, {…}, {…}]}}`, with one object for each thing to find; what is left out of one has
   its own default, and unknown names are refused. Forge drops all objects beyond the tabs on its page ("Max Tabs", up to 8), so `room` asks `/sdapi/v1/script-info` and the result says it. `/adetailer/v1/ad_model` lists its models, also without `--api`. Where it does not answer, the step is left out and the result says so.
-- **The size the model asked for** (`wished` in `plugin.py`, and the same in `ui.js`): exact (rounded to 8), a ratio or a shape. A ratio takes the entry with that ratio in the user's size list for that kind of checkpoint, else the same area as the preset, rounded to the step of the list. Too large (`megapixels`) or senseless is an error that says what is allowed, never a smaller picture without a word. With another size than the preset's, hires fix goes by its scale (`by_scale`), as its fixed size has the old shape.
+- **The size the model asked for** (`wished` in `plugin.py`, and the same in `ui.js`): exact (rounded to 8), a name from the list (`_called`; never its id, which means another shape in each list), a ratio or a shape. A ratio takes the entry with that ratio in the user's size list for that kind of checkpoint, else the same area as the preset, rounded to the step of the list. Too large (`megapixels`) or senseless is an error that says what is allowed, never a smaller picture without a word. With another size than the preset's, hires fix goes by its scale (`by_scale`), as its fixed size has the old shape.
+- **The quality the model asked for** (`in_quality`, in `ui.js` `qualityAsked` and `sized`): a name from the user's list. The usual one ("Recommended") changes nothing, so a preset always keeps its size. An exact size goes before a quality.
+  The model reads the size and ratio of each preset (`_size_in`) in its instructions, in `list_presets`, at the tool and in what `generate_image` answers.
+- **An edit** keeps the shape of its picture at about 1 megapixel, unless a size or quality is named (`size_of_edit`). In another shape, Flux.2 Klein gets the picture uncut and fills the new space. Anima needs it in the size of the result, so its edges are cut.
 - **Seeds** are chosen by CalHarness and saved with the whole request before Forge gets it (`prepare`), just as Forge does it in `get_fixed_seed`: any number below 4294967294, whatever the prompt says. So a
   picture that was cut off can be made again. On the real Forge a second run was the same to the pixel with Anima, and once a little different with Illustrious (4 of 255 on average), which comes from the graphics card.
 - With a variation above 0, Forge keeps the seed for all pictures of a batch and counts up the variation seed instead.

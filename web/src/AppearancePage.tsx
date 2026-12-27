@@ -5,7 +5,7 @@ import { RAINBOWS, roundOf } from "./rainbow";
 import { NumberBox } from "./fields";
 import { still } from "./appearance";
 import { nameOfTheme, sideOf, THEMES, type AnyTheme, type OwnSide, type ThemeId } from "./themes";
-import { LookChip, LookPlaceContext, OwnLook } from "./LookPlace";
+import { DeviceLook, LookChip, LookPlaceContext, OwnLook } from "./LookPlace";
 import { ShareLook } from "./ShareLook";
 import { Choice, Confirm, Field, Group, Part, Slider, Switch } from "./ui";
 
@@ -90,14 +90,14 @@ export function AppearanceGroups({ look, onChange, children }: { look: Appearanc
   const place = useContext(LookPlaceContext);
   const [asking, setAsking] = useState<LookSection | "everything" | null>(null);
   const restore = (section: LookSection) => (
-    <span className="look-actions"><LookChip /><button type="button" className="restore" aria-label={`Restore defaults: ${section}`} disabled={JSON.stringify(restored(look, section)) === JSON.stringify(look)} onClick={() => setAsking(section)}>Restore defaults</button></span>
+    <span className="look-actions">{!(place?.device && section === "Custom styles") && <LookChip />}<button type="button" className="restore" aria-label={`Restore defaults: ${section}`} disabled={JSON.stringify(restored(look, section)) === JSON.stringify(look)} onClick={() => setAsking(section)}>Restore defaults</button></span>
   );
   return (
     <>
       {asking && <Confirm onClose={() => setAsking(null)} request={asking === "everything"
         ? { title: "Go back to the original look?", text: "All appearance settings return to their defaults. Your own CSS, theme and saved colours are kept.", action: "Restore", run: () => onChange({ ...readAppearance(null), css: look.css, colours: look.colours, own: look.own }) }
         : { title: `Restore “${asking}” to its defaults?`, text: asking === "Custom styles" ? "Your own CSS is deleted. This cannot be undone." : "Only this section changes. Your choices in it are lost.", action: "Restore", run: () => onChange(restored(look, asking)) }} />}
-      {place && <Group title="Where it counts"><OwnLook /></Group>}
+      {place && <Group title="Where it counts"><OwnLook /><DeviceLook /></Group>}
       <Group title="Colours and theme" action={restore("Colours and theme")}>
         <Part of="Colours and theme" name="Theme" />
         <Choice label="Light or dark" options={MODES} value={look.mode} onChange={set("mode")} />

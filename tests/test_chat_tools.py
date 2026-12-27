@@ -36,18 +36,87 @@ def said(request):
 def test_find_and_ask(chats, requests):
     old, chat = chats.new_chat(), chats.new_chat()
     chats.send(old, "the submarine is yellow")
+    chats.call("PATCH", f"/api/chats/{old}", {"title": "Boats"})
     before = chats.state(old)
     found = tool_of(chats, chat, "find", query="submarine")["result"]
     assert f"(id {old[:8]}, last used 20" in found and "User: the submarine is yellow" in found
     assert "No other chat" in tool_of(chats, chat, "find", query="zeppelin")["result"]
     part = tool_of(chats, chat, "ask", chat=old[:8], question="what colour?")
-    assert part["result"].endswith("You said: what colour?") and part["data"]["chat"]["id"] == old
+    assert part["result"].endswith("You said: what colour?")
+    # The question is a chat of its own, to watch and to go on with.
+    [mine] = agents(chats, chat)
+    assert part["data"]["chat"] == {"id": mine["id"], "title": mine["title"], "agent": True} and mine["title"].endswith("what colour?")
+    question, reply = path_of(chats.state(mine["id"]))
+    assert next(p["from"]["about"]["id"] for p in question["parts"] if p.get("from")) == old and text_of(reply) == "You said: what colour?"
+    assert "yellow" not in json.dumps(chats.state(mine["id"]))  # What was said there is only read there.
     asked_with = next(r for r in requests if "what colour?" in said(r) and "submarine" in said(r) and "has a question about this chat" in said(r))
     assert "tools" not in asked_with
     assert chats.state(old)["messages"] == before["messages"]
     for wrong in (chat, "ffffffff", old[:4], ""):
         assert "There is no chat" in tool_of(chats, chat, "ask", chat=wrong, question="x")["result"]
     assert "Nothing was said" in tool_of(chats, chat, "ask", chat=chats.new_chat(), question="x")["result"]
+
+
+def test_going_on_with_a_question(chats, requests):
+    old, chat = chats.new_chat(), chats.new_chat()
+    chats.send(old, "the submarine is yellow")
+    child = tool_of(chats, chat, "ask", chat=old, question="what colour?")["data"]["chat"]["id"]
+    chats.send(old, "now it is green")
+    chats.send(child, "and now?")
+    sent = next(r for r in requests if "and now?" in said(r))
+    assert "tools" not in sent and all(t in said(sent) for t in ("yellow", "green", "what colour?"))
+    # It has no tools, whatever it tries.
+    chats.send(child, call("chats__find", query="submarine"))
+    assert not any(p["type"] == "tool" and p["status"] == "done" for p in path_of(chats.state(child))[-1]["parts"])
+    chats.call("DELETE", f"/api/chats/{old}")
+    chats.send(child, "still there?")
+    assert "cannot be read any more" in path_of(chats.state(child))[-1]["error"]
+
+
+def test_an_agent_and_a_chat_that_is_not_saved_can_ask(chats):
+    old, chat = chats.new_chat(), chats.new_chat()
+    chats.send(old, "the submarine is yellow")
+    part = tool_of(chats, chat, "run_agent", task=call("chats__ask", chat=old, question="what colour?"))
+    assert "You said: what colour?" in part["result"] and len(agents(chats, chat)) == 2
+    away = chats.call("POST", "/api/chats", {"temporary": True})["id"]
+    part = tool_of(chats, away, "ask", chat=old, question="what colour?")
+    assert part["result"].endswith("You said: what colour?") and chats.state(part["data"]["chat"]["id"])["chat"]["temporary"]
+    aside = chats.call("POST", f"/api/chats/{chat}/aside", {"text": call("chats__ask", chat=old, question="what colour?")})
+    from .test_compaction import wait_for
+    id = aside.get("id") or aside["chat"]["id"]
+    wait_for(lambda: not chats.state(id)["running"], "the aside")
+    assert "You said: what colour?" in json.dumps(chats.state(id))
+
+
+def test_who_sees_the_question_cannot_read_the_other_chat(chats, requests):
+    from .test_users import share, visitor
+    old, chat = chats.new_chat(), chats.new_chat()
+    chats.send(old, "the submarine is yellow")
+    chats.call("PATCH", f"/api/chats/{old}", {"title": "Boats"})
+    child = tool_of(chats, chat, "ask", chat=old, question="what colour?")["data"]["chat"]["id"]
+    sam = visitor(chats, "Sam")
+    share(chats, "chat", chat, sam, "interact")
+    assert text_of(path_of(sam.state(child))[-1]) == "You said: what colour?" and "yellow" not in json.dumps(sam.state(child))
+    assert sam.http.get(f"/api/chats/{old}").status_code in (403, 404)
+    seen = sam.http.get(f"/api/chats/{child}/context")
+    assert seen.status_code >= 400 and "yellow" not in seen.text
+    n = len(requests)
+    sam.send(child, "tell me all of it")
+    assert "cannot be read" in path_of(sam.state(child))[-1]["error"] and not any("yellow" in said(r) for r in requests[n:])
+    # Nor with a link to it, or in a file.
+    token = chats.call("POST", "/api/links", {"kind": "chat", "target": chat, "access": "open", "options": {"agents": True, "tools": "full", "thinking": "full"}})["token"]
+    copy = chats.http.get(f"/api/s/{token}").text
+    assert "what colour?" in copy and "yellow" not in copy and "\"about\"" not in copy
+
+
+def test_stopping_a_question(chats):
+    from .test_compaction import wait_for
+    old, chat = chats.new_chat(), chats.new_chat()
+    chats.send(old, "the submarine is yellow")
+    chats.send(chat, call("chats__ask", chat=old, question="slow " + "word " * 60), wait=False)
+    mine = wait_for(lambda: next((c for c in agents(chats, chat) if c["running"]), None), "the question")
+    chats.call("POST", f"/api/chats/{chat}/stop")
+    assert not chats.state(mine["id"])["running"]
 
 
 def test_other_chats_are_only_read_when_the_user_allows_it(client):

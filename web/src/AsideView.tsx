@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
+import { letsGo, look as lookAt, newEnd, stayAtEnd, toEnd } from "./atEnd";
 import { MessageView, type MessageActions } from "./MessageView";
 import { Icon } from "./icons";
 import { activePath, versionsOf } from "./tree";
@@ -18,7 +19,7 @@ export function AsideView({ id, base, look, models, plugins, onSend, onStop, onK
   const { state } = useChat(id, { onNotice, onGone, onChange: () => {} });
   const [editing, setEditing] = useState<string | null>(null);
   const [text, setText] = useState("");
-  const box = useRef<HTMLTextAreaElement>(null), list = useRef<HTMLDivElement>(null), following = useRef(true);
+  const box = useRef<HTMLTextAreaElement>(null), list = useRef<HTMLDivElement>(null), place = useRef(newEnd()).current;
   const path = useMemo(() => {
     const all = activePath(state?.messages ?? [], state?.chat.active_leaf_id ?? null);
     return all.slice(all.findIndex((m) => m.id === state?.chat.starts_after) + 1);
@@ -27,12 +28,12 @@ export function AsideView({ id, base, look, models, plugins, onSend, onStop, onK
   const running = !!state?.running;
   useEffect(() => onState?.(state), [state]);
   useEffect(() => { if (compose) { setText(compose.text); box.current?.focus(); } }, [compose]);
-  useEffect(() => { box.current?.focus(); following.current = true; }, [id]);
-  useLayoutEffect(() => { if (following.current && list.current) list.current.scrollTop = list.current.scrollHeight; }, [path, after]);
+  useEffect(() => { box.current?.focus(); place.on = true; place.el = null; }, [id]);
+  useLayoutEffect(() => { if (list.current) stayAtEnd(list.current, place); }, [path, after]);
   useLayoutEffect(() => { const el = box.current!; el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; }, [text]);
   const send = async (said: string, context?: string, about?: ContextPart["about"]) => {
     if (!said.trim() || running) return;
-    following.current = true;
+    if (list.current) toEnd(list.current, place);
     if (!context) setText("");
     if (!(await onSend(said, context, about)) && !context) setText(said);
   };
@@ -62,10 +63,10 @@ export function AsideView({ id, base, look, models, plugins, onSend, onStop, onK
         if (e.key === "Escape" && running) { e.stopPropagation(); onStop(); }
       }} />
   );
-  const scrolled = (e: { currentTarget: HTMLDivElement }) => { const el = e.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
+  const scrolls = { onScroll: (e: { currentTarget: HTMLDivElement }) => { lookAt(e.currentTarget, place); }, onWheel: (e: WheelEvent<HTMLDivElement>) => { letsGo(e, e.currentTarget, place); } };
   if (page) return (
     <div className="conversation">
-      <div className="chat-view"><div className="scroller" ref={list} onScroll={scrolled}><div className="thread">{messages}</div></div></div>
+      <div className="chat-view"><div className="scroller" ref={list} {...scrolls}><div className="thread">{messages}</div></div></div>
       <div className="dock">
         <form className="composer" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
           <div className="composer-text"><div className="composer-box">{field}</div></div>
@@ -83,7 +84,7 @@ export function AsideView({ id, base, look, models, plugins, onSend, onStop, onK
         <button type="button" disabled={running} title="Saves it as a chat of its own" onClick={onKeep}>Keep as a chat</button>
         <button type="button" onClick={onEnd}>Discard</button></>}
       </div>
-      <div className="aside-list" ref={list} onScroll={scrolled}>{messages}</div>
+      <div className="aside-list" ref={list} {...scrolls}>{messages}</div>
       <form className="aside-box" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
         {field}
         {running ? <IconButton icon="stop" label="Stop this answer (Esc)" className="round" onClick={onStop} /> : <button type="submit" className="icon-button round ask" aria-label="Ask" title="Ask" disabled={!text.trim()}><Icon name="send" size={17} /></button>}

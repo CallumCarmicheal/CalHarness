@@ -12,7 +12,7 @@ from .test_browser import SHOTS, browser, expect, finished, last, page, say  # n
 def chats(client, page):  # noqa: F811
     client.call("PATCH", "/api/servers/chats", {"enabled": True})
     client.call("PATCH", "/api/settings", {"ui_mode": "off", "suggestions": False})
-    for tool in ("find", "send"):
+    for tool in ("find", "ask", "send"):
         client.call("PUT", "/api/permissions", {"server": "chats", "tool": tool, "policy": "allow"})
     return page
 
@@ -38,6 +38,23 @@ def test_an_agent_is_seen_below_its_chat(chats, client):
     say(page, "hello")
     finished(page, "You said: hello")
     expect(row).to_have_count(0)
+
+
+def test_a_question_to_another_chat_can_be_watched(chats, client):
+    page, old = chats, client.new_chat()
+    client.send(old, "the submarine is yellow")
+    client.call("PATCH", f"/api/chats/{old}", {"title": "Boats"})
+    say(page, call("chats__ask", chat=old, question="slow " + "counting " * 40))
+    last(page).get_by_role("button", name="Agent, at work").click()
+    expect(page.get_by_role("heading", level=1)).to_contain_text("Boats: slow counting")
+    expect(last(page)).to_have_attribute("aria-busy", "true")
+    expect(last(page)).to_contain_text("1 2 3")
+    expect(page.locator(".message.user .from-chat").first).to_contain_text("Question from")
+    expect(last(page)).to_have_attribute("aria-busy", "false", timeout=30_000)
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "agent-question.png")
+    page.get_by_role("button", name="Answered from Boats").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Boats")
 
 
 def test_an_agent_that_asks(chats, client):

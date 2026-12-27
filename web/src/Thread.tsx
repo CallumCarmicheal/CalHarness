@@ -1,3 +1,4 @@
+import { look as lookAt, stayAtEnd, type Place } from "./atEnd";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type { Message } from "./types";
@@ -23,9 +24,9 @@ const Slot = memo(function Slot({ message: m, drawn, always, width, views }: { m
  * The messages of a chat. In a long one only those near the view are drawn; the others keep their place with the height they had.
  * What is in view never moves: whatever changes above it is made up for before the next picture.
  */
-export function Thread({ path, scroller, look, keep, following, message }: {
+export function Thread({ path, scroller, look, keep, place, message }: {
   path: Message[]; scroller: RefObject<HTMLDivElement | null>; /** Changes with everything that changes heights. */ look: string;
-  /** Drawn wherever it is. */ keep: (m: Message) => boolean; following: boolean; message: (m: Message, index: number, slot: (view: ReactNode) => ReactNode) => ReactNode;
+  /** Drawn wherever it is. */ keep: (m: Message) => boolean; /** Whether it stays at its end. */ place: Place; message: (m: Message, index: number, slot: (view: ReactNode) => ReactNode) => ReactNode;
 }) {
   const drawn = useRef<Drawn>(null as unknown as Drawn);
   const long = path.length > SHORT;
@@ -35,8 +36,8 @@ export function Thread({ path, scroller, look, keep, following, message }: {
     drawn.current = new Drawn();
     for (const m of path.slice(-8)) drawn.current.set(m.id, true); // A chat opens at its end.
   }
-  const now = useRef({ path, look, following, long });
-  now.current = { path, look, following, long };
+  const now = useRef({ path, look, long });
+  now.current = { path, look, long };
   const touched = useRef<string[]>([]);
   const views = useRef(new Map<string, ReactNode>()).current;
   const refresh = useRef<(() => void) | null>(null);
@@ -72,8 +73,7 @@ export function Thread({ path, scroller, look, keep, following, message }: {
     };
     const putBack = () => {
       // Unless the reader is on the way up, which was not reported yet. At the end it is only lower because the chat got shorter.
-      if (now.current.following && (el.scrollTop >= last - 1 || el.scrollHeight - el.scrollTop - el.clientHeight < 2)) {
-        el.scrollTop = el.scrollHeight;
+      if (stayAtEnd(el, place)) {
         last = el.scrollTop;
         hold();
       }
@@ -84,6 +84,7 @@ export function Thread({ path, scroller, look, keep, following, message }: {
         if (Math.abs(by) < 0.5) return;
         const before = el.scrollTop;
         el.scrollTop += by;
+        place.top += el.scrollTop - before;
         held.at += el.scrollTop - before;
         last += el.scrollTop - before; // Not what the reader scrolled meanwhile, for that is still to be reported.
       }
@@ -124,7 +125,7 @@ export function Thread({ path, scroller, look, keep, following, message }: {
     };
 
     const onScroll = () => {
-      if (el.scrollHeight - el.scrollTop - el.clientHeight >= 60) now.current.following = false; // Known here before the page has rendered again.
+      lookAt(el, place); // Known here before the page has rendered again.
       const way = Math.abs(el.scrollTop - last), again = performance.now() - moved < 100;
       last = el.scrollTop;
       scrolled = true;
@@ -180,7 +181,7 @@ export function Thread({ path, scroller, look, keep, following, message }: {
     const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") drawAll(); };
 
     const frame = requestAnimationFrame(onScroll);
-    correct.current = () => { if (!now.current.following) putBack(); };
+    correct.current = () => { if (!place.on) putBack(); };
     refresh.current = () => { clearTimeout(rest); rest = window.setTimeout(settle, 0); };
     el.addEventListener("scroll", onScroll, { passive: true });
     box.addEventListener("pointerdown", touch, true);

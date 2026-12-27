@@ -87,7 +87,7 @@ class ChatTools:
         return [
             Tool(ID, "find", "Find other chats of the user by words in them. Gives titles, ids and the places that fit.", {
                 "type": "object", "required": ["query"], "properties": {"query": {"type": "string", "description": "Words that must all be in the chat. Few are best."}}}),
-            Tool(ID, "ask", "Ask another chat a question. It is answered from all that was said there, and nothing is added to that chat.", {
+            Tool(ID, "ask", "Ask another chat a question. It is answered from all that was said there, and nothing is added to that chat. You get the answer.", {
                 "type": "object", "required": ["chat", "question"], "properties": {"chat": chat, "question": {"type": "string"}}}),
             Tool(ID, "send", "Send a message to another chat, which starts a reply there. You do not get that reply. Only when the user wants this.", {
                 "type": "object", "required": ["chat", "message"], "properties": {"chat": chat, "message": {"type": "string"}}}),
@@ -107,10 +107,12 @@ class ChatTools:
         chat, origin = await self.db.run(lambda c: (store.get_chat(c, call.chat_id), _origin(c, run.message_id)))
         if call.tool == "run_agent":
             return await self._run_agent(call, chat, origin)
+        if call.tool == "ask":
+            return await self._ask(call, chat, origin)
         if call.tool == "send" and chat["temporary"]:
             raise ToolError("This chat is not saved, so it cannot send to others.")
         with unsaved(False):  # Other chats are always saved ones, also for a chat that is not.
-            return await {"find": self._find_chats, "ask": self._ask, "send": self._send}[call.tool](call, chat, origin)
+            return await {"find": self._find_chats, "send": self._send}[call.tool](call, chat, origin)
 
     async def _find_chats(self, call: Call, chat: dict[str, Any], origin: dict[str, Any]) -> ToolResult:
         query, who = _text(call, "query"), users.current()
@@ -134,26 +136,29 @@ class ChatTools:
 
         def read(c):
             other = _find(c, chat, call.args.get("chat"), who)
-            path = store.path_to(c, other["active_leaf_id"])
-            while path and (path[-1]["role"] == "user" or path[-1]["status"] == "streaming"):
-                path.pop()  # Not a question that has no answer yet.
-            return store.settings_for(c, other["id"]), other, path
+            return other, bool(store.answered(c, other))
 
-        settings, other, path = await self.db.run(read)
-        if not path:
+        with unsaved(False):  # Other chats are always saved ones, also for a chat that is not.
+            other, said = await self.db.run(read)
+        if not said:
             raise ToolError("Nothing was said in that chat yet.")
-        # With the model that is running: another one would have to be loaded.
-        request, _ = await self.agent.prepare(settings, other, path, self.agent.runs[call.chat_id].message["model"])
-        request.body.pop("tools", None)
-        request.path = [*request.path, {"role": "user", "usage": None, "parts": [{"type": "context", "text": QUESTION.format(title=chat["title"])}, {"type": "text", "text": question}]}]
-        await self.agent.fit(request, [])
-        text = ""
-        async for kind, value in self.agent.llm.stream(request.url, {**request.body, "messages": request.history}, "Question from another chat"):
-            if kind == "text":
-                text += value
-            elif kind == "retag":
-                text = ""  # That was thinking.
-        return ToolResult(f"The chat “{other['title']}” answers:\n\n{text.strip()}" if text.strip() else "That chat gave no answer.", error=not text.strip(), data={"chat": {"id": other["id"], "title": other["title"]}})
+        run, about = self.agent.runs[call.chat_id], {"id": other["id"], "title": other["title"]}
+        note = {"type": "context", "text": QUESTION.format(title=chat["title"]), "from": {"chat": chat["id"], "title": chat["title"], "kind": "agent", "hops": origin.get("hops", 0) + 1, "about": about}}
+
+        def begin(c):
+            """Only the question and the answer are in the new chat. Whoever may see this chat, or a link to it, need not be allowed to read the other one."""
+            fields = {**{k: chat[k] for k in ("system_prompt", "sampling", "servers", "overrides")}, "ui_mode": "off", "title": store.short_title(f"{other['title']}: {question}")}
+            fields["overrides"] = {**fields["overrides"], "live_html": False, "compact": False}
+            child = temporary.create(c, fields) if chat["temporary"] else store.create_chat(c, **fields)
+            c.execute("UPDATE chats SET asks = ? WHERE id = ?", (other["id"], child["id"]))
+            # An agent has no agents of its own, so its question stands beside it.
+            return self._below(c, {**chat, "id": chat["parent_id"] or chat["id"]}, child, run.message["model"], question, note, who)
+
+        text, done, shown = await self._finish(call, await self.db.run(begin))
+        if done["status"] == "done" and text:
+            return ToolResult(f"The chat “{other['title']}” answers:\n\n{text}", data=shown)
+        why = {"stopped": "The user stopped the answer.", "error": f"That chat could not answer: {(done['error'] or '').split(': ', 1)[-1]}"}.get(done["status"], "That chat gave no answer.")
+        return ToolResult(why + (f" This is what it had so far:\n\n{text}" if text else ""), error=True, data=shown)
 
     async def _send(self, call: Call, chat: dict[str, Any], origin: dict[str, Any]) -> ToolResult:
         text, hops = _text(call, "message"), origin.get("hops", 0) + 1
@@ -193,30 +198,38 @@ class ChatTools:
                 fields = {k: chat[k] for k in ("system_prompt", "sampling", "servers", "overrides")}
                 fields = {**fields, "overrides": {**fields["overrides"], "live_html": False}, "ui_mode": "off", "title": title}
                 child = temporary.create(c, fields) if chat["temporary"] else store.create_chat(c, **fields)
-            c.execute("UPDATE chats SET parent_id = ?, workspace_id = ?, mount_id = ?, folder_id = ?, access = ?, made_by = ? WHERE id = ?", (chat["id"], *(chat[k] for k in workspaces.KEYS), json.dumps(chat["access"]), chat["made_by"], child["id"]))
-            store.update_chat(c, child["id"], {"model": run.message["model"]})
             if not with_context:
                 project.copy(c, chat["id"], child["id"])
-            reply = self.outbox.compose(c, child["id"], task, [note], who.id if who else users.FIRST)
-            # Its task is never forgotten, however long it works.
-            store.update_message(c, reply["parent_id"], pinned=True)
-            return reply
+            return self._below(c, chat, child, run.message["model"], task, note, who)
 
-        reply = await self.db.run(begin)
-        shown = {"chat": {"id": reply["chat_id"], "title": title, "agent": True}}
-        if call.tell:
-            await call.tell(shown)
-        async with self.agent.locks[reply["chat_id"]]:
-            self.agent.start(reply)
-        working = self.agent.runs[reply["chat_id"]]
-        try:
-            await asyncio.wait([working.task])
-        finally:
-            if self.agent.runs.get(reply["chat_id"]) is working:
-                await self.agent.stop(reply["chat_id"])  # The caller was stopped.
-        done = await self.db.run(store.get_message, reply["id"])
-        text = _answer(done)
+        text, done, shown = await self._finish(call, await self.db.run(begin))
         if done["status"] == "done" and text:
             return ToolResult(text, data=shown)
         why = {"stopped": "The user stopped the agent.", "error": f"The agent failed: {(done['error'] or '').split(': ', 1)[-1]}"}.get(done["status"], "The agent ended without a result.")
         return ToolResult(why + (f" This is what it had so far:\n\n{text}" if text else ""), error=True, data=shown)
+
+    def _below(self, c: sqlite3.Connection, chat: dict[str, Any], child: dict[str, Any], model: str, task: str, note: dict[str, Any], who: users.Who | None) -> dict[str, Any]:
+        """Puts a new chat below the one it works for, with its task. Returns the reply that is to be written."""
+        c.execute("UPDATE chats SET parent_id = ?, workspace_id = ?, mount_id = ?, folder_id = ?, access = ?, made_by = ? WHERE id = ?", (chat["id"], *(chat[k] for k in workspaces.KEYS), json.dumps(chat["access"]), chat["made_by"], child["id"]))
+        store.update_chat(c, child["id"], {"model": model})
+        reply = self.outbox.compose(c, child["id"], task, [note], who.id if who else users.FIRST)
+        # Its task is never forgotten, however long it works.
+        store.update_message(c, reply["parent_id"], pinned=True)
+        return reply
+
+    async def _finish(self, call: Call, reply: dict[str, Any]) -> tuple[str, dict[str, Any], dict[str, Any]]:
+        """Lets the new chat work, which the user can watch, and waits for it."""
+        id = reply["chat_id"]
+        shown = {"chat": {"id": id, "title": (await self.db.run(store.get_chat, id))["title"], "agent": True}}
+        if call.tell:
+            await call.tell(shown)
+        async with self.agent.locks[id]:
+            self.agent.start(reply)
+        working = self.agent.runs[id]
+        try:
+            await asyncio.wait([working.task])
+        finally:
+            if self.agent.runs.get(id) is working:
+                await self.agent.stop(id)  # The caller was stopped.
+        done = await self.db.run(store.get_message, reply["id"])
+        return _answer(done), done, shown

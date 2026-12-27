@@ -760,10 +760,18 @@ def branch_chat(c: Conn, message_id: str) -> dict[str, Any]:
     return copy_chat(c, source, path, source["title"] if source["title"].endswith("(branch)") else f"{source['title']} (branch)")
 
 
+def answered(c: Conn, chat: dict[str, Any]) -> list[dict[str, Any]]:
+    """What was said in a chat, without a question at its end that has no answer yet."""
+    path = path_to(c, chat["active_leaf_id"])
+    while path and (path[-1]["role"] == "user" or path[-1]["status"] == "streaming"):
+        path.pop()
+    return path
+
+
 def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title: str) -> dict[str, Any]:
     chat = create_chat(c, title=title, **{k: source[k] for k in ("system_prompt", "model", "ui_mode", "sampling", "servers", "overrides")})
     # It goes on where that one was, and the start of its prompt may hold the day it began.
-    c.execute("UPDATE chats SET created_at = ?, workspace_id = ?, mount_id = ?, folder_id = ?, access = ? WHERE id = ?", (*(source[k] for k in ("created_at", "workspace_id", "mount_id", "folder_id")), _dump(source["access"]), chat["id"]))
+    c.execute("UPDATE chats SET created_at = ?, workspace_id = ?, mount_id = ?, folder_id = ?, access = ?, asks = ? WHERE id = ?", (*(source[k] for k in ("created_at", "workspace_id", "mount_id", "folder_id")), _dump(source["access"]), source.get("asks"), chat["id"]))
     parent, ids = None, {}
     for old in path:
         status = "stopped" if old["status"] == "streaming" else old["status"]

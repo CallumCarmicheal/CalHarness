@@ -1,5 +1,7 @@
 import { setNames } from "./modelNames";
 import { copyText } from "./clipboard";
+import { deviceLook, keepDeviceLook } from "./deviceLook";
+import { letsGo, look as lookAt, newEnd, stayAtEnd, toEnd } from "./atEnd";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentsDrop, AgentsView } from "./AgentsView";
 import { Alerts, type ChangedTexts } from "./Alerts";
@@ -133,7 +135,11 @@ export function App() {
     return here !== undefined ? here : workspace.look ? readAppearance(workspace.look) : null;
   }, [workspace, placeLooks]);
   // Until the workspaces are there, it stays as it was last. A page that just opened does not change its colours twice.
-  const look = workspace ? placeLook ?? shared : first;
+  /** One for this browser counts more than either. Only the own CSS and the kept colours are always those of the account, see deviceLook.ts. */
+  const [device, setDevice] = useState(() => deviceLook(me.id));
+  useEffect(() => { if (device) keepDeviceLook(me.id, device); }, []); // So that it is kept for as long again.
+  const base = workspace ? placeLook ?? shared : first;
+  const look = useMemo(() => device ? { ...device, css: base.css, colours: base.colours } : base, [device, base]);
   /** Where the next new chat goes. */
   const [newPlace, setNewPlace] = useState<Where | null>(null);
   /** What the next new chat may do in the mounts, where that differs from them. */
@@ -163,6 +169,7 @@ export function App() {
   const [chatPlugins, setChatPlugins] = useState<PluginList | null>(null);
   const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
   const [following, setFollowing] = useState(true);
+  const end = useRef(newEnd()).current, followed = useRef(true);
   const [panel, setPanel] = useState<{ message: string; id: string } | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   /** Notes the user opened in the sidebar. Otherwise it shows the newest. */
@@ -340,12 +347,19 @@ export function App() {
     saving.current = { of, now, timer: window.setTimeout(now, wait) };
   };
   const changeLook = (next: Appearance) => {
+    if (device) {
+      setDevice(next);
+      if (!keepDeviceLook(me.id, next)) setNotice("This browser does not keep cookies, so the appearance for this device is gone when you reload.");
+      if (next.css === look.css && next.colours === look.colours) return;
+      next = { ...base, css: next.css, colours: next.colours };
+    }
     if (placeLook && workspace) setPlaceLooks((all) => ({ ...all, [workspace.id]: next }));
     else setShared(next);
     saveLook(placeLook && workspace ? workspace.id : "", next);
   };
   const lookPlace: LookPlace = workspace && workspace.level && !workspace.locked ? {
-    name: workspace.name, own: !!placeLook,
+    name: workspace.name, own: !!placeLook, device: !!device,
+    onDevice: (on) => { const next = on ? look : null; setDevice(next); if (!keepDeviceLook(me.id, next)) setNotice("This browser does not keep cookies, so the appearance for this device is gone when you reload."); },
     onOwn: (own) => { const next = own ? look : null; setPlaceLooks((all) => ({ ...all, [workspace.id]: next })); saveLook(workspace.id, next, 0); },
   } : null;
   useEffect(() => { if (!putAway.current.sidebar) localStorage.setItem("sidebar", sidebarOpen ? "open" : "closed"); }, [sidebarOpen]);
@@ -621,7 +635,11 @@ export function App() {
 
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && following) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (following && (!followed.current || end.el !== el)) toEnd(el, end); // Asked for, or a chat that comes into view.
+    else if (following) stayAtEnd(el, end);
+    else end.on = false;
+    followed.current = following;
   }, [path, following, cover]);
   // Coming back to a chat, the line goes where the reader stopped. After that, all they have in view counts as read.
   const reading = useRef<string | null>(null);
@@ -661,7 +679,7 @@ export function App() {
   }, [mark]);
   const onScroll = () => {
     const el = scroller.current!;
-    setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 60);
+    setFollowing(lookAt(el, end));
   };
 
   const openPalette = (start: string) => {
@@ -969,10 +987,10 @@ export function App() {
 
           <div className="chat-view">
           {look.jumpMarks && <JumpMarks key={chatId} limit={look.jumpLimit === "count" ? look.jumpCount : Infinity} path={path} scroller={scroller} onJump={(id) => { setFollowing(false); setTarget(id); }} />}
-          <div className="scroller" ref={scroller} onScroll={onScroll}>
+          <div className="scroller" ref={scroller} onScroll={onScroll} onWheel={(e) => { if (letsGo(e, scroller.current!, end)) setFollowing(false); }}>
             <div className="thread">
               <SeenContext.Provider value={seenLine}>
-              <Thread key={state?.chat.id ?? "none"} path={path} scroller={scroller} following={following} look={layoutOf(look)} keep={(m) => m.status === "streaming" || editing === m.id || inside?.inside === m.id || target === m.id || found === m.id}
+              <Thread key={state?.chat.id ?? "none"} path={path} scroller={scroller} place={end} look={layoutOf(look)} keep={(m) => m.status === "streaming" || editing === m.id || inside?.inside === m.id || target === m.id || found === m.id}
                 message={(m, i, slot) => (
                 <Fragment key={m.id}>
                 {mark && "before" in mark && mark.before === m.id && <NewLine />}

@@ -369,14 +369,25 @@ Built on 27 Dec 2026, see "Whose setting it is" in ARCHITECTURE.md.
 - [ ] Which models can be used, per user or group. Today a model is on or off for everyone.
 - [ ] Permissions of tools and the switches of tool servers and plugins are still one set for everyone, which only administrators change.
 
-### 8w. Admin center: polish, registration and invites (asked for on 27 Dec 2026)
-- [ ] Polish of the admin settings: go through the whole page for order, spacing, words and phones, the way the settings were done.
-- [ ] A switch "People can register themselves", **off** by default. When it is on, the sign-in page has "Create an account". Those who register are ordinary users, never administrators.
-- [ ] While it is off: **"Create a user"** makes an invite, a link with a random key that works **once** and for **48 hours**. Whoever opens it chooses their own name, email and password, so the administrator never knows the password. Name and email can be filled in beforehand.
-- [ ] The invites that are open are listed: for whom, by whom, until when, with "Copy the link", "New link" and "Take back". The rights an account gets (role, use of the computer) are chosen with the invite and cannot be changed by who opens it.
-- [ ] Safe by itself: 256 random bits, only the hash is kept, so the link is shown once. Used, taken back or over all look the same as one that never was. Guesses are slowed down, the key leaves the address bar at once (as the ticket of the start does), and it is in no log.
-      It is used up in the same step that makes the account, so two at once cannot both get in. The new addresses are open without a session, so they belong into `test_what_is_open_without_signing_in` and the audit. Not through the Cloudflare address of shared links.
-- [ ] The same link for a forgotten password: made by an administrator, for one account, once, and it signs out the other browsers.
+### 8w. Admin center: polish, registration and invites (built on 27 Dec 2026)
+How it works is in ARCHITECTURE.md, "Users". Left:
+- [ ] Look at the admin center with many users and invites, and what an administrator still misses there.
+
+### 8zi. Several pictures from one prompt: sets (being discussed on 27 Dec 2026, not agreed in full)
+For `generate_image` and `forgeui`, later `edit_image`. The user's prompts are very long, so a prompt should be written once at most.
+- [ ] `sets`: a list, one picture each. A set is a change to the main prompt: `replace` (text -> text), `add`, `size`, `quality`, `preset`, `negative`, `seed`, `count`, or a `positive` of its own. What is not said comes from the top level, and `{}` is the original. No field for a type.
+- [ ] `replace`: all of them at once on the original text, everywhere it stands. Not found is an error before anything is queued. With nothing to put there it removes.
+- [ ] `from`: the prompt, preset and seed of a picture that is there, by its id, so that nothing is written again. Also for one picture without sets.
+- [ ] `grid`: lists of such changes, and every combination of them is made. Two lists that set the same field are an error, two `replace` add up. The same picture twice is made once.
+- [ ] One seed for all sets unless said otherwise. Those with the same preset are made together. At most 8 pictures (a setting), and the question before says how many.
+- [ ] The card: a tab for each, with what differs marked. Untick, change, add; all or one. Redo only what failed. Each is a run with an id of its own, and the model reviews them together.
+- [ ] After that: comparing side by side, "Go on from this one", "Finish this one" (drafts without hires fix, then with it), sets for edits (instructions x pictures), saved sets.
+- [ ] Without `sets`, `grid` and `from` everything stays as it is: old calls, blocks, ids, PromptSet and PromptMixer. Blocks and calls of today are kept as tests.
+
+### 8zj. `/fork-with-edits`, to watch and to talk to (asked for on 27 Dec 2026, **next after 8zi**)
+- [ ] A side panel with what goes back and forth with the model while it works, as it is written: what it reads, its thinking, and each change with its place in the chat.
+- [ ] At the end a diff of everything: accept or reject, one by one or all, or ask for further edits in the same panel. Those start from the state that is there and end in a new diff.
+- [ ] Reuse the page of the own words for plugins (chat beside drafts, its tools for changes and the undo) where it fits. See ARCHITECTURE.md, "Fork with edits".
 
 ### 8u. Tools in the command center, tidied up (asked for on 27 Dec 2026, can be done at any time)
 The list behind `/tools` (`!` in the command palette, `web/src/Palette.tsx`) is all over the place. Each server stands there twice ("… in this chat" and "…, all chats"), then every one of its tools, all in one flat group called "Tools".
@@ -431,10 +442,6 @@ Today the model alone writes the plan (`server/plan.py`), the user only sees it 
 
 Sources: [Claude Code](https://code.claude.com/docs/en/goal), [Codex](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex), [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/goals/),
 [opencode-goal](https://github.com/mirsella/opencode-goal), [@beremaran/opencode-goal](https://socket.dev/npm/package/@beremaran/opencode-goal), [Cline](https://docs.cline.bot/resources/deprecations).
-
-### 8za. Whole files in the chat, word for word (built on 27 Dec 2026)
-See ARCHITECTURE.md "Whole files". Left:
-- [ ] Try it on the real model with 80,000 tokens and a word hidden at the end, when the graphics card is free.
 
 ### 8zb. HTTPS in the LAN with a certificate of its own (built on 27 Dec 2026)
 How it works is in ARCHITECTURE.md. Left:

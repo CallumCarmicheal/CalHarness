@@ -828,6 +828,27 @@ def test_changing_a_picture(editing, forge):
     assert {k: v for k, v in sent["override_settings"].items() if k in OFF} == OFF and "alwayson_scripts" not in sent
 
 
+def test_an_edit_in_another_size(editing, forge):
+    client, chat, message = editing  # The picture is 300 × 200.
+    def at(**data):
+        extra = change(client, chat, message, **data)
+        assert extra["status"] == "done", extra
+        sent = forge.app.state.requests[-1]
+        return (sent["width"], sent["height"]), sizes_in(sent)[0]
+    # Klein gets the picture in its own shape, so that nothing is cut from it. Anima needs the size of the result.
+    assert at(preset="k", size="16:9") == ((1360, 768), (864, 576)) and at(preset="a", size="16:9") == ((1680, 960), (1680, 960))
+    assert at(preset="k", size="landscape")[0] == (1248, 832) and at(preset="k", quality="Draft")[0] == (944, 624)
+    assert at(preset="k", size="1:1", quality="High")[0] == (1280, 1280) and at(preset="k", width=1360, height=768)[0] == (1360, 768)
+    call = lambda **args: "call plugin_forge__edit_image " + json.dumps({"title": "Blue car", "pictures": ["#img:1"], "instruction": "Make it blue.", "older": True, **args})  # noqa: E731
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"direct": "Show the prompt", "default_edit": "k"}})
+    part = tool_parts(client.message(chat, client.send(chat, call(size="16:9", quality="High"))))[0]
+    assert part["status"] == "done", part["result"]
+    shown = part["data"]["show"]["text"]
+    assert "<size>16:9</size>" in shown and "<quality>High</quality>" in shown
+    for bad in ({"size": "huge"}, {"quality": "best"}):
+        assert tool_parts(client.message(chat, client.send(chat, call(**bad))))[0]["status"] == "error"
+
+
 def test_several_pictures_for_one(editing, forge):
     client, chat, message = editing
     tall = client.call("POST", "/api/attachments", {"name": "hat.png", "data": base64.b64encode(png((9, 9, 9), (200, 400))).decode()})
@@ -905,7 +926,7 @@ def test_the_model_edits(editing, forge, requests):
     assert "<preset>a</preset>" in said(pictures=["img:1"], preset="drawn", older=True)["data"]["show"]["text"]
     assert "no picture #img:9" in said(pictures=["img:9"])["result"]
     listed = tool_parts(client.message(chat, client.send(chat, "call plugin_forge__list_presets {}")))[0]["result"]
-    assert "- Old (SDXL)\n- Drawn (Anima) [can edit pictures]\n- Photo (Flux.2 Klein): Real photos [can edit pictures, the default for edits]" in listed
+    assert "- Old (SDXL), 1024 × 1024, 1:1\n- Drawn (Anima), 1024 × 1024, 1:1 [can edit pictures]\n- Photo (Flux.2 Klein), 1024 × 1024, 1:1: Real photos [can edit pictures, the default for edits]" in listed
 
 
 def test_the_model_goes_on_with_the_latest_picture(editing, forge):
@@ -1412,6 +1433,11 @@ def test_the_size_the_model_asked_for():
     assert [at(s) for s in ("1280x1280", "1283 × 721 px", "widescreen", "16:9", "portrait", "Landscape", "3:2", "super-ultrawide")] == [
         (1280, 1280), (1280, 720), (1344, 768), (1344, 768), (832, 1216), (1280, 832), (1280, 832), (1920, 512)]
     assert at("") is at("square") is at("portrait", (896, 1152)) is None
+    lists[0]["sizes"].append({"label": "Phone wallpaper", "width": 640, "height": 1408})
+    assert [at(s) for s in ("Landscape — 16:9", "landscape - 16:9, 1344 x 768", "Portrait – 2:3, 832 × 1216", "phone wallpaper", "Landscape - 3:2", "portrait 3:2")] == [
+        (1344, 768), (1344, 768), (832, 1216), (640, 1408), (1280, 832), (832, 1216)]
+    with pytest.raises(PluginError, match="Phone wallpaper"):
+        at("tablet wallpaper")
     for bad, most in (("huge", 4.2), ("4096x4096", 4.2), ("20x20", 4.2), ("0:3", 4.2), ("1280x1280", 1)):
         with pytest.raises(PluginError):
             at(bad, most=most)
@@ -1420,16 +1446,49 @@ def test_the_size_the_model_asked_for():
     assert by_scale({"width": 1024, "height": 1024, "hires_width": 2048}, size)["hires_scale"] == 2 and by_scale({"hires_scale": 2}, size) == {}
 
 
+def test_the_model_knows_the_size_of_each_preset(forged, requests, monkeypatch):
+    from . import fake_lmstudio
+
+    for name in fake_lmstudio.LOADED:
+        monkeypatch.setitem(fake_lmstudio.LOADED, name, {"context_length": 32768})
+    from plugins.forge.plugin import ratio_of
+    assert [ratio_of(*s) for s in ((1024, 1024), (832, 1216), (1680, 960), (960, 1680), (896, 1152), (1792, 512), (1000, 330))] == ["1:1", "2:3", "16:9", "9:16", "4:5", "32:9", "3.03:1"]
+    told = lambda: (forged.send(forged.new_chat(), "hello"), requests[-1])[1]  # noqa: E731
+    presets = [{"id": "a", "name": "Drawn", "kind": "Anima", "width": 960, "height": 1680, "edit": True}, {"id": "b", "name": "Old", "kind": "SDXL", "width": 1216, "height": 832, "about": "For drafts"}]
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": presets, "default_preset": "a"}})
+    sent = told()
+    system, tools = json.dumps(sent["messages"], ensure_ascii=False), {t["function"]["name"].split("__")[-1]: t["function"]["parameters"]["properties"] for t in sent["tools"]}
+    assert "- Drawn [960 × 1680, 9:16]" in system and "- Old [1216 × 832, 3:2]: For drafts" in system and "it is made in “Recommended”" in system
+    assert tools["generate_image"]["size"]["description"].endswith("Without it: 960 × 1680, 9:16, from the preset.")
+    assert tools["generate_image"]["quality"]["enum"] == ["Draft", "Fast", "Recommended", "High", "Ultra"] and tools["edit_image"]["quality"]["enum"][-1] == "Source"
+    assert "Landscape — 3:2; " in tools["generate_image"]["size"]["description"] and "The list: Square — 1:1; " in system
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": presets[1:], "default_preset": ""}})
+    assert "that of the preset, 1216 × 832, 3:2" in json.dumps(told()["messages"], ensure_ascii=False)
+
+
 def test_a_picture_in_the_size_the_model_chose(forged, forge):
     forged.call("PATCH", "/api/plugins/forge", {"settings": {"direct": "Generate", "presets": [{"id": "a", "name": "A", "kind": "SDXL", "width": 832, "height": 1216, "hires": True, "hires_width": 1664, "hires_height": 2432}]}})
     chat = forged.new_chat()
     call = lambda **args: "call plugin_forge__generate_image " + json.dumps({"title": "Tower", "positive": "a tower", **args})  # noqa: E731
     part = tool_parts(forged.message(chat, forged.send(chat, call(size="widescreen"))))[0]
-    assert "Its size is 1344 × 768, before the hires fix." in part["result"] and "<size>widescreen</size>" in part["data"]["show"]["text"]
+    assert "Its size is 1344 × 768, 16:9, before the hires fix." in part["result"] and "<size>widescreen</size>" in part["data"]["show"]["text"]
     deadline = time.time() + 5
     while not forge.app.state.requests and time.time() < deadline:
         time.sleep(0.03)
     sent = forge.app.state.requests[-1]
     assert (sent["width"], sent["height"], sent["hr_resize_x"], sent["hr_scale"]) == (1344, 768, 0, 2)
+    # The usual quality is that of the preset, and another one keeps the shape.
+    for args, said, size in (({}, "Its size is 832 × 1216, 2:3, from the preset, before", (832, 1216)), ({"quality": "Recommended"}, "from the preset", (832, 1216)), ({"quality": "draft"}, "Its size is 640 × 896", (640, 896)),
+                             ({"quality": "High", "size": "square"}, "Its size is 1280 × 1280, 1:1", (1280, 1280)), ({"quality": "High", "size": "1280x720"}, "Its size is 1280 × 720, 16:9", (1280, 720))):
+        n = len(forge.app.state.requests)
+        part = tool_parts(forged.message(chat, forged.send(chat, call(**args))))[0]
+        assert said in part["result"], part["result"]
+        deadline = time.time() + 5
+        while len(forge.app.state.requests) == n and time.time() < deadline:
+            time.sleep(0.03)
+        assert (forge.app.state.requests[-1]["width"], forge.app.state.requests[-1]["height"]) == size
+    n = len(forge.app.state.requests)
+    part = tool_parts(forged.message(chat, forged.send(chat, call(quality="best"))))[0]
+    assert part["status"] == "error" and "There are: Draft, Fast, Recommended, High, Ultra" in part["result"]
     part = tool_parts(forged.message(chat, forged.send(chat, call(size="9000x9000"))))[0]
-    assert part["status"] == "error" and "not possible" in part["result"] and len(forge.app.state.requests) == 1
+    assert part["status"] == "error" and "not possible" in part["result"] and len(forge.app.state.requests) == n

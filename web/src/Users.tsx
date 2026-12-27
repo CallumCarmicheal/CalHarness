@@ -1,4 +1,5 @@
 import { MenuContext, type MenuItem } from "./ContextMenu";
+import { InvitePage, Register } from "./Invites";
 import { Setup } from "./Setup";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { Looks } from "./AdminPage";
@@ -26,10 +27,11 @@ export const LEVELS: Record<"read" | "interact" | "full", { name: string; hint: 
   full: { name: "Full access", hint: "Can also start, change and delete chats" },
 };
 
-type Answer = { user: Person | null; waiting: Waiting[]; looking: Me["looking"]; /** Nobody has an account yet. */ setup: boolean; /** Nothing was set up yet. */ new: boolean };
+type Answer = { user: Person | null; waiting: Waiting[]; looking: Me["looking"]; /** Nobody has an account yet. */ setup: boolean; /** People can make their own account. */ register: boolean; /** Nothing was set up yet. */ new: boolean };
 
 /** The page that CalHarness opens at its start can have a ticket, which signs in once. */
 let ticket = fromAddress("ticket");
+const invited = fromAddress("invite");
 
 /** Shows the app, or asks who is there first. */
 export function Gate({ children }: { children: ReactNode }) {
@@ -37,6 +39,7 @@ export function Gate({ children }: { children: ReactNode }) {
   const [problem, setProblem] = useState("");
   /** The welcome goes on after its first step made the account. */
   const [welcome, setWelcome] = useState(false);
+  const [secret, setSecret] = useState(invited);
   const look = useCallback(() => { api<Answer>("GET", "/me").then(async (a) => {
     if (ticket && !a.user && !a.setup) {
       const mine = ticket;
@@ -47,14 +50,18 @@ export function Gate({ children }: { children: ReactNode }) {
     setAnswer(a); if (a.new) setWelcome(true); setProblem(""); }, (e: Error) => setProblem(e.message)); }, []);
   useEffect(() => {
     look();
+    // A link that is opened in a tab where CalHarness is open already does not load it anew.
+    const moved = () => { const found = fromAddress("invite"); if (found) setSecret(found); };
+    window.addEventListener("hashchange", moved);
     window.addEventListener("signed-out", look);
     window.addEventListener("users-changed", look);
-    return () => { window.removeEventListener("signed-out", look); window.removeEventListener("users-changed", look); };
+    return () => { window.removeEventListener("hashchange", moved); window.removeEventListener("signed-out", look); window.removeEventListener("users-changed", look); };
   }, [look]);
   if (!answer) return problem ? <div className="gate"><p role="alert">{problem}</p><button type="button" onClick={look}>Try again</button></div> : null;
+  if (secret && !answer.setup) return <InvitePage key={secret} secret={secret} user={answer.user} onDone={() => { location.reload(); }} onAway={() => setSecret("")} />;
   if (welcome) return <Setup onDone={() => { setWelcome(false); look(); }} />;
   if (answer.setup) return <Setup short onDone={look} />;
-  if (!answer.user) return <SignIn waiting={answer.waiting} onDone={look} />;
+  if (!answer.user) return <SignIn waiting={answer.waiting} register={answer.register} onDone={look} />;
   return <MeContext.Provider key={answer.user.id} value={{ ...answer.user, waiting: answer.waiting, looking: answer.looking }}>{answer.looking && <LookingBar name={answer.user.name} until={answer.looking.until} />}{children}</MeContext.Provider>;
 }
 
@@ -98,7 +105,8 @@ const setStays = (login: string, on: boolean) => localStorage.setItem("stay", JS
 /** Someone who stayed signed in goes on without a password. */
 const resume = (who: Waiting) => api("POST", "/session/resume", { user: who.id });
 
-export function SignIn({ onDone, note, waiting = [] }: { onDone: () => void; note?: string; waiting?: Waiting[] }) {
+export function SignIn({ onDone, note, waiting = [], register = false }: { onDone: () => void; note?: string; waiting?: Waiting[]; register?: boolean }) {
+  const [registering, setRegistering] = useState(false);
   const all = () => [...known(), ...waiting.filter((w) => !known().some((k) => same(k.login, w.login)))];
   const [people, setPeople] = useState<Known[]>(all);
   const there = (k: Known) => waiting.find((w) => same(w.login, k.login));
@@ -124,6 +132,7 @@ export function SignIn({ onDone, note, waiting = [] }: { onDone: () => void; not
       setBusy(false);
     }
   };
+  if (registering) return <Register onDone={onDone} onBack={() => setRegistering(false)} />;
   return (
     <main className="gate">
       <h1>CalHarness</h1>
@@ -148,6 +157,7 @@ export function SignIn({ onDone, note, waiting = [] }: { onDone: () => void; not
       )}
       {(chosen || (other && people.length > 0)) && <button type="button" className="link" onClick={() => (chosen && people.length < 2 ? pick(null) : (setChosen(null), setOther(false), setError("")))}>{chosen && people.length < 2 ? "Someone else" : "Back to the list"}</button>}
       {!chosen && !other && <button type="button" className="link" onClick={() => pick(null)}>Someone else</button>}
+      {register && !chosen && <button type="button" className="link" onClick={() => setRegistering(true)}>Create an account</button>}
     </main>
   );
 }
@@ -155,6 +165,12 @@ export function SignIn({ onDone, note, waiting = [] }: { onDone: () => void; not
 export type Account = { name: string; email: string; password: string; again: string };
 /** What is wrong with it, or nothing. The server looks again. */
 export const checkAccount = (a: Account) => !a.name.trim() ? "Tell us your name." : !/^\S+@\S+$/.test(a.email.trim()) ? "Give an email address, such as sam@example.com." : a.password.length < 8 ? "The password needs at least 8 characters." : a.password !== a.again ? "The two passwords are not the same." : "";
+export function PasswordFields({ value, onChange }: { value: Account; onChange: (next: Account) => void }) {
+  return <>
+    <Field label="New password" hint="At least 8 characters."><input type="password" autoComplete="new-password" autoFocus value={value.password} onChange={(e) => onChange({ ...value, password: e.target.value })} /></Field>
+    <Field label="New password once more"><input type="password" autoComplete="new-password" value={value.again} onChange={(e) => onChange({ ...value, again: e.target.value })} /></Field>
+  </>;
+}
 export function AccountFields({ value, onChange, other = false }: { value: Account; onChange: (next: Account) => void; /** It is for someone else. */ other?: boolean }) {
   const field = (key: keyof Account, label: string, more: React.InputHTMLAttributes<HTMLInputElement>, hint?: string) => (
     <Field label={label} hint={hint}><input value={value[key]} onChange={(e) => onChange({ ...value, [key]: e.target.value })} {...more} /></Field>
@@ -380,28 +396,5 @@ function SignedIn({ onError }: { onError: (text: string) => void }) {
       <Switch label="Stay signed in when I switch user" hint="Only in this browser. You come back without a password, and so can anyone who sits at it." checked={stay} onChange={(on) => { setStays(loginOf(me), on); setStay(on); }} />
       {looks.length > 0 && <><h4>An administrator looked at CalHarness as you</h4><Looks looks={looks} /></>}
     </section>
-  );
-}
-
-export function AccountDialog({ title, action, start, note, other = false, onSave, onClose }: {
-  title: string; note?: string; action: string; start?: Partial<Account>; other?: boolean; onSave: (body: { name: string; email: string; password: string }) => Promise<unknown>; onClose: () => void;
-}) {
-  const [account, setAccount] = useState<Account>({ name: "", email: "", password: "", again: "", ...start });
-  const [error, setError] = useState("");
-  return (
-    <Dialog title={title} onClose={onClose}>
-      <form className="account-form" onSubmit={(e) => {
-        e.preventDefault();
-        const problem = checkAccount(account);
-        if (problem) return setError(problem);
-        const { again: _, ...body } = account;
-        onSave({ ...body, name: body.name.trim(), email: body.email.trim() }).then(onClose, (p: Error) => setError(p.message));
-      }}>
-        {note && <p className="hint">{note}</p>}
-        <AccountFields value={account} other={other} onChange={(v) => { setAccount(v); setError(""); }} />
-        {error && <p className="outcome error" role="alert">{error}</p>}
-        <footer><button type="button" onClick={onClose}>Cancel</button><button type="submit" className="primary">{action}</button></footer>
-      </form>
-    </Dialog>
   );
 }

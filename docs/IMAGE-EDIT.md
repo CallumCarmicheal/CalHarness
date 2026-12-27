@@ -85,7 +85,7 @@ A button **Edit** at each picture (chat, "Generated", large view, Library) opens
 
 **What came from what.** A result has `from`: the names and addresses of its pictures. It shows as "Edited from" with a small picture that leads there, and the large view shows the original while a button is held down. The Library keeps it in `made`, with the instruction in place of the prompt. A partial picture is marked as today. The original is never changed.
 
-**Sizes.** The shape of the first picture. *Auto (Match Aspect Ratio)* is the default and makes about 1.05 megapixels, so a large photo needs no more memory than others. *Auto (Match Source)* keeps its size, up to 4096 at a side. The qualities of the size list are there too. Further pictures for Klein keep their size between 0.5 and 1.05 megapixels. Width and height in steps of 16, the picture cut by the few pixels that are over. Turned as its EXIF says. For Anima the other pictures are fitted into the same size with a plain border, not stretched and not cut.
+**Sizes.** The shape of the first picture. *Auto (Match Aspect Ratio)* is the default and makes about 1.05 megapixels, so a large photo needs no more memory than others. *Auto (Match Source)* keeps its size, up to 4096 at a side. The qualities of the size list are there too. Further pictures for Klein keep their size between 0.5 and 1.05 megapixels. Width and height in steps of 16, the picture cut by the few pixels that are over. Turned as its EXIF says. Since 27 Dec 2026 a size can be picked too, by the user or the model: then Klein fills the new space and Anima cuts the picture to that shape. For Anima the other pictures are fitted into the same size with a plain border, not stretched and not cut.
 
 ## Not taken from the brief
 

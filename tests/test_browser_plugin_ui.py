@@ -386,6 +386,35 @@ def test_a_size_the_model_chose(page, client, forge_on, forge):
     assert forge.app.state.requests[-1]["height"] != 720
 
 
+def test_a_quality_the_model_chose(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": [{"id": "x", "name": "X", "kind": "SDXL", "width": 832, "height": 1216}, EDITS[1]]}})
+    fresh(page)
+    block = lambda name, more="": f"show me\n```forgeui\n<id>{name.lower()}</id>\n<title>{name}</title>\n<preset>X</preset>{more}\n<positive>\na pier\n</positive>\n```"  # noqa: E731
+    say(page, block("Usual"))
+    expect(page.get_by_label("Quality for Usual").locator("option:checked")).to_have_text("Recommended, 832 × 1216")
+    say(page, block("Pier", "\n<size>16:9</size>\n<quality>High</quality>"))
+    card = page.get_by_role("region", name="Pier", exact=True).last
+    expect(card.get_by_label("Quality for Pier").locator("option:checked")).to_contain_text("High, 1.24×, 1664 × 960")
+    page.screenshot(path=SHOTS / "forge-quality.png")
+    card.get_by_role("button", name="Generate", exact=True).click()
+    expect(card.locator(".collage img[alt^=Made]")).to_have_count(1, timeout=8000)
+    assert (forge.app.state.requests[-1]["width"], forge.app.state.requests[-1]["height"]) == (1664, 960)
+    card.get_by_label("Quality for Pier").select_option("Recommended")
+    expect(card.get_by_label("Quality for Pier").locator("option:checked")).to_have_text("Recommended, 1344 × 768")
+    # An edit in another shape.
+    say(page, "show me\n```forgeedit\n<title>Wide</title>\n<picture>#forge:pier-1</picture>\n<size>1:1</size>\n<quality>High</quality>\n<edit>\nMake it blue.\n</edit>\n```")
+    card = page.get_by_role("region", name="Wide", exact=True).last
+    expect(card.get_by_label("Size for Wide").locator("option:checked")).to_have_text("As the model chose, 1024 × 1024")
+    expect(card.get_by_label("Quality for Wide").locator("option:checked")).to_have_text("High, 1280 × 1280")
+    card.scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "forge-edit-size.png")
+    card.get_by_role("button", name="Edit", exact=True).click()
+    expect(card.locator(".collage img[alt^=Made]")).to_have_count(1, timeout=8000)
+    assert (forge.app.state.requests[-1]["width"], forge.app.state.requests[-1]["height"]) == (1280, 1280)
+    card.get_by_label("Size for Wide").select_option("")
+    expect(card.get_by_label("Quality for Wide").locator("option").nth(1)).to_contain_text("Auto (Match Source)")
+
+
 def test_write_while_the_picture_is_made(page, client, forge_on, forge):
     client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
     page.set_viewport_size({"width": 1400, "height": 1000})

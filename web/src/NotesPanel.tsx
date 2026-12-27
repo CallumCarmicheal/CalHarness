@@ -1,3 +1,4 @@
+import { letsGo, look, newEnd, stayAtEnd } from "./atEnd";
 import { useNames } from "./modelNames";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { short } from "./ContextBreakdown";
@@ -25,13 +26,13 @@ function useClock(live: LiveNotes | null) {
 export function NotesPanel({ live, message, onStop, onGoTo }: { live: LiveNotes | null; message?: Message; onStop?: () => void; onGoTo: (id: string) => void }) {
   const called = useNames();
   const root = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
+  const place = useRef(newEnd()).current;
   const passed = useClock(live);
   const [open, setOpen] = useState<boolean | null>(null);
   const notes = live ?? message?.compact;
   useLayoutEffect(() => {
     const el = root.current;
-    if (live && el && atEnd.current) el.scrollTop = el.scrollHeight;
+    if (live && el) stayAtEnd(el, place);
   }, [live]);
   if (!notes) return <p className="page hint">The model has not written notes in this chat yet. It does when the context gets full, or when you press Compact.</p>;
   const thought = notes.thought ?? "";
@@ -39,7 +40,7 @@ export function NotesPanel({ live, message, onStop, onGoTo }: { live: LiveNotes 
   const showThought = open ?? (!!live && !notes.text);
   const seconds = live ? passed : message!.compact!.seconds;
   return (
-    <div className="page notes-panel" ref={root} onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+    <div className="page notes-panel" ref={root} onScroll={(e) => { look(e.currentTarget, place); }} onWheel={(e) => { letsGo(e, e.currentTarget, place); }}>
       <div className="notes-state" role="status">
         <span className={live ? "shimmer" : ""}>{live ? PHASES[live.phase] : message!.compact!.edited ? "Edited by you" : `Written ${ago(message!.compact!.at)}`}</span>
         {!!seconds && <time>{clock(seconds)}</time>}

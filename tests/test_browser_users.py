@@ -31,11 +31,12 @@ def test_first_other_user(page, client):
         page.get_by_role("button", name="Settings", exact=True).first.click()
     page.get_by_role("button", name="Your account", exact=True).click()
     def fill(box, name, email):
-        for label, value in (("Full name", name), ("Email", email), ("Password", PASSWORD), ("Password once more", PASSWORD)):
-            box.get_by_label(label, exact=label == "Password once more").first.fill(value)
+        for at, value in enumerate((name, email, PASSWORD, PASSWORD)):
+            box.locator("input:not([type=radio]):not([type=checkbox])").nth(at).fill(value)
     page.get_by_role("button", name="Open the admin center").click()
     page.get_by_role("button", name="Add a user").click()
     box = page.get_by_role("dialog", name="Add a user")
+    box.get_by_label("Set a password").check()
     fill(box, "Bob", "bob@example.com")
     box.get_by_label("Password once more").fill("else")
     box.get_by_role("button", name="Add", exact=True).click()

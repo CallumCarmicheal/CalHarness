@@ -28,7 +28,8 @@ export function LinkedChats({ parts }: { parts: ToolPart[] }) {
 /** Above a message that the model in another chat wrote. */
 export function FromChat({ from }: { from: NonNullable<ContextPart["from"]> }) {
   const { open } = useContext(ChatsContext);
-  return <button type="button" className="from-chat" title={`Open ${from.title}`} onClick={() => open(from.chat)}><Icon name={from.kind === "agent" ? "robot" : "chats"} size={14} /><span>{from.kind === "agent" ? "Task from" : "From"} {from.title}</span></button>;
+  const link = <button type="button" className="from-chat" title={`Open ${from.title}`} onClick={() => open(from.chat)}><Icon name={from.kind === "agent" ? "robot" : "chats"} size={14} /><span>{from.kind === "agent" ? from.about ? "Question from" : "Task from" : "From"} {from.title}</span></button>;
+  return from.about ? <>{link}<button type="button" className="from-chat" title={`Open ${from.about.title}, which this is answered from`} onClick={() => open(from.about!.id)}><Icon name="chats" size={14} /><span>Answered from {from.about.title}</span></button></> : link;
 }
 
 export type ChatRow = { chat: Chat; inner: boolean; /** Of a chat with agents: how many, and whether they are unfolded or at work. */ agents?: { count: number; open: boolean; busy: boolean }; /** Below the last agent shown: how many there are in all. */ all?: number };

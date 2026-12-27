@@ -28,7 +28,7 @@ PREVIEW_LIMIT = 4_000_000
 TAG = re.compile(r"<(positive|negative)\b([^>]*)>(.*?)(?:</\1\s*>|(?=<(?:positive|negative)\b)|\Z)", re.I | re.S)
 TYPE = re.compile(r"type\s*=\s*[\"']?\s*(append|prepend|set)", re.I)
 PLACE = "{prompt}"
-PARAMETER = re.compile(r"<parameter(?:\s+name)?\s*=\s*[\"']?(id|title|positive|negative|ideas|preset|seed|size|pictures?|edit)[\"']?\s*>", re.I)
+PARAMETER = re.compile(r"<parameter(?:\s+name)?\s*=\s*[\"']?(id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit)[\"']?\s*>", re.I)
 SLIPS = re.compile(r"</parameter\s*>|</?(?:function|tool_call)\b[^>]*>", re.I)
 LISTS = {  # What the settings offer -> where Forge tells it, and under which name.
     "checkpoints": ("sd-models", "title"), "modules": ("sd-modules", "model_name"), "samplers": ("samplers", "name"),
@@ -128,24 +128,71 @@ SHAPES = {"square": "1:1", "portrait": "2:3", "landscape": "3:2", "vertical": "9
 MEGAPIXELS = 4.2
 
 
+EXACT = re.compile(r"(\d{2,5})\s*(?:x|×|\*|by)\s*(\d{2,5})(?: ?(?:px|pixels))?")
+
+
+def sizes_for(kind: str, lists: list[dict]) -> dict:
+    """The user's list of sizes and qualities for a type of model."""
+    return next((v for v in lists if v.get("kind") and v["kind"] == kind), None) or next((v for v in lists if not v.get("kind")), None) or (lists[0] if lists else {})
+
+
+def _called(name: str) -> str:
+    """A size by its name in the user's list, however the dash is written, and also with the size behind it as the list shows it."""
+    return re.sub(r"(?<=\S) \d{2,5} ?[x×] ?\d{2,5}$", "", " ".join(re.sub(r"[-–—,\"']", " ", str(name or "").lower()).split()))
+
+
+def _plain(said: str) -> str:
+    return " ".join(str(said or "").lower().replace("-", " ").strip(" \"'").split())
+
+
+def in_quality(said: str, size: tuple[int, int] | None, exact: bool, usual: tuple[int, int], lists: list[dict], kind: str, most: float = MEGAPIXELS) -> tuple[int, int] | None:
+    """The size once the quality counts too. One that was said exactly stays, and so does everything in the quality the sizes are made for. ui.js does the same."""
+    if not (text := _plain(said)):
+        return size
+    of = sizes_for(kind, lists)
+    there = [q for q in of.get("qualities") or [] if q.get("label") and q.get("megapixels")]
+    if not (quality := next((q for q in there if _plain(q["label"]) == text), None)):
+        raise PluginError(f"There is no quality “{str(said)[:40]}”. " + (f"There are: {', '.join(q['label'] for q in there)}." if there else "The user has none for this type of model, so leave it out."))
+    if exact or quality.get("base"):
+        return size
+    w, h = size or usual
+    base = next((q["megapixels"] for q in there if q.get("base")), None) if any((s.get("width"), s.get("height")) == (w, h) for s in of.get("sizes") or []) else None
+    by, step = math.sqrt(quality["megapixels"] / (base or w * h / 1e6)), of.get("step") or 64
+    w, h = (min(4096, max(64, math.floor(side * by / step + 0.5) * step)) for side in (w, h))
+    if w * h > most * 1e6:
+        raise PluginError(f"In the quality “{quality['label']}” it would have {w} × {h}, more than the {most:g} megapixels of the user's settings. Take a lower one, or tell the user.")
+    return w, h
+
+
+def ratio_of(w: int, h: int) -> str:
+    """The usual name of a shape. The sizes of models are only close to it."""
+    near = min(((x, y) for a, b in ((1, 1), (5, 4), (4, 3), (3, 2), (16, 9), (2, 1), (21, 9), (32, 9)) for x, y in ((a, b), (b, a))), key=lambda r: abs(math.log(w * r[1] / (h * r[0]))))
+    return f"{near[0]}:{near[1]}" if abs(math.log(w * near[1] / (h * near[0]))) < 0.06 else f"{w / h:.2f}:1"
+
+
 def wished(said: str, usual: tuple[int, int], lists: list[dict], kind: str, most: float = MEGAPIXELS) -> tuple[int, int] | None:
-    """The size that is meant: "1280x1280", a ratio such as "3:2", or a shape. None is that of the preset. ui.js does the same, because it shows it.
+    """The size that is meant: "1280x1280", a name in the user's list, a ratio such as "3:2", or a shape. None is that of the preset. ui.js does the same, because it shows it.
 
     A shape or ratio takes the size from the user's list for this type of model, and one that is not in it gets the area of the preset."""
-    text = " ".join(str(said or "").lower().replace("-", " ").strip(" \"'").split())
+    text = _plain(said)
     if not text:
         return None
-    if exact := re.fullmatch(r"(\d{2,5})\s*(?:x|×|\*|by)\s*(\d{2,5})(?: ?(?:px|pixels))?", text):
+    if exact := EXACT.fullmatch(text):
         size = tuple(math.floor(int(n) / 8 + 0.5) * 8 for n in exact.groups())
+    elif named := next((s for s in sizes_for(kind, lists).get("sizes") or [] if s.get("width") and s.get("height") and _called(s.get("label")) == _called(said)), None):
+        size = (named["width"], named["height"])
     else:
         w, h = usual
         if text == "square" and abs(w - h) <= 0.05 * h or text == "portrait" and h > 1.05 * w or text == "landscape" and w > 1.05 * h:
             return None
-        ratio = re.fullmatch(r"(\d{1,2}(?:\.\d+)?)\s*[:/]\s*(\d{1,2}(?:\.\d+)?)", SHAPES.get(text, text))
-        if not ratio or not (x := float(ratio[1])) or not (y := float(ratio[2])):
-            raise PluginError(f"size cannot be “{str(said)[:40]}”. It is exact, such as 1280x720, a ratio such as 3:2, or one of: {', '.join(k for k in SHAPES if k != 'wide')}.")
-        sizes = next((v for v in lists if v.get("kind") and v["kind"] == kind), None) or next((v for v in lists if not v.get("kind")), None) or (lists[0] if lists else {})
+        sizes = sizes_for(kind, lists)
         there = [s for s in sizes.get("sizes") or [] if s.get("width") and s.get("height")]
+        # A name from the list of another model still says its ratio.
+        ratio = re.search(r"(?<![\d.])(\d{1,2}(?:\.\d+)?)\s*[:/]\s*(\d{1,2}(?:\.\d+)?)(?![\d.])", SHAPES.get(text, text))
+        if not ratio or not (x := float(ratio[1])) or not (y := float(ratio[2])):
+            raise PluginError(f"size cannot be “{str(said)[:40]}”. It is exact, such as 1280x720, a ratio such as 3:2, or one of: {', '.join(k for k in SHAPES if k != 'wide')}." + (f" The user's own sizes: {'; '.join(str(s['label']) for s in there if s.get('label'))}." if there else ""))
+        if re.search("portrait|vertical", text) and x > y or "landscape" in text and x < y:
+            x, y = y, x  # “Portrait 3:2” means 2:3.
         name = lambda s: re.search(r"(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)", str(s.get("label") or ""))  # noqa: E731
         if found := next((s for s in there if (m := name(s)) and float(m[1]) * y == float(m[2]) * x), None):
             size = (found["width"], found["height"])
@@ -218,7 +265,7 @@ def opened(data: bytes) -> Any:
 
 
 def fitted(pictures: list[bytes], size: tuple[int, int], alike: bool) -> list[str]:
-    """The first one in the size of the result, where a few pixels at the edge can be cut. The others keep everything: with a plain border if all have to be `alike`, or else in their own shape."""
+    """The first one in the size of the result, where a few pixels at the edge can be cut. If the result has another shape, it keeps its own where the model can take that. The others keep everything: with a plain border if all have to be `alike`, or else in their own shape."""
     from PIL import Image, ImageOps
 
     out = []
@@ -227,10 +274,33 @@ def fitted(pictures: list[bytes], size: tuple[int, int], alike: bool) -> list[st
         if n and alike:
             picture = ImageOps.pad(picture, size, Image.Resampling.LANCZOS, color="white")
         else:
-            picture = ImageOps.fit(picture, edit_size(*picture.size, min(USUAL, max(LEAST, picture.width * picture.height / 1e6))) if n else size, Image.Resampling.LANCZOS)
+            other = n or not alike and abs(math.log(picture.width * size[1] / (picture.height * size[0]))) > 0.05
+            picture = ImageOps.fit(picture, edit_size(*picture.size, min(USUAL, max(LEAST, picture.width * picture.height / 1e6))) if other else size, Image.Resampling.LANCZOS)
         picture.save(at, "PNG")
         out.append(base64.b64encode(at.getvalue()).decode())
     return out
+
+
+def size_of_edit(job: Job, preset: dict, real: tuple[int, int]) -> tuple[int, int]:
+    """That of the picture, unless a size or quality was picked at the block, or named by the model."""
+    said = {k: v if isinstance(v := job.data.get(k), str) else "" for k in ("size", "quality")}
+    if (picked := picked_size(job)) or said["size"] or said["quality"]:
+        size = (picked["width"], picked["height"]) if picked else edit_wish(said["size"], said["quality"], real, job.settings, preset)
+        return tuple(max(64, math.floor(n / SIDE + 0.5) * SIDE) for n in size)
+    asked = job.data.get("megapixels")
+    return edit_size(*real, asked if asked == "source" or isinstance(asked, int | float) and not isinstance(asked, bool) and 0.1 <= asked <= 4.2 else None)
+
+
+def edit_wish(size: str, quality: str, real: tuple[int, int], settings: dict, preset: dict) -> tuple[int, int]:
+    """What the model asked for, for a picture of this size. ui.js shows the same."""
+    kind, lists, most = preset.get("kind") or "", settings.get("sizes") or [], settings.get("megapixels") or MEGAPIXELS
+    usual, source = edit_size(*real), _plain(quality) == "source"
+    if other := wished(size, usual, lists, kind, most):
+        return in_quality("" if source else quality, other, bool(EXACT.fullmatch(_plain(size))), usual, lists, kind, most) or other
+    if source:
+        return edit_size(*real, "source")
+    in_quality(quality, None, False, usual, lists, kind, most)  # Says so when there is no such quality.
+    return edit_size(*real, next((q["megapixels"] for q in sizes_for(kind, lists).get("qualities") or [] if quality and _plain(q.get("label")) == _plain(quality)), None))
 
 
 def edit_body(job: Job) -> tuple[dict, dict]:
@@ -242,8 +312,7 @@ def edit_body(job: Job) -> tuple[dict, dict]:
         raise PluginError("There is no picture to change.")
     if not job.block.text.strip():
         raise PluginError("Say what to change.")
-    asked = job.data.get("megapixels")
-    width, height = edit_size(*opened(job.pictures[0].data).size, asked if asked == "source" or isinstance(asked, int | float) and not isinstance(asked, bool) and 0.1 <= asked <= 4.2 else None)
+    width, height = size_of_edit(job, preset, opened(job.pictures[0].data).size)
     get = lambda key: preset.get(key, job.settings.get(key, ""))  # noqa: E731
     body = {
         "prompt": "\n".join(t for t in (job.block.text.strip(), preset.get("edit_suffix", "").strip()) if t), "negative_prompt": "",
@@ -711,7 +780,7 @@ WAYS = {"Generate": "generate", "Generate and review": "review", "Show the promp
 
 def _said(wish: Wish, key: str) -> str:
     text = wish.args.get(key)
-    return re.sub(r"</?(id|title|positive|negative|ideas|preset|seed|size|pictures?|edit)\b", "", text, flags=re.I).strip() if isinstance(text, str) else ""
+    return re.sub(r"</?(id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit)\b", "", text, flags=re.I).strip() if isinstance(text, str) else ""
 
 
 def _last_preset(wish: Wish) -> str:
@@ -774,11 +843,22 @@ EDIT_STYLE = {
                     "such as “Using image 1 as the scene, replace the person on the right with the person from image 2. Match the light and perspective of image 1”.",
 }
 
+SIZES = """
+
+## Size and quality
+
+Without a size, an image gets that of the preset{sizes}. Without a quality it is made in {usual}. So leave both out, unless you want something specific:
+- A size when the user asks for one, or when the picture clearly needs another shape than the preset has. Best by a name from the user's list, as a ratio such as 16:9 or as a shape such as portrait. Each takes the right size for the model.{names} An exact one such as 1280x720 is taken as it is.
+- A quality when the user wants a quick try, or more detail: {qualities}. It makes the size smaller or larger and keeps its shape.
+
+In a block they are lines of their own after the title, `<size>16:9</size>` and `<quality>{example}</quality>`. Keep them in later versions of that scene."""
+EDIT_SIZES = "\nAn edit keeps the shape of its picture and makes about 1 megapixel. A forgeedit block takes both lines too, and the quality Source keeps the picture as large as it is. Give an edit a size only when the picture itself should get another shape."
+
 CHOOSING = """
 
 ## Which preset
 
-The user has these presets. Each sets the image model, the size and more:
+The user has these presets. Each sets the image model, the size with its ratio, and more:
 {presets}
 
 You can choose one for a prompt with a line of its own in the block, after the title: `<preset>{example}</preset>`, with the name exactly as above. In an ImagePrompt it comes after the id. The user sees it picked and can still take another one.
@@ -908,6 +988,25 @@ def _listed(presets: list[dict], about: dict[str, str], other: str = "") -> str:
     return "\n".join(f"- {named(kind)}{f' ({kind})' if kind else ''}: {about.get(kind, other)}" for kind in kinds)
 
 
+def _size_in(preset: dict, settings: dict) -> str:
+    w, h = int(preset.get("width") or settings["width"]), int(preset.get("height") or settings["height"])
+    return f"{w} × {h}, {ratio_of(w, h)}"
+
+
+def _qualities(presets: list[dict], settings: dict) -> list[str]:
+    """Their names, over all types of models these presets are for."""
+    return list(dict.fromkeys(q["label"] for p in presets for q in sizes_for(p.get("kind") or "", settings.get("sizes") or []).get("qualities") or [] if q.get("label") and q.get("megapixels")))
+
+
+def _size_names(presets: list[dict], settings: dict) -> str:
+    return "; ".join(dict.fromkeys(str(s["label"]) for p in presets or [{}] for s in sizes_for(p.get("kind") or "", settings.get("sizes") or []).get("sizes") or [] if s.get("label") and s.get("width") and s.get("height")))
+
+
+def _usual_quality(presets: list[dict], settings: dict) -> str:
+    base = next((q["label"] for p in presets or [{}] for q in sizes_for(p.get("kind") or "", settings.get("sizes") or []).get("qualities") or [] if q.get("base") and q.get("label")), "")
+    return f"“{base}”" if base else "exactly that size"
+
+
 def told(prompt: str, settings: dict) -> str:
     """The guide for editing once a preset can, and how to write for each model once one wants it in another way."""
     presets, able = list(map(settled, settings.get("presets") or [])), edit_presets(settings)
@@ -915,9 +1014,11 @@ def told(prompt: str, settings: dict) -> str:
     named = [p for p in presets if str(p.get("name") or "").strip()]
     if len(named) > 1:
         usual = next((p for p in named if p["id"] == settings.get("default_preset")), None)
-        prompt += CHOOSING.format(presets="\n".join(f"- {p['name']}" + (f": {about}" if (about := " ".join(_text_of(p, "about").split())) else "") for p in named), example=named[-1]["name"], usual=f"“{usual['name']}”, the user's default" if usual else "the one the user picked last")
+        prompt += CHOOSING.format(presets="\n".join(f"- {p['name']} [{_size_in(p, settings)}]" + (f": {about}" if (about := " ".join(_text_of(p, "about").split())) else "") for p in named), example=named[-1]["name"], usual=f"“{usual['name']}”, the user's default" if usual else "the one the user picked last")
         if editing := [p for p in able if p in named]:
             prompt += EDIT_CHOICE.format(names=", ".join(f"“{p['name']}”" for p in editing))
+    if labels := _qualities(presets or [{}], settings):
+        prompt += SIZES.format(names=f" The list: {names}." if (names := _size_names(presets, settings)) else "", sizes=", as it stands behind each name" if len(named) > 1 else f", {_size_in(next(iter(presets), {}), settings)}", usual=_usual_quality(presets, settings), qualities=", ".join(labels), example=labels[-1]) + (EDIT_SIZES if able else "")
     if any(p.get("kind") in STYLE for p in presets):
         prompt += WORDING.format(models=_listed(presets, dict.fromkeys(STYLE, "see its chapter below.") if full else STYLE, OTHERS), first=f"“{chosen(presets, settings['default_preset'])['name']}”" if chosen(presets, settings["default_preset"]) in presets and settings["default_preset"] else f"that of the last picture in this chat, else “{presets[0].get('name')}”")
     if able:
@@ -951,6 +1052,15 @@ def tools(given: list[dict], settings: dict) -> list[dict]:
             t["description"] = t["description"].replace(ASKED, now) if ASKED in t["description"] else f"{t['description']} {now}"
         if len(mine) > 1 and t["name"] in ("generate_image", "edit_image"):
             t["parameters"]["properties"]["preset"] = {"type": "string", "enum": [p["name"] for p in mine], "description": "Which of the user's presets. Leave it out for their default. When another one may fit better, look with list_presets what each is for, and ask the user if you are not sure."}
+        if t["name"] in ("generate_image", "edit_image"):
+            editing, given_ = t["name"] == "edit_image", t["parameters"]["properties"]
+            if labels := _qualities(mine or [{}], settings):
+                given_["quality"] = {"type": "string", "enum": [*labels, *(["Source"] if editing else [])], "description": "Only when the user wants a quick try or more detail. It makes the picture smaller or larger and keeps its shape. " + ("Source keeps the size of the picture it starts from. Default: about 1 megapixel." if editing else f"Default: {_usual_quality(mine, settings)}")}
+            if names := _size_names(mine, settings):
+                given_["size"]["description"] += " Or a name from the user's list" + (", as at generate_image." if editing else f": {names}.")
+            if not editing:
+                usual = next((p for p in mine if p["id"] == settings.get("default_preset")), mine[0] if len(mine) == 1 else None if mine else {})
+                given_["size"]["description"] += f" Without it: {_size_in(usual, settings)}, from the preset." if usual is not None else " Without it, that of the preset."
         out.append(t)
     return out
 
@@ -959,7 +1069,8 @@ def _wished(wish: Wish, preset: str) -> tuple[int, int] | None:
     """The size the model asked for, with this preset."""
     s = wish.settings
     found = settled(next((p for p in s["presets"] if p["id"] == preset), {}))
-    return wished(_said(wish, "size"), (found.get("width") or s["width"], found.get("height") or s["height"]), s.get("sizes") or [], found.get("kind") or "", s.get("megapixels") or MEGAPIXELS)
+    usual, kind, lists, most, said = (found.get("width") or s["width"], found.get("height") or s["height"]), found.get("kind") or "", s.get("sizes") or [], s.get("megapixels") or MEGAPIXELS, _said(wish, "size")
+    return in_quality(_said(wish, "quality"), wished(said, usual, lists, kind, most), bool(EXACT.fullmatch(_plain(said))), usual, lists, kind, most)
 
 
 def _named_preset(wish: Wish, presets: list[dict]) -> str:
@@ -976,7 +1087,7 @@ def _presets(wish: Wish) -> Reply:
     out, all_ = [], list(map(settled, wish.settings["presets"]))
     for p in all_:
         notes = [*(["can edit pictures"] if can_edit(p) else []), *(["has a full guide"] if _text_of(p, "manual") else []), *(["the default for new images"] if p["id"] == wish.settings.get("default_preset") else []), *(["the default for edits"] if can_edit(p) and p["id"] == wish.settings.get("default_edit") else [])]
-        out.append(f"- {p['name']}" + (f" ({p['kind']})" if p.get("kind") else "") + (f": {p['about'].strip()}" if p.get("about", "").strip() else "") + (f" [{', '.join(notes)}]" if notes else ""))
+        out.append(f"- {p['name']}" + (f" ({p['kind']})" if p.get("kind") else "") + f", {_size_in(p, wish.settings)}" + (f": {p['about'].strip()}" if p.get("about", "").strip() else "") + (f" [{', '.join(notes)}]" if notes else ""))
     return Reply("The user's presets, for `preset`:\n" + "\n".join(out) if out else "There are no presets. The image generator uses the general settings.")
 
 
@@ -1209,14 +1320,21 @@ def _ask_edit(wish: Wish) -> Ask | None:
     which, title = _which(wish), _said(wish, "title") or "Edit"
     pictures = [] if which else _picture(wish)
     preset, able = _edit_preset(wish, pictures or _latest(wish))
+    _can_be(wish, preset)
+    details = [text, *(f"{name.capitalize()}: {said}" for name in ("size", "quality") if (said := _said(wish, name)))]
     if wish.settings["direct"] in WAYS:
-        return Ask(f"Which picture is “{title}” about?", [which], details=[text], always=False) if which else None
+        return Ask(f"Which picture is “{title}” about?", [which], details=details, always=False) if which else None
     return Ask(f"Make “{title}” from these pictures?" if len(pictures) > 1 else f"Change this picture: “{title}”?", [
         *([which] if which else []),
         Control("way", "choice", "", [*WAY, {"value": "show", "label": "Show me the edit first", "hint": "With all its buttons. Nothing is generated yet."}], default="generate"),
         *([Control("preset", "choice", "Preset", [{"value": p["id"], "label": p.get("name") or "Preset"} for p in able], default=preset)] if len(able) > 1 else []),
         _again(),
-    ], details=[text], images=[p["url"] for p in pictures], always=False)
+    ], details=details, images=[p["url"] for p in pictures], always=False)
+
+
+def _can_be(wish: Wish, preset: str) -> None:
+    """Says now what is not possible. How large it gets shows once the picture is opened."""
+    edit_wish(_said(wish, "size"), _said(wish, "quality"), (1024, 1024), wish.settings, settled(next((p for p in wish.settings["presets"] if p["id"] == preset), {})))
 
 
 def _edit(wish: Wish) -> Reply:
@@ -1225,13 +1343,15 @@ def _edit(wish: Wish) -> Reply:
         raise PluginError("instruction must say what to change, and what stays.")
     title, name, names = _said(wish, "title")[:100] or "Edit", base_of(pictures[0]["tag"]), [p["tag"] for p in pictures]
     preset = next(iter(wish.answers.get("preset") or []), "") or _edit_preset(wish, pictures)[0]
+    _can_be(wish, preset)
+    more = {k: said for k in ("size", "quality") if (said := _said(wish, k))}
     way = WAYS.get(wish.settings["direct"]) or next(iter(wish.answers.get("way") or []), "show")
-    block = "\n".join([f"<title>{title}</title>", f"<picture>{' '.join(f'#{n}' for n in names)}</picture>", f"<edit>\n{text}\n</edit>", f"<preset>{preset}</preset>"])
+    block = "\n".join([f"<title>{title}</title>", f"<picture>{' '.join(f'#{n}' for n in names)}</picture>", f"<edit>\n{text}\n</edit>", f"<preset>{preset}</preset>", *(f"<{k}>{said}</{k}>" for k, said in more.items())])
     if way == "show":
         return Reply("The user sees the edit with buttons to change it and to start it. Nothing is made yet. Do not write the instruction again.", ("forgeedit", block))
     return Reply("It is queued as {id}. The changed picture appears in the chat by itself when it is finished, " + ("and you are then asked to review it. " if way == "review" else "for the user only. ")
                  + "The old one stays as it is. You cannot see the new one yet, so do not say how it looks or that it is done. Say in one short sentence what you asked for. If the user then wants something else changed, go on from the new one, not from the old one: call wait_for_picture with [\"{id}\"] first.",
-                 ("forgeedit", block), Start("edit-review" if way == "review" else "edit", text, title, title, {"preset": preset, **({"id": name} if name else {})}, names))
+                 ("forgeedit", block), Start("edit-review" if way == "review" else "edit", text, title, title, {"preset": preset, **more, **({"id": name} if name else {})}, names))
 
 
 def ask(wish: Wish) -> Ask | None:
@@ -1304,8 +1424,9 @@ def _answer(wish: Wish) -> Reply:
     size = _wished(wish, preset)
     seed = next((e["data"]["Seed"] for e in reversed(wish.made) if isinstance((e.get("data") or {}).get("Seed"), int)), None) if wish.args.get("same_seed") is True else None
     block = "\n".join([*([f"<id>{name}</id>"] if (name := _said(wish, "id")[:60]) else []), f"<title>{title}</title>", f"<positive>\n{positive}\n</positive>", *([f"<negative>{negative}</negative>"] if negative else []),
-                       *([f"<preset>{preset}</preset>"] if preset else []), *([f"<size>{_said(wish, 'size')}</size>"] if size else []), *([f"<seed>{seed}</seed>"] if seed is not None else [])])
-    made = f" Its size is {size[0]} × {size[1]}{', before the hires fix' if settled(next((p for p in wish.settings['presets'] if p['id'] == preset), {})).get('hires') else ''}." if size else ""
+                       *([f"<preset>{preset}</preset>"] if preset else []), *(f"<{k}>{said}</{k}>" for k in ("size", "quality") if size and (said := _said(wish, k))), *([f"<seed>{seed}</seed>"] if seed is not None else [])])
+    own = settled(next((p for p in wish.settings["presets"] if p["id"] == preset), {}))
+    made = f" Its size is {_size_in(dict(zip(('width', 'height'), size, strict=True)) if size else own, wish.settings)}{'' if size else ', from the preset'}{', before the hires fix' if own.get('hires') else ''}."
     if way == "show":
         return Reply("The user sees the prompt with buttons to change it and to start the image. Nothing is generated yet. Do not write the prompt again." + made, ("forgeui", block))
     data = {"negative": negative, "type": "append", "preset": preset, **({"id": name} if name else {}), **({"seed": seed} if seed is not None else {}), **({"width": size[0], "height": size[1]} if size else {})}

@@ -49,7 +49,7 @@ def test_signing_in(client):
     assert client.call("GET", "/api/me")["user"]["id"] == "first"  # Whoever added the user stays signed in.
     stranger = visitor(client)
     r = stranger.http.get("/api/me")
-    assert r.json() == {"user": None, "setup": False, "new": False, "waiting": [], "looking": None}  # Not even who uses this computer.
+    assert r.json() == {"user": None, "setup": False, "new": False, "register": False, "waiting": [], "looking": None}  # Not even who uses this computer.
     stranger.call("GET", "/api/chats", expect=401)
     r = bob.http.post("/api/session", json={"login": bob.mail, "password": PASSWORD})
     cookie = r.headers["set-cookie"].lower()

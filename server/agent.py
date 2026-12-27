@@ -17,7 +17,7 @@ from .background import Background
 from .asking import BadAnswer, Call, checked, lasted, limit_for
 from .compaction import ROUNDS, Compactor, Earlier, Failed, files, latest, note, numbered, pin_parts
 from .continuation import instruction, judge
-from .db import Database, look_in_memory
+from .db import Database, look_in_memory, unsaved
 from .judge import GIVE_UP, Judge, Verdict, case, needs_user, said_by_user, shown
 from .library_tools import ID as LIBRARY
 from .llm import LLM, LLMError
@@ -429,6 +429,12 @@ class Agent:
 
     async def prepare(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], model: str) -> tuple[Request, list]:
         """The request for a reply below this path, and the sections of its system message."""
+        if chat.get("asks"):
+            settings, other, above = await self.behind(chat)
+            request, sections = await self.prepare(settings, other, [*above, *path], model)
+            request.body.pop("tools", None)  # It only answers from what was said there.
+            request.toolbox = Toolbox([], set(), request.context_length, request.vision, self.sources.texts)
+            return request, sections
         chat = store.as_allowed(chat, settings)
         covered = latest(path)
         # Files of a chat that is saved are in the Library. Where the model cannot look there, this chat gives them itself.
@@ -451,6 +457,22 @@ class Agent:
             context_length=known.get("context_length"), vision=known.get("vision") is not False,
             scale=context.scale(path), toolbox=toolbox, settings=settings,
         ), sections
+
+    async def behind(self, chat: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+        """The chat that a question is about, as it is now. Whoever wants an answer has to be allowed to read it, each time."""
+        who = users.current()
+
+        def read(c):
+            if not (row := c.execute("SELECT * FROM chats WHERE id = ? AND workspace_id = ?", (chat["asks"], workspaces.of_chat(c, chat))).fetchone()) or users.Access(c, who).chat(dict(row)) < users.READ:
+                return None
+            other = store.get_chat(c, chat["asks"])
+            return store.settings_for(c, other["id"]), other, store.answered(c, other)
+
+        with unsaved(False):
+            found = await self.db.run(read)
+        if not found or not found[2]:
+            raise LLMError("chat_gone", "The chat that this question is about cannot be read any more.")
+        return found
 
     async def project_of(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], context_length: int | None, save: bool = False) -> dict[str, Any] | None:
         """What the project says to the model in this chat. The file is only looked at where the model has to read from the start anyway."""

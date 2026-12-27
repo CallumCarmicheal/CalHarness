@@ -2,11 +2,11 @@
 
 const WORDS = /\s+/;
 
-const TAG = /<(id|title|positive|negative|ideas|preset|seed|size|pictures?|edit)\b([^>]*)>([\s\S]*?)(?:<\/\1\s*>|(?=<(?:id|title|positive|negative|ideas|preset|seed|size|pictures?|edit)\b)|$)/gi;
+const TAG = /<(id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit)\b([^>]*)>([\s\S]*?)(?:<\/\1\s*>|(?=<(?:id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit)\b)|$)/gi;
 const TYPES = { append: "after the preset's", prepend: "before the preset's", set: "instead of the preset's" };
 
 /** Some models slip into their format for tool calls: `<parameter name="positive">` or `<parameter=positive>`, with `</function>` at the end. plugin.py does the same. */
-export const tidied = (text) => text.replace(/<parameter(?:\s+name)?\s*=\s*["']?(id|title|positive|negative|ideas|preset|seed|size|pictures?|edit)["']?\s*>/gi, "<$1>").replace(/<\/parameter\s*>|<\/?(?:function|tool_call)\b[^>]*>|<\/?(?:parameter|function|tool_)[^>]*$/gi, "");
+export const tidied = (text) => text.replace(/<parameter(?:\s+name)?\s*=\s*["']?(id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit)["']?\s*>/gi, "<$1>").replace(/<\/parameter\s*>|<\/?(?:function|tool_call)\b[^>]*>|<\/?(?:parameter|function|tool_)[^>]*$/gi, "");
 
 /** What stands in a forgeui block, or null without tags. plugin.py reads it the same way. It can be cut off while it is written. */
 export function parse(written) {
@@ -20,7 +20,7 @@ export function parse(written) {
     ideas: found.ideas?.body.split(/[|\n]/).map((i) => i.replace(/^[-*\s]+/, "").trim()).filter(Boolean).slice(0, 6) ?? [],
     ...(found.id?.body ? { id: found.id.body } : {}),
     // From the tool in plugin.py, which has started the image with them.
-    ...(found.preset?.body ? { preset: found.preset.body } : {}), ...(/^\d+$/.test(found.seed?.body ?? "") ? { seed: found.seed.body } : {}), ...(found.size?.body ? { size: found.size.body } : {}),
+    ...(found.preset?.body ? { preset: found.preset.body } : {}), ...(/^\d+$/.test(found.seed?.body ?? "") ? { seed: found.seed.body } : {}), ...(found.size?.body ? { size: found.size.body } : {}), ...(found.quality?.body ? { quality: found.quality.body } : {}),
   };
 }
 
@@ -30,17 +30,17 @@ export function parseEdit(written) {
   for (const [, name, , body] of text.matchAll(TAG)) found[name.toLowerCase().replace("pictures", "picture")] ??= body.replace(/<\/?[a-z]*$/i, "").trim();
   if (!Object.keys(found).length && !/^\s*<[a-z]*$/i.test(text)) return null;
   const pictures = [...(found.picture ?? "").matchAll(/#?([a-z][\w-]*:[\p{L}\p{N}][\p{L}\p{N}_-]*(?:\.\d+)?)/giu)].map((m) => m[1].toLowerCase());
-  return { title: found.title || "Edit", text: found.edit ?? "", pictures, preset: found.preset ?? "" };
+  return { title: found.title || "Edit", text: found.edit ?? "", pictures, preset: found.preset ?? "", ...(found.size ? { size: found.size } : {}), ...(found.quality ? { quality: found.quality } : {}) };
 }
 
 /** The block as components, for the page. Null leaves it as code. */
 export function view(label, text) {
   if (label === "forgeedit") {
     const e = parseEdit(text);
-    return e && `root = Card([p])\np = ImageEdit(${[e.title, e.text, e.pictures, e.preset].map((x) => JSON.stringify(x)).join(", ")})`;
+    return e && `root = Card([p])\np = ImageEdit(${[e.title, e.text, e.pictures, e.preset, ...(e.size || e.quality ? [e.size ?? "", ...(e.quality ? [e.quality] : [])] : [])].map((x) => JSON.stringify(x)).join(", ")})`;
   }
   const p = parse(text);
-  return p && `root = Card([p])\np = ImagePrompt(${[p.title, p.positive, p.negative, p.ideas, p.type, ...(p.id || p.preset || p.seed || p.size ? [p.id ?? "", p.preset ?? "", p.seed ?? "", ...(p.size ? [p.size] : [])] : [])].map((x) => JSON.stringify(x)).join(", ")})`;
+  return p && `root = Card([p])\np = ImagePrompt(${[p.title, p.positive, p.negative, p.ideas, p.type, ...(p.id || p.preset || p.seed || p.size || p.quality ? [p.id ?? "", p.preset ?? "", p.seed ?? "", ...(p.size || p.quality ? [p.size ?? ""] : []), ...(p.quality ? [p.quality] : [])] : [])].map((x) => JSON.stringify(x)).join(", ")})`;
 }
 
 const QUALITY = /^(masterpiece|(best|amazing|great|high|good|normal|low|worst|bad) quality|(very )?aesthetic|absurdres|highres|lowres|newest|recent|score_\d\w*|year \d{4}|(rating:)?(safe|general|sensitive|nsfw|questionable|explicit))$/i;
@@ -134,6 +134,16 @@ export function sized([w, h], quality, list, listed) {
   return [w, h].map((side) => Math.min(4096, Math.max(64, Math.round((side * by) / step) * step)));
 }
 
+const plainly = (said) => String(said ?? "").toLowerCase().replace(/-/g, " ").replace(/^["'\s]+|["'\s]+$/g, "").replace(/\s+/g, " ");
+/** A size by its name in the list, however the dash is written, and also with the size behind it as the list shows it. */
+const called = (name) => String(name ?? "").toLowerCase().replace(/[-–—,"']/g, " ").trim().replace(/\s+/g, " ").replace(/(\S) \d{2,5} ?[x×] ?\d{2,5}$/, "$1");
+const EXACT = /^(\d{2,5})\s*(?:x|×|\*|by)\s*(\d{2,5})(?: ?(?:px|pixels))?$/;
+/** The quality the model asked for. The usual one and one next to an exact size are null, one that is not there undefined. `in_quality` in plugin.py does the same. */
+export function qualityAsked(said, list, size) {
+  const text = plainly(said), found = (list?.qualities ?? []).find((q) => q.label && q.megapixels && plainly(q.label) === text);
+  return !text ? null : !found ? undefined : found.base || EXACT.test(plainly(size)) ? null : found;
+}
+
 const SOURCE = "source";
 /** The size of a changed picture: the shape of the old one, at about 1.05 megapixels or as the quality says. With "source" it stays as large as it is. plugin.py does the same. */
 export function editSize(w, h, megapixels) {
@@ -155,17 +165,20 @@ export const presetNamed = (presets, said) => {
 export const canEdit = (preset) => preset?.edit === true;
 
 const SHAPES = { square: "1:1", portrait: "2:3", landscape: "3:2", vertical: "9:16", widescreen: "16:9", wide: "16:9", ultrawide: "21:9", "super ultrawide": "32:9" };
-/** The size the model asked for: "1280x1280", "3:2" or a shape. Null is that of the preset, undefined is not possible. `wished` in plugin.py does the same. */
+/** The size the model asked for: "1280x1280", a name in the list, "3:2" or a shape. Null is that of the preset, undefined is not possible. `wished` in plugin.py does the same. */
 export function wished(said, [w, h], list, most = 4.2) {
-  const text = String(said ?? "").toLowerCase().replace(/-/g, " ").replace(/^["'\s]+|["'\s]+$/g, "").replace(/\s+/g, " ");
+  const text = plainly(said);
   if (!text) return null;
-  const exact = text.match(/^(\d{2,5})\s*(?:x|×|\*|by)\s*(\d{2,5})(?: ?(?:px|pixels))?$/);
+  const exact = text.match(EXACT), named = !exact && (list?.sizes ?? []).find((s) => s.width && s.height && called(s.label) === called(said));
   let size;
   if (exact) size = [exact[1], exact[2]].map((n) => Math.floor(Number(n) / 8 + 0.5) * 8);
+  else if (named) size = [named.width, named.height];
   else {
     if ((text === "square" && Math.abs(w - h) <= 0.05 * h) || (text === "portrait" && h > 1.05 * w) || (text === "landscape" && w > 1.05 * h)) return null;
-    const ratio = (SHAPES[text] ?? text).match(/^(\d{1,2}(?:\.\d+)?)\s*[:/]\s*(\d{1,2}(?:\.\d+)?)$/), x = Number(ratio?.[1]), y = Number(ratio?.[2]);
+    const ratio = (SHAPES[text] ?? text).match(/(?<![\d.])(\d{1,2}(?:\.\d+)?)\s*[:/]\s*(\d{1,2}(?:\.\d+)?)(?![\d.])/);
+    let x = Number(ratio?.[1]), y = Number(ratio?.[2]);
     if (!x || !y) return undefined;
+    if ((/portrait|vertical/.test(text) && x > y) || (text.includes("landscape") && x < y)) [x, y] = [y, x]; // “Portrait 3:2” means 2:3.
     const found = (list?.sizes ?? []).find((s) => { const m = String(s.label ?? "").match(/(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)/); return s.width && s.height && m && Number(m[1]) * y === Number(m[2]) * x; });
     const step = list?.step || 64;
     size = found ? [found.width, found.height] : [x / y, y / x].map((by) => Math.max(64, Math.floor(Math.sqrt(w * h * by) / step + 0.5) * step));
@@ -389,7 +402,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const [picks, setPicks] = useSaved(`${title}: pictures`, {});
     const [ownTags, setOwnTags] = useSaved(`${title}: which`, null), [adding, setAdding] = useState(false), [uploading, setUploading] = useState(false);
     const tags = ownTags ?? props.pictures ?? [];
-    const [saved, setSaved] = useSaved(`${title}: preset`, null), [quality, setQuality] = useSaved(`${title}: quality`, "");
+    const [saved, setSaved] = useSaved(`${title}: preset`, null), [picked, setQuality] = useSaved(`${title}: quality`, "asked"), [size_, setSize] = useSaved(`${title}: size`, "asked");
     const [seed, setSeed] = useSaved(`${title}: seed`, ""), [count, setCount] = useSaved(`${title}: batches`, "");
     const [sent, setSent] = useState(false), [real, setReal] = useState(null);
     const found = tags.map((tag) => ({ tag, ...block.picture(tag) })).map((p) => ({ ...p, one: p.images?.find((i) => i.tag === picks[p.tag]) ?? (p.images?.length === 1 ? p.images[0] : undefined) }));
@@ -400,8 +413,16 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const wanted = presetNamed(able, props.preset);
     const pick = [saved, wanted, by(used), block.settings.default_edit, by(found[0]?.data?.Preset), last].find((id) => id && able.some((p) => p.id === id)) ?? able[0]?.id ?? "";
     const preset = able.find((p) => p.id === pick), list = sizesFor(preset?.kind, block.settings.sizes);
-    const qualities = (list?.qualities ?? []).filter((q) => q.label && q.megapixels), better = quality === `auto:${SOURCE}` ? { megapixels: SOURCE } : qualities.find((q) => q.label === quality);
-    const size = real && editSize(...real, better?.megapixels), suffix = preset?.edit_suffix?.trim();
+    const qualities = (list?.qualities ?? []).filter((q) => q.label && q.megapixels), sizes = (list?.sizes ?? []).filter((s) => s.label && s.width && s.height);
+    const said = plainly(props.quality), quality = picked !== "asked" ? picked : said === SOURCE ? `auto:${SOURCE}` : qualities.find((q) => plainly(q.label) === said)?.label ?? "";
+    const better = quality === `auto:${SOURCE}` ? { megapixels: SOURCE } : qualities.find((q) => q.label === quality);
+    // Another shape than that of the picture, by the model or by hand.
+    const wish = real ? wished(props.size, editSize(...real), list, block.settings.megapixels || undefined) : null, listed = sizes.find((s) => s.label === size_);
+    const other = size_ === "asked" ? wish : listed ? [listed.width, listed.height] : null, inList = other && sizes.some((s) => s.width === other[0] && s.height === other[1]);
+    const exact = size_ === "asked" && picked === "asked" && EXACT.test(plainly(props.size));
+    const reshaped = (q) => sized(other, q?.megapixels === SOURCE || exact ? undefined : q, list, inList).map((n) => Math.max(64, Math.floor(n / 16 + 0.5) * 16));
+    const sizeWith = (megapixels, q) => (other ? reshaped(q) : editSize(...real, megapixels)).join(" × ");
+    const size = real && (other ? reshaped(better) : editSize(...real, better?.megapixels)), suffix = preset?.edit_suffix?.trim();
     const steps = preset?.edit_steps ?? preset?.steps ?? block.settings.steps, cfg = preset?.edit_cfg ?? preset?.cfg ?? block.settings.cfg;
     const off = block.live || sent || !preset || !text.trim() || !found.length || found.some((p) => !p.one);
     const lastSeed = results.filter((e) => e.status === "done" && e.data?.Seed !== undefined).at(-1)?.data.Seed;
@@ -409,7 +430,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       setSent(true);
       const scene = found[0].tag.match(/^forge:(.+?)-\d+(?:\.\d+)?$/)?.[1];
       await block.run(action, { text, title, source: title, pictures: found.map((p) => p.one.tag), data: {
-        preset: pick, ...(scene ? { id: scene } : {}), ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(better ? { megapixels: better.megapixels } : {}) } });
+        preset: pick, ...(scene ? { id: scene } : {}), ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(other ? { width: size[0], height: size[1] } : better ? { megapixels: better.megapixels } : {}) } });
       setSent(false);
     };
     const others = adding ? block.pictures().filter((p) => !found.some((f) => f.one?.tag === p.tag)) : [];
@@ -458,9 +479,12 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         able.length > 0 && props.preset && !wanted && !block.live && h("p", { className: "hint", role: "status" }, `There is no preset “${String(props.preset).slice(0, 80)}” that can edit, so this takes “${preset?.name}”.`),
         able.length === 0 ? h("p", { className: "hint", role: "status" }, "No preset can edit yet. Turn on “Supports edit” in a preset for Anima or Flux.2 Klein, in the settings of Forge.") : h(React.Fragment, null,
           h("div", { className: "forge-fields" },
-            h("label", { title: "The shape stays that of the picture. Match Aspect Ratio makes it about 1.05 megapixels, Match Source keeps its size. More pixels take longer and need more memory." }, "Quality", h("select", { "aria-label": `Quality for ${title}`, value: better ? quality : "", disabled: block.live, onChange: (e) => setQuality(e.target.value) },
-              h("option", { value: "" }, `Auto (Match Aspect Ratio)${real ? `, ${editSize(...real).join(" × ")}` : ""}`),
-              h("option", { value: `auto:${SOURCE}` }, `Auto (Match Source)${real ? `, ${editSize(...real, SOURCE).join(" × ")}` : ""}`), qualities.map((q) => h("option", { key: q.id, value: q.label }, `${q.label}${real ? `, ${editSize(...real, q.megapixels).join(" × ")}` : ""}`)))),
+            sizes.length > 0 && h("label", { title: "In place of the shape of the picture. Flux.2 Klein fills the new space. Anima cuts the picture to the shape." }, "Size", h("select", { "aria-label": `Size for ${title}`, value: listed || (size_ === "asked" && wish) ? size_ : "", disabled: block.live, onChange: (e) => setSize(e.target.value) },
+              wish && h("option", { value: "asked" }, `As the model chose, ${wish.join(" × ")}`),
+              h("option", { value: "" }, "As the picture"), sizes.map((s) => h("option", { key: s.id, value: s.label }, `${s.label}, ${s.width} × ${s.height}`)))),
+            h("label", { title: "The shape stays that of the picture. Match Aspect Ratio makes it about 1.05 megapixels, Match Source keeps its size. More pixels take longer and need more memory." }, "Quality", h("select", { "aria-label": `Quality for ${title}`, value: better && !(other && better.megapixels === SOURCE) ? quality : "", disabled: block.live, onChange: (e) => setQuality(e.target.value) },
+              h("option", { value: "" }, other ? `Auto, ${sizeWith()}` : `Auto (Match Aspect Ratio)${real ? `, ${sizeWith()}` : ""}`),
+              !other && h("option", { value: `auto:${SOURCE}` }, `Auto (Match Source)${real ? `, ${sizeWith(SOURCE)}` : ""}`), qualities.map((q) => h("option", { key: q.id, value: q.label }, `${q.label}${real ? `, ${sizeWith(q.megapixels, q)}` : ""}`)))),
             h("span", { className: "forge-seed" }, h("label", { title: "Another seed gives another try at the same change." }, "Seed", h("input", { type: "text", inputMode: "numeric", "aria-label": `Seed for ${title}`, placeholder: "random", value: seed, disabled: block.live,
               onChange: (e) => { const typed = e.target.value.replace(/\D/g, "").slice(0, 10); setSeed(typed && String(Math.min(Number(typed), 4294967295))); } })),
               seed !== "" ? h(IconButton, { icon: "close", size: 13, label: "Back to a random seed", onClick: () => setSeed("") }) : lastSeed !== undefined && h(IconButton, { icon: "lock", size: 13, label: `Keep the last seed (${lastSeed})`, onClick: () => setSeed(String(lastSeed)) })),
@@ -473,7 +497,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
   }
 
   /** The presets, the buttons that start Forge, and what came of it. */
-  function Start({ id, text, negative, type, title, edited, folded, wanted, firstSeed, asked }) {
+  function Start({ id, text, negative, type, title, edited, folded, wanted, firstSeed, asked, askedQuality }) {
     const block = useBlock("forge");
     const presets = block.settings.presets ?? [];
     const [saved, setSaved] = useSaved(`${title}: preset`, null);
@@ -484,7 +508,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const pick = [saved, named, own, block.settings.default_preset || null, lastPick()].find((id) => id !== null && known(id)) ?? presets[0]?.id ?? "";
     const preset = settled(presets.find((p) => p.id === pick), block.fields.find((f) => f.key === "presets"));
     // By their names, so that they stay when a preset for another type of model is picked.
-    const [size, setSize] = useSaved(`${title}: size`, "asked"), [quality, setQuality] = useSaved(`${title}: quality`, "");
+    const [size, setSize] = useSaved(`${title}: size`, "asked"), [quality, setQuality] = useSaved(`${title}: quality`, "asked");
     const [ownSize, setOwnSize] = useSaved(`${title}: own size`, ""), [hires, setHires] = useSaved(`${title}: hires`, "");
     const [typedHires, setTypedHires] = useSaved(`${title}: own hires`, {}), upscalers = useUpscalers(block, hires === "own");
     const list = sizesFor(preset?.kind, block.settings.sizes), sizes = (list?.sizes ?? []).filter((s) => s.label && s.width && s.height);
@@ -492,8 +516,10 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const listed = sizes.find((s) => s.label === size), usualSize = [preset?.width ?? block.settings.width, preset?.height ?? block.settings.height];
     const wish = wished(asked, usualSize, list, block.settings.megapixels || undefined);
     const start = size === "asked" ? wish ?? usualSize : listed ? [listed.width, listed.height] : (size === "own" && typedSize(ownSize)) || usualSize;
-    const better = qualities.find((q) => q.label === quality) ?? (listed && qualities.find((q) => q.base));
-    const [width, height] = sized(start, better, list, !!listed);
+    const inList = !!listed || sizes.some((s) => s.width === start[0] && s.height === start[1]); // Then it is made for the usual quality.
+    const most = (block.settings.megapixels || 4.2) * 1e6, wanted_ = qualityAsked(askedQuality, list, size === "asked" ? asked : ""), [bw, bh] = sized(start, wanted_, list, inList), noQuality = wanted_ === undefined || (wanted_ && bw * bh > most);
+    const better = (quality === "asked" ? !noQuality && wanted_ : qualities.find((q) => q.label === quality)) || (inList && qualities.find((q) => q.base)) || undefined;
+    const [width, height] = sized(start, better, list, inList);
     const over = { ...(width !== usualSize[0] || height !== usualSize[1] ? { width, height, ...byScale(preset, usualSize) } : {}), ...hiresOver(hires, block.settings.quick_hires, typedHires) };
     const shapes = [...new Set(sizes.map((s) => s.label.split(/\s[—–-]\s/)[0]))];
     const choose = (label, value, set, about, options) => h("label", { title: about }, label, h("select", { "aria-label": `${label} for ${title}`, value, disabled: block.live, onChange: (e) => set(e.target.value) }, options));
@@ -524,8 +550,8 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
           h("option", { key: "own", value: "own" }, "Another size…")]),
         size === "own" && h("input", { type: "text", className: "forge-size", "aria-label": `Width and height for ${title}`, placeholder: "960x1680", value: ownSize, disabled: block.live, onChange: (e) => setOwnSize(e.target.value.slice(0, 14)) }),
         qualities.length > 0 && choose("Quality", better?.label ?? "", setQuality, "Multiplies the size and keeps its shape. More pixels take longer and need more memory.", [
-          !(listed && qualities.some((q) => q.base)) && h("option", { key: "", value: "" }, "As it is"),
-          qualities.map((q) => { const to = sized(start, q, list, !!listed), by = Math.round((to[0] / start[0]) * 100) / 100; return h("option", { key: q.id, value: q.label }, `${q.label}, ${by === 1 ? "" : `${by}×, `}${to.join(" × ")}`); })]),
+          !(inList && qualities.some((q) => q.base)) && h("option", { key: "", value: "" }, "As it is"),
+          qualities.map((q) => { const to = sized(start, q, list, inList), by = Math.round((to[0] / start[0]) * 100) / 100; return h("option", { key: q.id, value: q.label }, `${q.label}, ${by === 1 ? "" : `${by}×, `}${to.join(" × ")}`); })]),
         choose("Hires", "hires" in over ? hires : "", setHires, "Makes the picture larger in a second pass. In place of what the preset says.", [
           h("option", { key: "", value: "" }, `As the preset, ${preset?.hires ? "on" : "off"}`), h("option", { key: "off", value: "off" }, "Off"),
           (block.settings.quick_hires ?? []).map((q) => h("option", { key: q.id, value: q.id }, q.name)), h("option", { key: "own", value: "own" }, "Custom…")])),
@@ -555,6 +581,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         presets.length > 0 && h("select", { "aria-label": `Preset for ${title}`, title: "Preset", value: pick, disabled: block.live, onChange: (e) => { setSaved(e.target.value); try { localStorage.setItem(LAST, e.target.value); } catch { /* Then only here. */ } } },
           presets.map((p) => h("option", { key: p.id, value: p.id }, p.name)), h("option", { value: "" }, "No preset")),
         h(Go, { actions: block.actions.filter((a) => !a.for), off: block.live || sent || !text.trim(), go })),
+      noQuality && quality === "asked" && !block.live && h("p", { className: "hint", role: "status" }, `The model asked for the quality “${String(askedQuality).slice(0, 40)}”, which is not possible here, so this takes the usual one.`),
       asked && wish === undefined && !block.live && h("p", { className: "hint", role: "status" }, `The model asked for the size “${String(asked).slice(0, 40)}”, which is not possible here, so this takes that of the preset.`),
       wanted && !named && !block.live && h("p", { className: "hint", role: "status" }, `There is no preset “${String(wanted).slice(0, 80)}”, so this takes ${preset ? `“${preset.name}”` : "none"}.`),
       h("p", { className: "forge-state" }, facts({ ...preset, ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies, ...over }, block.settings).map(([of, text]) => h("span", { key: text, className: of }, text)), deaf && h("em", null, "At CFG 1, what to keep out does nothing")),
@@ -626,12 +653,12 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         h("span", { className: "forge-wish" },
           h("input", { ref: input, value: wish, "aria-label": `What to change in ${title}`, placeholder: wishes.length ? "And…" : "Change something…", disabled: block.live, onChange: (e) => setWish(e.target.value) }),
           (wishes.length > 0 || wish.trim()) && h(IconButton, { type: "submit", icon: "send", size: 15, label: "Ask" }))),
-      h(Start, { id, text, negative, type, title, edited, folded, wanted: props.preset, firstSeed: props.seed, asked: props.size }));
+      h(Start, { id, text, negative, type, title, edited, folded, wanted: props.preset, firstSeed: props.seed, asked: props.size, askedQuality: props.quality }));
   }
 
   const ImagePrompt = define({
     name: "ImagePrompt",
-    props: z.object({ title: z.string(), positive: z.string(), negative: z.string().optional(), ideas: z.array(z.string()).optional(), type: z.string().optional(), id: z.string().optional(), preset: z.string().optional(), seed: z.string().optional(), size: z.string().optional() }),
+    props: z.object({ title: z.string(), positive: z.string(), negative: z.string().optional(), ideas: z.array(z.string()).optional(), type: z.string().optional(), id: z.string().optional(), preset: z.string().optional(), seed: z.string().optional(), size: z.string().optional(), quality: z.string().optional() }),
     description: "One image prompt with buttons to change it and to make the image",
     component: Prompt,
   });
@@ -681,7 +708,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
 
   const ImageEdit = define({
     name: "ImageEdit",
-    props: z.object({ title: z.string(), text: z.string(), pictures: z.array(z.string()), preset: z.string().optional() }),
+    props: z.object({ title: z.string(), text: z.string(), pictures: z.array(z.string()), preset: z.string().optional(), size: z.string().optional(), quality: z.string().optional() }),
     description: "Changes a picture that is there by an instruction, with buttons to start it",
     component: Edit,
   });
