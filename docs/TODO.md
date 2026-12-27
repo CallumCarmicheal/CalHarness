@@ -5,9 +5,10 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-1. **8zi**: sets, several pictures from one prompt.
+1. **8zi**: sets, what is left: edits, then comparing and saved sets.
 2. **8zj**: `/fork-with-edits`, first its window that overflows, then faster, then to watch and talk to.
-3. What the user kept for later, below, and then whatever is most useful of the rest. The user said: "continue the TODO, do what ever you think is good next".
+3. **8zk**: attachments the model knows of, also after a compaction, and large files worked through part by part.
+4. What the user kept for later, below, and then whatever is most useful of the rest. The user said: "continue the TODO, do what ever you think is good next".
 
 Editing pictures is built (8p has what is left). After that come these, which the user kept for later:
 - Small `#` on everything attached, with `#attachment:` (8k). `#img:` is there for pictures.
@@ -377,34 +378,21 @@ Built on 27 Dec 2026, see "Whose setting it is" in ARCHITECTURE.md.
 How it works is in ARCHITECTURE.md, "Users". Left:
 - [ ] Look at the admin center with many users and invites, and what an administrator still misses there.
 
-### 8zi. Several pictures from one prompt: sets (discussed on 27 Dec 2026, **next to build**)
-For `generate_image` and `forgeui` first, then `edit_image`. The user's prompts are very long, so a prompt should be written once at most, or not at all.
+### 8zi. Several pictures from one prompt: sets (discussed on 27 Dec 2026, **being built**)
+`generate_image` and the `forgeui` card have them (27 Dec 2026, see PROGRESS.md, and "Sets" in ARCHITECTURE.md). The user's prompts are very long, so a prompt should be written once at most, or not at all.
 
-The user chose the list of sets and wanted `replace` for their long prompts. That `grid` stays out was decided after the tries, and the user was told.
-
-What it looks like. What a set does not say comes from the top, and `{}` is the picture as it stands there:
-```json
-{"id": "various-vehicles", "title": "Various vehicles", "positive": "…, a blue racing car, …",
- "sets": [{}, {"title": "Red bike", "replace": {"blue racing car": "red bike"}}, {"size": "3:2"}, {"replace": {"blue racing car": "red bike"}, "size": "Landscape - 3:2"}]}
-```
-
-**What the tries with the user's Qwen showed** (`scripts/dev/try_sets.py`, 27 Dec 2026, two rounds): 7 of 12 right, then 11 of 16 with better rules.
+**What the tries with the user's Qwen showed**, before it was built (27 Dec 2026, two rounds): 7 of 12 right, then 11 of 16 with better rules.
 - Good: `from`, `replace` with text copied exactly, LoRA strengths, with and without something, tries, several weathers, uneven sizes, removing things. The long prompt was mostly not written again.
-- Bad: **`grid`** (lists of changes, every combination made). It was in nearly all that went wrong: used when only some combinations were wanted, or as a flat list. So the model does not get it, and writes each combination as an entry. Crossing two lists can be a button at the card.
+- Bad: **`grid`** (lists of changes, every combination made). It was in nearly all that went wrong, so the model does not get it, and writes each combination as an entry. The user was told. Crossing two lists can be a button at the card.
 - An `images` count to check against caught some mistakes, and made others. Not needed without `grid`.
 - With a prompt the user pastes, it sometimes chose Klein, Ultra and a negative prompt by itself. For both presets it forgot to say `preset`.
-- [ ] First: one more round with `sets` alone, as the script is now. Not tried yet. It needs the user's model server, so ask before.
+- [ ] One more round without `grid`: `scripts/dev/try_sets.py`, which now asks the real plugin. Not tried yet. It needs the user's model server, so ask before.
 
-To build:
-- [ ] `sets`: each a change to the main prompt: `replace`, `add`, `size`, `quality`, `preset`, `negative`, `seed`, `count`, or a whole `positive` (then no `replace`). No field for a type. One set is the same as none.
-- [ ] `replace`: all at once on the original text, everywhere it stands. Not found is an error before anything is queued. Empty removes. An article on both sides is left out of the comparison, so “the blue car” further down changes too.
-- [ ] `from`: prompt, preset, size and seed of a picture that is there, by its id. Also for one picture without sets. Without `positive` and `from`, the newest of the same `id` is meant.
-- [ ] Clear errors before anything is queued: two sets that are the same (what differs must not stand at the top), too many (tell the user the number and ask, do not call again), a set for another type of model without a prompt of its own. Take `sets` also when it comes as JSON in a text.
-- [ ] One seed for all sets unless said otherwise. Those with the same preset are made together. At most 8 pictures (a setting), with `count` and batches in it, and the question before says how many.
-- [ ] Block: optional `<set>` tags in `forgeui`, read alike in `plugin.py` and `ui.js`. Saved with the full prompt of each set, or so that it can be worked out for good.
-- [ ] The card: a tab for each set, with what differs marked. Untick, change, add; all or one. Redo only what failed. Each is a run with an id of its own. The model reviews them once, together. “Latest” then means the group, so an edit asks which one.
-- [ ] After that: comparing side by side, "Go on from this one", "Finish this one" (drafts without hires fix, then with it, same seed and size), sets for edits (instructions x pictures, each from its original), saved sets.
-- [ ] Without `sets` and `from` everything stays as it is: old calls, blocks, ids, PromptSet and PromptMixer. The text of old blocks must not change, for what the user did at a card is kept under its hash. Blocks and calls of today are kept as tests.
+To build, in this order:
+- [ ] Sets for `edit_image` and its card: instructions x pictures, each from its original.
+- [ ] Comparing two of the pictures side by side, large.
+- [ ] "Go on from this one", and "Finish this one" (drafts without hires fix, then with it, same seed and size).
+- [ ] Saved sets, to use with another prompt. Crossing two lists at the card.
 
 ### 8zj. `/fork-with-edits`: faster, to watch and to talk to (asked for on 27 Dec 2026, **next after 8zi**)
 A real chat had 131 texts with 300,000 characters. The model found 77 of them touched, and after 4 of those there were still 210,000 characters to go.
@@ -428,6 +416,16 @@ every text is read once to look for what is touched and again to be rewritten; e
 - [ ] The tools of the page for the own words of plugins (replace, edit, undo) and its chat, where they fit.
 - [ ] At the end a diff of everything: accept or reject, one by one, by message or all, or ask for further edits in the panel. Those start from the state that is there and end in a new diff. Nothing counts before it is accepted, as now.
 - [ ] A rewrite that is half done from before still opens and goes on.
+
+### 8zk. Attachments and compaction: large files part by part (asked for on 27 Dec 2026, **the next investigation after 8zj**)
+What happened: the user pasted a JSONL file of 390,495 characters and asked to read all of it and work out the running total. The message said: attached as "Pasted text.txt" with id d90c4242ee16, "Read the necessary parts using search_items and view_item with that id, or with read_attachment."
+The model answered that it has no `read_attachment`, only `library__view_item`, and had to guess whether the id works there.
+- [ ] The likely cause: `prompt.py` always names `search_items`, `view_item` and `read_attachment`, whichever of them the model has in that chat, and without the front part of their names. It may only name tools that are there, by their full names. Confirm with that chat.
+- [ ] The model is told which attachments it can use: name, id, kind, size, and the tool that reads each.
+- [ ] That list goes through a compaction unchanged. The app writes it, not the model, so no file is lost or renamed.
+- [ ] Reading in pieces: each says which part it is, of how many, and how to get the next.
+- [ ] A file larger than the context: read some, write out that part of the answer, compact, and go on. What was read last, what was written already and what is carried along (such as a running total) has to survive the compaction.
+- [ ] Try it with that kind of file: a JSONL of 400,000 characters with a sum that is known, on a small context. For sums, a tool that calculates is safer than the model.
 
 ### 8u. Tools in the command center, tidied up (asked for on 27 Dec 2026, can be done at any time)
 The list behind `/tools` (`!` in the command palette, `web/src/Palette.tsx`) is all over the place. Each server stands there twice ("… in this chat" and "…, all chats"), then every one of its tools, all in one flat group called "Tools".

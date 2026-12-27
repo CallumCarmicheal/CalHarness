@@ -31,7 +31,7 @@ turn the plugin on, and the app never downloads plugins.
 - A block without `actions` only gets its title. The Forge plugin uses that for `forgeui.negative`.
 - `review` in an action is a text for the model. When the job is done, the model gets the result with that text and replies. If the chat
   has moved on, it gets the result with the next message instead. Without `review` only the user sees the result, until they press
-  "Show to the model".
+  "Show to the model". `reviews` is the text for several that were started together, which the model gets once, when the last of them is done.
 - `"attach": true` in an action puts what is being made in the message box, `"attach": "reference"` only its id in the text (`#yourplugin:name-1`). A message sent meanwhile waits in the queue until it is finished. The name comes from `id` in the `data` of `block.run`, or the title.
 - A plugin that is on has its own section in the settings. `"group": "Prompts"` on a setting puts it under that heading.
 - A chat can turn a plugin on or off and change its settings for itself. `run` gets the values that count in that chat.
@@ -205,6 +205,8 @@ that `run` can take back a request that Forge still has.
 - `tool(wish: Wish) -> Reply` answers the call. `wish.args` is what the model wrote, so check it. `wish.made` is what this plugin made in the chat so far, and `wish.running` what it is making right now.
 - `Reply(text, show, start)`: `text` goes to the model, `show` is a block (label, text) that appears below the call with all its buttons, and `start` is a `Start` that runs one of `ui.actions`, as if the user
   had pressed it.
+- `start` can also be a list of `Start`. `{id1}`, `{id2}` … in `text` become their ids, and `{id}` is the first. With the same `"press": {"id": …, "of": how many}` in the `data` of each they count as one: the model reviews them together. `block.run` in ui.js can give `press` in its `data` as well.
+- `wish.pictures` are all pictures of the chat. `made` in one is what the Library knows of how it was made: `prompt` and `data`.
 - `ask(wish)` is optional and gives the question the user sees first, with controls. What they chose is in `wish.answers`. Without a question the tool runs at once, so ask before anything that costs something.
 - `"free": true` leaves out the general question of the app, because `ask` has a better one.
 - `Reply(wait=[id, …])` waits until those results of `wish.running` are finished, and then calls `tool` again. The new `wish.waited` says what came of it, also of what failed. The time limit for tools does not count, and stopping the reply ends only the waiting.

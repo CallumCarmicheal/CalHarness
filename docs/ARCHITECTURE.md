@@ -805,6 +805,12 @@ back. The server only hands out the two files named in plugin.json, and only whi
 - **Ids**: `<id>` names a prompt within its chat. A prompt is only compared with the latest earlier one of the same id. Without an id the title and the wording decide.
   The comparison only reads: an earlier card never changes. A card keeps showing the preset it was made with.
 - `generate_image` lets the model start Forge. The setting "When the model wants to make an image" decides whether the user is asked.
+- **Sets**: a `<set>{…}</set>` in a `forgeui` block, or `sets` in a call, is a change to the main prompt: `replace`, `add`, `size`, `quality`, `preset`, `negative`, `seed`, `count`, or a whole `positive`. The rules are in `changed` and `runs_of` in `plugin.py`,
+  and in `changed` and `runsOf` in `ui.js`: change both, `tests/forge_sets.json` holds the cases for the two. One set is the same as none, so it becomes a plain block.
+  - `_plan` works out all pictures of a call and finds every mistake before anything is queued. A call without `from`, `sets`, `replace`, `add`, `seed` or `count` never gets there (`_by_sets`): it goes the way of before, and `tests/forge_today.json` checks that calls and blocks from then still give the same.
+  - Each set is a job of its own with its own id, started in the order of the presets, so Forge loads a model only once. Jobs of one press have the same `press: {id, of}` in their data: the review waits for the last of them (`_all_of` in `server/plugins.py`), "latest" means all of them, and `wait_for_picture` without an id waits for all.
+  - A finished job keeps its text and data as `job`, which is what `from` reads. For older pictures it takes what the Library knows. The page never gets `job`.
+  - A prompt only goes to another type of model if both are written alike (`_alike`: SD 1.5, SDXL and Anima). Otherwise the set needs a `positive` of its own.
 - "From a picture made with Forge" reads the text Forge writes into its files. The prompt is left out, since it belongs to that picture.
 
 ## Starting again
