@@ -145,7 +145,7 @@ class Api:
         self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
         self.workspaces = workspaces.WorkspacesApi(self.db, body_of, self._delete_chat)
         self.models = models.Models(self.agent, body_of)
-        self.users = users.Users(self.db, body_of, config.port)
+        self.users = users.Users(self.db, body_of, config.port, {"media": config.media_dir, "library": config.library_dir})
         self.outbox.who = lambda id: self.users.who(id or users.FIRST)
         self.sources.visible = self.pictures_for
         self.links = links.Links(self.db, config, self.users, body_of, self.pictures_for, self.folders_of, self.scrubber, self.tidy)

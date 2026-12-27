@@ -7,7 +7,7 @@ import { AboutGroup } from "./About";
 import { PluginGroups, pluginParts, pluginSection } from "./PluginsView";
 import { ServersView } from "./ServersView";
 import { LinksGroup } from "./Sharing";
-import { UsersGroup, useMe } from "./Users";
+import { AccountGroup, useMe } from "./Users";
 import { SECTIONS, sectionInfo, type SectionInfo } from "./sections";
 import { ChatTools, ownSections, MonitorSettings, SettingsGroups, type Level } from "./SettingsViews";
 import type { Chat, Model, PluginList, Settings } from "./types";
@@ -79,7 +79,7 @@ function settingIn(root: HTMLElement, section: string, label: string): HTMLEleme
 const FULL = "settings-full";
 
 /** All settings, as a large window or, `docked`, in the sidebar beside the chat. */
-export function SettingsDialog({ start, scope: first = "general", docked = false, onMove, onClose, settings, models, onSave, chat, home, onSaveChat, look, onLook, plugins, onPlugins, chatPlugins, onChatPlugins, onDock }: {
+export function SettingsDialog({ start, scope: first = "general", docked = false, onMove, onClose, settings, models, onSave, chat, home, onSaveChat, look, onLook, plugins, onPlugins, chatPlugins, onChatPlugins, onDock, onAdmin }: { onAdmin: () => void;
   start: string | null; scope?: Place["scope"]; docked?: boolean; /** Hears the place whenever it changes. */ onMove?: (place: Place) => void; /** Puts the window in the sidebar. */ onDock?: () => void; onClose: () => void;
   /** The open chat, and how to change it. */
   chat: Chat | null; home: Level["home"]; onSaveChat: (changes: Partial<Chat>) => Promise<void>; chatPlugins: PluginList | null; onChatPlugins: (list: PluginList) => void;
@@ -238,7 +238,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
         {!here && <AppearanceGroups look={look} onChange={onLook} />}
         {here ? <PluginGroups key="plugins-chat" list={chatPlugins} onList={onChatPlugins} chat={chat!.id} general={plugins} /> : admin && <PluginGroups key="plugins-general" list={plugins} onList={onPlugins} />}
         {!here && admin && <MonitorSettings settings={settings} onSave={level.onSave} />}
-        {!here && <UsersGroup />}
+        {!here && <AccountGroup onAdmin={onAdmin} />}
         {!here && <LinksGroup />}
         {!here && <AboutGroup />}
         {found?.size === 0 && <p className="hint nothing" role="status">No setting matches “{query.trim()}”.</p>}

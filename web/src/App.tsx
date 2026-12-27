@@ -28,7 +28,8 @@ import { setSystemCurrency } from "./money";
 import { AccessButton, ApprovalButton } from "./Access";
 import { PropertiesDialog } from "./Properties";
 import { ShareDialog } from "./Sharing";
-import { atLeast, otherUsers, signOut, switchUser, Unlock, useMe } from "./Users";
+import { AdminPage } from "./AdminPage";
+import { askForUser, atLeast, otherUsers, signOut, switchUser, Unlock, useMe } from "./Users";
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
 import { QueueBar, QueuePanel } from "./QueueView";
@@ -58,7 +59,8 @@ import { useChat } from "./useChat";
 import { Welcome } from "./Welcome";
 import { FIRST, MoveDialog, NameDialog, placeName, WorkspaceDialog, type Moved, type Where } from "./Workspaces";
 
-const monitorInUrl = () => location.hash === "#/monitor";
+/** The pages that cover the chat. */
+const coverInUrl = () => (location.hash === "#/monitor" ? "monitor" : location.hash === "#/admin" ? "admin" : null);
 const chatInUrl = () => location.hash.match(/^#\/chat\/(\w+)$/)?.[1] ?? null;
 const NO_VERSIONS: string[] = [];
 const NO_PLUGINS: Plugin[] = [];
@@ -135,8 +137,8 @@ export function App() {
   /** The command palette: what it starts with, and the text that was marked when it opened. */
   /** The picture a message is being written about. */
   const [palette, setPalette] = useState<{ start: string; marked: string } | null>(null);
-  /** The monitor covers the chat, which stays open behind it. */
-  const [monitor, setMonitor] = useState(monitorInUrl);
+  /** The monitor or the admin center covers the chat, which stays open behind it. */
+  const [cover, setCover] = useState<"monitor" | "admin" | null>(coverInUrl);
   const [mark, setMark] = useState<Mark | null>(null);
   const [seenAt, setSeenAt] = useState<number | undefined>();
   const [libraryItem, setLibraryItem] = useState<string | null>(null);
@@ -153,15 +155,15 @@ export function App() {
     setNewPlace(null);
     setNewAccess({});
     setNewApproval(null);
-    setMonitor(false);
+    setCover(null);
     setPanel(null);
     setEditing(null);
     setFollowing(true);
   }, []);
   useEffect(() => {
     const onHash = () => {
-      setMonitor(monitorInUrl());
-      if (monitorInUrl()) return;
+      setCover(coverInUrl());
+      if (coverInUrl()) return;
       setChatId(chatInUrl()); setPanel(null); setEditing(null); setFollowing(true); };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -261,7 +263,7 @@ export function App() {
     saving.current = window.setTimeout(() => void attempt(api("PATCH", "/settings", { appearance: next })), 400);
   };
   useEffect(() => { if (!putAway.current.sidebar) localStorage.setItem("sidebar", sidebarOpen ? "open" : "closed"); }, [sidebarOpen]);
-  useEffect(() => { document.title = monitor ? "Monitor · CalHarness" : state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null, monitor]);
+  useEffect(() => { document.title = cover ? `${cover === "admin" ? "Admin center" : "Monitor"} · CalHarness` : state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null, cover]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 8000);
@@ -398,7 +400,7 @@ export function App() {
   const openHit = async (chat: string, message?: string) => {
     // The match can be in a version that is not in view.
     if (message && !(await attempt(api("POST", `/messages/${message}/activate`)))) return;
-    if (chat !== chatId || monitor) open(chat);
+    if (chat !== chatId || cover) open(chat);
     if (message) setFollowing(false);
     setTarget(message ?? null);
   };
@@ -444,7 +446,7 @@ export function App() {
   /** Where the settings are open, for the way between window and sidebar. */
   const place = useRef<Place>({ start: null, scope: "general" });
   const onPlace = useCallback((next: Place) => { place.current = next; }, []);
-  const docked = view === "settings" && !monitor;
+  const docked = view === "settings" && !cover;
   const openSettings = (start: string | null = null) => { if (view === "settings") setView(null); setAllSettings({ start, scope: "general" }); };
   // The image rule is part of the page's security policy, so a change needs a fresh page once the settings are closed.
   const remoteImages = useRef<boolean | null>(null);
@@ -468,11 +470,11 @@ export function App() {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && following) el.scrollTop = el.scrollHeight;
-  }, [path, following, monitor]);
+  }, [path, following, cover]);
   // Coming back to a chat, the line goes where the reader stopped. After that, all they have in view counts as read.
   const reading = useRef<string | null>(null);
   useLayoutEffect(() => {
-    const id = visible && !monitor ? state?.chat.id ?? null : null;
+    const id = visible && !cover ? state?.chat.id ?? null : null;
     if (id && id !== reading.current) {
       const seen = readSeen(id);
       // Someone who only looked elsewhere for a moment knows where they were.
@@ -481,9 +483,9 @@ export function App() {
     }
     reading.current = id;
     if (id) saveSeen(id, following ? seenIn(path) : null);
-  }, [visible, monitor, state?.chat.id, path, following]);
+  }, [visible, cover, state?.chat.id, path, following]);
   // Notes the time for as long as the chat is in view, and once more when it goes out of view.
-  const inView = visible && !monitor ? state?.chat.id : undefined;
+  const inView = visible && !cover ? state?.chat.id : undefined;
   useEffect(() => {
     if (!inView) return;
     const note = () => saveSeen(inView);
@@ -532,9 +534,9 @@ export function App() {
         return;
       }
       if (document.querySelector("dialog[open]")) return;
-      if (e.key === "Escape" && running && !monitor) return stop();
+      if (e.key === "Escape" && running && !cover) return stop();
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
-      const last = monitor ? undefined : path.at(-1);
+      const last = cover ? undefined : path.at(-1);
       if (e.key.toLowerCase() === "n") newChat();
       else if (e.key.toLowerCase() === "r" && last && !running) actions.regenerate(last);
       else if (/^Digit[1-9]$/.test(e.code) && inOrder[+e.code[5] - 1]) chooseWorkspace(inOrder[+e.code[5] - 1].id);
@@ -544,7 +546,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [running, path, actions, stop, newChat, monitor, palette, workspaces, workspaceId]);
+  }, [running, path, actions, stop, newChat, cover, palette, workspaces, workspaceId]);
 
   const placed = (method: string, path: string, body?: unknown) => api<{ workspaces: Workspace[]; id?: string }>(method, path, body).then((r) => { setWorkspaces(r.workspaces); return r.id; });
   /** Another mount means other rights, so that is said. */
@@ -590,7 +592,9 @@ export function App() {
       void attempt(api("DELETE", `/chats/${c.id}`).then(loadChats));
     },
   });
-  const toggleMonitor = () => { if (monitor) open(chatId); else { location.hash = "/monitor"; setMonitor(true); if (narrow()) setSidebarOpen(false); } };
+  const showPage = (page: "monitor" | "admin") => { setAllSettings(null); location.hash = `/${page}`; setCover(page); if (narrow()) setSidebarOpen(false); };
+  const toggleMonitor = () => { if (cover === "monitor") open(chatId); else showPage("monitor"); };
+  const openAdmin = () => showPage("admin");
 
   const sizeMenu: MenuItem[] = [
     { heading: "Text box size" },
@@ -607,7 +611,7 @@ export function App() {
     const chat = state?.chat, last = path.at(-1);
     /** The settings window would cover what these show. */
     const bare = (work: () => void) => () => { setAllSettings(null); work(); };
-    const inChat = (work: () => void) => bare(() => { if (monitor) open(chatId); work(); });
+    const inChat = (work: () => void) => bare(() => { if (cover) open(chatId); work(); });
     const show = (id: View) => inChat(() => setView(id));
     const put = (changes: Partial<Appearance>) => changeLook({ ...look, ...changes });
     const togglePlugin = (p: Plugin) => void api<PluginList>("PATCH", `/plugins/${p.id}`, { enabled: !p.enabled }).then(setPlugins, fail);
@@ -635,7 +639,7 @@ export function App() {
         put({ wrapCode: !look.wrapCode });
         setNotice(look.wrapCode ? "Long lines in code blocks scroll sideways again" : "Long lines in code blocks now wrap");
       } },
-      { id: "monitor", group, title: monitor ? "Close the monitor" : "Open the monitor", icon: "pulse", words: "gpu speed power cost", run: bare(toggleMonitor) },
+      { id: "monitor", group, title: cover === "monitor" ? "Close the monitor" : "Open the monitor", icon: "pulse", words: "gpu speed power cost", run: bare(toggleMonitor) },
       { id: "approval", slash: ["auto"], group, title: "Auto-approve tool calls in this chat", icon: "shieldCheck", words: "permission ask judge", on: (chat ? chat.overrides.approval ?? settings?.approval : newApproval ?? settings?.approval) === "auto", quiet: true, run: () => {
         const next = (chat ? chat.overrides.approval ?? settings?.approval : newApproval ?? settings?.approval) === "auto" ? "ask" as const : "auto" as const;
         if (chat) void attempt(api("PATCH", `/chats/${chat.id}`, { overrides: { approval: next } })); else setNewApproval(next);
@@ -645,8 +649,9 @@ export function App() {
       { id: "workspace", group, title: "Switch workspace…", icon: "layers", hint: workspace?.name, words: "project folder switch", list: () => inOrder.map((w, i) => ({ id: w.id, group: w.owner ? "Shared with you" : "Workspaces", title: w.name, hint: w.owner ?? undefined, keys: i < 9 ? `Alt+${i + 1}` : undefined, on: w.id === workspace?.id || undefined, run: bare(() => chooseWorkspace(w.id)) }) as Command).concat({ id: "make-workspace", group: "New", title: "New workspace…", icon: "plus", run: bare(places.make) }) },
       { id: "new-workspace", group, title: "New workspace…", icon: "plus", words: "project add create", quiet: true, run: bare(places.make) },
       ...(workspace?.has_password && !workspace.locked ? [{ id: "lock", group, title: "Lock this workspace", icon: "lock" as const, hint: workspace.name, words: "password close", quiet: true, run: bare(places.lock) }] : []),
-      { id: "account", group, title: "Your account", icon: "user", hint: me.alone ? undefined : me.name, words: "user name email password profile sessions browsers", quiet: true, run: () => openSettings("Users") },
-      ...(me.alone ? [] : [
+      { id: "account", group, title: "Your account", icon: "user", hint: me.alone ? undefined : me.name, words: "user name email password profile sessions browsers", quiet: true, run: () => openSettings("Your account") },
+      ...(me.admin ? [{ id: "admin", group, title: "Open the admin center", icon: "shield" as const, words: "users people accounts storage roles proxy manage", quiet: true, run: openAdmin }] : []),
+      ...(me.alone || me.looking ? [] : [
         { id: "switch-user", group, title: "Switch user…", icon: "branch" as const, hint: me.name, words: "account someone person", list: () => [
           ...otherUsers(me).map((k) => ({ id: k.login, group: "Users", title: k.name, hint: k.ready ? "Still signed in here" : k.login, icon: "user" as const, run: () => void switchUser(me, k).catch(fail) })),
           { id: "someone else", group: "Users", title: "Someone else…", icon: "user" as const, run: () => void switchUser(me).catch(fail) }] },
@@ -702,8 +707,8 @@ export function App() {
     <ContextMenus>
     <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
       {sidebarOpen && (
-        <Sidebar workspaces={workspaces} workspace={workspace} places={places} models={models} chats={chats} current={monitor ? null : chatId} onMonitor={toggleMonitor} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
-          onError={fail} onAccount={() => openSettings("Users")} onSettings={() => openSettings()} onRetitle={setRetitling} onFork={(c) => void attempt(api<Chat>("POST", `/messages/${c.active_leaf_id}/branch`).then((copy) => open(copy.id)))} onExport={(c, kind) => exportChat(c.id, kind)} connection={status && { ok: status.connected, text: status.connected ? "LM Studio" : "LM Studio is not connected" }}
+        <Sidebar workspaces={workspaces} workspace={workspace} places={places} models={models} chats={chats} current={cover ? null : chatId} onMonitor={toggleMonitor} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
+          onError={fail} onAccount={() => openSettings("Your account")} onAdmin={openAdmin} onSettings={() => openSettings()} onRetitle={setRetitling} onFork={(c) => void attempt(api<Chat>("POST", `/messages/${c.active_leaf_id}/branch`).then((copy) => open(copy.id)))} onExport={(c, kind) => exportChat(c.id, kind)} connection={status && { ok: status.connected, text: status.connected ? "LM Studio" : "LM Studio is not connected" }}
           onOpen={(id, message) => { if (narrow()) setSidebarOpen(false); void openHit(id, message); }}
           onNew={() => { if (narrow()) setSidebarOpen(false); newChat(); }}
           onRename={rename}
@@ -711,7 +716,7 @@ export function App() {
           onKeep={(c) => void keepChat(c.id)} onDelete={removeChat} />
       )}
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
-      {monitor ? <div className="stage"><MonitorPage settings={settings} onPrice={() => openSettings("Monitor\nElectricity price per kWh")} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
+      {cover === "admin" && me.admin ? <div className="stage"><AdminPage settings={settings} onSettings={(changes) => attempt(api<Settings>("PATCH", "/settings", changes).then(setSettings))} onAccount={() => { openSettings("Your account"); if (me.alone) askForUser("account"); }} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "monitor" ? <div className="stage"><MonitorPage settings={settings} onPrice={() => openSettings("Monitor\nElectricity price per kWh")} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
           <header className="topbar">
             {!sidebarOpen && (
               <>
@@ -822,19 +827,19 @@ export function App() {
               <AsideView key={aside} id={aside} base={actions} look={look} models={models} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} onNotice={setNotice} onGone={() => forgetAside(chatId!)}
                 onSend={(text, context, about) => attempt(api("POST", `/chats/${aside}/send`, { text, context, about }))} onStop={() => void attempt(api("POST", `/chats/${aside}/stop`))} onKeep={() => endAside(true)} onEnd={() => endAside(false)} />
             ) : <p className="page hint">Type /aside and a question to ask something without adding it to the chat.</p>)}
-            {shownView === "settings" && allProps && <SettingsDialog docked start={place.current.start} scope={place.current.scope} onClose={() => setView(null)} {...allProps} />}
+            {shownView === "settings" && allProps && <SettingsDialog onAdmin={openAdmin} docked start={place.current.start} scope={place.current.scope} onClose={() => setView(null)} {...allProps} />}
             {shownView === "appearance" && <AppearancePage look={look} onChange={changeLook} onAll={() => openSettings("Colours and theme")} />}
           </Inspector>
         )}
       </main>
       </div>}
-      <Rail made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={monitor} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (monitor) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (monitor) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
+      <Rail made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
       <PictureViewer blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} />
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}
       {allSettings && allProps && (
-        <SettingsDialog key={allSettings.start} start={allSettings.start} scope={allSettings.scope} onClose={() => setAllSettings(null)} {...allProps}
-          onDock={() => { if (monitor) open(chatId); setView("settings"); setAllSettings(null); }} />
+        <SettingsDialog onAdmin={openAdmin} key={allSettings.start} start={allSettings.start} scope={allSettings.scope} onClose={() => setAllSettings(null)} {...allProps}
+          onDock={() => { if (cover) open(chatId); setView("settings"); setAllSettings(null); }} />
       )}
       {palette && (
         <Palette start={palette.start} commands={commands()} chats={chats} selected={palette.marked} chat={state?.chat ?? null} onChat={(changes) => void attempt(api("PATCH", `/chats/${chatId}`, changes))} onError={fail} onClose={() => setPalette(null)}

@@ -191,6 +191,8 @@ export type Settings = {
   compact_at: number;
   energy_price: number;
   energy_currency: string;
+  /** Users see when "Proxy as" was used on them. */
+  show_looks: boolean;
   appearance: object;
   max_steps: number;
   tool_timeout: number;

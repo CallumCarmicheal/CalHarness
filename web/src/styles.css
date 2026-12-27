@@ -1585,6 +1585,52 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .user-button span > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-button span > b { font-weight: 500; }
 .user-button small { color: var(--muted); }
+/* --- Admin center --- */
+.monitor.admin > .inner { max-width: 1180px; }
+.admin .primary, .admin-card > button, .to-admin > button { display: inline-flex; align-items: center; gap: 8px; }
+.admin-note { margin: 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.admin-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0; }
+.admin-totals > div { padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.admin-totals dt { color: var(--muted); font-size: var(--small); }
+.admin-totals dd { margin: 2px 0 0; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.admin-users { display: grid; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); list-style: none; overflow: hidden; }
+.admin-users li + li { border-top: 1px solid var(--line); }
+.admin-users li.hint { padding: 14px 16px; }
+.admin-users li > button { display: grid; grid-template-columns: auto minmax(0, 1.6fr) 170px 110px 80px minmax(110px, 0.7fr) auto; align-items: center; gap: 14px; width: 100%; padding: 12px 16px; border: 0; border-radius: 0; background: none; text-align: left; }
+.admin-users li > button:hover { background: var(--hover); }
+.admin-users li.off .who, .admin-users li.off .avatar { opacity: 0.5; }
+.admin-users :is(.who, .user-fact) { display: grid; min-width: 0; font-variant-numeric: tabular-nums; }
+.admin-users .who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin-users b { font-weight: 500; }
+.admin-users small { color: var(--muted); font-weight: 400; }
+.admin-users .user-fact > i { height: 3px; margin-top: 4px; border-radius: 9px; background: var(--line); }
+.admin-users .user-fact > i > i { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--accent); }
+.role-badge { display: inline-block; margin-right: 6px; padding: 2px 9px; border-radius: 99px; background: var(--hover); color: var(--muted); font-size: var(--small); font-style: normal; }
+.role-badge.admin { background: color-mix(in oklab, var(--accent) 16%, transparent); color: var(--accent); }
+.admin-one { columns: 2 420px; column-gap: 14px; }
+.admin-card { display: grid; gap: 12px; justify-items: start; margin-bottom: 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); break-inside: avoid; }
+.admin-card > :is(.switch-row, .people, dl, .admin-account) { width: 100%; }
+.admin-card :is(h3, .hint) { margin: 0; }
+.admin-card h3 { font-size: 1rem; font-weight: 500; }
+.admin-account, .own-account { display: flex; align-items: center; gap: 14px; }
+.admin-account > div, .own-account > div { display: grid; flex: 1; gap: 6px; min-width: 0; }
+.admin-sizes { display: grid; gap: 7px; margin: 0; }
+.admin-sizes > div { display: flex; justify-content: space-between; gap: 14px; }
+.admin-sizes dt { color: var(--muted); }
+.admin-sizes dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.admin-sizes .sum { padding-top: 7px; border-top: 1px solid var(--line); }
+.to-admin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; }
+.to-admin p { display: grid; margin: 0; }
+.to-admin b { font-weight: 500; }
+.to-admin small { color: var(--muted); }
+@container (max-width: 860px) { .admin-users li > button { grid-template-columns: auto minmax(0, 1fr) auto auto; } .admin-users .user-fact:not(.wide) { display: none; } }
+@container (max-width: 560px) { .admin-users li > button { grid-template-columns: auto minmax(0, 1fr) auto; } .admin-users .role { grid-column: 2; grid-row: 2; } .admin-users .user-fact.wide { display: none; } }
+/* An administrator looks at CalHarness as somebody else. */
+.looking-bar { position: fixed; inset: 0 0 auto; z-index: 60; display: flex; align-items: center; justify-content: center; gap: 12px; height: 38px; padding: 0 14px; background: #b45309; color: #fff; }
+.looking-bar > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.looking-bar small { color: rgb(255 255 255 / 0.85); white-space: nowrap; }
+.looking-bar button { padding: 3px 14px; border-color: rgb(255 255 255 / 0.6); background: none; color: #fff; }
+.looking .app { height: calc(100dvh - 38px); margin-top: 38px; }
 .signed-in { display: grid; gap: 12px; justify-items: start; }
 .group > .signed-in + .hint { margin-top: 0; }
 .signed-in h4 { margin: 0; font-size: 1rem; font-weight: 500; }

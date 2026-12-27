@@ -35,8 +35,8 @@ export function chatAge(at: number): string {
   return minutes < 1 ? "now" : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : minutes < 525_600 ? `${Math.floor(minutes / 1440)}d` : `${Math.floor(minutes / 525_600)}y`;
 }
 
-export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onKeep, onAccount, onSettings, onRetitle, onFork, onExport, connection, onMonitor, onError, grouped, models, workspaces, workspace, places }: {
-  onError: (e: unknown) => void;
+export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onKeep, onAccount, onSettings, onRetitle, onFork, onExport, connection, onMonitor, onAdmin, onError, grouped, models, workspaces, workspace, places }: {
+  onError: (e: unknown) => void; onAdmin: () => void;
   workspaces: Workspace[]; workspace: Workspace | undefined;
   places: {
     choose: (workspace: string) => void; make: () => void; settings: () => void; /** Of a mount or a folder. */ properties: (id: string) => void; /** To choose a folder of this computer. */ mount: () => void; explore: (mount: Mount) => void; copyPath: (mount: Mount) => void; renameMount: (mount: Mount) => void; unmount: (mount: Mount) => void; share: (kind: "workspace" | "folder" | "chat", id: string, name: string) => void; lock: () => void; /** Takes a chat out of its mount. */ unmountChat: (chat: Chat) => void; move: (chat: Chat, where: Where) => void; moveFolder: (folder: ChatFolder, where: Where) => void; moveFolderTo: (folder: ChatFolder) => void; moveTo: (chat: Chat) => void; newChat: (where: Where) => void;
@@ -287,7 +287,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
         return (mount || folder) && <PlaceCard key={card.id} place={card} mount={mount} folder={folder} chats={countIn(card.id)} />;
       })()}
       <footer>
-        <UserButton workspace={workspace} places={workspaces.length ? [...workspaceMenu, "line"] : []} onSettings={onAccount} onError={onError} />
+        <UserButton workspace={workspace} places={workspaces.length ? [...workspaceMenu, "line"] : []} onSettings={onAccount} onAdmin={onAdmin} onError={onError} />
         <IconButton icon="gear" size={17} label="App settings" onClick={onSettings} />
         {connection && <button type="button" className={`connection ${connection.ok ? "fine" : ""}`} title={`${connection.text}${me.admin ? "\nOpen the monitor" : ""}`} disabled={!me.admin} onClick={onMonitor}><i className={connection.ok ? "on" : ""} /><span>{connection.text}</span></button>}
       </footer>

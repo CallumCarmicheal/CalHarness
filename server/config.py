@@ -108,6 +108,7 @@ DEFAULT_SETTINGS = {
     "judge_llm": "",  # Which model decides without such a server. Empty: the one of the chat.
     "judge_rules": "",  # What the user wants a judge to know.
     "attention_sound": True,  # When something waits for the user. Notifications are a choice of each browser.
+    "show_looks": False,  # Users see when an administrator used "Proxy as" on them. Administrators always do.
     "monitor_log": True,
     "monitor_seconds": 1,
     "energy_price": 0.0,  # Per kWh. 0 shows no cost.

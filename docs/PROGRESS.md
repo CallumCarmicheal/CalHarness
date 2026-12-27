@@ -141,3 +141,4 @@
 - [x] Colours in an image prompt: word by word, whole phrases, green, or none (a setting of Forge, 27 Dec 2026). More words are known.
 - [x] Slash commands are only for this chat and what is being written. What belongs to the app is in the command palette, and typing its name after a slash leads there (27 Dec 2026).
 - [x] User and workspace at the bottom left with one menu, commands for them in the palette, the list of signed-in browsers, and switching user without a password for those who want it (27 Dec 2026).
+- [x] Admin center: users with role, storage, last visit and browsers; administrators can be made and unmade, users switched off, and "Proxy as" shows CalHarness as somebody else, only to read and written down for both (27 Dec 2026).

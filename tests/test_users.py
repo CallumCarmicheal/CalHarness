@@ -7,6 +7,7 @@ import hashlib
 import json
 import sqlite3
 import time
+from contextlib import closing
 
 import httpx2
 import pytest
@@ -64,7 +65,7 @@ def test_signing_in(client):
     assert client.call("GET", "/api/me")["user"]["id"] == "first"  # Whoever added the user stays signed in.
     stranger = visitor(client)
     r = stranger.http.get("/api/me")
-    assert r.json() == {"user": None, "alone": False, "new": False, "waiting": []}  # Not even who uses this computer.
+    assert r.json() == {"user": None, "alone": False, "new": False, "waiting": [], "looking": None}  # Not even who uses this computer.
     stranger.call("GET", "/api/chats", expect=401)
     r = bob.http.post("/api/session", json={"login": bob.mail, "password": PASSWORD})
     cookie = r.headers["set-cookie"].lower()
@@ -500,3 +501,111 @@ def test_staying_signed_in_while_another_user_is_here(client):
     client.call("PATCH", f"/api/users/{bob.id}", {"password": "something else"})
     assert bob.call("GET", "/api/me")["waiting"] == []
     bob.call("POST", "/api/session/resume", {"user": bob.id}, expect=403)
+
+
+def test_roles(client):
+    bob, eve = visitor(client, "Bob"), visitor(client, "Eve")
+    account_id = "first"
+    # The last administrator stays one.
+    client.call("PATCH", f"/api/users/{account_id}", {"admin": False}, expect=400)
+    bob.call("PATCH", f"/api/users/{bob.id}", {"admin": True}, expect=403)
+    bob.call("GET", "/api/admin", expect=403)
+    client.call("PATCH", f"/api/users/{bob.id}", {"admin": True})
+    assert bob.call("GET", "/api/me")["user"]["admin"]
+    assert {u["name"] for u in bob.call("GET", "/api/admin")["users"]} == {"Me", "Bob", "Eve"}
+    # With two, one can step back. What a removed user had goes to whoever removed them.
+    client.call("PATCH", f"/api/users/{account_id}", {"admin": False})
+    client.call("GET", "/api/admin", expect=403)
+    bob.call("PATCH", f"/api/users/{bob.id}", {"off": True}, expect=400)
+    bob.call("DELETE", f"/api/users/{bob.id}", expect=400)
+    bob.call("DELETE", f"/api/users/{account_id}", expect=400)
+    bob.call("DELETE", f"/api/users/{eve.id}")
+    assert "My chats (Eve)" in [w["name"] for w in bob.call("GET", "/api/workspaces")["workspaces"]]
+
+
+def test_switching_a_user_off(client):
+    bob = visitor(client, "Bob")
+    chat = bob.new_chat()
+    client.call("PATCH", f"/api/users/{bob.id}", {"off": True})
+    bob.call("GET", "/api/chats", expect=401)
+    assert "switched off" in bob.http.request("POST", "/api/session", json={"login": bob.mail, "password": PASSWORD}).text
+    assert "not right" in bob.http.request("POST", "/api/session", json={"login": bob.mail, "password": "wrong one"}).text  # Not told to anyone else.
+    client.call("PATCH", f"/api/users/{bob.id}", {"off": False})
+    bob.call("POST", "/api/session", {"login": bob.mail, "password": PASSWORD})
+    assert [c["id"] for c in bob.call("GET", "/api/chats")] == [chat]
+
+
+def test_what_each_user_has(client):
+    bob = visitor(client, "Bob")
+    chat = bob.new_chat()
+    bob.message(chat, bob.send(chat, "hello"))
+    seen = client.call("GET", "/api/admin")
+    of = {u["name"]: u for u in seen["users"]}
+    assert (of["Bob"]["chats"], of["Bob"]["messages"], of["Me"]["chats"]) == (1, 2, 0) and of["Bob"]["storage"]["chats"] > 0 and seen["storage"]["database"] > 0
+    assert of["Bob"]["seen_at"] and "hello" not in str(seen) and "password" not in of["Bob"]
+    session = of["Bob"]["sessions"][0]["id"]
+    client.call("DELETE", f"/api/users/{bob.id}/sessions/{session}")
+    bob.call("GET", "/api/chats", expect=401)
+
+
+def test_looking_as_another_user(client):
+    bob, eve = visitor(client, "Bob"), visitor(client, "Eve")
+    chat = bob.new_chat()
+    message = bob.send(chat, "a secret of bob")
+    bob.message(chat, message)
+    shut = bob.call("POST", "/api/workspaces", {"name": "Shut"})["id"]
+    bob.call("PUT", f"/api/workspaces/{shut}/password", {"password": "closed"})
+    look = f"/api/users/{bob.id}/look"
+    # Only an administrator, and only with their own password.
+    eve.call("POST", look, {"password": PASSWORD}, expect=403)
+    client.call("POST", look, {"password": "wrong one"}, expect=403)
+    client.call("POST", look, {"password": PASSWORD})
+    me = client.call("GET", "/api/me")
+    assert me["user"]["name"] == "Bob" and not me["user"]["admin"] and me["looking"]["by"] == "Me"
+    assert [(c["id"], c["level"]) for c in client.call("GET", "/api/chats")] == [(chat, "read")]
+    assert "a secret of bob" in str(client.state(chat))
+    # Everything can be read but what has a password, and nothing changes.
+    assert {w["name"]: w["locked"] for w in client.call("GET", "/api/workspaces")["workspaces"]} == {"My chats": False, "Shut": True}
+    client.call("POST", f"/api/workspaces/{shut}/unlock", {"password": "closed"}, expect=403)
+    for method, path, body in (("POST", f"/api/chats/{chat}/send", {"text": "hi"}), ("PATCH", f"/api/chats/{chat}", {"title": "mine"}), ("DELETE", f"/api/chats/{chat}", {}), ("PATCH", "/api/settings", {"appearance": {}}),
+                               ("PATCH", f"/api/users/{bob.id}", {"name": "Rob"}), ("DELETE", "/api/session", {}), ("POST", "/api/links", {}), ("POST", look, {"password": PASSWORD})):
+        client.call(method, path, body, expect=403)
+    client.call("GET", "/api/admin", expect=403)
+    # Bob is only told when the setting says so, and the record is there either way.
+    assert bob.call("GET", "/api/sessions")["looks"] == [] and bob.call("GET", "/api/me")["looking"] is None
+    client.call("DELETE", "/api/session/look")
+    assert len(next(u for u in client.call("GET", "/api/admin")["users"] if u["id"] == bob.id)["looks"]) == 1
+    client.call("PATCH", "/api/settings", {"show_looks": True})
+    assert bob.call("GET", "/api/sessions")["looks"][0]["ended_at"]
+    client.call("POST", look, {"password": PASSWORD})
+    assert [(x["by"], x["ended_at"]) for x in bob.call("GET", "/api/sessions")["looks"][:1]] == [("Me", None)]
+    client.call("DELETE", "/api/session/look")
+    assert client.call("GET", "/api/me")["user"]["name"] == "Me" and client.call("GET", "/api/chats") == []
+    assert bob.call("GET", "/api/sessions")["looks"][0]["ended_at"] and eve.call("GET", "/api/sessions")["looks"] == []
+    # Not as another administrator.
+    client.call("PATCH", f"/api/users/{bob.id}", {"admin": True})
+    client.call("POST", look, {"password": PASSWORD}, expect=403)
+
+
+def test_reading_as_another_user_changes_nothing(client, tmp_path):
+    """Proxy as lets every GET through, so none of them may write."""
+    bob = visitor(client, "Bob")
+    chat = bob.new_chat()
+    message = bob.send(chat, "hello")
+    item = bob.call("POST", "/api/library", {"name": "note.md", "text": "a note"})["id"]
+    space = home(bob)
+    client.call("POST", f"/api/users/{bob.id}/look", {"password": PASSWORD})
+    file = next(tmp_path.rglob("chat.db"))
+
+    def kept():
+        with closing(sqlite3.connect(f"file:{file.as_posix()}?mode=ro", uri=True)) as c:
+            return [line for line in c.iterdump() if '"sessions"' not in line and '"users"' not in line and '"looks"' not in line]
+
+    before, asked = kept(), 0
+    for (method, path), rule in users.RULES.items():
+        if method != "GET" or rule in ("open", "admin") or "events" in path:
+            continue
+        where = path.replace("/chats/{id}", f"/chats/{chat}").replace("/messages/{id}", f"/messages/{message}").replace("/workspaces/{id}", f"/workspaces/{space}").replace("/library/{id}", f"/library/{item}").replace("{kind}", "chat").replace("{id}", chat)
+        assert client.http.get(where).status_code < 500, where
+        asked += 1
+    assert asked > 20 and sorted(set(kept()) ^ set(before)) == []

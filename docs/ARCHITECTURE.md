@@ -415,7 +415,7 @@ the whole window, below a bar with the chat's name, a way back and a button that
 
 ## Users
 
-`server/users.py`, migrations 020, 025 and 028, `web/src/Users.tsx`, `web/src/Setup.tsx`.
+`server/users.py`, migrations 020, 025, 028 and 029, `web/src/Users.tsx`, `web/src/AdminPage.tsx`, `web/src/Setup.tsx`.
 
 - **What it is for:** keeping the chats of several people at one computer apart. It does not protect against someone who can open the files of this Windows
   account, and nothing is encrypted, also not in a workspace with a password.
@@ -424,6 +424,10 @@ the whole window, below a bar with the chat's name, a way back and a button that
 - With one user and no password nobody signs in. A password brings the sign-in page, and whoever set it stays signed in. Others can only be added after that.
 - **The welcome** (`Setup.tsx`): shown when nothing was set and no chat exists (`Users.new_here`), so never to someone who used CalHarness before. It makes the
   first user, checks LM Studio, and lets one pick a look. `POST /api/setup` works only once.
+- **Administrators**: any user can be one (`users.admin`), and at least one that is not switched off is always left. The first user (`FIRST`) is only special in that they cannot be removed. The page is `web/src/AdminPage.tsx`, with `GET /api/admin` for all of it.
+  `users.usage` counts by whose workspace something is in, so a picture in the chats of two users counts for both.
+- **Proxy as**: `POST /api/users/{id}/look` asks for the administrator's own password, and from then on `of_request` gives the other user for that session, with `Who.looking` set and no rights over the app or the computer. `Users.check` refuses everything that is
+  not a GET, `Access` says "read" for everything, workspaces with a password stay closed and temporary chats are left out. It ends after `LOOK_LIMIT`, with "Stop", or with a restart. The table `looks` (migration 029) keeps when. Administrators always see it, the user only with the setting `show_looks` (off, in the admin center). **A GET must never change anything**, or it could be done this way.
 - **Staying signed in**: `POST /api/session/park` moves the cookie of a user to one of its own (`calharness_<port>_<user>`), and `/resume` moves it back, only for whoever has that cookie. `/api/me` names those who wait in this browser and
   nobody else. Whether someone parks or signs out is their own choice, kept in the browser (`stay`). `GET /api/sessions` lists where one is signed in. A session is named by the start of its hash, which opens nothing (migration 028).
 - **Switching**: the server tells nobody who its users are, not even whether a name exists (`POST /api/session` answers the same, and takes as long). The page
