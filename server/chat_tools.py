@@ -18,7 +18,7 @@ from .asking import Call
 from .db import unsaved
 from .outbox import Outbox
 from .search import search
-from .tools import Tool, ToolError, ToolResult
+from .tools import Tool, ToolError, ToolResult, read_on
 
 ID = "chats"
 HOPS = 3  # Turns that chats may start in each other before the user has to say something.
@@ -124,8 +124,9 @@ class ChatTools:
         if not found:
             return ToolResult("No other chat has all of these words. Try fewer or other words.")
         return ToolResult("\n\n".join("\n".join([
-            f"{hit['title']} (id {hit['chat_id'][:8]}, last used {datetime.fromtimestamp(hit['updated_at'] / 1000):%Y-%m-%d})",
+            f"Chat: {hit['title']} (id {hit['chat_id'][:8]}, last used {datetime.fromtimestamp(hit['updated_at'] / 1000):%Y-%m-%d})",
             *(f"- {'User' if m['role'] == 'user' else 'Assistant'}: {m['snippet']}" for m in hit["messages"]),
+            read_on(ID, "ask", "To learn more from it", chat=hit["chat_id"][:8], question="…"),
         ]) for hit in found))
 
     async def _ask(self, call: Call, chat: dict[str, Any], origin: dict[str, Any]) -> ToolResult:

@@ -269,7 +269,7 @@ def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], t
 
 
 def scale(path: list[dict[str, Any]]) -> float:
-    """How far off the estimate was the last time LM Studio counted. Languages and models differ a lot."""
+    """How far off the estimate was the last time the model server counted. Languages and models differ a lot."""
     for message in reversed(path):
         usage = message["usage"] or {}
         if usage.get("prompt_tokens") and usage.get("prompt_estimate"):

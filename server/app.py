@@ -15,7 +15,7 @@ import threading
 import time
 import webbrowser
 from collections import Counter
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -40,7 +40,7 @@ from .images import Refused, find_image
 from .hardware import currency
 from .describing import Describer
 from .library_api import LibraryApi
-from .llm import SAMPLING_KEYS, LLMError, LMStudio
+from .llm import LLM, SAMPLING_KEYS, LLMError
 from .mcp_config import ConfigError
 from .monitor import KEPT_ROWS, Monitor
 from .plugins import PICTURE_LIMIT, PluginError, Plugins
@@ -129,7 +129,7 @@ class Api:
     def __init__(self, config: Config):
         self.config, self.started = config, time.time()
         self.db = Database(config.db_path)
-        self.llm = LMStudio()
+        self.llm = LLM()
         self.sources = Sources(self.db, config)
         self.agent = Agent(self.db, self.llm, self.sources, config.media_dir)
         self.describer = Describer(self.agent, config.library_dir, config.media_dir)
@@ -140,7 +140,7 @@ class Api:
         home, lms = config.lm_home, "lms.exe" if sys.platform == "win32" else "lms"
         self.monitor = self.llm.monitor = Monitor(home and home / "server-logs", home and home / "bin" / lms, self._loaded_models)
         self.plugins = Plugins(self.db, config, self.agent.publish_state)
-        self.monitor.home, self.monitor.plugins = home, self.plugins.monitors
+        self.monitor.home, self.monitor.plugins, self.monitor.llm = home, self.plugins.monitors, self.llm
         self.agent.plugin_prompts = self.plugins.prompts
         self.plugins.sources = self.sources.builtin
         self.plugins.review, self.plugins.finished = self._review, self.outbox.go_on
@@ -189,7 +189,7 @@ class Api:
         settings = await self.db.run(store.get_settings)
         try:
             models = await self.agent.list_models(settings)
-            return JSONResponse({"connected": True, "models": models, "error": None, "currency": currency(), "loading": self.models.loading})
+            return JSONResponse({"connected": True, "models": models, "error": None, "currency": currency(), "loading": self.models.loading, "server": self.llm.about()})
         except LLMError as error:
             return JSONResponse({"connected": False, "models": [], "error": str(error), "currency": currency()})
 
@@ -246,7 +246,7 @@ class Api:
         if "lmstudio_url" in body:
             url = str(body["lmstudio_url"]).strip().rstrip("/")
             if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).hostname:
-                raise HTTPException(400, "The LM Studio address must start with http:// or https://")
+                raise HTTPException(400, "The address of the model server must start with http:// or https://")
             body["lmstudio_url"] = url
         if type(price := body.get("energy_price")) is int:
             body["energy_price"] = price = float(price)
@@ -427,7 +427,9 @@ class Api:
 
         settings, chat, path = await self.db.run(read)
         used = next((m["model"] for m in reversed(path) if m["model"]), None)
-        model = chat["model"] or settings["default_model"] or used or ""
+        if model := chat["model"] or settings["default_model"] or used or "":
+            with suppress(LLMError):  # None is loaded, so it stays the one from before.
+                model = await self.agent.right_model(settings, path, model)
         request, sections = await self.agent.prepare(settings, chat, path, model)
         # A question is about to follow, so every turn so far is one that may be left out. Empty messages are not sent.
         request.path = [*request.path, {"role": "user", "parts": [], "usage": None}]
@@ -1594,6 +1596,9 @@ def first_library(c, config: Config) -> None:
     if not store.get_value(c, "library_facts"):  # And how they were made.
         library.note_facts(c)
         store.put_value(c, "library_facts", True)
+    if not store.get_value(c, "library_described"):  # And their prompt is no description.
+        library.drop_prompts(c)
+        store.put_value(c, "library_described", True)
 
 
 def create_app(config: Config) -> Starlette:

@@ -18,7 +18,7 @@ from . import context, plan, store, tags
 from .attachments import with_id
 from .llm import LLMError
 from .prompt import build_messages
-from .tools import Tool, ToolError, ToolResult
+from .tools import Tool, ToolError, ToolResult, read_on
 
 if TYPE_CHECKING:
     from .agent import Agent, Request
@@ -156,6 +156,7 @@ class Earlier:
         ), {"type": "object", "properties": {
             "words": {"type": "string", "description": "One to three words that were surely used, such as a name"},
             "message": {"type": "integer", "description": "Number of a message to read whole, as a search gives it"},
+            "start": {"type": "integer", "description": "With message: the character to start at, for the next piece"},
         }})
         read = Tool(self.id, "read_attachment", (
             f"Read a text the user attached earlier in this chat, by its id. Gives up to {self.page:,} characters at a time."
@@ -172,7 +173,12 @@ class Earlier:
             if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= len(self.messages):
                 raise ToolError(f"message must be a number from 1 to {len(self.messages)}.")
             role, text = self.messages[number - 1]
-            return ToolResult(f"Message {number}. {who[role]}:\n\n{text[:self.page]}" + (f"\n\n(The rest of its {len(text):,} characters is left out.)" if len(text) > self.page else ""))
+            start = args.get("start") or 0
+            if isinstance(start, bool) or not isinstance(start, int) or not 0 <= start <= len(text):
+                raise ToolError(f"start must be a number from 0 to {len(text)}.")
+            end = start + self.page
+            at = f", from character {start} of {len(text)}" if start else ""
+            return ToolResult(f"Message {number}{at}. {who[role]}:\n\n{text[start:end]}" + (f"\n\n{read_on(self.id, 'search_earlier_messages', message=number, start=end)}" if len(text) > end else ""))
         words = str(args.get("words") or "").lower().split()
         if not words:
             raise ToolError("Give words to look for, or the number of a message.")
@@ -184,11 +190,12 @@ class Earlier:
                 continue
             at = max(0, low.find(words[0]) - 150)
             piece = " ".join(text[at:at + 500].split())
-            found.append(f"Message {i}. {who[role]}: {'…' if at else ''}{piece}{'…' if len(text) > at + 500 else ''}")
+            cut = at or len(text) > at + 500
+            found.append(f"Message {i}. {who[role]}: {'…' if at else ''}{piece}{'…' if len(text) > at + 500 else ''}" + (f"\n{read_on(self.id, 'search_earlier_messages', message=i, start=at or None)}" if cut else ""))
             size += len(found[-1])
             if len(found) == 8 or size > self.page - 600:
                 break
-        return ToolResult("\n\n".join(found) if found else "No earlier message has all of these words. Try fewer or other ones.")
+        return ToolResult("Earlier in this chat:\n\n" + "\n\n".join(found) if found else "No earlier message has all of these words. Try fewer or other ones.")
 
     def notes(self) -> str:
         return ""
@@ -245,7 +252,7 @@ class Compactor:
             return store.settings_for(c, chat_id), chat, store.path_to(c, message_id or chat["active_leaf_id"])
 
         settings, chat, path = await self.agent.db.run(read)
-        model = next((m["model"] for m in reversed(path) if m["model"]), None) or await self.agent.pick_model(settings, path)
+        model = await self.agent.right_model(settings, path, next((m["model"] for m in reversed(path) if m["model"]), None))
         request, _ = await self.agent.prepare(settings, chat, path, model)
         return settings, path, request
 

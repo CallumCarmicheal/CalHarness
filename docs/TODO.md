@@ -335,6 +335,14 @@ The view, its list, start now, stop for now and leave out are there, see "Tasks"
 - [ ] Qwen-Image-Edit as another row in `EDITS`.
 - [ ] A button "Presets to start with", which fills in what is usual for a model that is installed, such as Klein with its text encoder and VAE.
 
+### 8z. Images that were waiting when CalHarness closed (asked for on 27 Dec 2026, the next thing after Strata)
+Today each says "CalHarness closed before this finished." and has a button to run it again with the same prompt, settings and seed, one at a time. Forge goes on with the
+requests it already has and saves those pictures in its own folder only (read in its code, not tried), so running them again makes them twice.
+- [ ] At the start, one notice: "5 images were not finished", with "Run all again" and "Leave them". A setting to do it by itself.
+- [ ] Forge hands a picture only to the request that asked for it and keeps none for later (`modules/progress.py`, `api.py`), so a finished one cannot be fetched afterwards. What is left: before an image is made again,
+      its old request is taken back if Forge still has it waiting or is making it (`interrupt` and `drop` do this for "Stop" already), so it is not made twice. The id of the task has to be kept with the result for this.
+- [ ] A question before closing while images are waiting: wait for them, or close and go on at the next start.
+
 ### 8q. Read-only looks for the blocks of plugins (asked for on 27 Dec 2026)
 In a shared link, and in the HTML and PDF files, a block of a plugin such as `forgeui` stands there as raw text with its tags. A plugin should be able to say how it is shown there: not the whole card with its buttons, only something that is easy to read.
 For Forge: the title, the prompt, what is kept out, and the ideas as a list. For an edit: which picture, and the instruction.
@@ -439,6 +447,35 @@ Today the model alone writes the plan (`server/plan.py`), the user only sees it 
 Sources: [Claude Code](https://code.claude.com/docs/en/goal), [Codex](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex), [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/goals/),
 [opencode-goal](https://github.com/mirsella/opencode-goal), [@beremaran/opencode-goal](https://socket.dev/npm/package/@beremaran/opencode-goal), [Cline](https://docs.cline.bot/resources/deprecations).
 
+### 8y. A part of the Library that all workspaces share (asked for on 27 Dec 2026)
+Asked for: a global Knowledge Base that does not depend on the workspace, as a folder in the Library, shared by all workspaces of a user, so that common
+things are not kept twice. Today each workspace has a Library of its own (`workspace_id` on every table of it, `library.on`). What follows is my proposal.
+- [ ] A folder "All workspaces" at the top of the Library in every workspace of the user, with its own icon. `All workspaces/…` is its path for the model and in `#` tags. (The user found "Everywhere" and "Shared" too vague.) It is one place, not copies: a change in one workspace is there in all.
+- [ ] Everything of the Library works in it: files, folders, Knowledge Bases, order, search, summaries, trash. It cannot be renamed, moved or deleted. A folder of one's own that already has this name is kept and gets another one, and the user is told.
+- [ ] "Move to All workspaces" and "Copy to All workspaces" at a file, folder or Knowledge Base, and back into a workspace. Ids stay when something is moved, so tags and pictures in old chats still work. A folder that exists on both sides asks: merge, rename or cancel.
+- [ ] The model: search and reading look in the workspace and in "All workspaces", and each result says where it is from. When both know something, the workspace goes first. Whether it may **write** there is a setting of its own, "Ask" by default, as a mistake reaches every workspace.
+- [ ] A Knowledge Base in "All workspaces" is offered in every workspace. A workspace can turn off "All workspaces", or single Knowledge Bases of it, so that the start of the prompt stays small.
+- [ ] **Whose it is:** the user's, not the workspace's. In a chat in someone else's workspace there is no such folder, as with the Library today, and sharing a workspace never shares it.
+- [ ] **Workspaces with a password:** what is in "All workspaces" can be seen without that password, so moving something there out of such a workspace says so first. A chat in it can read "All workspaces", but the model never writes there from it without being asked,
+  and an item in "All workspaces" does not name the locked chat it came from. The test that asks every address for a word of a locked workspace covers this too.
+- [ ] Deleting a workspace leaves "All workspaces" alone. Before that, it offers to move things of its Library there.
+- [ ] How: a shelf for each user beside those of the workspaces, for which `on_shelf` also answers yes. Files are found by `workspace_id` in many places, so each of those has to be looked at. A numbered migration that changes nothing that is there.
+
+### 8za. Whole files in the chat, word for word (asked for on 27 Dec 2026, right after 8z)
+Asked for: a large file of a Knowledge Base, 50,000 or even 80,000 tokens, stands in the chat **verbatim**: no compaction, no trimming. With a pin, so that it survives compaction.
+Today: an attached text over `attach_limit` (60,000 characters, about 16,000 tokens) only has its start in the message, and the model reads on with tools, page by page. A pinned
+message is already kept word for word. So raising that limit under "Long chats" and pinning the message does it by hand, for all files alike.
+- [ ] **"Whole in the chat"** at a file or article in the Library, at its chip in the message box and at one already attached. It goes along in full, whatever `attach_limit` says. It counts for this one file, not as a setting.
+- [ ] **"Keep whole"**, the pin: just this file, not the message around it. It stays word for word through every compaction, and is never left out as an old message. Unpinned, it goes the way of any other message.
+- [ ] A Knowledge Base can say which of its articles always go in whole, for each chat that uses it. Then they stand at the start of the prompt.
+- [ ] **All or nothing.** It is never cut without a word. If it does not fit, nothing is sent, and the message says by how much: "This file takes ~80K tokens, 12K more than is free". No summary takes its place.
+- [ ] Before sending: tokens and share of the context at the chip, and what is left for the chat. In the context display, whole files are a group of their own, with each file and its pin.
+- [ ] It is one version of the file. When it is changed in the Library, the chat says so and offers the new one, as swapping it by itself would make the model read everything again.
+- [ ] It keeps its place, so that the prompt before it stays the same and is only read once. A compaction moves pinned files to the front once, in a fixed order.
+- [ ] The compaction does not summarise a kept file and is told that it stays. The room it takes counts as fixed, so compaction does not start over and over when a file fills most of the context.
+- [ ] Sub-agents and `/aside` get it only if the user or the model asks for it, as it would be read again for each. Exports and shared links contain it only where the attached files are chosen.
+- [ ] Tests: 80,000 tokens word for word in the request, before and after two compactions; too large; changed meanwhile; unpinned; a locked workspace. Then one try on the real model with a word hidden at the end of the file.
+
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in
 WebAssembly, run by Wasmtime from Python in a worker process that CalHarness starts and stops itself. No browser, Node or Docker, and it works
@@ -454,16 +491,12 @@ while no page is open.
 - [ ] A button at that output that puts it into the message box as text, so the user can send it to the model, next to a plain copy button.
 - [ ] Tests of section 16 of the request (function, isolation, limits, queue without a page), benchmarks, and a document on how it works, its limits and what risk is left.
 
-### 10. Other programs than LM Studio (stretch goal, the last part)
-Asked for on 26 Dec 2026, not needed soon.
-- Any address that speaks the OpenAI API: `/v1/chat/completions`.
-- **Strata.** Chatting works since 27 Dec 2026: its address goes where that of LM Studio goes. The app answers at `127.0.0.1:<its port>/v1` and `strata serve` at
-  `127.0.0.1:8080/v1`. The context length, pictures and what is loaded come from its model list. Still to do: loading and unloading, reading progress, speeds, and texts
-  that do not say "LM Studio".
-- **LM Studio stays the main one.** What only it can do becomes optional and is hidden for a program that cannot do it, instead of failing: which models
-  are loaded and their context length, loading and unloading, how far the prompt was read, statistics of a reply, its server log in the monitor, taking
-  over its tool servers and chats. Where the context length is not told, the user types it in, because compaction and the meter depend on it.
-- How: one small class per program with a list of what it can do. The rest of the app asks that list and never the name of the program.
+### 10. Other programs than LM Studio
+- [x] One class per program, which says what it can do. LM Studio, Strata, and any other server with the OpenAI API are recognised by themselves (27 Dec 2026). See ARCHITECTURE.md.
+- [x] Strata: context length, pictures, loading and unloading, speeds and reuse in the monitor, and its name in the texts.
+- [ ] Strata: how far the prompt was read when it runs several requests at once, and whether a model can answer without thinking. Both are read here and are patched in the user's Strata (branch `codex/crc-v0.2.44`, 27 Dec 2026), but not installed yet. Then try both on the real model with a long prompt.
+- [ ] Loading and unloading in the real app of Strata was not tried, only with a stand-in, as its model was in use.
+- [ ] A context length to type in where a server does not tell one, because compaction and the meter depend on it.
 
 ## Features of an agent harness
 

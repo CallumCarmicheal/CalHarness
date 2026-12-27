@@ -141,3 +141,38 @@ def test_a_knowledge_base_gets_its_text(client, requests):
     assert "- log.md: starts with: The lamp was red" in sent and "- deep/plan.md" in sent
     client.call("POST", "/api/library/folders", {"path": "empty"})
     assert "nothing to describe" in json.dumps(client.call("POST", "/api/library/knowledge/suggest", {"path": "empty"}, expect=400))
+
+
+def test_a_made_picture_is_described_from_what_is_seen(quick, requests):
+    """Its prompt is no description, and is not shown to the model, which would copy it."""
+    from server import library
+    from server import media as files
+    api = quick.served.app.state.api
+    folder, media = api.config.library_dir, api.config.media_dir
+    urls = {name: files.save(media, png((ord(name), 9, 9), (64, 40)), "image/png") for name in "abcd"}
+    quick.call("PATCH", "/api/settings", {"library_summaries": False})
+    chat = quick.new_chat()
+    prompt = "masterpiece, best quality, red lamp"
+
+    def fill(c):
+        for name in ("a", "b", "c", "d"):
+            library.file_made(c, folder, media, chat, {"plugin": "forge", "label": f"Lamp {name}", "images": [urls[name]], "partial": name == "d"}, prompt)
+        # As it was before: the prompt stood as the description. The user wrote one of them anew.
+        c.execute("UPDATE library_items SET about = ?, summary_of = 'x'", (prompt,))
+        c.execute("UPDATE library_items SET about = 'My lamp' WHERE path LIKE '%Lamp b%'")
+        library.drop_prompts(c)
+        return {i["path"][11:12]: i for i in library.within(c, "*", library.listed)}
+
+    async def run():
+        return await api.db.run(fill)
+
+    import asyncio
+    found = asyncio.run_coroutine_threadsafe(run(), api.describer.loop.get_loop()).result(10)
+    assert [found[n]["about"] for n in "abcd"] == ["", "My lamp", "", ""] and [found[n]["summary_of"] for n in "abcd"] == [None, None, None, "x"]
+    assert found["a"]["made"]["prompt"] == prompt
+    assert len(quick.call("GET", "/api/library/search?q=masterpiece")["found"]) == 4  # It can still be found by it.
+    count = len(ours(requests))
+    quick.call("POST", f"/api/library/{found['a']['id']}/describe", {})
+    done = until(lambda: (i := item(quick, found["a"]["id"]))["summary"] and i)
+    asked = str(ours(requests)[count]["messages"][1]["content"][0])
+    assert "own words" in asked and "red lamp" not in asked and done["about"] == ""

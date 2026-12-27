@@ -20,10 +20,11 @@ from .continuation import instruction, judge
 from .db import Database, look_in_memory
 from .judge import GIVE_UP, Judge, Verdict, case, needs_user, said_by_user, shown
 from .library_tools import ID as LIBRARY
-from .llm import LLMError, LMStudio
+from .llm import LLM, LLMError
+from .providers import AT_USE
 from .prompt import LoadImage, assistant_messages, build_messages, in_turns, no_images, sampling_params
 from .sources import Sources
-from .tools import Options, Source, Toolbox, ToolError, cut, parse_args
+from .tools import Options, Source, Toolbox, ToolError, cut, parse_args, written_calls
 
 log = logging.getLogger("calharness")
 # A reply that is being written is saved whole each time, so a long one is saved less often: about this many characters a second. What is lost by
@@ -151,7 +152,7 @@ class Stats:
         self.chars += len(text)
 
     def in_context(self, scale: float) -> tuple[int, bool]:
-        """Tokens of the prompt and what was written so far, and whether LM Studio counted them."""
+        """Tokens of the prompt and what was written so far, and whether the model server counted them."""
         if (told := self.reported) and told.get("prompt_tokens"):
             return told["prompt_tokens"] + (told.get("completion_tokens") or 0), True
         # A piece usually is one token, but with a draft model it can be more.
@@ -173,12 +174,13 @@ class Stats:
 
 
 class Agent:
-    def __init__(self, db: Database, llm: LMStudio, sources: Sources, media_dir: Path):
+    def __init__(self, db: Database, llm: LLM, sources: Sources, media_dir: Path):
         self.db, self.llm, self.sources, self.media_dir = db, llm, sources, media_dir
         self.plugin_prompts = lambda chat, visual: ""  # Set by the app.
         self.queue_of: Callable[..., list[dict[str, Any]]] = lambda c, chat_id: []  # Also set by the app, as is the next one.
         self.after_reply: Callable[[str, str], Awaitable[bool]] | None = None
         self.models: dict[str, dict[str, Any]] = {}  # Last known, by id.
+        self.models_of = ""  # The address they are from.
         self.runs: dict[str, Run] = {}
         self.background = Background(self)
         self.compactor = Compactor(self)
@@ -374,24 +376,39 @@ class Agent:
         await self.db.run(store.update_message, run.message_id, parts=run.parts)
 
     async def list_models(self, settings: dict[str, Any]) -> list[dict[str, Any]]:
-        models = await self.llm.models(settings["lmstudio_url"])
-        self.models = {m["id"]: m for m in models}
+        url = settings["lmstudio_url"]
+        models = await self.llm.models(url)
+        self.models, self.models_of = {m["id"]: m for m in models}, url
         return models
 
     async def model(self, settings: dict[str, Any], id: str) -> dict[str, Any]:
-        """What LM Studio says about a model. Empty if it says nothing."""
-        if not (self.models.get(id) or {}).get("context_length"):
+        """What the model server says about a model. Empty if it says nothing."""
+        if self.models_of != settings["lmstudio_url"] or not (self.models.get(id) or {}).get("context_length"):
             try:
                 await self.list_models(settings)
             except LLMError:
                 pass  # The request itself will report it.
         return self.models.get(id) or {}
 
+    async def right_model(self, settings: dict[str, Any], path: list[dict[str, Any]], wanted: str | None) -> str:
+        """The wanted model. Another one that is loaded when none was chosen, or when the model server does not have it: a chat may
+        still name one of a server that was used before."""
+        if wanted and self.models_of == settings["lmstudio_url"] and (wanted in self.models or self.llm.can(AT_USE)):
+            return wanted
+        if wanted:
+            try:
+                there = {m["id"] for m in await self.list_models(settings)}
+            except LLMError:
+                return wanted  # The request itself will report it.
+            if not there or wanted in there or self.llm.can(AT_USE):
+                return wanted
+        return await self.pick_model(settings, path)
+
     async def pick_model(self, settings: dict[str, Any], path: list[dict[str, Any]]) -> str:
         """A loaded model, for when none was chosen. The one this chat used last, if it is still loaded."""
         loaded = [m for m in await self.list_models(settings) if m["loaded"] is not False]
         if not loaded:
-            raise LLMError("no_model", "No model is loaded in LM Studio. Load one, then try again.")
+            raise LLMError("no_model", f"No model is loaded in {self.llm.name}. Load one, then try again.")
         last = next((m["model"] for m in reversed(path) if m["model"]), None)
         return last if any(m["id"] == last for m in loaded) else loaded[0]["id"]
 
@@ -469,9 +486,7 @@ class Agent:
             return store.settings_for(c, message["chat_id"]), store.get_chat(c, message["chat_id"]), store.path_to(c, message["parent_id"])
 
         settings, chat, path = await self.db.run(read)
-        model = message["model"] or chat["model"] or settings["default_model"]
-        if not model:
-            model = await self.pick_model(settings, path)
+        model = await self.right_model(settings, path, message["model"] or chat["model"] or settings["default_model"])
         if model != message["model"]:
             message["model"] = model
             await self.db.run(store.update_message, message["id"], model=model)
@@ -561,7 +576,21 @@ class Agent:
             self._tell_size(run, request, stats, now=True)
             if stats.reported:  # The next step of this reply is estimated better.
                 request.scale = context.scale([{"usage": run.usage}])
-        return calls.finished()
+        return calls.finished() or await self._written_calls(run, request, first)
+
+    async def _written_calls(self, run: Run, request: Request, first: int) -> list[dict[str, str]]:
+        """Calls that came as text at the end of this step. They go through the same permissions as any other."""
+        part = run.parts[-1] if len(run.parts) > first else None
+        if not part or part["type"] != "text" or "<tool_call>" not in part["text"]:
+            return []
+        text, calls = written_calls(part["text"], request.toolbox)
+        if calls:
+            log.info("%d tool calls came as text and are run", len(calls))
+            part["text"] = text
+            if not text:
+                run.parts.pop()
+            await self.publish_state(run.chat_id)
+        return calls
 
     # --- tools ------------------------------------------------------------
 

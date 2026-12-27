@@ -1,6 +1,6 @@
 """Deciding whether text produced by Continue really continues the reply.
 
-LM Studio may treat a trailing assistant message as a finished turn, depending on the model's
+The model server may treat a trailing assistant message as a finished turn, depending on the model's
 chat template. The model then restarts the reply or says nothing. The start of the output is
 held back and judged here before any of it is shown.
 """

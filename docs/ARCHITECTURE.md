@@ -188,10 +188,29 @@ No AI attribution in commits, ever. A global hook enforces it; never bypass it.
 `/api/chats/{id}/context` returns the next request in parts with a size for each, and `changed`: which parts of the fixed start differ from
 what was sent last. `ContextDialog.tsx` draws the parts in the order they are sent.
 
+## Calls that come as text
+
+A model server only recognises calls of tools it was told of. With tools on demand it only knows `describe_tools` and `use_tool`, so a direct call of another one reaches us as text.
+`tools.written_calls` takes such calls from the end of a reply when each is whole, is a tool of this chat and does not stand in a code block. All go on through `_run_calls` with its permissions.
+
+## Programs that run the models
+
+- `server/providers/` has one class per program: `LMStudio`, `Strata` and `Standard` (any other server with the OpenAI API). `base.py` is the abstract
+  `Provider`: it streams a reply, and what a program cannot do has a harmless default. To add one, write a class and name it in `KINDS`.
+- Each says what it can do: `load` (load and unload models), `at_use` (a model that is not loaded is loaded by the first request), `log` (a log with the
+  progress and other programs' requests) and `timings` (it tells speed and reuse in its answers), and which options loading takes.
+  The app asks `llm.can(…)`, never which program it is. `/api/status` hands this to the page (`web/src/server.ts`), which hides the rest.
+- `server/llm.py` (`LLM`) finds out who answers at the address: the one from before is asked first, then each in the order of `KINDS`. Nothing has to be chosen.
+  The settings are still called `lmstudio_url` and `lmstudio_token`, so that old ones keep working.
+- Where nothing is loaded at first use, a chat that names a model the server does not have goes on with one that is loaded (`Agent.right_model`).
+- Strata: the desktop app is read and told through `/api/native` (models on the disk, load, unload), `strata serve` through `/v1/status`, `/v1/load` and `/v1/unload`.
+  Its port per model is never used, as that changes with every load. `return_progress` asks for the progress of the prompt. It does not come yet when
+  Strata runs several requests at once (0.2.44); its answer then only has the speeds, at the end. A context length cannot be chosen when loading.
+
 ## Monitor and the progress of reading
 
 - `llm.py`'s `stream()` tells `monitor.py` about every request of ours: replies, continues, titles, suggestions and summaries.
-- `lmlog.py` reads LM Studio's own log file, the only place that has the progress of a prompt, reused tokens, and requests of other
+- `lmlog.py` reads LM Studio's own log file, for LM Studio the only place that has the progress of a prompt, reused tokens, and requests of other
   programs. It keeps numbers only, never text. The format is not documented, so an unknown line is skipped and everything works without it.
   It is off when LM Studio runs on another computer, or with the setting `monitor_log`.
 - The log does not say which request is whose. While it runs, one of ours is matched by the size of its prompt, and at the end by the exact
@@ -394,7 +413,7 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
   keeps its place, one that moves to another folder loses it.
 - **Summaries** (`describing.py`): one worker writes `summary` and `tags` for each text and image, apart from `about`, which people and the model set on purpose. It starts
   when nothing changed here for `library_idle` minutes, no reply or background work runs, and LM Studio's log shows no other program. It uses only a model that is loaded.
-  `LMStudio.before` runs ahead of every request: it closes the summary's connection, which makes LM Studio stop, and waits for that. What was written and the notes on the pieces of a
+  `LLM.before` runs ahead of every request: it closes the summary's connection, which makes LM Studio stop, and waits for that. What was written and the notes on the pieces of a
   long text go to `library_drafts`, and are continued like a stopped reply (`continuation.judge`). Three failures with one model and version, and it is left alone.
   A file's text is only described and never obeyed: the answer has no tools and is stored as text. `POST /api/library/{id}/describe` does one without waiting.
 - `Describer.of_folder` writes what a Knowledge Base is about from the names and descriptions in it, as a request of its own. It returns the text and saves nothing.
@@ -602,10 +621,10 @@ again only when the chat is compacted, moves to another place, or the user asks 
   on with the Library's tools, or with `read_attachment` when the Library is off for the chat. An export puts the whole text back.
 - A chat that is not saved has no Library, so it always sends the whole text. It is shortened when the chat is kept.
 
-## Models in LM Studio, and variables
+## Loading models, and variables
 
-- `server/models.py` loads and unloads through LM Studio's own API (`POST /api/v1/models/load` and `/unload`). Only a click of the user does this, never the
-  app or a tool. It is refused while a reply is written. What is left out of the options is decided by LM Studio. The last choice per model is in `load_options`.
+- `server/models.py` loads and unloads through the class of the program (LM Studio: `POST /api/v1/models/load` and `/unload`). Only a click of the user does this, never the
+  app or a tool. It is refused while a reply is written. What is left out of the options is decided by the program. The last choice per model is in `load_options`.
 - `server/variables.py` fills in `{{date}}` and the like in the system prompt. Every value comes from the chat itself (`created_at`, its model), so the prompt stays
   the same for as long as the chat lives. A copy of a chat keeps `created_at` for that reason. Unknown names stay as they were written.
 

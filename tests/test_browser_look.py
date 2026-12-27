@@ -248,7 +248,7 @@ def test_nothing_is_wider_than_its_box(page, client, width):
         assert too_wide(page, ".inspector") == [], name
         page.screenshot(path=SHOTS / f"{name.lower().replace(' ', '-')}-{width}.png")
     dialog = settings(page)
-    for name in ("LM Studio connection", "Thinking and tool calls", "Colours and theme", "Tools", "Plugins"):
+    for name in ("Model server", "Thinking and tool calls", "Colours and theme", "Tools", "Plugins"):
         dialog.get_by_role("navigation").get_by_role("button", name=name, exact=True).click()
         page.wait_for_timeout(500)
         if name == "Tools":
@@ -262,20 +262,20 @@ def test_settings_search_and_scroll_spy(page, client):
     dialog = settings(page)
     nav, search = dialog.get_by_role("navigation"), dialog.get_by_label("Search settings")
     current = nav.locator("[aria-current]")
-    expect(current).to_have_text("LM Studio connection")
+    expect(current).to_have_text("Model server")
     content = dialog.locator(".settings-content")
     content.hover()
     page.mouse.wheel(0, 30000)
     expect(current).to_have_text("About CalHarness")
     page.mouse.wheel(0, -30000)
-    expect(current).to_have_text("LM Studio connection")
+    expect(current).to_have_text("Model server")
     nav.get_by_role("button", name="Size and layout").click()
     expect(dialog.get_by_role("heading", name="Size and layout")).to_be_in_viewport()
     expect(current).to_have_text("Size and layout")
 
     search.fill("summar")
     expect(dialog.get_by_label("Model for summaries")).to_be_visible()
-    expect(dialog.get_by_label("LM Studio address")).to_be_hidden()
+    expect(dialog.get_by_label(re.compile("^Address(?! of)"))).to_be_hidden()
     expect(dialog.get_by_text("While the model thinks")).to_be_hidden()
     page.screenshot(path=SHOTS / "settings-search.png")
     search.fill("mcp")  # Another word for Tools.
@@ -283,7 +283,7 @@ def test_settings_search_and_scroll_spy(page, client):
     search.fill("dracula")  # A choice inside a list.
     expect(dialog.get_by_label("Code colours")).to_be_visible()
     search.fill("127.0.0.1")  # A value.
-    expect(dialog.get_by_label("LM Studio address")).to_be_visible()
+    expect(dialog.get_by_label(re.compile("^Address(?! of)"))).to_be_visible()
     search.fill("list_images")  # A tool.
     expect(nav.get_by_role("button", name="Tools", exact=True)).to_be_visible()
     search.fill("zzz")
@@ -387,7 +387,7 @@ def test_settings_of_one_chat(page, client):
     dialog.get_by_role("radio", name="Current (1)").check()  # Its model was chosen.
     nav = dialog.get_by_role("navigation")
     expect(nav.get_by_role("button", name="Colours and theme")).to_have_count(0)
-    expect(dialog.get_by_label("LM Studio address")).to_have_count(0)
+    expect(dialog.get_by_label(re.compile("^Address(?! of)"))).to_have_count(0)
     box = dialog.get_by_label("Visual replies")
     expect(box).to_have_value("always")
     box.select_option("off")
@@ -564,7 +564,7 @@ def test_the_list_of_settings_follows_the_reader(page, client):
     assert nav.locator(".sections").evaluate("e => e.scrollTop") > 0 and len(seen) > 6
     page.screenshot(path=SHOTS / "settings-follow.png")
     content.evaluate("e => e.scrollTo(0, 0)")
-    expect(now).to_contain_text("LM Studio connection")
+    expect(now).to_contain_text("Model server")
     expect(now).to_be_in_viewport(ratio=0.95)
 
 
@@ -675,7 +675,7 @@ def test_what_folds_is_open_for_a_chat(page, client, forge):  # noqa: F811
 
 
 def test_general_and_chat_settings(page, client):
-    dialog = settings(page, "LM Studio connection")
+    dialog = settings(page, "Model server")
     general, chats = dialog.get_by_role("radio", name="General"), dialog.get_by_role("radio", name="Chat", exact=True)
     nav = dialog.get_by_role("navigation")
     expect(general).to_be_checked()
@@ -690,7 +690,7 @@ def test_general_and_chat_settings(page, client):
     chats.check()
     expect(dialog.get_by_role("radio", name="Defaults")).to_be_checked()
     expect(dialog.get_by_role("radio", name="Current")).to_be_disabled()  # No chat is open.
-    expect(dialog.get_by_label("LM Studio address")).to_have_count(0)
+    expect(dialog.get_by_label(re.compile("^Address(?! of)"))).to_have_count(0)
     expect(dialog.get_by_label("Smart chat titles")).to_have_count(0)
     expect(nav.get_by_role("button", name="Plugins")).to_have_count(0)
     dialog.get_by_label("Tool steps per reply").fill("7")
@@ -700,7 +700,7 @@ def test_general_and_chat_settings(page, client):
     page.screenshot(path=SHOTS / "settings-defaults-alone.png")
     # Searching looks on both sides.
     dialog.get_by_label("Search settings").fill("address")
-    expect(dialog.get_by_label("LM Studio address")).to_be_visible()
+    expect(dialog.get_by_label(re.compile("^Address(?! of)"))).to_be_visible()
     dialog.get_by_label("Search settings").fill("")
     chats.focus()
     page.keyboard.press("ArrowLeft")

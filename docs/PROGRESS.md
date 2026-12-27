@@ -186,3 +186,9 @@
 - [x] Sizes for Flux.2 Klein, also added to saved settings (036), and two automatic sizes for edits (27 Dec 2026).
 - [x] `/forge:gen` and `/forge:edit`, the choice to not be asked again about images, and a restart from the command palette (27 Dec 2026).
 - [x] Closed (27 Dec 2026): someone with access to the computer, but not an administrator, could open an image folder for every chat in the question of a tool, as the check did not know the form in which the page sends such a choice.
+- [x] Strata works like LM Studio (27 Dec 2026): it is recognised at its address, its models can be loaded and unloaded, and the monitor has its speeds. Any other server with the OpenAI API can chat. What a server cannot do is not shown.
+- [x] A chat never waits for the pictures of another chat; now also tested (27 Dec 2026).
+- [x] The Library says about how many tokens a file or folder takes, and how much of the context of the model in use (27 Dec 2026).
+- [x] Made pictures are described from what is seen, in plain sentences. Before, their prompt stood there and kept them from ever being described. It is now with the facts, also for old ones, and can still be searched (27 Dec 2026).
+- [x] Each search of the model (Library, Knowledge Base, chats, earlier messages, files) says where a place is from and which tool reads on (27 Dec 2026).
+- [x] A tool call that comes as text at the end of a reply is run, with the usual permissions. Strata gives calls of tools on demand that way when the model calls them directly (27 Dec 2026).

@@ -75,6 +75,12 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", text).lower()).strip("_") or "x"
 
 
+def read_on(source: str, tool: str, why: str = "To continue reading", **args: Any) -> str:
+    """The line below a found place that says how to get the rest of it, with the name of the tool as the model has it."""
+    given = ", ".join(f"{k} {json.dumps(v, ensure_ascii=False)}" for k, v in args.items() if v is not None)
+    return f"[{why}: {_slug(source)}__{_slug(tool)} with {given}]"
+
+
 def api_names(tools: Iterable[Tool]) -> dict[str, Tool]:
     """Names for the API, in a fixed order. LM Studio turns names into snake_case, so they start that way."""
     out: dict[str, Tool] = {}
@@ -178,7 +184,7 @@ class Toolbox:
         for name in names:
             tool = self.all.get(str(name))
             out.append(definition(name, tool)["function"] if tool else {"name": str(name), "error": "There is no such tool."})
-        return json.dumps(out, ensure_ascii=False)
+        return json.dumps(out, ensure_ascii=False) + "\n\nRun one with use_tool: its name as `name`, and what its parameters ask for as `arguments`."
 
     def resolve(self, name: str, args: dict[str, Any]) -> tuple[Tool, dict[str, Any]]:
         """The real tool and arguments behind a call, also when it went through use_tool."""
@@ -203,6 +209,57 @@ def parse_args(raw: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ToolError("The arguments must be one JSON object.")
     return value
+
+
+# A model server only takes calls of tools it was told of. One that is on demand and is called directly comes as text, and so do calls it did not recognise.
+WRITTEN = re.compile(r"<tool_call>\s*(?:<function=\s*([\w.-]+)\s*>(.*?)</function>|(\{.*?\}))\s*</tool_call>", re.S)
+PARAMETER = re.compile(r"\s*<parameter=\s*([\w.-]+)\s*>\n?(.*?)\n?</parameter>\s*", re.S)
+
+
+def written_calls(text: str, toolbox: Toolbox) -> tuple[str, list[dict[str, str]]]:
+    """Calls that a reply ends with as text, and the text without them. All or none: only of tools this chat has, whole, and not shown as code."""
+    at = text.find("<tool_call>")
+    while at >= 0:
+        calls, end = [], at
+        while found := WRITTEN.match(text, end):
+            if not (call := _written(found, toolbox)):
+                break
+            calls.append(call)
+            end = found.end() + len(text[found.end():]) - len(text[found.end():].lstrip())
+        if calls and end == len(text) and text[:at].count("```") % 2 == 0:
+            return text[:at].rstrip(), calls
+        at = text.find("<tool_call>", at + 1)
+    return text, []
+
+
+def _written(found: re.Match[str], toolbox: Toolbox) -> dict[str, str] | None:
+    name, body, whole = found.groups()
+    if whole:
+        try:
+            call = json.loads(whole)
+            name, args = call["name"], call.get("arguments", call.get("parameters", {}))
+        except (ValueError, KeyError, TypeError):
+            return None
+    else:
+        args, end = {}, 0
+        while end < len(body.rstrip()):
+            if not (one := PARAMETER.match(body, end)):
+                return None
+            args[one[1]], end = one[2], one.end()
+    known = toolbox.all.get(name) if isinstance(name, str) else None
+    if not isinstance(args, dict) or not (known or toolbox.on_demand and name in ("use_tool", "describe_tools")):
+        return None
+    if not whole:
+        kinds = ((known.schema if known else (USE if name == "use_tool" else DESCRIBE)["function"]["parameters"]).get("properties") or {})
+        args = {k: v if (kinds.get(k) or {}).get("type") == "string" else _value(v) for k, v in args.items()}
+    return {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}
+
+
+def _value(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except ValueError:
+        return {"True": True, "False": False}.get(text.strip(), text)
 
 
 def cut(text: str, limit: int) -> tuple[str, int | None]:

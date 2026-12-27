@@ -12,7 +12,7 @@ from . import knowledge, library, media, pictures, store, users
 from .asking import Ask, Call
 from .db import Database
 from .prompt import TOOL_SIDE
-from .tools import Tool, ToolError, ToolResult
+from .tools import Tool, ToolError, ToolResult, read_on
 
 ID = "library"
 IMAGES, LISTED = 10, 100
@@ -25,8 +25,15 @@ def _line(item: dict[str, Any]) -> str:
     what = f"image, {item['size'] // 1024 + 1:,} KB" if item["kind"] == "image" else f"{item['size']:,} characters"
     if (item["made"] or {}).get("partial"):
         what += ", not finished"
-    about = item["about"] or item["summary"] or (f"starts with: {item['start'][:100]}" if item["start"] else "")
+    about = item["about"] or item["summary"] or (f"starts with: {item['start'][:100]}" if item["start"] else "") or (f"made from the prompt: {' '.join(prompt.split())[:160]}" if (prompt := (item.get("made") or {}).get("prompt")) else "")
     return f"- {item['path']} (id {item['id']}, {what}, {datetime.fromtimestamp(item['updated_at'] / 1000):%Y-%m-%d})" + (f": {about}" if about else "") + (f" [{item['tags']}]" if item["tags"] else "")
+
+
+def _from(item: dict[str, Any]) -> str:
+    """Who it is from."""
+    if made := item.get("made"):
+        return f"a picture made with {made.get('title') or 'a plugin'}"
+    return "attached to a chat" if item["origin"] == "attached" and item["versions"] == 1 else "written by you" if item["by"] == "model" else "from the user"
 
 
 def _whole(args: dict[str, Any], key: str, default: int, least: int, most: int) -> int:
@@ -210,7 +217,9 @@ class LibraryTools:
                     lines.append("  ...")
                 lines.append(f"  {line['line']}{':' if line['hit'] else '-'} {line['text']}")
                 last = line["line"]
-            out.append("\n".join([f"{item['path']} (id {item['id']})" + (f", {one['places']} place{'s' * (one['places'] != 1)}" if lines else f", by its name{f': {about}' if (about := item['about'] or item['summary']) else ''}"), *lines]))
+            first = next((x["line"] for x in one["lines"] if x["hit"]), None)
+            hint = read_on(ID, "view_image", "To look at it", items=[item["id"]]) if item["kind"] == "image" else read_on(ID, "view_item", item=item["id"], from_line=first)
+            out.append("\n".join([f"Library: {item['path']} (id {item['id']}, {_from(item)})" + (f", {one['places']} place{'s' * (one['places'] != 1)}" if lines else f", by its name{f': {about}' if (about := item['about'] or item['summary']) else ''}"), *lines, hint]))
             size += len(out[-1])
             if size > page:
                 out[-1] = out[-1][:max(0, len(out[-1]) - (size - page))] + "…"

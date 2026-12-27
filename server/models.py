@@ -1,4 +1,4 @@
-"""Loading and unloading models in LM Studio. It changes what is on the user's graphics card, so only ever on a click."""
+"""Loading and unloading models, where the model server can do that. It changes what is on the user's graphics card, so only ever on a click."""
 
 from __future__ import annotations
 
@@ -12,17 +12,20 @@ from starlette.routing import Route
 
 from . import store
 from .agent import Agent, Busy
+from .providers import LOAD
 
 NUMBERS = {"context_length": (256, 10_000_000), "eval_batch_size": (1, 65_536), "num_experts": (1, 1024)}
 SWITCHES = {"flash_attention", "offload_kv_cache_to_gpu"}
 
 
-def options(given: Any) -> dict[str, Any]:
-    """What is left out is decided by LM Studio."""
+def options(given: Any, taken: tuple[str, ...]) -> dict[str, Any]:
+    """What is left out is decided by the model server."""
     if not isinstance(given, dict):
         raise store.Invalid("options must be an object")
     out = {k: v for k, v in given.items() if v is not None}
     for key, value in out.items():
+        if key not in taken:
+            raise store.Invalid(f"Not an option for loading: {key}")
         if key in NUMBERS:
             low, high = NUMBERS[key]
             if type(value) is not int or not low <= value <= high:
@@ -50,10 +53,13 @@ class Models:
         """`unload` names what has to go first, to make room."""
         body = await self.body_of(request)
         settings = await self.db.run(store.get_settings)
-        key, chosen, first = body.get("model"), options(body.get("options") or {}), body.get("unload") or []
-        known = {m.get("key"): m for m in await self.agent.list_models(settings)}
+        known = {m["key"]: m for m in await self.agent.list_models(settings) if m.get("key")}
+        llm = self.agent.llm
+        if not llm.can(LOAD):
+            raise store.Invalid(f"Models cannot be loaded from here in {llm.name}.")
+        key, chosen, first = body.get("model"), options(body.get("options") or {}, llm.provider.load_options), body.get("unload") or []
         if key not in known:
-            raise store.NotFound("LM Studio has no such model")
+            raise store.NotFound("There is no such model")
         there = {i["id"] for m in known.values() for i in m.get("instances") or []}
         if not isinstance(first, list) or not all(isinstance(i, str) for i in first):
             raise store.Invalid("unload must be a list of names")
@@ -65,13 +71,13 @@ class Models:
                 for instance in first:
                     if instance in there:
                         await self.agent.llm.unload(settings["lmstudio_url"], instance)
-                done = await self.agent.llm.load(settings["lmstudio_url"], key, chosen)
+                done = await llm.load(settings["lmstudio_url"], key, chosen, beside=bool(there - set(first)))
                 await self.db.run(lambda c: store.set_settings(c, {"load_options": {**store.get_settings(c)["load_options"], key: chosen}}))
                 return done
             finally:
                 self.loading = None
 
-        # LM Studio goes on when the page is closed, and so does this.
+        # The model server goes on when the page is closed, and so does this.
         done = await asyncio.shield(asyncio.create_task(work()))
         await self.agent.list_models(settings)
         return JSONResponse({"id": done.get("instance_id") or key, "seconds": done.get("load_time_seconds"), "config": done.get("load_config") or {}})

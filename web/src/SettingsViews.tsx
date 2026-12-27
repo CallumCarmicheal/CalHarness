@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useServer } from "./server";
 import { chime, setNotice, wantsNotice } from "./attention";
 import { api } from "./api";
 import type { Appearance } from "./appearance";
@@ -131,7 +132,7 @@ const SAMPLING: { key: string; label: string; range: NumberRange; bar?: boolean;
   { key: "max_tokens", label: "Max tokens", range: { min: 1, max: 1_000_000, whole: true } },
   { key: "seed", label: "Seed", range: { min: 0, max: 2_147_483_647, whole: true } },
 ];
-const samplingText = (s: Sampling) => SAMPLING.filter(({ key }) => s[key] !== undefined).map(({ key, label }) => `${label} ${s[key]}`).join(", ") || "LM Studio's values";
+const samplingText = (s: Sampling) => SAMPLING.filter(({ key }) => s[key] !== undefined).map(({ key, label }) => `${label} ${s[key]}`).join(", ") || "The model server's values";
 const Options = ({ of }: { of: Record<string, string> }) => Object.entries(of).map(([id, name]) => <option key={id} value={id}>{name}</option>);
 
 /** How much is kept to undo changes of files. */
@@ -178,13 +179,14 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
       {(value, save) => <Field label={label} hint={hint}><NumberBox min={min} max={max} whole value={value} onSave={(v) => save(v!)} /></Field>}
     </PerChat>
   );
+  const server = useServer();
   const modelName = (empty: string) => (id: string) => models.find((m) => m.id === id)?.name ?? (id || empty);
   return (
     <>
       {app && (
-        <Group title="LM Studio connection">
-          <Field label="LM Studio address"><Address value={settings.lmstudio_url} onSave={set("lmstudio_url")} /></Field>
-          <Field label="LM Studio API token" hint="Only needed if LM Studio asks for one. It is never shown again.">
+        <Group title="Model server">
+          <Field label="Address" hint={`${server.known ? `${server.Name} answers here.` : "Nothing was found here yet."} LM Studio and Strata are recognised by themselves, and any other server with the OpenAI API can chat too. LM Studio usually is at http://localhost:1234/v1. Strata shows its address under Serving.`}><Address value={settings.lmstudio_url} onSave={set("lmstudio_url")} /></Field>
+          <Field label="API key" hint="Only needed if the server asks for one. It is never shown again.">
             <Input type="password" autoComplete="off" value={settings.lmstudio_token} onSave={set("lmstudio_token")} />
           </Field>
         </Group>
@@ -217,7 +219,7 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
               <div className="dials">
                 {SAMPLING.map(({ key, label, range, bar, rest }) => {
                   const general = here ? settings.sampling[key] : undefined;
-                  return <Dial key={key} label={label} {...range} bar={bar} optional value={mine[key]} rest={general ?? rest} placeholder={general !== undefined ? `${general} (general)` : "LM Studio's"} onSave={(v) => change(key, v)} />;
+                  return <Dial key={key} label={label} {...range} bar={bar} optional value={mine[key]} rest={general ?? rest} placeholder={general !== undefined ? `${general} (general)` : "the server's"} onSave={(v) => change(key, v)} />;
                 })}
               </div>
             );
@@ -298,7 +300,7 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
         </PerChat>
         <PerChat of="summary_model" level={level} show={modelName("Same model")}>
           {(value, save) => (
-            <Field label="Model for summaries" hint="Also used when you ask for a new title. A model that is not loaded is loaded by LM Studio first, which takes memory.">
+            <Field label="Model for summaries" hint="Also used when you ask for a new title. A model that is not loaded is loaded first, which takes memory. Not every model server does that by itself.">
               <ModelPicker value={value} models={models} empty="Same model" onChange={save} />
             </Field>
           )}
@@ -339,7 +341,7 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
           <Switch label="Describe the files of the Library" hint="While nothing else is to do, the model writes a short summary and tags for each text and image, so that you and it find them again. It stops the moment you need the model, and goes on later from where it was. Only a model that is loaded already is used, and images need one that can see."
             checked={settings.library_summaries} onChange={(v) => onSave({ library_summaries: v })} />
         )}
-        {app && settings.library_summaries && <Field label="Minutes of quiet before that" hint="Nothing written, clicked or changed here, and no other program using LM Studio as far as its log says."><NumberBox min={1} max={1440} whole value={settings.library_idle} onSave={(v) => onSave({ library_idle: v! })} /></Field>}
+        {app && settings.library_summaries && <Field label="Minutes of quiet before that" hint="Nothing written, clicked or changed here, and no other program using the model, as far as that is known."><NumberBox min={1} max={1440} whole value={settings.library_idle} onSave={(v) => onSave({ library_idle: v! })} /></Field>}
       </Group>
       {chats && <Group title="Limits">
         {number("max_steps", "Tool steps per reply", 1, 200)}
@@ -354,10 +356,11 @@ export const CURRENCIES = ["GBP", "EUR", "USD", "CAD", "AUD", "NZD", "CHF", "SEK
 const currencyName = (code: string) => new Intl.DisplayNames(undefined, { type: "currency" }).of(code);
 
 export function MonitorSettings({ settings, onSave }: { settings: Settings; onSave: (changes: Partial<Settings>) => void }) {
+  const server = useServer();
   return (
     <Group title="Monitor">
-      <Switch label="Read timings from LM Studio's log" hint="LM Studio only writes there how far it is with reading a prompt and how much it could reuse. This also shows the time left in a chat. Only timings are read, never what was written. It works when LM Studio runs on this computer."
-        checked={settings.monitor_log} onChange={(monitor_log) => onSave({ monitor_log })} />
+      {(!server.known || server.can("log")) && <Switch label="Read timings from LM Studio's log" hint="LM Studio only writes there how far it is with reading a prompt and how much it could reuse. This also shows the time left in a chat. Only timings are read, never what was written. It works when LM Studio runs on this computer."
+        checked={settings.monitor_log} onChange={(monitor_log) => onSave({ monitor_log })} />}
       <Dial label="Seconds between measurements" hint="Nothing is measured while the monitor is closed." min={1} max={10} whole bar value={settings.monitor_seconds} onSave={(v) => onSave({ monitor_seconds: v! })} />
       <Field label="Electricity price per kWh" hint="Shows what your replies cost, from what the graphics card draws while CalHarness waits for them. The rest of the computer is not measured. A new price counts for earlier days too. 0 shows no cost.">
         <NumberBox min={0} max={1000} step={0.01} value={settings.energy_price} onSave={(v) => onSave({ energy_price: v! })} />

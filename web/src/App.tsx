@@ -27,6 +27,7 @@ import { SettingsDialog, type Place } from "./SettingsDialog";
 import { SessionView } from "./SessionView";
 import { ContextMenus, type MenuItem } from "./ContextMenu";
 import { ModelsDialog } from "./ModelsDialog";
+import { setServer, useServer } from "./server";
 import { TitleDialog } from "./TitleDialog";
 import { ChatView, MonitorSettings, SettingsGroups } from "./SettingsViews";
 import { THEMES } from "./themes";
@@ -129,6 +130,7 @@ export function App() {
   const [newAccess, setNewAccess] = useState<Record<string, string>>({});
   const [placing, setPlacing] = useState<{ title: string; start?: string; action: string; save: (name: string) => void } | "settings" | "mount" | { properties: string } | { what: Moved; move: (where: Where) => void } | { share: "workspace" | "folder" | "chat"; id: string; name: string } | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
+  const server = useServer();
   const [newModel, setNewModel] = useState("");
   /** The next new chat is not saved. */
   const [temporary, setTemporary] = useState(false);
@@ -211,7 +213,7 @@ export function App() {
     window.addEventListener("restarted", told);
     return () => window.removeEventListener("restarted", told);
   }, []);
-  const loadStatus = useCallback(() => { api<Status>("GET", "/status").then((s) => { setSystemCurrency(s.currency ?? ""); setStatus(s); }, () => {}); }, []);
+  const loadStatus = useCallback(() => { api<Status>("GET", "/status").then((s) => { setSystemCurrency(s.currency ?? ""); setServer(s.server); setStatus(s); }, () => {}); }, []);
 
   const { state, online, visible } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); }, onLocked: () => shut(chatId!) });
   // A chat whose workspace was locked, by its own time or elsewhere. It opens again with the password.
@@ -363,7 +365,7 @@ export function App() {
   const wantedModel = (state ? state.chat.model || usual?.model : newModel || workspace?.defaults.model) || settings?.default_model || "";
   const loaded = models.filter((m) => m.loaded !== false);
   const lastModel = path.findLast((m) => m.model)?.model;
-  const activeModel = models.find((m) => m.id === wantedModel) ?? (wantedModel ? undefined : loaded.find((m) => m.id === lastModel) ?? (loaded.length === 1 ? loaded[0] : undefined));
+  const activeModel = models.find((m) => m.id === wantedModel) ?? (wantedModel && (server.can("at_use") || !models.length) ? undefined : loaded.find((m) => m.id === lastModel) ?? (loaded.length === 1 ? loaded[0] : undefined));
   // Until the settings are here, only the server knows the usual model.
   const mustChoose = !!settings && !wantedModel && !activeModel && loaded.length > 1;
   const loading = !!chatId && !state;
@@ -790,7 +792,7 @@ export function App() {
         { id: "sign-out", group, title: "Sign out", icon: "lock" as const, hint: me.name, words: "log out leave", quiet: true, run: () => void signOut().catch(fail) },
       ]),
       { id: "workspace-settings", group, title: "Mounts and settings of the workspace", icon: "disk", words: "folder project directory files access read write execute", quiet: true, run: bare(() => setPlacing("settings")) },
-      { id: "models", group, title: "Load or unload models", icon: "box", words: "lm studio vram context length", run: () => setManaging(true) },
+      { id: "models", group, title: "Load or unload models", icon: "box", words: "lm studio strata vram context length", run: () => setManaging(true) },
       ...(me.admin ? [{ id: "restart", group, title: "Restart CalHarness…", icon: "retry" as const, words: "reload server reboot update", quiet: true, run: bare(askRestart) }] : []),
       { id: "settings", group, title: "Settings", icon: "gear", run: () => openSettings() },
       ...(plugins?.plugins.some((p) => p.ready && p.overview) ? [{ id: "made", group, title: "What was generated", icon: "picture" as const, words: "images pictures forge overview progress", run: show("made") }] : []),
@@ -889,8 +891,8 @@ export function App() {
           {online && status && !status.connected && (
             <div className="banner" role="status">{status.error} <button type="button" onClick={loadStatus}>Check again</button></div>
           )}
-          {online && status?.connected && models.length === 0 && <div className="banner" role="status">LM Studio has no models yet. Download one there first.</div>}
-          {online && noneLoaded && <div className="banner" role="status">No model is loaded in LM Studio. Load one there, or pick one below to load it on first use.</div>}
+          {online && status?.connected && models.length === 0 && <div className="banner" role="status">{server.can("at_use") ? `${server.Name} has no models yet. Download one there first.` : `${server.Name} has no model loaded. Load one there first.`}</div>}
+          {online && noneLoaded && <div className="banner" role="status">No model is loaded in {server.name}. {server.can("at_use") ? "Load one there, or pick one below to load it on first use." : server.can("load") ? "Load one under “Load or unload models”." : "Load one there."}</div>}
 
           <div className="chat-view">
           {look.jumpMarks && <JumpMarks key={chatId} limit={look.jumpLimit === "count" ? look.jumpCount : Infinity} path={path} scroller={scroller} onJump={(id) => { setFollowing(false); setTarget(id); }} />}
@@ -961,7 +963,7 @@ export function App() {
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
             {shownView === "notes" && <NotesPanel live={state?.compacting ?? null} message={path.find((m) => m.id === shownNotes && m.compact) ?? path.findLast((m) => m.compact)} onStop={running ? undefined : stopNotes} onGoTo={goTo} />}
             {shownView === "library" && workspace?.owner && <div className="page"><p className="hint">This workspace belongs to {workspace.owner}, and only they see its Library. Yours are in your own workspaces.</p></div>}
-            {shownView === "library" && workspace?.owner === null && <LibraryView key={workspace.id} workspace={workspace} others={workspaces.filter((w) => w.owner === null && w.id !== workspace.id)} open={libraryItem} onOpen={setLibraryItem} stamp={libraryStamp} chat={state?.chat ?? null} onSaveChat={(changes) => void attempt(api("PATCH", `/chats/${chatId}`, changes))} onError={setNotice} onConfirm={setConfirm} onChat={(id) => { if (narrow()) setView(null); void openHit(id); }} onEdit={editIn} />}
+            {shownView === "library" && workspace?.owner === null && <LibraryView length={activeModel?.context_length} key={workspace.id} workspace={workspace} others={workspaces.filter((w) => w.owner === null && w.id !== workspace.id)} open={libraryItem} onOpen={setLibraryItem} stamp={libraryStamp} chat={state?.chat ?? null} onSaveChat={(changes) => void attempt(api("PATCH", `/chats/${chatId}`, changes))} onError={setNotice} onConfirm={setConfirm} onChat={(id) => { if (narrow()) setView(null); void openHit(id); }} onEdit={editIn} />}
             {shownView === "made" && <MadeView chat={state?.chat.id ?? null} workspace={state?.chat.temporary ? null : workspace?.id ?? null} path={path} onGoTo={(id, message) => { if (narrow()) setView(null); void openHit(id, message); }} onEdit={editIn} onUse={chatId && mayWrite ? usePicture : undefined} />}
             {shownView === "tasks" && <TasksView workspace={workspace?.id ?? null} onOpen={(id, message) => { if (narrow()) setView(null); void openHit(id, message); }} onFile={openInLibrary} onSettings={() => openSettings("Files\nDescribe the files of the Library")} onError={setNotice} />}
             {shownView === "queue" && (state ? <QueuePanel chat={state.chat} queue={state.queue} running={running} onError={setNotice} /> : <p className="page hint">A queue belongs to one chat.</p>)}

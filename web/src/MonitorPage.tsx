@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { setServer, useServer } from "./server";
 import { save } from "./dataMenu";
 import { Icon, type IconName } from "./icons";
 import { kwh, money, ownCurrency, usedIn } from "./money";
@@ -104,7 +105,10 @@ function tiles(live: Live, card: number | null, only: ProgramUse | undefined): T
   const now = sum(running.map((r) => r.speed));
   // With only a few new tokens the speed says little, so a prompt with more of them counts first.
   const fresh = (r: RequestRow) => (r.prompt ?? 0) - (r.reused ?? 0);
-  const lastRead = rows.find((r) => r.read_speed && fresh(r) >= 256) ?? rows.find((r) => r.read_speed);
+  // Only of the model that answered last: a speed of another one, maybe in another program, says nothing about this one.
+  const same = rows.filter((r) => r.read_speed && r.model === rows[0]!.model);
+  const lastRead = same.find((r) => fresh(r) >= 256) ?? same[0];
+  const asked = running.flatMap((r) => (r.prompt?.speed ? [r.prompt] : []))[0];
   const reads = running.flatMap((r) => (r.reading ? [r.reading] : []));
   const memory = sum(gpus.map((g) => g.memory?.total)), limit = sum(gpus.map((g) => g.power_limit)), power = sum(gpus.map((g) => g.power));
   const [first] = gpus as (Gpu | undefined)[];
@@ -112,6 +116,7 @@ function tiles(live: Live, card: number | null, only: ProgramUse | undefined): T
   const noGpu = hardware ? "No NVIDIA card" : "…";
   const tokens = (v: number) => `${speed(v)} tokens/s`;
   const readSub = reads.length ? `${k(sum(reads.map((r) => r.read))!)} of ${k(sum(reads.map((r) => r.total))!)} tokens`
+    : asked ? `${n(asked.total - (asked.reused ?? 0))} new tokens${asked.reused ? `, ${n(asked.reused)} reused` : ""}`
     : lastRead ? `${n(fresh(lastRead))} new tokens${lastRead.reused ? `, ${n(lastRead.reused)} reused` : ""}` : "";
   const vramTile: Tile = only && only.vram !== null
     ? { id: "vram", icon: "layers", title: `VRAM · ${only.name}`, points, of: (p) => p.programs?.[only.name]?.[0] ?? null, show: (v) => `${gb(v)} GB`, max: memory ?? undefined, value: only.vram, big: gb, unit: memory ? `/ ${gb(memory)} GB` : "GB", sub: memory ? `${n((only.vram / memory) * 100)}% of the card` : "" }
@@ -121,8 +126,8 @@ function tiles(live: Live, card: number | null, only: ProgramUse | undefined): T
     : { id: "ram", icon: "table", title: "Memory", points, of: (p) => p.ram, show: (v) => `${gb(v)} GB`, max: hardware?.ram.total, value: hardware?.ram.used ?? null, big: gb, unit: hardware ? `/ ${gb(hardware.ram.total)} GB` : "", none: "…", sub: hardware && `${gb(hardware.ram.total - hardware.ram.used)} GB free` };
   return [
     { id: "speed", icon: "bolt", title: "Writing speed", points, of: (p) => p.speed, show: tokens, value: now ?? last?.speed ?? null, big: speed, unit: now === null ? "tok/s, last reply" : "tok/s", none: "No reply yet", sub: last?.output ? `${n(last.output)} tokens in the last reply` : "" },
-    { id: "read", icon: "text", title: "Reading speed", points, of: (p) => p.read ?? null, show: tokens, value: sum(reads.map((r) => r.speed)) ?? lastRead?.read_speed ?? null, big: n, unit: reads.length ? "tok/s" : "tok/s, last prompt",
-      none: live.log ? "No prompt yet" : "Needs LM Studio's log", sub: readSub },
+    { id: "read", icon: "text", title: "Reading speed", points, of: (p) => p.read ?? null, show: tokens, value: sum(reads.map((r) => r.speed)) ?? asked?.speed ?? lastRead?.read_speed ?? null, big: n, unit: reads.length ? "tok/s" : asked ? "tok/s, this prompt" : "tok/s, last prompt",
+      none: live.log ? "No prompt yet" : live.server?.features.includes("log") === false ? "Not told by the server" : "Needs LM Studio's log", sub: readSub },
     { id: "gpu", icon: "gauge", title: "GPU load", points, of: (p) => mean(pick(p.load)), show: (v) => `${n(v)}%`, max: 100, value: mean(gpus.map((g) => g.load)), unit: "%", none: noGpu, sub: gpus.length ? names : "" },
     vramTile,
     { id: "heat", icon: "heat", title: "GPU temperature", points, of: (p) => most(pick(p.temperature)), show: (v) => `${n(v)} °C`, max: 100, value: most(gpus.map((g) => g.temperature)), unit: "°C", none: noGpu, sub: first?.fan != null ? `Fan at ${n(most(gpus.map((g) => g.fan))!)}%` : "" },
@@ -175,8 +180,8 @@ function Bar({ name, value, part }: { name: string; value: string; part: number 
 
 function ContextCard({ live }: { live: Live }) {
   const last = live.rows.find((r) => r.prompt && isMain(r));
-  const size = (live.models.find((m) => m.id === last?.model) ?? live.models[0])?.context_length;
-  const used = last ? last.prompt! + (last.output ?? 0) : null;
+  const now = live.running.find((r) => r.prompt), size = (live.models.find((m) => m.id === last?.model) ?? live.models[0])?.context_length;
+  const used = now ? now.prompt!.total + (now.tokens ?? 0) : last ? last.prompt! + (last.output ?? 0) : null;
   const part = used !== null && size ? used / size : null;
   const { hardware, cache } = live;
   return (
@@ -186,7 +191,7 @@ function ContextCard({ live }: { live: Live }) {
         <strong>{part === null ? "–" : `${n(part * 100, part < 0.1 ? 1 : 0)}%`}</strong>
         <small>{used !== null && size ? `${k(used)} / ${k(size)}` : "No request yet"}</small>
       </div>
-      <p className="hint">{last ? "By the last request" : ""}</p>
+      <p className="hint">{now ? "Right now" : last ? "By the last request" : ""}</p>
       {hardware && <Bar name="System memory" value={`${gb(hardware.ram.used)} / ${gb(hardware.ram.total)} GB`} part={hardware.ram.used / hardware.ram.total} />}
       {cache && <Bar name="Prompt cache" value={`${gb(cache.used)} / ${gb(cache.limit)} GB`} part={cache.used / cache.limit} />}
       {!!last?.drafted && <Bar name="Drafts accepted" value={`${n((last.accepted! / last.drafted) * 100)}%`} part={last.accepted! / last.drafted} />}
@@ -230,7 +235,7 @@ function MemoryBar({ name, parts, used, total, over, picked, onOver, onPick }: {
   );
 }
 
-/** What each program holds, with LM Studio and the ones of plugins first. Picking one also makes the memory tiles about it. */
+/** What each program holds, with the one for models and the ones of plugins first. Picking one also makes the memory tiles about it. */
 function ProgramsCard({ live, only, onOnly }: { live: Live; only: string | null; onOnly: (name: string | null) => void }) {
   const programs = live.programs ?? [];
   const [every, setEvery] = useState(false);
@@ -309,6 +314,7 @@ const STATUS: Record<RequestRow["status"], string> = { done: "Done", stopped: "S
 const or = <T,>(value: T | null, show: (v: T) => ReactNode) => (value === null ? <span className="none">–</span> : show(value));
 
 function Requests({ rows: every, detailed, log, price, others, onOthers }: { price: Price; others: boolean; onOthers: (on: boolean) => void; rows: RequestRow[]; detailed: boolean; log: boolean }) {
+  const server = useServer();
   const [all, setAll] = useState(false);
   const measured = every.some((r) => r.wh != null);
   const mine = every.filter((r) => r.what !== null);
@@ -342,7 +348,8 @@ function Requests({ rows: every, detailed, log, price, others, onOthers }: { pri
           ))}</tbody>
         </table></div>
       )}
-      {!log && <p className="hint">Reused tokens, reading speed and requests of other apps come from LM Studio's log, which is not being read. It can be turned on in the settings under Monitor, when LM Studio runs on this computer.</p>}
+      {!log && server.can("log") && <p className="hint">Reused tokens, reading speed and requests of other apps come from LM Studio's log, which is not being read. It can be turned on in the settings under Monitor, when LM Studio runs on this computer.</p>}
+      {!server.can("log") && server.known && <p className="hint">{server.can("timings") ? `${server.Name} tells the timings of what CalHarness asks it. Requests of other apps are not in this list.` : "This server tells no timings beyond the length of a reply. Requests of other apps are not in this list."}</p>}
     </section>
   );
 }
@@ -352,7 +359,7 @@ const NAMES: Record<string, string> = {
   offload_kv_cache_to_gpu: "Cache on the GPU", context_checkpoints: "Context checkpoints", speculative_draft_mtp: "Drafts by the model itself", speculative_draft_max_tokens: "Tokens per draft",
 };
 
-/** How LM Studio loaded each model. A setting without a name here shows under its own. */
+/** How each model is loaded. A setting without a name here shows under its own. */
 function Loaded({ models }: { models: Live["models"] }) {
   return (
     <section className="card loaded">
@@ -372,6 +379,7 @@ function Loaded({ models }: { models: Live["models"] }) {
 
 export function MonitorPage({ onChats, onPrice, settings }: { onPrice: () => void; settings: Settings | null; /** Shows the hidden chat list. */ onChats?: () => void }) {
   const { live, online } = useMonitor();
+  useEffect(() => setServer(live?.server), [live?.server]);
   const [mode, setMode] = useState<"overview" | "detailed">(() => (localStorage.getItem("monitor") === "detailed" ? "detailed" : "overview"));
   const [card, setCard] = useState<number | null>(null);
   const [others, setOthers] = useState(() => localStorage.getItem("monitor-others") !== "no");

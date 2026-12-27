@@ -1,4 +1,5 @@
 import { useUnsaved } from "./restarts";
+import { roughly, shareOf, tokensOf } from "./tokens";
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, api as everywhere } from "./api";
 import { Code } from "./Code";
@@ -35,9 +36,15 @@ const nameOf = (path: string) => path.split("/").pop()!;
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 const below = (path: string, folder: string) => !folder || path.toLowerCase().startsWith(`${folder.toLowerCase()}/`);
 const sizeOf = (i: { kind: string; size: number }) => (i.kind === "image" ? `${Math.ceil(i.size / 1024).toLocaleString()} KB` : `${i.size.toLocaleString()} character${i.size === 1 ? "" : "s"}`);
+/** What reading all of it takes, against the context of the model in use. */
+function Tokens({ tokens, length }: { tokens: number; length?: number | null }) {
+  const share = shareOf(tokens, length);
+  return <span className={length && tokens > length / 4 ? "much" : undefined} title={`An estimate${share && `: ${share}`}. Only what the model reads of it counts.`}>{roughly(tokens)} tokens</span>;
+}
 const plural = (n: number, what: string) => `${n.toLocaleString()} ${what}${n === 1 ? "" : "s"}`;
 
 type Props = {
+  /** The context of the model in use. */ length?: number | null;
   /** Changes a picture with a plugin: in its chat, or with the message being written where there is none. */ onEdit?: (chat: string | null, url: string) => void;
   /** The item that is open. */ open: string | null; onOpen: (id: string | null) => void;
   /** Changes when the model may have changed something. */ stamp: string;
@@ -49,7 +56,7 @@ type Props = {
 /** Asks about the Library of one workspace. */
 const about = (workspace: string) => <T = unknown,>(method: string, path: string, body?: unknown) => everywhere<T>(method, `${path}${path.includes("?") ? "&" : "?"}workspace=${workspace}`, body);
 
-export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSaveChat, onError, onConfirm, onChat, onEdit }: Props) {
+export function LibraryView({ length, open, onOpen, stamp, workspace, others, chat, onSaveChat, onError, onConfirm, onChat, onEdit }: Props) {
   const api = useMemo(() => about(workspace.id), [workspace.id]);
   const [all, setAll] = useState<All | null>(null);
   const [folder, setFolder] = useState("");
@@ -182,11 +189,14 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
       setAim(null);
     },
   };
+  const typed = useRef<{ path: string; about: string } | null>(null); // What was just written there may not be in `base` yet.
   const describeBase = async (base: Base) => {
     setWriting(true);
+    const before = typed.current?.path === base.path ? typed.current.about : base.about;
     try {
       const { about } = await api<{ about: string }>("POST", "/library/knowledge/suggest", { path: base.path });
-      setOldAbout(base.about ? { path: base.path, about: base.about } : null);
+      setOldAbout(before ? { path: base.path, about: before } : null);
+      typed.current = null;
       await act(api("PUT", "/library/knowledge", { path: base.path, about }));
     } catch (e) { onError((e as Error).message); }
     setWriting(false);
@@ -209,7 +219,7 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
     onDrop: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); setOver(false); void add([...e.dataTransfer.files]); } },
   };
 
-  if (open) return <ItemPage key={open} id={open} stamp={stamp} onBack={() => onOpen(null)} onError={onError} onChange={() => void load()} onAttach={() => attach(open)} onEdit={onEdit && ((item) => { if (item.chat_id && item.chat_title !== null) onEdit(item.chat_id, item.url!); else { attach(item.id); onEdit(null, item.url!); } })} onChat={onChat} onDelete={remove} />;
+  if (open) return <ItemPage length={length} key={open} id={open} stamp={stamp} onBack={() => onOpen(null)} onError={onError} onChange={() => void load()} onAttach={() => attach(open)} onEdit={onEdit && ((item) => { if (item.chat_id && item.chat_title !== null) onEdit(item.chat_id, item.url!); else { attach(item.id); onEdit(null, item.url!); } })} onChat={onChat} onDelete={remove} />;
   if (!all) return <div className="page"><p className="hint">Loading…</p></div>;
 
   if (gone) return (
@@ -225,7 +235,7 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
       <ul className="library-list" aria-label="Deleted items">
         {all.deleted.map((i) => (
           <li key={i.id}>
-            <Row item={i} note={`Deleted ${ago(i.deleted_at!)}`} />
+            <Row length={length} item={i} note={`Deleted ${ago(i.deleted_at!)}`} />
             <IconButton icon="undo" size={14} label={`Restore ${nameOf(i.path)}`} onClick={() => void act(api("POST", "/library/restore", { id: i.id }))} />
             <IconButton icon="trash" size={14} label={`Remove ${nameOf(i.path)} for good`} onClick={() => forGood(nameOf(i.path), { id: i.id })} />
           </li>
@@ -287,7 +297,7 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
         <section className={`knowledge ${base ? "on" : ""}`} aria-label="Knowledge Base">
           <Switch label="Knowledge Base" hint={base ? undefined : "The model can then search the texts in this folder, and looks here first."} checked={!!base} onChange={(on) => mark({ on })} />
           {base && <>
-            <Area aria-label="What this Knowledge Base is about" rows={3} placeholder="What it is about, so the model knows when to look here" value={base.about} maxLength={300} onSave={(about) => { setOldAbout(null); mark({ about: about.replace(/\s+/g, " ").trim() }); }} />
+            <Area aria-label="What this Knowledge Base is about" rows={3} placeholder="What it is about, so the model knows when to look here" value={base.about} maxLength={300} onSave={(about) => { typed.current = { path: base.path, about }; setOldAbout(null); mark({ about: about.replace(/\s+/g, " ").trim() }); }} />
             <div className="library-bar">
               <button type="button" disabled={writing} onClick={() => void describeBase(base)}>{writing ? <span className="spinner" /> : <Icon name="bulb" size={14} />}{writing ? "Reading the list…" : "Write this for me"}</button>
               {oldAbout && same(oldAbout.path) && !writing && <button type="button" className="link" onClick={() => { mark({ about: oldAbout.about }); setOldAbout(null); }}>Put the old text back</button>}
@@ -303,17 +313,17 @@ export function LibraryView({ open, onOpen, stamp, workspace, others, chat, onSa
       ))}
       <ul className="library-list" aria-label={words ? "Found in the Library" : "Library"}>
         {!words && inside.map((path) => {
-          const count = all.items.filter((i) => below(i.path, path)).length, marked = all.knowledge.some((b) => b.path.toLowerCase() === path.toLowerCase());
+          const within = all.items.filter((i) => below(i.path, path)), count = within.length, marked = all.knowledge.some((b) => b.path.toLowerCase() === path.toLowerCase());
           return (
             <li key={path} className="folder" {...carry(path, true)}>
-              <button type="button" className="library-row" onClick={() => setFolder(path)}><Icon name={marked ? "book" : "folder"} size={18} /><span><b>{nameOf(path)}</b><small>{count ? plural(count, "item") : "Empty"}{marked && " · Knowledge Base"}</small></span></button>
+              <button type="button" className="library-row" onClick={() => setFolder(path)}><Icon name={marked ? "book" : "folder"} size={18} /><span><b>{nameOf(path)}</b><small>{count ? plural(count, "item") : "Empty"}{marked && " · Knowledge Base"}{!!count && <> · <Tokens tokens={within.reduce((n, i) => n + tokensOf(i), 0)} length={length} /></>}</small></span></button>
               <Menu icon="more" size={15} label={`More for the folder ${nameOf(path)}`} items={[...moveMenu(path, inside), { label: "Name it in the message", icon: "hash", onSelect: () => nameInMessage(idOf(path, true)) }, ...elsewhere({ folder: path }), { label: "Delete", icon: "trash", danger: true, onSelect: () => removeFolder(path) }]} />
             </li>
           );
         })}
         {items.map(({ i, h }) => (
           <li key={i.id} {...carry(i.path, false)}>
-            <Row item={i} onOpen={() => onOpen(i.id)} note={h ? folderOf(i.path) : undefined}>
+            <Row length={length} item={i} onOpen={() => onOpen(i.id)} note={h ? folderOf(i.path) : undefined}>
               {h?.lines.map((l) => <small key={l.line} className="library-hit"><i>{l.line}</i>{l.hit ? <Marked text={l.text} words={found!.query} /> : l.text}</small>)}
             </Row>
             <Menu icon="more" size={15} label={`More for ${nameOf(i.path)}`} items={menuOf(i, items.map((x) => x.i.path))} />
@@ -342,7 +352,7 @@ const download = (id: string, version?: string) => {
   a.click();
 };
 
-function Row({ item, note, onOpen, children }: { item: LibraryItem; note?: string; onOpen?: () => void; children?: ReactNode }) {
+function Row({ item, length, note, onOpen, children }: { item: LibraryItem; length?: number | null; note?: string; onOpen?: () => void; children?: ReactNode }) {
   const text = item.about || item.summary || item.start;
   const inner = (
     <>
@@ -351,7 +361,7 @@ function Row({ item, note, onOpen, children }: { item: LibraryItem; note?: strin
         <b>{nameOf(item.path)}</b>
         {children || (text && <small className="library-about">{text}</small>)}
         {!children && !!item.tags && <small className="library-tags">{item.tags.split(", ").map((t) => <i key={t}>{t}</i>)}</small>}
-        <small>{[note, item.made?.partial && "Not finished", sizeOf(item), item.origin === "attached" && item.versions === 1 ? "Attached" : `${item.by === "model" ? "Model" : "You"}`, ago(item.updated_at)].filter(Boolean).join(" · ")}</small>
+        <small><Tokens tokens={tokensOf(item)} length={length} /> · {[note, item.made?.partial && "Not finished", sizeOf(item), item.origin === "attached" && item.versions === 1 ? "Attached" : `${item.by === "model" ? "Model" : "You"}`, ago(item.updated_at)].filter(Boolean).join(" · ")}</small>
       </span>
     </>
   );
@@ -359,9 +369,9 @@ function Row({ item, note, onOpen, children }: { item: LibraryItem; note?: strin
 }
 
 /** One item, to read and change. */
-function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onEdit, onChat, onDelete }: {
+function ItemPage({ length, id, stamp, onBack, onError, onChange, onAttach, onEdit, onChat, onDelete }: {
   /** Changes a picture with a plugin. */ onEdit?: (item: LibraryItem) => void;
-  id: string; stamp: string; onBack: () => void; onError: (text: string) => void; onChange: () => void; onAttach: () => void; onChat: (id: string) => void; onDelete: (item: LibraryItem) => void;
+  length?: number | null; id: string; stamp: string; onBack: () => void; onError: (text: string) => void; onChange: () => void; onAttach: () => void; onChat: (id: string) => void; onDelete: (item: LibraryItem) => void;
 }) {
   const [item, setItem] = useState<Shown | null>(null);
   const [missing, setMissing] = useState("");
@@ -379,6 +389,7 @@ function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onEdit, onCh
 
   if (!item) return <div className="page library-page"><div className="library-bar"><button type="button" onClick={onBack}><Icon name="left" size={14} />Library</button></div><p className="hint">{missing || "Loading…"}</p></div>;
   const old = !!version && version !== item.version, dead = !!item.deleted_at;
+  const shown = old ? { kind: "text", size: item.history.find((v) => v.id === version)!.size } : item;
   const ending = item.path.includes(".") ? item.path.split(".").pop()!.toLowerCase() : "";
   return (
     <div className="page library-page">
@@ -407,7 +418,7 @@ function ItemPage({ id, stamp, onBack, onError, onChange, onAttach, onEdit, onCh
         </section>
       )}
       <p className="hint library-facts">
-        {sizeOf(old ? { kind: "text", size: item.history.find((v) => v.id === version)!.size } : item)}
+        {sizeOf(shown)} · <Tokens tokens={tokensOf(shown)} length={length} />{!!length && `, ${shareOf(tokensOf(shown), length)}`}
         {item.history.length > 1 ? (
           <select aria-label="Version" value={version || item.version} disabled={draft !== null} onChange={(e) => setVersion(e.target.value === item.version ? "" : e.target.value)}>
             {item.history.map((v, n) => <option key={v.id} value={v.id}>{n ? `Version ${item.history.length - n}` : "Newest version"}, {v.by === "model" ? "by the model" : "by you"}, {ago(v.created_at)}</option>)}

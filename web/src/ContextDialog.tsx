@@ -115,7 +115,7 @@ export function ContextDialog({ chatId, models, onClose }: { chatId: string; mod
               {length && <div><dt>In use</dt><dd>{share(total, length)}</dd></div>}
               {length && <div><dt>Free</dt><dd>{short(Math.max(0, length - total - (seen.room ?? 0)))}</dd></div>}
               {seen.room && <div><dt>Kept for the reply</dt><dd>{short(seen.room)}</dd></div>}
-              {seen.last_prompt_tokens && <div><dt>Counted by LM Studio last time</dt><dd>{count(seen.last_prompt_tokens)}</dd></div>}
+              {seen.last_prompt_tokens && <div><dt>Counted by the model server last time</dt><dd>{count(seen.last_prompt_tokens)}</dd></div>}
             </dl>
           </div>
           {length && (
@@ -178,7 +178,7 @@ export function ContextDialog({ chatId, models, onClose }: { chatId: string; mod
               </section>
             )}
           </div>
-          <footer><small>Sizes are estimates, corrected by what LM Studio counted last.</small>
+          <footer><small>Sizes are estimates, corrected by what the model server counted last.</small>
             <span>Copy the whole request<CopyButton label="Copy the whole request" text={() => JSON.stringify({ ...seen.options, system: seen.sections.map((s) => s.text).join("\n\n"), messages: seen.messages.map(({ tokens: _, ...m }) => m), tools: seen.tools.map(({ tokens: _, ...t }) => t) }, null, 2)} /></span></footer>
         </>
       )}

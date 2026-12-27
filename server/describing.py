@@ -46,6 +46,12 @@ FORM = (
     "Name what is special about it, not that it is a file. Then, on a line of its own, write \"Tags:\" and 3 to 6 short tags with commas between them."
 )
 
+SEEN = (
+    "Look at the picture and tell in your own words what can be seen, as you would tell someone who cannot see it: who or what it shows, what happens, where it is, "
+    "and the light, colours or style where they matter. Write one to three full sentences of at most 70 words together. No list of keywords, and no words that "
+    "are only there to steer an image generator, such as \"masterpiece\" or \"best quality\". Then, on a line of its own, write \"Tags:\" and 3 to 6 short tags with commas between them."
+)
+
 
 def ask_text(name: str, text: str) -> list[dict[str, Any]]:
     return _ask(f"Describe the file \"{name}\" below. {FORM}\n\n<file>\n{text}\n</file>")
@@ -60,9 +66,9 @@ def ask_whole(name: str, notes: list[str]) -> list[dict[str, Any]]:
 
 
 def ask_image(name: str, url: str) -> list[dict[str, Any]]:
-    # The name of a picture often says nothing, or is a prompt.
+    # The name of a picture often says nothing, or is a prompt. What it was made from is left out, or the model copies it.
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": [
-        {"type": "text", "text": f"Describe this image. Its file is called \"{name}\". {FORM}"}, {"type": "image_url", "image_url": {"url": url}}]}]
+        {"type": "text", "text": f"Describe this picture. {SEEN}\n\nIts file is called \"{name}\", which may say nothing or be wrong."}, {"type": "image_url", "image_url": {"url": url}}]}]
 
 
 def _ask(text: str) -> list[dict[str, Any]]:
@@ -192,7 +198,7 @@ class Describer:
                 if self._busy() or time.monotonic() < self.pause or not (self.wanted or (settings["library_summaries"] and quiet)):
                     continue
                 if not self.wanted and await self.agent.llm.monitor.others():
-                    continue  # LM Studio works for another program.
+                    continue  # The model works for another program.
                 self.work = asyncio.create_task(self._next(settings))
                 await asyncio.wait([self.work])
                 if not self.work.cancelled() and self.work.result():
@@ -223,7 +229,7 @@ class Describer:
             self.over(item, started)
         except (LLMError, TimeoutError) as error:
             log.info("A file of the Library was not described: %s", error)
-            # LM Studio itself is the matter, not this file.
+            # The model server is the matter, not this file.
             if not id or getattr(error, "code", "") in ("no_model", "unreachable", "dropped"):
                 self.pause, self.wanted, self.why = time.monotonic() + REST, [], str(error)
                 return False
@@ -300,7 +306,7 @@ class Describer:
             raise library.Invalid("This folder is empty, so there is nothing to describe yet")
         model = await self._model(settings)
         if not model:
-            raise LLMError("no_model", "No model is loaded in LM Studio. Load one, then try again.")
+            raise LLMError("no_model", f"No model is loaded in {self.agent.llm.name}. Load one, then try again.")
         room = int(min(PIECE, (model.get("context_length") or 8192) // 2) * CHARS_PER_TOKEN)
         each = max(60, min(700, room // len(items) - 60))
         lines: list[str] = []

@@ -36,7 +36,7 @@ from .attachments import decode
 from .db import Database
 from .images import TYPES, contains
 from .library import SECONDS as SEARCH_SECONDS
-from .tools import Tool, ToolError, ToolResult
+from .tools import Tool, ToolError, ToolResult, read_on
 
 ID = "files"
 FILE_LIMIT = 5_000_000  # Bytes of a text file.
@@ -275,10 +275,10 @@ def search_files(mounts: list[dict[str, Any]], args: dict[str, Any], page: int) 
             try:
                 if path.stat().st_size > FILE_LIMIT or (text := decode(data := path.read_bytes())) is None:
                     continue
-                lines = []
+                lines, first = [], None
                 for number, line in enumerate(text.split("\n"), 1):
                     if m := pattern.search(line, timeout=1):
-                        start = max(0, m.start() - 120)
+                        first, start = first or number, max(0, m.start() - 120)
                         lines.append(f"{number}: {'…' if start else ''}{line[start:start + LINE].strip()}")
                         if len(lines) == 20:
                             break
@@ -287,7 +287,7 @@ def search_files(mounts: list[dict[str, Any]], args: dict[str, Any], page: int) 
             if lines:
                 looked.append(seen.found(os.path.realpath(path), seen.mark(data)))
                 hits += len(lines)
-                out.append(f"{shown}\n" + "\n".join(lines))
+                out.append("\n".join([f"File: {shown}", *lines, read_on(ID, "read", path=shown, from_line=max(1, first - 5))]))
                 size += len(out[-1])
                 if hits >= FOUND or size > page - 500:
                     stopped = "There may be more. Look in one folder, or for more exact words."

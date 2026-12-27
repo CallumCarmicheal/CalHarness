@@ -24,7 +24,7 @@ log = logging.getLogger("calharness")
 SECONDS = 90
 TICK, QUIET, LATER, REST = 10.0, 60.0, 600.0, 60.0  # Seconds between looks, without anything else before it goes on by itself, the same for what the user stopped, and after something failed.
 TRIES = 3
-NOT_ITS_FAULT = ("no_model", "unreachable", "dropped")  # LM Studio is the matter then, not this work.
+NOT_ITS_FAULT = ("no_model", "unreachable", "dropped")  # The model server is the matter then, not this work.
 FIRST = "CASE kind WHEN 'title' THEN 0 WHEN 'suggest' THEN 1 WHEN 'summaries' THEN 2 ELSE 3 END, created_at DESC"
 
 
@@ -234,7 +234,7 @@ class Background:
             self.pause, self.why = time.monotonic() + REST, str(error)
             return False
         if not model:
-            self.pause, self.why = time.monotonic() + REST, "No model is loaded in LM Studio."
+            self.pause, self.why = time.monotonic() + REST, f"No model is loaded in {self.agent.llm.name}."
             return False
         self.why = ""
         settings = {**settings, "summary_model": model["id"]}
@@ -370,7 +370,7 @@ class Background:
             settings, path = await self.db.run(read)
             if not path:
                 raise store.Invalid("This chat has no messages yet")
-            model = settings["summary_model"] or next((m["model"] for m in reversed(path) if m["model"]), None) or await self.agent.pick_model(settings, path)
+            model = await self.agent.right_model(settings, path, settings["summary_model"] or next((m["model"] for m in reversed(path) if m["model"]), None))
             messages = titles.ask_about(path, avoid)
             yield {"type": "ask", "model": model, "messages": messages}
             body, text = {"model": model, "messages": messages, "temperature": 0.7, **await self._limits(settings, model, 60)}, ""
@@ -456,7 +456,7 @@ class Background:
         if not replies:
             return
         # The chat may come from a model that is not here. Another one is not loaded just for this.
-        model = settings["summary_model"] or await self.agent.pick_model(settings, path)
+        model = await self.agent.right_model(settings, path, settings["summary_model"])
         settings = {**settings, "summary_model": model}
         if untitled:
             self._show(chat_id, "Finding a title")
@@ -495,6 +495,7 @@ class Background:
         model, parts = settings["summary_model"] or message["model"], message["parts"]
         if not model:
             return
+        model = await self.agent.right_model(settings, [message], model)
         budget = settings["summary_tokens"]
         if length := (await self.agent.model(settings, model)).get("context_length"):
             budget = min(budget, length // 2)

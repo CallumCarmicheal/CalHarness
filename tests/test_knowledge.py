@@ -82,7 +82,7 @@ def test_searching(kb):
     kb.call("PUT", "/api/library/knowledge", {"path": "house"})
     chat = kb.new_chat()
     found = does(kb, chat, "knowledge__search", query="How do I clean brass with vinegar?")
-    assert found.startswith("Lamps (id ") and "section Brass" in found and "secret" not in found and "bread" not in found.lower()
+    assert found.startswith("Knowledge Base ") and ": Lamps (id " in found and "section \"Brass\"]" in found and "section Brass" in found and "secret" not in found and "bread" not in found.lower()
     assert "Baking bread" in does(kb, chat, "knowledge__search", query="パン")
     assert "Nothing in" in does(kb, chat, "knowledge__search", query="submarine")
     assert "no Knowledge Base called x" in does(kb, chat, "knowledge__search", query="brass", base="x")

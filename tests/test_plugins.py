@@ -591,7 +591,7 @@ def test_pictures_are_in_the_library_and_can_be_deleted(forged, requests):
     extra = wait_for(forged, chat, message)
     time.sleep(0.2)
     item = shelf(forged)["Forge/Tower.png"]
-    assert item["url"] == extra["images"][0] and item["about"] == "a tower" and item["summary_of"] == item["version"]
+    assert item["url"] == extra["images"][0] and item["about"] == "" and item["summary_of"] is None and item["made"]["prompt"] == "a tower"
 
     # Attached, it is still only one item. The message, the quote of its id and the Library all lose it.
     forged.call("POST", f"/api/chats/{chat}/send", {"text": f"#{begun['tag']} is nice", "attachments": about(message, begun["extra"])})
@@ -1166,6 +1166,21 @@ def test_only_who_may_makes_it_last(editing):
         say(form, 403)
     say(["again"], 200)
     bob.wait(chat)
+
+
+def test_a_chat_does_not_wait_for_the_pictures_of_another(editing, forge):
+    client, chat, _ = editing
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [KLEIN], "direct": "Generate"}})
+    other = client.new_chat()
+    client.call("PATCH", f"/api/chats/{other}", {"servers": client.state(chat)["chat"]["servers"]})
+    busy = client.send(other, 'call plugin_forge__generate_image {"title": "Endless", "positive": "endless sea"}')
+    tag = client.message(other, busy)["extras"][-1]["tag"]
+    for args in ({}, {"pictures": [tag]}):
+        began = time.monotonic()
+        result = tool_parts(client.message(chat, client.send(chat, "call plugin_forge__wait_for_picture " + json.dumps(args))))[0]["result"]
+        assert time.monotonic() - began < 8 and "Endless" not in result, result
+    assert client.message(other, busy)["extras"][-1]["status"] == "running"
+    client.call("POST", f"/api/messages/{busy}/extras/{client.message(other, busy)['extras'][-1]['id']}/stop")
 
 
 def test_the_model_waits_for_a_picture_and_looks_at_it(editing, forge, requests):

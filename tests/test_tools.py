@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from server.builtin import list_images
-from server.tools import NAME_LIMIT, Options, Tool, Toolbox, ToolError, api_names, cut
+from server.tools import NAME_LIMIT, Options, Tool, Toolbox, ToolError, api_names, cut, written_calls
 
 from .conftest import path_of, text_of
 from .tool_helpers import add, allow, config, fake_server, tool_parts, wait_part  # noqa: F401
@@ -221,9 +221,43 @@ def test_on_demand_tools(fake_server, requests):
     assert "- fake__echo: Repeat the text." in requests[-1]["messages"][0]["content"]
     client.call("POST", f"/api/chats/{chat}/approve", {"call_id": part["call_id"], "decision": "once"})
     parts = tool_parts(path_of(client.wait(chat))[-1])
-    described = json.loads(parts[0]["result"])
+    described, _ = json.JSONDecoder().raw_decode(parts[0]["result"])
     assert described[0]["parameters"]["required"] == ["text"] and "error" in described[1] and parts[1]["result"] == "echo: hi"
     assert requests[-1]["messages"][-2]["tool_calls"][0]["function"]["name"] == "use_tool"
+
+
+ECHO = "<tool_call>\n<function=fake__echo>\n<parameter=text>\nhi\n</parameter>\n</function>\n</tool_call>"
+
+
+def test_a_call_that_came_as_text_is_run(fake_server, requests):
+    """Of a tool on demand that the model calls directly. The model server does not know it, so it takes the call for text."""
+    client = fake_server
+    client.call("PATCH", "/api/servers/fake", {"loading": "demand"})
+    chat = client.new_chat()
+    reply = client.send(chat, f"write out Let me look.\n\n{ECHO}", wait=False)
+    part = wait_part(client, chat, reply, "approval")  # It asks as any other.
+    assert (part["name"], part["server"], part["tool"], part["input"]) == ("fake__echo", "fake", "echo", {"text": "hi"})
+    client.call("POST", f"/api/chats/{chat}/approve", {"call_id": part["call_id"], "decision": "once"})
+    parts = path_of(client.wait(chat))[-1]["parts"]
+    assert [p.get("text") or p.get("result") for p in parts if p["type"] != "reasoning"] == ["Let me look.", "echo: hi", "Tool said: echo: hi"]
+    # A tool there is not, and one that is shown as code, stay text.
+    for text in (ECHO.replace("echo", "nothing"), f"```\n{ECHO}\n```"):
+        message = client.message(chat, client.send(chat, f"write out {text}"))
+        assert message["status"] == "done" and not tool_parts(message) and "<tool_call>" in str(message["parts"])
+
+
+def test_which_written_calls_count():
+    schema = {"type": "object", "properties": {"item": {"type": "string"}, "from_line": {"type": "integer"}, "items": {"type": "array"}}}
+    box = Toolbox([(Stub("s", 2, schema=schema), Options(loading="demand"))], set(), 40000)
+    one = lambda body, name="s__tool0": f"<tool_call>\n<function={name}>\n{body}\n</function>\n</tool_call>"  # noqa: E731
+    first, second = one("<parameter=item>\n71553\n</parameter>\n<parameter=from_line>\n1\n</parameter>"), one('<parameter=items>\n["a"]\n</parameter>', "s__tool1")
+    text, calls = written_calls(f"Reading.\n{first}{second}\n", box)
+    assert text == "Reading." and [(c["name"], json.loads(c["arguments"])) for c in calls] == [("s__tool0", {"item": "71553", "from_line": 1}), ("s__tool1", {"items": ["a"]})]
+    text, [call] = written_calls('<tool_call>{"name": "use_tool", "arguments": {"name": "s__tool0", "arguments": {}}}</tool_call>', box)
+    assert text == "" and call["name"] == "use_tool"
+    assert written_calls(one("<parameter=item>\na\nb <x> c\n</parameter>"), box)[1][0]["arguments"] == '{"item": "a\\nb <x> c"}'
+    for left in (f"{first} and so on", first[:-5], one("junk"), first + one("", "s__other"), "<tool_call>{broken}</tool_call>", "Only <tool_call> as a word."):
+        assert written_calls(left, box) == (left, []), left
 
 
 class Stub:

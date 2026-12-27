@@ -78,7 +78,7 @@ export function ModelPicker({ value, models, empty, placeholder = "Choose a mode
               </div>
             </div>
           ))}
-          {!rows.length && <p className="hint">{models.length ? `No model matches “${query}”.` : "LM Studio has no models."}</p>}
+          {!rows.length && <p className="hint">{models.length ? `No model matches “${query}”.` : "There are no models."}</p>}
         </div>
         {onManage && <button type="button" className="manage" onClick={() => { list.current!.hidePopover(); onManage(); }}><Icon name="sliders" size={14} />Load or unload models…</button>}
       </div>

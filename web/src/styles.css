@@ -493,6 +493,7 @@ dl { display: grid; gap: 7px; margin: 0; }
 .library-row :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .library-row b { font-weight: 550; }
 .library-row small { color: var(--muted); }
+.library-row small .much, .library-facts .much { color: var(--danger); }
 .library-row .library-about { color: color-mix(in oklab, var(--text) 80%, transparent); }
 .library-hit i { display: inline-block; min-width: 2.5em; margin-right: 8px; color: var(--muted); font-style: normal; font-variant-numeric: tabular-nums; text-align: right; }
 .library-hit mark { background: color-mix(in oklab, var(--accent) 30%, transparent); color: var(--text); border-radius: 2px; }

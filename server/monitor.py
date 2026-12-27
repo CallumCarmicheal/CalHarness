@@ -1,6 +1,7 @@
-"""What LM Studio and this computer are doing, for the monitor page and for the progress shown in a chat.
+"""What the model server and this computer are doing, for the monitor page and for the progress shown in a chat.
 
-Three sources, each optional: our own requests, LM Studio's log (lmlog.py) and the hardware (hardware.py).
+Three sources, each optional: our own requests, with what the model server tells in its answers (Strata) or its log (LM Studio, lmlog.py), and the
+hardware (hardware.py).
 The computer is only measured while someone looks. The log is also read while a reply of ours waits for its first
 word, because it is the only place that says how far the model is with reading.
 """
@@ -19,13 +20,17 @@ import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from .context import CHARS_PER_TOKEN, request_tokens
 from .hardware import Hardware
 from .lmlog import LogReader, Task
 from .programs import Program, Reader, grouped
+from .providers import KINDS, LOG, TIMINGS
+
+if TYPE_CHECKING:
+    from .llm import LLM
 
 log = logging.getLogger("calharness")
 KEPT_POINTS, KEPT_ROWS = 180, 500
@@ -48,6 +53,8 @@ class Call:
         self.started, self.since = time.time(), time.monotonic()
         self.first: float | None = None
         self.task: Task | None = None
+        self.told: dict[str, Any] | None = None  # How far it is with the prompt, as the page heard it last.
+        self.timings: dict[str, Any] = {}  # From the model server itself, at the end.
         self.phase, self.chunks, self.chars, self.usage = "waiting", 0, 0, {}
         self.ticks: deque[tuple[float, float]] = deque(maxlen=400)
         self.joules: float | None = None
@@ -60,12 +67,26 @@ class Call:
     def saw(self, kind: str, value: Any) -> None:
         if kind == "usage":
             self.usage = value
+        elif kind == "timings":
+            self.timings = {k: v for k, v in value.items() if v is not None}
+        elif kind == "reading" and self.first is None:
+            self.hear(value)
         elif kind in ("text", "reasoning", "tool"):
             self.first = self.first or time.monotonic()
             self.phase = {"text": "writing", "reasoning": "thinking", "tool": "calling a tool"}[kind]
             self.chunks += 1
             self.chars += len(value) if isinstance(value, str) else len(str((value.get("function") or {}).get("arguments") or ""))
             self.ticks.append((time.monotonic(), self.tokens))
+
+    def hear(self, state: dict[str, Any]) -> None:
+        if state != self.told:
+            self.told = state
+            if self.notify:
+                self.notify(state)
+
+    def reading(self) -> dict[str, Any] | None:
+        """How far it is with the prompt, if anything says so."""
+        return None if self.first is not None else self.task.reading() if self.task else self.told
 
     def speed(self) -> float | None:
         """Over the last two seconds."""
@@ -94,7 +115,8 @@ class Monitor:
         self._watts: float | None = None
         self._charged = 0.0  # Until when the power was counted.
         self.queued, self.models, self._last_error = 0, [], 0.0
-        self.home: Path | None = None  # LM Studio's own folder. Set by the app, as is the next one.
+        self.home: Path | None = None  # LM Studio's own folder. Set by the app, as are the next two.
+        self.llm: LLM | None = None
         self.plugins: Callable[[], list[tuple]] = list
         self.programs: list[dict[str, Any]] | None = None
         self._reader = Reader()
@@ -127,6 +149,9 @@ class Monitor:
             "accepted": None, "drafted": None, "size": call.size, "logged": False,
             "wh": round(call.joules / 3600, 5) if call.joules is not None else None,
         }
+        if t := call.timings:
+            row = {**row, **{k: t[k] for k in ("prompt", "output", "reused", "read_speed", "speed", "accepted", "drafted") if k in t}, "prompt": row["prompt"] or t.get("prompt"), "logged": True}
+            self._just_read = t.get("read_speed", self._just_read)
         if row["wh"] is not None:
             self._count_energy(row["wh"], row["output"])
         seen = next((r for r in reversed(self.rows) if r["what"] is None and self._same(row, r)), None)
@@ -198,6 +223,8 @@ class Monitor:
     # --- LM Studio's log --------------------------------------------------
 
     def _reads_log(self) -> bool:
+        if self.llm and self.llm.provider and not self.llm.can(LOG):
+            return False  # Another program than LM Studio.
         host = urlsplit(self.settings.get("lmstudio_url", "")).hostname
         return bool(self.log.folder and self.settings.get("monitor_log", True) and host in ("localhost", "127.0.0.1", "::1"))
 
@@ -208,9 +235,9 @@ class Monitor:
             self._keep("log", self._log_loop)
 
     async def others(self) -> bool:
-        """Whether LM Studio works for another program, as far as its log says."""
+        """Whether the model works for another program, as far as that is known."""
         if not self._reads_log():
-            return False
+            return not self.calls and self.llm is not None and await self.llm.busy()
         self._read_log(5)
         await asyncio.sleep(2.5)
         return len(self.log.active) > len(self.calls)
@@ -240,10 +267,8 @@ class Monitor:
             if waiting:
                 min(waiting, key=lambda c: abs(math.log(task.total / max(1, c.size)))).task = task
         for call in self.calls.values():
-            state = call.task.reading() if call.task and call.first is None else None
-            if state and call.notify and state != getattr(call, "told", None):
-                call.told = state
-                call.notify(state)
+            if call.task and (state := call.reading()):
+                call.hear(state)
 
     def _ended(self, task: Task) -> None:
         stopped = task.output is None
@@ -320,7 +345,7 @@ class Monitor:
             began = time.monotonic()
             try:
                 table = await asyncio.to_thread(self._reader.table)
-                own = [Program("LM Studio", table.find(names=("LM Studio.exe", "LM Studio", "llmster.exe", "llmster"), folder=str(self.home or "")))]
+                own = self._servers(table)
                 extras: dict[str, dict[str, Any]] = {}
                 for name, reading in await asyncio.gather(*(self._ask_plugin(table, *p) for p in self.plugins())):
                     own += reading["programs"]
@@ -336,6 +361,13 @@ class Monitor:
                 self.programs = None
                 return
             await asyncio.sleep(max(0.2, PROGRAMS_EVERY - (time.monotonic() - began)))
+
+    def _servers(self, table: Any) -> list[Program]:
+        """The programs for models: the one in use, and others that run."""
+        used = self.llm and self.llm.provider
+        found = [(k, Program(k.name, table.find(names=k.programs, folder=str(self.home or "") if LOG in k.features else ""))) for k in KINDS if k.programs]
+        found.sort(key=lambda f: not isinstance(used, f[0]))
+        return [p for k, p in found if p.processes or isinstance(used, k)]
 
     async def _ask_plugin(self, table: Any, id: str, name: str, measure: Callable, settings: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         """Its code can be anything, so it gets a thread of its own, and nothing waits long for it."""
@@ -381,7 +413,7 @@ class Monitor:
         at = time.monotonic()
         running = [{
             "what": c.what, "phase": c.phase, "tokens": c.tokens, "speed": c.speed(), "seconds": round(at - c.since, 1),
-            "reading": c.task.reading() if c.task and c.first is None else None,
+            "reading": c.reading(), "prompt": c.told if c.first is not None else None,
         } for c in self.calls.values()]
         # A short prompt is never matched, so what is left over is counted and not named.
         mine = {c.task.id for c in self.calls.values() if c.task}
@@ -396,6 +428,7 @@ class Monitor:
             state = "reading"
         else:
             state = "queued" if self.queued else "error" if time.time() - self._last_error < 10 else "idle"
+        tells = self._reads_log() or (self.llm is not None and self.llm.can(TIMINGS))
         speeds = [r["speed"] for r in running if r["speed"]]
         reads = [r["reading"]["speed"] for r in running if r["reading"]]
         gpus = (hardware or {}).get("gpus") or []
@@ -407,7 +440,7 @@ class Monitor:
         point = {
             "at": time.time(), "speed": sum(speeds) if speeds else 0 if state != "generating" or self.calls else None,
             # A short prompt is read before the log says anything, so its speed only comes with its end.
-            "read": sum(reads) if reads else self._just_read if self._just_read is not None else 0 if self._reads_log() else None,
+            "read": sum(reads) if reads else self._just_read if self._just_read is not None else 0 if tells else None,
             "load": [g["load"] for g in gpus], "memory": [g["memory"]["used"] if g["memory"] else None for g in gpus], "temperature": [g["temperature"] for g in gpus],
             "power": total("power"), "pcie": sum((g["pcie"]["into"] or 0) for g in gpus) if gpus else None,
             "cpu": hardware["cpu"]["load"] if hardware else None, "ram": hardware["ram"]["used"] if hardware else None,
@@ -415,7 +448,7 @@ class Monitor:
             "programs": {p["name"]: [p["vram"], p["ram"]] for p in self.programs or [] if p["known"]},
         }
         return {"state": state, "running": running, "queued": self.queued, "hardware": hardware, "models": self.models,
-                "cache": self.log.cache if self._reads_log() else None, "log": self._reads_log(), "programs": self.programs, "point": point}
+                "cache": self.log.cache if self._reads_log() else None, "log": tells, "others": self._reads_log(), "server": self.llm.about() if self.llm else None, "programs": self.programs, "point": point}
 
     async def close(self) -> None:
         if self._saving:

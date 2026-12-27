@@ -106,7 +106,7 @@ export type Message = {
   size?: LiveSize;
 };
 
-/** `exact` when LM Studio counted, which it does at the end of each step. */
+/** `exact` when the model server counted, which it does at the end of each step. */
 export type LiveSize = { tokens: number; exact: boolean; context_length: number | null; left_out: number };
 
 /** Measured in this one request, so the time left is no guess from earlier ones. */
@@ -157,10 +157,11 @@ export type Chat = {
 };
 
 export type Model = { id: string; name: string; loaded: boolean | null; context_length: number | null; vision?: boolean | null; max_context_length?: number | null;
-  /** The name to load it by, and what is loaded of it. Only from LM Studio itself. */ key?: string; instances?: { id: string; config: Record<string, unknown> }[]; size?: number | null; quantization?: string | null;
+  /** The name to load it by, and what is loaded of it. Only where models can be loaded from here. */ key?: string; instances?: { id: string; config: Record<string, unknown> }[]; size?: number | null; quantization?: string | null;
   /** How it is loaded. */ details?: { engine: string | null; architecture: string | null; size: number | null; quantization: string | null; config: Record<string, unknown> } | null };
-export type Status = { /** Of the region set in the system. */ currency?: string; connected: boolean; models: Model[]; error: string | null; loading?: { key: string; name: string; since: number } | null };
-/** What is left out is decided by LM Studio. */
+export type ModelServer = { id: string; name: string; /** What it can do, see server/providers/base.py. */ features: ("load" | "at_use" | "log" | "timings")[]; load_options: string[] };
+export type Status = { /** The program that runs the models. */ server?: ModelServer | null; /** Of the region set in the system. */ currency?: string; connected: boolean; models: Model[]; error: string | null; loading?: { key: string; name: string; since: number } | null };
+/** What is left out is decided by the model server. */
 export type LoadOptions = { context_length?: number; eval_batch_size?: number; num_experts?: number; flash_attention?: boolean; offload_kv_cache_to_gpu?: boolean };
 
 export type Settings = {
@@ -298,13 +299,13 @@ export type MonitorPoint = {
   power: number | null; pcie: number | null; cpu: number | null; ram: number | null; disk: number | null;
   /** VRAM and RAM of the programs that have a name here, such as LM Studio. */ programs?: Record<string, [number | null, number]>;
 };
-/** `known` ones are LM Studio, CalHarness and what plugins look for. The others just use graphics memory. */
+/** `known` ones are the program for models, CalHarness and what plugins look for. The others just use graphics memory. */
 export type ProgramUse = {
   name: string; known: boolean; vram: number | null; ram: number; /** Of processes. 0 when it does not run. */ count: number;
   processes: { pid: number; name: string; path: string; vram: number | null; ram: number }[]; data?: Record<string, string | number>; note?: string;
 };
 /** `what` is null for a request that did not come from CalHarness. */
-export type RunningCall = { what: string | null; phase: string; tokens: number | null; speed: number | null; seconds: number; reading: Reading | null };
+export type RunningCall = { what: string | null; phase: string; tokens: number | null; speed: number | null; seconds: number; reading: Reading | null; /** How its prompt was read, once that is over and if it was told. */ prompt?: Reading | null };
 export type RequestRow = {
   id: string; ended: number; what: string | null; model: string; status: "done" | "stopped" | "error"; prompt: number | null; reused: number | null;
   output: number | null; speed: number | null; read_speed: number | null; seconds: number | null; accepted: number | null; drafted: number | null; /** Electricity, in watt-hours. */ wh?: number | null;
@@ -313,7 +314,7 @@ export type RequestRow = {
 export type Energy = Record<string, { wh: number; requests: number; tokens: number }>;
 export type MonitorState = {
   state: "idle" | "reading" | "generating" | "queued" | "error"; running: RunningCall[]; queued: number; hardware: Hardware | null; models: Model[];
-  cache: { prompts: number; used: number; limit: number } | null; /** LM Studio's log is being read. */ log: boolean; point: MonitorPoint; programs?: ProgramUse[] | null;
+  cache: { prompts: number; used: number; limit: number } | null; /** Something tells how prompts are read: the log of LM Studio, or the answers. */ log: boolean; /** So does it for other programs. */ others?: boolean; server?: ModelServer | null; point: MonitorPoint; programs?: ProgramUse[] | null;
   history?: MonitorPoint[]; rows?: RequestRow[]; energy?: Energy;
 };
 

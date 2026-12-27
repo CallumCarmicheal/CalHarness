@@ -256,3 +256,21 @@ def test_the_header_stays_and_the_list_can_be_asked_for_again(lib, client):
     box, turn = panel.get_by_label("Search the Library").bounding_box(), panel.get_by_role("button", name="Refresh the list").bounding_box()
     assert box["x"] + box["width"] <= turn["x"] and turn["x"] + turn["width"] < panel.bounding_box()["x"] + panel.bounding_box()["width"]
     assert panel.locator(".library-top").evaluate("e => getComputedStyle(e).backgroundColor") == panel.evaluate("e => getComputedStyle(e).backgroundColor")
+
+
+def test_what_a_file_takes_of_the_context(lib, client):
+    page = lib
+    for name, size in (("long/big.md", 14_800), ("long/small.md", 370)):
+        client.call("POST", "/api/library", {"name": name, "text": "x" * size})
+    say(page, "Hello")  # Now the model in use is known, with a context of 8,192 tokens.
+    view(page, "Library")
+    panel = page.get_by_role("complementary", name="Library")
+    folder = panel.get_by_role("button", name=re.compile("^long"))
+    expect(folder).to_contain_text("2 items · ~4.1K tokens")
+    folder.click()
+    expect(panel.get_by_role("button", name=re.compile("^small"))).to_contain_text("~100 tokens")
+    big = panel.get_by_role("button", name=re.compile("^big"))
+    expect(big.locator(".much")).to_have_text("~4K tokens")  # More than a quarter of it.
+    page.screenshot(path=SHOTS / "library-tokens.png")
+    big.click()
+    expect(panel.locator(".library-facts")).to_contain_text(re.compile(r"14,800 characters · ~4K tokens, 49% of the context"))

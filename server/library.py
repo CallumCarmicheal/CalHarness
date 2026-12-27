@@ -471,8 +471,9 @@ def how_made(item: dict[str, Any]) -> str:
     return "\n".join(line for line in said if line)
 
 
-def file_made(c: Conn, folder: Path, media_dir: Path, chat_id: str, extra: dict[str, Any], about: str = "") -> None:
-    """Pictures that a plugin made go in a folder of the Library with the name of the plugin. Its prompt says what they are, so no model has to."""
+def file_made(c: Conn, folder: Path, media_dir: Path, chat_id: str, extra: dict[str, Any], prompt: str = "") -> None:
+    """Pictures that a plugin made go in a folder of the Library with the name of the plugin. A model describes them later from what it sees:
+    the prompt is what was wanted, and stays with the facts."""
     if store.get_chat(c, chat_id)["temporary"]:
         return
     with on(c, place_of(c, chat_id)):
@@ -480,8 +481,29 @@ def file_made(c: Conn, folder: Path, media_dir: Path, chat_id: str, extra: dict[
             path = media_dir / url.removeprefix("/api/media/")
             if path.is_file() and not _with_picture(c, path.name):
                 name = (_name(extra.get("label")) or "Picture") + (" (not finished)" if extra.get("partial") else "")
-                item = add(c, folder, f"{(extra.get('plugin') or 'generated').capitalize()}/{name}{path.suffix}", media=path.name, size=path.stat().st_size, about=about or name, chat_id=chat_id)
-                c.execute("UPDATE library_items SET summary_of = ?, made = ? WHERE id = ?", (item["version"], _facts(extra, about), item["id"]))
+                item = add(c, folder, f"{(extra.get('plugin') or 'generated').capitalize()}/{name}{path.suffix}", media=path.name, size=path.stat().st_size, chat_id=chat_id)
+                # One that was stopped halfway is not worth describing.
+                c.execute("UPDATE library_items SET made = ?, summary_of = ? WHERE id = ?", (_facts(extra, prompt), item["version"] if extra.get("partial") else None, item["id"]))
+
+
+def drop_prompts(c: Conn) -> None:
+    """Made pictures once had their prompt as the line about them, and so were never described. What the user wrote there stays."""
+    said: dict[str, str] = {}
+    for row in c.execute("SELECT id, chat_id, path, about, made FROM library_items WHERE made IS NOT NULL AND summary = ''").fetchall():
+        made, about = json.loads(row["made"]), row["about"]
+        name = PurePosixPath(row["path"]).stem
+        known = {_about(x) for x in (made.get("prompt"), made.get("label"), _name(made.get("label")), name, f"{_name(made.get('label'))} (not finished)", *(made.get("data") or {}).values()) if x}
+        if about and about not in known and not made.get("prompt") and row["chat_id"]:  # From before the prompt was kept. It stands in its chat.
+            if row["chat_id"] not in said:
+                parts = (p for r in c.execute("SELECT parts FROM messages WHERE chat_id = ?", (row["chat_id"],)) for p in json.loads(r["parts"]) or [])
+                said[row["chat_id"]] = _about_all(json.dumps([p.get("text") or p.get("args") or "" for p in parts], ensure_ascii=False))
+            if _about_all(json.dumps(about, ensure_ascii=False)[1:-1]) in said[row["chat_id"]]:
+                made["prompt"], known = about, {about}
+        c.execute("UPDATE library_items SET about = ?, made = ?, summary_of = CASE WHEN ? THEN summary_of END WHERE id = ?", ("" if about in known else about, json.dumps(made, ensure_ascii=False), bool(made.get("partial")), row["id"]))
+
+
+def _about_all(text: str) -> str:
+    return " ".join(text.replace("\\n", " ").replace("\\r", " ").replace("\\t", " ").split())
 
 
 def file_all_made(c: Conn, folder: Path, media_dir: Path, chat_id: str | None = None) -> None:
@@ -584,7 +606,7 @@ def search(folder: Path, items: list[dict[str, Any]], words: str, pattern: bool 
         raise Invalid(f"This pattern cannot be read: {error}") from None
     end, out, count = time.monotonic() + SECONDS, [], 0
     for item in items:
-        named, lines, places = bool(wanted.search(f"{item['path']}\n{item['about']}\n{item['summary']}\n{item['tags']}", timeout=1)), [], 0
+        named, lines, places = bool(wanted.search(f"{item['path']}\n{item['about']}\n{item['summary']}\n{item['tags']}\n{(item['made'] or {}).get('prompt') or ''}", timeout=1)), [], 0
         if item["kind"] == "text":
             try:
                 text = read(folder, item["version"]).split("\n")

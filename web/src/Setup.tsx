@@ -8,7 +8,7 @@ import type { Settings, Status } from "./types";
 import { Choice, Field } from "./ui";
 import { AccountFields, checkAccount, remember, type Account } from "./Users";
 
-const STEPS: { title: string; icon: IconName }[] = [{ title: "You", icon: "user" }, { title: "LM Studio", icon: "bolt" }, { title: "Look", icon: "palette" }, { title: "Ready", icon: "check" }];
+const STEPS: { title: string; icon: IconName }[] = [{ title: "You", icon: "user" }, { title: "Models", icon: "bolt" }, { title: "Look", icon: "palette" }, { title: "Ready", icon: "check" }];
 
 const CODE = fromAddress("setup");
 
@@ -75,14 +75,15 @@ function Server({ onNext }: { onNext: () => void }) {
   useEffect(() => { void api<Settings>("GET", "/settings").then((s) => setAddress((typed) => typed || s.lmstudio_url), () => {}); void look(); }, [look]);
   const check = () => { asked.current++; setBusy(true); api("PATCH", "/settings", { lmstudio_url: address.trim() }).then(look, (e: Error) => { setError(e.message); setBusy(false); }); };
   const loaded = state?.models.filter((m) => m.loaded) ?? [];
+  const name = (state?.server?.name ?? "the server").replace(/^The /, "the ");
   return (
     <form onSubmit={(e) => { e.preventDefault(); check(); }}>
-      <p className="hint">The models run in LM Studio. Open it, go to its Developer page and start the server there. CalHarness finds it at this address:</p>
-      <Field label="LM Studio address"><input className="code" spellCheck={false} value={address} onChange={(e) => setAddress(e.target.value)} /></Field>
+      <p className="hint">The models run in a program of their own, LM Studio or Strata. In LM Studio, start the server on the Developer page. In Strata, load a model; the address is under Serving. Any other server with the OpenAI API works too.</p>
+      <Field label="Address of the model server"><input className="code" spellCheck={false} value={address} onChange={(e) => setAddress(e.target.value)} /></Field>
       <p className={`setup-check ${busy ? "" : state?.connected && !error ? "good" : "bad"}`} role="status">
         {busy ? <span className="spinner" /> : <Icon name={state?.connected && !error ? "check" : "close"} size={15} />}
-        <span>{busy ? "Looking for LM Studio…" : error || (!state?.connected ? state?.error || "LM Studio does not answer there." : !state.models.length ? "Connected, but LM Studio has no models yet. Download one there."
-          : `Connected. ${state.models.length} model${state.models.length === 1 ? "" : "s"}${loaded.length ? `, ${loaded[0].name} is loaded` : ", and none is loaded yet"}.`)}</span>
+        <span>{busy ? "Looking for the model server…" : error || (!state?.connected ? state?.error || "Nothing answers there." : !state.models.length ? `Connected to ${name}, but it has no models yet. Get one there.`
+          : `Connected to ${name}. ${state.models.length} model${state.models.length === 1 ? "" : "s"}${loaded.length ? `, ${loaded[0].name} is loaded` : ", and none is loaded yet"}.`)}</span>
       </p>
       <footer><button type="submit" disabled={busy || !address.trim()}>Check again</button><button type="button" className="primary" onClick={onNext}>{state?.connected ? "Next" : "Do this later"}</button></footer>
     </form>

@@ -5,9 +5,9 @@ export type SectionInfo = { title: string; about: string; icon: IconName; /** Ot
 /** All groups of settings, in the order they are on the page. A group finds its icon and its second line here. */
 export const SECTIONS: Record<string, SectionInfo[]> = {
   Model: [
-    { title: "LM Studio connection", icon: "bolt", words: "url", about: "Where LM Studio runs and how to sign in to it." },
+    { title: "Model server", icon: "bolt", words: "lm studio strata connection url address openai api", about: "Where the program runs that has your models, and how to sign in to it." },
     { title: "Model and prompt", icon: "box", words: "agents.md claude.md project instructions", chat: true, chats: true, about: "Which model answers, and what it is told before the chat starts." },
-    { title: "Sampling", icon: "sliders", words: "creativity randomness", chat: true, chats: true, about: "How freely the model writes, and how much. An empty field uses the value set in LM Studio." },
+    { title: "Sampling", icon: "sliders", words: "creativity randomness", chat: true, chats: true, about: "How freely the model writes, and how much. An empty field uses the value set in the model server." },
     { title: "Long chats", icon: "layers", words: "compact shorten notes context limit", chat: true, chats: true, about: "What the model gets of a chat that grows, before its context is full." },
   ],
   Replies: [

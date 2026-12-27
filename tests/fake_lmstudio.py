@@ -197,6 +197,9 @@ async def completions(request: Request):
         full = "Tool said: " + " | ".join(text_of(m["content"]) for m in after if m["role"] == "tool")
         full += "".join(f" [saw {n} images]" for m in after if isinstance(m["content"], list) and (n := len(m["content"]) - 1))
 
+    if prompt.startswith("write out "):  # A call as text, as a server gives it that does not know the tool.
+        full = f"Tool said: {text_of(last['content'])}" if last["role"] == "tool" else prompt.removeprefix("write out ")
+
     if messages[0]["role"] == "system" and text_of(messages[0]["content"]).startswith("You decide whether a tool call"):
         said = " ".join(json.loads(text_of(messages[-1]["content"]))["messages_of_the_user"])
         if "judge slowly" in said:
@@ -265,7 +268,7 @@ async def completions(request: Request):
     elif "think bare" in prompt:
         tagged = "Bare thoughts here.\n</think>\n\n"
 
-    delay = 0.05 if "slow" in prompt or ("This chat is getting too long" in prompt and "slow notes" in json.dumps(messages)) else 0.001
+    delay = 0.05 if "slow" in prompt else 0.12 if "This chat is getting too long" in prompt and "slow notes" in json.dumps(messages) else 0.001
     limit = body.get("max_tokens") if partial is None else None
 
     state = request.app.state

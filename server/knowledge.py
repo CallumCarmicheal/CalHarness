@@ -17,7 +17,7 @@ from . import library, store, users
 from .asking import Call
 from .db import Database
 from .store import now
-from .tools import CHARS_PER_TOKEN, Tool, ToolError, ToolResult
+from .tools import CHARS_PER_TOKEN, Tool, ToolError, ToolResult, read_on
 
 Conn = sqlite3.Connection
 ID = "knowledge"
@@ -223,7 +223,7 @@ class Knowledge:
                 if not only:
                     raise ToolError(f"There is no Knowledge Base called {call.args['base']}. There are: {', '.join(b['path'] for b in mine) or 'none'}")
                 articles = {id: a for id, a in articles.items() if of(a["path"], only)}
-            return search(c, articles, query)
+            return [{**f, "base": of(f["article"]["path"], mine)["path"]} for f in search(c, articles, query)]
 
         who = users.current()
 
@@ -239,7 +239,12 @@ class Knowledge:
             return self._open(found, await asyncio.to_thread(library.read, self.folder, found["version"]), call)
         if not found:
             return ToolResult("Nothing in the Knowledge Base fits. Try other words, or answer without it and say so.")
-        return ToolResult("\n\n".join(f"{f['article']['title']} (id {f['article']['item_id']}){', section ' + f['heading'] if f['heading'] and f['heading'] != f['article']['title'] else ''}\n{f['place']}" for f in found))
+        def shown(f: dict[str, Any]) -> str:
+            article, section = f["article"], f["heading"] if f["heading"] and f["heading"] != f["article"]["title"] else None
+            return (f"Knowledge Base {f['base']}: {article['title']} (id {article['item_id']}, {article['path']})" + (f", section {section}" if section else "")
+                    + f"\n{f['place']}\n{read_on(ID, 'open', article=article['item_id'], section=section)}")
+
+        return ToolResult("\n\n".join(map(shown, found)))
 
     @staticmethod
     def _article(articles: dict[str, dict[str, Any]], wanted: Any) -> dict[str, Any]:

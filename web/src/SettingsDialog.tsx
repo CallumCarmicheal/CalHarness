@@ -96,7 +96,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   const wanted = useRef<string | null>(start);
   /** The section of the setting that was jumped to. Near the end it cannot come to the top. */
   const held = useRef<string | null>(null);
-  const [current, setCurrent] = useState<string>(start?.split("\n")[0] ?? (first === "chat" ? "Model and prompt" : "LM Studio connection"));
+  const [current, setCurrent] = useState<string>(start?.split("\n")[0] ?? (first === "chat" ? "Model and prompt" : "Model server"));
   const { admin } = useMe();
   const [scope, setScope] = useState<Place["scope"]>(first === "general" && admin && sectionInfo(start?.split("\n")[0] ?? "")?.chats ? "defaults" : first);
   const here = scope === "chat" && !!chat;
@@ -211,7 +211,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   const show = (next: Place["scope"]) => {
     wanted.current = held.current = null;
     setScope(next);
-    setCurrent(next !== "general" ? "Model and prompt" : admin ? "LM Studio connection" : "Colours and theme");
+    setCurrent(next !== "general" ? "Model and prompt" : admin ? "Model server" : "Colours and theme");
     content.current!.scrollTop = 0;
   };
 

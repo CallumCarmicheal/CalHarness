@@ -1,4 +1,5 @@
 import { flushDrafts, heldDraft, holdDraft, loadDrafts } from "./drafts";
+import { CHARS_PER_TOKEN, IMAGE_TOKENS } from "./tokens";
 import { Icon } from "./icons";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Attachments } from "./Attachments";
@@ -15,8 +16,6 @@ import { cutTags, partOf, readTag, USE, type Choice, type Made, type Use } from 
 import type { Attachment, ChatSize, MadePart } from "./types";
 import { IconButton } from "./ui";
 
-const CHARS_PER_TOKEN = 3.7;
-const IMAGE_TOKENS = 1000;
 
 function Meter({ size, draft, onDetails, onCompact }: { size: ChatSize | null; draft: number; onDetails: () => void; onCompact?: () => void }) {
   const [open, setOpen] = useState(false);

@@ -25,7 +25,7 @@ from scripts.openui_lint import extract, lint  # noqa: E402
 from server.config import DEFAULT_SETTINGS  # noqa: E402
 from server.context import Source, baseline, system_text  # noqa: E402
 from server.continuation import instruction, judge  # noqa: E402
-from server.llm import LLMError, LMStudio  # noqa: E402
+from server.llm import LLM, LLMError  # noqa: E402
 
 REPORT = ROOT / "data" / "lmstudio-check.txt"
 PARALLEL = 4  # Prompts at a time, unless --parallel says otherwise.
@@ -51,7 +51,7 @@ WEATHER = {"type": "function", "function": {
 
 class Checker:
     def __init__(self, url: str, parallel: int = PARALLEL):
-        self.url, self.llm, self.parallel = url, LMStudio(), parallel
+        self.url, self.llm, self.parallel = url, LLM(), parallel
         self.slots = asyncio.Semaphore(parallel)
         self.log: list[str] = []
         self.summary: list[str] = []
