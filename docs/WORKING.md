@@ -21,7 +21,7 @@ Python (Starlette, uvicorn, httpx2, SQLite) in `server/`, React 19 with Vite and
 - Fakes, so that no real program is needed: `tests/fake_lmstudio.py` (a message `call name {json}` makes the model call that tool, ` >> ` between steps, ` ;; ` for several at once, "slow" slows it), `fake_forge.py`, `fake_strata.py`, `fake_mcp.py`, `fake_cloudflared.py`.
 - Fixtures: `client`, `fake`, `requests`, `forge`, `page`, `browser`, `start_app`. Pictures of the page go to `test-output/`: look at them after a change to the page.
 - In browser tests `page.wait_for_function` needs a function (`"() => …"`), as the page forbids eval.
-- Look at every change to the page wide, on a phone (390 px), light and dark. How it should look and feel is in DESIGN.md: read it before any work on the page.
+- Look at every change to the page wide, on a phone (390 px), light and dark.
 - **Before anything on the page is added or changed, read DESIGN.md**: how the user wants it to look and behave, which parts are there already, and a list to check at the end. New wishes about the look go in there.
 
 ## Rules of the code that are easy to miss

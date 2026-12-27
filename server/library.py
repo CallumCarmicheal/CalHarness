@@ -596,12 +596,11 @@ def how_made(item: dict[str, Any]) -> str:
 
 def made_of(c: Conn, chat_id: str, urls: list[str]) -> dict[str, dict[str, Any]]:
     """What the Library of this chat's workspace keeps of how these pictures were made."""
-    out = {}
-    for url in urls:
-        row = c.execute("""SELECT i.made FROM library_items i JOIN library_versions v ON v.item_id = i.id WHERE v.media = ? AND i.workspace_id IN (?, ?) AND i.made IS NOT NULL""", (url.removeprefix("/api/media/"), *both(c, place_of(c, chat_id)))).fetchone()
-        if row:
-            out[url] = json.loads(row["made"])
-    return out
+    if not urls:
+        return {}
+    rows = c.execute("""SELECT v.media, i.made FROM library_items i JOIN library_versions v ON v.item_id = i.id WHERE v.media IN (SELECT value FROM json_each(?)) AND i.workspace_id IN (?, ?) AND i.made IS NOT NULL ORDER BY v.seq DESC""",
+                     (json.dumps([url.removeprefix("/api/media/") for url in urls]), *both(c, place_of(c, chat_id))))
+    return {f"/api/media/{r['media']}": json.loads(r["made"]) for r in rows}
 
 
 def file_made(c: Conn, folder: Path, media_dir: Path, chat_id: str, extra: dict[str, Any], prompt: str = "") -> None:

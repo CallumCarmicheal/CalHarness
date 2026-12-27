@@ -386,7 +386,8 @@ How it works is in ARCHITECTURE.md, "Users". Left:
 - Bad: **`grid`** (lists of changes, every combination made). It was in nearly all that went wrong, so the model does not get it, and writes each combination as an entry. The user was told. Crossing two lists can be a button at the card.
 - An `images` count to check against caught some mistakes, and made others. Not needed without `grid`.
 - With a prompt the user pastes, it sometimes chose Klein, Ultra and a negative prompt by itself. For both presets it forgot to say `preset`.
-- [ ] One more round without `grid`: `scripts/dev/try_sets.py`, which now asks the real plugin. Not tried yet. It needs the user's model server, so ask before.
+- With the real plugin (27 Dec 2026, `scripts/dev/try_sets.py`, which needs the user's model server, so ask before): 8 of 16 at first. With `from` and `sets` before `positive` in the tool, 11 were repeated and 7 came out right, mostly without copying the long prompt. One of those 7 (uneven sizes) made one picture too many in a third round. **The order of the fields matters.**
+- Still weak: a pasted prompt with two subjects in two sizes, three things combined ("a red motorbike instead" becomes both in one picture), and only some combinations. The question before shows what each picture would be. Not measured again since: a size at the top that some sets repeat is now taken as meant for those only.
 
 To build, in this order:
 - [ ] Sets for `edit_image` and its card: instructions x pictures, each from its original.
@@ -417,6 +418,16 @@ every text is read once to look for what is touched and again to be rewritten; e
 - [ ] At the end a diff of everything: accept or reject, one by one, by message or all, or ask for further edits in the panel. Those start from the state that is there and end in a new diff. Nothing counts before it is accepted, as now.
 - [ ] A rewrite that is half done from before still opens and goes on.
 
+**What the diff looks like** (the user, 27 Dec 2026: "user friendly and not too complex but it needs its utility options, because there is a ton of tool calls, and other stuff that the diff would need to show"). Today it is one flat list of every text. Simple at first sight, the rest one press away:
+- [ ] At first only three things: a line that says what happened ("77 texts changed in 24 messages, 3 failed"), the changes by message, and one main button, "Accept all" (or "Accept 71" once some are left out).
+- [ ] One entry for each message, in the order of the chat, with how many changes it has. In it the messages and replies stand open. **Tool calls, their results, thoughts and summaries are folded** to one line each, such as "14 tool calls, 31 changes", and open to a list, one by one.
+- [ ] The same change in many places is one entry: "Forge -> Comfy, 212 places", accepted or left out at once, with its places when it is opened.
+- [ ] Only the changed lines with a little around them, and "Show all of it". In JSON of tool calls the changed values with their names, not the whole object.
+- [ ] A slim bar above it for what is needed at times: search, a filter by kind (messages, thoughts, tool calls, titles) and by state (failed, left out, not looked at), next and previous change, side by side or in one, everything folded or open. What is used less is behind three dots.
+- [ ] Accept, leave out and "Differently…" at every level: all, a message, a kind, one text. Failed ones are at the top with "Try again".
+- [ ] By keyboard: next, previous, accept, leave out. What was decided is kept when the panel is closed.
+- [ ] Fast with 300,000 characters and hundreds of tool calls: what is folded is not drawn. On a phone the bar becomes one button.
+
 ### 8zk. Attachments and compaction: large files part by part (asked for on 27 Dec 2026, **the next investigation after 8zj**)
 What happened: the user pasted a JSONL file of 390,495 characters and asked to read all of it and work out the running total. The message said: attached as "Pasted text.txt" with id d90c4242ee16, "Read the necessary parts using search_items and view_item with that id, or with read_attachment."
 The model answered that it has no `read_attachment`, only `library__view_item`, and had to guess whether the id works there.
@@ -444,6 +455,33 @@ Today there are always the same few, such as "Look through my pictures" and "Dra
 - [ ] A card only shows when what it needs is there: a tool, a mount, a plugin such as Forge, a model that sees, a Knowledge Base.
 - [ ] Some for things that are planned, each marked with what it waits for, so it shows up by itself once that is built: memories (8c), web tools (8f), tasks (8m), the JavaScript tool (9).
 - [ ] A press puts the message into the box or sends it, as today.
+
+### 8zl. "Based on your recent work" on the home page (asked for on 27 Dec 2026, goes well with 8o)
+Four suggestions of what to do next, made from the user's recent chats while nothing else is going on. The four cards at the top stay as they are.
+
+- [ ] Shown as a list that looks like "Pick up where you left off" (`Welcome.tsx`, `.recent`): an icon and one line each, under the heading "Based on your recent work". A press does what a press on a card does: it starts a chat with that message.
+- [ ] Written when nothing has happened for 5 minutes, together with the summaries of the Library: the same waiting time (`library_idle`), the same rules (only a model that is loaded, never while another program uses it), and it stops at once when the user starts something, and goes on later.
+- [ ] Made from the titles, the summaries and the last messages of the newest chats, so it stays short to read. Only written again when there is something new in them.
+- [ ] Each says a concrete next step ("Add the prices to the laptop table"), not only the title of a chat again. The message behind it holds enough to start without the old chat, or the suggestion goes on in that chat: decide when building.
+- [ ] For each user and workspace by itself. Nothing from temporary chats, nor from a locked workspace.
+- [ ] One can be put away, and "Others" asks for new ones now. A switch in the settings, and a line in Tasks like the other work in the background.
+- [ ] Until there are some, the part is not there: no empty box and no placeholder.
+
+### 8zm. CalHarness in the terminal (asked for on 27 Dec 2026, investigate first)
+"An intuitive CLI version of this harness that does its best to retain all the features possible. As much 1:1 feature parity as possible."
+
+**To investigate, before anything is built:**
+- [ ] A list of every feature of the page, each marked: the same in a terminal, done in another way, or only on the page. The user sees it before building starts.
+- [ ] How it is connected. The first idea: a second face of the same server, over the same API as the page. Then chats, queue, tools, permissions, plugins and users are the same in both, a chat begun in one goes on in the other, and nothing is built twice. It starts the server if none runs. Look for what the page does by itself today and the server would have to do.
+- [ ] Which library, such as Textual or prompt_toolkit in Python, or Ink. It has to run well in Windows Terminal, and over SSH. See how Claude Code, OpenCode and Codex do it.
+- [ ] Signing in: the same users and sessions, no way around the password. Where the session is kept.
+- [ ] Pictures: drawn in terminals that can (Sixel, Kitty), otherwise the name and a key that opens it. The same for visual replies and the cards of plugins: tables and choices as text, the rest opens in the browser. Plugins may need a way to say how a block looks as text.
+
+**What it should have in any case:**
+- [ ] Replies as they are written with markdown and coloured code, thoughts and tool calls folded to one line as on the page, questions and approvals with keys, stop, queue, edit, regenerate and the versions of a reply.
+- [ ] The same `/commands`, `#` and `@` with completion, the command palette, chats and folders, workspaces, the settings, how full the context is, sub-agents and alerts.
+- [ ] The look from DESIGN.md: calm, one thing stands out, colours from the user's theme.
+- [ ] One question without the whole screen, for scripts: `calharness ask "…"`, also with text from a pipe, and the answer as text or JSON.
 
 ### 8x. A plan the user can change, and goals (asked for on 27 Dec 2026, the next thing after Strata)
 Today the model alone writes the plan (`server/plan.py`), the user only sees it (`PlanBar.tsx`), and work ends with the turn.

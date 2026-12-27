@@ -97,7 +97,7 @@ class Wish:
     answers: dict[str, Any] = field(default_factory=dict)  # What the user chose, by the id of the control.
     running: list[dict[str, Any]] = field(default_factory=list)  # What it is making right now, as in `made` but without images.
     waited: list[dict[str, Any]] = field(default_factory=list)  # After a `Reply(wait=…)`: what came of those, also what failed (`status`, `note`).
-    pictures: list[dict[str, str]] = field(default_factory=list)  # Every picture of this chat, oldest first: tag, label, url. Also those the user attached.
+    pictures: list[dict[str, Any]] = field(default_factory=list)  # Every picture of this chat, oldest first: tag, label, url. Also those the user attached. `made` is what the Library knows of how it was made, where it does: prompt, data.
 
 
 @dataclass
@@ -116,9 +116,9 @@ class Start:
 class Reply:
     """What comes of a tool call."""
 
-    text: str  # For the model. With `start`, {id} in it becomes the id of what was started.
+    text: str  # For the model. With `start`, {id} in it becomes the id of what was started. With several, {id1} is that of the first.
     show: tuple[str, str] | None = None  # (label, text) of a block that the page shows below the call, as if the model had written it.
-    start: Start | None = None
+    start: Start | list[Start] | None = None  # Several are started one after another. With the same `press` in their data they are reviewed together, see PLUGINS.md.
     wait: list[str] = field(default_factory=list)  # `id` of results in `Wish.running` to wait for. Then `tool` is called again with a new `Wish`, and its next answer counts.
     pictures: list[str] = field(default_factory=list)  # Ids of pictures of this chat that the model gets to see.
     keep: dict[str, Any] = field(default_factory=dict)  # Settings the user chose in the question. They are saved where the control "access" says: "chat" or "always". See `lasting`.
@@ -267,6 +267,8 @@ class Plugin:
                 raise PluginError("each action needs an id and a label")
             if not isinstance(a.get("review", ""), str):
                 raise PluginError("the review of an action is what to ask the model, as text")
+            if not isinstance(a.get("reviews", ""), str):
+                raise PluginError("the reviews of an action is what to ask the model about several at once, as text")
             if a.get("attach", False) not in (True, False, "reference"):
                 raise PluginError('attach of an action must be true, false or "reference"')
 
@@ -345,6 +347,13 @@ class Plugin:
         return None
 
 
+def pressed_of(data: dict[str, Any] | None) -> dict[str, Any] | None:
+    """`press` in the data of a job: {"id": …, "of": how many were started with it}. It can come from the page, so it is checked."""
+    given = (data or {}).get("press")
+    ok = isinstance(given, dict) and isinstance(given.get("id"), str) and re.fullmatch(r"[\w-]{4,40}", given["id"]) and type(given.get("of")) is int and 1 < given["of"] <= 64
+    return {"id": given["id"], "of": given["of"]} if ok else None
+
+
 def blocks_in(text: str) -> list[Block]:
     return [Block(m[2], m[3].strip("\n")) for m in FENCE.finditer(text)]
 
@@ -380,7 +389,7 @@ class PluginTools:
     def notes(self) -> str:
         return ""
 
-    def read(self, c, chat_id: str) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, str]]]:
+    def read(self, c, chat_id: str) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
         """The chat, what this plugin made in it and is making, and all its pictures."""
         chat = store.get_chat(c, chat_id)
         path, seen = store.path_to(c, chat["active_leaf_id"]), {}
@@ -390,6 +399,8 @@ class PluginTools:
             for e in m.get("extras") or []:
                 if e.get("tag") and tags.usable(e):
                     seen |= {tag: {"tag": tag, "label": e["label"], "url": url} for tag, url in zip(tags.of_images(e), e["images"], strict=True)}
+        kept = library.made_of(c, chat_id, [p["url"] for p in seen.values()])
+        seen = {tag: {**p, "made": kept[p["url"]]} if p["url"] in kept else p for tag, p in seen.items()}
         mine = [{**e, "message": m["id"]} for m in path for e in m.get("extras") or [] if e["plugin"] == self.plugin.id]
         return chat, *([e for e in mine if e["status"] == of] for of in ("done", "running")), list(seen.values())
 
@@ -421,9 +432,9 @@ class PluginTools:
                 wish.waited, wish.running = was, [e for e in wish.running if e["id"] not in ids]
             place = f"tool-{call.call_id}"  # The page names the block so too.
             text = reply.text
-            if start := reply.start:
+            for n, start in enumerate(reply.start if isinstance(reply.start, list) else [reply.start] if reply.start else [], 1):
                 begun = await self.plugins.begin_for_tool(self.plugin, start, wish.settings, call.message_id, f"{place}/{start.source}" if reply.show else "")
-                text = text.replace("{id}", f"#{begun['tag']}")
+                text = (text.replace("{id}", f"#{begun['tag']}") if n == 1 else text).replace(f"{{id{n}}}", f"#{begun['tag']}")
         except PluginError as error:
             raise ToolError(str(error)) from None
         where = (call.answers.get("access") or [""])[0]
@@ -448,7 +459,8 @@ class PluginTools:
 class Plugins:
     def __init__(self, db: Database, config: Config, publish: Any):
         self.db, self.config, self._publish = db, config, publish
-        self.review: Callable[[str, str, str, str, str], Awaitable[None]] | None = None  # Set by the app: (chat, message, result, name of the button, what to ask).
+        self.review: Callable[[str, str, list[str], str, str], Awaitable[None]] | None = None  # Set by the app: (chat, message, results, name of the button, what to ask).
+        self.presses: dict[str, int] = {}  # How many of one press were begun so far, by its id.
         self.finished: Callable[[str], Awaitable[Any]] | None = None  # Set by the app: a message of this chat may have waited for it.
         self.texts = Texts(db)  # The app puts the one here that the tools have.
         self.sources: dict[str, Any] = {}  # Set by the app: where the tools for the model are listed.
@@ -733,11 +745,15 @@ class Plugins:
                 job.saved = prepare(job)
             except Exception as error:  # `run` will meet the same problem, and says it where it belongs.
                 log.info("Plugin %s could not prepare a job: %r", plugin.id, error)
+        pressed = pressed_of(job.data)
+        if pressed:  # One that runs again is the last of them that is missing.
+            self.presses[pressed["id"]] = pressed["of"] if extra_id else self.presses.get(pressed["id"], 0) + 1
         extra = {
             "id": extra_id or store.new_id(), "plugin": plugin.id, "title": action.get("running") or plugin.name, "label": job.block.label or (job.block.text.strip()[:80] if action.get("input") else "") or action["label"],
             "status": "running", "note": "", "images": [], "data": {}, "shared": bool(action.get("review")), "started": store.now(),
             **({"named": str(job.data["id"])[:60]} if (job.data or {}).get("id") else {}),  # What its id in the chat starts with.
             **({"from": given} if given else {}),  # The pictures it is made from.
+            **({"press": pressed} if pressed else {}),  # Those with the same one were started together.
             **({"source": source} if source else {}),  # The component that asked for it.
             "again": {"action": action, "job": job.action, "blocks": [asdict(b) for b in (job.block, *job.after)], "data": job.data, "saved": job.saved},
         }
@@ -756,6 +772,17 @@ class Plugins:
         self.jobs.add(task)
         task.add_done_callback(self.jobs.discard)
         return {"extra": extra["id"], "tag": extra["tag"], "attach": action.get("attach", False)}
+
+    async def _all_of(self, message_id: str, pressed: dict[str, Any]) -> list[str]:
+        """What was made with one press, once the last of it is over. What the model has already is left out."""
+        try:
+            mine = [e for e in (await self.db.run(store.get_message, message_id))["extras"] or [] if e.get("press") == pressed]
+        except store.NotFound:
+            return []
+        if self.presses.get(pressed["id"], 0) < pressed["of"] or any(e["status"] == "running" for e in mine):
+            return []
+        self.presses.pop(pressed["id"], None)
+        return [e["id"] for e in mine if e["status"] == "done" and not e.get("attached")]
 
     def _end(self, id: str) -> None:
         if event := self.ended.pop(id, None):
@@ -795,7 +822,7 @@ class Plugins:
             images = [await asyncio.to_thread(media.save, self.config.media_dir, data, media.sniff(data) or kind) for data, kind in result.images]
             sheet = result.sheet and await asyncio.to_thread(media.save, self.config.media_dir, result.sheet[0], media.sniff(result.sheet[0]) or result.sheet[1])
             extra = {**extra, "status": "done", "title": plugin.name, "note": result.note, "images": [url for url in images if url], **({"sheet": sheet} if sheet else {}),
-                     "data": dict(result.data), "again": None, "seconds": round(time.monotonic() - started, 1)}
+                     "data": dict(result.data), "again": None, "job": {"text": job.block.text, "data": job.data}, "seconds": round(time.monotonic() - started, 1)}
         except asyncio.CancelledError:
             stopped = job.stopping.is_set()
             closing = not stopped
@@ -819,8 +846,11 @@ class Plugins:
                 await self.db.run(library.file_made, self.config.library_dir, self.config.media_dir, message["chat_id"], extra, job.block.text)
             except Exception:  # The picture is with its reply all the same.
                 log.exception("Could not put a picture in the Library")
-        if action.get("review") and extra["status"] == "done" and self.review and not job.stopping.is_set():
-            await self.review(message["chat_id"], message["id"], extra["id"], action["label"], action["review"])
+        if action.get("review") and self.review and extra.get("press") and not closing:
+            if ready := await self._all_of(message["id"], extra["press"]):
+                await self.review(message["chat_id"], message["id"], ready, action["label"], action.get("reviews") or action["review"])
+        elif action.get("review") and extra["status"] == "done" and self.review and not job.stopping.is_set():
+            await self.review(message["chat_id"], message["id"], [extra["id"]], action["label"], action["review"])
         if self.finished and not closing:
             try:
                 await self.finished(message["chat_id"])

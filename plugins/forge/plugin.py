@@ -12,6 +12,7 @@ import random
 import re
 import uuid
 from contextlib import suppress
+from dataclasses import replace as altered
 from functools import lru_cache
 from pathlib import Path, PureWindowsPath
 from typing import Any
@@ -25,10 +26,11 @@ from server.plugins import Job, Look, PluginError, Reading, Reply, Result, Start
 BUILT_IN = "Built into the checkpoint"
 NO_API = "Forge is running without its API. Start it with --api. If that is set in webui-user.bat, start that file and not webui.bat."
 PREVIEW_LIMIT = 4_000_000
-TAG = re.compile(r"<(positive|negative)\b([^>]*)>(.*?)(?:</\1\s*>|(?=<(?:positive|negative)\b)|\Z)", re.I | re.S)
+TAG = re.compile(r"<(positive|negative)\b([^>]*)>(.*?)(?:</\1\s*>|(?=<(?:positive|negative|set)\b)|\Z)", re.I | re.S)
+SET = re.compile(r"<set\b[^>]*>(.*?)(?:</set\s*>|(?=<set\b)|\Z)", re.I | re.S)
 TYPE = re.compile(r"type\s*=\s*[\"']?\s*(append|prepend|set)", re.I)
 PLACE = "{prompt}"
-PARAMETER = re.compile(r"<parameter(?:\s+name)?\s*=\s*[\"']?(id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit)[\"']?\s*>", re.I)
+PARAMETER = re.compile(r"<parameter(?:\s+name)?\s*=\s*[\"']?(id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit|set)[\"']?\s*>", re.I)
 SLIPS = re.compile(r"</parameter\s*>|</?(?:function|tool_call)\b[^>]*>", re.I)
 LISTS = {  # What the settings offer -> where Forge tells it, and under which name.
     "checkpoints": ("sd-models", "title"), "modules": ("sd-modules", "model_name"), "samplers": ("samplers", "name"),
@@ -50,7 +52,7 @@ def tidied(text: str) -> str:
 
 def parse(text: str) -> tuple[str, str | None, str]:
     """(positive, negative or None, how the negative is used). A block without tags is all positive."""
-    text = tidied(text)
+    text = SET.sub("", tidied(text))
     found = {m[1].lower(): (m[3].strip(), m[2]) for m in TAG.finditer(text)}
     if "positive" not in found:
         return TAG.sub("", text).strip(), found.get("negative", (None,))[0], "append"
@@ -67,6 +69,64 @@ def with_positive(own: str, text: str) -> str:
 def with_negative(own: str, text: str, kind: str) -> str:
     """append: after the preset's own. prepend: before it. set: instead of it."""
     return text.strip() if kind == "set" else joined(text, own) if kind == "prepend" else joined(own, text)
+
+
+# --- several pictures from one prompt ---------------------------------------
+# A set only says what differs from the prompt it belongs to, so a long prompt is written once. ui.js works it out in the same way, with the same cases in the tests.
+
+ARTICLE = re.compile(r"^(?:an?|the) +(?=\S)", re.I)
+SAYS = ("title", "positive", "negative", "add", "size", "quality", "preset")  # Texts in a set. The rest are `replace`, `seed` and `count`.
+
+
+def _place(old: str, new: str, text: str) -> str:
+    """Where it stands, as a pattern: a whole word where there is one. What is taken out goes with its comma."""
+    pattern = re.escape(old)
+    whole = (r"(?<!\w)" if re.match(r"\w", old) else "") + pattern + (r"(?!\w)" if re.search(r"\w\Z", old) else "")
+    pattern = whole if re.search(whole, text) else pattern
+    return pattern if new or re.match(r"[\s,]", old) else pattern + (r"\s*" if old.endswith(",") else r"(?:\s*,)?\s*")
+
+
+def changed(text: str, replace: dict[str, str], add: str = "") -> tuple[str, list[str]]:
+    """The prompt with other words in it, and which of the old ones it does not have. All at once, so that a new word is never replaced again.
+    With an article on both sides, “a blue car” also changes “the blue car” further down."""
+    pairs = dict(replace)
+    for old, new in replace.items():
+        if ARTICLE.match(old) and ARTICLE.match(new):
+            pairs.setdefault(ARTICLE.sub("", old), ARTICLE.sub("", new))
+    there = {old: new for old, new in pairs.items() if old in text}
+    missing = [old for old in replace if old not in there and not (ARTICLE.match(old) and ARTICLE.match(replace[old]) and ARTICLE.sub("", old) in there)]
+    if there:
+        order = sorted(there, key=len, reverse=True)
+        text = re.sub("|".join(f"({_place(old, there[old], text)})" for old in order), lambda m: there[order[m.lastindex - 1]], text)
+        if not all(there.values()):
+            text = re.sub(r"[\s,]+\Z", "", text)
+    if add.strip():
+        text = f"{text.strip()} {add.strip()}" if re.search(r"[.!?]\s*\Z", text) else joined(text, add)
+    return text, missing
+
+
+def _named_after(s: dict) -> str:
+    """A title for a set that has none: what differs in it."""
+    said = [new.strip() or f"without {old.strip()}" for old, new in s.get("replace", {}).items()]
+    said += [s[k] for k in ("add", "size", "quality", "preset") if s.get(k) and _plain(s[k]) != "preset"] + ([f"seed {s['seed']}"] if "seed" in s else [])
+    text = ", ".join(said) or ("Own prompt" if s.get("positive") else "As it is")
+    return text[:1].upper() + text[1:60].rstrip(" ,")
+
+
+def runs_of(main: dict, sets: list[dict]) -> list[dict]:
+    """Every set as a picture of its own, with all it needs: what it does not say is as in the main prompt."""
+    out, titles = [], set()
+    for s in sets:
+        run = {k: s[k] if k in s else main[k] for k in ("negative", "size", "quality", "preset", "seed", "count") if k in s or k in main}
+        run |= {k: "" for k in ("size", "quality") if _plain(run.get(k, "")) == "preset"}
+        run["positive"], run["missing"] = changed(s.get("positive") or main.get("positive", ""), s.get("replace", {}), s.get("add", ""))
+        name = title = (s.get("title") or _named_after(s))[:60]
+        n = 1
+        while title.lower() in titles:
+            title = f"{name} {(n := n + 1)}"
+        titles.add(title.lower())
+        out.append({**run, "title": title})
+    return out
 
 
 # --- types of models --------------------------------------------------------
@@ -784,8 +844,11 @@ def _said(wish: Wish, key: str) -> str:
 
 
 def _last_preset(wish: Wish) -> str:
-    """The user's default, or that of the last picture in this chat, or else the first."""
-    presets, used = wish.settings["presets"], next((e["data"].get("Preset") for e in reversed(wish.made) if e.get("data")), None)
+    """The user's default, or that of the last picture in this chat, or else the first. Of several that were made together, the first counts, as the others can be tries with another preset."""
+    presets, last = wish.settings["presets"], next((e for e in reversed(wish.made) if e.get("data")), None)
+    if last and last.get("press"):
+        last = next(e for e in wish.made if e.get("data") and (e.get("press") or {}).get("id") == last["press"]["id"])
+    used = last["data"].get("Preset") if last else None
     return (chosen(presets, wish.settings.get("default_preset"), next((p["id"] for p in presets if p.get("name") == used), None)) or {"id": ""})["id"]
 
 
@@ -795,10 +858,25 @@ AT_ONCE = {  # What happens instead, by the setting “When the model wants to m
     "Generate and review": "It starts at once, and you are asked to review the finished image. The user chose in the settings not to be asked first, so do not ask them either.",
     "Show the prompt": "The user chose in the settings to see the prompt first, with a button to start it. So nothing is made by the call itself.",
 }
-STARTS = "\n\n## Making images yourself\n\nThe user chose in the settings that `generate_image` and `edit_image` start at once, without asking them. So when they want images and you have these tools, call them, once for each image. Do not ask first, and do not show the prompts in blocks before. Write blocks when they want prompts or ideas."
+STARTS = "\n\n## Making images yourself\n\nThe user chose in the settings that `generate_image` and `edit_image` start at once, without asking them. So when they want images and you have these tools, call them: one call for each prompt, with `sets` for several images from it. Do not ask first, and do not show the prompts in blocks before. Write blocks when they want prompts or ideas."
 NEW = ("Make a new image with the user's image generator. Use this in place of a forgeui block when the user asked you to generate, make or show an image. Also for another version of one that is there, such as “Try again” or “The same, at night from above”: "
-       "give the whole prompt again with that change, and keep every other word. When a picture that is there should stay as it is but for one thing, use edit_image. "
-       f"{ASKED} Write a forgeui block instead when they want a prompt, ideas or several to choose from.")
+       "take its prompt with `from`, and say in `replace` what changes. When a picture that is there should stay as it is but for one thing, use edit_image. "
+       f"{ASKED} For several images from one prompt, use `sets` in one call. Write a forgeui block instead when they want a prompt or ideas to choose from.")
+
+SETS = """
+
+## Several images from one prompt
+
+The long prompt is written once at most, and never again to change a few words. What differs stands in sets, one for each image the user wants, no more and no fewer. For every combination, such as two subjects in two sizes, write all four.
+- With `generate_image` that is always one call. An image is there already and the user wants it again with a change, or more tries of it: `from` with its id, and no `positive`. This also holds when you give `sets`.
+- A set only says what differs. {{}} is the main prompt unchanged: only when the user wants that one too. What differs never stands at the top as well: with one size for some and the normal one for others, the size stands in those sets and not at the top.
+- `replace` takes short pieces copied exactly from the prompt, only the words that change: {{"blue racing car": "red motorbike"}}. When that makes other words untrue, replace those too, such as early morning and sunlight when it becomes night. “Without” something means "" in its place: {{"film grain": ""}}. Never “no film grain”, since the image model draws what it reads.{kinds}
+Examples:
+- “The cat and a brown dog, each as it is and in 1:1”: {{"positive": "…", "sets": [{{}}, {{"replace": {{"a white cat": "a brown dog"}}}}, {{"size": "1:1"}}, {{"replace": {{"a white cat": "a brown dog"}}, "size": "1:1"}}]}}
+- “Again with a hat, and once in winter”: {{"from": "#forge:cat-garden-1.1", "sets": [{{"replace": {{"a white cat": "a white cat with a straw hat"}}}}, {{"replace": {{"summer garden": "snowy garden"}}}}]}}{example}
+In a forgeui block each set is a line of its own after the prompt, such as `<set>{{"title": "Brown dog", "replace": {{"a white cat": "a brown dog"}}}}</set>`."""
+SETS_KINDS = "\n- Another type of model needs its own wording: that set has the `preset` and a whole `positive` of its own, and no `replace`."
+SETS_KIND = '\n- “That one with the preset {name} too”: {{"from": "#forge:cat-garden-1.1", "sets": [{{"preset": "{name}", "positive": "the whole scene again, worded for that model"}}]}}'
 
 EDITING = """
 
@@ -1021,6 +1099,8 @@ def told(prompt: str, settings: dict) -> str:
         prompt += SIZES.format(names=f" The list: {names}." if (names := _size_names(presets, settings)) else "", sizes=", as it stands behind each name" if len(named) > 1 else f", {_size_in(next(iter(presets), {}), settings)}", usual=_usual_quality(presets, settings), qualities=", ".join(labels), example=labels[-1]) + (EDIT_SIZES if able else "")
     if any(p.get("kind") in STYLE for p in presets):
         prompt += WORDING.format(models=_listed(presets, dict.fromkeys(STYLE, "see its chapter below.") if full else STYLE, OTHERS), first=f"“{chosen(presets, settings['default_preset'])['name']}”" if chosen(presets, settings["default_preset"]) in presets and settings["default_preset"] else f"that of the last picture in this chat, else “{presets[0].get('name')}”")
+    other = next((p["name"] for p in named if not _alike(p.get("kind"), named[0].get("kind"))), "")
+    prompt += SETS.format(kinds=SETS_KINDS if other else "", example=SETS_KIND.format(name=other) if other else "")
     if able:
         prompt += EDITING + ("" if full else EDIT_HOW.format(models=_listed(able, EDIT_STYLE)))
     if settings.get("direct") in ("Generate", "Generate and review"):
@@ -1059,23 +1139,25 @@ def tools(given: list[dict], settings: dict) -> list[dict]:
             if names := _size_names(mine, settings):
                 given_["size"]["description"] += " Or a name from the user's list" + (", as at generate_image." if editing else f": {names}.")
             if not editing:
+                each = given_["sets"]["items"]["properties"]
+                each |= {k: {**{x: v for x, v in given_[k].items() if x != "description"}, "description": "As at the top, for this image only"} for k in ("quality", "preset") if k in given_}
                 usual = next((p for p in mine if p["id"] == settings.get("default_preset")), mine[0] if len(mine) == 1 else None if mine else {})
                 given_["size"]["description"] += f" Without it: {_size_in(usual, settings)}, from the preset." if usual is not None else " Without it, that of the preset."
         out.append(t)
     return out
 
 
-def _wished(wish: Wish, preset: str) -> tuple[int, int] | None:
+def _wished(wish: Wish, preset: str, size: str | None = None, quality: str | None = None) -> tuple[int, int] | None:
     """The size the model asked for, with this preset."""
     s = wish.settings
     found = settled(next((p for p in s["presets"] if p["id"] == preset), {}))
-    usual, kind, lists, most, said = (found.get("width") or s["width"], found.get("height") or s["height"]), found.get("kind") or "", s.get("sizes") or [], s.get("megapixels") or MEGAPIXELS, _said(wish, "size")
-    return in_quality(_said(wish, "quality"), wished(said, usual, lists, kind, most), bool(EXACT.fullmatch(_plain(said))), usual, lists, kind, most)
+    usual, kind, lists, most, said = (found.get("width") or s["width"], found.get("height") or s["height"]), found.get("kind") or "", s.get("sizes") or [], s.get("megapixels") or MEGAPIXELS, _said(wish, "size") if size is None else size
+    return in_quality(_said(wish, "quality") if quality is None else quality, wished(said, usual, lists, kind, most), bool(EXACT.fullmatch(_plain(said))), usual, lists, kind, most)
 
 
-def _named_preset(wish: Wish, presets: list[dict]) -> str:
+def _named_preset(wish: Wish, presets: list[dict], name: str | None = None) -> str:
     """The one the model asked for by its name."""
-    if not (name := _said(wish, "preset")):
+    if not (name := _said(wish, "preset") if name is None else name):
         return ""
     if found := next((p["id"] for p in presets if name.lower() in (str(p.get("name", "")).lower(), p["id"].lower())), ""):
         return found
@@ -1098,8 +1180,9 @@ def _results(wish: Wish) -> list[tuple[dict, list[dict]]]:
 
 
 def _set_of(wish: Wish, last: dict) -> list[dict]:
-    """All pictures of one prompt or edit: one click can make several, and its button can be pressed again. They are versions of the same, so none of them is newer than the others."""
-    same = lambda e: (e.get("message"), e.get("source"), e.get("label"), [f.get("tag") for f in e.get("from") or []])  # noqa: E731
+    """All pictures of one prompt or edit: one click can make several, and its button can be pressed again. They are versions of the same, so none of them is newer than the others.
+    So are those of all sets that were started together."""
+    same = lambda e: e["press"]["id"] if e.get("press") else (e.get("message"), e.get("source"), e.get("label"), [f.get("tag") for f in e.get("from") or []])  # noqa: E731
     return [p for e, its in _results(wish) if same(e) == same(last) for p in its]
 
 
@@ -1133,6 +1216,12 @@ def _newest(running: list[dict]) -> dict:
     return max(running, key=lambda e: e.get("started") or 0)
 
 
+def _together(running: list[dict]) -> list[dict]:
+    """The newest one, with all that were started together with it."""
+    last = _newest(running)
+    return [e for e in running if e.get("press") and e["press"] == last.get("press")] or [last]
+
+
 def _run_of(name: str) -> str:
     """The run a picture is from: forge:scarf-2 for forge:scarf-2.1. While it is being made, that is the only id there is."""
     return name.replace("@", "-").partition(".")[0]
@@ -1153,7 +1242,7 @@ def _wait(wish: Wish) -> Reply:
     elif failed:
         named = list(failed)
     elif running:
-        named = [_newest(wish.running)["tag"]]
+        named = [e["tag"] for e in _together(wish.running)]
     else:
         return Reply(f"Nothing is being made. The latest is {_ids(latest)}." if (latest := _latest(wish)) else "Nothing is being made, and there is no picture in this chat yet.")
     if left := [running[n]["id"] for n in named if n in running]:
@@ -1359,8 +1448,10 @@ def ask(wish: Wish) -> Ask | None:
         return _ask_edit(wish)
     if wish.tool in ("list_presets", "read_preset_guide", "read_image_guide", "last_pictures", "wait_for_picture", "view_picture"):
         return None
+    if _by_sets(wish):
+        return _ask_sets(wish)
     if not _said(wish, "positive"):
-        raise PluginError("positive must be the whole prompt.")
+        raise PluginError(NO_PROMPT)
     size = _wished(wish, _named_preset(wish, wish.settings["presets"]) or _last_preset(wish))  # Said now when it is not possible, not after the user agreed.
     if wish.settings["direct"] in WAYS:
         return None
@@ -1370,6 +1461,266 @@ def ask(wish: Wish) -> Ask | None:
         *([Control("preset", "choice", "Preset", [{"value": p["id"], "label": p.get("name") or "Preset"} for p in presets], default=_named_preset(wish, presets) or _last_preset(wish))] if len(presets) > 1 else []),
         _again(),
     ], details=[_said(wish, "positive"), *([f"Size: {size[0]} × {size[1]}"] if size else [])], always=False)
+
+
+NO_PROMPT = "positive must be the whole prompt. Or give in from the id of a picture whose prompt to take."
+
+
+def _by_sets(wish: Wish) -> bool:
+    """Whether the call uses what came with the sets. Any other goes the way it always went."""
+    return any(wish.args.get(k) not in (None, "", [], {}) for k in ("from", "sets", "replace", "add", "seed", "count")) or not _said(wish, "positive") and bool(_same_scene(wish))
+
+
+def _clean(text: str) -> str:
+    return re.sub(r"</?(id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit|set)\b", "", text, flags=re.I).strip()
+
+
+def _fields(raw: Any, where: str) -> dict:
+    """What stands in a set, or at the top of the call. Models write numbers as text at times, and whole objects too."""
+    if isinstance(raw, str):
+        with suppress(ValueError):
+            raw = json.loads(raw)
+    if not isinstance(raw, dict):
+        raise PluginError(f"{where} must be an object that says what differs, such as {{\"replace\": {{\"blue car\": \"red bike\"}}}}, or {{}} for the main prompt as it is.")
+    out: dict = {}
+    for key, value in raw.items():
+        if value in (None, "", [], {}) or key == "id":
+            continue
+        if key in SAYS and isinstance(value, str):
+            if text := _clean(value):
+                out[key] = text
+        elif key in ("seed", "count") and re.fullmatch(r"\d{1,10}(\.0)?", str(value)) and not isinstance(value, bool):
+            number = int(float(value))
+            if number > (0 if key == "count" else -1) and number < 2**32:
+                out[key] = number
+        elif key == "replace" and isinstance(value, dict) and all(isinstance(v, str | int | float | None) for v in value.values()):
+            out[key] = {_clean(old): _clean("" if new is None else str(new)) for old, new in value.items() if _clean(old)}
+        else:
+            raise PluginError(f"{where} cannot have “{str(key)[:40]}” like that. It can have replace (an object: text in the prompt -> what stands there instead), {', '.join(SAYS)}, seed and count.")
+    return out
+
+
+def _given_sets(wish: Wish) -> list[dict]:
+    given = wish.args.get("sets")
+    if isinstance(given, str):
+        try:
+            given = json.loads(given)
+        except ValueError:
+            raise PluginError("sets must be a list of objects, one for each image.") from None
+    given = given if isinstance(given, list) else [given] if given else []
+    return [_fields(s, f"Set {n}") for n, s in enumerate(given, 1)]
+
+
+def _slug(name: str) -> str:
+    """As the app makes the name of a picture of it."""
+    return re.sub(r"[\W_]+", "-", name.lower()).strip("-")[:40].strip("-")
+
+
+def _same_scene(wish: Wish) -> str:
+    """The newest picture of the same scene that was made from a prompt."""
+    name = _slug(_said(wish, "id"))
+    return next((its[0]["tag"] for e, its in reversed(_results(wish)) if name and base_of(its[0]["tag"]) == name and "Instruction" not in (e.get("data") or {})), "")
+
+
+def _source(wish: Wish) -> dict | None:
+    """How the picture was made that the call starts from: its prompt, preset, size and seed."""
+    said = wish.args.get("from")
+    said = said[0] if isinstance(said, list) and said else said
+    name = said.strip().strip("[]\"'").lstrip("#").lower() if isinstance(said, str) else ""
+    if not name and _said(wish, "positive"):
+        return None
+    known, made = {p["tag"]: p for p in wish.pictures}, {p["tag"]: e for e, its in _results(wish) for p in its}
+    if name == "latest":
+        latest = _latest(wish)
+        if len(latest) > 1:
+            raise PluginError(f"The latest are several pictures: {_ids(latest)}. Name one of them in from. Ask the user if you do not know which.")
+        name = latest[0]["tag"] if latest else ""
+    name = name or _same_scene(wish)
+    if not name:
+        raise PluginError(NO_PROMPT)
+    if going := next((e for e in wish.running if e.get("tag") == _run_of(name)), None):
+        tag, extra = going["tag"], going  # Its prompt is known already.
+    else:
+        tag = _exact(name, known)
+        tag = tag if tag in known else next((t for t in known if t.startswith(f"{tag}.")), "")
+        if not tag:
+            raise PluginError(f"There is no picture #{name} in this chat." + (f" There are: {', '.join(f'#{t}' for t in list(known)[-12:])}." if known else " Give the whole prompt in positive."))
+        extra = made.get(tag) or {}
+    if "Instruction" in (extra.get("data") or {}) or extra.get("from"):
+        raise PluginError(f"#{tag} was made by an edit, so it has no prompt. Change it with edit_image, or start from the picture it was made from: {', '.join('#' + p['tag'] for p in extra.get('from') or [])}.")
+    again, kept = extra.get("again") or {}, known.get(tag, {}).get("made") or {}
+    job = extra.get("job") or ({"text": again["blocks"][0]["text"], "data": again.get("data")} if again.get("blocks") else {})
+    data, facts_ = job.get("data") or {}, {**(kept.get("data") or {}), **(extra.get("data") or {})}
+    text, negative, kind = parse(str(job.get("text") or "")) if job else (str(kept.get("prompt") or ""), facts_.get("Negative prompt"), "append")
+    if isinstance(data.get("negative"), str):
+        negative, kind = data["negative"], data.get("type") if data.get("type") in ("append", "prepend", "set") else "append"
+    if not text.strip():
+        raise PluginError(f"The prompt of #{tag} is not known. Give the whole prompt in positive.")
+    presets, name = wish.settings["presets"], facts_.get("Preset")
+    preset = next((p["id"] for p in presets if name and p.get("name") == name), "") or next((p["id"] for p in presets if p["id"] == data.get("preset")), "")
+    size = re.search(r"(\d{2,5})\s*[x×]\s*(\d{2,5})", str(facts_.get("Size") or f"{data.get('width')}x{data.get('height')}"))
+    seeds, number = str(facts_.get("Seeds") or "").split(", "), int(tag.partition(".")[2] or 1)
+    seed = seeds[number - 1] if len(seeds) >= number and seeds[0] else facts_.get("Seed", (((again.get("saved") or {}).get("body")) or {}).get("seed"))
+    return {"tag": tag, "positive": text.strip(), "negative": (negative or "").strip(), "type": kind, "preset": preset, "size": (int(size[1]), int(size[2])) if size else None, "seed": int(seed) if re.fullmatch(r"\d{1,10}", str(seed)) else None}
+
+
+def _preset_in(wish: Wish, id: str) -> dict:
+    return settled(next((p for p in wish.settings["presets"] if p["id"] == id), {}))
+
+
+def _size_as(wish: Wish, source: dict, preset: str, quality: str) -> str:
+    """The size of the picture it starts from, in words for this preset. Empty when it is just that of the preset."""
+    old, new = _preset_in(wish, source["preset"] or preset), _preset_in(wish, preset)
+    if not source["size"] or source["size"] == (old.get("width") or wish.settings["width"], old.get("height") or wish.settings["height"]):
+        return ""
+    # Another quality or type of model has other sizes in the same shape.
+    return ratio_of(*source["size"]) if quality or old.get("kind") != new.get("kind") else "{}x{}".format(*source["size"])
+
+
+def _alike(one: str | None, other: str | None) -> bool:
+    """Whether a prompt for one type of model does for the other. Nothing is known about a preset without a type."""
+    return not one or not other or one == other or {one, other} <= {"SD 1.5", "SDXL", "Anima"}
+
+
+class _Twice(PluginError):
+    """Two pictures of a call would be the same."""
+
+
+def _plan(wish: Wish) -> dict:
+    """As `_planned`. Models like to write the size of some sets at the top as well, and then those without one come out twice. They mean the normal one."""
+    try:
+        return _planned(wish)
+    except _Twice:
+        said = _given_sets(wish)
+        both = {k for k in ("size", "quality", "preset") if any(k in s and _plain(s[k]) == _plain(_said(wish, k)) for s in said) and any(k not in s for s in said)}
+        if not both:
+            raise
+        return _planned(altered(wish, args={k: v for k, v in wish.args.items() if k not in both}))
+
+
+def _planned(wish: Wish) -> dict:
+    """All pictures the call would make, and the block that says the same. Whatever is wrong is said here, before anything is queued."""
+    top, sets, source = _fields({k: v for k, v in wish.args.items() if k in (*SAYS, "seed", "count", "replace")}, "The call"), _given_sets(wish), _source(wish)
+    presets, picked = wish.settings["presets"], next(iter(wish.answers.get("preset") or []), "")
+    usual = picked or _named_preset(wish, presets, top.get("preset", "")) or (source or {}).get("preset") or _last_preset(wish)
+    main = {**({k: source[k] for k in ("positive", "negative") if source[k]} if source else {}), **{k: v for k, v in top.items() if k in ("positive", "negative", "size", "quality")}, "preset": usual}
+    main_kind = _preset_in(wish, source["preset"] if source and source["preset"] and "positive" not in top else usual).get("kind")
+    if source and "size" not in top and (size := _size_as(wish, source, usual, top.get("quality", ""))):
+        main["size"] = size
+    told = []
+    for s in sets or [{}]:
+        own = "positive" in s
+        s = {**{k: top[k] for k in ("count",) if k in top}, **s}
+        if not own and (replace := {**top.get("replace", {}), **s.get("replace", {})}):
+            s["replace"] = replace
+        if not own and (add := joined(top.get("add", ""), s.get("add", ""))):
+            s["add"] = add
+        if "preset" in s:
+            s["preset"] = _named_preset(wish, presets, s["preset"])
+        if source and "size" not in s and "size" not in top and (size := _size_as(wish, source, s.get("preset", usual), s.get("quality", top.get("quality", "")))) != main.get("size", ""):
+            s["size"] = size or "preset"
+        kind = _preset_in(wish, s.get("preset", usual)).get("kind")
+        if not own and not _alike(kind, main_kind) and not (picked and "preset" not in s):
+            raise PluginError(f"“{_preset_in(wish, s.get('preset', usual)).get('name')}” is for another type of model ({kind}, and the prompt is for {main_kind}), which wants other wording. " + ("Give that set a whole positive of its own, written for it, and no replace." if sets else "Give the whole prompt in positive, written for it."))
+        told.append(s)
+    # The words of a set go by what is written in the call. Its name for a preset is an id by now.
+    named = [{**s, "preset": _preset_in(wish, s["preset"]).get("name", "")} if "preset" in s else s for s in told]
+    runs = [{**r, "preset": s.get("preset", usual)} for r, s in zip(runs_of(main, named), told, strict=True)]
+    seen: set = set()
+    for run in runs:
+        if run["missing"]:
+            raise PluginError(f"“{run['missing'][0][:200]}” does not stand in the prompt, so it cannot be replaced. Copy the text exactly as it is there" + ("." if "positive" in top else f". The prompt is:\n{main.get('positive', '')}"))
+        if not run["positive"].strip():
+            raise PluginError(NO_PROMPT)
+        run["pixels"] = _wished(wish, run["preset"], run.get("size", ""), run.get("quality", ""))
+        me = (run["positive"], run.get("negative"), run["preset"], run["pixels"], run.get("seed"))
+        if me in seen:
+            raise _Twice("Two of these images would be exactly the same. {} means just as at the top, so take out of the top what differs between the images, or use \"size\": \"preset\". For several tries of one, use count.")
+        seen.add(me)
+    many_ = [run["count"] if "count" in run else int(p.get("count", 1)) * (1 if p.get("frames", 1) > 1 else int(p.get("batch", 1))) for run in runs for p in [_preset_in(wish, run["preset"])]]
+    most = int(wish.settings.get("most") or 8)
+    if sum(many_) > most and (len(runs) > 1 or "count" in runs[0]):
+        raise PluginError(f"This would be {sum(many_)} images, and the user allows {most} in one call. Do not call this again now, also not in parts. Tell them the number and ask which ones they want.")
+    # One seed for all, so that only what was asked for differs. A picture that is there already would only come out again, so more tries of it get another one.
+    seed = top.get("seed", next((e["data"]["Seed"] for e in reversed(wish.made) if isinstance((e.get("data") or {}).get("Seed"), int)), None) if wish.args.get("same_seed") is True else (source or {}).get("seed"))
+    asked = [dict(s) for s in told]
+    shared = seed if seed is not None or len(runs) < 2 else random.randrange(4294967294)
+    for run, s in zip(runs, told, strict=True):
+        again = source and "seed" not in top and (run["positive"], run.get("negative", ""), run["preset"], run["pixels"] or None) == (source["positive"], source["negative"], source["preset"], _wished(wish, run["preset"], _size_as(wish, source, run["preset"], ""), ""))
+        if "seed" in s:
+            continue
+        if again and (len(runs) == 1 or run.get("count", 1) > 1):
+            if len(runs) > 1:
+                run["seed"] = s["seed"] = random.randrange(4294967294)
+        elif shared is not None and (seed is not None or "seed" not in _preset_in(wish, run["preset"])):
+            run["seed"] = shared
+    if any(run.get("seed") == shared for run in runs) and shared is not None:
+        main["seed"] = shared
+    return {"title": _said(wish, "title")[:100] or "Image", "id": _said(wish, "id")[:60], "type": (source or {}).get("type", "append") if "negative" not in top else "append", "main": main, "sets": [{**s, "title": r["title"]} for s, r in zip(told, runs, strict=True)], "runs": runs, "asked": asked, "from": (source or {}).get("tag", ""), "many": many_}
+
+
+def _differs(s: dict) -> str:
+    """What a set changes, in a line for the user."""
+    said = [f"“{old}” becomes “{new}”" if new else f"without “{old}”" for old, new in s.get("replace", {}).items()]
+    said += [s["positive"]] if "positive" in s else []
+    said += [f"and {s['add']}"] if "add" in s else []
+    said += [f"{k.capitalize()}: {s[k]}" for k in ("size", "quality", "preset", "negative", "seed") if k in s] + ([f"{s['count']} tries"] if s.get("count", 1) > 1 else [])
+    return "; ".join(said) or "as it is above"
+
+
+def _ask_sets(wish: Wish) -> Ask | None:
+    plan = _plan(wish)
+    if wish.settings["direct"] in WAYS:
+        return None
+    runs, total, presets = plan["runs"], sum(plan["many"]), wish.settings["presets"]
+    called = [{**s, **({"preset": _preset_in(wish, s["preset"]).get("name", "")} if "preset" in s else {}), "title": r["title"]} for s, r in zip(plan["asked"], runs, strict=True)]
+    if len(runs) == 1:
+        details = [runs[0]["positive"], *([f"Size: {size[0]} × {size[1]}"] if (size := runs[0]["pixels"]) else [])]
+    else:
+        details = [plan["main"].get("positive") or runs[0]["positive"], *(f"{s['title']}: {_differs(s)}" for s in called)]
+    return Ask(f"Make {total} images “{plan['title']}”?" if total > 1 else f"Make the image “{plan['title']}”?", [
+        Control("way", "choice", "", [*(WAY if total == 1 else WAY_ALL), {"value": "show", "label": "Show me the prompt first", "hint": "With all its buttons. Nothing is generated yet."}], default="generate"),
+        *([Control("preset", "choice", "Preset", [{"value": p["id"], "label": p.get("name") or "Preset"} for p in presets], default=runs[0]["preset"])] if len(presets) > 1 and not any("preset" in s for s in plan["sets"]) else []),
+        _again(),
+    ], details=details, always=False)
+
+
+WAY_ALL = [{"value": "generate", "label": "Queue them in Forge"}, {"value": "review", "label": "Queue them, and let the model review them together"}]
+
+
+def _start_sets(wish: Wish) -> Reply:
+    plan = _plan(wish)
+    title, name, main, runs = plan["title"], plan["id"], plan["main"], plan["runs"]
+    way, alone = WAYS.get(wish.settings["direct"]) or next(iter(wish.answers.get("way") or []), "show"), len(runs) == 1
+    first = {**runs[0], "seed": runs[0].get("seed")} if alone else main
+    sets = ([{"count": runs[0]["count"]}] if runs[0].get("count", 1) > 1 else []) if alone else plan["sets"]
+    negative, kind = first.get("negative", ""), "" if plan["type"] == "append" else f' type="{plan["type"]}"'
+    block = "\n".join([*([f"<id>{name}</id>"] if name else []), f"<title>{title}</title>", f"<positive>\n{first.get('positive', '')}\n</positive>",
+                       *([f"<negative{kind}>{negative}</negative>"] if negative else []), *([f"<preset>{first['preset']}</preset>"] if first["preset"] else []),
+                       *(f"<{k}>{first[k]}</{k}>" for k in ("size", "quality") if first.get(k)), *([f"<seed>{first['seed']}</seed>"] if first.get("seed") is not None else []),
+                       *(f"<set>{json.dumps(s, ensure_ascii=False)}</set>" for s in sets)])
+    size = lambda run: _size_in(dict(zip(("width", "height"), run["pixels"], strict=True)) if run["pixels"] else _preset_in(wish, run["preset"]), wish.settings)  # noqa: E731
+    source, tries = f" The prompt is that of #{plan['from']}." if plan["from"] else "", lambda n: f", {plan['many'][n]} tries" if plan["many"][n] > 1 else ""
+    if way == "show":
+        return Reply(("The user sees the prompt with buttons to change it and to start the image." if alone else f"The user sees the prompt with its {len(runs)} sets ({', '.join(r['title'] for r in runs)}), and buttons to change them and to start them together or one by one.")
+                     + f" Nothing is generated yet. Do not write the prompt again.{source}", ("forgeui", block))
+    press, starts = {"id": uuid.uuid4().hex[:12], "of": len(runs)}, []
+    order = list(dict.fromkeys(r["preset"] for r in runs))
+    for n in sorted(range(len(runs)), key=lambda n: order.index(runs[n]["preset"])):  # Forge loads a model only once this way.
+        run = runs[n]
+        data = {"negative": run.get("negative", ""), "type": plan["type"], "preset": run["preset"], **({"id": name} if name else {}), **({"seed": run["seed"]} if run.get("seed") is not None else {}),
+                **({"width": run["pixels"][0], "height": run["pixels"][1]} if run["pixels"] else {}), **({"count": run["count"], "batch": 1} if "count" in run else {}), **({} if alone else {"press": press})}
+        label = title if alone else f"{title}, {run['title']}"
+        starts.append((n, Start(way, run["positive"], label, label, data)))
+    after = " Do not write the prompt again. Say in one short sentence what you changed or made."
+    if alone:
+        many = plan["many"][0] > 1
+        return Reply("It is queued as {id}" + tries(0) + f". Its size is {size(runs[0])}.{source} The image{'s appear' if many else ' appears'} in the chat by {'themselves' if many else 'itself'} when finished, " + ("and you are then asked to review. " if way == "review" else "for the user only. ")
+                     + f"You cannot see {'them' if many else 'it'} yet, so do not describe {'them' if many else 'it'}." + after, ("forgeui", block), starts[0][1])
+    place = {n: at for at, (n, _) in enumerate(starts, 1)}
+    listed = "\n".join(f"- {run['title']}: {{id{place[n]}}}, {size(run)}{tries(n)}" for n, run in enumerate(runs))
+    return Reply(f"They are queued:\n{listed}\n{source.strip()}{' ' if source else ''}The images appear in the chat by themselves when they are finished, " + ("and you are then asked once to review them all together. " if way == "review" else "for the user only. ")
+                 + "You cannot see them yet, so do not describe them." + after, ("forgeui", block), [start for _, start in starts])
 
 
 def write(wish: Wish) -> tuple[str, str]:
@@ -1416,9 +1767,11 @@ def _answer(wish: Wish) -> Reply:
         return other(wish)
     if wish.tool in ("edit_image", "list_presets"):
         return _edit(wish) if wish.tool == "edit_image" else _presets(wish)
+    if _by_sets(wish):
+        return _start_sets(wish)
     title, positive, negative = _said(wish, "title")[:100] or "Image", _said(wish, "positive"), _said(wish, "negative")
     if not positive:
-        raise PluginError("positive must be the whole prompt.")
+        raise PluginError(NO_PROMPT)
     way = WAYS.get(wish.settings["direct"]) or next(iter(wish.answers.get("way") or []), "show")
     preset = next(iter(wish.answers.get("preset") or []), "") or _named_preset(wish, wish.settings["presets"]) or _last_preset(wish)
     size = _wished(wish, preset)

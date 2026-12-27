@@ -1,7 +1,11 @@
 import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 // @ts-ignore
-import { aboutRuns, byScale, wished, cutRuns, changesBetween, editSize, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, parseEdit, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without, presetNamed, qualityAsked } from "../../plugins/forge/ui.js";
+import { aboutRuns, byScale, wished, cutRuns, changesBetween, editSize, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, parseEdit, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without, presetNamed, qualityAsked, changed, runsOf } from "../../plugins/forge/ui.js";
+// @ts-ignore
+import today from "../../tests/forge_today.json";
+// @ts-ignore
+import shared from "../../tests/forge_sets.json";
 
 const TAGS = "1girl, (red hair, long hair:1.2), <lora:ink:0.8>, night sky,\nmasterpiece";
 const PROSE = "A woman in a red coat, seen from behind. She waits at a tram stop at 2.5 degrees.";
@@ -145,4 +149,24 @@ test("the size the model asked for", () => {
   expect(byScale({ hires_width: 1536, hires_height: 1536 }, [1024, 1024])).toEqual({ hires_width: 0, hires_height: 0, hires_scale: 1.5 });
   expect(byScale({ hires_width: 2048 }, [1024, 1024]).hires_scale).toBe(2);
   expect(byScale({ hires_scale: 2 }, [1024, 1024])).toEqual({});
+});
+
+test("blocks from before there were sets", () => {
+  for (const block of (today as any).blocks) {
+    expect(view("forgeui", block.text)).toBe(block.view);
+    expect(parse(block.text)).toEqual(block.parsed);
+  }
+});
+
+// The same cases as in tests/test_forge_sets.py.
+test("sets", () => {
+  for (const [text, replace, add, gives, missing] of (shared as any).changed) expect(changed(text, replace, add)).toEqual({ text: gives, missing });
+  for (const { main, sets, gives } of (shared as any).runs) expect(runsOf(main, sets)).toEqual(gives);
+  const block = "<title>Car</title>\n<positive>\na blue car\n</positive>\n";
+  expect(view("forgeui", `${block}<set>{}</set>\n<set>{"replace": {"blue": "red"}}</set>`)).toContain(String.raw`"", "", "", "", "", ["{}","{\"replace\": {\"blue\": \"red\"}}"])`);
+  // One set is the same as none, and one that is still being written waits.
+  expect(view("forgeui", `${block}<set>{"replace": {"blue": "red"}, "size": "3:2"}</set>`)).toBe('root = Card([p])\np = ImagePrompt("Car", "a red car", null, [], "append", "", "", "", "3:2")');
+  expect(view("forgeui", `${block}<set>{"count": 3}</set>`)).toContain(String.raw`["{\"count\":3}"]`);
+  expect(parse(`${block}<set>{}</set><set>{"replace": {"bl`)!.sets).toEqual(["{}"]);
+  expect(parse(`${block}<set>{oops}</set>`)!.sets).toEqual(["{oops}"]);
 });

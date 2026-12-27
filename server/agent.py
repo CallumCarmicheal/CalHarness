@@ -205,6 +205,9 @@ class Agent:
             messages = store.list_messages(c, chat_id)
             tags.give(c, chat_id, messages)
             whole.tell_newer(c, chat_id, messages)
+            for message in messages:
+                for extra in message["extras"] or []:
+                    extra.pop("job", None)  # The whole prompt of each picture once more. Only the server needs it.
             return store.get_chat(c, chat_id), messages, self.queue_of(c, chat_id), undo.shown(c, chat_id, messages), memories.shown(c, chat_id)
 
         chat, messages, queue, changes, remembered = await self.db.run(read)

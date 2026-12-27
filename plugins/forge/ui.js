@@ -2,17 +2,20 @@
 
 const WORDS = /\s+/;
 
-const TAG = /<(id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit)\b([^>]*)>([\s\S]*?)(?:<\/\1\s*>|(?=<(?:id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit)\b)|$)/gi;
+const TAG = /<(id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit|set)\b([^>]*)>([\s\S]*?)(?:<\/\1\s*>|(?=<(?:id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit|set)\b)|$)/gi;
 const TYPES = { append: "after the preset's", prepend: "before the preset's", set: "instead of the preset's" };
 
 /** Some models slip into their format for tool calls: `<parameter name="positive">` or `<parameter=positive>`, with `</function>` at the end. plugin.py does the same. */
-export const tidied = (text) => text.replace(/<parameter(?:\s+name)?\s*=\s*["']?(id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit)["']?\s*>/gi, "<$1>").replace(/<\/parameter\s*>|<\/?(?:function|tool_call)\b[^>]*>|<\/?(?:parameter|function|tool_)[^>]*$/gi, "");
+export const tidied = (text) => text.replace(/<parameter(?:\s+name)?\s*=\s*["']?(id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit|set)["']?\s*>/gi, "<$1>").replace(/<\/parameter\s*>|<\/?(?:function|tool_call)\b[^>]*>|<\/?(?:parameter|function|tool_)[^>]*$/gi, "");
 
 /** What stands in a forgeui block, or null without tags. plugin.py reads it the same way. It can be cut off while it is written. */
 export function parse(written) {
   const text = tidied(written);
-  const found = {};
-  for (const [, name, more, body] of text.matchAll(TAG)) found[name.toLowerCase()] ??= { more, body: body.replace(/<\/?[a-z]*$/i, "").trim() };
+  const found = {}, sets = [];
+  for (const [whole, name, more, body] of text.matchAll(TAG)) {
+    if (name.toLowerCase() !== "set") found[name.toLowerCase()] ??= { more, body: body.replace(/<\/?[a-z]*$/i, "").trim() };
+    else if (body.trim() && (/<\/set\s*>$/i.test(whole) || readSet(body))) sets.push(body.trim()); // One that is still being written waits.
+  }
   if (!Object.keys(found).length && !/^\s*<[a-z]*$/i.test(text)) return null;
   return {
     title: found.title?.body || "Image prompt", positive: found.positive?.body ?? "", negative: found.negative?.body || null,
@@ -20,8 +23,73 @@ export function parse(written) {
     ideas: found.ideas?.body.split(/[|\n]/).map((i) => i.replace(/^[-*\s]+/, "").trim()).filter(Boolean).slice(0, 6) ?? [],
     ...(found.id?.body ? { id: found.id.body } : {}),
     // From the tool in plugin.py, which has started the image with them.
-    ...(found.preset?.body ? { preset: found.preset.body } : {}), ...(/^\d+$/.test(found.seed?.body ?? "") ? { seed: found.seed.body } : {}), ...(found.size?.body ? { size: found.size.body } : {}), ...(found.quality?.body ? { quality: found.quality.body } : {}),
+    ...(found.preset?.body ? { preset: found.preset.body } : {}), ...(/^\d+$/.test(found.seed?.body ?? "") ? { seed: found.seed.body } : {}), ...(found.size?.body ? { size: found.size.body } : {}), ...(found.quality?.body ? { quality: found.quality.body } : {}), ...(sets.length ? { sets } : {}),
   };
+}
+
+// --- several pictures from one prompt. plugin.py works it out in the same way, with the same cases in the tests ---
+
+const ARTICLE = /^(?:an?|the) +(?=\S)/i, LETTER = "[\\p{L}\\p{N}_]";
+const asPattern = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+const tidyJoin = (...texts) => texts.map((t) => t.trim().replace(/^,+|,+$/g, "").trim()).filter(Boolean).join(", ");
+
+/** What stands in one set, or null when it cannot be read. */
+export function readSet(body) {
+  let raw;
+  try { raw = JSON.parse(body); } catch { return null; }
+  if (typeof raw !== "object" || !raw || Array.isArray(raw)) return null;
+  const out = {};
+  for (const key of ["title", "positive", "negative", "add", "size", "quality", "preset"]) if (typeof raw[key] === "string" && raw[key].trim()) out[key] = raw[key].trim();
+  for (const key of ["seed", "count"]) if (/^\d{1,10}$/.test(String(raw[key] ?? "")) && Number(raw[key]) >= (key === "count" ? 1 : 0) && Number(raw[key]) < 2 ** 32) out[key] = Number(raw[key]);
+  if (typeof raw.replace === "object" && raw.replace && !Array.isArray(raw.replace)) {
+    const pairs = Object.entries(raw.replace).map(([old, to]) => [old.trim(), String(to ?? "").trim()]).filter(([old]) => old);
+    if (pairs.length) out.replace = Object.fromEntries(pairs);
+  }
+  return out;
+}
+
+/** Where a text stands: a whole word where there is one. What is taken out goes with its comma. */
+function placeOf(old, to, text) {
+  const whole = `${new RegExp(`^${LETTER}`, "u").test(old) ? `(?<!${LETTER})` : ""}${asPattern(old)}${new RegExp(`${LETTER}$`, "u").test(old) ? `(?!${LETTER})` : ""}`;
+  const pattern = new RegExp(whole, "u").test(text) ? whole : asPattern(old);
+  return to || /^[\s,]/.test(old) ? pattern : pattern + (old.endsWith(",") ? "\\s*" : "(?:\\s*,)?\\s*");
+}
+
+/** The prompt with other words in it, and which of the old ones it does not have. */
+export function changed(text, replace = {}, add = "") {
+  const pairs = new Map(Object.entries(replace)), plain = (t) => t.replace(ARTICLE, "");
+  for (const [old, to] of Object.entries(replace)) if (ARTICLE.test(old) && ARTICLE.test(to) && !pairs.has(plain(old))) pairs.set(plain(old), plain(to));
+  const there = [...pairs].filter(([old]) => text.includes(old)).sort((a, b) => b[0].length - a[0].length), has = (old) => there.some(([o]) => o === old);
+  const missing = Object.entries(replace).filter(([old, to]) => !has(old) && !(ARTICLE.test(old) && ARTICLE.test(to) && has(plain(old)))).map(([old]) => old);
+  let out = text;
+  if (there.length) {
+    out = text.replace(new RegExp(there.map(([old, to]) => `(${placeOf(old, to, text)})`).join("|"), "gu"), (...m) => there[m.slice(1, there.length + 1).findIndex((g) => g !== undefined)][1]);
+    if (there.some(([, to]) => !to)) out = out.replace(/[\s,]+$/, "");
+  }
+  if (add.trim()) out = /[.!?]\s*$/.test(out) ? `${out.trim()} ${add.trim()}` : tidyJoin(out, add);
+  return { text: out, missing };
+}
+
+function namedAfter(s) {
+  const said = [...Object.entries(s.replace ?? {}).map(([old, to]) => to.trim() || `without ${old.trim()}`), ...["add", "size", "quality", "preset"].filter((k) => s[k] && plainly(s[k]) !== "preset").map((k) => s[k]), ...(s.seed === undefined ? [] : [`seed ${s.seed}`])];
+  const text = said.join(", ") || (s.positive ? "Own prompt" : "As it is");
+  return text.slice(0, 1).toUpperCase() + text.slice(1, 60).replace(/[ ,]+$/, "");
+}
+
+/** Every set as a picture of its own, with all it needs: what it does not say is as in the main prompt. */
+export function runsOf(main, sets) {
+  const titles = new Set();
+  return sets.map((s) => {
+    const run = {};
+    for (const key of ["negative", "size", "quality", "preset", "seed", "count"]) if (s[key] !== undefined || main[key] !== undefined) run[key] = s[key] ?? main[key];
+    for (const key of ["size", "quality"]) if (plainly(run[key]) === "preset") run[key] = "";
+    const { text, missing } = changed(s.positive || main.positive || "", s.replace, s.add);
+    const name = (s.title || namedAfter(s)).slice(0, 60);
+    let title = name;
+    for (let n = 2; titles.has(title.toLowerCase()); n++) title = `${name} ${n}`;
+    titles.add(title.toLowerCase());
+    return { ...run, positive: text, missing, title };
+  });
 }
 
 /** What stands in a forgeedit block: which pictures, the first is the one to change, and what to change. */
@@ -39,8 +107,15 @@ export function view(label, text) {
     const e = parseEdit(text);
     return e && `root = Card([p])\np = ImageEdit(${[e.title, e.text, e.pictures, e.preset, ...(e.size || e.quality ? [e.size ?? "", ...(e.quality ? [e.quality] : [])] : [])].map((x) => JSON.stringify(x)).join(", ")})`;
   }
-  const p = parse(text);
-  return p && `root = Card([p])\np = ImagePrompt(${[p.title, p.positive, p.negative, p.ideas, p.type, ...(p.id || p.preset || p.seed || p.size || p.quality ? [p.id ?? "", p.preset ?? "", p.seed ?? "", ...(p.size || p.quality ? [p.size ?? ""] : []), ...(p.quality ? [p.quality] : [])] : [])].map((x) => JSON.stringify(x)).join(", ")})`;
+  let p = parse(text);
+  if (!p) return null;
+  const alone = p.sets?.length === 1 && readSet(p.sets[0]);
+  if (alone) { // One set is the same as none.
+    const { missing, title, count, seed, ...run } = runsOf(p, [alone])[0];
+    if (!missing.length) p = { ...p, ...run, ...(seed === undefined ? {} : { seed: String(seed) }), sets: count > 1 ? [JSON.stringify({ count })] : undefined };
+  }
+  if (p.sets) return `root = Card([p])\np = ImagePrompt(${[p.title, p.positive, p.negative, p.ideas, p.type, p.id ?? "", p.preset ?? "", p.seed ?? "", p.size ?? "", p.quality ?? "", p.sets].map((x) => JSON.stringify(x)).join(", ")})`;
+  return `root = Card([p])\np = ImagePrompt(${[p.title, p.positive, p.negative, p.ideas, p.type, ...(p.id || p.preset || p.seed || p.size || p.quality ? [p.id ?? "", p.preset ?? "", p.seed ?? "", ...(p.size || p.quality ? [p.size ?? ""] : []), ...(p.quality ? [p.quality] : [])] : [])].map((x) => JSON.stringify(x)).join(", ")})`;
 }
 
 const QUALITY = /^(masterpiece|(best|amazing|great|high|good|normal|low|worst|bad) quality|(very )?aesthetic|absurdres|highres|lowres|newest|recent|score_\d\w*|year \d{4}|(rating:)?(safe|general|sensitive|nsfw|questionable|explicit))$/i;
@@ -497,7 +572,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
   }
 
   /** The presets, the buttons that start Forge, and what came of it. */
-  function Start({ id, text, negative, type, title, edited, folded, wanted, firstSeed, asked, askedQuality }) {
+  function Start({ id, text, negative, type, title, edited, folded, wanted, firstSeed, asked, askedQuality, firstCount, within }) {
     const block = useBlock("forge");
     const presets = block.settings.presets ?? [];
     const [saved, setSaved] = useSaved(`${title}: preset`, null);
@@ -525,7 +600,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const choose = (label, value, set, about, options) => h("label", { title: about }, label, h("select", { "aria-label": `${label} for ${title}`, value, disabled: block.live, onChange: (e) => set(e.target.value) }, options));
     const deaf = negative && (preset?.cfg ?? block.settings.cfg) <= 1;
     const [seed, setSeed] = useSaved(`${title}: seed`, firstSeed ?? "");
-    const [count, setCount] = useSaved(`${title}: batches`, ""), [batch, setBatch] = useSaved(`${title}: batch size`, "");
+    const [count, setCount] = useSaved(`${title}: batches`, firstCount ? String(firstCount) : ""), [batch, setBatch] = useSaved(`${title}: batch size`, firstCount ? "1" : "");
     const many = (label, short, value, set, usual, most, about) => h("label", { title: about }, short, h("input", {
       type: "text", inputMode: "numeric", "aria-label": `${label} for ${title}`, placeholder: String(usual ?? 1), value, disabled: block.live,
       onChange: (e) => { const typed = Number(e.target.value.replace(/\D/g, "").slice(0, 2)); set(typed ? String(Math.min(typed, most)) : ""); },
@@ -533,12 +608,14 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const [vary, setVary] = useSaved(`${title}: variation`, ""), varies = vary === "" || Number.isNaN(Number(vary)) ? {} : { variation: Math.min(1, Number(vary)) };
     const last = block.results(title).filter((e) => e.status === "done" && e.data?.Seed !== undefined).at(-1)?.data.Seed;
     const [sent, setSent] = useState(false);
-    const go = async (action) => {
+    /** `together`: one of several that are started at once, with the seed for those that have none. */
+    const go = async (action, together = {}) => {
       setSent(true);
-      await block.run(action, { text, title, source: title, data: { ...(id ? { id } : {}), negative, type: type ?? "append", edited, preset: pick, ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies, ...(over.width ? { width, height } : {}), ...("hires" in over ? { hires: hires === "own" ? ownHires(typedHires) : hires } : {}) } });
+      await block.run(action, { text, title, source: title, data: { ...(together.press ? { press: together.press } : {}), ...(together.seed !== undefined && preset?.seed === undefined ? { seed: together.seed } : {}), ...(id ? { id } : {}), negative, type: type ?? "append", edited, preset: pick, ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies, ...(over.width ? { width, height } : {}), ...("hires" in over ? { hires: hires === "own" ? ownHires(typedHires) : hires } : {}) } });
       setSent(false);
     };
-    const made = h(Made, { key: "made", plugin: "forge", source: title, folded });
+    within?.tell({ go, preset: pick, ready: !!text.trim(), text, edited });
+    const made = !within && h(Made, { key: "made", plugin: "forge", source: title, folded });
     if (folded) return h(React.Fragment, null, made); // The same one as below, so that it notices.
     return h(React.Fragment, null,
       h("div", { className: "forge-fields" },
@@ -580,7 +657,8 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       h("footer", null,
         presets.length > 0 && h("select", { "aria-label": `Preset for ${title}`, title: "Preset", value: pick, disabled: block.live, onChange: (e) => { setSaved(e.target.value); try { localStorage.setItem(LAST, e.target.value); } catch { /* Then only here. */ } } },
           presets.map((p) => h("option", { key: p.id, value: p.id }, p.name)), h("option", { value: "" }, "No preset")),
-        h(Go, { actions: block.actions.filter((a) => !a.for), off: block.live || sent || !text.trim(), go })),
+        within ? h("button", { type: "button", disabled: block.live || sent || !text.trim(), onClick: () => void go("generate") }, "Only this one")
+          : h(Go, { actions: block.actions.filter((a) => !a.for), off: block.live || sent || !text.trim(), go })),
       noQuality && quality === "asked" && !block.live && h("p", { className: "hint", role: "status" }, `The model asked for the quality “${String(askedQuality).slice(0, 40)}”, which is not possible here, so this takes the usual one.`),
       asked && wish === undefined && !block.live && h("p", { className: "hint", role: "status" }, `The model asked for the size “${String(asked).slice(0, 40)}”, which is not possible here, so this takes that of the preset.`),
       wanted && !named && !block.live && h("p", { className: "hint", role: "status" }, `There is no preset “${String(wanted).slice(0, 80)}”, so this takes ${preset ? `“${preset.name}”` : "none"}.`),
@@ -588,7 +666,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       made);
   }
 
-  function Prompt({ props }) {
+  function Prompt({ props, within }) {
     const title = props.title || "Image prompt", written = props.positive ?? "", wroteNegative = props.negative ?? "";
     const block = useBlock("forge"), id = idOf(props);
     const [own, setOwn] = useSaved(`${title}: prompt`, null);
@@ -605,12 +683,13 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const [showOld, setShowOld] = useState(true);
     const input = useRef(null), area = useRef(null);
     const before = useMemo(() => {
+      if (within) return within.main;
       if (block.live) return null;
       const all = block.earlier("ImagePrompt").map((e) => ({ id: idOf(e.props), title: e.props.title || "Image prompt", text: e.saved[`${e.props.title || "Image prompt"}: prompt`] ?? e.props.positive ?? "" }));
       if (id) return all.find((e) => e.id === id)?.text ?? null; // A new id is a new prompt, however alike they are.
       return (all.find((e) => e.title === title && changesBetween(e.text, written)) ?? all.find((e) => changesBetween(e.text, written)))?.text ?? null;
-    }, [block.live, id, title, written]);
-    const changes = before && showOld ? changesBetween(before, text, !!id) : null;
+    }, [block.live, id, title, written, within?.main]);
+    const changes = before && showOld ? changesBetween(before, text, !!id && !within) : null;
     const left = changes ? changes.gone.flatMap((g) => newWords(g, [...changes.added]).filter((r) => r.fresh).map((r) => r.text)) : [];
     const pieces = useMemo(() => piecesOf(text), [text]);
     const piece = picked === null ? null : pieces[picked];
@@ -624,12 +703,14 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       setWishes([]);
       setWish("");
     };
-    return h("section", { className: "forge-prompt", "aria-label": title, "data-card": title },
-      h("header", null, h(IconButton, { icon: folded ? "right" : "down", size: 15, label: `${folded ? "Unfold" : "Fold"} ${title}`, "aria-expanded": !folded, onClick: () => setFolded(!folded) }), h("h4", { className: "forge-fold", onClick: () => setFolded(!folded) }, title, id && h("small", { title: "Under this name the model finds this prompt again, also much later in the chat" }, id)),
+    return h("section", { className: `forge-prompt${within ? " within" : ""}`, "aria-label": title, "data-card": title, hidden: within?.hidden },
+      h("header", null, within ? h("h4", null, within.title) : h(IconButton, { icon: folded ? "right" : "down", size: 15, label: `${folded ? "Unfold" : "Fold"} ${title}`, "aria-expanded": !folded, onClick: () => setFolded(!folded) }), !within && h("h4", { className: "forge-fold", onClick: () => setFolded(!folded) }, title, id && h("small", { title: "Under this name the model finds this prompt again, also much later in the chat" }, id)),
         !folded && edited && h(IconButton, { icon: "undo", size: 15, label: "Undo my changes", onClick: () => { setOwn(null); setOwnNegative(null); setOwnType(null); setPicked(null); } }),
         !folded && before && !writing && h(IconButton, { icon: "layers", size: 15, label: showOld ? "Hide what changed" : "Show what changed", "aria-pressed": showOld, onClick: () => setShowOld(!showOld) }),
         !folded && h(IconButton, { icon: writing ? "check" : "edit", size: 15, label: writing ? "Done" : "Edit the text", onClick: () => { setWriting(!writing); setPicked(null); } }),
+        within?.remove && h(IconButton, { icon: "trash", size: 15, label: "Take this set out", onClick: within.remove }),
         h(CopyButton, { label: "Copy the prompt", text: () => text })),
+      within?.missing.length > 0 && h("p", { className: "hint", role: "status" }, `${within.missing.map((m) => `“${m.slice(0, 80)}”`).join(" and ")} ${within.missing.length > 1 ? "do" : "does"} not stand in the prompt, so nothing was changed for it.`),
       !folded && (writing ? h("div", { className: "forge-write" },
         h("textarea", { ref: area, value: text, "aria-label": "Prompt", autoFocus: true, spellCheck: false, onChange: (e) => change(e.target.value) }),
         h("label", null, "Keep out of the image", h("textarea", { rows: 2, value: negative, spellCheck: false, onChange: (e) => setOwnNegative(e.target.value === wroteNegative ? null : e.target.value) })),
@@ -644,8 +725,8 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
             h(IconButton, { icon: "minus", size: 15, label: "Weaker", onClick: () => swap(weigh(piece.text, -0.1)) }),
             h(IconButton, { icon: "trash", size: 15, label: "Remove", onClick: () => { change(without(pieces, picked)); setPicked(null); } }),
             h(IconButton, { icon: "edit", size: 15, label: "Change to…", onClick: () => { setWish(`change “${piece.text}” to `); setPicked(null); input.current?.focus(); } })),
-          changes && (changes.added.size > 0 || left.length > 0) && h("p", { className: "forge-gone" }, h("span", null, "Since the last version: "), changes.added.size > 0 && [h("ins", { key: "new" }, "new"), left.length > 0 && ", "],
-            left.length > 0 && h("span", null, "taken out "), left.map((t, i) => [i > 0 && ", ", h("del", { key: i }, t)])))),
+          changes && (changes.added.size > 0 || left.length > 0) && h("p", { className: "forge-gone" }, h("span", null, within ? "Against the main prompt: " : "Since the last version: "), changes.added.size > 0 && [h("ins", { key: "new" }, "new"), left.length > 0 && ", "],
+            left.length > 0 && h("span", null, "taken out "), [...new Set(left)].map((t, i) => [i > 0 && ", ", h("del", { key: i }, t)])))),
       !folded && h("form", { className: "forge-refine", onSubmit: (e) => { e.preventDefault(); refine(); } },
         (props.ideas ?? []).filter((x) => typeof x === "string").map((idea) => h("button", {
           key: idea, type: "button", className: "forge-chip", "aria-pressed": wishes.includes(idea), disabled: block.live, onClick: () => setWishes(wishes.includes(idea) ? wishes.filter((w) => w !== idea) : [...wishes, idea]),
@@ -653,14 +734,63 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         h("span", { className: "forge-wish" },
           h("input", { ref: input, value: wish, "aria-label": `What to change in ${title}`, placeholder: wishes.length ? "And…" : "Change something…", disabled: block.live, onChange: (e) => setWish(e.target.value) }),
           (wishes.length > 0 || wish.trim()) && h(IconButton, { type: "submit", icon: "send", size: 15, label: "Ask" }))),
-      h(Start, { id, text, negative, type, title, edited, folded, wanted: props.preset, firstSeed: props.seed, asked: props.size, askedQuality: props.quality }));
+      h(Start, { id, text, negative, type, title, edited, folded, wanted: props.preset, firstSeed: props.seed, asked: props.size, askedQuality: props.quality, firstCount: props.count, within }));
+  }
+
+  const chanceSeed = () => Math.floor(Math.random() * 4294967294);
+
+  /** One prompt with its sets: a tab for each, buttons that start them together, and the pictures side by side. */
+  function Sets({ props, sets }) {
+    const title = props.title || "Image prompt", block = useBlock("forge"), id = idOf(props);
+    const [folded, setFolded] = useSaved(`${title}: folded`, false), [open, setOpen] = useSaved(`${title}: open`, ""), [off, setOff] = useSaved(`${title}: left out`, []), [added, setAdded] = useSaved(`${title}: added`, []);
+    const [sent, setSent] = useState(false), told = useRef({});
+    const read = [...sets.map(readSet), ...added].filter(Boolean), unread = block.live ? 0 : sets.length + added.length - read.length;
+    const main = { positive: props.positive ?? "", negative: props.negative ?? "", size: props.size ?? "", quality: props.quality ?? "", preset: props.preset ?? "", ...(props.seed ? { seed: props.seed } : {}) };
+    const runs = runsOf(main, read).map((r, n) => ({ ...r, source: `${title}, ${r.title}`, own: n >= read.length - added.length ? n - (read.length - added.length) : -1 }));
+    const at = runs.find((r) => r.title === open) ?? runs[0], ticked = runs.filter((r) => !off.includes(r.title)), last = (r) => block.results(r.source).at(-1)?.status;
+    const failed = runs.filter((r) => last(r) === "error");
+    const go = async (action, which = ticked) => {
+      const ready = which.map((r) => told.current[r.title]).filter((t) => t?.ready), order = [...new Set(ready.map((t) => t.preset))];
+      if (!ready.length) return;
+      setSent(true);
+      const together = { seed: chanceSeed(), ...(ready.length > 1 ? { press: { id: `${Date.now().toString(36)}-${chanceSeed().toString(36)}`, of: ready.length } } : {}) };
+      // Forge loads a model only once when those with the same preset follow each other.
+      for (const one of order.flatMap((preset) => ready.filter((t) => t.preset === preset))) await one.go(action, together);
+      setSent(false);
+    };
+    const copy = () => {
+      const now = told.current[at.title], { title: _, ...set } = read[runs.indexOf(at)];
+      const next = { ...set, ...(now?.edited ? { positive: now.text, replace: undefined, add: undefined } : {}), title: `${at.title.slice(0, 50)}, changed` };
+      setAdded([...added, next]);
+      setOpen(runsOf(main, [...read, next]).at(-1).title);
+    };
+    const actions = block.actions.filter((a) => !a.for).map((a, n) => (n ? a : { ...a, label: ticked.length === runs.length ? `Generate all ${runs.length}` : `Generate ${ticked.length} of ${runs.length}` }));
+    return h("section", { className: "forge-prompt forge-sets", "aria-label": title, "data-card": title },
+      h("header", null, h(IconButton, { icon: folded ? "right" : "down", size: 15, label: `${folded ? "Unfold" : "Fold"} ${title}`, "aria-expanded": !folded, onClick: () => setFolded(!folded) }),
+        h("h4", { className: "forge-fold", onClick: () => setFolded(!folded) }, title, id && h("small", { title: "Under this name the model finds this prompt again, also much later in the chat" }, id)),
+        h(CopyButton, { label: "Copy the main prompt", text: () => main.positive })),
+      !folded && h("div", { className: "forge-tabs", role: "group", "aria-label": `Sets of ${title}` },
+        runs.map((r) => h("span", { key: r.title, className: `forge-tab ${last(r) ?? ""}${r === at ? " open" : ""}` },
+          h("input", { type: "checkbox", "aria-label": `Make ${r.title} too`, title: "Whether it is made with the others", checked: !off.includes(r.title), disabled: block.live, onChange: () => setOff(off.includes(r.title) ? off.filter((t) => t !== r.title) : [...off, r.title]) }),
+          h("button", { type: "button", "aria-pressed": r === at, onClick: () => setOpen(r.title) }, r.title))),
+        !block.live && at && h(IconButton, { icon: "plus", size: 15, label: `Another set, starting from “${at.title}”`, "aria-label": "Add a set", onClick: copy })),
+      unread > 0 && h("p", { className: "hint", role: "status" }, `${unread === 1 ? "One set" : `${unread} sets`} could not be read, so ${unread === 1 ? "it is" : "they are"} left out.`),
+      runs.map((r) => h(Prompt, { key: r.title, props: { ...props, ideas: [], title: r.source, positive: r.positive, negative: r.negative, preset: r.preset, size: r.size, quality: r.quality, seed: r.seed === undefined ? "" : String(r.seed), count: r.count },
+        within: { title: r.title, main: main.positive, missing: r.missing, hidden: folded || r !== at, tell: (t) => { told.current[r.title] = t; }, ...(r.own < 0 ? {} : { remove: () => { setAdded(added.filter((_, n) => n !== r.own)); setOpen(""); } }) } })),
+      !folded && h("footer", { className: "forge-all" }, failed.length > 0 && failed.length < runs.length && h("button", { type: "button", className: "link", disabled: block.live || sent, onClick: () => void go("generate", failed) }, failed.length === 1 ? "Only the one that failed" : `Only the ${failed.length} that failed`),
+        h(Go, { actions, off: block.live || sent || !ticked.length, go })),
+      h("div", { className: "forge-side" }, runs.map((r) => h("div", { key: r.title, hidden: !block.results(r.source).length },
+        h("button", { type: "button", className: "link", onClick: () => { setFolded(false); setOpen(r.title); } }, r.title), h(Made, { plugin: "forge", source: r.source, folded })))));
   }
 
   const ImagePrompt = define({
     name: "ImagePrompt",
-    props: z.object({ title: z.string(), positive: z.string(), negative: z.string().optional(), ideas: z.array(z.string()).optional(), type: z.string().optional(), id: z.string().optional(), preset: z.string().optional(), seed: z.string().optional(), size: z.string().optional(), quality: z.string().optional() }),
+    props: z.object({ title: z.string(), positive: z.string(), negative: z.string().optional(), ideas: z.array(z.string()).optional(), type: z.string().optional(), id: z.string().optional(), preset: z.string().optional(), seed: z.string().optional(), size: z.string().optional(), quality: z.string().optional(), sets: z.array(z.string()).optional() }),
     description: "One image prompt with buttons to change it and to make the image",
-    component: Prompt,
+    component: function One({ props }) {
+      const sets = (props.sets ?? []).filter((s) => typeof s === "string"), alone = sets.length === 1 && readSet(sets[0]);
+      return sets.length > 1 || (alone && Object.keys(alone).join() !== "count") ? h(Sets, { props, sets }) : h(Prompt, { props: alone ? { ...props, count: alone.count } : props });
+    },
   });
 
   const PromptSet = define({

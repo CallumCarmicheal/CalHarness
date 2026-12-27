@@ -1654,14 +1654,14 @@ class Api:
                 await self.db.run(store.leave_unfinished, one["message"], one["id"])
         return JSONResponse({"begun": begun, "problem": problem})
 
-    async def _review(self, chat_id: str, message_id: str, extra_id: str, title: str, question: str) -> None:
-        """Lets the model look at what a plugin just made, if the chat still ends there. Otherwise it goes with the next message."""
+    async def _review(self, chat_id: str, message_id: str, extra_ids: list[str], title: str, question: str) -> None:
+        """Lets the model look at what a plugin just made, if the chat still ends there. Otherwise it goes with the next message. What was started together comes together."""
         def work(c):
             if store.get_chat(c, chat_id)["active_leaf_id"] != message_id:
                 return None
-            made = next((e for e in store.get_message(c, message_id)["extras"] or [] if e["id"] == extra_id), None)
-            about = {"message": message_id, "title": made["label"][:200], "text": title} if made else None  # The picture itself is in the message.
-            user = store.add_message(c, chat_id, message_id, "user", [*store.attach_extra(c, message_id, extra_id), {"type": "context", "text": question, "title": title, **({"about": about} if about else {})}])
+            made = [e for e in store.get_message(c, message_id)["extras"] or [] if e["id"] in extra_ids]
+            about = {"message": message_id, "title": made[0]["label"][:200] + (f" and {len(made) - 1} more" if len(made) > 1 else ""), "text": title} if made else None  # The pictures themselves are in the message.
+            user = store.add_message(c, chat_id, message_id, "user", [*(p for id in extra_ids for p in store.attach_extra(c, message_id, id)), {"type": "context", "text": question, "title": title, **({"about": about} if about else {})}])
             return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
 
         # A tool can start something that is finished before the reply that called it.

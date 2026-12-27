@@ -39,15 +39,16 @@ def lacking(client, chat):
     """A chat whose summaries were cut off before the first one was made."""
     api = client.served.app.state.api
     work = api.agent.background
-    one, work._one = work._one, None
+    one, work._one, begun = work._one, None, []
 
     async def slow(*_):
         import asyncio
+        begun.append(True)
         await asyncio.sleep(60)
 
     work._one = slow
     client.send(chat, WORK)
-    until(lambda: chat in work.tasks, "the summaries")
+    until(lambda: begun and chat in work.tasks, "the summaries")  # Only then is it written down what there is to do.
     api_call(api, lambda: work.stop(chat))
     until(lambda: chat not in work.tasks)
     work._one = one

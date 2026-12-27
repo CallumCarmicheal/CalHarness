@@ -1,0 +1,135 @@
+"""Several pictures from one prompt (sets), and that calls and blocks from before them still give the same."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from plugins.forge import plugin
+from server.plugins import PluginError
+
+from . import forge_today as today
+from .test_plugins import ANIMA, chance, finished, forge, forged, wait_part  # noqa: F401
+from .tool_helpers import tool_parts
+
+SHARED = json.loads((Path(__file__).parent / "forge_sets.json").read_text(encoding="utf-8"))
+LONG = "best quality, <lora:R:0.6>, a blue racing car on a quay, the blue racing car casts a shadow, lighthouse, early morning"
+MADE = {**today.MADE, "job": {"text": LONG, "data": {"negative": "fog", "type": "append", "preset": "x"}}}
+
+
+def call(args, made=(), direct="Generate", **more):
+    reply = plugin.tool(today.wish({"id": "tower", "title": "Tower", **args}, made, direct=direct, **more))
+    return reply, reply.start if isinstance(reply.start, list) else [reply.start] if reply.start else []
+
+
+def test_what_was_there_before_stays():
+    old, now = json.loads(today.FILE.read_text(encoding="utf-8")), today.now()
+    for was, is_ in zip(old["calls"], now["calls"], strict=True):
+        assert is_["error"].startswith(was["error"]) if "error" in was else is_ == was
+    for was, is_ in zip(old["blocks"], now["blocks"], strict=True):
+        assert is_ == {k: was[k] for k in is_}
+
+
+def test_words_are_replaced():
+    """The same cases as in web/src/forgeUi.test.ts."""
+    for text, replace, add, gives, missing in SHARED["changed"]:
+        assert plugin.changed(text, replace, add) == (gives, missing)
+    for case in SHARED["runs"]:
+        assert plugin.runs_of(case["main"], case["sets"]) == case["gives"]
+    assert plugin.parse('<positive>a car\n<set>{"add": "x"}</set>')[0] == "a car"
+
+
+def test_sets_from_a_prompt(chance):  # noqa: F811
+    reply, starts = call({"positive": LONG, "sets": [{"preset": "Klein 4B", "positive": "A car."}, {}, {"title": "Red bike", "replace": {"a blue racing car": "a red bike"}}, {"size": "3:2"}]})
+    assert [s.data["preset"] for s in starts] == ["k", "a", "a", "a"]
+    by = {s.source.split(", ")[1]: s for s in starts}
+    assert by["Red bike"].text.count("red bike") == 2 and "racing" not in by["Red bike"].text and by["Klein 4B"].text == "A car."
+    assert (by["3:2"].data["width"], by["3:2"].data["height"]) == (1520, 1040) and "width" not in by["Red bike"].data
+    assert {s.data["seed"] for s in starts} == {4242} and {s.data["press"]["of"] for s in starts} == {4} and len({s.data["press"]["id"] for s in starts}) == 1
+    assert reply.show[1].count(LONG) == 1 and reply.show[1].count("<set>") == 4 and "- Red bike: {id" in reply.text
+    # Also as text, and one set is the same as none.
+    assert len(call({"positive": LONG, "sets": '[{"add": "rain"}, {"add": "snow"}]'})[1]) == 2
+    reply, [one] = call({"positive": LONG, "sets": [{"add": "rain"}]})
+    assert one.text.endswith(", rain") and "press" not in one.data and "<set>" not in reply.show[1] and one.source == "Tower"
+
+
+def test_what_differs_at_the_top_too(chance):  # noqa: F811
+    bike = {"blue racing car": "red bike"}
+    _, starts = call({"positive": LONG, "size": "3:2", "sets": [{}, {"replace": bike}, {"size": "3:2"}, {"replace": bike, "size": "3:2"}]})
+    assert sorted(("bike" in s.text, s.data.get("width")) for s in starts if "width" in s.data) == [(False, 1520), (True, 1520)] and len(starts) == 4
+    with pytest.raises(PluginError, match="exactly the same"):
+        call({"positive": LONG, "size": "3:2", "sets": [{}, {}]})
+
+
+def test_from_a_picture(chance):  # noqa: F811
+    _, [one] = call({"from": "#forge:tower-1.1", "replace": {"early morning": "night", "lighthouse": ""}}, (MADE,))
+    assert one.text == LONG.replace("lighthouse, early morning", "night") and one.data["seed"] == 777 and one.data["preset"] == "x" and one.data["negative"] == "fog"
+    # Its id is not even needed for the same scene. More tries need another seed, or the first would be the same picture.
+    _, [one] = call({"count": 3}, (MADE,))
+    assert one.text == LONG and one.data["count"] == 3 and one.data["batch"] == 1 and "seed" not in one.data
+    _, tries = call({"sets": [{"count": 2}, {"count": 2, "replace": {"blue racing car": "bike"}}]}, (MADE,))
+    assert [t.data["seed"] for t in tries] == [4242, 777]
+    # A size of its own stays, as a shape where another quality or model is asked for.
+    wide = {**MADE, "data": {**MADE["data"], "Size": "1344 × 768"}}
+    _, [one] = call({"from": "forge:tower-1", "add": "rain"}, (wide,))
+    assert (one.data["width"], one.data["height"]) == (1344, 768)
+    _, [draft] = call({"from": "forge:tower-1", "quality": "Draft"}, (wide,))
+    assert draft.data["width"] < 1100 and draft.data["width"] > draft.data["height"] * 1.6
+    # One that is still being made, one from the Library, and one the user attached with its prompt in the file.
+    going = {**MADE, "status": "running", "images": [], "job": None, "data": {}, "again": {"blocks": [{"label": "", "text": LONG}], "data": MADE["job"]["data"], "saved": {"body": {"seed": 5}}}}
+    assert call({"from": "forge:tower-1", "add": "x"}, running=(going,))[1][0].data["seed"] == 5
+    picture = {"tag": "img:1", "label": "a", "url": "/api/media/x.png", "made": {"prompt": "a tree", "read": True, "data": {"Negative prompt": "blur", "Seed": "9", "Size": "1280x720"}}}
+    one = call({"from": "#img:1", "add": "rain"}, pictures=(picture,))[1][0]
+    assert (one.text, one.data["negative"], one.data["seed"], one.data["width"]) == ("a tree, rain", "blur", 9, 1280)
+    old = {**MADE, "job": None}
+    with pytest.raises(PluginError, match="not known"):
+        call({"from": "forge:tower-1"}, (old,))
+    with pytest.raises(PluginError, match="edit_image"):
+        call({"from": "forge:tower-1"}, ({**MADE, "data": {"Instruction": "blue"}, "from": [{"tag": "img:1"}]},))
+
+
+def test_mistakes_are_said_before_anything_is_made():
+    for args, says in (
+        ({"sets": [{}, {}]}, "exactly the same"), ({"sets": [{"replace": {"red": "x"}}]}, "“red” does not stand in the prompt"), ({"count": 9}, "This would be 9 images, and the user allows 8"),
+        ({"sets": [{}, {"preset": "Klein 4B"}]}, "another type of model"), ({"from": "forge:none-1"}, "There are: #forge:tower-1.1"), ({"sets": ["x"]}, "Set 1 must be an object"), ({"sets": [{"steps": 9}]}, "“steps”"),
+        ({"sets": [{}, {"size": "huge"}]}, "size cannot be"), ({"sets": "nonsense"}, "list of objects"),
+    ):
+        for direct in ("Ask me", "Generate"):
+            with pytest.raises(PluginError, match=says):
+                plugin.ask(today.wish({"id": "tower", "title": "T", **args}, (MADE,), direct=direct))
+    assert len(call({"count": 9}, (MADE,), most=12)[1]) == 1
+    # What the user picks in the question counts, also for a model of another type.
+    assert call({"add": "x"}, (MADE,), direct="Ask me", answers={"way": ["generate"], "preset": ["k"]})[1][0].data["preset"] == "k"
+    asked = plugin.ask(today.wish({"id": "t", "title": "T", "positive": "a car", "sets": [{}, {"replace": {"car": "bus"}}]}, direct="Ask me"))
+    assert asked.text == "Make 2 images “T”?" and asked.details == ["a car", "As it is: as it is above", "Bus: “car” becomes “bus”"]
+
+
+def test_sets_are_made_and_reviewed_once(forged, forge, requests):  # noqa: F811
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"direct": "Generate and review", "presets": [ANIMA]}})
+    chat = forged.new_chat()
+    ask = lambda name="generate_image", **args: "call plugin_forge__" + name + " " + json.dumps(args)  # noqa: E731
+    message = forged.send(chat, ask(id="car", title="Car", positive="slow blue car", sets=[{}, {"replace": {"blue car": "red bike"}}, {"replace": {"blue car": "refuse"}}]))
+    part = tool_parts(forged.message(chat, message))[0]
+    assert "- As it is: #forge:car-1, " in part["result"] and "#forge:car-3" in part["result"]
+    finished(forged, chat, 4)
+    forged.wait(chat)
+    extras = forged.message(chat, message)["extras"]
+    assert [e["status"] for e in extras] == ["done", "done", "error"] and [e["source"].split("/", 1)[1] for e in extras] == ["Car, As it is", "Car, Red bike", "Car, Refuse"]
+    assert all("job" not in e for e in extras)  # Only the server needs it.
+    sent = json.dumps(requests[-1]["messages"][-1]["content"], ensure_ascii=False)
+    assert sent.count('"image_url"') >= 2 and "compare them" in sent and len(finished(forged, chat, 4)) == 4
+    # A change needs no prompt.
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"direct": "Generate"}})
+    part = tool_parts(forged.message(chat, forged.send(chat, ask(id="car", title="Car", **{"from": "#forge:car-2.1"}, replace={"red": "green"}))))[0]
+    assert "The prompt is that of #forge:car-2.1" in part["result"] and "slow green bike" in part["data"]["show"]["text"]
+
+
+def test_all_of_one_press_are_the_latest():
+    pressed = [{**MADE, "id": str(n), "tag": f"forge:tower-{n}", "label": f"T, {n}", "source": str(n), "press": {"id": "abcd", "of": 2}, "data": {"Preset": name}} for n, name in ((1, "Drawn"), (2, "Klein 4B"))]
+    wish = today.wish({"pictures": ["latest"]}, tuple(pressed))
+    assert [p["tag"] for p in plugin._latest(wish)] == ["forge:tower-1.1", "forge:tower-2.1"]
+    assert plugin._last_preset(wish) == "a"  # Not that of the last try with another one.
+    wish.running, wish.tool, wish.args = [{**e, "status": "running", "started": 5 + n} for n, e in enumerate(pressed)], "wait_for_picture", {}
+    assert plugin.tool(wish).wait == ["1", "2"]

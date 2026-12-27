@@ -141,3 +141,24 @@
 .forge-say > span::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); }
 .forge-say textarea { width: 100%; min-height: 5.6em; max-height: 24em; line-height: 1.6; resize: none; field-sizing: content; }
 .forge-say small { color: var(--muted); font-family: var(--mono, monospace); font-size: var(--small); overflow-wrap: anywhere; }
+/* One prompt with several sets. */
+.forge-prompt[hidden], .forge-side > [hidden] { display: none; }
+.forge-prompt.within { padding: 8px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.forge-prompt.within > header { min-height: 24px; margin-left: 6px; }
+.forge-prompt.within > header h4 { margin-left: 0; font-size: inherit; }
+.forge-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 6px; }
+.forge-tab { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: var(--small); }
+.forge-tab > input { flex: none; margin: 0 0 0 9px; }
+.forge-tab > button { min-width: 0; padding: 3px 11px 3px 7px; border: 0; background: none; color: inherit; font-size: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.forge-tab:hover { background: var(--hover); }
+.forge-tab.open { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--text); }
+.forge-tab.error > button { color: var(--out); }
+.forge-prompt > .forge-all { margin: 0 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.forge-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); align-items: start; gap: 12px; margin: 0 6px; }
+.forge-side:not(:has(> :not([hidden]))) { display: none; }
+.forge-side > div { min-width: 0; }
+.forge-side > div > .link { max-width: 100%; font-size: var(--small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.forge-side .fold-pictures[aria-expanded="true"] { display: none; }
+/* A column is often narrower than a picture of the chat's height, which would leave bands above and below. */
+.forge-side .extra .tool-images img { height: auto; max-height: var(--tall); }
+.forge-prompt.within > .forge-gone { margin: 0 6px; }

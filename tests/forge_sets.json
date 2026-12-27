@@ -1,0 +1,26 @@
+{"changed": [
+  ["a blue car, the blue car waits", {"a blue car": "an orange bike"}, "", "an orange bike, the orange bike waits", []],
+  ["a blue car, the blue car waits", {"blue car": "red bike"}, "rain", "a red bike, the red bike waits, rain", []],
+  ["a cat, catalogue, 猫", {"cat": "dog"}, "", "a dog, catalogue, 猫", []],
+  ["categories", {"cat": "dog"}, "", "dogegories", []],
+  ["quay, distant lighthouse, crane", {"distant lighthouse": ""}, "", "quay, crane", []],
+  ["quay, crane, lighthouse", {"lighthouse": "", "crane": ""}, "", "quay", []],
+  ["grading, film grain, contrast", {", film grain": ""}, "", "grading, contrast", []],
+  ["grading, film grain, contrast", {"film grain,": ""}, "", "grading, contrast", []],
+  ["red and blue", {"red": "blue", "blue": "red"}, "", "blue and red", []],
+  ["<lora:Skin V3:0.6>, (photo \\(medium\\):1.8)", {"<lora:Skin V3:0.6>": "<lora:Skin V3:1.0>", "(photo \\(medium\\):1.8)": "photo $1 \\1"}, "", "<lora:Skin V3:1.0>, photo $1 \\1", []],
+  ["A car waits.", {"tram": "bus"}, "It rains.", "A car waits. It rains.", ["tram"]],
+  ["the blue car", {"a blue car": "a red car"}, "", "the red car", []],
+  ["été, l'été", {"été": "hiver"}, "", "hiver, l'hiver", []]
+],
+"runs": [
+  {"main": {"positive": "a blue car, day", "size": "3:2", "preset": "Drawn", "seed": 7},
+   "sets": [{}, {"replace": {"blue car": "red bike"}}, {"replace": {"day": ""}, "size": "preset"}, {"title": "Red bike", "add": "rain", "seed": 8, "count": 2}, {"preset": "Klein", "positive": "A car stands there."}, {"quality": "Draft", "size": "16:9"}],
+   "gives": [
+    {"positive": "a blue car, day", "size": "3:2", "preset": "Drawn", "seed": 7, "missing": [], "title": "As it is"},
+    {"positive": "a red bike, day", "size": "3:2", "preset": "Drawn", "seed": 7, "missing": [], "title": "Red bike"},
+    {"positive": "a blue car", "size": "", "preset": "Drawn", "seed": 7, "missing": [], "title": "Without day"},
+    {"positive": "a blue car, day, rain", "size": "3:2", "preset": "Drawn", "seed": 8, "count": 2, "missing": [], "title": "Red bike 2"},
+    {"positive": "A car stands there.", "size": "3:2", "preset": "Klein", "seed": 7, "missing": [], "title": "Klein"},
+    {"positive": "a blue car, day", "size": "16:9", "quality": "Draft", "preset": "Drawn", "seed": 7, "missing": [], "title": "16:9, Draft"}]}
+]}
