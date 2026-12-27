@@ -823,6 +823,11 @@ in context.py, when visual replies are on Auto and "Live HTML and SVG" is on.
 - **Where it is kept**: in the table of settings under `own_texts`, never in the files of the plugin. Each has the original it was written for (`base`), and up to ten earlier versions.
 - **When the original changes** (more than spaces): the bell and the settings say so. `merged` puts both together when they changed different lines. Else "Merge in a chat" writes a request into the message box of a new chat. Models often put its answer in a fence that is too short for the code blocks inside: `splitReply` counts those and gives it one that holds.
   The code block of the reply has the label `own-text:<source>:<key>`, and its button puts the text into the window, where only saving makes it count.
+- **The chat beside them** (`server/text_desk.py`, `DeskChat` in `OwnTexts.tsx`): an ordinary temporary chat with a desk (`Agent.desks`, in memory), and so with tools of its own (`request.own`): list, read, find and replace, write, back to
+  the original. They change only drafts on the desk, so they need no permission, and nothing counts until the user saves. The page sends its drafts before a message and after typing (`POST /api/texts/{source}/desk?chat=`), and gets them
+  after each call and at the end. Meanwhile the left side cannot be changed. "Take back what the model did" returns to the drafts from before the last message.
+  This chat has no other tools, visual replies or plugin prompts, so that the model does not follow the texts it works on. Find and replace keeps to whole words and the same letters unless told otherwise, and says what it left:
+  labels such as `forgeui` are read by the plugin.
 
 ## The prompt of a picture
 

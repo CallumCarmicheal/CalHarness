@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import attachments, context, knowledge, library, media, memories, plan, project, store, tags, undo, users, whole, workspaces
+from . import attachments, context, knowledge, library, media, memories, plan, project, store, tags, text_desk, undo, users, whole, workspaces
 from .background import Background
 from .asking import BadAnswer, Call, checked, lasted, limit_for
 from .compaction import ROUNDS, Compactor, Earlier, Failed, files, latest, note, numbered, pin_parts
@@ -185,6 +185,7 @@ class Agent:
         self.plugin_prompts = lambda chat, visual: ""  # Set by the app.
         self.queue_of: Callable[..., list[dict[str, Any]]] = lambda c, chat_id: []  # Also set by the app, as is the next one.
         self.goals: Any = None  # Set by the app, see goals.py.
+        self.desks = text_desk.Desks()
         self.after_reply: Callable[[str, str], Awaitable[bool]] | None = None
         self.models: dict[str, dict[str, Any]] = {}  # Last known, by id.
         self.models_of = ""  # The address they are from.
@@ -438,6 +439,7 @@ class Agent:
         own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"], gives, lambda id: self._whole_text(id, chat["id"]))} if covered or gives else {}
         if self.goals and chat["goal"]:  # Also when it is over, so that the prompt stays as it is until the user clears it.
             own[self.goals.id] = self.goals
+        own |= self.desks.tools(chat["id"])
         toolbox, known = await self.toolbox(settings, chat, model, own), await self.model(settings, model)
         articles = await self._articles(chat)
         sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"), model, project.section(await self.project_of(settings, chat, path, known.get("context_length"))), whole.section(articles))), toolbox.definitions()

@@ -25,10 +25,10 @@ def test_own_words_and_a_new_original(page, client, tmp_path):
     # What is not saved is there again.
     box.get_by_role("button", name="Close").click()
     page.get_by_role("button", name="What the model is told…").click()
-    expect(box.get_by_text("Not saved")).to_be_visible()
+    expect(box.get_by_text("Not saved", exact=True)).to_be_visible()
     box.get_by_role("button", name="What it tells the model").click()
-    box.get_by_role("button", name="Save").click()
-    expect(box.get_by_role("button", name="Save")).to_be_disabled()
+    box.get_by_role("button", name="Save", exact=True).click()
+    expect(box.get_by_role("button", name="Save", exact=True)).to_be_disabled()
     page.screenshot(path=SHOTS / "own-texts.png")
     assert rows(client)["prompt"]["result"] == "Be brief.\nUse MY lamp.\nSay please."
     # The original changes at the same place.
@@ -54,7 +54,7 @@ def test_own_words_and_a_new_original(page, client, tmp_path):
     expect(field).to_have_value("Be brief.\nUse no lamp but MINE.")
     page.screenshot(path=SHOTS / "own-texts-draft.png")
     assert "MY lamp" in rows(client)["prompt"]["result"]
-    box.get_by_role("button", name="Save").click()
+    box.get_by_role("button", name="Save", exact=True).click()
     expect(news).to_have_count(0)
     box.get_by_role("button", name="Close").click()
     expect(page.get_by_role("button", name="Nothing waits for you")).to_be_visible()
@@ -70,6 +70,6 @@ def test_merging_without_a_clash(page, client, tmp_path):
     page.get_by_role("button", name="Lamps has new texts").click()
     box = page.get_by_role("dialog", name="What Lamps tells the model")
     box.get_by_role("button", name="Merge", exact=True).click()
-    box.get_by_role("button", name="Save").click()
+    box.get_by_role("button", name="Save", exact=True).click()
     expect(box.get_by_role("region", name="The original has changed")).to_have_count(0)
     assert rows(client)["prompt"]["result"] == "Always.\nBe brief.\nUse MY lamp.\nSay please."

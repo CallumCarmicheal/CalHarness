@@ -33,7 +33,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, certificate, chat_tools, context, goals, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, transfer, undo, users, variables, whole, workspaces
+from . import attachments, certificate, chat_tools, context, goals, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, users, variables, whole, workspaces
 from .agent import Agent, Busy
 from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config
 from .db import Database, unsaved
@@ -514,6 +514,7 @@ class Api:
         async with self.agent.locks[chat_id]:
             await self.agent.stop(chat_id)
             await self.agent.background.give_up(chat_id)
+            self.agent.desks.of.pop(chat_id, None)
             async with self.tidy(chat_id, leaves_nothing=gone):
                 await self.db.run(store.delete_chat, chat_id)
         await self.links.sweep()
@@ -1489,6 +1490,34 @@ class Api:
             await self.sources.texts.save(id, key, originals.get(key), body.get("how"), body.get("text"))
         return await self.own_texts(request)
 
+    async def text_desk(self, request: Request) -> Response:
+        """The chat beside these texts. POST says what the window has now, before the model goes on with it. Both answer with the drafts as they are."""
+        id, name, kind, originals = self._teller(request)
+        if request.method == "GET":
+            desk = self.agent.desks.of.get(request.query_params.get("chat") or "")
+            if not desk or desk.source != id:
+                raise store.NotFound("There is no such chat any more")
+            return JSONResponse({"drafts": desk.drafts})
+        body, who, chat_id = await body_of(request), users.current(), request.query_params.get("chat")
+        if not chat_id:
+            raise HTTPException(400, "chat is required")
+        try:
+            drafts = text_desk.drafts_of(body.get("drafts"), originals)
+        except ValueError:
+            raise HTTPException(400, "drafts has how and text for each key") from None
+        await self.db.run(lambda c: users.Access(c, who).need("chat", chat_id, users.FULL))
+        async with self.agent.locks[chat_id]:
+            self.agent.ensure_idle(chat_id)
+            if not await self.db.is_unsaved(chat_id):
+                raise store.Invalid("Only a temporary chat can work on these texts")
+            if chat_id not in self.agent.desks.of:
+                quiet = {"servers": [], "ui_mode": "off", "system_prompt": text_desk.PROMPT.format(kind="plugin" if kind == "plugin" else "MCP server", name=name),
+                         "overrides": {"suggestions": False, "project_notes": False, "plugins": {p: {"enabled": False} for p in self.plugins.all}}}
+                await self.db.run(store.update_chat, chat_id, quiet)
+            saved = {k: {"how": own["how"], "text": own["text"]} for k, own in self.sources.texts.own.get(id, {}).items() if own["how"]}
+            self.agent.desks.of[chat_id] = text_desk.Desk(id, name, originals, saved, drafts)
+        return JSONResponse({"drafts": drafts})
+
     async def compare_text(self, request: Request) -> Response:
         """How a text that is not saved yet differs from the original."""
         id, _, _, originals = self._teller(request)
@@ -1838,7 +1867,7 @@ class Api:
             Route("/api/queue/{id}/send", self.send_queued, methods=["POST"]),
             Route("/api/monitor/events", self.monitor_events),
             Route("/api/plugins", self._plugins),
-            Route("/api/texts", self.changed_texts), Route("/api/texts/{source}", self.own_texts), Route("/api/texts/{source}", self.save_text, methods=["PUT"]), Route("/api/texts/{source}", self.compare_text, methods=["POST"]),
+            Route("/api/texts/{source}/desk", self.text_desk, methods=["GET", "POST"]), Route("/api/texts", self.changed_texts), Route("/api/texts/{source}", self.own_texts), Route("/api/texts/{source}", self.save_text, methods=["PUT"]), Route("/api/texts/{source}", self.compare_text, methods=["POST"]),
             Route("/api/plugins/reload", self.reload_plugins, methods=["POST"]),
             Route("/api/plugins/{id}", self.change_plugin, methods=["PATCH"]),
             Route("/api/plugins/{id}/ui/{file}", self.plugin_file),

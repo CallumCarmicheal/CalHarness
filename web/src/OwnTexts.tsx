@@ -3,34 +3,42 @@ import { api } from "./api";
 import { Diff } from "./Diff";
 import { mergeRequest, nameOf, type How, type OwnText, type OwnTextsOf, type Wanted } from "./telling";
 import { Icon } from "./icons";
+import { AsideView } from "./AsideView";
+import type { Appearance } from "./appearance";
+import type { MessageActions } from "./MessageView";
+import { ModelPicker } from "./ModelPicker";
+import type { Chat, Model, Plugin } from "./types";
+import type { ChatState } from "./useChat";
 import { Choice, Dialog } from "./ui";
 
 const HOW: Record<How, string> = { "": "As it is", before: "Something before", after: "Something after", replace: "My own text" };
 const MARK: Record<How, string> = { "": "", before: "Something before", after: "Something after", replace: "Replaced" };
-/** What was typed and not saved. It is here again when the window is, until the page is loaded anew. */
-const unsaved = new Map<string, { how: How; text: string }>();
+type Draft = { how: How; text: string };
+type Drafts = Record<string, Draft>;
+/** What was typed and not saved, by source. It is here again when the window is, until the page is loaded anew. */
+const unsaved = new Map<string, Drafts>();
+/** The chat beside the texts of each source. */
+const chats = new Map<string, string>();
+const same = (a: Draft, b: Draft) => a.how === b.how && (a.how === "" || a.text === b.text);
 
-function One({ of, text: t, start, onSaved, onMerge }: { of: OwnTextsOf; text: OwnText; start?: string; onSaved: (all: OwnTextsOf) => void; onMerge: (request: string) => void }) {
-  const place = `${of.source} ${t.key}`;
-  const [draft, setDraft] = useState(() => (start !== undefined ? { how: "replace" as How, text: start } : unsaved.get(place) ?? { how: t.how, text: t.text }));
+function One({ of, text: t, draft, setDraft, onSaved, onMerge }: { of: OwnTextsOf; text: OwnText; draft: Draft; setDraft: (next: Draft) => void; /** Its draft is done with. */ onSaved: (all: OwnTextsOf) => void; onMerge: (request: string) => void }) {
   const [diff, setDiff] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const changed = draft.how !== t.how || (draft.how !== "" && draft.text !== t.text);
-  useEffect(() => { if (changed) unsaved.set(place, draft); else unsaved.delete(place); }, [changed, draft, place]);
-  useEffect(() => setDiff(null), [draft]);
-  const put = (body: object, then: { how: How; text: string }) => {
+  const changed = !same(draft, t);
+  useEffect(() => setDiff(null), [draft.how, draft.text]);
+  const put = (body: object) => {
     setBusy(true);
-    api<OwnTextsOf>("PUT", `/texts/${encodeURIComponent(of.source)}`, { key: t.key, ...body }).then((all) => { unsaved.delete(place); setDraft(then); setError(""); onSaved(all); }, (e: Error) => setError(e.message)).finally(() => setBusy(false));
+    api<OwnTextsOf>("PUT", `/texts/${encodeURIComponent(of.source)}`, { key: t.key, ...body }).then((all) => { setError(""); onSaved(all); }, (e: Error) => setError(e.message)).finally(() => setBusy(false));
   };
   const compare = () => void api<{ changes: string }>("POST", `/texts/${encodeURIComponent(of.source)}`, { key: t.key, ...draft }).then((r) => { setDiff(r.changes); setError(""); }, (e: Error) => setError(e.message));
   // The original is there to start from, instead of an empty box.
-  const pick = (how: How) => setDraft((d) => ({ how, text: how === "replace" && !d.text.trim() ? t.original ?? "" : how !== "replace" && d.text === t.original ? "" : d.text }));
+  const pick = (how: How) => setDraft({ how, text: how === "replace" && !draft.text.trim() ? t.original ?? "" : how !== "replace" && draft.text === t.original ? "" : draft.text });
   if (t.original === null) return (
     <div className="own-text-body">
       <p className="hint">{of.kind === "plugin" ? "The plugin" : "The server"} has no such text now, so yours is not used. It counts again if the text comes back.</p>
       <pre className="own-text-shown" tabIndex={0}>{t.text}</pre>
-      <div className="look-buttons"><button type="button" disabled={busy} onClick={() => put({ how: "" }, { how: "", text: "" })}>Remove mine</button></div>
+      <div className="look-buttons"><button type="button" disabled={busy} onClick={() => put({ how: "" })}>Remove mine</button></div>
       {error && <p className="outcome error" role="alert">{error}</p>}
     </div>
   );
@@ -44,19 +52,19 @@ function One({ of, text: t, start, onSaved, onMerge }: { of: OwnTextsOf; text: O
           <div className="look-buttons">
             {t.how === "replace" && t.merged != null && <button type="button" onClick={() => setDraft({ how: "replace", text: t.merged! })}>Merge</button>}
             {t.how === "replace" && <button type="button" onClick={() => onMerge(mergeRequest(of, t))}>Merge in a chat</button>}
-            {t.how === "replace" && <button type="button" disabled={busy} onClick={() => put({ how: "" }, { how: "", text: "" })}>Take the new original</button>}
-            <button type="button" disabled={busy} onClick={() => put({ seen: true }, draft)}>{t.how === "replace" ? "Leave mine" : "Seen"}</button>
+            {t.how === "replace" && <button type="button" disabled={busy} onClick={() => put({ how: "" })}>Take the new original</button>}
+            <button type="button" disabled={busy} onClick={() => put({ seen: true })}>{t.how === "replace" ? "Leave mine" : "Seen"}</button>
           </div>
         </section>
       )}
       <Choice label="How" options={HOW} value={draft.how} onChange={pick} />
-      {draft.how !== "" && <textarea aria-label="Your text" rows={draft.how === "replace" ? 12 : 4} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} />}
+      {draft.how !== "" && <textarea aria-label="Your text" rows={draft.how === "replace" ? 14 : 4} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} />}
       {draft.how !== "replace" && <><b className="own-text-title">The original</b><pre className="own-text-shown" tabIndex={0}>{t.original || "Empty"}</pre></>}
       {diff !== null && <Diff text={diff} />}
       {changed && <p className="hint">Saving changes the start of what the model reads, so each chat is read again once.</p>}
       <div className="look-buttons">
-        <button type="button" className="primary" disabled={!changed || busy || (draft.how !== "" && !draft.text.trim())} onClick={() => put(draft, draft.how ? draft : { how: "", text: "" })}>Save</button>
-        {changed && <button type="button" onClick={() => setDraft({ how: t.how, text: t.text })}>Discard</button>}
+        <button type="button" className="primary" disabled={!changed || busy || (draft.how !== "" && !draft.text.trim())} onClick={() => put(draft)}>Save</button>
+        {changed && <button type="button" onClick={() => setDraft(t)}>Discard</button>}
         {(draft.how === "replace" || changed) && <button type="button" onClick={compare}>Compare with the original</button>}
       </div>
       {error && <p className="outcome error" role="alert">{error}</p>}
@@ -66,13 +74,96 @@ function One({ of, text: t, start, onSaved, onMerge }: { of: OwnTextsOf; text: O
   );
 }
 
-/** Every text that the model gets from a plugin or an MCP server, and what the user wants to say instead. */
-export function OwnTexts({ wanted, onClose, onMerge, onChanged }: { wanted: Wanted; onClose: () => void; onMerge: (request: string) => void; onChanged: () => void }) {
+/** What the chat beside the texts needs of the app. */
+export type Beside = { base: MessageActions; look: Appearance; models: Model[]; /** The model that would answer now. */ model: string; workspace: string | null; onNotice: (text: string) => void };
+
+/** The chat in which the model changes the drafts. It is not saved, and knows nothing but these texts. */
+function DeskChat({ of, drafts, beside, onDrafts, onBusy }: { of: OwnTextsOf; drafts: Drafts; beside: Beside; /** As the model has them now. */ onDrafts: (next: Drafts) => void; onBusy: (busy: boolean) => void }) {
+  const [chat, setChat] = useState(chats.get(of.source) ?? null), [model, setModel] = useState(beside.model), [running, setRunning] = useState(false), [error, setError] = useState("");
+  const [text, setText] = useState<{ text: string } | undefined>();
+  /** What the server has, so that nothing is sent twice. */
+  const there = useRef<string | null>(null), seen = useRef(-1), latest = useRef(drafts);
+  latest.current = drafts;
+  const desk = `/texts/${encodeURIComponent(of.source)}/desk?chat=`;
+  const forget = () => { chats.delete(of.source); there.current = null; seen.current = -1; setChat(null); setRunning(false); onBusy(false); };
+  const push = async (id: string) => {
+    const now = JSON.stringify(latest.current);
+    if (now === there.current) return;
+    await api("POST", desk + id, { drafts: latest.current });
+    there.current = now;
+  };
+  const pull = (id: string) => api<{ drafts: Drafts }>("GET", desk + id).then((r) => { there.current = JSON.stringify(r.drafts); onDrafts(r.drafts); });
+  // Each finished call may have changed something, and at the end everything has to be here.
+  const heard = (state: ChatState | null) => {
+    if (!state) return;
+    const done = state.messages.flatMap((m) => m.parts).filter((p) => p.type === "tool" && p.server === "own_texts" && (p.status === "done" || p.status === "error")).length, now = !!state.running;
+    const first = seen.current < 0, ended = running && !now;
+    if (now !== running) { setRunning(now); onBusy(now); }
+    if ((first ? now || there.current === null : done !== seen.current || ended)) void pull(state.chat.id).catch((e: Error) => setError(e.message));
+    seen.current = done;
+  };
+  // What the user typed goes there too, also for an answer that is written anew.
+  useEffect(() => {
+    if (!chat || running || there.current === null) return;
+    const timer = setTimeout(() => void push(chat).catch(() => {}), 400);
+    return () => clearTimeout(timer);
+  }, [chat, running, drafts]);
+  // The window closes before the last words went there.
+  const leave = useRef(() => {});
+  leave.current = () => { if (chat && !running && there.current !== null) void push(chat).catch(() => {}); };
+  useEffect(() => () => leave.current(), []);
+  const send = async (said: string, context?: string, about?: unknown) => {
+    try {
+      setError("");
+      let id = chat;
+      if (!id) {
+        id = (await api<Chat>("POST", "/chats", { temporary: true, title: `Texts of ${of.name}`, model: model || null, ...(beside.workspace ? { workspace_id: beside.workspace } : {}) })).id;
+        chats.set(of.source, id);
+        seen.current = 0;
+      }
+      await push(id);
+      onBusy(true);
+      setRunning(true);
+      setChat(id);
+      await api("POST", `/chats/${id}/send`, { text: said, context, about });
+      return true;
+    } catch (e) { setRunning(false); onBusy(false); setError((e as Error).message); return false; }
+  };
+  const ideas = [`Find and replace all mentions of ${of.name.split(" ")[0]} with `, "Make these texts shorter, without losing a rule", "Explain what these texts tell the model"];
+  return (
+    <section className="desk-chat" aria-label="Change them with the model">
+      <AsideView id={chat} base={beside.base} look={beside.look} models={beside.models} plugins={NO_PLUGINS} onNotice={beside.onNotice} onGone={forget} onKeep={() => {}} onEnd={() => {}} onState={heard} compose={text}
+        label="Tell the model what to change" placeholder="What should change?" onSend={send} onStop={() => void api("POST", `/chats/${chat}/stop`).catch(() => {})}
+        head={<>
+          <ModelPicker label="Model" value={model} models={beside.models} empty="Whichever is loaded" onChange={(to) => { setModel(to); if (chat) void api("PATCH", `/chats/${chat}`, { model: to || null }).catch((e: Error) => setError(e.message)); }} />
+          <span className="space" />
+          {chat && <button type="button" disabled={running} onClick={() => { void api("DELETE", `/chats/${chat}`).catch(() => {}); forget(); }}>New chat</button>}
+        </>}
+        empty={<div className="desk-start">
+          <p>Say what should be different. The model changes the texts beside this, and you look at them before you save.</p>
+          {ideas.map((idea) => <button key={idea} type="button" onClick={() => setText({ text: idea })}>{idea.trim()}{idea.endsWith(" ") && " …"}</button>)}
+        </div>} />
+      {error && <p className="outcome error" role="alert">{error}</p>}
+    </section>
+  );
+}
+const NO_PLUGINS: Plugin[] = [];
+
+/** Every text that the model gets from a plugin or an MCP server, and what the user wants to say instead. Beside it a chat that can change them. */
+export function OwnTexts({ wanted, beside, onClose, onMerge, onChanged }: { wanted: Wanted; beside: Beside; onClose: () => void; onMerge: (request: string) => void; onChanged: () => void }) {
   const [all, setAll] = useState<OwnTextsOf | null>(null);
+  const [drafts, setDrafts] = useState<Drafts>(() => ({ ...unsaved.get(wanted.source), ...(wanted.key && wanted.draft !== undefined ? { [wanted.key]: { how: "replace" as How, text: wanted.draft } } : {}) }));
   const [error, setError] = useState("");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set(wanted.key ? [wanted.key] : []));
   const [words, setWords] = useState("");
-  const list = useRef<HTMLUListElement>(null);
+  const [busy, setBusy] = useState(false), [saving, setSaving] = useState(false);
+  /** As it was before the model began, to go back to. */
+  const [before, setBefore] = useState<Drafts | null>(null);
+  /** On a narrow window there is only room for one. */
+  const [side, setSide] = useState<"texts" | "chat">("texts");
+  const list = useRef<HTMLUListElement>(null), now = useRef(drafts);
+  now.current = drafts;
+  useEffect(() => { unsaved.set(wanted.source, drafts); }, [drafts, wanted.source]);
   useEffect(() => {
     api<OwnTextsOf>("GET", `/texts/${encodeURIComponent(wanted.source)}`).then((found) => {
       setAll(found);
@@ -81,27 +172,64 @@ export function OwnTexts({ wanted, onClose, onMerge, onChanged }: { wanted: Want
       requestAnimationFrame(() => list.current?.querySelector("[aria-expanded=true]")?.scrollIntoView({ block: "nearest" }));
     }, (e: Error) => setError(e.message));
   }, [wanted]);
-  const shown = all?.texts.filter((t) => !words.trim() || `${nameOf(t.key)} ${t.result}`.toLowerCase().includes(words.trim().toLowerCase())) ?? [];
+  const draftOf = (t: OwnText): Draft => drafts[t.key] ?? { how: t.how, text: t.text };
+  const result = (t: OwnText) => { const d = draftOf(t), o = t.original ?? ""; return d.how === "" ? o : d.how === "replace" ? d.text : (d.how === "before" ? [d.text, o] : [o, d.text]).filter(Boolean).join("\n\n"); };
+  const waiting = all?.texts.filter((t) => t.original !== null && !same(draftOf(t), t)) ?? [];
+  const put = (key: string, next: Draft | null) => setDrafts(({ [key]: _, ...rest }) => (next ? { ...rest, [key]: { how: next.how, text: next.text } } : rest));
+  const shown = all?.texts.filter((t) => !words.trim() || `${nameOf(t.key)} ${result(t)}`.toLowerCase().includes(words.trim().toLowerCase())) ?? [];
+  const working = (is: boolean) => { if (is && !busy) setBefore(now.current); setBusy(is); };
+  const byModel = before && all && !busy ? all.texts.filter((t) => !same(before[t.key] ?? t, draftOf(t))).length : 0;
+  const saveAll = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      for (const t of waiting) {
+        const next = await api<OwnTextsOf>("PUT", `/texts/${encodeURIComponent(wanted.source)}`, { key: t.key, ...draftOf(t) });
+        setAll(next);
+        put(t.key, null);
+      }
+      setBefore(null);
+    } catch (e) { setError((e as Error).message); }
+    setSaving(false);
+    onChanged();
+  };
+  const empty = waiting.some((t) => draftOf(t).how !== "" && !draftOf(t).text.trim());
   return (
-    <Dialog title={all ? `What ${all.name} tells the model` : "What the model is told"} onClose={onClose} wide className="own-texts">
-      <p className="hint">Put something before or after a text, or write your own. {all?.kind === "server" ? "The server" : "The plugin"} itself is not changed, so a new version does not overwrite yours. Names and permissions of tools stay as they are.</p>
-      {error && <p className="outcome error" role="alert">{error}</p>}
-      {(all?.texts.length ?? 0) > 12 && <input type="search" aria-label="Find a text" placeholder="Find a text" value={words} onChange={(e) => setWords(e.target.value)} />}
-      <ul ref={list}>{shown.map((t) => {
-        const is = open.has(t.key), typed = unsaved.has(`${all!.source} ${t.key}`);
-        return (
-          <li key={t.key} className={t.key.split("/").length > 2 ? "inner" : ""}>
-            <button type="button" className="fold" aria-expanded={is} onClick={() => { const next = new Set(open); if (is) next.delete(t.key); else next.add(t.key); setOpen(next); }}>
-              <Icon name={is ? "down" : "right"} size={13} /><strong>{nameOf(t.key)}</strong>
-              {!is && <span className="own-text-start">{t.result.slice(0, 160)}</span>}
-              {typed && !is && <em>Not saved</em>}{t.changes !== undefined && <em className="news">Original changed</em>}{t.how && <em>{MARK[t.how]}</em>}
-              <small>~{t.tokens.toLocaleString()} tokens</small>
-            </button>
-            {is && <One of={all!} text={t} start={t.key === wanted.key ? wanted.draft : undefined} onSaved={(next) => { setAll(next); onChanged(); }} onMerge={onMerge} />}
-          </li>
-        );
-      })}</ul>
-      {all && !shown.length && <p className="hint">{words ? "Nothing has these words." : "It tells the model nothing."}</p>}
+    <Dialog title={all ? `What ${all.name} tells the model` : "What the model is told"} onClose={onClose} wide className={`own-texts on-${side}`}>
+      <div className="own-sides"><Choice label="Show" options={{ texts: "Texts", chat: "Chat" }} value={side} onChange={setSide} /></div>
+      <div className="own-split">
+        <section className="own-list" aria-label="Texts">
+          <p className="hint">Put something before or after a text, or write your own. {all?.kind === "server" ? "The server" : "The plugin"} itself is not changed, so a new version does not overwrite yours. Names and permissions of tools stay as they are.</p>
+          {error && <p className="outcome error" role="alert">{error}</p>}
+          {(all?.texts.length ?? 0) > 12 && <input type="search" aria-label="Find a text" placeholder="Find a text" value={words} onChange={(e) => setWords(e.target.value)} />}
+          <fieldset disabled={busy || saving}>
+            <ul ref={list}>{shown.map((t) => {
+              const is = open.has(t.key), typed = waiting.includes(t);
+              return (
+                <li key={t.key} className={t.key.split("/").length > 2 ? "inner" : ""}>
+                  <button type="button" className="fold" aria-expanded={is} onClick={() => { const next = new Set(open); if (is) next.delete(t.key); else next.add(t.key); setOpen(next); }}>
+                    <Icon name={is ? "down" : "right"} size={13} /><strong>{nameOf(t.key)}</strong>
+                    <span className="own-text-start">{is ? "" : result(t).slice(0, 160)}</span>
+                    {typed && <em className="news">Not saved</em>}{t.changes !== undefined && <em className="news">Original changed</em>}{t.how && <em>{MARK[t.how]}</em>}
+                    <small>~{t.tokens.toLocaleString()} tokens</small>
+                  </button>
+                  {is && <One of={all!} text={t} draft={draftOf(t)} setDraft={(next) => put(t.key, same(next, t) ? null : next)} onSaved={(next) => { setAll(next); put(t.key, null); onChanged(); }} onMerge={onMerge} />}
+                </li>
+              );
+            })}</ul>
+          </fieldset>
+          {all && !shown.length && <p className="hint">{words ? "Nothing has these words." : "It tells the model nothing."}</p>}
+        </section>
+        {all && !!all.texts.length && <DeskChat of={all} drafts={drafts} beside={beside} onBusy={working} onDrafts={(next) => setDrafts(next)} />}
+      </div>
+      {(waiting.length > 0 || byModel > 0) && (
+        <footer className="own-save">
+          <span role="status">{waiting.length === 1 ? "1 text is" : `${waiting.length} texts are`} not saved{byModel > 0 && `. The model changed ${byModel}`}</span>
+          {byModel > 0 && <button type="button" disabled={saving} onClick={() => { setDrafts(before!); setBefore(null); }}>Take back what the model did</button>}
+          <button type="button" disabled={busy || saving || !waiting.length} onClick={() => { setDrafts({}); setBefore(null); }}>Discard all</button>
+          <button type="button" className="primary" disabled={busy || saving || empty || !waiting.length} onClick={() => void saveAll()}>{saving ? "Saving…" : "Save all"}</button>
+        </footer>
+      )}
     </Dialog>
   );
 }

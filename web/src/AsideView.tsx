@@ -1,18 +1,19 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MessageView, type MessageActions } from "./MessageView";
 import { Icon } from "./icons";
 import { activePath, versionsOf } from "./tree";
 import type { Appearance } from "./appearance";
 import type { ContextPart, Model, Plugin } from "./types";
 import { IconButton } from "./ui";
-import { useChat } from "./useChat";
+import { useChat, type ChatState } from "./useChat";
 
 const NONE: string[] = [];
 
 /** A small chat that knows the open one as it was when it was asked. It is only in memory. */
-export function AsideView({ id, base, look, models, plugins, onSend, onStop, onKeep, onEnd, onGone, onNotice }: {
-  id: string; /** What the buttons do in the open chat. Some do something else here. */ base: MessageActions; look: Appearance; models: Model[]; plugins: Plugin[];
+export function AsideView({ id, base, look, models, plugins, onSend, onStop, onKeep, onEnd, onGone, onNotice, onState, head, empty, compose, label = "Ask on the side", placeholder = "Ask more" }: {
+  id: string | null; /** What the buttons do in the open chat. Some do something else here. */ base: MessageActions; look: Appearance; models: Model[]; plugins: Plugin[];
   onSend: (text: string, context?: string, about?: ContextPart["about"]) => Promise<boolean>; onStop: () => void; onKeep: () => void; onEnd: () => void; onGone: () => void; onNotice: (text: string) => void;
+  /** For another use of it: what is above and what an empty one shows, and text for the box. */ onState?: (state: ChatState | null) => void; head?: ReactNode; empty?: ReactNode; compose?: { text: string }; label?: string; placeholder?: string;
 }) {
   const { state } = useChat(id, { onNotice, onGone, onChange: () => {} });
   const [editing, setEditing] = useState<string | null>(null);
@@ -24,6 +25,8 @@ export function AsideView({ id, base, look, models, plugins, onSend, onStop, onK
   }, [state?.messages, state?.chat.active_leaf_id]);
   const versions = useMemo(() => versionsOf(state?.messages ?? []), [state?.messages]);
   const running = !!state?.running;
+  useEffect(() => onState?.(state), [state]);
+  useEffect(() => { if (compose) { setText(compose.text); box.current?.focus(); } }, [compose]);
   useEffect(() => { box.current?.focus(); following.current = true; }, [id]);
   useLayoutEffect(() => { if (following.current && list.current) list.current.scrollTop = list.current.scrollHeight; }, [path]);
   useLayoutEffect(() => { const el = box.current!; el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; }, [text]);
@@ -43,19 +46,20 @@ export function AsideView({ id, base, look, models, plugins, onSend, onStop, onK
   }), [base]);
   return (
     <div className="aside-view">
-      <div className="aside-tools">
+      <div className="aside-tools">{head ?? <>
         <span title="Nothing here becomes part of the chat">Not saved</span>
         <button type="button" disabled={running} title="Saves it as a chat of its own" onClick={onKeep}>Keep as a chat</button>
-        <button type="button" onClick={onEnd}>Discard</button>
+        <button type="button" onClick={onEnd}>Discard</button></>}
       </div>
       <div className="aside-list" ref={list} onScroll={(e) => { const el = e.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+        {!path.length && empty}
         {path.map((m, i) => (
           <MessageView key={m.id} news={null} message={m} found={false} versions={versions.get(m.id) ?? NONE} isLast={i === path.length - 1} busy={running} editing={editing === m.id} models={models}
             actions={actions} thinking={look.thinking} steps={look.steps} showModel={false} plugins={plugins} panel={null} />
         ))}
       </div>
       <form className="aside-box" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-        <textarea ref={box} rows={1} value={text} aria-label="Ask on the side" placeholder={running ? "Wait for the answer" : "Ask more"} onChange={(e) => setText(e.target.value)}
+        <textarea ref={box} rows={1} value={text} aria-label={label} placeholder={running ? "Wait for the answer" : placeholder} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (e.key === "Enter" && (look.sendKey === "enter" ? !e.shiftKey : e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); void send(text); }
