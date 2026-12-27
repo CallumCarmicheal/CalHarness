@@ -130,7 +130,7 @@ Transform the photograph into a detailed watercolour illustration. Preserve the 
 
 Go by the change, the picture, how many pictures are needed and what the user's presets can do. It need not be the model that made the picture.
 
-**Anima**, for drawn and for realistic pictures, with a fitting checkpoint. Take it for characters and portraits: faces, expressions, hair, clothes, accessories, fine features and anatomy, and to keep the look of a picture made with Anima. It is also the first choice for explicit edits. It takes one picture. Large changes of pose, complicated interactions, rebuilding much of the scene and keeping an identity are less reliable, so go in small steps.
+**Anima**, for drawn and for realistic pictures, with a fitting checkpoint. Take it for characters and portraits: faces, expressions, hair, clothes, accessories, fine features and anatomy, and to keep the look of a picture made with Anima. It is also the first choice for explicit edits of adults. It takes one picture. Large changes of pose, complicated interactions, rebuilding much of the scene and keeping an identity are less reliable, so go in small steps.
 
 **FLUX.2 Klein**, for photos and any other medium. Take it for vehicles, products, furniture and buildings, colours and materials, adding, removing or swapping things, backgrounds, weather, light and time of day, clothes, poses, composition and changes of style. It is the one that puts several pictures together, up to four. For explicit or very exact anatomical edits, look at an Anima preset first.
 
