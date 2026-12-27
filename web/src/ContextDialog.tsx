@@ -27,7 +27,7 @@ function Sent({ text }: { text: string }) {
 
 /** What CalHarness put in front of a message, by its first words. */
 const kindOf = (text: string): [name: string, group: string] => /^The first \d+ messages of this chat were replaced by notes/.test(text) ? ["Compaction notes", "Compaction"]
-  : /^(The user pinned the following|Message \d+, pinned\.)/.test(text) ? ["Pinned messages", "Pinned messages"] : ["Added by CalHarness", "System"];
+  : /^(The user pinned the following|Message \d+, pinned\.|From message \d+, kept whole)/.test(text) ? ["Pinned messages", "Pinned messages"] : ["Added by CalHarness", "System"];
 
 /** A message of the user, with each block that CalHarness added as a part of its own. */
 function userPieces(m: SentMessage, tools: Map<string, string>): Piece[] {

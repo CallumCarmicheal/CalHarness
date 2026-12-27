@@ -74,11 +74,20 @@ def receive(folder: Path, name: str, encoded: str) -> dict[str, Any]:
 
 def shorten(part: dict[str, Any], limit: int) -> dict[str, Any]:
     """Only the start of a long text, for one that is kept whole in the Library. `size` says how long it is there."""
-    if part.get("type") != "file" or part.get("size") or len(part["text"]) <= max(limit, START):
+    if part.get("type") != "file" or part.get("whole") or part.get("size") or len(part["text"]) <= max(limit, START):
         return part
     start = part["text"][:START]
     end = max(start.rfind("\n", START // 2), start.rfind(". ", START // 2) + 1)
     return {**part, "text": start[:end] if end > 0 else start, "size": len(part["text"])}
+
+
+def title(part: dict[str, Any]) -> str:
+    return str(part.get("name") or str(part.get("path") or "file").rsplit("/", 1)[-1])
+
+
+def _flags(part: dict[str, Any]) -> dict[str, Any]:
+    keep = part.get("keep") is True
+    return {**({"whole": True} if keep or part.get("whole") is True else {}), **({"keep": True} if keep else {})}
 
 
 def clean(folder: Path, part: Any) -> dict[str, Any]:
@@ -86,7 +95,9 @@ def clean(folder: Path, part: Any) -> dict[str, Any]:
     if isinstance(part, dict) and isinstance(part.get("name", ""), str):
         name = part.get("name", "")[:200]
         if part.get("type") == "file" and isinstance(part.get("text"), str) and len(part["text"]) <= TEXT_LIMIT:
-            return with_id({"type": "file", "name": name or "file", "text": part["text"]}, part.get("id"))
+            return with_id({"type": "file", "name": name or "file", "text": part["text"], **_flags(part)}, part.get("id"))
+        if part.get("type") == "whole" and isinstance(part.get("id"), str) and ID.fullmatch(part["id"]):  # For a file that the text names.
+            return {"type": "whole", "id": part["id"], "name": name, **_flags({**part, "whole": True})}
         if part.get("type") == "image" and isinstance(part.get("url"), str):
             if media.find(folder, part["url"].removeprefix("/api/media/")):
                 return with_id({"type": "image", "url": part["url"], "name": name}, part.get("id"))

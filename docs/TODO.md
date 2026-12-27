@@ -453,20 +453,9 @@ things are not kept twice. Today each workspace has a Library of its own (`works
 - [ ] Deleting a workspace leaves "All workspaces" alone. Before that, it offers to move things of its Library there.
 - [ ] How: a shelf for each user beside those of the workspaces, for which `on_shelf` also answers yes. Files are found by `workspace_id` in many places, so each of those has to be looked at. A numbered migration that changes nothing that is there.
 
-### 8za. Whole files in the chat, word for word (asked for on 27 Dec 2026, right after 8z)
-Asked for: a large file of a Knowledge Base, 50,000 or even 80,000 tokens, stands in the chat **verbatim**: no compaction, no trimming. With a pin, so that it survives compaction.
-Today: an attached text over `attach_limit` (60,000 characters, about 16,000 tokens) only has its start in the message, and the model reads on with tools, page by page. A pinned
-message is already kept word for word. So raising that limit under "Long chats" and pinning the message does it by hand, for all files alike.
-- [ ] **"Whole in the chat"** at a file or article in the Library, at its chip in the message box and at one already attached. It goes along in full, whatever `attach_limit` says. It counts for this one file, not as a setting.
-- [ ] **"Keep whole"**, the pin: just this file, not the message around it. It stays word for word through every compaction, and is never left out as an old message. Unpinned, it goes the way of any other message.
-- [ ] A Knowledge Base can say which of its articles always go in whole, for each chat that uses it. Then they stand at the start of the prompt.
-- [ ] **All or nothing.** It is never cut without a word. If it does not fit, nothing is sent, and the message says by how much: "This file takes ~80K tokens, 12K more than is free". No summary takes its place.
-- [ ] Before sending: tokens and share of the context at the chip, and what is left for the chat. In the context display, whole files are a group of their own, with each file and its pin.
-- [ ] It is one version of the file. When it is changed in the Library, the chat says so and offers the new one, as swapping it by itself would make the model read everything again.
-- [ ] It keeps its place, so that the prompt before it stays the same and is only read once. A compaction moves pinned files to the front once, in a fixed order.
-- [ ] The compaction does not summarise a kept file and is told that it stays. The room it takes counts as fixed, so compaction does not start over and over when a file fills most of the context.
-- [ ] Sub-agents and `/aside` get it only if the user or the model asks for it, as it would be read again for each. Exports and shared links contain it only where the attached files are chosen.
-- [ ] Tests: 80,000 tokens word for word in the request, before and after two compactions; too large; changed meanwhile; unpinned; a locked workspace. Then one try on the real model with a word hidden at the end of the file.
+### 8za. Whole files in the chat, word for word (built on 27 Dec 2026)
+See ARCHITECTURE.md "Whole files". Left:
+- [ ] Try it on the real model with 80,000 tokens and a word hidden at the end, when the graphics card is free.
 
 ### 8zb. HTTPS in the LAN with a certificate of its own (asked for on 27 Dec 2026)
 Asked for: `https://` on the LAN with a self-signed certificate. That each computer has to trust it first is fine.
@@ -502,6 +491,25 @@ Asked for: a chat full of C++ code, then `/fork-with-edits` and an instruction s
 - [ ] The result as a diff for each message: take it, leave it, or tell the model what to do differently there. All at once too. Nothing counts before that.
 - [ ] Marks that point into a text (pinned files, pictures by id, blocks of plugins, forms) must still fit after it. Notes of a compaction that no longer fit what they stand for are written again.
 - [ ] Tests: a chat larger than the context; the same names in the first and last piece; a place that does not fit; stopped halfway and gone on; tool calls untouched; find and replace alone; the original unchanged to the letter.
+
+### 8ze. Own texts for plugins and MCP servers (asked for on 27 Dec 2026)
+Asked for: an advanced setting that replaces the texts of a plugin (`$.prompt`, `$.ui.prompt`, …) or of an MCP server, or puts something before or after them. When the original changes later, the user hears of it and can merge both, also with the help of a chat.
+Why: the user's own words for Forge went into `plugin.json` and had to be merged by hand with the next version.
+- [ ] "Advanced" at each plugin and MCP server: every text the model gets from it, each as it is, with something before, with something after, or replaced. A preview of the result with its tokens, and a way back to the original.
+- [ ] Which texts: `prompt` and `ui.prompt` of a plugin, the notes of an MCP server, and the descriptions of tools and of their arguments for both. A fixed list, no free paths. Names of tools, types of arguments, commands, addresses and permissions are not in it, as they would break calls or get around what was allowed.
+- [ ] Kept in the database, never in the file of the plugin, so a new version never meets a changed file. Only for administrators. In the backup of settings, and never with secrets of `mcp.json`.
+- [ ] **Three texts are kept for each**: the original it was written from, the user's version, and the original as it is now. The first is stored when the user saves. MCP servers only say theirs when they run, so it is compared at each start of the server.
+- [ ] When the original is another one than the one kept:
+  - Before and after go on by themselves, around the new original. It is said once, and "Seen" keeps the new original.
+  - A replacement goes on as the user wrote it. A mark at the plugin and one notice, not one for each text and not again after "Leave mine".
+  - Changes that are only spaces or line ends are taken over without a word.
+- [ ] The view for that: what changed in the original, beside the user's version. Buttons: "Take the new original", "Leave mine", "Merge" when the changes do not touch the same lines, and "Merge in a chat".
+- [ ] **"Merge in a chat"** opens a new chat with the old original, the new one, the difference, the user's version, and a request in the message box that the user can change before sending: keep what I changed on purpose, take over what is new, and give the whole text in one code block. The texts are marked as something to work on, not as instructions to follow.
+- [ ] The code block of that reply has "Use this text", which puts it into the setting as a draft, with the difference to what is there. Only saving makes it count, and it then goes by the new original. Copying it by hand works too.
+- [ ] Earlier versions of the user's text, to go back to. That also makes trying two versions against each other easy.
+- [ ] Later: another text for one workspace or chat.
+- [ ] Changing one changes the start of the prompt, so the chat is read again once. It says so where it is saved.
+- [ ] Tests: each way for each kind of text, a new version of a plugin with and without a clash, a server that changes its descriptions or loses a tool, a plugin that is gone and comes back, someone who is not an administrator.
 
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in

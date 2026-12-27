@@ -20,9 +20,14 @@ from .db import Database
 Body = Callable[[Request], Awaitable[dict[str, Any]]]
 
 
+async def _nobody() -> None:
+    pass
+
+
 class LibraryApi:
     def __init__(self, db: Database, config: Config, body_of: Body, tidy: Callable[..., Any], describer: describing.Describer):
         self.describer = describer
+        self.changed: Callable[[], Awaitable[None]] = _nobody  # Set by the app: chats may have this text in full.
         self.db, self.folder, self.media_dir, self.body_of, self.tidy = db, config.library_dir, config.media_dir, body_of, tidy
 
     async def _on(self, request: Request, work: Callable[..., Any], *args: Any, **more: Any) -> Any:
@@ -106,10 +111,14 @@ class LibraryApi:
                 library.go_back(c, self.folder, id, str(body["version"]), "user")
             if "about" in body:
                 library.describe(c, id, body["about"])
+            if "always" in body:
+                library.set_always(c, id, body["always"])
             if "path" in body:
                 library.move(c, id, body["path"])
 
         await self._on(request, work)
+        if {"text", "version", "always"} & body.keys():  # Also for how full the context is.
+            await self.changed()
         return JSONResponse(await self._shown(request, id))
 
     async def delete(self, request: Request) -> Response:

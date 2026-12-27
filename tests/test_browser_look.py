@@ -510,7 +510,9 @@ def test_the_light_behind_the_chat_goes_after_the_mouse(page, client):
     switch = box.get_by_role("switch", name="Follow the mouse")
     expect(switch).to_have_count(0)  # Nothing is behind the chat.
     for kind in ("Dots", "Grid", "Lines", "Weave", "Rings", "Scales", "Glow"):
-        box.get_by_role("radio", name=kind, exact=True).check(force=True)
+        # On its label, as a forced click on the hidden button itself does not wait until the panel stands still.
+        box.locator("label").filter(has=page.get_by_role("radio", name=kind, exact=True)).click()
+        expect(box.get_by_role("radio", name=kind, exact=True)).to_be_checked()
         if kind == "Dots":
             expect(page.locator(".mouse-light")).to_have_count(0)  # Only for those who want it.
             switch.click()

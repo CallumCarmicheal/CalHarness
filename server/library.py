@@ -542,6 +542,14 @@ def _adopt(c: Conn, folder: Path, media_dir: Path, parts: list[dict[str, Any]], 
             add(c, folder, f"{ATTACHED}/{name or 'Image' + path.suffix}", media=path.name, size=path.stat().st_size, origin="attached", chat_id=chat_id, id=part["id"])
 
 
+def set_always(c: Conn, id: str, on: Any) -> None:
+    """Whether chats that use its Knowledge Base always get it in full."""
+    item = find(c, id)
+    if item["kind"] != "text":
+        raise Invalid("Only a text can go along in full")
+    c.execute("UPDATE library_items SET always = ? WHERE id = ?", (int(on is True), item["id"]))
+
+
 def shortened(c: Conn, parts: list[dict[str, Any]], chat_id: str) -> list[dict[str, Any]]:
     """What is too long for a message is only in the Library from now on."""
     limit = store.settings_for(c, chat_id)["attach_limit"]

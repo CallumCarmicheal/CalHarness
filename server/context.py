@@ -85,6 +85,7 @@ class Source:
     plugins: str = ""
     model: str = ""
     project: str = ""
+    articles: str = ""  # Of the Knowledge Base, those that always go along in full.
 
     @property
     def ui_mode(self) -> str:
@@ -153,6 +154,7 @@ SECTIONS: list[tuple[str, str, Callable[[Source], str]]] = [
     ("catalogue", "Tools on demand", _catalogue),
     ("plugins", "Plugins", lambda source: source.plugins),
     ("project", "Project instructions", lambda source: source.project),
+    ("articles", "Whole articles", lambda source: source.articles),
     ("user", "Your system prompt", lambda source: source.user_prompt.strip()),
 ]
 
@@ -214,6 +216,7 @@ def estimate_tokens(text: str) -> int:
     return round(len(text) / CHARS_PER_TOKEN)
 
 
+WHOLE = "Whole files"
 IMAGE_TOKENS = 1000  # Differs by model and size.
 
 
@@ -232,9 +235,11 @@ def request_tokens(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
     return estimate_tokens(text) + images * IMAGE_TOKENS
 
 
-def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], total: int, thoughts: bool = False) -> list[dict[str, Any]]:
-    """What fills a request, largest groups named as the user knows them. The parts add up to the total."""
-    names = {"user": "Your system prompt", "openui": "Visual instructions", "live": "Live HTML and SVG", "notes": "Notes from tool servers", "catalogue": "Tools", "plugins": "Plugins", "project": "Project instructions"}
+def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], total: int, thoughts: bool = False, articles: list[dict[str, Any]] = ()) -> list[dict[str, Any]]:
+    """What fills a request, largest groups named as the user knows them. The parts add up to the total. Whole files are also listed one by one."""
+    names = {"user": "Your system prompt", "openui": "Visual instructions", "live": "Live HTML and SVG", "notes": "Notes from tool servers", "catalogue": "Tools", "plugins": "Plugins", "project": "Project instructions", "articles": WHOLE}
+    whole = [{"id": a["id"], "name": a["path"].rsplit("/", 1)[-1], "tokens": estimate_tokens(a["text"]), "always": True} for a in articles]
+    seen: set[tuple[Any, str]] = set()
     amounts: dict[str, float] = {}
 
     def add(name: str, tokens: float) -> None:
@@ -254,6 +259,11 @@ def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], t
                 add("Thoughts", estimate_tokens(part["text"]))
             elif kind == "context":
                 add("Compaction" if part.get("notes") else "Pinned messages" if part.get("pins") else "System", estimate_tokens(part["text"]))
+            elif kind == "file" and part.get("whole"):
+                if (same := (part.get("id"), part["text"])) not in seen:
+                    seen.add(same)
+                    add(WHOLE, tokens := estimate_tokens(part["text"]))
+                    whole.append({"id": part.get("id"), "message": part.get("message") or message.get("id"), "name": part["name"], "tokens": tokens, "keep": bool(part.get("keep"))})
             elif kind == "file":
                 add("Files", estimate_tokens(part["text"]))
             elif kind == "image":
@@ -263,9 +273,12 @@ def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], t
                 add("Images", IMAGE_TOKENS * len(part.get("images", [])))
         add("Images", IMAGE_TOKENS * sum(len(e["images"]) for e in message.get("extras") or [] if e.get("shared", True) and not e.get("attached")))
     order = ["Your system prompt", "App instructions", "Visual instructions", "Plugins", "Tools", "Notes from tool servers",
-             "Compaction", "Pinned messages", "System", "Your messages", "Replies", "Thoughts", "Tool calls and results", "Files", "Images"]
+             "Compaction", "Pinned messages", "System", "Your messages", "Replies", "Thoughts", "Tool calls and results", WHOLE, "Files", "Images"]
     factor = total / (sum(amounts.values()) or 1)
-    return [{"name": name, "tokens": round(amounts[name] * factor)} for name in order if name in amounts]
+    return [{"name": name, "tokens": round(amounts[name] * factor), **({"files": [{**f, "tokens": round(f["tokens"] * factor)} for f in whole]} if name == WHOLE else {})} for name in order if name in amounts]
+
+
+SURE = 300  # A short prompt is mostly the frame around it. That says little about the text of a long file.
 
 
 def scale(path: list[dict[str, Any]]) -> float:
@@ -273,7 +286,7 @@ def scale(path: list[dict[str, Any]]) -> float:
     for message in reversed(path):
         usage = message["usage"] or {}
         if usage.get("prompt_tokens") and usage.get("prompt_estimate"):
-            return min(4.0, max(0.4, usage["prompt_tokens"] / usage["prompt_estimate"]))
+            return min(4.0, max(0.4, (usage["prompt_tokens"] + SURE) / (usage["prompt_estimate"] + SURE)))
     return 1.0
 
 

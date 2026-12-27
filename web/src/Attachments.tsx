@@ -1,21 +1,50 @@
-import { useContext } from "react";
+import { createContext, useContext } from "react";
 import { LibraryContext } from "./LibraryView";
 import { MadePreview, WriteContext } from "./Extras";
 import { Icon } from "./icons";
 import { EditContext } from "./tags";
-import type { Attachment, MadePart } from "./types";
+import { roughly, shareOf, tokensOf } from "./tokens";
+import type { Attachment, MadePart, MarkPart, WholeFlags } from "./types";
 import { IconButton, Picture } from "./ui";
+
+/** How long a text may be to go along as it is, the context of the model in use, and a way to change files that were sent. */
+export const WholeContext = createContext<{ limit: number; length?: number | null; change?: (message: string, file: string, flags: WholeFlags) => void }>({ limit: 60_000 });
+type TextFile = Extract<Attachment, { type: "file" }>;
+const lengthOf = (f: TextFile) => f.size ?? f.text.length;
+/** What a longer one has in its message, as in server/attachments.py. */
+const START = 4000;
+/** Characters of a file that go along. */
+export const goesAlong = (f: { length: number; whole?: boolean }, limit: number) => (f.whole || f.length <= Math.max(limit, START) ? f.length : START);
+
+/** The size of a text for the model, whether all of it goes along, and the pin that keeps it there. */
+function Whole({ file, onFlag }: { file: TextFile; onFlag?: (flags: WholeFlags) => void }) {
+  const { limit, length } = useContext(WholeContext), chars = lengthOf(file), tokens = tokensOf({ kind: "text", size: chars });
+  const long = file.whole ? chars > Math.max(limit, START) : goesAlong({ length: chars }, limit) < chars || !!file.size;
+  const share = shareOf(tokens, length);
+  return (
+    <span className={`whole-file ${file.whole ? "on" : ""}`}>
+      <small>{roughly(tokens)} tokens{share && `, ${share}`}{long && !file.whole && ". Only the start goes along."}{file.whole && !onFlag && (file.keep ? ". Whole, and kept." : ". Whole.")}</small>
+      {onFlag && <span>
+        {(long || file.whole) && <button type="button" className="link" aria-pressed={!!file.whole} title={file.whole ? "The model gets all of it, word for word. Click to send only the start again." : "The model gets all of it, word for word, however long it is"} onClick={() => onFlag({ whole: !file.whole })}>{file.whole && <Icon name="check" size={12} />}Whole in the chat</button>}
+        <button type="button" className="link" aria-pressed={!!file.keep} title={file.keep ? "It stays word for word through every compaction. Click to let it go with the old messages." : "Pin this file: all of it stays in the chat, also after compaction"} onClick={() => onFlag({ keep: !file.keep })}><Icon name="pin" size={12} />{file.keep ? "Kept whole" : "Keep whole"}</button>
+      </span>}
+      {file.newer && <small role="status">Changed in the Library since. The model still has the version from here.{onFlag && <> <button type="button" className="link" title="The model reads the chat again from there" onClick={() => onFlag({ newest: true })}>Use the new version</button></>}</small>}
+    </span>
+  );
+}
 
 const size = ({ text, size }: { text: string; size?: number }) => { if (size) return `${size.toLocaleString()} characters`; const lines = text.split("\n").length; return `${text.length.toLocaleString()} character${text.length === 1 ? "" : "s"}${lines > 1 ? ` in ${lines.toLocaleString()} lines` : ""}`; };
 
 /** Files on a message, or waiting to be sent when `onRemove` is given. */
-export function Attachments({ files, onRemove, onPutBack }: { files: (Attachment | MadePart)[]; onRemove?: (index: number) => void; /** Turns a text file into ordinary text of the message. */ onPutBack?: (index: number) => void }) {
+export function Attachments({ files, onRemove, onPutBack, onFlag }: { files: (Attachment | MadePart | MarkPart)[]; onFlag?: (file: Attachment, flags: WholeFlags) => void; onRemove?: (index: number) => void; /** Turns a text file into ordinary text of the message. */ onPutBack?: (index: number) => void }) {
   const openItem = useContext(LibraryContext), write = useContext(WriteContext), editor = useContext(EditContext);
   if (!files.length) return null;
   const made = files.find((f) => f.type === "image" && f.made);
   return (
     <ul className="attachments" aria-label="Attached files">
-      {files.map((file, i) => file.type === "made" ? (
+      {files.map((file, i) => file.type === "whole" ? (
+        <li key={file.id} className="file"><span className="file-name"><b>{file.name}</b><small>{file.keep ? "Whole, and kept" : "Whole in the chat"}</small></span>{onRemove && <IconButton icon="close" size={12} label={`Send only the start of ${file.name}`} onClick={() => onRemove(i)} />}</li>
+      ) : file.type === "made" ? (
         <li key={`${file.extra}${file.ref ?? ""}`} className="image" title={file.tag && `#${file.tag}`}><MadePreview part={file} />{file.ref && <small className="named-only"><Icon name="hash" size={12} />Reference</small>}{onRemove && <IconButton icon="close" size={12} label={`Remove ${file.name || "image"}`} onClick={() => onRemove(i)} />}</li>
       ) : (
         <li key={file.id ?? i} className={file.type} title={onRemove && file.type === "image" ? file.name : undefined}>
@@ -32,7 +61,8 @@ export function Attachments({ files, onRemove, onPutBack }: { files: (Attachment
               : !file.text && file.size ? <span className="file-name"><b>{file.name}</b><small>{size(file)}</small></span>
               : <details><summary>{file.name} <small>{size(file)}</small></summary><pre tabIndex={0}>{file.text}</pre>
                 {!!file.size && file.size > file.text.length && file.id && <p className="hint">This is the start, as the model got it. <button type="button" className="link" onClick={() => openItem(file.id!)}>Open the whole text</button></p>}</details>}
-          {onPutBack && file.type === "file" && <button type="button" className="link" onClick={() => onPutBack(i)}>Put in the message</button>}
+          {file.type === "file" && (onFlag || file.whole) && <Whole file={file} onFlag={onFlag && file.id ? (flags) => onFlag(file, flags) : undefined} />}
+          {onPutBack && file.type === "file" && !file.named && <button type="button" className="link" onClick={() => onPutBack(i)}>Put in the message</button>}
           {onRemove && <IconButton icon="close" size={12} label={`Remove ${file.name || "image"}`} onClick={() => onRemove(i)} />}
         </li>
       ))}

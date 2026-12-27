@@ -364,6 +364,20 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - While notes are written, `Compactor.live` holds the phase, the thoughts and the text. The state has all of it, and `notes` events bring what is new, so a
   page that is opened later shows the same. The thoughts are kept with the notes and are never sent to the model.
 
+## Whole files (`server/whole.py`)
+- A file part of a message with `whole` goes along in full, whatever `attach_limit` says. With `keep` it also stays when its message is replaced by notes or left
+  out: `compaction.numbered` gives such a message with only its kept files, and `Request.lead` puts them where pinned messages go, before the notes. So a kept file
+  moves to the front once, and new notes change nothing above it. `keep` always implies `whole`.
+- `version` is the version of the Library that the message has. `state` marks a part as `newer` when there is another one now, and the page offers it. It is never
+  swapped by itself, as the model would read everything after it again. `PUT /api/messages/{id}/whole` sets `whole` and `keep`, or takes the newest version. Only
+  the owner of a Library can bring in what is in it.
+- A text that a message names (`#lib:`, `#kb:`) is chosen with a part `{"type": "whole", "id", "keep"}` beside it. It waits in the queue with the message and is gone once it is sent.
+- An article with `library_items.always` stands in the system message of each chat that uses its Knowledge Base (section `articles`), but not in sub-agents. `/aside` copies
+  the chat with its files: the start of the prompt is the same, so the model need not read them again.
+- **All or nothing.** `whole.check` runs before anything is sent: first with only the last question, so that no notes are written in vain, then with what is really sent. What is over is said in tokens (`whole_too_large`).
+- Kept files count as fixed (`whole.fixed`): the limit for notes, what is kept as new and what notes must win go by the room that is left beside them. Else a file that fills most of the context would bring new notes after every reply.
+- The estimate goes by the last count of the model server. A very short prompt says little about a long text, so `context.scale` trusts it less (`SURE`).
+
 ## Tools that ask the user
 - `server/asking.py`. A source of tools may have `ask(call)` and `run(call)` in place of `call(tool, args)`. `ask` returns a text with controls (one choice,
   several, a text, a switch) or None. The prompt shows them, `run` gets the answers, and the model sees neither. It is asked even when the tool is always

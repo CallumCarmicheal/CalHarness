@@ -892,6 +892,20 @@ kbd { margin-left: 5px; font: inherit; font-size: 0.82em; opacity: 0.75; }
 .composer .attachments { gap: 12px; margin: 6px 8px 12px 2px; }
 .file-name { max-width: 260px; font-size: 0.93rem; }
 
+/* A text: its size for the model, and whether all of it goes along and stays. */
+.whole-file { display: grid; gap: 2px; min-width: 0; font-size: 0.86rem; line-height: 1.35; color: var(--muted); }
+.whole-file > span { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.whole-file .link { display: inline-flex; align-items: center; gap: 4px; font-size: inherit; }
+.whole-file .link[aria-pressed="false"], .whole-list .link[aria-pressed="false"] { color: var(--muted); }
+.whole-file .link[aria-pressed="true"], .whole-list .link[aria-pressed="true"] { color: var(--accent); }
+.attachments .file:has(.whole-file) { flex-wrap: wrap; }
+.message .attachments .file:has(.whole-file) { flex-direction: column; align-items: flex-start; }
+.breakdown .whole-list { grid-column: 2 / -1; }
+.breakdown .whole-list li { grid-template-columns: minmax(0, 1fr) auto auto; }
+.whole-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.whole-list small { color: var(--muted); }
+.whole-list .link { display: inline-flex; align-items: center; gap: 4px; }
+
 /* --- OpenUI blocks --- */
 :root:root:root {
   --openui-background: var(--bg);

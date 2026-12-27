@@ -12,9 +12,10 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from . import context, plan, store, tags
+from . import context, plan, store, tags, whole
 from .attachments import with_id
 from .llm import LLMError
 from .prompt import build_messages
@@ -50,7 +51,7 @@ OLD = """The chat starts with earlier notes. Bring those up to date:
 - Correct what has changed, and leave out only what is done with and will not matter again.
 
 """
-PINS = """The user pinned some messages. You will keep getting those word for word, so do not copy them into the notes. They start with:
+PINS = """The user pinned these. You will keep getting them word for word, so do not copy them into the notes:
 {starts}
 
 """
@@ -82,6 +83,8 @@ def _listed(covered: list[dict[str, Any]], ids: bool) -> list[str]:
     out = []
     for m in covered:
         for p in m["parts"]:
+            if p.get("keep"):
+                continue  # It is there in full.
             if p["type"] == "file" and p.get("id"):
                 start = " ".join(p["text"][:400].split())[:100]
                 out.append(f"- Attached text {p['id']}: {p['name']}, {p.get('size') or len(p['text']):,} characters. It starts with: {start}")
@@ -94,27 +97,42 @@ def _listed(covered: list[dict[str, Any]], ids: bool) -> list[str]:
 
 
 def numbered(messages: list[dict[str, Any]], after: int = 0) -> list[tuple[int, dict[str, Any]]]:
-    """The pinned ones among these, with their place in the chat."""
-    return [(after + i, m) for i, m in enumerate(messages, 1) if m.get("pinned")]
+    """The pinned ones among these, with their place in the chat. Of others only the files that are kept whole."""
+    out = []
+    for i, m in enumerate(messages, after + 1):
+        if m.get("pinned"):
+            out.append((i, m))
+        elif kept := [p for p in m["parts"] if p.get("keep")]:
+            out.append((i, {**m, "parts": kept, "only_files": True}))
+    return out
 
 
 def pin_parts(pins: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]]:
     """Pinned messages that are not sent in their own place any more. They come before the notes, so that new notes do not change what is above them."""
     out: list[dict[str, Any]] = []
+    given: set[tuple[Any, str]] = set()
     for number, m in pins:
+        full = [p for p in m["parts"] if p["type"] == "file" and p.get("whole") and (p.get("id"), p["text"]) not in given]
+        given |= {(p.get("id"), p["text"]) for p in full}
+        if m.get("only_files"):
+            if full:
+                out += [{"type": "context", "pins": True, "text": f"From message {number}, kept whole:"}, *({**p, "message": m["id"]} for p in full)]
+            continue
         said = []
         for p in m["parts"]:
             if p["type"] == "text" and p["text"].strip():
                 said.append(p["text"].strip())
-            elif p["type"] == "file":
+            elif p["type"] == "file" and not p.get("whole"):
                 said.append(f"[Attached file {p['name']}]\n{p['text']}")
             elif p["type"] == "tool" and not p.get("again"):
                 said.append(f"[You called {p['name']} with {json.dumps(p.get('args') or {}, ensure_ascii=False)} and got: {p.get('result') or 'nothing'}]")
         who = "the user wrote" if m["role"] == "user" else "you wrote"
         out.append({"type": "context", "pins": True, "text": f"Message {number}, pinned. In it {who}:\n\n" + "\n\n".join(said)})
-        out += [p for p in m["parts"] if p["type"] == "image"]
+        out += [*full, *(p for p in m["parts"] if p["type"] == "image")]
     if out:
-        out.insert(0, {"type": "context", "pins": True, "text": "The user pinned the following earlier messages, so you always get them word for word. They are not new, and need no answer now."})
+        out.insert(0, {"type": "context", "pins": True, "text": (
+            "The user pinned the following from earlier in this chat, so you always get it word for word. It is not new, and needs no answer now." if any(m.get("only_files") for _, m in pins)
+            else "The user pinned the following earlier messages, so you always get them word for word. They are not new, and need no answer now.")})
     return out
 
 
@@ -123,7 +141,7 @@ def note(path: list[dict[str, Any]], in_library: bool = False) -> dict[str, Any]
     if not (count := latest(path)):
         return None
     covered = path[:count]
-    kept = " Those the user pinned stand above in full." if numbered(covered) else ""
+    kept = " What the user pinned stands above in full." if any(m.get("only_files") for _, m in numbered(covered)) else " Those the user pinned stand above in full." if numbered(covered) else ""
     text = f"The first {count} messages of this chat were replaced by notes you wrote about them. The user can still see those messages.{kept}\n\n{covered[-1]['compact']['text']}"
     if listed := _listed(covered, in_library):
         text += "\n\nResources from those messages:\n" + "\n".join(listed)
@@ -145,8 +163,8 @@ class Earlier:
 
     id, title = "chat_files", "Earlier in this chat"
 
-    def __init__(self, covered: list[dict[str, Any]], page: int, attached: list[dict[str, Any]], whole: Callable[[str], Awaitable[str | None]]):
-        self.whole = whole  # Of a text that is too long for its message.
+    def __init__(self, covered: list[dict[str, Any]], page: int, attached: list[dict[str, Any]], read_whole: Callable[[str], Awaitable[str | None]]):
+        self.whole = read_whole  # Of a text that is too long for its message.
         self.parts, self.page = {p["id"]: p for p in attached}, max(500, min(20_000, page - 300))
         self.messages = [(m["role"], "\n".join(p["text"] for p in m["parts"] if p["type"] == "text").strip()) for m in covered]
 
@@ -244,7 +262,8 @@ class Compactor:
         length, settings = request.context_length, request.settings
         if not length or not settings["compact"]:
             return False
-        return tokens > min(length * settings["compact_at"] / 100, length - context.reply_room(length, request.body.get("max_tokens")))
+        stays = min(length, whole.fixed(request))  # Notes can only make room in the rest.
+        return tokens > min(stays + (length - stays) * settings["compact_at"] / 100, length - context.reply_room(length, request.body.get("max_tokens")))
 
     async def request_for(self, chat_id: str, message_id: str | None = None) -> tuple[dict[str, Any], list[dict[str, Any]], Request]:
         def read(c):
@@ -281,7 +300,7 @@ class Compactor:
         await self.agent.publish_state(chat_id)
         try:
             text = await self._ask(request, cut, end, lambda kind, value: self._tell(chat_id, live, kind, value))
-            pins = context.request_tokens(build_messages([{"role": "user", "parts": pin_parts(numbered(path[:done]))}], ""), []) if any(m.get("pinned") for m in path[:done]) else 0
+            pins = context.request_tokens(build_messages([{"role": "user", "parts": pin_parts(kept)}], ""), []) if (kept := numbered(path[:done])) else 0
             compact = {
                 "text": text, "model": request.body["model"], "at": store.now(), "auto": auto, "messages": done, "before": round(before),
                 "after": round(tokens(cut, len(request.path), notes=False) + (pins + context.estimate_tokens(text)) * request.scale),
@@ -334,9 +353,12 @@ class Compactor:
         path, cuts = request.path, context.turn_starts(request.path)
         if not cuts:
             return None
-        length, base = request.context_length or 10**9, request.tokens(0, 0, notes=False)
-        keep = min(length * KEEP, (request.tokens(0, len(path)) - base) / 4)
-        cut = context.first_where(cuts, lambda i: request.tokens(i, len(path), notes=False) - base <= keep) or cuts[-1]
+        length = request.context_length or 10**9
+        # Files that are kept go to the front and stay, so they neither count as old nor as new.
+        bare, free = self._bare(request), max(0, length - whole.fixed(request))
+        base = bare.tokens(0, 0, notes=False)
+        keep = min(free * KEEP, (bare.tokens(0, len(path)) - base) / 4)
+        cut = context.first_where(cuts, lambda i: bare.tokens(i, len(path), notes=False) - base <= keep) or cuts[-1]
         # It is asked at the end of the chat, which the model has just read. In a chat that is too full already, a little before that.
         ends = cuts + [len(path)] * (path[-1]["role"] == "assistant")
         room = min(ROOM, length // 4)
@@ -347,14 +369,23 @@ class Compactor:
         end = fitting[-1]
         cut = min(cut, end)
         # Pinned messages stay, so they win nothing. Counting them would write new notes after every reply.
-        if auto and request.tokens(0, cut) - request.tokens(cut, cut) < length * WORTH:
+        if auto and bare.tokens(0, cut) - bare.tokens(cut, cut) < free * WORTH:
             return None
         return cut, end
+
+    @staticmethod
+    def _bare(request: Request) -> Request:
+        """The same without the files that are kept."""
+        def left(m: dict[str, Any]) -> dict[str, Any]:
+            return {**m, "parts": [p for p in m["parts"] if not p.get("keep")]} if any(p.get("keep") for p in m["parts"]) else m
+
+        return replace(request, path=[left(m) for m in request.path], pins=[(n, left(m)) for n, m in request.pins if not m.get("only_files")])
 
     async def _ask(self, request: Request, cut: int, end: int, tell: Callable[[str, Any], None]) -> str:
         length = request.context_length or 10**9
         first = " ".join(" ".join(p["text"] for p in request.path[cut]["parts"] if p["type"] == "text").split())[:80] if cut < end else ""
-        starts = [f'- "{" ".join(" ".join(p["text"] for p in m["parts"] if p["type"] == "text").split())[:80]}"' for _, m in [*request.pins, *numbered(request.path[:cut])]]
+        kept = [*request.pins, *numbered(request.path[:cut])]
+        starts = [f'- the whole file "{p["name"]}"' for _, m in kept if m.get("only_files") for p in m["parts"]] + [f'- "{" ".join(" ".join(p["text"] for p in m["parts"] if p["type"] == "text").split())[:80]}" (its start)' for _, m in kept if not m.get("only_files")]
         again = sorted({p["name"] for m in request.path[:end] for p in m["parts"] if p.get("again")})
         question = ASK.format(
             again=AGAIN.format(tools=" and ".join(again)) if again else "",

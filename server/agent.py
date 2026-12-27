@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import attachments, context, library, media, project, store, tags, undo, users, workspaces
+from . import attachments, context, knowledge, library, media, project, store, tags, undo, users, whole, workspaces
 from .background import Background
 from .asking import BadAnswer, Call, checked, lasted, limit_for
 from .compaction import ROUNDS, Compactor, Earlier, Failed, files, latest, note, numbered, pin_parts
@@ -95,6 +95,7 @@ class Request:
     settings: dict[str, Any]
     note: dict[str, Any] | None = None  # The notes, if there are any.
     pins: list[tuple[int, dict[str, Any]]] = field(default_factory=list)  # Pinned messages that the notes stand for, with their place in the chat.
+    articles: list[dict[str, Any]] = field(default_factory=list)  # Of the Knowledge Base, those that always go along in full.
     covered: int = 0  # How many messages the notes stand for.
     own: dict[str, Source] = field(default_factory=dict)  # Tools that only this chat has.
     data: dict[str, Any] = field(default_factory=dict)  # What each source kept last in this chat, see `ToolResult.data`.
@@ -196,6 +197,7 @@ class Agent:
         def read(c):
             messages = store.list_messages(c, chat_id)
             tags.give(c, chat_id, messages)
+            whole.tell_newer(c, chat_id, messages)
             return store.get_chat(c, chat_id), messages, self.queue_of(c, chat_id), undo.shown(c, chat_id, messages)
 
         chat, messages, queue, changes = await self.db.run(read)
@@ -422,12 +424,13 @@ class Agent:
         gives = [*({} if in_library else {p["id"]: p for p in files(path[:covered])}).values(), *([] if offered else long)]
         own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"], gives, lambda id: self._whole_text(id, chat["id"]))} if covered or gives else {}
         toolbox, known = await self.toolbox(settings, chat, model, own), await self.model(settings, model)
-        sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"), model, project.section(await self.project_of(settings, chat, path, known.get("context_length"))))), toolbox.definitions()
+        articles = await self._articles(chat)
+        sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"), model, project.section(await self.project_of(settings, chat, path, known.get("context_length"))), whole.section(articles))), toolbox.definitions()
         body = {"model": model, **sampling_params(settings["sampling"])}
         if tools:
             body["tools"] = tools
         return Request(
-            url=settings["lmstudio_url"], body=body, path=path[covered:], note=note(path, in_library), pins=numbered(path[:covered]), covered=covered, own=own, data=kept_data(path), system=context.system_text(sections), history=[],
+            url=settings["lmstudio_url"], body=body, path=path[covered:], note=note(path, in_library), pins=numbered(path[:covered]), articles=articles, covered=covered, own=own, data=kept_data(path), system=context.system_text(sections), history=[],
             context_length=known.get("context_length"), vision=known.get("vision") is not False,
             scale=context.scale(path), toolbox=toolbox, settings=settings,
         ), sections
@@ -446,6 +449,13 @@ class Agent:
         if save and (found or row):
             await self.db.run(project.keep, chat["id"], found, below)
         return found
+
+    async def _articles(self, chat: dict[str, Any]) -> list[dict[str, Any]]:
+        """Not for sub-agents, which would each read them again."""
+        who = users.current()
+        if chat["parent_id"] or not who or not await self.sources.offers(chat, knowledge.ID, "open"):
+            return []
+        return await self.db.run(knowledge.always, self.sources.builtin[LIBRARY].folder, chat, who.id)
 
     async def _whole_text(self, id: str, chat_id: str) -> str | None:
         return await self.db.run(library.text_of, self.sources.builtin[LIBRARY].folder, id, chat_id)
@@ -496,6 +506,8 @@ class Agent:
         sent = await self.db.run(store.swap_baseline, chat["id"], new)
         if sent is not None and any(m["role"] == "assistant" for m in path):
             run.context_changed = context.changed_sections(sent, new) or run.context_changed
+        # Also with everything else left out. Notes would take long and help nothing then.
+        await asyncio.to_thread(whole.check, request, (context.turn_starts(request.path) or [0])[-1], run.parts)
         run.left_out = await self.fit(request, run.parts)
         if rounds and run.left_out and settings["compact"] and self.compactor.may_try(chat["id"], path):
             # Better than dropping the oldest messages. It is usually done after a reply, before it comes to this.
@@ -505,6 +517,7 @@ class Agent:
                     return await self._context(run, message, rounds - 1)
             except (LLMError, TimeoutError, Failed) as error:
                 log.info("Compaction failed: %s", error)
+        await asyncio.to_thread(whole.check, request, run.left_out, run.parts)
         await asyncio.to_thread(self._pins_fit, request, run.left_out)
         return request
 

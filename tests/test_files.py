@@ -246,8 +246,9 @@ def test_a_question_too_long_alone_is_still_sent(client, requests):
 
 
 def test_estimate_learns_from_real_counts():
-    path = [{"usage": {"prompt_tokens": 300, "prompt_estimate": 100}}, {"usage": None}]
-    assert context.scale(path) == 3 and context.scale([]) == 1 and context.scale([{"usage": {"prompt_tokens": 1, "prompt_estimate": 100}}]) == 0.4
+    path = [{"usage": {"prompt_tokens": 30_000, "prompt_estimate": 10_000}}, {"usage": None}]
+    assert 2.9 < context.scale(path) <= 3 and context.scale([{"usage": {"prompt_tokens": 40, "prompt_estimate": 10}}]) < 1.1  # A short prompt says little.
+    assert context.scale([]) == 1 and context.scale([{"usage": {"prompt_tokens": 1000, "prompt_estimate": 100_000}}]) == 0.4
 
 
 def test_meter_counts_what_the_next_question_will_send(client):

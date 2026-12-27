@@ -14,6 +14,9 @@ const KIND = /(?<![\w/#&])#(lib|library|kb|knowledge):/gi;
 export const CARRIED = "application/x-calharness-named";
 /** Asks the message box to name something, by its id. */
 export const NAME = "calharness:name";
+/** Asks for all of a text that the message names. */
+export const WHOLE = "calharness:whole";
+export const nameWhole = (id: string) => { nameInMessage(id); window.dispatchEvent(new CustomEvent<string>(WHOLE, { detail: id })); };
 export const nameInMessage = (id: string) => window.dispatchEvent(new CustomEvent<string>(NAME, { detail: id }));
 
 const last = (path: string) => path.split("/").pop()!;

@@ -5,7 +5,7 @@ import { olderQuote, Quoted } from "./Quoted";
 import { MenuContext } from "./ContextMenu";
 import type { Appearance } from "./appearance";
 import { Asked } from "./Asked";
-import { Attachments } from "./Attachments";
+import { Attachments, WholeContext } from "./Attachments";
 import { Icon } from "./icons";
 import { Code } from "./Code";
 import { FileChanges } from "./FileChanges";
@@ -97,6 +97,7 @@ function Outcome({ message }: { message: Message }) {
     return (
       <div className="outcome error" role="alert">
         {detail}
+        {code === "whole_too_large" && " Send only its start, or load the model with a longer context. Then try again."}
         {code === "context_exceeded" && " Start a new chat, delete earlier messages, or load the model with a longer context."}
       </div>
     );
@@ -136,6 +137,7 @@ function RawData({ message }: { message: Message }) {
 
 export const MessageView = memo(function MessageView({ message, versions, isLast, changes, busy, found, editing, models, panel, thinking, steps, showModel, plugins, news, actions, copy }: Props) {
   const openMenu = useContext(MenuContext);
+  const { change: setWhole } = useContext(WholeContext);
   const [raw, setRaw] = useState(false);
   const live = message.status === "streaming";
   const mine = message.role === "user";
@@ -216,7 +218,7 @@ export const MessageView = memo(function MessageView({ message, versions, isLast
             <div className="hint">Changed since the last reply: {message.usage.context_changed.join(", ")}. The model had to reread the chat.</div>
           )}
           {!!message.usage?.left_out && <div className="hint">The {message.usage.left_out} oldest messages no longer fit and were left out of this request.</div>}
-          <Attachments files={message.parts.filter((p): p is Attachment => (p.type === "image" || p.type === "file") && !p.named)} />
+          <Attachments files={message.parts.filter((p): p is Attachment => (p.type === "image" || p.type === "file") && (!p.named || p.type === "file" && !!(p.whole || p.size)))} onFlag={!copy && setWhole ? (file, flags) => setWhole(message.id, file.id!, flags) : undefined} />
           <ClaimContext.Provider value={claim}>{body}</ClaimContext.Provider>
           {!!below?.length && <Extras message={message.id} extras={below} onShare={copy ? undefined : (extra, shared) => actions.share(message.id, extra, shared)} />}
           {live && message.phase === "waiting" && message.reading ? <ReadingPrompt reading={message.reading} /> : live && (

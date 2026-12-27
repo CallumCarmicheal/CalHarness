@@ -1,8 +1,10 @@
+import { api } from "./api";
+import { Icon } from "./icons";
 import type { ChatSize, LiveSize } from "./types";
 
 const TONES = ["var(--accent)", "var(--f)", "var(--n)", "var(--t)", "var(--s)", "var(--k)"];
 /** Each group keeps its colour, whichever others are there. */
-const NAMES = ["Your messages", "Replies", "Tool calls and results", "Tools", "Files", "Images", "Visual instructions", "Your system prompt", "App instructions", "Plugins", "Notes from tool servers", "Draft", "", "Thoughts", "Pinned messages"];
+const NAMES = ["Your messages", "Replies", "Tool calls and results", "Tools", "Files", "Images", "Visual instructions", "Your system prompt", "App instructions", "Plugins", "Notes from tool servers", "Draft", "", "Thoughts", "Pinned messages", "Whole files"];
 const NEW = "New in this reply";
 /** What CalHarness itself puts into the chat stands out from what was said in it. */
 const OWN: Record<string, string> = { Compaction: "#d6409f", System: "#7c8a9e" };
@@ -46,7 +48,9 @@ export function ContextBreakdown({ size, draft = 0, bare, onDetails, onCompact }
         {room > 0 && <i className="kept" style={{ flexGrow: room / whole }} />}
       </div></>}
       <ul>
-        {groups.map((g) => <li key={g.name}><i style={{ background: tone(g.name) }} />{g.name}<span>{short(g.tokens)}</span><b>{percent(g.tokens, whole)}</b></li>)}
+        {groups.map((g) => <li key={g.name}><i style={{ background: tone(g.name) }} />{g.name}<span>{short(g.tokens)}</span><b>{percent(g.tokens, whole)}</b>
+          {!!g.files?.length && <ul className="whole-list">{g.files.map((f, i) => <li key={`${f.id} ${i}`}><span title={f.name}>{f.name}</span><small>{short(f.tokens)}</small>
+            {f.always ? <small title="Set at the article in the Library. Every chat that uses its Knowledge Base has it.">Every chat</small> : f.message && f.id && <button type="button" className="link" aria-pressed={!!f.keep} aria-label={`${f.keep ? "Unpin" : "Keep whole"}: ${f.name}`} title={f.keep ? "Pinned: it stays through every compaction. Click to unpin." : "Pin it, so that it stays through every compaction"} onClick={() => void api("PUT", `/messages/${f.message}/whole`, { file: f.id, keep: !f.keep }).catch(() => {})}><Icon name="pin" size={12} />{f.keep ? "Kept" : "Keep"}</button>}</li>)}</ul>}</li>)}
         {room > 0 && <li><i className="kept" />Kept for the reply<span>{short(room)}</span><b>{percent(room, whole)}</b></li>}
         {length && <li><i className="free" />Free<span>{short(Math.max(0, length - used - room))}</span><b>{percent(Math.max(0, length - used - room), whole)}</b></li>}
       </ul>

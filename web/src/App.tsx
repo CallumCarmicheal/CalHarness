@@ -55,7 +55,8 @@ import { Sidebar } from "./Sidebar";
 import { activePath, goesWith, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
 import { goToCard } from "./Quoted";
-import type { ContextPart, Message, Attachment, Chat, ChatSize, FileChange, ChatFolder, MadePart, Settings, Status, Mount, Plugin, PluginList, Workspace } from "./types";
+import type { ContextPart, MarkPart, Message, Attachment, Chat, ChatSize, FileChange, ChatFolder, MadePart, Settings, Status, Mount, Plugin, PluginList, WholeFlags, Workspace } from "./types";
+import { WholeContext } from "./Attachments";
 import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
 import { ChatsContext } from "./ChatLinks";
 import { LibraryContext, LibraryView, showFolder } from "./LibraryView";
@@ -422,7 +423,7 @@ export function App() {
     notify: setNotice,
   }), [attempt, open]);
 
-  const send = async (text: string, attachments: (Attachment | MadePart)[], context?: string, queue = false, about?: ContextPart["about"], command?: { plugin: string; command: string }) => {
+  const send = async (text: string, attachments: (Attachment | MadePart | MarkPart)[], context?: string, queue = false, about?: ContextPart["about"], command?: { plugin: string; command: string }) => {
     if (mustChoose && !command) { setAskModel((n) => n + 1); return fail(new Error("Several models are loaded. Choose the one that should answer.")); }
     setFollowing(true);
     setMark(null);
@@ -651,6 +652,8 @@ export function App() {
   /** What this user may do here: with the open chat, or in the place where a new one would go. */
   const levelHere = chatId ? chats.find((c) => c.id === chatId)?.level : newPlace?.folder_id ? workspace?.folders.find((f) => f.id === newPlace.folder_id)?.level : workspace?.level;
   const mayWrite = atLeast(levelHere, chatId ? "interact" : "full"), mayChange = atLeast(levelHere, "full");
+  const attachLimit = state?.chat.overrides.attach_limit ?? settings?.attach_limit ?? 60_000, contextLength = size?.context_length ?? activeModel?.context_length;
+  const wholeFiles = useMemo(() => ({ limit: attachLimit, length: contextLength, change: mayWrite ? (message: string, file: string, flags: WholeFlags) => void attempt(api("PUT", `/messages/${message}/whole`, { file, ...flags })) : undefined }), [attachLimit, contextLength, mayWrite, attempt]);
   const [changing, setChanging] = useState<{ tag: string; message: string } | null>(null);
   const stopChanging = useCallback(() => setChanging(null), []);
   useEffect(stopChanging, [chatId]);
@@ -888,7 +891,7 @@ export function App() {
           </header>
       <main>
         {look.follow && look.backdrop !== "none" && !still(look) && <Follow glow={look.backdrop === "glow"} />}
-        <DeleteContext.Provider value={mayChange}><WriteContext.Provider value={mayWrite ? usePicture : null}><MadeContext.Provider value={madeHere}><EditContext.Provider value={edits ?? null}><ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}>
+        <DeleteContext.Provider value={mayChange}><WriteContext.Provider value={mayWrite ? usePicture : null}><MadeContext.Provider value={madeHere}><EditContext.Provider value={edits ?? null}><ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}><WholeContext.Provider value={wholeFiles}>
         <div className={`conversation ${mayWrite ? "" : "only-read"} ${mayChange ? "" : "no-change"}`}>
           {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}
           {online && status && !status.connected && (
@@ -950,7 +953,7 @@ export function App() {
         </div>
 
         {changing && changed && <EditPicture key={changing.tag} tag={changing.tag} message={changed} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={stopChanging} />}
-        </LibraryContext.Provider></AskContext.Provider></ChatsContext.Provider></EditContext.Provider></MadeContext.Provider></WriteContext.Provider></DeleteContext.Provider>
+        </WholeContext.Provider></LibraryContext.Provider></AskContext.Provider></ChatsContext.Provider></EditContext.Provider></MadeContext.Provider></WriteContext.Provider></DeleteContext.Provider>
 
         {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={() => setView(null)} />}
         {shownView && (

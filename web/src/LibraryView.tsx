@@ -5,7 +5,7 @@ import { api, api as everywhere } from "./api";
 import { Code } from "./Code";
 import { Area, Input } from "./fields";
 import { Icon } from "./icons";
-import { CARRIED, loadNames, nameInMessage, namesNow, type Named } from "./named";
+import { CARRIED, loadNames, nameInMessage, namesNow, nameWhole, type Named } from "./named";
 import { Markdown } from "./Markdown";
 import { ShareDialog } from "./Sharing";
 import type { Attachment, Chat, Workspace } from "./types";
@@ -16,7 +16,7 @@ import { fileData } from "./upload";
 
 export type LibraryItem = {
   id: string; workspace_id: string; path: string; kind: "text" | "image"; about: string; /** Written by the model while nothing else was to do, of the version `summary_of`. */ summary: string; tags: string; summary_of: string | null; origin: "attached" | "user" | "model"; chat_id: string | null; chat_title: string | null;
-  created_at: number; updated_at: number; deleted_at: number | null; version: string; size: number; start: string; by: "user" | "model"; versions: number; url: string | null; /** Of a picture a plugin made. In the list only `partial`. */ made: { title?: string; label?: string; prompt?: string; from?: { tag: string }[]; data?: Record<string, string | number>; seconds?: number; tag?: string; partial?: boolean; note?: string } | null;
+  created_at: number; updated_at: number; deleted_at: number | null; version: string; size: number; start: string; by: "user" | "model"; versions: number; url: string | null; /** In full in every chat that uses its Knowledge Base. */ always: number; /** Of a picture a plugin made. In the list only `partial`. */ made: { title?: string; label?: string; prompt?: string; from?: { tag: string }[]; data?: Record<string, string | number>; seconds?: number; tag?: string; partial?: boolean; note?: string } | null;
 };
 type Shown = LibraryItem & { text: string | null; history: { id: string; size: number; by: "user" | "model"; created_at: number }[] };
 type Base = { path: string; about: string; listed: boolean };
@@ -205,6 +205,7 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, ch
   const menuOf = (i: LibraryItem, among: string[]): MenuItem[] => [
     ...moveMenu(i.path, among),
     { label: "Name it in the message", icon: "hash", onSelect: () => nameInMessage(i.id) },
+    ...(i.kind === "text" ? [{ label: "Put all of it in the message", icon: "text" as const, onSelect: () => nameWhole(i.id) }] : []),
     { label: "Attach to the message", icon: "clip", onSelect: () => attach(i.id) },
     { label: "Download", icon: "save", onSelect: () => download(i.id) },
     ...(i.chat_title !== null ? [{ label: `Go to its chat`, icon: "chats" as const, onSelect: () => onChat(i.chat_id!) }] : []),
@@ -219,7 +220,7 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, ch
     onDrop: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); setOver(false); void add([...e.dataTransfer.files]); } },
   };
 
-  if (open) return <ItemPage length={length} key={open} id={open} stamp={stamp} onBack={() => onOpen(null)} onError={onError} onChange={() => void load()} onAttach={() => attach(open)} onEdit={onEdit && ((item) => { if (item.chat_id && item.chat_title !== null) onEdit(item.chat_id, item.url!); else { attach(item.id); onEdit(null, item.url!); } })} onChat={onChat} onDelete={remove} />;
+  if (open) return <ItemPage bases={all?.knowledge ?? []} length={length} key={open} id={open} stamp={stamp} onBack={() => onOpen(null)} onError={onError} onChange={() => void load()} onAttach={() => attach(open)} onEdit={onEdit && ((item) => { if (item.chat_id && item.chat_title !== null) onEdit(item.chat_id, item.url!); else { attach(item.id); onEdit(null, item.url!); } })} onChat={onChat} onDelete={remove} />;
   if (!all) return <div className="page"><p className="hint">Loading…</p></div>;
 
   if (gone) return (
@@ -361,7 +362,7 @@ function Row({ item, length, note, onOpen, children }: { item: LibraryItem; leng
         <b>{nameOf(item.path)}</b>
         {children || (text && <small className="library-about">{text}</small>)}
         {!children && !!item.tags && <small className="library-tags">{item.tags.split(", ").map((t) => <i key={t}>{t}</i>)}</small>}
-        <small><Tokens tokens={tokensOf(item)} length={length} /> · {[note, item.made?.partial && "Not finished", sizeOf(item), item.origin === "attached" && item.versions === 1 ? "Attached" : `${item.by === "model" ? "Model" : "You"}`, ago(item.updated_at)].filter(Boolean).join(" · ")}</small>
+        <small><Tokens tokens={tokensOf(item)} length={length} /> · {[note, item.made?.partial && "Not finished", !!item.always && "Always whole", sizeOf(item), item.origin === "attached" && item.versions === 1 ? "Attached" : `${item.by === "model" ? "Model" : "You"}`, ago(item.updated_at)].filter(Boolean).join(" · ")}</small>
       </span>
     </>
   );
@@ -369,9 +370,9 @@ function Row({ item, length, note, onOpen, children }: { item: LibraryItem; leng
 }
 
 /** One item, to read and change. */
-function ItemPage({ length, id, stamp, onBack, onError, onChange, onAttach, onEdit, onChat, onDelete }: {
+function ItemPage({ bases, length, id, stamp, onBack, onError, onChange, onAttach, onEdit, onChat, onDelete }: {
   /** Changes a picture with a plugin. */ onEdit?: (item: LibraryItem) => void;
-  length?: number | null; id: string; stamp: string; onBack: () => void; onError: (text: string) => void; onChange: () => void; onAttach: () => void; onChat: (id: string) => void; onDelete: (item: LibraryItem) => void;
+  bases: Base[]; length?: number | null; id: string; stamp: string; onBack: () => void; onError: (text: string) => void; onChange: () => void; onAttach: () => void; onChat: (id: string) => void; onDelete: (item: LibraryItem) => void;
 }) {
   const [item, setItem] = useState<Shown | null>(null);
   const [missing, setMissing] = useState("");
@@ -388,6 +389,7 @@ function ItemPage({ length, id, stamp, onBack, onError, onChange, onAttach, onEd
   const change = (changes: object) => api<Shown>("PATCH", path, changes).then((i) => { setItem(i); setVersion(""); onChange(); return true; }, (e: Error) => { onError(e.message); return false; });
 
   if (!item) return <div className="page library-page"><div className="library-bar"><button type="button" onClick={onBack}><Icon name="left" size={14} />Library</button></div><p className="hint">{missing || "Loading…"}</p></div>;
+  const base = bases.find((b) => below(item.path, b.path));
   const old = !!version && version !== item.version, dead = !!item.deleted_at;
   const shown = old ? { kind: "text", size: item.history.find((v) => v.id === version)!.size } : item;
   const ending = item.path.includes(".") ? item.path.split(".").pop()!.toLowerCase() : "";
@@ -397,6 +399,7 @@ function ItemPage({ length, id, stamp, onBack, onError, onChange, onAttach, onEd
         <button type="button" onClick={onBack}><Icon name="left" size={14} />Library</button>
         <span className="library-tools">
           {!dead && <IconButton icon="clip" size={15} label="Attach to the message" onClick={onAttach} />}
+          {!dead && item.kind === "text" && <IconButton icon="text" size={15} label="Put all of it in the message, word for word" onClick={() => nameWhole(id)} />}
           {!dead && onEdit && item.url && !item.made?.partial && <IconButton icon="edit" size={15} label="Edit this picture" onClick={() => onEdit(item)} />}
           {!dead && <IconButton icon="share" size={15} label="Share" onClick={() => setSharing(true)} />}
           <IconButton icon="save" size={15} label="Download" onClick={() => download(id, version)} />
@@ -425,6 +428,8 @@ function ItemPage({ length, id, stamp, onBack, onError, onChange, onAttach, onEd
           </select>
         ) : <> · {item.origin === "attached" ? "attached" : item.by === "model" ? "by the model" : "by you"} {ago(item.created_at)}</>}
       </p>
+      {base && !dead && item.kind === "text" && <Switch label="Always give the model all of this" checked={!!item.always} onChange={(always) => void change({ always })}
+        hint={`Every chat that uses the Knowledge Base ${base.path} then has this article word for word from its start, and never only a part. It takes ${roughly(tokensOf(item))} tokens${length ? `, ${shareOf(tokensOf(item), length)},` : ""} in each of them.`} />}
       {old && <div className="banner" role="status">This is an older version. <button type="button" disabled={dead} onClick={() => void change({ version })}>Use it again</button></div>}
       {item.url && <Picture src={item.url} alt={nameOf(item.path)} />}
       {item.made && <HowMade made={item.made} />}

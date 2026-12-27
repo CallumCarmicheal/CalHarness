@@ -2,7 +2,7 @@ import { flushDrafts, heldDraft, holdDraft, loadDrafts } from "./drafts";
 import { CHARS_PER_TOKEN, IMAGE_TOKENS } from "./tokens";
 import { Icon } from "./icons";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Attachments } from "./Attachments";
+import { Attachments, goesAlong, WholeContext } from "./Attachments";
 import { ContextBreakdown, short } from "./ContextBreakdown";
 import { MenuContext, type MenuItem } from "./ContextMenu";
 import { isChatFile } from "./chatFile";
@@ -11,9 +11,10 @@ import type { Command } from "./commands";
 import { readSlash, takesMore } from "./slash";
 import { dropFile, upload } from "./upload";
 import { ATTACH } from "./LibraryView";
-import { CARRIED, hide, loadNames, NAME, nameInMessage, namesNow, show, tagOf, useNames, type Named } from "./named";
+import { CARRIED, hide, loadNames, NAME, nameInMessage, namesNow, show, tagOf, useNames, WHOLE, type Named } from "./named";
 import { cutTags, partOf, readTag, USE, type Choice, type Made, type Use } from "./tags";
-import type { Attachment, ChatSize, MadePart } from "./types";
+import type { Attachment, ChatSize, MadePart, MarkPart, WholeFlags } from "./types";
+import { roughly } from "./tokens";
 import { IconButton } from "./ui";
 
 
@@ -64,10 +65,12 @@ function savedFiles(key: string): (Attachment | MadePart)[] {
 }
 
 const NOTHING: Named[] = [];
+/** What no notes can make smaller. */
+const STAYS = ["Your system prompt", "App instructions", "Visual instructions", "Plugins", "Tools", "Notes from tool servers", "Project instructions"];
 
 export function Composer({ guard, passing, made, chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onCompact, onChatText, commands, onPalette, onLook }: {
   /** The workspace, if it has a password. */ guard: string | null; /** The chat is kept nowhere. */ passing: boolean; /** What can be attached or named here. */ made: Made[]; chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
-  /** Opens the command palette with this typed. */ onPalette: (start: string) => void; sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: (Attachment | MadePart)[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; onCompact?: () => void; /** A chat was dropped or pasted, to open it. */ onChatText: (chat: string | File) => void; /** For a slash at the start. */ commands: () => Command[]; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
+  /** Opens the command palette with this typed. */ onPalette: (start: string) => void; sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: (Attachment | MadePart | MarkPart)[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; onCompact?: () => void; /** A chat was dropped or pasted, to open it. */ onChatText: (chat: string | File) => void; /** For a slash at the start. */ commands: () => Command[]; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
 }) {
   const openMenu = useContext(MenuContext);
   const key = `draft:${chatId ?? "new"}`;
@@ -91,6 +94,10 @@ export function Composer({ guard, passing, made, chatId, running, blind, size, s
     return () => { here = false; flushDrafts(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (guard) holdDraft(guard, chatId, { text: hide(text, library), files }, !passing); }, [text, files]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** What was chosen for texts of the Library that the message names, by their id. */
+  const [marks, setMarks] = useState<Record<string, WholeFlags>>(() => { try { return guard ? {} : JSON.parse(sessionStorage.getItem(`whole:${key}`) ?? "{}") as Record<string, WholeFlags>; } catch { return {}; } });
+  useEffect(() => { if (guard) return; if (Object.keys(marks).length) sessionStorage.setItem(`whole:${key}`, JSON.stringify(marks)); else sessionStorage.removeItem(`whole:${key}`); }, [marks, key, guard]);
+  const { limit, length } = useContext(WholeContext);
   const [uploading, setUploading] = useState(0);
   const [dragging, setDragging] = useState<"files" | "named" | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -186,7 +193,9 @@ export function Composer({ guard, passing, made, chatId, running, blind, size, s
     };
     window.addEventListener(USE, take);
     window.addEventListener(NAME, name);
-    return () => { window.removeEventListener(USE, take); window.removeEventListener(NAME, name); };
+    const whole = (e: Event) => setMarks((old) => ({ ...old, [(e as CustomEvent<string>).detail]: { whole: true } }));
+    window.addEventListener(WHOLE, whole);
+    return () => { window.removeEventListener(WHOLE, whole); window.removeEventListener(USE, take); window.removeEventListener(NAME, name); };
   }, []);
 
   // Files can be dropped anywhere. Without this the browser would leave the app to open them.
@@ -251,10 +260,22 @@ export function Composer({ guard, passing, made, chatId, running, blind, size, s
   const rewrite = (next: string) => change(command ? `/${command.slash![0]} ${next}` : next);
   const pieces = cutTags(typed, nameable ? made : [], nameable ? library : []);
   const names = [...new Map(pieces.flatMap((p) => (p.made ? [[p.made.extra, partOf(p.made, true)] as const] : []))).values()];
+  /** Texts of the Library go along with the message that names them, so they are shown like the others. */
+  const texts = command ? [] : [...new Set(pieces.flatMap((p) => p.item ?? []))].filter((i) => i.kind === "text").map((i): Extract<Attachment, { type: "file" }> => ({ type: "file", id: i.id, named: i.id, name: i.name, text: "", size: i.size, ...marks[i.id] }));
+  const flag = (file: Attachment, flags: WholeFlags) => {
+    const next = { ...(flags.whole !== undefined ? { whole: flags.whole, ...(flags.whole ? {} : { keep: false }) } : {}), ...(flags.keep !== undefined ? { keep: flags.keep, ...(flags.keep ? { whole: true } : {}) } : {}) };
+    if (file.named) setMarks((old) => ({ ...old, [file.id!]: { ...old[file.id!], ...next } }));
+    else setFiles((old) => old.map((f) => (f.type === "file" && f.id === file.id ? { ...f, ...next } : f)));
+  };
   const lost = now.some((f) => f.type === "made" && f.status !== "running" && !f.images?.length && made.length > 0);
   const waits = [...now, ...names].some((f) => f.type === "made" && f.status === "running");
   const remove = (index: number) => {
     if (index < files.length) { const file = files[index]; if (file.type !== "made") dropFile(file); return setFiles(files.filter((_, i) => i !== index)); }
+    if (index >= files.length + names.length) {
+      const item = texts[index - files.length - names.length].id!;
+      setMarks((old) => { const { [item]: _, ...rest } = old; return rest; });
+      return rewrite(pieces.filter((p) => p.item?.id !== item).map((p) => p.text).join("").replace(/ {2,}/g, " ").trimStart());
+    }
     const gone = names[index - files.length].extra;
     rewrite(pieces.filter((p) => p.made?.extra !== gone).map((p) => p.text).join("").replace(/ {2,}/g, " ").trimStart());
   };
@@ -298,23 +319,31 @@ export function Composer({ guard, passing, made, chatId, running, blind, size, s
       if (await command.ask.run(hide([...picked, slash.rest.trim()].join(" ").trim(), library), given) === false) { change(was); setFiles(had); } // It did not work, so nothing typed is lost.
       return;
     }
-    const [oldText, oldFiles] = [text, files];
+    const [oldText, oldFiles, oldMarks] = [text, files, marks];
     change("");
     setFiles([]);
-    if (!(await onSend(hide(oldText, library), oldFiles))) {
+    setMarks({});
+    if (!(await onSend(hide(oldText, library), [...oldFiles, ...texts.flatMap((t): MarkPart[] => (t.whole ? [{ type: "whole", id: t.id!, name: t.name, ...(t.keep ? { keep: true } : {}) }] : []))]))) {
       change(oldText);
       setFiles(oldFiles);
+      setMarks(oldMarks);
     }
   };
   const draft = text.length / CHARS_PER_TOKEN
-    + files.reduce((n, f) => n + (f.type !== "file" ? IMAGE_TOKENS : f.text.length / CHARS_PER_TOKEN), 0)
-    + [...new Set(pieces.flatMap((p) => p.item ?? []))].reduce((n, i) => n + (i.kind === "image" ? IMAGE_TOKENS : Math.min(i.size, 60_000) / CHARS_PER_TOKEN), 0);
+    + files.reduce((n, f) => n + (f.type !== "file" ? IMAGE_TOKENS : goesAlong({ length: f.text.length, whole: f.whole }, limit) / CHARS_PER_TOKEN), 0)
+    + [...new Set(pieces.flatMap((p) => p.item ?? []))].reduce((n, i) => n + (i.kind === "image" ? IMAGE_TOKENS : goesAlong({ length: i.size, whole: marks[i.id]?.whole }, limit) / CHARS_PER_TOKEN), 0);
+  // Notes can make room for a whole file, but not in what always goes along.
+  const whole = [...files, ...texts].reduce((n, f) => n + (f.type === "file" && f.whole ? (f.size ?? f.text.length) / CHARS_PER_TOKEN : 0), 0) * (size?.scale ?? 1);
+  const stays = size?.groups.reduce((n, g) => n + (STAYS.includes(g.name) ? g.tokens : g.files?.reduce((m, f) => m + (f.keep || f.always ? f.tokens : 0), 0) ?? 0), 0) ?? 0;
+  const free = (size?.room ?? (length ? length - Math.min(4096, Math.floor(length / 4)) : 0)) - stays;
+  const tooMuch = whole && (size?.room || length) ? whole - free : 0;
 
   const submitLabel = command ? `Run /${command.slash![0]}` : items?.length ? `Choose ${chosen!.title}` : `${running || waits ? "Add to the queue" : "Send"} (${sendKey === "enter" ? "Enter" : "Ctrl+Enter"})`;
 
   return (
       <form className={`composer ${dragging ? "dragging" : ""} ${running ? "queueing" : ""}`} onContextMenu={(e) => openMenu(e, onLook)} onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <Attachments files={[...now, ...names]} onRemove={remove} onPutBack={putBack} />
+        <Attachments files={[...now, ...names, ...texts]} onRemove={remove} onPutBack={putBack} onFlag={command ? undefined : flag} />
+        {tooMuch > 0 && <p className="hint failed" role="status">This does not fit: what goes along whole takes {roughly(Math.round(whole))} tokens, {roughly(Math.round(tooMuch)).slice(1)} more than there can be room for. A whole file is never cut, so nothing would be sent to the model.</p>}
         {lost ? <p className="hint" role="status">There is no picture to send. Take it out, or run it again where it was made.</p> : waits && !command && <p className="hint" role="status">What you send now waits in the queue until the picture is finished.</p>}
         {blind && [...now, ...names].some((f) => f.type !== "file") && <p className="hint">This model cannot see images. It is only told their names.</p>}
         {uploading > 0 && <p className="hint" role="status">Adding {uploading === 1 ? "a file" : `${uploading} files`}…</p>}

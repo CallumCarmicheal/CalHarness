@@ -38,11 +38,14 @@ export type ToolPart = {
 export type ImagePart = { type: "image"; url: string; name?: string; /** Its id in this chat, such as `img:3`. */ tag?: string; /** What a plugin made, and below which reply. */ made?: { message: string; extra: string } };
 /** What a plugin still makes, for a message that waits for it. */
 export type MadePart = { type: "made"; message: string; extra: string; /** Only named in the text by its id. */ ref?: boolean; tag?: string; name?: string; status?: Extra["status"]; images?: string[] };
-export type FilePart = { type: "file"; name: string; text: string; /** Characters of the whole text, when this is only its start. The rest is in the Library. */ size?: number };
+export type FilePart = { type: "file"; name: string; text: string; /** Characters of the whole text, when this is only its start. The rest is in the Library. */ size?: number; /** It goes along in full, however long it is. */ whole?: boolean; /** Also through every compaction. */ keep?: boolean; /** It was changed in the Library since. */ newer?: boolean };
+/** For a file that the text of an unsent message names: it goes along in full. */
+export type MarkPart = { type: "whole"; id: string; name: string; keep?: boolean };
+export type WholeFlags = { whole?: boolean; keep?: boolean; newest?: boolean };
 export type Attachment = (ImagePart | FilePart) & { /** It came along because the text names it, and has its place there. */ named?: string; /** Stays the same for good. Older files have none. */ id?: string };
 export type AskControl = { id: string; kind: "choice" | "choices" | "text" | "switch"; label: string; options: { value: string; label: string; hint?: string }[]; other: boolean; default: unknown; required: boolean };
 /** A message that waits for the reply before it. */
-export type Queued = { id: string; text: string; attachments: (Attachment | MadePart)[]; created_at: number; /** The chat whose model wrote it. */ from?: ContextPart["from"] | null };
+export type Queued = { id: string; text: string; attachments: (Attachment | MadePart | MarkPart)[]; created_at: number; /** The chat whose model wrote it. */ from?: ContextPart["from"] | null };
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
 export type ContextPart = { type: "context"; text: string; /** The button that asked. */ title?: string; at?: number; /** Only for the model. */ quiet?: boolean; /** A picture was here, which the user deleted. */ gone?: boolean; /** The picture that the text names. */ tag?: string; /** The card in an earlier message that this is about. */ about?: { message: string; title: string; text: string; /** Its `data-card`, when that is not the title. */ card?: string; source?: string; image?: string }; /** The model in another chat wrote this message. */ from?: { chat: string; title: string; kind: "agent" | "chat" } };
 /** In a copy: one line for all the work, or only the pictures it made. */
@@ -261,7 +264,7 @@ export type ChatContext = {
 };
 
 export type ChatSize = { /** Old messages become notes when it gets full. */ compact?: boolean; /** A reply is being written, so this moves. */ live?: boolean; tokens: number; context_length: number | null; room: number | null; left_out: number; scale: number;
-  groups: { name: string; tokens: number }[];
+  groups: { name: string; tokens: number; /** Of whole files: each of them. */ files?: { id: string | null; message?: string; name: string; tokens: number; keep?: boolean; /** An article that every chat gets. */ always?: boolean }[] }[];
   last: { prompt_tokens: number | null; completion_tokens: number | null; tokens_per_second: number | null; time_to_first_token: number | null };
 };
 

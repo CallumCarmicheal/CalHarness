@@ -110,6 +110,23 @@ def for_chat(c: Conn, chat: dict[str, Any]) -> list[dict[str, Any]]:
     return [b for b in bases(c) if b["path"].lower() not in off]
 
 
+def always(c: Conn, folder: Path, chat: dict[str, Any], user: str) -> list[dict[str, Any]]:
+    """Articles that this chat gets in full, from the Knowledge Bases it uses."""
+    try:
+        shelf = library.open_to(c, chat["id"], user)
+    except store.NotFound:  # A chat of someone else.
+        return []
+    with library.on(c, shelf):
+        mine, out = for_chat(c, chat), []
+        for item in library.listed(c) if mine else []:
+            if item["always"] and item["kind"] == "text" and of(item["path"], mine):
+                try:
+                    out.append({"id": item["id"], "path": item["path"], "text": library.read(folder, item["version"])})
+                except store.NotFound:
+                    continue
+        return sorted(out, key=lambda a: a["path"].lower())
+
+
 # --- index ----------------------------------------------------------------
 
 def refresh(c: Conn, folder: Path) -> dict[str, dict[str, Any]]:

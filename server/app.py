@@ -32,7 +32,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, models, outbox, project, public, seen, store, tags, tasks, temporary, transfer, undo, users, variables, workspaces
+from . import attachments, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, models, outbox, project, public, seen, store, tags, tasks, temporary, transfer, undo, users, variables, whole, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -147,6 +147,7 @@ class Api:
         self.plugins.review, self.plugins.finished = self._review, self.outbox.go_on
         self.tasks = tasks.Tasks(self.db, self.agent, self.describer, self.plugins, body_of)
         self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
+        self.library.changed = self._tell_chats
         self.workspaces = workspaces.WorkspacesApi(self.db, body_of, self._delete_chat)
         self.models = models.Models(self.agent, body_of)
         self.users = users.Users(self.db, body_of, config.port, {"media": config.media_dir, "library": config.library_dir}, config.auto_login, config.auto_login_id)
@@ -487,7 +488,7 @@ class Api:
         usage = next((m["usage"] for m in reversed(path) if m["usage"]), None) or {}
         return JSONResponse({
             "tokens": round(tokens), "context_length": length, "left_out": left_out, "scale": asked.scale, "compact": asked.settings["compact"],
-            "groups": context.breakdown(sections, size(tools) if tools else 0, [{"role": "user", "parts": asked.lead(left_out)}, *asked.path[left_out:]], round(tokens), asked.settings["send_thoughts"] == "all"),
+            "groups": context.breakdown(sections, size(tools) if tools else 0, [{"role": "user", "parts": asked.lead(left_out)}, *asked.path[left_out:]], round(tokens), asked.settings["send_thoughts"] == "all", asked.articles),
             "last": {k: usage.get(k) for k in ("prompt_tokens", "completion_tokens", "tokens_per_second", "time_to_first_token")},
             "room": length - context.reply_room(length, asked.body.get("max_tokens")) if length else None,
         })
@@ -844,10 +845,12 @@ class Api:
         chat = store.get_chat(c, chat_id)
         if chat["temporary"] == "aside" and parent == chat["starts_after"]:
             parts.append({"type": "context", "text": temporary.NOTE, "quiet": True})
-        files = [*library_tags.parts(c, self.config.library_dir, chat_id, text, user), *tags.number(c, chat_id, files)]
+        files, named = whole.marked(files, library_tags.parts(c, self.config.library_dir, chat_id, text, user))
+        files = [*named, *tags.number(c, chat_id, files)]
         if not chat["temporary"]:
             library.adopt(c, self.config.library_dir, self.config.media_dir, files, chat_id)
             files = library.shortened(c, files, chat_id)
+        files = whole.stamp(c, self.config.library_dir, files, chat_id)
         asked = store.add_message(c, chat_id, parent, "user", [*parts, *tags.parts(c, chat_id, text), *files, *([{"type": "text", "text": text}] if text.strip() else [])])
         store.auto_title(c, chat_id, tags.readable(re.sub(r"^/\w+:\w+\s+(?=\S)", "", text), tags.titles([asked])) if text.strip() else files[0]["name"] or "Image")
         return store.add_message(c, chat_id, asked["id"], "assistant", [], status="streaming")
@@ -966,6 +969,21 @@ class Api:
         await self.db.run(store.update_message, message_id, pinned=pinned)
         await self.agent.publish_state(chat_id)
         return JSONResponse({"ok": True})
+
+    async def whole_file(self, request: Request) -> Response:
+        """One file of a message: whether it goes along in full, whether it is kept through every compaction, and its newest version."""
+        message_id, body, who = request.path_params["id"], await body_of(request), users.current()
+        flags = [body.get(k) for k in ("whole", "keep", "newest")]
+        if any(f is not None and not isinstance(f, bool) for f in flags):
+            raise HTTPException(400, "whole, keep and newest must be true or false")
+        chat_id = await self._chat_of(message_id)
+        await self.db.run(whole.change, self.config.library_dir, message_id, text_of(body, "file"), who.id, flags[0], flags[1], bool(flags[2]))
+        await self.agent.publish_state(chat_id)
+        return JSONResponse({"ok": True})
+
+    async def _tell_chats(self) -> None:
+        for chat_id in list(self.agent.subscribers):
+            await self.agent.publish_state(chat_id)
 
     async def form_state(self, request: Request) -> Response:
         """What was typed into a reply's form. Too frequent and too minor to announce to other tabs."""
@@ -1555,6 +1573,7 @@ class Api:
             Route("/api/chats/{id}/compact", self.stop_compact, methods=["DELETE"]),
             Route("/api/chats/{id}/post-process", self.post_process, methods=["POST", "DELETE"]),
             Route("/api/messages/{id}/pin", self.pin, methods=["PUT"]),
+            Route("/api/messages/{id}/whole", self.whole_file, methods=["PUT"]),
             Route("/api/messages/{id}/compact", self.edit_compact, methods=["PATCH", "DELETE"]),
             Route("/api/chats/{id}/stop", self.stop, methods=["POST"]),
             Route("/api/chats/{id}/approve", self.approve, methods=["POST"]),
