@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { languageName, useHighlight, type Node } from "./highlight";
+import { openOwnTexts, placeIn } from "./telling";
 import type { Plugin } from "./types";
 import { LookContext } from "./look";
 import { CopyButton, IconButton } from "./ui";
@@ -25,10 +26,11 @@ export function Code({ code, label }: { code: string; label: string }) {
   const plugin = plugins.find((p) => p.ready && p.blocks.some((b) => b.labels.some((l) => l.toLowerCase() === lower)));
   const block = plugin?.blocks.find((b) => b.labels.some((l) => l.toLowerCase() === lower));
   const shown = useMemo(() => (block ? null : highlight?.(code, lower, !live) ?? null), [highlight, code, lower, live, block]);
+  const own = run && !live ? placeIn(label) : null;
   const plain = (
     <div className={`code-block ${wrapCode ? "wraps" : ""} ${block ? "claimed" : ""}`}>
       <div className="code-title">
-        <span>{block?.title ?? (shown ? languageName(shown.language) : label ? languageName(label) : "Code")}</span>
+        <span>{block?.title ?? (placeIn(label) ? "Your own text" : shown ? languageName(shown.language) : label ? languageName(label) : "Code")}</span>
         {plugin && run && block?.actions?.map((a) => (
           <button key={a.id} type="button" title={a.hint} disabled={live || sending} onClick={async () => {
             setSending(true);
@@ -36,6 +38,7 @@ export function Code({ code, label }: { code: string; label: string }) {
             setSending(false);
           }}>{a.label}</button>
         ))}
+        {own && <button type="button" title="Puts it into the settings, where you can look at it before you save" onClick={() => openOwnTexts({ ...own, draft: code })}>Use this text</button>}
         <IconButton icon="wrap" size={15} label={wrapCode ? "Do not wrap long lines" : "Wrap long lines"} aria-pressed={wrapCode} onClick={() => setWrapCode(!wrapCode)} />
         <CopyButton label="Copy code" text={() => code} />
       </div>

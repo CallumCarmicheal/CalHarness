@@ -67,6 +67,7 @@ export type Plugin = {
   blocks: { labels: string[]; title?: string; actions?: { id: string; label: string; hint?: string }[] }[];
   /** Components for visual replies. Without a script the plugin is off. */
   ui: { script: string | null; style: string | null; components: string[]; actions: { id: string; label: string; hint?: string; /** The component it is for, if not for all. */ for?: string }[]; /** Labels of code blocks it shows in a way of its own. */ views: string[]; /** What it can do with a picture that is there: one of its views, for a block that names the picture. */ picture?: { view: string; label: string; hint?: string } | null } | null;
+  /** Own words of the user for what it tells the model, and how many of them the original has changed under. */ texts: { own: number; changed: number };
   /** What it makes is worth a view of its own. */ overview: boolean;
   commands: { /** Puts a block into the chat, with its buttons, and asks no model. */ shows?: boolean; files?: boolean; id: string; label: string; hint?: string; /** It works on a text. */ input?: boolean; placeholder?: string }[];
 };
@@ -237,6 +238,7 @@ export type Server = {
   use_notes: boolean;
   loading: string;
   notes: string;
+  /** As with plugins. */ texts: { own: number; changed: number };
   tokens: number;
   tools: { name: string; description: string; policy: string; /** Seconds it waits for the user. Null follows the general setting. */ limit: number | null }[];
 };

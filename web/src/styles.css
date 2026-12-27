@@ -2069,6 +2069,29 @@ input.shade::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px;
 .https dd a { color: var(--accent); }
 .https-how { display: grid; gap: 6px; margin: 0; padding-left: 18px; }
 .fingerprint { display: block; margin-top: 6px; overflow-wrap: anywhere; font-size: 0.78rem; }
+.own-texts > .dialog-body > ul { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.own-texts > .dialog-body > input { width: 100%; margin-top: 10px; }
+.own-texts > .dialog-body > ul > li { border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.8); background: var(--raised); }
+.own-texts > .dialog-body > ul > li.inner { margin-left: 22px; }
+.own-texts li > .fold { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 12px; border: 0; background: none; text-align: left; }
+.own-texts .fold strong { flex: none; max-width: 50%; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.own-texts .fold small { flex: none; margin-left: auto; color: var(--muted); }
+.own-texts .fold em { flex: none; padding: 1px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: var(--small); font-style: normal; }
+.own-texts .fold em.news, .own-texts-button .news { border-color: var(--accent); color: var(--accent); }
+.own-text-start { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--small); text-overflow: ellipsis; white-space: nowrap; }
+.own-text-body { display: grid; gap: 10px; padding: 4px 12px 12px; }
+.own-text-body p { margin: 0; }
+.own-text-body textarea { width: 100%; resize: vertical; font: var(--small)/1.55 var(--code-font); }
+.own-text-shown { max-height: 260px; margin: 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.7); color: var(--muted); font: var(--small)/1.55 var(--code-font); white-space: pre-wrap; overflow-wrap: anywhere; }
+.own-text-title { font-size: var(--small); font-weight: 500; }
+.own-text-news { display: grid; gap: 10px; padding: 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: calc(var(--radius) * 0.8); }
+.own-text-news h4 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.95rem; font-weight: 500; }
+.own-text-news h4 svg { color: var(--accent); }
+.own-text-earlier ul { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.own-text-earlier li { display: flex; align-items: center; gap: 10px; }
+.own-text-earlier li > span { display: grid; flex: 1; min-width: 0; }
+.own-texts-button { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 16px; }
+.own-texts-button small { color: var(--muted); }
 .link-password { display: flex; align-items: center; gap: 6px; }
 .link-password input { flex: 1; min-width: 0; }
 .link-password button:not(.icon-button) { padding: 7px 12px; }

@@ -1,3 +1,5 @@
+import { OwnTextsButton } from "./OwnTexts";
+import { openOwnTexts } from "./telling";
 import { PluginFile } from "./PluginSettingsFile";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
@@ -105,6 +107,7 @@ function PluginSettings({ plugin: p, chat, general, run, onList }: { plugin: Plu
         );
       })}
       {!p.settings.length && <p className="hint">This plugin has no settings.</p>}
+      {!chat && p.ready && <OwnTextsButton source={`plugin-${p.id}`} state={p.texts} onOpen={openOwnTexts} />}
       {!chat && !!p.settings.length && <PluginFile plugin={p} onList={onList} />}
     </Group>
     </NamesContext>

@@ -45,11 +45,13 @@ from .llm import LLM, SAMPLING_KEYS, LLMError
 from .mcp_config import ConfigError
 from .monitor import KEPT_ROWS, Monitor
 from .plugins import PICTURE_LIMIT, PluginError, Plugins
+from .plugins import TOOLS as PLUGIN_TOOLS
 from .prompt import no_images
 from .search import search
 from .security import CERTIFICATE, LIVE, OwnPages, ToHttps, content_security_policy
 from .sources import Sources
 from .starter import AGAIN
+from .texts import HOW, changes, joined
 from .tools import size
 from .version import about
 
@@ -142,6 +144,7 @@ class Api:
         self.monitor = self.llm.monitor = Monitor(home and home / "server-logs", home and home / "bin" / lms, self._loaded_models)
         self._restarting: asyncio.Task | None = None  # Waits for the last picture.
         self.plugins = Plugins(self.db, config, self.agent.publish_state)
+        self.plugins.texts = self.sources.texts
         self.monitor.home, self.monitor.plugins, self.monitor.llm = home, self.plugins.monitors, self.llm
         self.agent.plugin_prompts = self.plugins.prompts
         self.plugins.sources = self.sources.builtin
@@ -1291,6 +1294,49 @@ class Api:
             await self.plugins.change(id, body)
         return await self._plugins(request)
 
+    # --- the user's own words for plugins and servers ---
+
+    def _telling(self) -> dict[str, tuple[str, str, dict[str, str]]]:
+        """Everything that has such texts: (name, kind, texts)."""
+        plugins = {f"{PLUGIN_TOOLS}{p.id}": (p.name, "plugin", self.plugins.originals(p)) for p in self.plugins.all.values() if p.module}
+        return {**{id: (s.title, "server", self.sources.originals(id)) for id, s in self.sources.host.servers.items()}, **plugins}
+
+    def _teller(self, request: Request) -> tuple[str, str, str, dict[str, str]]:
+        id = request.path_params["source"]
+        if not (found := self._telling().get(id)):
+            raise store.NotFound("This plugin or server is not on.")
+        return id, *found
+
+    async def changed_texts(self, request: Request) -> Response:
+        """Where the user has own texts for an original that is another one now."""
+        texts = self.sources.texts
+        return JSONResponse({"changed": [{"source": id, "name": name, "kind": kind, "count": n} for id, (name, kind, originals) in self._telling().items() if (n := texts.changed(id, originals))]})
+
+    async def own_texts(self, request: Request) -> Response:
+        id, name, kind, originals = self._teller(request)
+        return JSONResponse({"source": id, "name": name, "kind": kind, "texts": self.sources.texts.rows(id, originals)})
+
+    async def save_text(self, request: Request) -> Response:
+        id, _, _, originals = self._teller(request)
+        body = await body_of(request)
+        key = text_of(body, "key")
+        if body.get("seen") is True:
+            if key not in originals:
+                raise store.Invalid("The plugin or server has no such text any more")
+            await self.sources.texts.seen(id, key, originals[key])
+        else:
+            await self.sources.texts.save(id, key, originals.get(key), body.get("how"), body.get("text"))
+        return await self.own_texts(request)
+
+    async def compare_text(self, request: Request) -> Response:
+        """How a text that is not saved yet differs from the original."""
+        id, _, _, originals = self._teller(request)
+        body = await body_of(request)
+        original, how, text = originals.get(text_of(body, "key")) or "", body.get("how"), body.get("text")
+        if how not in ("", *HOW) or not isinstance(text, str):
+            raise store.Invalid("how and text are needed")
+        return JSONResponse({"changes": changes(original, joined({"how": how, "text": text}, original))})
+
     async def plugin_choices(self, request: Request) -> Response:
         return JSONResponse(await self.plugins.choices(request.path_params["id"]))
 
@@ -1623,6 +1669,7 @@ class Api:
             Route("/api/queue/{id}/send", self.send_queued, methods=["POST"]),
             Route("/api/monitor/events", self.monitor_events),
             Route("/api/plugins", self._plugins),
+            Route("/api/texts", self.changed_texts), Route("/api/texts/{source}", self.own_texts), Route("/api/texts/{source}", self.save_text, methods=["PUT"]), Route("/api/texts/{source}", self.compare_text, methods=["POST"]),
             Route("/api/plugins/reload", self.reload_plugins, methods=["POST"]),
             Route("/api/plugins/{id}", self.change_plugin, methods=["PATCH"]),
             Route("/api/plugins/{id}/ui/{file}", self.plugin_file),
@@ -1713,6 +1760,7 @@ def create_app(config: Config) -> Starlette:
         if api.monitor.settings["delete_unused_files"]:
             await asyncio.to_thread(media.remove_unused, config.media_dir, await api.db.run(media.names_in_use))
         await api.links.sweep()
+        await api.sources.texts.load()
         await api.sources.host.sync()
         await api.plugins.sync()
         api.describer.start()

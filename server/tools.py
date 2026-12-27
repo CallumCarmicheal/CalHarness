@@ -7,7 +7,10 @@ import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from .texts import Texts
 
 NAME_LIMIT = 64  # The API's limit for a function name.
 NOTES_LIMIT = 2000
@@ -133,8 +136,8 @@ class SourceView:
 class Toolbox:
     """The tools of one chat, split into those sent in full and those listed by name."""
 
-    def __init__(self, sources: list[tuple[Source, Options]], denied: set[tuple[str, str]], context_length: int | None, vision: bool = True):
-        chosen = [(s, o, [t for t in s.tools() if (s.id, t.name) not in denied and (vision or not t.needs_vision)]) for s, o in sources]
+    def __init__(self, sources: list[tuple[Source, Options]], denied: set[tuple[str, str]], context_length: int | None, vision: bool = True, texts: Texts | None = None):
+        chosen = [(s, o, [texts.tool(t) if texts else t for t in s.tools() if (s.id, t.name) not in denied and (vision or not t.needs_vision)]) for s, o in sources]
         self.all = api_names(t for _, _, tools in chosen for t in tools)
         views = {}
         for source, options, tools in chosen:
@@ -142,6 +145,8 @@ class Toolbox:
                 names = {n: t for n, t in self.all.items() if t.source == source.id}
                 # Third-party text must not be able to close its own block and pose as the app.
                 notes = re.sub(r"</?\s*server", "", source.notes(), flags=re.I).strip()[:getattr(source, "notes_limit", NOTES_LIMIT)] if options.notes else ""
+                if texts and options.notes:
+                    notes = texts.of(source.id, "notes", notes)
                 views[source.id] = SourceView(source.id, source.title, notes, options.loading, names)
         self.views = [views[key] for key in sorted(views)]
         self.on_demand = self._pick_on_demand(context_length)

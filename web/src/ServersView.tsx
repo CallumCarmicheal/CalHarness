@@ -1,3 +1,5 @@
+import { OwnTextsButton } from "./OwnTexts";
+import { openOwnTexts } from "./telling";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
@@ -103,6 +105,7 @@ function ServerRow({ server, run, onRemove, words }: { server: Server; run: Run;
               <Switch label="Give the model this server's notes" hint={server.notes.slice(0, 300) + (server.notes.length > 300 ? "…" : "")}
                 checked={server.use_notes} onChange={(v) => option({ notes: v })} />
             )}
+            {server.kind === "mcp" && server.enabled && <OwnTextsButton source={server.id} state={server.texts} onOpen={openOwnTexts} />}
             <Field label="How the model learns about these tools" hint="By name takes far less context, but costs an extra step before a tool is used. Automatic does this when tools fill more than a tenth of the context.">
               <select value={server.loading} onChange={(e) => option({ loading: e.target.value })}>
                 <option value="auto">Automatic</option>

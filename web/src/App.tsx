@@ -1,7 +1,7 @@
 import { copyText } from "./clipboard";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentsDrop, AgentsView } from "./AgentsView";
-import { Alerts } from "./Alerts";
+import { Alerts, type ChangedTexts } from "./Alerts";
 import { api } from "./api";
 import { AppearanceGroups, AppearancePage } from "./AppearancePage";
 import { Follow } from "./Follow";
@@ -23,6 +23,8 @@ import { Palette } from "./Palette";
 import { lostWords, type Lost } from "./About";
 import { LookPlaceContext, type LookPlace } from "./LookPlace";
 import { PluginGroups, usualPlugins } from "./PluginsView";
+import { OwnTexts } from "./OwnTexts";
+import { onOwnTexts, type Wanted } from "./telling";
 import { SettingsDialog, type Place } from "./SettingsDialog";
 import { SessionView } from "./SessionView";
 import { ContextMenus, type MenuItem } from "./ContextMenu";
@@ -442,6 +444,30 @@ export function App() {
   const stop = useCallback(() => { if (chatId) void attempt(api("POST", `/chats/${chatId}/stop`)); }, [chatId, attempt]);
   const newChat = useCallback(() => { open(null); requestAnimationFrame(() => document.getElementById("composer")?.focus()); }, [open]);
 
+  /** Own words for what plugins and servers tell the model: the window for them, and those whose original has changed. */
+  const [ownTexts, setOwnTexts] = useState<Wanted | null>(null);
+  const [newTexts, setNewTexts] = useState<ChangedTexts[]>([]);
+  useEffect(() => onOwnTexts(setOwnTexts), []);
+  const lookAtTexts = useCallback(() => { if (me.admin) api<{ changed: ChangedTexts[] }>("GET", "/texts").then((r) => setNewTexts(r.changed), () => {}); }, [me.admin]);
+  useEffect(() => {
+    lookAtTexts();
+    const timer = setInterval(lookAtTexts, 10 * 60_000), early = setTimeout(lookAtTexts, 20_000); // Servers say their texts once they have started.
+    return () => { clearInterval(timer); clearTimeout(early); };
+  }, [lookAtTexts]);
+  const mergeInChat = (request: string) => {
+    setOwnTexts(null);
+    setAllSettings(null);
+    newChat();
+    setTimeout(() => {
+      const box = document.getElementById("composer") as HTMLTextAreaElement | null;
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+      const put = box.value.trim() ? `\n\n${request}` : request;
+      if (!document.execCommand("insertText", false, put)) { box.setRangeText(put); box.dispatchEvent(new Event("input", { bubbles: true })); }
+      box.scrollTop = 0;
+    }, 150);
+  };
   const newTemporary = useCallback(() => { newChat(); setTemporary(true); }, [newChat]);
   const keepChat = (id: string) => attempt(api("POST", `/chats/${id}/keep`).then(loadChats));
 
@@ -983,7 +1009,7 @@ export function App() {
         )}
       </main>
       </div>}
-      <Alerts chats={chats} onOpen={(id) => { if (id !== chatId || cover) open(id); if (narrow()) setView(null); setFollowing(true); }} />
+      <Alerts chats={chats} texts={newTexts} onTexts={(source) => setOwnTexts({ source })} onOpen={(id) => { if (id !== chatId || cover) open(id); if (narrow()) setView(null); setFollowing(true); }} />
       {agentsOpen && family && !cover && <AgentsDrop onClose={() => setAgentsOpen(false)}><AgentsView key={family.id} chat={family} current={chatId} stamp={agents.map((a) => `${a.id}${a.running}${a.needs_answer}${a.updated_at}`).join()} may={levelHere === "full" || levelHere === "own"} onOpen={(id) => { setAgentsOpen(false); open(id); }} onError={setNotice}
               onStarted={(id) => { const at = state?.chat.id === family.id && state.messages.find((m) => m.parts.some((p) => p.type === "tool" && p.data?.chat?.id === id)); return at ? () => { setAgentsOpen(false); void goTo(at.id); } : null; }} /></AgentsDrop>}
       <Rail agents={family && agents.length && !cover ? { count: agents.length, busy: agents.some((a) => a.running), open: agentsOpen, onToggle: () => setAgentsOpen(!agentsOpen) } : null} work={work} made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
@@ -1011,6 +1037,7 @@ export function App() {
       {retitling && <TitleDialog chat={retitling} onRename={(title) => rename(retitling, title)} onClose={() => setRetitling(null)} />}
       {!!importing.length && <ImportDialog files={importing} onImport={runImport} onClose={() => setImporting([])} />}
       {exporting && <ExportDialog key={exporting.id} id={exporting.id} name={exporting.name} onClose={() => setExporting(null)} />}
+      {ownTexts && <OwnTexts key={JSON.stringify(ownTexts)} wanted={ownTexts} onClose={() => setOwnTexts(null)} onMerge={mergeInChat} onChanged={() => { lookAtTexts(); api<PluginList>("GET", "/plugins").then(setPlugins, () => {}); }} />}
       {placing === "settings" ? workspace && <WorkspaceDialog key={workspace.id} models={models} plugins={plugins} workspace={workspace} general={settings?.system_prompt ?? ""} onWorkspaces={(all) => { setWorkspaces(all); loadChats(); }} onLook={() => { setPlacing(null); openSettings("Where it counts"); }} onConfirm={setConfirm} onRemoved={() => { setPlacing(null); setWorkspaceId(FIRST); loadChats(); }} onClose={() => setPlacing(null)} />
         : placing === "mount" ? workspace && <MountDialog workspace={workspace} onDone={setWorkspaces} onClose={() => setPlacing(null)} />
         : placing && "properties" in placing ? workspace && <PropertiesDialog key={placing.properties} workspace={workspace} id={placing.properties} chats={chats} general={settings?.system_prompt ?? ""} onWorkspaces={setWorkspaces}

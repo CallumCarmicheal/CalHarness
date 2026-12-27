@@ -394,6 +394,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/api/servers"): "user", ("POST", "/api/servers"): "admin", ("GET", "/api/servers/import"): "admin", ("POST", "/api/servers/import"): "admin",
     ("PUT", "/api/servers/{name}"): "admin", ("PATCH", "/api/servers/{name}"): "admin", ("DELETE", "/api/servers/{name}"): "admin", ("POST", "/api/servers/{name}/restart"): "admin",
     ("PUT", "/api/permissions"): "admin", ("GET", "/api/monitor/events"): "admin",
+    ("GET", "/api/texts"): "admin", ("GET", "/api/texts/{source}"): "admin", ("PUT", "/api/texts/{source}"): "admin", ("POST", "/api/texts/{source}"): "admin",
     ("GET", "/api/plugins"): "user", ("POST", "/api/plugins/reload"): "admin", ("PATCH", "/api/plugins/{id}"): "admin", ("GET", "/api/plugins/{id}/ui/{file}"): "user",
     ("GET", "/api/plugins/{id}/choices"): "admin", ("POST", "/api/plugins/{id}/read"): "admin", ("GET", f"{_M}/progress"): ("message", READ),
     **{(m, p): "library" for m, p in (

@@ -26,6 +26,7 @@ from .asking import Ask, Call, Control
 from .config import ROOT, Config
 from .db import Database
 from .prompt import TOOL_SIDE
+from .texts import Texts, of_tools
 from .tools import Tool, ToolError, ToolResult
 
 log = logging.getLogger("calharness")
@@ -330,6 +331,10 @@ class Plugin:
             log.warning("Plugin %s could not adapt its %s: %r", self.id, how, error)
             return given
 
+    def prompts(self) -> dict[str, str]:
+        found = {"prompt": self.manifest.get("prompt"), "ui.prompt": (self.manifest.get("ui") or {}).get("prompt")}
+        return {k: v for k, v in found.items() if isinstance(v, str)}
+
     def labels(self) -> set[str]:
         return {x.lower() for b in self.manifest.get("blocks", []) for x in b["labels"]}
 
@@ -445,6 +450,7 @@ class Plugins:
         self.db, self.config, self._publish = db, config, publish
         self.review: Callable[[str, str, str, str, str], Awaitable[None]] | None = None  # Set by the app: (chat, message, result, name of the button, what to ask).
         self.finished: Callable[[str], Awaitable[Any]] | None = None  # Set by the app: a message of this chat may have waited for it.
+        self.texts = Texts(db)  # The app puts the one here that the tools have.
         self.sources: dict[str, Any] = {}  # Set by the app: where the tools for the model are listed.
         self.all: dict[str, Plugin] = {}
         self.saved: dict[str, dict[str, Any]] = {}  # id -> {"enabled": bool, "settings": {...}}
@@ -503,10 +509,16 @@ class Plugins:
     def prompts(self, chat: dict[str, Any] | None = None, visual: bool = False) -> str:
         """For the fixed start of the prompt. A plugin with components has another text for chats that can show them."""
         def text(p: Plugin) -> Any:
-            return visual and (p.manifest.get("ui") or {}).get("prompt") or p.manifest.get("prompt")
+            key = "ui.prompt" if visual and (p.manifest.get("ui") or {}).get("prompt") else "prompt"
+            found = p.prompts().get(key)
+            return found if found is None else self.texts.of(TOOLS + p.id, key, found)
 
         ready = [p for _, p in sorted(self.all.items()) if self.ready(p, chat)]
         return "\n\n".join(p.suited("told", text(p), self.values(p, chat)).strip() for p in ready if isinstance(text(p), str))
+
+    def originals(self, p: Plugin) -> dict[str, str]:
+        """What a plugin tells the model with the general settings, before the user's own words."""
+        return {**p.prompts(), **of_tools(PluginTools(self, p).tools())}
 
     def monitors(self) -> list[tuple[str, str, Callable[[Look], Reading | None], dict[str, Any]]]:
         """(id, name, function, settings) of the plugins that measure something. Settings of single chats do not count here."""
@@ -521,7 +533,7 @@ class Plugins:
                 "id": p.id, "name": p.name, "description": str(p.manifest.get("description", "")), "bundled": p.bundled,
                 "enabled": self.enabled(p.id, chat), "ready": self.ready(p, chat), "error": p.error,
                 "settings": p.manifest.get("settings", []), "values": self.values(p, chat), "own": self._own(chat).get(p.id, {}),
-                "blocks": p.manifest.get("blocks", []), "tools": [t["name"] for t in p.manifest.get("tools", [])], "commands": p.manifest.get("commands", []), "ui": p.ui(), "overview": p.manifest.get("overview") is True,
+                "blocks": p.manifest.get("blocks", []), "tools": [t["name"] for t in p.manifest.get("tools", [])], "commands": p.manifest.get("commands", []), "ui": p.ui(), "texts": self.texts.state(TOOLS + p.id, self.originals(p)) if p.module else {"own": 0, "changed": 0}, "overview": p.manifest.get("overview") is True,
             } for p in self.all.values()],
         }
 

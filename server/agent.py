@@ -490,7 +490,7 @@ class Agent:
         # The user can turn a tool off or on for one chat, also one that is off in general.
         named = {*permissions, *((server, tool) for server, tools in chat["overrides"].get("tool_policy", {}).items() for tool in tools)}
         denied = {key for key in named if self.sources.policy(permissions, chat, *key) == "deny"}
-        return Toolbox(chosen, denied, known.get("context_length"), known.get("vision") is not False)
+        return Toolbox(chosen, denied, known.get("context_length"), known.get("vision") is not False, self.sources.texts)
 
     async def _context(self, run: Run, message: dict[str, Any], rounds: int = ROUNDS) -> Request:
         def read(c):

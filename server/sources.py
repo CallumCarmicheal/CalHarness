@@ -16,6 +16,7 @@ from .mcp_host import McpHost
 from .memories import Memories
 from .plan import Plan
 from . import users
+from .texts import Texts, of_tools
 from .tools import Options, Source, api_names, definition, size
 
 
@@ -23,6 +24,7 @@ class Sources:
     def __init__(self, db: Database, config: Config):
         self.db = db
         self.host = McpHost(db, config.mcp_path)
+        self.texts = Texts(db)
         self.builtin: dict[str, Source] = {s.id: s for s in (LocalImages(self._image_folders, self._allow_folders, config.media_dir, lambda names: self.visible(names)), AskUser(), Plan(), Memories(db), Guides(db), LibraryTools(db, config.library_dir, config.media_dir), Knowledge(db, config.library_dir), Files(db))}
 
     async def _image_folders(self, chat_id: str) -> list[str]:
@@ -37,6 +39,11 @@ class Sources:
 
     def get(self, id: str) -> Source | None:
         return self.builtin.get(id) or self.host.servers.get(id)
+
+    def originals(self, id: str) -> dict[str, str]:
+        """What an MCP server tells the model, as it says it."""
+        server = self.host.servers.get(id)
+        return {"notes": server.notes(), **of_tools(server.tools())} if server else {}
 
     def default(self, server: str | None, tool: str | None) -> str:
         """Whether a tool asks before it runs, as long as the user has not chosen."""
@@ -94,7 +101,8 @@ class Sources:
                 "use_notes": mine.notes,
                 "loading": mine.loading,
                 "notes": source.notes() if source else "",
-                "tokens": size([definition(names[(t.source, t.name)], t) for t in on]) if on else 0,  # Of those that are on.
+                "texts": self.texts.state(id, self.originals(id)),
+                "tokens": size([definition(names[(t.source, t.name)], self.texts.tool(t)) for t in on]) if on else 0,  # Of those that are on.
                 "tools": [{"name": t.name, "description": t.description, "policy": permissions.get((id, t.name)) or ("allow" if t.free else "ask"), "limit": limits.get(f"{id}/{t.name}")} for t in tools],
             })
         return {"servers": rows, "problem": self.host.problem, "file": str(self.host.path)}

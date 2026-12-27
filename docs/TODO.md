@@ -487,24 +487,11 @@ Asked for: a chat full of C++ code, then `/fork-with-edits` and an instruction s
 - [ ] Marks that point into a text (pinned files, pictures by id, blocks of plugins, forms) must still fit after it. Notes of a compaction that no longer fit what they stand for are written again.
 - [ ] Tests: a chat larger than the context; the same names in the first and last piece; a place that does not fit; stopped halfway and gone on; tool calls untouched; find and replace alone; the original unchanged to the letter.
 
-### 8ze. Own texts for plugins and MCP servers (asked for on 27 Dec 2026)
-Asked for: an advanced setting that replaces the texts of a plugin (`$.prompt`, `$.ui.prompt`, …) or of an MCP server, or puts something before or after them. When the original changes later, the user hears of it and can merge both, also with the help of a chat.
-Why: the user's own words for Forge went into `plugin.json` and had to be merged by hand with the next version.
-- [ ] "Advanced" at each plugin and MCP server: every text the model gets from it, each as it is, with something before, with something after, or replaced. A preview of the result with its tokens, and a way back to the original.
-- [ ] Which texts: `prompt` and `ui.prompt` of a plugin, the notes of an MCP server, and the descriptions of tools and of their arguments for both. A fixed list, no free paths. Names of tools, types of arguments, commands, addresses and permissions are not in it, as they would break calls or get around what was allowed.
-- [ ] Kept in the database, never in the file of the plugin, so a new version never meets a changed file. Only for administrators. In the backup of settings, and never with secrets of `mcp.json`.
-- [ ] **Three texts are kept for each**: the original it was written from, the user's version, and the original as it is now. The first is stored when the user saves. MCP servers only say theirs when they run, so it is compared at each start of the server.
-- [ ] When the original is another one than the one kept:
-  - Before and after go on by themselves, around the new original. It is said once, and "Seen" keeps the new original.
-  - A replacement goes on as the user wrote it. A mark at the plugin and one notice, not one for each text and not again after "Leave mine".
-  - Changes that are only spaces or line ends are taken over without a word.
-- [ ] The view for that: what changed in the original, beside the user's version. Buttons: "Take the new original", "Leave mine", "Merge" when the changes do not touch the same lines, and "Merge in a chat".
-- [ ] **"Merge in a chat"** opens a new chat with the old original, the new one, the difference, the user's version, and a request in the message box that the user can change before sending: keep what I changed on purpose, take over what is new, and give the whole text in one code block. The texts are marked as something to work on, not as instructions to follow.
-- [ ] The code block of that reply has "Use this text", which puts it into the setting as a draft, with the difference to what is there. Only saving makes it count, and it then goes by the new original. Copying it by hand works too.
-- [ ] Earlier versions of the user's text, to go back to. That also makes trying two versions against each other easy.
-- [ ] Later: another text for one workspace or chat.
-- [ ] Changing one changes the start of the prompt, so the chat is read again once. It says so where it is saved.
-- [ ] Tests: each way for each kind of text, a new version of a plugin with and without a clash, a server that changes its descriptions or loses a tool, a plugin that is gone and comes back, someone who is not an administrator.
+### 8ze. Own texts for plugins and MCP servers (built on 27 Dec 2026)
+How it works is in ARCHITECTURE.md. Left:
+- [ ] Another text for one workspace or chat.
+- [ ] The own texts in the file of "Export these settings" of a plugin.
+- [ ] A try with a real model: does it copy the label of the code block exactly, and merge a text as long as Forge's?
 
 ### 8zf. Forge: view a picture with its prompt (asked for on 27 Dec 2026)
 A tool of the Forge plugin with which the model sees a picture **and** how it was made: positive prompt, negative prompt, model, sampler, steps, CFG, seed, size, LoRAs, hires fix, ADetailer. Today `view_picture` shows only the picture, and only

@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import type { Chat } from "./types";
 
+export type ChangedTexts = { source: string; name: string; count: number };
+
 /** Every chat that stands still until the user answers, in a small panel. In the top right corner, on every page. */
-export function Alerts({ chats, onOpen }: { chats: Chat[]; onOpen: (chat: string) => void }) {
+export function Alerts({ chats, texts, onOpen, onTexts }: { chats: Chat[]; /** Own texts whose original has changed. */ texts: ChangedTexts[]; onOpen: (chat: string) => void; onTexts: (source: string) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const waiting = chats.filter((c) => c.waits_for);
@@ -15,19 +17,24 @@ export function Alerts({ chats, onOpen }: { chats: Chat[]; onOpen: (chat: string
     document.addEventListener("keydown", key, true);
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key, true); };
   }, [open]);
-  const count = waiting.length;
+  const count = waiting.length, news = texts.length > 0;
   return (
     <div className="alerts" ref={box}>
-      <button type="button" className={`icon-button ${count ? "waiting" : ""}`} aria-expanded={open} aria-label={count ? `${count} chat${count > 1 ? "s wait" : " waits"} for you` : "Nothing waits for you"} title={count ? "Waiting for you" : "Nothing waits for you"} onClick={() => setOpen(!open)}>
-        <Icon name="bell" size={18} />{count > 0 && <span aria-hidden="true">{count > 9 ? "9+" : count}</span>}</button>
+      <button type="button" className={`icon-button ${count || news ? "waiting" : ""}`} aria-expanded={open} aria-label={count ? `${count} chat${count > 1 ? "s wait" : " waits"} for you` : news ? "New texts of plugins or servers" : "Nothing waits for you"} title={count ? "Waiting for you" : "Nothing waits for you"} onClick={() => setOpen(!open)}>
+        <Icon name="bell" size={18} />{count > 0 && <span aria-hidden="true">{count > 9 ? "9+" : count}</span>}{!count && news && <span aria-hidden="true">!</span>}</button>
       {open && (
         <section className="alerts-panel" aria-label="Waiting for you">
           <h2>Waiting for you</h2>
+          {texts.length > 0 && <ul>{texts.map((t) => (
+            <li key={t.source}><button type="button" onClick={() => { setOpen(false); onTexts(t.source); }}>
+              <Icon name="plugin" size={16} />
+              <span><b>{t.name} has new texts</b><small>{t.count === 1 ? "One text" : `${t.count} texts`} that you have your own words for changed in the original.</small></span>
+            </button></li>))}</ul>}
           {count ? <ul>{waiting.map((c) => (
             <li key={c.id}><button type="button" onClick={() => { setOpen(false); onOpen(c.id); }}>
               <Icon name={c.waits_as === "approval" ? "shield" : "chats"} size={16} />
               <span><b>{c.title}</b><small>{c.waits_as === "approval" ? "Asks before it uses a tool: " : ""}{c.waits_text || "Needs your answer"}</small></span>
-            </button></li>))}</ul> : <p className="hint">No chat has a question right now. Chats that ask you something, or wait for you to allow a tool, are listed here.</p>}
+            </button></li>))}</ul> : !texts.length && <p className="hint">No chat has a question right now. Chats that ask you something, or wait for you to allow a tool, are listed here.</p>}
         </section>
       )}
     </div>
