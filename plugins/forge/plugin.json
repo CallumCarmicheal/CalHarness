@@ -65,7 +65,7 @@
   ],
   "settings": [
     {"key": "url", "group": "Connection", "label": "Forge address", "type": "url", "default": "http://127.0.0.1:7860"},
-    {"key": "folder", "group": "Connection", "label": "Forge folder", "type": "text", "default": "", "hint": "Where Forge is installed. The monitor uses it to find Forge's own Python and show its memory. Empty finds it by the address above, while Forge is running."},
+    {"key": "folder", "group": "Connection", "label": "Forge folder", "type": "text", "default": "", "hint": "Where Forge is installed. The monitor uses it to find Forge's own Python and show its memory. Empty finds it by the address above, or by its folder while it runs."},
     {"key": "direct", "group": "Connection", "label": "When the model wants to make an image", "type": "choice", "default": "Ask me", "options": ["Ask me", "Generate", "Generate and review", "Show the prompt"], "hint": "The model can start Forge itself, for example when you say “Change the hair style”. You can turn that off under Tools."},
     {"key": "colours", "group": "Prompts in a chat", "label": "Colours in a prompt", "type": "choice", "default": "Word by word", "options": ["Word by word", "Whole phrases", "Green", "None"], "hint": "Words and phrases get a colour by what they are about: who, looks, place, light, camera or style. Green gives every tag the same one, and blue to those in brackets. New words are underlined with each of them."},
     {"key": "default_preset", "group": "Presets", "label": "Preset for new images", "type": "text", "of": "presets", "mark": "Default", "default": "", "empty": "The one used last, or else the first", "hint": "Picked already at each image prompt, and used when the model names no other."},

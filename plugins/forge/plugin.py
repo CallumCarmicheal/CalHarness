@@ -12,6 +12,7 @@ import random
 import re
 import uuid
 from contextlib import suppress
+from functools import lru_cache
 from pathlib import Path, PureWindowsPath
 from typing import Any
 from urllib.parse import urlsplit
@@ -943,5 +944,19 @@ def monitor(look: Look) -> Reading:
         note = "" if Path(folder).is_dir() else "The Forge folder in the settings does not exist."
         return Reading([look.program("Forge", folder=folder)], note=note)
     at = urlsplit(look.settings["url"])
-    here = at.hostname in ("127.0.0.1", "localhost", "::1")
-    return Reading([look.program("Forge", port=at.port or 80 if here else None)])
+    if at.hostname not in ("127.0.0.1", "localhost", "::1"):
+        return Reading([look.program("Forge")])
+    port = at.port or 80
+    found = look.program("Forge", port=port)
+    if found.running or not (own := next((f for p in look.table.by_id.values() if (f := _home(p.path))), "")):
+        return Reading([found])
+    # Started, but not at the address: it still loads, or the address is another one.
+    return Reading([look.program("Forge", folder=own)], note=f"Forge runs from {own}, but nothing answers at port {port}. If it is not still starting, check the address in the settings of the plugin.")
+
+
+@lru_cache(maxsize=4000)
+def _home(path: str) -> str:
+    """The folder of a Forge whose own Python this is, such as …\\forge\\venv\\Scripts\\python.exe. Empty for every other program."""
+    if not Path(path).name.lower().startswith("python"):
+        return ""
+    return next((str(f) for f in [*Path(path).parents][:4] if (f / "launch.py").is_file() and (f / "modules_forge").is_dir()), "")

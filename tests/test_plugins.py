@@ -877,3 +877,19 @@ def test_forge_trips_when_it_is_stopped(editing, forge):
     while (extra := client.message(chat, message)["extras"][-1])["status"] == "running":
         time.sleep(0.02)
     assert extra["stopped"] and "refused" not in extra["note"]
+
+
+def test_the_monitor_finds_forge_at_another_port(tmp_path):
+    """Its venv only starts the Python that does the work, which is somewhere else."""
+    from plugins.forge import plugin as forge
+    from server.plugins import Look
+    from server.programs import Process, Table
+
+    home = tmp_path / "forge"
+    (home / "modules_forge").mkdir(parents=True)
+    (home / "launch.py").touch()
+    table = Table([Process(900001, 1, "python.exe", str(home / "venv" / "Scripts" / "python.exe"), 0, 1), Process(900002, 900001, "python.exe", str(tmp_path / "uv" / "python.exe"), 7, 2),
+                   Process(900003, 1, "python.exe", str(tmp_path / "other" / "venv" / "Scripts" / "python.exe"), 9, 1)])
+    found = forge.monitor(Look({"url": "http://127.0.0.1:1", "folder": ""}, table))
+    assert {p.pid for p in found.programs[0].processes} == {900001, 900002} and "port 1" in found.note
+    assert not forge.monitor(Look({"url": "http://192.168.1.5:7860", "folder": ""}, table)).programs[0].running

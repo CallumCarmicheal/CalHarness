@@ -152,3 +152,4 @@
 - [x] A shared link can be opened to the internet for a while, with a temporary address from Cloudflare. Only that link can be reached (27 Dec 2026).
 - [x] All of CalHarness through a tunnel of your own, with signing in, when `.env` names its address (27 Dec 2026).
 - [x] "What the model sees" has kinds of their own, with their own colours, for compaction notes and for what CalHarness adds (27 Dec 2026).
+- [x] The monitor finds Forge also when it answers at another port than in the settings, and says so (27 Dec 2026).
