@@ -12,8 +12,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import re
 import time
+from collections.abc import Callable
 from contextlib import aclosing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -111,8 +113,9 @@ class Describer:
         self.agent, self.db, self.folder, self.media_dir = agent, agent.db, folder, media_dir
         self.last = time.monotonic()  # When something else happened.
         self.tick, self.minute = TICK, 60.0  # Tests are in more of a hurry.
-        self.where = ""  # And in whose Library, by its workspace.
-        self.now = ""  # The path of what is being described.
+        self.item: dict[str, Any] | None = None  # What is being described.
+        self.over: Callable[..., None] = lambda *_, **__: None  # Told of what is finished. Set by the app.
+        self.why = ""  # Why nothing is tried until `pause`.
         self.wanted: list[str] = []  # Asked for by the user, so without waiting for a quiet time.
         self.pause = 0.0
         self.work: asyncio.Task | None = None
@@ -149,6 +152,28 @@ class Describer:
         self.pause = 0.0
         self.woken.set()
 
+    async def start_now(self, id: str) -> None:
+        """The user does not want to wait, or lets one go on that they stopped or that failed."""
+        def free(c):
+            store.put_value(c, "library_held", [i for i in store.get_value(c, "library_held", []) if i != id])
+            store.put_value(c, "library_later", [i for i in store.get_value(c, "library_later", []) if i != id])
+            c.execute("DELETE FROM library_drafts WHERE item_id = ? AND failed > 0", (id,))
+
+        await self.db.run(everywhere(free))
+        self.ask_for(id)
+
+    async def put_off(self, id: str, out: bool = False) -> None:
+        """The user stops it for now, so it has its turn after all others. `out`: it is left out until they start it."""
+        key = "library_held" if out else "library_later"
+        await self.db.run(lambda c: store.put_value(c, key, [*(i for i in store.get_value(c, key, []) if i != id), id]))
+        self.wanted = [i for i in self.wanted if i != id]
+        if self.item and self.item["id"] == id:
+            await self._stop()
+
+    def quiet_left(self, settings: dict[str, Any]) -> int:
+        """Minutes until it starts by itself."""
+        return max(0, math.ceil(settings["library_idle"] - (time.monotonic() - self.last) / self.minute))
+
     # --- when ---------------------------------------------------------------
 
     def _busy(self) -> bool:
@@ -176,17 +201,15 @@ class Describer:
                 log.exception("Could not describe files of the Library")
                 self.pause = time.monotonic() + REST
             finally:
-                self.work, self.now = None, ""
+                self.work = self.item = None
 
     async def _model(self, settings: dict[str, Any]) -> dict[str, Any] | None:
         """One that is loaded: the one for summaries, the usual one, or any."""
-        loaded = [m for m in await self.agent.list_models(settings) if m["loaded"] is not False]
-        wanted = [settings["summary_model"], settings["default_model"]]
-        return next((m for id in wanted for m in loaded if m["id"] == id), None) or (loaded[0] if loaded else None)
+        return await self.agent.background.loaded(settings)
 
     async def _next(self, settings: dict[str, Any]) -> bool:
         """Describes one file. False when there is nothing to do right now."""
-        id = ""
+        id, started = "", time.time()
         try:
             model = await self._model(settings)
             if not model:
@@ -195,30 +218,40 @@ class Describer:
             if not item:
                 self.wanted = []
                 return False
-            id, self.now, self.where = item["id"], item["path"], item["workspace_id"]
+            id, self.item, self.why = item["id"], item, ""
             await self._describe(settings, model, item)
+            self.over(item, started)
         except (LLMError, TimeoutError) as error:
             log.info("A file of the Library was not described: %s", error)
             # LM Studio itself is the matter, not this file.
             if not id or getattr(error, "code", "") in ("no_model", "unreachable", "dropped"):
-                self.pause, self.wanted = time.monotonic() + REST, []
+                self.pause, self.wanted, self.why = time.monotonic() + REST, [], str(error)
                 return False
             await self.db.run(self._fail, item, model["id"])
+            self.over(item, started, str(error) or "The model took too long.")
         except (library.Invalid, library.NotFound, pictures.Unreadable) as error:
             log.info("A file of the Library was not described: %s", error)
             if not id:
                 return False
             await self.db.run(self._fail, item, model["id"])
+            self.over(item, started, str(error))
         self.wanted = [i for i in self.wanted if i != id]
         return True
 
     # --- which --------------------------------------------------------------
 
     @staticmethod
+    def lacking(c) -> list[dict[str, Any]]:
+        """All without a description of their newest version, the newest first. `failed`: every model that tried gave up."""
+        failed = {(r["item_id"], r["version"]) for r in c.execute("SELECT * FROM library_drafts WHERE failed >= ?", (TRIES,))}
+        return sorted(({**i, "failed": (i["id"], i["version"]) in failed} for i in library.listed(c) if i["summary_of"] != i["version"] and (i["kind"] == "image" or i["size"] >= LEAST)), key=lambda i: -i["updated_at"])
+
+    @staticmethod
     def _open(c, model: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """What has no description of its newest version. With a model: that this one can describe."""
         failed = {(r["item_id"], r["version"], r["model"]) for r in c.execute("SELECT * FROM library_drafts WHERE failed >= ?", (TRIES,))}
-        return [i for i in library.listed(c) if i["summary_of"] != i["version"] and (i["kind"] == "image" or i["size"] >= LEAST)
+        held = set(store.get_value(c, "library_held", []))  # The user left those out.
+        return [i for i in library.listed(c) if i["id"] not in held and i["summary_of"] != i["version"] and (i["kind"] == "image" or i["size"] >= LEAST)
                 and (not model or ((i["kind"] == "text" or model.get("vision")) and (i["id"], i["version"], model["id"]) not in failed))]
 
     def _choose(self, c, wanted: list[str], model: dict[str, Any]) -> dict[str, Any] | None:
@@ -232,8 +265,9 @@ class Describer:
         if wanted:
             return None
         begun = {r["item_id"] for r in c.execute("SELECT item_id FROM library_drafts WHERE failed = 0")}
-        # What was begun, then the newest.
-        return min(self._open(c, model), key=lambda i: (i["id"] not in begun, -i["updated_at"]), default=None)
+        later = set(store.get_value(c, "library_later", []))
+        # What was begun, then the newest, and last what the user stopped.
+        return min(self._open(c, model), key=lambda i: (i["id"] in later, i["id"] not in begun, -i["updated_at"]), default=None)
 
     @staticmethod
     def _fail(c, item: dict[str, Any], model: str) -> None:
@@ -243,13 +277,14 @@ class Describer:
     async def state(self, shelf: str) -> dict[str, Any]:
         """For the page of the Library."""
         settings, left = await self.db.run(lambda c: (store.get_settings(c), len(library.within(c, shelf, self._open))))
-        return {"on": settings["library_summaries"], "left": left, "now": self.now if self.where == shelf else "", "minutes": settings["library_idle"]}
+        return {"on": settings["library_summaries"], "left": left, "now": self.item["path"] if self.item and self.item["workspace_id"] == shelf else "", "minutes": settings["library_idle"]}
 
     async def again(self, id: str) -> None:
         def forget(c):
             item = library.find(c, id)
             c.execute("UPDATE library_items SET summary_of = NULL WHERE id = ?", (item["id"],))
             c.execute("DELETE FROM library_drafts WHERE item_id = ?", (item["id"],))
+            store.put_value(c, "library_held", [i for i in store.get_value(c, "library_held", []) if i != item["id"]])
             return item["id"]
 
         self.ask_for(await self.db.run(everywhere(forget)))
@@ -328,6 +363,8 @@ class Describer:
     def _done(c, item: dict[str, Any], summary: str, tags: str) -> None:
         c.execute("UPDATE library_items SET summary = ?, tags = ?, summary_of = ? WHERE id = ?", (summary, tags, item["version"], item["id"]))
         c.execute("DELETE FROM library_drafts WHERE item_id = ?", (item["id"],))
+        if item["id"] in (later := store.get_value(c, "library_later", [])):
+            store.put_value(c, "library_later", [i for i in later if i != item["id"]])
 
     async def _answer(self, settings: dict[str, Any], model: str, messages: list[dict[str, Any]], text: list[str]) -> None:
         """Fills `text`, from where it stopped if something is there."""

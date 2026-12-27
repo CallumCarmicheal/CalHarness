@@ -154,3 +154,8 @@
 - [x] "What the model sees" has kinds of their own, with their own colours, for compaction notes and for what CalHarness adds (27 Dec 2026).
 - [x] The monitor finds Forge also when it answers at another port than in the settings, and says so (27 Dec 2026).
 - [x] Visual replies: an icon given by its name alone, such as `IconText("star", …)`, is shown and no longer drops the card. The code of a block has a title bar with Copy, and so have the details of a problem (27 Dec 2026).
+- [x] Tasks: a view with all work in the background, why each waits, and buttons to start it now, stop it for now, or leave it out. Work of chats that was cut off is written down and goes on by itself, also after a restart (27 Dec 2026).
+- [x] Sub-agents: a view with all of a chat, opened from its title bar. In the chat list they fold under a tag with a robot, three at most, with "See all". A shared link, HTML and PDF can hold them too (27 Dec 2026).
+- [x] One thought can be summed up by hand, however short it is (27 Dec 2026).
+- [x] Alerts: a bell in the top right corner lists the chats that wait for an answer or for a tool to be allowed (27 Dec 2026).
+- [x] A new address for a link that is open to the internet. The address is only shown once the internet knows its name, and it is said when only this computer does not find it (27 Dec 2026).

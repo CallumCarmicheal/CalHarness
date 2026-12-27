@@ -158,6 +158,18 @@ def test_a_link_for_the_whole_internet(page, client, app, cloudflared, tmp_path)
     expect(box.locator(".public-link a")).to_contain_text(HOST)
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "public-link.png")
+    door = app.state.api.public
+
+    async def not_here(host):
+        return False
+
+    known, door.found_here = door.found_here, not_here
+    box.get_by_role("button", name="New address").click()
+    page.get_by_role("dialog", name="Get a new address?").get_by_role("button", name="New address").click()
+    expect(box.locator(".public-link small")).to_contain_text("This works for others")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "public-trouble.png")
+    door.found_here = known
     address = box.locator(".public-link a").get_attribute("href")
 
     web, asked = outside(app), []
@@ -175,9 +187,18 @@ def test_a_link_for_the_whole_internet(page, client, app, cloudflared, tmp_path)
     assert not [a for a in asked if a.startswith("/api/") and not a.startswith("/api/s/")], asked
     page.goto(f"{client.base}/#/chat/{chat}")
     page.get_by_role("button", name="Share this chat").click()
-    box.locator(".public-link").get_by_role("button", name="Stop").click()
+    stop = box.locator(".public-link").get_by_role("button", name="Stop")
+    ask = page.get_by_role("dialog", name="Close this address?")
+    stop.click()
+    ask.get_by_role("button", name="Cancel").click()
+    expect(box.locator(".public-link")).to_have_count(1)
+    stop.click()
+    ask.get_by_role("button", name="Close it").click()
     expect(box.locator(".public-link")).to_have_count(0)
     assert not app.state.api.public.door
+    box.get_by_role("button", name="Take the link back").click()
+    page.get_by_role("dialog", name="Take this link back?").get_by_role("button", name="Cancel").click()
+    expect(box.get_by_role("list", name="Links").get_by_role("listitem")).to_have_count(1)
     web.close()
     assert all(HOST in url for url in page.outside)
     page.outside.clear()  # Answered here. Nothing went out.

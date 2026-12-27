@@ -17,7 +17,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import copies, library, media, pdf, store, transfer, users
+from . import chat_tools, copies, library, media, pdf, store, transfer, users
 from .images import Refused, find_image
 from .store import Invalid, NotFound
 
@@ -40,10 +40,13 @@ class Links:
         """Of a chat the user at hand may read, with the pictures they may see."""
         who = users.current()
         chat, messages, path = await self.db.run(transfer.load, chat_id)
+        # They belong to the chat, so whoever may read it may read them.
+        agents = [await self.db.run(transfer.load, id) for id in await self.db.run(chat_tools.children, chat_id)] if options["agents"] else []
         if options["raw"]:
-            await self.db.run(library.whole, self.config.library_dir, [p for m in [*messages, *path] for p in m["parts"]], chat_id)
+            for of, all_, its in [(chat, messages, path), *agents]:
+                await self.db.run(library.whole, self.config.library_dir, [p for m in [*all_, *its] for p in m["parts"]], of["id"])
         scrub = await self.scrubber()
-        copy = await asyncio.to_thread(copies.make, chat, messages, path, options, scrub)
+        copy = await asyncio.to_thread(copies.make, chat, messages, path, options, scrub, agents)
         copy["media"] = sorted(await self.pictures_for(set(copy["media"])))
         copy["pictures"] = await asyncio.to_thread(copies.allowed, copy["pictures"], await self.db.run(self.folders_of, who))
         return copy
@@ -100,8 +103,8 @@ class Links:
         rows = c.execute("SELECT l.*, coalesce(ch.title, i.path) AS name FROM links l LEFT JOIN chats ch ON l.kind = 'chat' AND ch.id = l.target"
                          " LEFT JOIN library_items i ON l.kind = 'file' AND i.id = l.target AND i.deleted_at IS NULL"
                          " WHERE l.user_id = ?1 AND (?2 IS NULL OR l.kind = ?2 AND l.target = ?3) ORDER BY l.created_at DESC", (who.id, kind, target))
-        return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at", "name")}, "public": self.public.address(r["token"]), "options": json.loads(r["options"]),
-                 "over": bool(r["expires_at"] and r["expires_at"] < store.now()), "messages": len(json.loads(r["data"])["messages"]) if r["data"] else 0} for r in rows]
+        return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at", "name")}, "public": (address := self.public.address(r["token"])), "trouble": self.public.trouble if address else "", "options": json.loads(r["options"]),
+                 "agents": len(json.loads(r["data"]).get("agents", [])) if r["data"] else 0, "over": bool(r["expires_at"] and r["expires_at"] < store.now()), "messages": len(json.loads(r["data"])["messages"]) if r["data"] else 0} for r in rows]
 
     async def list(self, request: Request) -> Response:
         q = request.query_params
@@ -169,7 +172,7 @@ class Links:
         return JSONResponse({"links": await self.db.run(self._listed, users.current(), row["kind"], row["target"])})
 
     async def publish(self, request: Request) -> Response:
-        """Gives one link a temporary address that opens from anywhere, or takes that away."""
+        """Gives one link a temporary address that opens from anywhere, or takes that away. `again` makes a new address."""
         row, body = await self._own(request), await self.body_of(request)
         if type(body.get("on")) is not bool:
             raise Invalid("on is true or false")
@@ -177,7 +180,10 @@ class Links:
             if row["access"] == "login":
                 raise Invalid("Nobody can sign in at the temporary address. Make a link for anyone, or one with a password.")
             await self._there(row["token"])
-            await self.public.add(row["token"])
+            if body.get("again") is True and self.public.address(row["token"]):
+                await self.public.again()
+            else:
+                await self.public.add(row["token"])
         else:
             await self.public.remove(row["token"])
         return JSONResponse({"links": await self.db.run(self._listed, users.current(), row["kind"], row["target"])})

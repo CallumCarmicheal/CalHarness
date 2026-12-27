@@ -34,7 +34,37 @@ def cloudflared(app, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_CLOUDFLARED", str(log))
     monkeypatch.setenv("TUNNEL_TOKEN", "the-users-own")
     app.state.api.public.command = lambda: [sys.executable, str(Path(__file__).parent / "fake_cloudflared.py")]
+    app.state.api.public.named = app.state.api.public.found_here = yes
     return lambda: [json.loads(line) for line in log.read_text().splitlines()]
+
+
+async def yes(host: str) -> bool:
+    return True
+
+
+def test_a_name_that_is_not_known_yet(app, client, chat, cloudflared, monkeypatch):  # noqa: F811
+    """The address is only given once the internet knows it, and it is said when this computer does not. A new tunnel keeps the links that are open."""
+    door, asked = app.state.api.public, []
+
+    async def named(host):
+        asked.append(host)
+        return len(asked) > 1
+
+    async def not_here(host):
+        assert len(asked) > 1  # Asked too early, it would remember the no.
+        return False
+
+    door.named, door.found_here = named, not_here
+    one, two = link(client, chat), link(client, chat)
+    publish(client, one)
+    links = {l["token"]: l for l in publish(client, two)["links"]}
+    assert asked == [HOST, HOST] and "VPN" in links[one]["trouble"] and links[two]["public"]
+    door.found_here = yes
+    links = client.call("POST", f"/api/links/{one}/public", {"on": True, "again": True})["links"]
+    assert len(cloudflared()) == 2 and all(l["public"] and not l["trouble"] for l in links)
+    assert not psutil.pid_exists(cloudflared()[0]["pid"])
+    with outside(app) as web:
+        assert web.get(f"/api/s/{one}").status_code == web.get(f"/api/s/{two}").status_code == 200
 
 
 def publish(client, token, on=True, expect=200):

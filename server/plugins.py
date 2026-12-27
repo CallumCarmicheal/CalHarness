@@ -405,6 +405,7 @@ class Plugins:
         self.saved: dict[str, dict[str, Any]] = {}  # id -> {"enabled": bool, "settings": {...}}
         self.jobs: set[asyncio.Task] = set()
         self.stops: dict[str, tuple[str, Callable[[], None]]] = {}  # Result -> (message, how to stop it).
+        self.over: Callable[..., None] = lambda *_: None  # Told of what is finished. Set by the app.
         self.running: dict[str, tuple[str, dict[str, Any]]] = {}  # Result -> (message, how far it is). Only in memory: it changes every second.
 
     # --- list and settings ------------------------------------------------
@@ -725,6 +726,7 @@ class Plugins:
             extra = {**extra, "status": "error", "title": plugin.name, "note": f"The plugin failed: {type(error).__name__}", **await self._last(told)}
         finally:
             self.running.pop(extra["id"], None)
+            self.over(message["chat_id"], message["id"], extra)
         if await self._save(message, extra) and tags.usable(extra) and extra["images"]:
             try:
                 await self.db.run(library.file_made, self.config.library_dir, self.config.media_dir, message["chat_id"], extra, job.block.text)

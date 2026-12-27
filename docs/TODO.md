@@ -312,21 +312,15 @@ B. The summary
 - [ ] Say why nothing happens: no model loaded, another program uses LM Studio, the model cannot see pictures, failed three times (with "Try again"), or turned off.
 - [ ] Very long texts: at most 8 pieces of 6,000 tokens are read, so of 270,000 characters some parts are left out. Say so at the summary, and offer to read all of it when the user starts it by hand.
 
-### 8m. Tasks: what the app does by itself (asked for on 26 Dec 2026)
+### 8m. Tasks: what the app does by itself (asked for on 26 Dec 2026, the main part is built)
+The view, its list, start now, stop for now and leave out are there, see "Tasks" in ARCHITECTURE.md. What is left:
 
-A view on the right for all work that nobody waits for, in one list. Built on what is there; each kind of work tells the same few things: what, for what, state, how far, since when, why it waits.
-
-- [ ] **Running, waiting, finished, failed**, with a count at the button in the strip while something runs or has failed.
-- [ ] What belongs in it: summaries of the Library, summaries of thoughts and work, titles, recaps, suggestions, notes of compaction, pictures from Forge and other jobs of plugins, messages that wait in a queue, and
-      later memories (8c), agents and the importer (8b).
-- [ ] For each: **start now**, stop, try again, leave out, and go to where it belongs. For a kind: start all, pause, and the setting that turns it off.
-- [ ] Why something waits, in words: "Starts after 3 more quiet minutes", "No model is loaded", "Waits for the reply in …", "Forge is busy with something else".
-- [ ] The order: what the user waits for always comes first, as today. What was started by hand goes before what starts by itself. One request at a time to LM Studio, unless its settings say otherwise.
-- [ ] Waiting work outlives a restart. What was cut off is shown as such, with "Run it again" where it can go on (Forge) and by itself where it does already (summaries of the Library).
-- [ ] What it cost: time, tokens and power, from the numbers of the monitor. The monitor stays the place for single requests.
-- [ ] Each user sees their own. Work of others counts as "something else" without its name.
-- [ ] Also in the command palette (`/tasks`), and "Restart CalHarness" shows the same list of what would be cut off.
-- [ ] First step: the list with the Library's summaries and Forge, with start now and stop. Then the others, one after another.
+- [ ] Later kinds of work: memories (8c), and imports (8b).
+- [ ] Choose the order by dragging. Today: what was started by hand, then the newest, and last what was stopped.
+- [ ] "Run it again" at a job of a plugin that was cut off or failed. Today that button is at its reply.
+- [ ] What it cost: tokens and power, from the numbers of the monitor.
+- [ ] "Restart CalHarness" shows what would be cut off.
+- [ ] Alerts: other things that need the user, such as a paused queue, or news for administrators (7D). Today: questions, and tools that wait to be allowed.
 
 ### 8p. Editing pictures with Forge (asked for on 27 Dec 2026, the main part is built)
 "Make that car blue" changes the picture that is there, with Anima or FLUX.2 Klein. How it works is in IMAGE-EDIT.md. What is left:
@@ -348,6 +342,11 @@ Discord and others show a card for a link: title, a line of text and a picture. 
 - [ ] On that listener `/s/{token}` gets these lines from the server, for the page itself is filled in by its script. The title, the first words, and a picture if there is one.
 - [ ] A link with a password or for signed-in users says only "A shared chat". One that is over says nothing about what it was.
 - [ ] A switch at the link, since the program that shows the card keeps a copy of it.
+
+### 8v. The marks at the side, in shared chats too (asked for on 27 Dec 2026 as "the sidebar chips")
+- [ ] The strip of small marks at the edge of a chat (`JumpMarks.tsx`), with its list to jump to a message, on the page of a shared link and in the HTML file. Also for each sub-agent that is shared along.
+- [ ] It only knows what the copy holds: hidden thoughts and tool calls get no mark. It is left out in print and PDF.
+- [ ] On a phone as in the app itself.
 
 ### 8s. Share center (asked for on 27 Dec 2026)
 One page with everything that is shared by a link, over all workspaces. Today the settings list a user's links ("Shared links"), without the workspace and without any order.

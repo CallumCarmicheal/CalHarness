@@ -41,6 +41,14 @@ def runs(parts: list[dict[str, Any]]) -> list[tuple[int, int]]:
     return out
 
 
+def missing(message: dict[str, Any], least: int) -> bool:
+    """Whether something of this reply was not summed up yet."""
+    parts = message["parts"]
+    return message["role"] == "assistant" and message["status"] != "streaming" and (
+        any(p["type"] == "reasoning" and not p.get("summary") and len(p["text"].strip()) > least for p in parts)
+        or any(is_work(parts[a:b]) and (parts[a].get("worked") or {}).get("steps") != b - a for a, b in runs(parts)))
+
+
 def is_work(steps: list[dict[str, Any]]) -> bool:
     """Whether the page shows these on one "Worked" line."""
     return len(steps) > 1 and any(p["type"] == "tool" for p in steps)

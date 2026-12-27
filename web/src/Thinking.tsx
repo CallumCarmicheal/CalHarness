@@ -1,5 +1,6 @@
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Appearance } from "./appearance";
+import { MenuContext } from "./ContextMenu";
 import { Icon } from "./icons";
 import { OpenContext } from "./look";
 import { Markdown } from "./Markdown";
@@ -10,7 +11,7 @@ export function duration(seconds: number): string {
 }
 
 /** While the model thinks this is a small area that always shows the newest text, and unfolding it is the way to read. After that it is one line: what the thought came to. */
-export function Thinking({ text, seconds, summary, live, look }: { text: string; seconds?: number; summary?: string; live: boolean; look: Appearance["thinking"] }) {
+export function Thinking({ text, seconds, summary, live, look, onSummarise }: { text: string; seconds?: number; summary?: string; live: boolean; look: Appearance["thinking"]; /** Missing in a copy, and while the reply is written. */ onSummarise?: () => Promise<boolean> }) {
   const [chosen, setChosen] = useState<boolean | null>(useContext(OpenContext) || null);
   const open = chosen ?? look === "open";
   const peek = live && !open && look === "box"; // Folding a running thought goes back to the small area, never to nothing.
@@ -21,10 +22,27 @@ export function Thinking({ text, seconds, summary, live, look }: { text: string;
     if (peek) el.scrollTop = el.scrollHeight;
     el.classList.toggle("more", peek && el.scrollTop > 4);
   }, [text, peek]);
+  const openMenu = useContext(MenuContext);
+  const [asked, setAsked] = useState(false);
+  const before = useRef<string | undefined>(undefined); // The summary there was. A new one ends the wait.
+  useEffect(() => {
+    if (!asked) return;
+    if (!summary) before.current = undefined;
+    else if (summary !== before.current) setAsked(false);
+    const timer = setTimeout(() => setAsked(false), 90_000);
+    return () => clearTimeout(timer);
+  }, [asked, summary]);
+  const summarise = () => { before.current = summary; setAsked(true); void onSummarise!().then((ok) => ok || setAsked(false)); };
   const time = seconds === undefined ? "" : duration(seconds);
   const title = live ? "Thinking" : time ? `Thought for ${time}` : "Thought";
   return (
-    <section className={`thinking ${peek ? "peek" : ""}`} aria-label="Thinking">
+    <section className={`thinking ${peek ? "peek" : ""}`} aria-label="Thinking" onContextMenu={live || !onSummarise || !text.trim() ? undefined : (e) => {
+      openMenu(e, [
+        { label: open ? "Fold" : "Unfold", icon: "steps", onSelect: () => setChosen(!open) },
+        { label: summary ? "Summarise this thought again" : "Summarise this thought", icon: "retry", onSelect: summarise },
+        { label: "Copy", icon: "copy", onSelect: () => void navigator.clipboard.writeText(text.trim()).catch(() => {}) },
+      ]);
+    }}>
       <button type="button" className="fold-title" aria-expanded={open} title={live ? undefined : title} onClick={() => setChosen(!open)}>
         <Icon name={open ? "down" : "right"} size={14} />
         {summary && !live && !open ? <><span className="brief summed">{summary}</span><small className="hint">{time}</small></> : (
@@ -33,6 +51,7 @@ export function Thinking({ text, seconds, summary, live, look }: { text: string;
             {!live && !open && <span className="brief raw">{text.trim().slice(0, 300).replace(/[*#`]+/g, "")}</span>}
           </>
         )}
+        {asked && <span className="shimmer">Summarising…</span>}
       </button>
       {(open || peek) && (
         <div ref={body} className="fold-body" title={peek ? "Click to read all of it" : undefined} onClick={peek ? () => setChosen(true) : undefined}

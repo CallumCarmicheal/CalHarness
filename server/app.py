@@ -31,7 +31,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, models, outbox, project, public, seen, store, tags, temporary, transfer, undo, users, variables, workspaces
+from . import attachments, chat_tools, context, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, models, outbox, project, public, seen, store, tags, tasks, temporary, transfer, undo, users, variables, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -142,6 +142,7 @@ class Api:
         self.agent.plugin_prompts = self.plugins.prompts
         self.plugins.sources = self.sources.builtin
         self.plugins.review, self.plugins.finished = self._review, self.outbox.go_on
+        self.tasks = tasks.Tasks(self.db, self.agent, self.describer, self.plugins, body_of)
         self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
         self.workspaces = workspaces.WorkspacesApi(self.db, body_of, self._delete_chat)
         self.models = models.Models(self.agent, body_of)
@@ -308,7 +309,7 @@ class Api:
         who = users.current()
         chats = await self.db.run(lambda c: users.Access(c, who).all([*(chat for chat in in_memory if chat["temporary"] == "chat"), *saved]))
         return JSONResponse([
-            {**c, "running": c["id"] in self.agent.runs, "needs_answer": bool(waits := self.agent.waits_for(c["id"])), "waits_for": waits} for c in chats
+            {**c, "running": c["id"] in self.agent.runs, "needs_answer": bool((waits := self.agent.question(c["id"]))["waits_for"]), **waits} for c in chats
         ])
 
     async def create_chat(self, request: Request) -> Response:
@@ -460,6 +461,10 @@ class Api:
     async def chat_card(self, request: Request) -> Response:
         return JSONResponse(await self.db.run(store.chat_card, request.path_params["id"]))
 
+    async def chat_agents(self, request: Request) -> Response:
+        found = await self.db.run(tasks.agents, request.path_params["id"])
+        return JSONResponse([{**a, "running": a["id"] in self.agent.runs, "needs_answer": bool(self.agent.waits_for(a["id"]))} for a in found], headers={"Cache-Control": "no-store"})
+
     async def chat_size(self, request: Request) -> Response:
         """How full the context is, for the meter."""
         asked, sections, left_out, path = await self._next_request(request.path_params["id"])
@@ -591,9 +596,11 @@ class Api:
         return EventSourceResponse(stream(), ping=15)
 
     async def summarise(self, request: Request) -> Response:
-        message_id = request.path_params["id"]
+        message_id, part = request.path_params["id"], (await body_of(request)).get("part")
+        if part is not None and type(part) is not int:
+            raise HTTPException(400, "part is the number of a thought")
         self.agent.ensure_idle(await self._chat_of(message_id))
-        await self.agent.background.again(message_id)
+        await self.agent.background.again(message_id, part)
         return JSONResponse({"ok": True}, status_code=202)
 
     async def post_process(self, request: Request) -> Response:
@@ -1325,7 +1332,7 @@ class Api:
         return self.users.guard([
             *self.users.routes(),
             Route("/", self.index),
-            Route("/live", self.live), Route("/s/{token}", self.index), Route("/view/{chat}/{message}/{block}", self.index), *self.links.routes(),
+            Route("/live", self.live), Route("/s/{token}", self.index), Route("/view/{chat}/{message}/{block}", self.index), *self.links.routes(), *self.tasks.routes(),
             Route("/api/status", self.status),
             Route("/api/variables", self.list_variables),
             *self.models.routes(),
@@ -1343,7 +1350,7 @@ class Api:
             Route("/api/chats/{id}/aside", self.ask_aside, methods=["POST"]),
             Route("/api/chats/{id}/keep", self.keep_chat, methods=["POST"]),
             Route("/api/chats/{id}/context", self.chat_context),
-            Route("/api/chats/{id}/card", self.chat_card),
+            Route("/api/chats/{id}/card", self.chat_card), Route("/api/chats/{id}/agents", self.chat_agents),
             Route("/api/chats/{id}/size", self.chat_size),
             Route("/api/chats/{id}/export.{kind}", self.export_chat),
             Route("/api/search", self.search),
@@ -1460,6 +1467,7 @@ def create_app(config: Config) -> Starlette:
         await api.sources.host.sync()
         await api.plugins.sync()
         api.describer.start()
+        api.agent.background.begin()
         try:
             yield
         finally:

@@ -126,6 +126,17 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 .sidebar li:not(.group-name, .hit, .nothing):is(:hover, :focus-within, .current) { background: var(--hover); }
 .sidebar li.agent { margin-left: 16px; color: var(--muted); }
 .sidebar li.agent svg { flex: none; }
+/* Agents hang on a line below their chat, and are counted on a tag with a robot. A folder has an arrow and no line. */
+.sidebar li:is(.agent, .all-agents)::before { content: ""; position: absolute; left: -7px; top: -1px; bottom: -1px; border-left: 2px dotted color-mix(in oklab, var(--accent) 55%, transparent); }
+.agents-pill { flex: none; display: flex; align-items: center; gap: 3px; margin-left: 6px; padding: 1px 7px 1px 5px; border: 1px solid color-mix(in oklab, var(--accent) 40%, var(--line)); border-radius: 99px; background: color-mix(in oklab, var(--accent) 10%, transparent); color: var(--muted); font-size: 0.78rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.agents-pill svg { color: var(--accent); }
+.agents-pill:hover:not(:disabled), .agents-pill.open { background: color-mix(in oklab, var(--accent) 22%, transparent); color: var(--text); }
+.agents-pill.busy svg, .agents-button.busy svg { animation: at-work 1.6s ease-in-out infinite; }
+.sidebar li.all-agents { margin-left: 16px; }
+.sidebar li.all-agents button { flex: 1; padding: calc(4px * var(--gap)) 9px; border: 0; background: none; color: var(--accent); font-size: var(--small); text-align: left; }
+.agents-button { display: flex; align-items: center; gap: 3px; }
+.agents-button > span { font-size: var(--small); font-variant-numeric: tabular-nums; }
+.agents-button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
 .sidebar li input { flex: 1; margin: 1px; padding: 3px 8px; }
 .chat-link { flex: 1; display: flex; align-items: center; gap: 7px; min-width: 0; padding: calc(5px * var(--gap)) 9px; border: 0; background: none; text-align: left; }
 .chat-link:hover:not(:disabled) { background: none; }
@@ -1232,10 +1243,12 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
   .app .stage, .app.no-sidebar .stage { margin: 0; padding: 0; }
   .app main, .monitor { border-width: 1px 0 0; border-radius: 0; }
   .rail-menu { position: fixed; top: 5px; right: 8px; z-index: 6; }
-  .topbar { padding-right: 50px; }
+  .topbar { padding-right: 88px; }
+  .app .alerts { top: 5px; right: 46px; }
+  .app .alerts-panel { right: -38px; }
   .topbar h1 { margin-right: 0; }
   .stage > .monitor { margin-top: 0; }
-  .monitor-head { padding-right: 34px; }
+  .monitor-head { padding-right: 72px; }
   .actions { flex-wrap: wrap; gap: 2px 8px; }
   .thread { padding-inline: 18px 16px; }
   .server > header { flex-wrap: wrap; justify-content: flex-end; }
@@ -1357,6 +1370,56 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
 .notes-thought { margin-bottom: 18px; }
 .notes-thought > div { margin-top: 8px; padding-left: 12px; border-left: 2px solid var(--line); color: var(--muted); font-size: 0.93em; }
 .notes-panel footer { margin-top: 18px; }
+.rail .icon-button { position: relative; }
+.rail [data-failed]::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
+.tasks > section, .tasks ul, .agents ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.tasks h3 { margin: 0; font-size: var(--small); font-weight: 600; }
+.tasks h3 small { color: var(--muted); font-weight: 400; }
+.task-all { display: flex; flex-wrap: wrap; gap: 8px; }
+.task-all button { display: flex; align-items: center; gap: 7px; }
+.task, .agents li { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.8); background: var(--raised); }
+.task > :is(svg, .spinner) { flex: none; margin-top: 3px; color: var(--muted); }
+.task.failed > svg { color: var(--danger); }
+.task.finished > svg { color: var(--accent); }
+.task > div { flex: 1; display: grid; justify-items: start; gap: 1px; min-width: 0; }
+.task b { max-width: 100%; font-weight: 500; overflow-wrap: anywhere; }
+.task > div > :is(.link, .hint) { display: flex; align-items: center; gap: 4px; max-width: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--small); }
+.task small { max-width: none; }
+.task small, .agents small { color: var(--muted); overflow-wrap: anywhere; }
+.task progress { width: 100%; margin: 4px 0; }
+.task-tools { flex: none; display: flex; }
+.agent-mother { display: flex; align-items: center; gap: 8px; min-width: 0; text-align: left; }
+.agent-mother span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agents li { padding: 0 6px 0 0; }
+.agents li .task-tools { padding-top: 7px; }
+.agents :is(li.current, .agent-mother.current) { border-color: var(--accent); }
+.agents li.failed .agent-open > svg { color: var(--danger); }
+.agent-open { flex: 1; display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 9px 4px 9px 10px; border: 0; background: none; text-align: left; }
+.agent-open:hover:not(:disabled) { background: none; }
+.agent-open > :is(svg, .spinner, .running-dot) { flex: none; margin-top: 3px; }
+.agent-open > span:last-child { display: grid; gap: 2px; min-width: 0; }
+.agent-open b { font-weight: 500; overflow-wrap: anywhere; }
+.agent-result { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
+.copy-agents { display: flex; gap: 6px; padding: 8px 22px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.copy-agents button { flex: none; display: flex; align-items: center; gap: 6px; max-width: 260px; padding: 4px 10px; font-size: var(--small); }
+.copy-agents button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copy-agents button[aria-current] { border-color: var(--accent); background: var(--hover); }
+.alerts { position: fixed; top: 7px; right: 6px; z-index: 6; }
+.alerts > button { position: relative; padding: 8px; }
+.alerts > button.waiting { color: var(--text); }
+.alerts > button > span { position: absolute; top: 1px; right: 0; min-width: 16px; padding: 0 4px; border-radius: 99px; background: var(--danger); color: var(--bg); font-size: 0.7rem; font-weight: 600; line-height: 16px; text-align: center; }
+.alerts-panel { position: absolute; top: calc(100% + 6px); right: 0; width: min(360px, calc(100vw - 20px)); max-height: min(480px, 70dvh); padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); box-shadow: 0 10px 32px rgb(0 0 0 / 0.35); overflow-y: auto; animation: float-in 0.15s ease-out; }
+.alerts-panel h2 { margin: 0 0 8px; font-size: 0.95rem; font-weight: 600; }
+.alerts-panel p { margin: 0; }
+.alerts-panel ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.alerts-panel li button { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px; border-color: transparent; background: none; text-align: left; }
+.alerts-panel li button:hover { background: var(--hover); }
+.alerts-panel li svg { flex: none; margin-top: 3px; color: var(--accent); }
+.alerts-panel li span { display: grid; min-width: 0; }
+.alerts-panel li b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.alerts-panel li small { display: -webkit-box; max-width: none; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--muted); overflow-wrap: anywhere; }
+.agent-title { display: flex; align-items: center; gap: 8px; max-width: var(--read); margin: 22px auto 0; padding: 0 22px; font-size: 1.05rem; font-weight: 600; }
+.printed-agent { break-before: page; }
 .rail .at-work { color: var(--accent); animation: at-work 1.6s ease-in-out infinite; }
 @keyframes at-work { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .rail .at-work { animation: none; } }
@@ -1902,10 +1965,19 @@ input.shade::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px;
 .links li > span { flex: 1; display: grid; min-width: 0; }
 .links a, .links b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .links a { color: var(--accent); }
-.links .public-link { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 4px; font-size: var(--small); }
+.links li { flex-wrap: wrap; }
+.links .public-link { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.8); background: var(--raised); font-size: var(--small); }
 .links .public-link > svg { flex: none; color: var(--accent); }
-.links .public-link > a { flex: 0 1 auto; }
+.links .public-link > a { flex: 1 1 160px; min-width: 0; }
+.links .public-link > small { flex: 1 0 100%; }
 .links .public-link > button { flex: none; }
+.links .public-link > :is(.copy-public, .new-address, .stop-public) { display: flex; align-items: center; gap: 6px; padding: 5px 11px; }
+.links .copy-public { border-color: var(--accent); color: var(--accent); }
+.links .new-address { border-color: transparent; background: none; color: var(--muted); }
+.links .new-address:hover:not(:disabled) { color: var(--text); }
+/* Far from Copy, and in the colour of what cannot be taken back. */
+.links .stop-public { margin-left: 18px; border-color: transparent; background: none; color: var(--danger); }
+.links .stop-public:hover:not(:disabled) { border-color: var(--danger); background: none; }
 .links b { font-weight: 500; }
 .links small { color: var(--muted); }
 .links .over { opacity: 0.6; }

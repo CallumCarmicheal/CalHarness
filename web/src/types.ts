@@ -152,7 +152,7 @@ export type Chat = {
   overrides: Partial<Settings> & { plugins?: Record<string, object>; /** Server -> tool -> what counts in this chat only. */ tool_policy?: Record<string, Record<string, Policy>>; /** Knowledge Bases this chat does not use. */ knowledge_off?: string[] };
   running?: boolean;
   needs_answer?: boolean;
-  /** The tool call that waits for the user. */ waits_for?: string | null;
+  /** The tool call that waits for the user. */ waits_for?: string | null; /** What it asks, and whether it is a question or a tool to allow. */ waits_text?: string; waits_as?: "question" | "approval";
 };
 
 export type Model = { id: string; name: string; loaded: boolean | null; context_length: number | null; vision?: boolean | null; max_context_length?: number | null;

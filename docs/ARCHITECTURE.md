@@ -126,7 +126,7 @@ No AI attribution in commits, ever. A global hook enforces it; never bypass it.
 ## Background questions
 
 - `background.py` asks a model small things outside the chat: titles and summaries. One task per chat, started after a
-  finished reply, title first. A new reply in that chat cancels it, and what is missing is made after the next one.
+  finished reply, title first. A new reply in that chat cancels it, see "Work that was cut off" below.
 - `_ask_about()` picks how titles and `suggestions.py` ask about a chat. A chat without thinking gets one more question at its end,
   which reuses the cache. A chat with thinking is asked apart: a small request with a few messages and thinking off. NOTES.md
   has the measurements behind this. Suggestions are saved in `messages.suggestions` and shown below the last reply only.
@@ -137,6 +137,20 @@ No AI attribution in commits, ever. A global hook enforces it; never bypass it.
   quarters from its start and one from its end, and never more than half of the model's context.
 - `POST /api/chats/{id}/suggest-title` streams the side chat for a new title and saves nothing. The page renames after
   the user says yes. `POST /api/messages/{id}/summarise` makes the summaries of one reply again.
+
+
+### Work that was cut off
+- `chat_work` has a row for everything a chat still lacks: `title`, `suggest`, `summaries` of one reply, `all` for a whole chat, and `redo` for what the user asked for by hand. Rows are
+  written after a reply, before the work starts, and each goes when its work is done. So whatever ends the work, it is known what is left.
+- `Background._loop` goes on with it after a quiet minute, one chat after another. It asks apart from the chat and only a model that is loaded. A reply in any chat stops it
+  (`make_way`). What the user stopped (`later`) goes to the end of the line and waits for ten quiet minutes. After three failures it waits for the user.
+
+## Tasks
+- `server/tasks.py` holds no work of its own. `GET /api/tasks` asks the parts of the app how they stand: replies, notes of compaction, `chat_work`, the Library (`Describer.lacking`),
+  jobs of plugins and queues, with the reason in words. `POST /api/tasks {id, do}` passes on `start`, `stop` or `drop`, for one or for `all`. What is finished is only in memory.
+- Everyone sees the work of chats they see and of their own Library. For others it is "other work".
+- For the Library, `library_later` (stopped, so last) and `library_held` (left out) are lists in the settings table.
+- `Alerts.tsx` lists the chats whose reply waits for the user, from `waits_for`, `waits_as` and `waits_text` in the list of chats.
 
 ## Settings window and menus
 
@@ -396,6 +410,7 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - The model is asked about before it writes to one, every time: other chats rely on it.
 
 ## Chats that reach each other, and agents
+- `GET /api/chats/{id}/agents` is the list for the view of sub-agents. In a copy (`copies.make`, option `agents`) each is called `agent-1` and so on, never by its id, and the call that started it points there.
 
 - `server/chat_tools.py`, four tools: `find`, `ask`, `send` and `run_agent`. The first three touch other chats of the user, so they ask first as all tools do.
 - `reachable` is the one place that says which chats a chat may know of. Workspaces will narrow it there. Any other id gets the answer of one that does not exist.
@@ -494,6 +509,8 @@ the whole window, below a bar with the chat's name, a way back and a button that
   once the pipe is full, nor waits with a limit. It gets an empty `--config` and no `TUNNEL_…` variables, or it would take those of a tunnel the user runs. On Windows it is tied to CalHarness, so it also ends with a crash.
 - **The user's own**: `Outside` marks the request, and `LocalOnly` then wants that Host and `https` as Origin. While nobody has to sign in, everything is refused. Cookies get `Secure`. The address is only in `.env`, so nobody can open this way from the page.
 - A request with Cloudflare's headers at the ordinary port is refused. So a tunnel that leads to the wrong port gives nothing, even if it rewrites the Host.
+- A name server that is asked for a new address too early says no and may remember that for half an hour. So `_wait_for_name` asks Cloudflare itself over HTTPS until the name is
+  known, and only then this computer. If only this computer does not find it, such as behind a VPN, the link says so. `again` opens a new tunnel for the same links.
 
 ## Files and commands
 
@@ -583,7 +600,7 @@ again only when the chat is compacted, moves to another place, or the user asks 
   LM Studio keeps one line of messages, so what follows belongs to the selected version. Files are only named there; their real format was not in the sample.
 - `POST /api/chats/convert` only converts. The page shows the result (`ImportDialog.tsx`), leaves out what was unticked (`chatFile.ts: without`) and imports.
 - **Post processing** (`Background.catch_up`): title if there is none, recap, and summaries for all replies, those on screen first. It uses the summary model
-  or one that is loaded, never the model of the file, which would load it. A new reply interrupts it and it goes on after that. Not after a restart.
+  or one that is loaded, never the model of the file, which would load it. A new reply interrupts it and it goes on after that, also after a restart, see "Work that was cut off".
 
 ## Slash commands
 - **Which gets a slash**: what acts on this chat or on what is being written (`/pin`, `/auto`, `/compact`). The look, windows, workspaces and users are only in the palette. Their names after a slash open it there.

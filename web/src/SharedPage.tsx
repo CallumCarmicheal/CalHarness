@@ -1,6 +1,7 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { applyAppearance, charts, isDark, readAppearance, type Appearance } from "./appearance";
+import { ChatsContext } from "./ChatLinks";
 import { Code } from "./Code";
 import { ContextMenus } from "./ContextMenu";
 import { Icon } from "./icons";
@@ -19,9 +20,11 @@ import { SignIn } from "./Users";
 /** A chat or a file as its owner chose to show it, see server/copies.py. What they left out is not in here. */
 export type Copy = {
   title: string; at: number; look: unknown; /** Where the pictures are: a path or address as the chat names it, and where to get it. */ given: Record<string, string>;
-} & ({ kind: "chat"; messages: Message[]; leaf: string | null; options: Shown } | { kind: "file"; text: string | null; image: string | null });
+} & ({ kind: "chat"; messages: Message[]; leaf: string | null; options: Shown; /** Missing in a link from before they could be shown. */ agents?: SharedAgent[] } | { kind: "file"; text: string | null; image: string | null });
+/** A chat that worked for the shared one. */
+type SharedAgent = { id: string; title: string; messages: Message[]; leaf: string | null };
 /** What of a chat others see. */
-export type Shown = { thinking: boolean; tools: "full" | "summaries" | "summary" | "none"; /** What the model kept of older messages when the chat was compacted. */ notes?: boolean; versions: boolean; raw: boolean };
+export type Shown = { thinking: boolean; tools: "full" | "summaries" | "summary" | "none"; /** What the model kept of older messages when the chat was compacted. */ notes?: boolean; versions: boolean; raw: boolean; agents?: boolean };
 
 /** The newest message below this one. */
 function endOf(messages: Message[], id: string): string {
@@ -42,6 +45,14 @@ export function SharedPage({ copy, download, print = false }: { copy: Copy; /** 
   useEffect(() => { applyAppearance(look); document.title = copy.title; }, [look, copy.title]);
   const dark = look.mode === "system" ? system : look.mode === "dark";
   const context = useMemo(() => ({ chartColours: charts(look), dark: isDark(look), wrapCode: look.wrapCode || print, setWrapCode: (wrapCode: boolean) => setLook((l) => ({ ...l, wrapCode })) }), [look, system, print]);
+  const agents = copy.kind === "chat" ? copy.agents ?? [] : [];
+  /** The agent that is shown in place of the chat. */
+  const [at, setAt] = useState("");
+  const agent = agents.find((a) => a.id === at), scroller = useRef<HTMLElement>(null), left = useRef(0);
+  const go = useCallback((id: string) => setAt((now) => { if (!now) left.current = scroller.current?.scrollTop ?? 0; return id; }), []);
+  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = at ? 0 : left.current; }, [at]);
+  // In print all of them follow the chat, so there is nowhere to go.
+  const links = useMemo(() => ({ chats: [], open: go, reload: () => {} }), [go]);
   const [notice, setNotice] = useState("");
   useEffect(() => { if (notice) { const timer = setTimeout(() => setNotice(""), 6000); return () => clearTimeout(timer); } }, [notice]);
   return (
@@ -52,8 +63,16 @@ export function SharedPage({ copy, download, print = false }: { copy: Copy; /** 
           {download && <a className="button" href={download} download={copy.title}><Icon name="save" size={15} />Download</a>}
           <IconButton icon={dark ? "sun" : "moon"} label={dark ? "Light" : "Dark"} onClick={() => setLook({ ...look, mode: dark ? "light" : "dark" })} />
         </header>
-        <main>
-          {copy.kind === "chat" ? <SharedChat copy={copy} look={look} onNotice={setNotice} /> : <div className="shared-file">{copy.image ? <Picture src={copy.image} alt={copy.title} />
+        {agents.length > 0 && !print && <nav className="copy-agents" aria-label="Sub-agents">
+          <button type="button" aria-current={at ? undefined : "page"} onClick={() => go("")}><Icon name="chats" size={14} /><span>{agent ? "Back to the chat" : "The chat"}</span></button>
+          {agents.map((a) => <button key={a.id} type="button" title={a.title} aria-current={at === a.id ? "page" : undefined} onClick={() => go(a.id)}><Icon name="robot" size={14} /><span>{a.title}</span></button>)}
+        </nav>}
+        <main ref={scroller}>
+          {copy.kind === "chat" ? <ChatsContext.Provider value={links}>
+            {agent && <h2 className="agent-title"><Icon name="robot" size={17} />{agent.title}</h2>}
+            <SharedChat key={at} copy={agent ? { ...copy, messages: agent.messages, leaf: agent.leaf } : copy} look={look} onNotice={setNotice} />
+            {print && agents.map((a) => <section key={a.id} className="printed-agent"><h2 className="agent-title"><Icon name="robot" size={17} />Sub-agent: {a.title}</h2><SharedChat copy={{ ...copy, messages: a.messages, leaf: a.leaf }} look={look} onNotice={setNotice} /></section>)}
+          </ChatsContext.Provider> : <div className="shared-file">{copy.image ? <Picture src={copy.image} alt={copy.title} />
             : /\.(md|markdown)$/i.test(copy.title) ? <Markdown text={copy.text ?? ""} /> : <Code code={copy.text ?? ""} label={copy.title.includes(".") ? copy.title.split(".").pop()! : ""} />}</div>}
         </main>
         {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice("")} /></div>}

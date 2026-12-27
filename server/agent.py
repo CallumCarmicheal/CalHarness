@@ -251,6 +251,7 @@ class Agent:
         """Begin writing into an assistant message. The caller holds the chat's lock."""
         self.ensure_idle(message["chat_id"])
         self.background.stop(message["chat_id"])  # The reply comes first.
+        self.background.make_way()
         run = Run(message)
         self.runs[run.chat_id] = run
         run.task = asyncio.create_task(self._run(run, message, resume))
@@ -266,6 +267,7 @@ class Agent:
         return True
 
     async def shutdown(self) -> None:
+        await self.background.close()
         tasks = [r.task for r in self.runs.values() if r.task] + list(self.background.tasks.values())
         for task in tasks:
             task.cancel()
@@ -779,6 +781,16 @@ class Agent:
         """The call that waits for the user, if one does."""
         run = self.runs.get(chat_id)
         return next((id for id, a in run.approvals.items() if not a.done() and id not in run.checking), None) if run else None
+
+    def question(self, chat_id: str) -> dict[str, Any]:
+        """What the user is asked there, for the list of all that waits for them."""
+        id = self.waits_for(chat_id)
+        if not id:
+            return {"waits_for": None}
+        part = next((p for p in self.runs[chat_id].parts if p.get("call_id") == id), {})
+        ask = part.get("ask") or {}
+        text = " ".join(str(ask.get("text") or part.get("tool") or part.get("name") or "").replace("**", "").replace("`", "").split())
+        return {"waits_for": id, "waits_as": "question" if ask.get("kind") == "question" else "approval", "waits_text": text[:200]}
 
     async def decide(self, chat_id: str, call_id: str, decision: str, args: dict[str, Any] | None = None, reason: str = "", answers: Any = None) -> None:
         """The user's answer to a call that waits. `args` replaces what the model wanted to send, for this call only.

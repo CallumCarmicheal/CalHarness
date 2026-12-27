@@ -10,7 +10,10 @@ export const VIEWS = {
   notes: { title: "Compaction", icon: "layers" },
   library: { title: "Library", icon: "library" },
   made: { title: "Generated", icon: "picture" },
+  tasks: { title: "Tasks", icon: "tasks" },
   appearance: { title: "Appearance", icon: "palette" },
+  /** Opened from the title bar of the chat. */
+  agents: { title: "Sub-agents", icon: "robot" },
   queue: { title: "Queue", icon: "queue" },
   aside: { title: "On the side", icon: "aside" },
   /** The settings window, moved here. The gear opens and closes it. */
@@ -48,16 +51,17 @@ export function Inspector({ view, motion, onClose, onPopOut, children }: { view:
   );
 }
 
-export function Rail({ view, visual, monitor, queued, aside, notes, made, onView, onVisual, onSettings, onMonitor, onPalette }: {
+export function Rail({ view, visual, monitor, queued, aside, notes, made, work, onView, onVisual, onSettings, onMonitor, onPalette }: {
   view: View | "visual" | null; visual: boolean; onView: (view: View | null) => void; onVisual: () => void; onSettings: () => void;
   /** There are notes, or they are being written. */ notes: "none" | "there" | "writing";
   /** A plugin makes things, and is at it in this chat. */ made: "none" | "there" | "working";
+  /** What goes on in the background. */ work: { working: number; failed: number };
   /** How many messages wait. Without any, the queue has no button. */ queued: number;
   /** A question on the side is open. */ aside: boolean;
   /** The monitor page is open. */ monitor: boolean; onMonitor: () => void; onPalette: () => void;
 }) {
   const { admin } = useMe();
-  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue") && (id !== "aside" || aside) && (id !== "made" || made !== "none" || view === "made"));
+  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && id !== "agents" && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue") && (id !== "aside" || aside) && (id !== "made" || made !== "none" || view === "made"));
   // On a phone the strip would take width from the chat, so it is one button in the top bar.
   if (useMedia("(max-width: 720px)")) {
     return (
@@ -77,7 +81,7 @@ export function Rail({ view, visual, monitor, queued, aside, notes, made, onView
     <div className="rail" role="toolbar" aria-label="Right sidebar" aria-orientation="vertical">
       {visual && <IconButton icon="panel" size={18} label="Visual reply" aria-pressed={view === "visual"} onClick={() => (view === "visual" ? onView(null) : onVisual())} />}
       {views.map((id) => (
-        <IconButton key={id} icon={VIEWS[id].icon} size={18} label={VIEWS[id].title} className={(id === "notes" && notes === "writing") || (id === "made" && made === "working") ? "at-work" : ""} aria-pressed={!monitor && view === id} onClick={() => onView(view === id ? null : id)} />
+        <IconButton key={id} icon={VIEWS[id].icon} size={18} label={VIEWS[id].title} title={id === "tasks" ? (work.failed ? `Tasks: ${work.failed} did not work` : work.working ? "Tasks: at work" : "Tasks") : undefined} data-failed={id === "tasks" && work.failed > 0 || undefined} className={(id === "notes" && notes === "writing") || (id === "made" && made === "working") || (id === "tasks" && work.working > 0) ? "at-work" : ""} aria-pressed={!monitor && view === id} onClick={() => onView(view === id ? null : id)} />
       ))}
       <IconButton icon="search" size={18} label="Commands (Ctrl+Shift+P)" className="apart" onClick={onPalette} />
       {admin && <IconButton icon="pulse" size={18} label="Monitor" aria-pressed={monitor} onClick={onMonitor} />}

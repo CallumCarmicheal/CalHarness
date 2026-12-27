@@ -453,9 +453,13 @@ def put_summary(c: Conn, message_id: str, index: int, seen: dict[str, Any], foun
     return True
 
 
-def drop_summaries(c: Conn, message_id: str) -> None:
+def drop_summaries(c: Conn, message_id: str, only: int | None = None) -> None:
+    """All of a reply, or that of one thought."""
     parts = get_message(c, message_id)["parts"]
-    update_message(c, message_id, parts=[{k: v for k, v in p.items() if k not in ("summary", "worked")} for p in parts])
+    if only is not None and not (0 <= only < len(parts) and parts[only]["type"] == "reasoning" and parts[only]["text"].strip()):
+        raise Invalid("There is no such thought in this reply")
+    gone = ("summary", "worked") if only is None else ("summary",)
+    update_message(c, message_id, parts=[{k: v for k, v in p.items() if k not in gone} if only in (None, i) else p for i, p in enumerate(parts)])
 
 
 def made(c: Conn, chats: list[dict[str, Any]], limit: int) -> dict[str, Any]:

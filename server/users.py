@@ -296,6 +296,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/api/shares/{kind}/{id}"): ("", OWN), ("PUT", "/api/shares/{kind}/{id}"): ("", OWN),
     ("GET", "/view/{chat}/{message}/{block}"): "open", ("GET", "/s/{token}"): "open", ("GET", "/api/s/{token}"): "open", ("POST", "/api/s/{token}"): "open",  # What the link needs is asked in links.py.
     ("GET", "/api/s/{token}/media/{name}"): "open", ("GET", "/api/s/{token}/picture/{at}"): "open", ("GET", "/api/s/{token}/file"): "open",
+    ("GET", "/api/tasks"): "user", ("POST", "/api/tasks"): "user", ("GET", f"{_C}/agents"): ("chat", READ),
     ("GET", "/api/links"): "user", ("POST", "/api/links"): "user", ("PATCH", "/api/links/{token}"): "user", ("DELETE", "/api/links/{token}"): "user", ("POST", "/api/links/{token}/public"): "computer",  # It starts a program and opens a way in.
     ("POST", f"{_C}/copy.{{kind}}"): ("chat", READ),
     ("GET", "/api/status"): "user", ("GET", "/api/variables"): "user", ("GET", "/api/about"): "user", ("POST", "/api/restart"): "admin",

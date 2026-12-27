@@ -18,6 +18,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+import httpx2
 import uvicorn
 from starlette.applications import Starlette
 from starlette.datastructures import Headers, MutableHeaders
@@ -32,6 +33,8 @@ from . import store, users
 log = logging.getLogger(__name__)
 ADDRESS = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 WAIT = 45  # Seconds until Cloudflare has to have given an address. Without the time of the download.
+NAMED = 25  # Seconds for its name to be known. Whoever asks a name server too early is told no, and many remember that for half an hour.
+HERE = "This works for others. Only this computer cannot find it, often because of the name server of a VPN. Use the link above here."
 LOOK_AGAIN = 60  # How often it is checked whether the links are still there.
 
 
@@ -179,6 +182,20 @@ def tied(pid: int):
     return job
 
 
+async def named(host: str) -> bool:
+    """Whether the internet knows the name. Asked at Cloudflare itself, so that no name server on the way learns a no."""
+    async with httpx2.AsyncClient(timeout=5, trust_env=False) as client:
+        answer = await client.get("https://cloudflare-dns.com/dns-query", params={"name": host, "type": "A"}, headers={"Accept": "application/dns-json"})
+        return bool(answer.json().get("Answer"))
+
+
+async def found_here(host: str) -> bool:
+    try:
+        return bool(await asyncio.wait_for(asyncio.get_running_loop().getaddrinfo(host, 443), 8))
+    except (OSError, TimeoutError):
+        return False
+
+
 class Public:
     """The temporary address. One tunnel for all links that are open to the outside, and only those can be reached through it.
     Nothing of it is kept: once CalHarness ends, so do the addresses."""
@@ -193,6 +210,8 @@ class Public:
         self.tasks: list[asyncio.Task] = []
         self.job = None
         self.command: Callable[[], list[str]] | None = None  # Another program in the tests.
+        self.named, self.found_here = named, found_here
+        self.trouble = ""  # What is the matter with the address on this computer.
 
         def of(work, *methods: str) -> Callable:
             async def handle(request: Request) -> Response:
@@ -238,6 +257,24 @@ class Public:
                 await self._start()
             self.tokens.add(token)
 
+    async def again(self) -> None:
+        """A new tunnel, and so a new address for every link that is open."""
+        async with self.lock:
+            tokens = set(self.tokens)
+            await self._start()
+            self.tokens = tokens
+
+    async def _wait_for_name(self) -> None:
+        end = asyncio.get_running_loop().time() + NAMED
+        while asyncio.get_running_loop().time() < end:
+            try:
+                if await self.named(self.host):
+                    break
+            except (httpx2.HTTPError, ValueError):
+                break  # It cannot be asked from here, which says nothing about the address.
+            await asyncio.sleep(1)
+        self.trouble = "" if await self.found_here(self.host) else HERE
+
     async def remove(self, token: str) -> None:
         async with self.lock:
             self.tokens.discard(token)
@@ -266,6 +303,7 @@ class Public:
             known: asyncio.Future[str] = asyncio.get_running_loop().create_future()
             self.tasks = [asyncio.create_task(self._read(process, known)), asyncio.create_task(self._watch())]
             self.host = (await asyncio.wait_for(known, WAIT)).removeprefix("https://")
+            await self._wait_for_name()
         except BaseException as error:
             await self._stop()
             if isinstance(error, TimeoutError):
@@ -304,6 +342,8 @@ class Public:
         """Ends the tunnel once no link needs it, such as when their time is over."""
         while True:
             await asyncio.sleep(LOOK_AGAIN)
+            if self.trouble and self.host and await self.found_here(self.host):
+                self.trouble = ""
             for token in [*self.tokens]:
                 try:
                     await self.links._there(token)
@@ -315,6 +355,7 @@ class Public:
 
     async def _stop(self) -> None:
         process, door, tasks, self.process, self.door, self.tasks, self.host = self.process, self.door, self.tasks, None, None, [], ""
+        self.trouble = ""
         self.tokens.clear()
         if process and process.returncode is None:
             with contextlib.suppress(ProcessLookupError):

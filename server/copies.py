@@ -17,7 +17,7 @@ from . import media, store, tags
 from .images import Refused, find_image
 
 TOOLS = ("full", "summaries", "summary", "none")
-START = {"thinking": True, "tools": "full", "notes": True, "versions": False, "raw": False}
+START = {"thinking": True, "tools": "full", "notes": True, "versions": False, "raw": False, "agents": False}
 TOOL_KEYS = ("type", "call_id", "name", "args", "input", "raw", "server", "tool", "status", "result", "full_length", "seconds", "images")
 PICTURE = re.compile(r"""(?:file:/{2,3}|\b[a-z]:(?:/|\\{1,2}))[^\n"'<>|*?`]{1,400}?\.(?:png|jpe?g|gif|webp|avif|bmp)\b""", re.I)
 
@@ -27,7 +27,7 @@ def options(given: Any) -> dict[str, Any]:
     tools = given.get("tools", START["tools"])
     if tools not in TOOLS:
         raise store.Invalid(f"tools is one of {', '.join(TOOLS)}")
-    return {**{k: bool(given.get(k, START[k])) for k in ("thinking", "notes", "versions", "raw")}, "tools": tools}
+    return {**{k: bool(given.get(k, START[k])) for k in ("thinking", "notes", "versions", "raw", "agents")}, "tools": tools}
 
 
 def _question(p: dict) -> bool:
@@ -35,18 +35,25 @@ def _question(p: dict) -> bool:
     return p.get("server") == "user" and p.get("tool") == "ask_user" and p["status"] != "error"
 
 
+def _agent(p: dict, o: dict) -> dict[str, Any]:
+    """Which of the agents in this copy the call started. It has a name of its own there, not its id."""
+    at = (p.get("data") or {}).get("chat") or {}
+    ref = o.get("refs", {}).get(at.get("id"))
+    return {"chat": {"id": ref, "title": at.get("title", ""), "agent": True}} if ref else {}
+
+
 def _tool(p: dict, o: dict) -> dict[str, Any]:
     out = {k: p[k] for k in TOOL_KEYS if k in p}
-    if data := {k: v for k, v in (p.get("data") or {}).items() if k in ("steps", "diff", "path")}:
+    if data := {k: v for k, v in (p.get("data") or {}).items() if k in ("steps", "diff", "path")} | _agent(p, o):
         out["data"] = data
     if o["raw"] and "original" in p:
         out["original"] = p["original"]
     return out
 
 
-def _brief(p: dict) -> dict[str, Any]:
+def _brief(p: dict, o: dict) -> dict[str, Any]:
     out = {k: p[k] for k in ("type", "call_id", "name", "server", "tool", "status", "seconds") if k in p}
-    return {**out, "args": {}, "brief": True, **({"images": _made([p])} if _made([p]) else {})}
+    return {**out, "args": {}, "brief": True, **({"data": agent} if (agent := _agent(p, o)) else {}), **({"images": _made([p])} if _made([p]) else {})}
 
 
 def _made(run: list[dict]) -> list[str]:
@@ -66,7 +73,7 @@ def _steps(run: list[dict], o: dict) -> list[dict]:
         elif o["tools"] == "full":
             out.append(_tool(p, o))
         elif o["tools"] == "summaries":
-            out.append(_brief(p))
+            out.append(_brief(p, o))
         elif p is tools[0]:
             names = list(dict.fromkeys(str(t.get("tool") or t["name"]) for t in tools))
             text = (said or f"Used {', '.join(names)}") if o["tools"] == "summary" else ""
@@ -123,16 +130,20 @@ def plain(path: str) -> str:
     return path.replace("\\", "/").lower()
 
 
-def make(chat: dict, messages: list[dict], path: list[dict], o: dict, scrub: Callable[[str], str]) -> dict[str, Any]:
+def make(chat: dict, messages: list[dict], path: list[dict], o: dict, scrub: Callable[[str], str], agents: list[tuple[dict, list[dict], list[dict]]] = []) -> dict[str, Any]:
     """`media` and `pictures` are what it names. Whoever calls this keeps only those its owner may show."""
-    names = tags.titles(messages)
-    shown = [_message(m, o, names) for m in (messages if o["versions"] else path)]
+    within = {**o, "refs": {a["id"]: f"agent-{n}" for n, (a, _, _) in enumerate(agents, 1)}}
+
+    def shown(messages: list[dict], path: list[dict]) -> list[dict]:
+        names = tags.titles(messages)
+        return [_message(m, within, names) for m in (messages if o["versions"] else path)]
 
     def walk(value: Any) -> Any:
         return scrub(value) if isinstance(value, str) else [walk(v) for v in value] if isinstance(value, list) else {k: walk(v) for k, v in value.items()} if isinstance(value, dict) else value
 
-    body = walk({"title": chat["title"], "messages": shown})
-    texts = [p["text"] for m in body["messages"] for p in m["parts"] if p["type"] == "text"]
+    body = walk({"title": chat["title"], "messages": shown(messages, path), "agents": [
+        {"id": within["refs"][a["id"]], "title": a["title"], "messages": shown(all_, its), "leaf": a["active_leaf_id"]} for a, all_, its in agents]})
+    texts = [p["text"] for m in [*body["messages"], *(m for a in body["agents"] for m in a["messages"])] for p in m["parts"] if p["type"] == "text"]
     return {**body, "leaf": chat["active_leaf_id"], "options": o, "at": store.now(), "media": sorted(media.names_in(json.dumps(body))),
             "pictures": list(dict.fromkeys(hit[0] for t in texts for hit in PICTURE.finditer(t)))}
 
