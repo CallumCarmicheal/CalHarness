@@ -64,6 +64,7 @@ import { ChatsContext } from "./ChatLinks";
 import { LibraryContext, LibraryView, showFolder } from "./LibraryView";
 import { loadNames, namesNow, rememberTitles } from "./named";
 import { GoalBar } from "./GoalBar";
+import { RewriteBar, RewriteDialog, RewriteReview } from "./Rewrite";
 import { PlanBar, planOf } from "./PlanBar";
 import { MadeView } from "./MadeView";
 import { PictureViewer } from "./PictureViewer";
@@ -365,6 +366,9 @@ export function App() {
   /** The chat whose goal the user is changing. */
   const [aiming, setAiming] = useState<string | null>(null);
   const goal = state?.chat.goal ?? null;
+  /** "Fork with edits": the chat it is asked for with what was typed after the command, and the fork whose changes are looked at. */
+  const [rewriting, setRewriting] = useState<{ chat: string; text: string } | null>(null);
+  const [reviewing, setReviewing] = useState<string | null>(null);
   useEffect(() => { if (visible && chatId && goal && !goal.seen && ["done", "blocked", "limit"].includes(goal.state)) void api("PATCH", `/chats/${chatId}/goal`, { seen: true }).then(loadChats, () => {}); }, [visible, chatId, goal?.id, goal?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const versions = useMemo(() => versionsOf(messages ?? []), [shape]);
   const running = !!state?.running;
@@ -871,6 +875,8 @@ export function App() {
           off: compact ? undefined : running ? "Wait for the reply" : state.compacting ? "It is being done" : "Nothing to shorten yet", run: compact && inChat(compact) },
         ...(levelHere === "own" && !chat.temporary ? [{ id: "share", slash: ["share"], group: "This chat", title: "Share this chat…", icon: "share" as const, words: "link people users html pdf", quiet: true, run: bare(() => setPlacing({ share: "chat", id: chat.id, name: chat.title })) }] : []),
         { id: "fork", slash: ["fork", "branch"], group: "This chat", title: "Fork this chat", icon: "branch" as const, words: "branch copy duplicate", hint: "A copy to go on with", quiet: true, off: !last ? "It is still empty" : running ? "Wait for the reply" : undefined, run: () => last && actions.branch(last) },
+        ...(mayWrite && !chat.parent_id ? [{ id: "fork-edits", slash: ["fork-with-edits"], group: "This chat", title: "Fork with edits…", icon: "edit" as const, words: "find replace rewrite translate change whole chat branch copy", hint: "A copy with something changed all through it", quiet: true, off: !last ? "It is still empty" : running ? "Wait for the reply" : undefined,
+          ask: { placeholder: "What to change in the whole chat", empty: true, run: (text: string) => setRewriting({ chat: chat.id, text: text.trim() }) } }] : []),
         { id: "rename", slash: ["rename", "title"], group: "This chat", title: "Rename this chat", icon: "edit" as const, words: "title name", quiet: true, ask: { placeholder: "New title", run: (text: string) => rename(chat, text) } },
         { id: "move", slash: ["move"], group: "This chat", title: "Move this chat…", icon: "folder" as const, words: "folder workspace project", quiet: true, off: mother ? "It moves with the chat it works for" : undefined, run: bare(() => places.moveTo(chat)) },
         { id: "export", slash: ["export"], group: "This chat", title: "Export this chat…", icon: "save" as const, quiet: true, list: () => [
@@ -982,6 +988,8 @@ export function App() {
             {!following && path.length > 0 && (
               <IconButton icon="toEnd" size={18} label="Jump to latest" className="to-end" onClick={() => setFollowing(true)} />
             )}
+            {state?.chat.rewrite && <RewriteBar rewrite={state.chat.rewrite} may={mayWrite} onOpen={() => setReviewing(state.chat.id)} onSource={() => open(state.chat.rewrite!.from.id)}
+              onDo={(method, body) => void attempt(api(method, `/chats/${state.chat.id}/rewrite`, body))} />}
             {state && goal && <GoalBar key={goal.id} goal={goal} running={running} may={mayWrite} editing={aiming === state.chat.id} onEditing={(on) => setAiming(on ? state.chat.id : null)} onSet={setGoal}
               onPause={(paused) => void attempt(api("PATCH", `/chats/${state.chat.id}/goal`, { paused }))} onClear={() => void attempt(api("DELETE", `/chats/${state.chat.id}/goal`))} />}
             {state && (plan || planning === state.chat.id) && <PlanBar plan={plan ?? { id: "", steps: [] }} running={running} chat={mayWrite && path.length ? state.chat.id : undefined} editing={planning === state.chat.id} onEditing={(on) => setPlanning(on ? state.chat.id : null)} />}
@@ -1061,6 +1069,8 @@ export function App() {
       )}
       {managing && settings && <ModelsDialog models={models} settings={settings} loading={status?.loading ?? null} onClose={() => setManaging(false)}
         onChanged={() => { loadStatus(); api<Settings>("GET", "/settings").then(setSettings, () => {}); }} />}
+      {state && rewriting?.chat === state.chat.id && <RewriteDialog chat={state.chat} start={rewriting.text} onClose={() => setRewriting(null)} onMade={(fork) => { setRewriting(null); loadChats(); open(fork); }} />}
+      {state?.chat.rewrite && reviewing === state.chat.id && <RewriteReview chat={state.chat} onClose={() => setReviewing(null)} onGo={(id) => { setReviewing(null); goTo(id); }} onNotice={setNotice} />}
       {retitling && <TitleDialog chat={retitling} onRename={(title) => rename(retitling, title)} onClose={() => setRetitling(null)} />}
       {!!importing.length && <ImportDialog files={importing} onImport={runImport} onClose={() => setImporting([])} />}
       {exporting && <ExportDialog key={exporting.id} id={exporting.id} name={exporting.name} onClose={() => setExporting(null)} />}

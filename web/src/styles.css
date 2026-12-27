@@ -426,6 +426,17 @@ dl { display: grid; gap: 7px; margin: 0; }
 .plan-list .now { font-weight: 600; }
 .plan-list .done i { border-color: var(--accent); background: var(--accent); color: var(--bg); }
 .plan-list .done span { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--muted) 60%, transparent); }
+.rewrite .fields { display: grid; gap: 12px; }
+.rewrite textarea { width: 100%; }
+.rewrite .kinds { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; border: 0; }
+.rewrite .kinds label, .rewrite li > label { display: flex; align-items: center; gap: 8px; }
+.rewrite ul { display: grid; gap: 6px; margin: 12px 0; padding: 0; list-style: none; }
+.rewrite li { padding: 8px 12px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.8); background: var(--raised); }
+.rewrite li strong { flex: none; font-weight: 500; }
+.rewrite li label > span { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.rewrite li .diff { margin-top: 8px; }
+.rewrite li form { display: flex; gap: 8px; margin-top: 8px; }
+.rewrite li form input { flex: 1; min-width: 0; }
 .goal-bar .spinner { width: 14px; height: 14px; }
 .goal-bar.done .fold-queue > svg { color: var(--accent); }
 .goal-bar .goal-text { max-height: 7.5em; margin: 4px 6px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

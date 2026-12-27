@@ -140,7 +140,14 @@ export type Goal = {
   turns: number; seconds: number; tokens: number; /** This turn only sums up. */ last: boolean; /** The user saw that it is over. */ seen?: boolean;
 };
 
+/** A chat that is being rewritten, or was. See server/rewriting.py. */
+export type Rewrite = {
+  phase: "scan" | "ready" | "work" | "review" | "done"; /** Why it stands still: "user", "restart" or what went wrong. */ paused: string;
+  from: { id: string; title: string }; instruction: string; /** Without a model. */ find: boolean; rules: string; done: number; total: number;
+};
+
 export type Chat = {
+  rewrite: Rewrite | null;
   goal: Goal | null;
   /** Of its workspace. Only for the open chat. */ usual?: Usual;
   id: string;

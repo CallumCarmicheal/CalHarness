@@ -798,3 +798,11 @@ in context.py, when visual replies are on Auto and "Live HTML and SVG" is on.
   So the page, the search and `library.how_made` have it. The summaries of the Library still do not get it, as a model would only copy it.
 - The browser draws large photos again before it sends them, which loses such text. `mayHavePrompt` in `upload.ts` leaves every PNG as it is, and a JPEG or WebP that shows signs of a prompt.
 - **`view_image_with_prompt`** (`server/builtin.py`, beside `view_images`) takes ids (`#forge:`, `#img:`, `#lib:`), paths and addresses. Paths go through the same check and the same question as those of `view_images`. For ids it takes what is kept, and reads the file only when there is nothing.
+
+## Fork with edits (`server/rewriting.py`)
+- `/fork-with-edits` copies the chat at once (`store.copy_chat`), and only the copy is worked on. `chats.rewrite` holds the phase, the instruction and the rules, `rewrite_items` one row for each text with what it becomes (migration 044). The original is never written to.
+- Phases: `scan` (the model says which texts are touched and writes rules), `ready` (the user changes both), `work` (each touched text is written anew), `review` (a diff for each), `done`. Find and replace makes its rows without a model and starts at `review`.
+- A text goes to the model in pieces of 3,000 to 14,000 characters, cut between paragraphs and code blocks (`pieces`), with the rules and up to 6,000 characters of what came before it, already rewritten. That is why the chat can be longer than the context, and names stay the same. New names come back as `<rule>`.
+- The answer is places to change, the whole piece, or `<same/>` (`changed`). A place that is not there exactly once is not guessed: it is asked for once more as a whole, and after that the piece stays and says why. Ids of pictures that got lost are said too (`lost`).
+- Every text is saved when it is done, so pausing, a server that is gone and a restart cost at most one text. It never goes on by itself after a restart. A reply in any chat goes first.
+- `apply` writes what the user took, in one transaction. A text that is different by then than when it was read is left alone, and counted. Tool calls and their results are never offered.

@@ -466,18 +466,12 @@ How it works is in ARCHITECTURE.md. Left:
 How it works is in ARCHITECTURE.md. Left:
 - [ ] For edits the picture decides the shape. The same word there makes the result another shape only where the kind of model can do that.
 
-### 8zd. `/fork-with-edits`: find and replace over a whole chat, with the model (asked for on 27 Dec 2026)
-Asked for: a chat full of C++ code, then `/fork-with-edits` and an instruction such as "Replace and rewrite all C++ code in this chat with C#". It works through the whole chat in pieces that leave enough room in the context, including the summaries of thoughts.
-- [ ] It works on a fork. The original stays as it is, and the fork says where it is from and with which instruction it was made.
-- [ ] A dialog for the instruction, with what it covers: my messages, replies, thoughts and their summaries, compaction notes, titles, attached texts. Tool calls and their results are off by default, as they record what really happened. A range of messages can be chosen.
-- [ ] **First a scan.** The model goes through the chat and says which messages are touched, and makes a list of names and rules (this class is called that from now on, this library becomes that one). The user sees both and can change them before anything is written.
-- [ ] **Then piece by piece.** Each piece gets the instruction, the list, what the messages before it became as far as there is room, and the message to change. New names are added to the list, so the last piece uses the same ones as the first. A message longer than a piece is cut between its code blocks and paragraphs, never inside one.
-- [ ] Only what has to change is written: a message without a match is left alone without asking the model, and of others the model gives replacements for places (as the patch tool does) where that is shorter than all of it. A replacement that does not fit its place exactly is tried again, then marked.
-- [ ] **Plain find and replace** in the same dialog, with whole words, upper and lower case, and patterns, and the number of places at once. It needs no model. Both can be used one after the other.
-- [ ] Progress with the message at hand, pause, stop and go on after a restart. What is done stays. It is one of the tasks (8m), and gives way when the user writes in another chat.
-- [ ] The result as a diff for each message: take it, leave it, or tell the model what to do differently there. All at once too. Nothing counts before that.
-- [ ] Marks that point into a text (pinned files, pictures by id, blocks of plugins, forms) must still fit after it. Notes of a compaction that no longer fit what they stand for are written again.
-- [ ] Tests: a chat larger than the context; the same names in the first and last piece; a place that does not fit; stopped halfway and gone on; tool calls untouched; find and replace alone; the original unchanged to the letter.
+### 8zd. `/fork-with-edits`: something changed all through a chat (built on 27 Dec 2026)
+How it works is in ARCHITECTURE.md. Left:
+- [ ] A range of messages, and patterns in find and replace.
+- [ ] In the list of the tasks (8m), and a notification when there is something to look at.
+- [ ] Notes of a compaction are rewritten like any text. When most of what they stand for was changed, writing them anew would be better.
+- [ ] A try with a real chat that is longer than the context.
 
 ### 8ze. Own texts for plugins and MCP servers (built on 27 Dec 2026)
 How it works is in ARCHITECTURE.md. Left:

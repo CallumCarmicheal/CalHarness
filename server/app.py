@@ -33,7 +33,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, certificate, chat_tools, context, goals, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, seen, store, tags, tasks, temporary, transfer, undo, users, variables, whole, workspaces
+from . import attachments, certificate, chat_tools, context, goals, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, transfer, undo, users, variables, whole, workspaces
 from .agent import Agent, Busy
 from .config import ROOT, Config
 from .db import Database, unsaved
@@ -143,6 +143,7 @@ class Api:
         self.sources.builtin[chat_tools.ID] = chat_tools.ChatTools(self.agent, self.outbox)
         self.agent.queue_of, self.agent.after_reply = outbox.shown, self.after_reply
         self.goals = self.agent.goals = goals.Goals(self.agent)
+        self.rewriter = rewriting.Rewriter(self.agent)
         home, lms = config.lm_home, "lms.exe" if sys.platform == "win32" else "lms"
         self.monitor = self.llm.monitor = Monitor(home and home / "server-logs", home and home / "bin" / lms, self._loaded_models)
         self._restarting: asyncio.Task | None = None  # Waits for the last picture.
@@ -900,6 +901,48 @@ class Api:
 
     async def clear_goal(self, request: Request) -> Response:
         await self.goals.clear(request.path_params["id"])
+        return JSONResponse({"ok": True})
+
+    async def begin_rewrite(self, request: Request) -> Response:
+        """A fork in which something changes all through it. With `count` it only says how many places there are."""
+        chat_id, body, who = request.path_params["id"], await body_of(request), users.current()
+        asked = self.rewriter.checked(body)
+        if body.get("count") is True and asked.get("find"):
+            return JSONResponse(await self.db.run(self.rewriter.count, chat_id, asked))
+
+        def work(c):
+            chat = store.get_chat(c, chat_id)
+            workspaces.may_put(c, who, {k: chat[k] for k in workspaces.KEYS})
+            return self.rewriter.begin(c, chat_id, asked)
+
+        fork = await self.db.run(work)
+        if fork["rewrite"]["phase"] == "scan":
+            await self.rewriter.go(fork["id"])
+        return JSONResponse(fork, status_code=201)
+
+    async def get_rewrite(self, request: Request) -> Response:
+        return JSONResponse(await self.rewriter.shown(request.path_params["id"]))
+
+    async def change_rewrite(self, request: Request) -> Response:
+        chat_id, body = request.path_params["id"], await body_of(request)
+        match body.get("action"):
+            case "write":
+                await self.rewriter.write(chat_id, body.get("rules"), body.get("chosen"))
+            case "again":
+                await self.rewriter.again(chat_id, body.get("n"), body.get("hint"))
+            case "go":
+                await self.rewriter.go(chat_id)
+            case "pause":
+                await self.rewriter.stop(chat_id)
+            case _:
+                raise store.Invalid("action is one of write, again, go, pause")
+        return JSONResponse({"ok": True})
+
+    async def apply_rewrite(self, request: Request) -> Response:
+        return JSONResponse(await self.rewriter.apply(request.path_params["id"], (await body_of(request)).get("taken")))
+
+    async def drop_rewrite(self, request: Request) -> Response:
+        await self.rewriter.drop(request.path_params["id"])
         return JSONResponse({"ok": True})
 
     async def change_plan(self, request: Request) -> Response:
@@ -1718,6 +1761,9 @@ class Api:
             Route("/api/chats/{id}/goal", self.set_goal, methods=["PUT"]),
             Route("/api/chats/{id}/goal", self.change_goal, methods=["PATCH"]),
             Route("/api/chats/{id}/goal", self.clear_goal, methods=["DELETE"]),
+            Route("/api/chats/{id}/rewrite", self.get_rewrite), Route("/api/chats/{id}/rewrite", self.begin_rewrite, methods=["POST"]),
+            Route("/api/chats/{id}/rewrite", self.change_rewrite, methods=["PATCH"]), Route("/api/chats/{id}/rewrite", self.drop_rewrite, methods=["DELETE"]),
+            Route("/api/chats/{id}/rewrite/apply", self.apply_rewrite, methods=["POST"]),
             Route("/api/chats/{id}/plan", self.change_plan, methods=["PUT"]),
             Route("/api/chats/{id}/queue", self.pause_queue, methods=["PATCH"]),
             Route("/api/queue/{id}", self.change_queued, methods=["PATCH"]),
@@ -1830,6 +1876,7 @@ def create_app(config: Config) -> Starlette:
             await api.prompts.close()
             await api.outbox.close()
             await api.goals.close()
+            await api.rewriter.close()
             await api.agent.shutdown()
             with unsaved():  # The rest goes with the memory. This takes their images away.
                 for chat_id in await api.db.run(temporary.all_ids):
