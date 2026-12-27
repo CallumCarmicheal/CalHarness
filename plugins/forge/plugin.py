@@ -661,9 +661,16 @@ def _last_preset(wish: Wish) -> str:
     return (chosen(presets, wish.settings.get("default_preset"), next((p["id"] for p in presets if p.get("name") == used), None)) or {"id": ""})["id"]
 
 
+ASKED = "The user is asked whether to start it at once or to see the prompt first."  # Also in plugin.json.
+AT_ONCE = {  # What happens instead, by the setting “When the model wants to make or edit an image”.
+    "Generate": "It starts at once. The user chose in the settings not to be asked, so do not ask them either.",
+    "Generate and review": "It starts at once, and you are asked to review the finished image. The user chose in the settings not to be asked first, so do not ask them either.",
+    "Show the prompt": "The user chose in the settings to see the prompt first, with a button to start it. So nothing is made by the call itself.",
+}
+STARTS = "\n\n## Making images yourself\n\nThe user chose in the settings that `generate_image` and `edit_image` start at once, without asking them. So when they want images and you have these tools, call them, once for each image. Do not ask first, and do not show the prompts in blocks before. Write blocks when they want prompts or ideas."
 NEW = ("Make a new image with the user's image generator. Use this in place of a forgeui block when the user asked you to generate, make or show an image. Also for another version of one that is there, such as “Try again” or “The same, at night from above”: "
        "give the whole prompt again with that change, and keep every other word. When a picture that is there should stay as it is but for one thing, use edit_image. "
-       "The user is asked whether to start it at once or to see the prompt first. Write a forgeui block instead when they want a prompt, ideas or several to choose from.")
+       f"{ASKED} Write a forgeui block instead when they want a prompt, ideas or several to choose from.")
 
 EDITING = """
 
@@ -856,6 +863,8 @@ def told(prompt: str, settings: dict) -> str:
         prompt += WORDING.format(models=_listed(presets, dict.fromkeys(STYLE, "see its chapter below.") if full else STYLE, OTHERS), first=f"“{chosen(presets, settings['default_preset'])['name']}”" if chosen(presets, settings["default_preset"]) in presets and settings["default_preset"] else f"that of the last picture in this chat, else “{presets[0].get('name')}”")
     if able:
         prompt += EDITING + ("" if full else EDIT_HOW.format(models=_listed(able, EDIT_STYLE)))
+    if settings.get("direct") in ("Generate", "Generate and review"):
+        prompt += STARTS
     prompt += "".join(f"\n\n{text}" for _, text in chapters.values()) if full else DETAILS.format(chapters="\n".join(f"- {name}: {about}" for name, (about, _) in chapters.items()))
     return prompt + _guides(presets)
 
@@ -879,6 +888,8 @@ def tools(given: list[dict], settings: dict) -> list[dict]:
             continue
         if t["name"] == "generate_image" and able:
             t["description"] = NEW
+        if (now := AT_ONCE.get(settings.get("direct"))) and t["name"] in ("generate_image", "edit_image"):
+            t["description"] = t["description"].replace(ASKED, now) if ASKED in t["description"] else f"{t['description']} {now}"
         if len(mine) > 1 and t["name"] in ("generate_image", "edit_image"):
             t["parameters"]["properties"]["preset"] = {"type": "string", "enum": [p["name"] for p in mine], "description": "Which of the user's presets. Leave it out for their default. When another one may fit better, look with list_presets what each is for, and ask the user if you are not sure."}
         out.append(t)

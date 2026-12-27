@@ -1282,3 +1282,31 @@ def test_a_picture_is_uploaded_to_an_edit(page, client, forge_on, forge):
     card.get_by_role("button", name="Edit", exact=True).click()
     expect(card.locator(".collage img[alt^=Made]")).to_have_count(1, timeout=8000)
     assert [p["tag"] for p in client.message(chat, message)["extras"][0]["from"]] == ["img:1", "img:2"]
+
+
+def test_several_questions_do_not_share_their_choices(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS}})
+    chat = client.new_chat()
+    photo = client.call("POST", "/api/attachments", {"name": "car.png", "data": base64.b64encode(png((190, 40, 40), (600, 400))).decode()})
+    calls = [f'plugin_forge__generate_image {{"title": "{t}", "positive": "a {t}"}}' for t in ("fox", "owl")] + ['plugin_forge__edit_image {"title": "hat", "instruction": "add a hat", "pictures": ["img:1"]}']
+    client.send(chat, "call " + " ;; ".join(calls), attachments=[photo], wait=False)
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.reload()
+    asks = page.get_by_role("region", name=re.compile("^Allow "))
+    expect(asks).to_have_count(3)
+    chosen = lambda: [[r.evaluate("e => e.closest('label').innerText.split('\\n')[0]") for r in ask.locator("input[type=radio]:checked").all()] for ask in asks.all()]  # noqa: E731
+    before = chosen()
+    assert all(len(c) == 3 for c in before), before  # How, which preset, and whether to ask again: each has one.
+    asks.nth(0).get_by_label(re.compile("^Show me")).check()
+    asks.nth(1).locator("fieldset", has_text="Preset").get_by_role("radio").last.check()
+    after = chosen()
+    assert after[0][1:] == before[0][1:] and after[0][0] != before[0][0]
+    assert after[1][0] == before[1][0] and after[1][2] == before[1][2]
+    assert after[2] == before[2]
+    asks.nth(2).get_by_label(re.compile("^Show me")).check()
+    assert chosen()[:2] == after[:2]
+    page.screenshot(path=SHOTS / "forge-three-questions.png")
+    # What is shown is what counts.
+    asks.nth(0).get_by_role("button", name="Proceed").click()
+    expect(asks).to_have_count(2)
+    assert [c[0] for c in chosen()] == [after[1][0], "Show me the edit first"]

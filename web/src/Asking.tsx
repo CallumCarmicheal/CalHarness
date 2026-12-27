@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
 import { Icon } from "./icons";
 import { findMade, MadeContext } from "./tags";
 import type { AskControl, ToolPart } from "./types";
@@ -18,7 +18,7 @@ function Choices({ control, value, onChange }: { control: AskControl; value: str
     if (one) { setOwn(null); onChange([v]); } else onChange([...value.filter((x) => x !== v), ...(on ? [v] : [])]);
   };
   const write = (text: string | null) => { setOwn(text); onChange([...(one ? [] : picked), ...(text ? [text] : [])]); };
-  const type = one ? "radio" : "checkbox";
+  const type = one ? "radio" : "checkbox", name = useId(); // Several questions can be open at once, and the browser links radio buttons of one name.
   // A choice that is the id of a picture of this chat shows it, also when the model wrote the question.
   const { all } = useContext(MadeContext);
   const pictures = control.options.map((o) => (/^#[a-z][\w-]*:\S+$/.test(o.label) ? findMade(all, o.label.slice(1))?.images[0] : undefined));
@@ -26,11 +26,11 @@ function Choices({ control, value, onChange }: { control: AskControl; value: str
     <fieldset className={`choices ${pictures.some(Boolean) ? "of-pictures" : ""}`}>
       <legend>{control.label || (one ? "Pick one" : "Pick any")}</legend>
       {control.options.map((o, i) => (
-        <label key={o.value}>{pictures[i] && <img src={pictures[i]} alt="" loading="lazy" />}<input type={type} name={control.id} checked={picked.includes(o.value)} onChange={(e) => pick(o.value, e.target.checked)} />
+        <label key={o.value}>{pictures[i] && <img src={pictures[i]} alt="" loading="lazy" />}<input type={type} name={name} checked={picked.includes(o.value)} onChange={(e) => pick(o.value, e.target.checked)} />
           <span>{o.label}{o.hint && <small>{o.hint}</small>}</span></label>
       ))}
       {control.other && (
-        <label><input type={type} name={control.id} aria-label="Other" checked={own !== null} onChange={(e) => write(e.target.checked ? "" : null)} />
+        <label><input type={type} name={name} aria-label="Other" checked={own !== null} onChange={(e) => write(e.target.checked ? "" : null)} />
           <input type="text" aria-label="Your own answer" placeholder="Other…" value={own ?? ""} onFocus={() => own === null && write("")} onChange={(e) => write(e.target.value)} /></label>
       )}
     </fieldset>

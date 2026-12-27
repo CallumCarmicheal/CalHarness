@@ -148,7 +148,7 @@ def test_a_reply_elsewhere_comes_first(summing):  # noqa: F811
     async def slow(*a):
         import asyncio
         seen.append(a)
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(2)  # Long enough to be seen while the computer is busy.
         await one(*a)
 
     work._one = slow

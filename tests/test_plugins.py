@@ -922,6 +922,20 @@ def test_the_guides_follow_the_presets(forged, requests, monkeypatch):
     assert "list_presets" in prompt or "list_presets" in tools  # This model is so small that it gets them on demand.
 
 
+def test_the_model_knows_whether_the_user_is_asked(monkeypatch):
+    from plugins.forge import plugin as forge
+
+    manifest = json.loads((Path(forge.__file__).parent / "plugin.json").read_text(encoding="utf-8"))
+    values = {s["key"]: s.get("default") for s in manifest["settings"]}
+    for presets in ([PLAIN], [ANIMA, KLEIN]):
+        for direct, says in (("Ask me", "The user is asked whether"), ("Generate", "It starts at once."), ("Generate and review", "asked to review"), ("Show the prompt", "nothing is made by the call")):
+            now = {**values, "presets": presets, "direct": direct}
+            new = {t["name"]: t["description"] for t in forge.tools(json.loads(json.dumps(manifest["tools"])), now)}
+            assert says in new["generate_image"] and ("The user is asked whether" in new["generate_image"]) == (direct == "Ask me")
+            assert "edit_image" not in new or (says in new["edit_image"]) == (direct != "Ask me")
+            assert ("start at once, without asking" in forge.told(manifest["ui"]["prompt"], now)) == direct.startswith("Generate")
+
+
 def test_compact_and_full_details(forged, requests, monkeypatch):
     from plugins.forge import plugin as forge
 
