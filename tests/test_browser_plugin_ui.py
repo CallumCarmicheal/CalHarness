@@ -367,6 +367,25 @@ def test_the_model_makes_an_image(page, client, forge_on, forge):
     expect(card.locator(".collage img[alt^=Made]")).to_have_count(1, timeout=8000)
 
 
+def test_a_size_the_model_chose(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    fresh(page)
+    block = lambda size: f"show me\n```forgeui\n<id>pier</id>\n<title>Pier</title>\n<size>{size}</size>\n<positive>\na pier\n</positive>\n```"  # noqa: E731
+    say(page, block("1280x720"))
+    card = page.get_by_role("region", name="Pier", exact=True).last
+    size = card.get_by_label("Size for Pier", exact=True)
+    expect(size).to_have_value("asked")
+    expect(size.locator("option:checked")).to_have_text("As the model chose, 1280 × 720")
+    page.screenshot(path=SHOTS / "forge-size.png")
+    card.get_by_role("button", name="Generate", exact=True).click()
+    expect(card.locator(".collage img[alt^=Made]")).to_have_count(1, timeout=8000)
+    assert (forge.app.state.requests[-1]["width"], forge.app.state.requests[-1]["height"]) == (1280, 720)
+    size.select_option("")
+    card.get_by_role("button", name="Generate", exact=True).click()
+    expect(card.locator(".collage img[alt^=Made]")).to_have_count(2, timeout=8000)
+    assert forge.app.state.requests[-1]["height"] != 720
+
+
 def test_write_while_the_picture_is_made(page, client, forge_on, forge):
     client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
     page.set_viewport_size({"width": 1400, "height": 1000})

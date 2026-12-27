@@ -462,16 +462,9 @@ How it works is in ARCHITECTURE.md. Left:
 - [ ] Trusting the certificate on a real phone and in Windows, and a start with certificate files of one's own (`CALHARNESS_HTTPS_CERT`).
 - Cloudflare: with a tunnel, Cloudflare always reads the traffic at its edge, whatever certificate CalHarness has. Passing TLS through needs Spectrum on an Enterprise plan, or a program at the visitor's (`cloudflared access tcp`, a VPN). An encrypted shared chat is not readable there.
 
-### 8zc. The model can choose the size of a picture (asked for on 27 Dec 2026)
-Asked for: "make it 1280x1280", "widescreen" or "portrait", and the model sets that itself when it makes a picture, over what the preset says.
-Today: only the user picks a size, from the size list at the image prompt. The model is told to leave it out.
-- [ ] `size` in the tool that makes pictures, in the ```` ```forgeui ```` block (`<size>`) and in `ImagePrompt`. Either exact, `1280x1280`, or a shape: square, portrait, landscape, widescreen, ultrawide, or a ratio such as `3:2`. Left out, the preset counts as now.
-- [ ] A shape takes the fitting entry of the size list that belongs to the preset, in the quality that is chosen, so the model does not need to know which sizes a checkpoint likes. A ratio that is not in the list is worked out at the same megapixels. An exact size is used as asked, rounded to the step of the list.
-- [ ] Limits: 64 to 4096 at a side, and a most of megapixels that the user can set. Beyond it the model is told what is allowed, and nothing is made smaller without a word. Hires fix goes by its scale then, not by the fixed size of the preset.
-- [ ] The instructions say: only set it when the user asks for a size or shape, and keep it for later versions of that scene. The result tells the model the size that was made.
-- [ ] At the image prompt the size the model chose stands in the size list, marked as its choice, and the user can change it. Generate again and recovered pictures keep it.
+### 8zc. The model can choose the size of a picture (built on 27 Dec 2026)
+How it works is in ARCHITECTURE.md. Left:
 - [ ] For edits the picture decides the shape. The same word there makes the result another shape only where the kind of model can do that.
-- [ ] Tests: exact, each shape for each size list, a ratio not in the list, too large, left out, with hires fix, a new version of the same scene.
 
 ### 8zd. `/fork-with-edits`: find and replace over a whole chat, with the model (asked for on 27 Dec 2026)
 Asked for: a chat full of C++ code, then `/fork-with-edits` and an instruction such as "Replace and rewrite all C++ code in this chat with C#". It works through the whole chat in pieces that leave enough room in the context, including the summaries of thoughts.

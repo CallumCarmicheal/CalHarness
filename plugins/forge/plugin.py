@@ -28,7 +28,7 @@ PREVIEW_LIMIT = 4_000_000
 TAG = re.compile(r"<(positive|negative)\b([^>]*)>(.*?)(?:</\1\s*>|(?=<(?:positive|negative)\b)|\Z)", re.I | re.S)
 TYPE = re.compile(r"type\s*=\s*[\"']?\s*(append|prepend|set)", re.I)
 PLACE = "{prompt}"
-PARAMETER = re.compile(r"<parameter(?:\s+name)?\s*=\s*[\"']?(id|title|positive|negative|ideas|preset|seed|pictures?|edit)[\"']?\s*>", re.I)
+PARAMETER = re.compile(r"<parameter(?:\s+name)?\s*=\s*[\"']?(id|title|positive|negative|ideas|preset|seed|size|pictures?|edit)[\"']?\s*>", re.I)
 SLIPS = re.compile(r"</parameter\s*>|</?(?:function|tool_call)\b[^>]*>", re.I)
 LISTS = {  # What the settings offer -> where Forge tells it, and under which name.
     "checkpoints": ("sd-models", "title"), "modules": ("sd-modules", "model_name"), "samplers": ("samplers", "name"),
@@ -104,13 +104,57 @@ def preset_of(job: Job) -> dict:
     """The one picked at the block, or else the first. An empty text means none. The size and the hires fix picked at the block go over it."""
     presets, asked = job.settings.get("presets") or [], job.data.get("preset")
     preset = {} if asked == "" else settled(chosen(presets, asked, job.settings.get("default_preset")) or {})
-    return {**preset, **picked_size(job), **picked_hires(job)}
+    size = picked_size(job)
+    return {**preset, **size, **(by_scale(preset, size) if size else {}), **picked_hires(job)}
 
 
 def picked_size(job: Job) -> dict:
     """ui.js works it out from the lists of sizes, because it shows it as well."""
     size = {k: job.data.get(k) for k in ("width", "height")}
     return size if all(isinstance(v, int) and not isinstance(v, bool) and 64 <= v <= 4096 for v in size.values()) else {}
+
+
+def by_scale(preset: dict, size: dict) -> dict:
+    """A fixed size for the hires fix was meant for the size of the preset. For another one it is as many times larger. ui.js does the same."""
+    x, y = preset.get("hires_width") or 0, preset.get("hires_height") or 0
+    if not (x or y):
+        return {}
+    w, h = preset.get("width") or size["width"], preset.get("height") or size["height"]
+    times = math.sqrt(x * y / (w * h)) if x and y else x / w if x else y / h
+    return {"hires_width": 0, "hires_height": 0, "hires_scale": min(4, max(1, math.floor(times * 100 + 0.5) / 100))}
+
+
+SHAPES = {"square": "1:1", "portrait": "2:3", "landscape": "3:2", "vertical": "9:16", "widescreen": "16:9", "wide": "16:9", "ultrawide": "21:9", "super ultrawide": "32:9"}
+MEGAPIXELS = 4.2
+
+
+def wished(said: str, usual: tuple[int, int], lists: list[dict], kind: str, most: float = MEGAPIXELS) -> tuple[int, int] | None:
+    """The size that is meant: "1280x1280", a ratio such as "3:2", or a shape. None is that of the preset. ui.js does the same, because it shows it.
+
+    A shape or ratio takes the size from the user's list for this type of model, and one that is not in it gets the area of the preset."""
+    text = " ".join(str(said or "").lower().replace("-", " ").strip(" \"'").split())
+    if not text:
+        return None
+    if exact := re.fullmatch(r"(\d{2,5})\s*(?:x|×|\*|by)\s*(\d{2,5})(?: ?(?:px|pixels))?", text):
+        size = tuple(math.floor(int(n) / 8 + 0.5) * 8 for n in exact.groups())
+    else:
+        w, h = usual
+        if text == "square" and abs(w - h) <= 0.05 * h or text == "portrait" and h > 1.05 * w or text == "landscape" and w > 1.05 * h:
+            return None
+        ratio = re.fullmatch(r"(\d{1,2}(?:\.\d+)?)\s*[:/]\s*(\d{1,2}(?:\.\d+)?)", SHAPES.get(text, text))
+        if not ratio or not (x := float(ratio[1])) or not (y := float(ratio[2])):
+            raise PluginError(f"size cannot be “{str(said)[:40]}”. It is exact, such as 1280x720, a ratio such as 3:2, or one of: {', '.join(k for k in SHAPES if k != 'wide')}.")
+        sizes = next((v for v in lists if v.get("kind") and v["kind"] == kind), None) or next((v for v in lists if not v.get("kind")), None) or (lists[0] if lists else {})
+        there = [s for s in sizes.get("sizes") or [] if s.get("width") and s.get("height")]
+        name = lambda s: re.search(r"(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)", str(s.get("label") or ""))  # noqa: E731
+        if found := next((s for s in there if (m := name(s)) and float(m[1]) * y == float(m[2]) * x), None):
+            size = (found["width"], found["height"])
+        else:
+            step, area = sizes.get("step") or 64, w * h
+            size = tuple(max(64, math.floor(math.sqrt(area * by) / step + 0.5) * step) for by in (x / y, y / x))
+    if not all(64 <= n <= 4096 for n in size) or size[0] * size[1] > most * 1e6:
+        raise PluginError(f"{size[0]} × {size[1]} is not possible. A side can have 64 to 4096 pixels, and the whole at most {most:g} megapixels by the user's settings. Tell the user, and do not make it smaller without asking.")
+    return size
 
 
 HIRES = {"hires_scale": (1, 4), "denoising": (0, 1), "hires_steps": (0, 150), "hires_cfg": (1, 30)}  # As in ui.js.
@@ -667,7 +711,7 @@ WAYS = {"Generate": "generate", "Generate and review": "review", "Show the promp
 
 def _said(wish: Wish, key: str) -> str:
     text = wish.args.get(key)
-    return re.sub(r"</?(id|title|positive|negative|ideas|preset|seed|pictures?|edit)\b", "", text, flags=re.I).strip() if isinstance(text, str) else ""
+    return re.sub(r"</?(id|title|positive|negative|ideas|preset|seed|size|pictures?|edit)\b", "", text, flags=re.I).strip() if isinstance(text, str) else ""
 
 
 def _last_preset(wish: Wish) -> str:
@@ -909,6 +953,13 @@ def tools(given: list[dict], settings: dict) -> list[dict]:
             t["parameters"]["properties"]["preset"] = {"type": "string", "enum": [p["name"] for p in mine], "description": "Which of the user's presets. Leave it out for their default. When another one may fit better, look with list_presets what each is for, and ask the user if you are not sure."}
         out.append(t)
     return out
+
+
+def _wished(wish: Wish, preset: str) -> tuple[int, int] | None:
+    """The size the model asked for, with this preset."""
+    s = wish.settings
+    found = settled(next((p for p in s["presets"] if p["id"] == preset), {}))
+    return wished(_said(wish, "size"), (found.get("width") or s["width"], found.get("height") or s["height"]), s.get("sizes") or [], found.get("kind") or "", s.get("megapixels") or MEGAPIXELS)
 
 
 def _named_preset(wish: Wish, presets: list[dict]) -> str:
@@ -1190,6 +1241,7 @@ def ask(wish: Wish) -> Ask | None:
         return None
     if not _said(wish, "positive"):
         raise PluginError("positive must be the whole prompt.")
+    size = _wished(wish, _named_preset(wish, wish.settings["presets"]) or _last_preset(wish))  # Said now when it is not possible, not after the user agreed.
     if wish.settings["direct"] in WAYS:
         return None
     presets = wish.settings["presets"]
@@ -1197,7 +1249,7 @@ def ask(wish: Wish) -> Ask | None:
         Control("way", "choice", "", [*WAY, {"value": "show", "label": "Show me the prompt first", "hint": "With all its buttons. Nothing is generated yet."}], default="generate"),
         *([Control("preset", "choice", "Preset", [{"value": p["id"], "label": p.get("name") or "Preset"} for p in presets], default=_named_preset(wish, presets) or _last_preset(wish))] if len(presets) > 1 else []),
         _again(),
-    ], details=[_said(wish, "positive")], always=False)
+    ], details=[_said(wish, "positive"), *([f"Size: {size[0]} × {size[1]}"] if size else [])], always=False)
 
 
 def write(wish: Wish) -> tuple[str, str]:
@@ -1249,13 +1301,15 @@ def _answer(wish: Wish) -> Reply:
         raise PluginError("positive must be the whole prompt.")
     way = WAYS.get(wish.settings["direct"]) or next(iter(wish.answers.get("way") or []), "show")
     preset = next(iter(wish.answers.get("preset") or []), "") or _named_preset(wish, wish.settings["presets"]) or _last_preset(wish)
+    size = _wished(wish, preset)
     seed = next((e["data"]["Seed"] for e in reversed(wish.made) if isinstance((e.get("data") or {}).get("Seed"), int)), None) if wish.args.get("same_seed") is True else None
     block = "\n".join([*([f"<id>{name}</id>"] if (name := _said(wish, "id")[:60]) else []), f"<title>{title}</title>", f"<positive>\n{positive}\n</positive>", *([f"<negative>{negative}</negative>"] if negative else []),
-                       *([f"<preset>{preset}</preset>"] if preset else []), *([f"<seed>{seed}</seed>"] if seed is not None else [])])
+                       *([f"<preset>{preset}</preset>"] if preset else []), *([f"<size>{_said(wish, 'size')}</size>"] if size else []), *([f"<seed>{seed}</seed>"] if seed is not None else [])])
+    made = f" Its size is {size[0]} × {size[1]}{', before the hires fix' if settled(next((p for p in wish.settings['presets'] if p['id'] == preset), {})).get('hires') else ''}." if size else ""
     if way == "show":
-        return Reply("The user sees the prompt with buttons to change it and to start the image. Nothing is generated yet. Do not write the prompt again.", ("forgeui", block))
-    data = {"negative": negative, "type": "append", "preset": preset, **({"id": name} if name else {}), **({"seed": seed} if seed is not None else {})}
-    return Reply("It is queued as {id}. The image appears in the chat by itself when it is finished, " + ("and you are then asked to review it. " if way == "review" else "for the user only. ")
+        return Reply("The user sees the prompt with buttons to change it and to start the image. Nothing is generated yet. Do not write the prompt again." + made, ("forgeui", block))
+    data = {"negative": negative, "type": "append", "preset": preset, **({"id": name} if name else {}), **({"seed": seed} if seed is not None else {}), **({"width": size[0], "height": size[1]} if size else {})}
+    return Reply("It is queued as {id}." + made + " The image appears in the chat by itself when it is finished, " + ("and you are then asked to review it. " if way == "review" else "for the user only. ")
                  + "You cannot see it yet, so do not describe it. Do not write the prompt again. Say in one short sentence what you changed or made.",
                  ("forgeui", block), Start(way, positive, title, title, data))
 

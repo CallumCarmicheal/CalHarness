@@ -204,3 +204,4 @@
 - [x] The prompt of a picture (27 Dec 2026): every picture that comes into the Library is looked through for what Forge, ComfyUI, NovelAI, InvokeAI and others wrote into it, also hidden in its pixels. It can be searched, and the model has `view_image_with_prompt`.
 - [x] The user changes the plan above the message box, or writes one with `/plan`, and the model goes by it (27 Dec 2026).
 - [x] Goals (27 Dec 2026): `/goal` keeps a chat at work until it is reached. What the model claims is checked by a question of its own, and turns and minutes are limited.
+- [x] The model sets the size of a picture when the user asks for one: exact, a ratio, or a shape such as widescreen. It stands in the size list as its choice and can be changed (27 Dec 2026).

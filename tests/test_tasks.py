@@ -132,7 +132,7 @@ def test_no_model_is_loaded_for_it(summing, requests):  # noqa: F811
     loaded, api.agent.background.loaded = api.agent.background.loaded, none
     before = len(requests)
     do(client, f"chat:{chat}", "start")
-    until(lambda: "No model is loaded" in tasks(client, kind="chat")[0]["why"], "the reason")
+    until(lambda: any("No model is loaded" in t["why"] for t in tasks(client, kind="chat")), "the reason")
     assert len(requests) == before
     api.agent.background.loaded = loaded
     do(client, f"chat:{chat}", "start")

@@ -1401,3 +1401,35 @@ def test_a_picture_is_added_to_a_card(editing, forge):
     assert [p["tag"] for p in extra["from"]] == ["img:1", "img:2"] and len(sizes_in(forge.app.state.requests[-1])) == 2
     for bad in ({"type": "text", "text": "x"}, {**photo, "url": "/api/media/none.png"}, None):
         client.call("POST", f"/api/messages/{message}/pictures", {"picture": bad}, expect=400)
+
+
+def test_the_size_the_model_asked_for():
+    """The same cases as in web/src/forgeUi.test.ts."""
+    from plugins.forge.plugin import PluginError, by_scale, wished
+
+    lists = [{"kind": "SDXL", "step": 64, "sizes": [{"label": "Square — 1:1", "width": 1024, "height": 1024}, {"label": "Landscape — 16:9", "width": 1344, "height": 768}, {"label": "Portrait — 2:3", "width": 832, "height": 1216}]}]
+    at = lambda said, usual=(1024, 1024), most=4.2: wished(said, usual, lists, "SDXL", most)  # noqa: E731
+    assert [at(s) for s in ("1280x1280", "1283 × 721 px", "widescreen", "16:9", "portrait", "Landscape", "3:2", "super-ultrawide")] == [
+        (1280, 1280), (1280, 720), (1344, 768), (1344, 768), (832, 1216), (1280, 832), (1280, 832), (1920, 512)]
+    assert at("") is at("square") is at("portrait", (896, 1152)) is None
+    for bad, most in (("huge", 4.2), ("4096x4096", 4.2), ("20x20", 4.2), ("0:3", 4.2), ("1280x1280", 1)):
+        with pytest.raises(PluginError):
+            at(bad, most=most)
+    size = {"width": 1344, "height": 768}
+    assert by_scale({"width": 1024, "height": 1024, "hires_width": 1536, "hires_height": 1536}, size) == {"hires_width": 0, "hires_height": 0, "hires_scale": 1.5}
+    assert by_scale({"width": 1024, "height": 1024, "hires_width": 2048}, size)["hires_scale"] == 2 and by_scale({"hires_scale": 2}, size) == {}
+
+
+def test_a_picture_in_the_size_the_model_chose(forged, forge):
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"direct": "Generate", "presets": [{"id": "a", "name": "A", "kind": "SDXL", "width": 832, "height": 1216, "hires": True, "hires_width": 1664, "hires_height": 2432}]}})
+    chat = forged.new_chat()
+    call = lambda **args: "call plugin_forge__generate_image " + json.dumps({"title": "Tower", "positive": "a tower", **args})  # noqa: E731
+    part = tool_parts(forged.message(chat, forged.send(chat, call(size="widescreen"))))[0]
+    assert "Its size is 1344 × 768, before the hires fix." in part["result"] and "<size>widescreen</size>" in part["data"]["show"]["text"]
+    deadline = time.time() + 5
+    while not forge.app.state.requests and time.time() < deadline:
+        time.sleep(0.03)
+    sent = forge.app.state.requests[-1]
+    assert (sent["width"], sent["height"], sent["hr_resize_x"], sent["hr_scale"]) == (1344, 768, 0, 2)
+    part = tool_parts(forged.message(chat, forged.send(chat, call(size="9000x9000"))))[0]
+    assert part["status"] == "error" and "not possible" in part["result"] and len(forge.app.state.requests) == 1

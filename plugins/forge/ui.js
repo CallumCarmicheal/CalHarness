@@ -2,11 +2,11 @@
 
 const WORDS = /\s+/;
 
-const TAG = /<(id|title|positive|negative|ideas|preset|seed|pictures?|edit)\b([^>]*)>([\s\S]*?)(?:<\/\1\s*>|(?=<(?:id|title|positive|negative|ideas|preset|seed|pictures?|edit)\b)|$)/gi;
+const TAG = /<(id|title|positive|negative|ideas|preset|seed|size|pictures?|edit)\b([^>]*)>([\s\S]*?)(?:<\/\1\s*>|(?=<(?:id|title|positive|negative|ideas|preset|seed|size|pictures?|edit)\b)|$)/gi;
 const TYPES = { append: "after the preset's", prepend: "before the preset's", set: "instead of the preset's" };
 
 /** Some models slip into their format for tool calls: `<parameter name="positive">` or `<parameter=positive>`, with `</function>` at the end. plugin.py does the same. */
-export const tidied = (text) => text.replace(/<parameter(?:\s+name)?\s*=\s*["']?(id|title|positive|negative|ideas|preset|seed|pictures?|edit)["']?\s*>/gi, "<$1>").replace(/<\/parameter\s*>|<\/?(?:function|tool_call)\b[^>]*>|<\/?(?:parameter|function|tool_)[^>]*$/gi, "");
+export const tidied = (text) => text.replace(/<parameter(?:\s+name)?\s*=\s*["']?(id|title|positive|negative|ideas|preset|seed|size|pictures?|edit)["']?\s*>/gi, "<$1>").replace(/<\/parameter\s*>|<\/?(?:function|tool_call)\b[^>]*>|<\/?(?:parameter|function|tool_)[^>]*$/gi, "");
 
 /** What stands in a forgeui block, or null without tags. plugin.py reads it the same way. It can be cut off while it is written. */
 export function parse(written) {
@@ -20,7 +20,7 @@ export function parse(written) {
     ideas: found.ideas?.body.split(/[|\n]/).map((i) => i.replace(/^[-*\s]+/, "").trim()).filter(Boolean).slice(0, 6) ?? [],
     ...(found.id?.body ? { id: found.id.body } : {}),
     // From the tool in plugin.py, which has started the image with them.
-    ...(found.preset?.body ? { preset: found.preset.body } : {}), ...(/^\d+$/.test(found.seed?.body ?? "") ? { seed: found.seed.body } : {}),
+    ...(found.preset?.body ? { preset: found.preset.body } : {}), ...(/^\d+$/.test(found.seed?.body ?? "") ? { seed: found.seed.body } : {}), ...(found.size?.body ? { size: found.size.body } : {}),
   };
 }
 
@@ -40,7 +40,7 @@ export function view(label, text) {
     return e && `root = Card([p])\np = ImageEdit(${[e.title, e.text, e.pictures, e.preset].map((x) => JSON.stringify(x)).join(", ")})`;
   }
   const p = parse(text);
-  return p && `root = Card([p])\np = ImagePrompt(${[p.title, p.positive, p.negative, p.ideas, p.type, ...(p.id || p.preset || p.seed ? [p.id ?? "", p.preset ?? "", p.seed ?? ""] : [])].map((x) => JSON.stringify(x)).join(", ")})`;
+  return p && `root = Card([p])\np = ImagePrompt(${[p.title, p.positive, p.negative, p.ideas, p.type, ...(p.id || p.preset || p.seed || p.size ? [p.id ?? "", p.preset ?? "", p.seed ?? "", ...(p.size ? [p.size] : [])] : [])].map((x) => JSON.stringify(x)).join(", ")})`;
 }
 
 const QUALITY = /^(masterpiece|(best|amazing|great|high|good|normal|low|worst|bad) quality|(very )?aesthetic|absurdres|highres|lowres|newest|recent|score_\d\w*|year \d{4}|(rating:)?(safe|general|sensitive|nsfw|questionable|explicit))$/i;
@@ -153,6 +153,33 @@ export const presetNamed = (presets, said) => {
 
 /** Whether a preset can change a picture that is there. */
 export const canEdit = (preset) => preset?.edit === true;
+
+const SHAPES = { square: "1:1", portrait: "2:3", landscape: "3:2", vertical: "9:16", widescreen: "16:9", wide: "16:9", ultrawide: "21:9", "super ultrawide": "32:9" };
+/** The size the model asked for: "1280x1280", "3:2" or a shape. Null is that of the preset, undefined is not possible. `wished` in plugin.py does the same. */
+export function wished(said, [w, h], list, most = 4.2) {
+  const text = String(said ?? "").toLowerCase().replace(/-/g, " ").replace(/^["'\s]+|["'\s]+$/g, "").replace(/\s+/g, " ");
+  if (!text) return null;
+  const exact = text.match(/^(\d{2,5})\s*(?:x|×|\*|by)\s*(\d{2,5})(?: ?(?:px|pixels))?$/);
+  let size;
+  if (exact) size = [exact[1], exact[2]].map((n) => Math.floor(Number(n) / 8 + 0.5) * 8);
+  else {
+    if ((text === "square" && Math.abs(w - h) <= 0.05 * h) || (text === "portrait" && h > 1.05 * w) || (text === "landscape" && w > 1.05 * h)) return null;
+    const ratio = (SHAPES[text] ?? text).match(/^(\d{1,2}(?:\.\d+)?)\s*[:/]\s*(\d{1,2}(?:\.\d+)?)$/), x = Number(ratio?.[1]), y = Number(ratio?.[2]);
+    if (!x || !y) return undefined;
+    const found = (list?.sizes ?? []).find((s) => { const m = String(s.label ?? "").match(/(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)/); return s.width && s.height && m && Number(m[1]) * y === Number(m[2]) * x; });
+    const step = list?.step || 64;
+    size = found ? [found.width, found.height] : [x / y, y / x].map((by) => Math.max(64, Math.floor(Math.sqrt(w * h * by) / step + 0.5) * step));
+  }
+  return size.every((n) => n >= 64 && n <= 4096) && size[0] * size[1] <= most * 1e6 ? size : undefined;
+}
+
+/** A fixed size for the hires fix was meant for the size of the preset. For another one it is as many times larger. plugin.py does the same. */
+export function byScale(preset, [w, h]) {
+  const x = preset?.hires_width || 0, y = preset?.hires_height || 0;
+  if (!x && !y) return {};
+  const times = x && y ? Math.sqrt((x * y) / (w * h)) : x ? x / w : y / h;
+  return { hires_width: 0, hires_height: 0, hires_scale: Math.min(4, Math.max(1, Math.floor(times * 100 + 0.5) / 100)) };
+}
 
 /** "960x1680", as somebody types it. */
 export function typedSize(text) {
@@ -446,7 +473,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
   }
 
   /** The presets, the buttons that start Forge, and what came of it. */
-  function Start({ id, text, negative, type, title, edited, folded, wanted, firstSeed }) {
+  function Start({ id, text, negative, type, title, edited, folded, wanted, firstSeed, asked }) {
     const block = useBlock("forge");
     const presets = block.settings.presets ?? [];
     const [saved, setSaved] = useSaved(`${title}: preset`, null);
@@ -457,16 +484,17 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     const pick = [saved, named, own, block.settings.default_preset || null, lastPick()].find((id) => id !== null && known(id)) ?? presets[0]?.id ?? "";
     const preset = settled(presets.find((p) => p.id === pick), block.fields.find((f) => f.key === "presets"));
     // By their names, so that they stay when a preset for another type of model is picked.
-    const [size, setSize] = useSaved(`${title}: size`, ""), [quality, setQuality] = useSaved(`${title}: quality`, "");
+    const [size, setSize] = useSaved(`${title}: size`, "asked"), [quality, setQuality] = useSaved(`${title}: quality`, "");
     const [ownSize, setOwnSize] = useSaved(`${title}: own size`, ""), [hires, setHires] = useSaved(`${title}: hires`, "");
     const [typedHires, setTypedHires] = useSaved(`${title}: own hires`, {}), upscalers = useUpscalers(block, hires === "own");
     const list = sizesFor(preset?.kind, block.settings.sizes), sizes = (list?.sizes ?? []).filter((s) => s.label && s.width && s.height);
     const qualities = (list?.qualities ?? []).filter((q) => q.label && q.megapixels);
     const listed = sizes.find((s) => s.label === size), usualSize = [preset?.width ?? block.settings.width, preset?.height ?? block.settings.height];
-    const start = listed ? [listed.width, listed.height] : (size === "own" && typedSize(ownSize)) || usualSize;
+    const wish = wished(asked, usualSize, list, block.settings.megapixels || undefined);
+    const start = size === "asked" ? wish ?? usualSize : listed ? [listed.width, listed.height] : (size === "own" && typedSize(ownSize)) || usualSize;
     const better = qualities.find((q) => q.label === quality) ?? (listed && qualities.find((q) => q.base));
     const [width, height] = sized(start, better, list, !!listed);
-    const over = { ...(width !== usualSize[0] || height !== usualSize[1] ? { width, height } : {}), ...hiresOver(hires, block.settings.quick_hires, typedHires) };
+    const over = { ...(width !== usualSize[0] || height !== usualSize[1] ? { width, height, ...byScale(preset, usualSize) } : {}), ...hiresOver(hires, block.settings.quick_hires, typedHires) };
     const shapes = [...new Set(sizes.map((s) => s.label.split(/\s[—–-]\s/)[0]))];
     const choose = (label, value, set, about, options) => h("label", { title: about }, label, h("select", { "aria-label": `${label} for ${title}`, value, disabled: block.live, onChange: (e) => set(e.target.value) }, options));
     const deaf = negative && (preset?.cfg ?? block.settings.cfg) <= 1;
@@ -488,8 +516,9 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     if (folded) return h(React.Fragment, null, made); // The same one as below, so that it notices.
     return h(React.Fragment, null,
       h("div", { className: "forge-fields" },
-        sizes.length > 0 && choose("Size", listed || size === "own" ? size : "", (to) => { setSize(to); if (!to) setQuality(""); }, // Then all is as in the preset again.
+        sizes.length > 0 && choose("Size", listed || size === "own" || (size === "asked" && wish) ? size : "", (to) => { setSize(to); if (!to) setQuality(""); }, // Then all is as in the preset again.
           "In place of the size of the preset, before the hires fix. The list is in the settings.", [
+          wish && h("option", { key: "asked", value: "asked" }, `As the model chose, ${wish.join(" × ")}`),
           h("option", { key: "", value: "" }, `As the preset, ${usualSize.join(" × ")}`),
           shapes.map((shape) => { const of = sizes.filter((s) => s.label.split(/\s[—–-]\s/)[0] === shape).map((s) => h("option", { key: s.id, value: s.label }, `${s.label}, ${sized([s.width, s.height], better, list, true).join(" × ")}`)); return of.length > 1 ? h("optgroup", { key: shape, label: shape }, of) : of; }),
           h("option", { key: "own", value: "own" }, "Another size…")]),
@@ -526,6 +555,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         presets.length > 0 && h("select", { "aria-label": `Preset for ${title}`, title: "Preset", value: pick, disabled: block.live, onChange: (e) => { setSaved(e.target.value); try { localStorage.setItem(LAST, e.target.value); } catch { /* Then only here. */ } } },
           presets.map((p) => h("option", { key: p.id, value: p.id }, p.name)), h("option", { value: "" }, "No preset")),
         h(Go, { actions: block.actions.filter((a) => !a.for), off: block.live || sent || !text.trim(), go })),
+      asked && wish === undefined && !block.live && h("p", { className: "hint", role: "status" }, `The model asked for the size “${String(asked).slice(0, 40)}”, which is not possible here, so this takes that of the preset.`),
       wanted && !named && !block.live && h("p", { className: "hint", role: "status" }, `There is no preset “${String(wanted).slice(0, 80)}”, so this takes ${preset ? `“${preset.name}”` : "none"}.`),
       h("p", { className: "forge-state" }, facts({ ...preset, ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies, ...over }, block.settings).map(([of, text]) => h("span", { key: text, className: of }, text)), deaf && h("em", null, "At CFG 1, what to keep out does nothing")),
       made);
@@ -596,12 +626,12 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         h("span", { className: "forge-wish" },
           h("input", { ref: input, value: wish, "aria-label": `What to change in ${title}`, placeholder: wishes.length ? "And…" : "Change something…", disabled: block.live, onChange: (e) => setWish(e.target.value) }),
           (wishes.length > 0 || wish.trim()) && h(IconButton, { type: "submit", icon: "send", size: 15, label: "Ask" }))),
-      h(Start, { id, text, negative, type, title, edited, folded, wanted: props.preset, firstSeed: props.seed }));
+      h(Start, { id, text, negative, type, title, edited, folded, wanted: props.preset, firstSeed: props.seed, asked: props.size }));
   }
 
   const ImagePrompt = define({
     name: "ImagePrompt",
-    props: z.object({ title: z.string(), positive: z.string(), negative: z.string().optional(), ideas: z.array(z.string()).optional(), type: z.string().optional(), id: z.string().optional(), preset: z.string().optional(), seed: z.string().optional() }),
+    props: z.object({ title: z.string(), positive: z.string(), negative: z.string().optional(), ideas: z.array(z.string()).optional(), type: z.string().optional(), id: z.string().optional(), preset: z.string().optional(), seed: z.string().optional(), size: z.string().optional() }),
     description: "One image prompt with buttons to change it and to make the image",
     component: Prompt,
   });
