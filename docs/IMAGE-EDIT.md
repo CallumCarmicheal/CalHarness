@@ -1,0 +1,117 @@
+# Editing pictures with Forge
+
+"Make that car blue" should change the picture that is there, and not make another one from a new prompt. Asked for on 27 Dec 2026. This is the plan. Nothing of it is built yet, but the request below was tried by hand.
+It comes from a brief the user had written, checked against the source of the user's Forge (Neo, commit `a926d8bc`), its API and our own code. Where the two differ, this file counts.
+
+## What the user decided
+
+- The edit keeps the **aspect ratio of the picture**. How large it gets is chosen with the **quality** that is there already.
+- **The presets that are there are used**, with their checkpoint, CFG and the rest. A preset gets a switch **Supports edit**, and with it a text box for what the edit model needs, such as `<lora:AnimeEditV2:1>`.
+- **The model writes only the instruction.** CalHarness puts the text of that box behind it, on a line of its own:
+
+```
+Change the exterior paint of the car to metallic blue.
+Keep the original car model, wheels, background, lighting,
+reflections and camera angle unchanged.
+<lora:AnimeEditV2:1>
+```
+
+- Anima first. Qwen-Image-Edit, Klein and others later, without building it again.
+
+## How it works in Forge
+
+An edit model gets the old picture as a **reference**: its latent goes next to the noise in every step. The settings of Forge for this are per model, and off means that a picture is only a start for img2img.
+
+| Model | Setting of Forge | Needs a LoRA | Size of the references |
+|---|---|---|---|
+| Anima | `anima_do_reference` | yes | **the same as the result**, or it fails |
+| Flux.2 Klein | `klein_do_reference` | no | any |
+| Qwen-Image-Edit | none: `qwen` and `edit` must be in the path of the file | no | any, Forge makes them 1 megapixel |
+| Qwen-Image 2.1 | `qwen21_do_reference` | no | any, 1 megapixel |
+| Krea 2 | `krea2_do_reference` | yes | not looked at |
+| MOSS-Image | `moss_do_reference`, a choice of methods | yes | not looked at |
+| Flux.1 Kontext | none | no | not looked at |
+
+So a kind of model is **one row**: the setting, whether sizes must match, how many references. `kind` of the preset is there already. The rest is the same for all.
+
+**One request, and it is the one we have.** The brief wanted `/sdapi/v1/img2img` with the first picture in `init_images` and the others in the script `ImageStitch Integrated`. But that script also works in `txt2img`, and then takes all of them, in order. That is better for us:
+
+- the request, progress, stopping, seeds and results stay as they are, and there is one list of pictures in place of two;
+- **nothing is left behind.** Forge keeps references between requests. ImageStitch clears its own when the next request has none. The picture of `img2img` stays in `ini_latent` when the prompt's cached reading is used again, such as for the same edit with another seed, and then gets into the next picture made with Anima;
+- the size of the result does not depend on how `img2img` resizes.
+
+**Tried on the real Forge (27 Dec 2026)** with Nova Asian AM and `AnimeEditV2`, 1024 × 768, one picture of a red car:
+
+- `txt2img` with ImageStitch and `img2img` gave **the same picture, to the pixel**. An ordinary picture right after them was the same as before, to the pixel, and Forge's own settings were as they had been.
+- A short "Change the color of the car to blue", 20 steps, no Shift set: half of the car stayed red. The instruction shown at the top, 30 steps, CFG 4, Shift 3: blue nearly all over in three of four tries (both seeds with ER SDE, one of two with Euler a), with small red remains such as a mirror.
+  Road, mountains and camera stayed. More than one thing was changed between the two, so which of them helped is not known. The model should name the material and what stays, and "another seed" must be one press.
+- About 30 s for 30 steps with a reference, against 11 s for 20 steps without. Not tried: several pictures, photos, other shapes, a running LLM beside it.
+
+**The error with 208 and 168** in the brief: Anima lays references and noise on top of each other, so width and height must be equal. Forge makes references smaller by `reference_max_side` (1024 by default, by area and not by the longest side). We therefore send `reference_max_side: 0` and pictures that already have the size of the result.
+
+**One at a time.** Anima's code only doubles a reference for a batch of one, so `batch_size` must be 1. Several versions go one after another (`n_iter`), which is our "Batches".
+
+**What is sent**, on top of what the preset gives:
+
+```json
+{
+  "prompt": "<instruction>\n<lora:AnimeEditV2:1>", "width": 1152, "height": 864, "batch_size": 1,
+  "alwayson_scripts": {"ImageStitch Integrated": {"args": [true, ["<first picture>", "<second>"]]}, "Dynamic Prompts v2.17.1": {"args": [false]}},
+  "override_settings": {"anima_do_reference": true, "reference_max_side": 0, "sd_model_checkpoint": "…", "forge_additional_modules": ["…"]},
+  "override_settings_restore_afterwards": true
+}
+```
+
+- Checkpoint, modules, sampler, steps, CFG and Shift come from the preset. Its positive and negative prompt, hires fix, ADetailer and variation do **not** go along: quality tags are no instruction, and a second pass would repaint what should stay.
+- The name of Dynamic Prompts has its version in it, so it is looked up in `/sdapi/v1/script-info`. It is turned off since it would read `{…}` in an instruction.
+
+**Checked first, with a plain sentence when it is missing:** the setting of Forge (`/options`), ImageStitch (`/script-info`) and every `<lora:…>` of the box (`/loras`). Forge leaves out a LoRA it does not know without a word, and the result would then be some other picture. Never fall back to making a new one.
+
+## How it fits into CalHarness
+
+**Presets.** Group "Edit", colour of its own: `edit` (switch, "Supports edit"), and when it is on `edit_suffix` ("Add after the instruction", such as `<lora:AnimeEditV2:1>`), and empty by default `edit_steps` and `edit_cfg` ("As above"). For Anima the box shows the LoRA in grey as an example; it is filled in by the user.
+Which preset an edit takes: that of the picture if it supports edit, else the last one used for an edit, else the first that does. If none does, the tool is not offered and the button says where to turn it on.
+
+**Which picture.** Names, as everywhere: `#forge:red-car-1`, `.2` for one of several, `#lib:<id>`. Pictures the user attaches have none yet, so **`#img:3` comes first** (TODO 8k), which is the "small `#` on everything attached" that is planned anyway. The model reads the name before each picture already (`prompt._user_part`).
+The server turns a name into a file (`tags.py`), and only for pictures of this chat on the way to this message, or in the Library of whoever wrote. Addresses, paths and data from the model are refused. Nothing named and only one picture in the last messages: that one. Otherwise the user picks, or the model is told to name it.
+
+**The plugin kit** grows by one thing, for any plugin: `Start.pictures` (names) and `Job.pictures` (opened when the job starts). The request that is kept holds the names and addresses, never the picture itself. So "Run it again" works after a restart, and a picture that was deleted says so.
+
+**The tool** `edit_image(instruction, pictures?, title?, same_seed?)`: `pictures` in order, the first is the one to change. "When the model wants to make an image" holds for it too, and the question shows the pictures, the instruction, the preset and the quality.
+`generate_image` says today to write the whole prompt again for "make it night". That becomes: a change to a picture that is there is `edit_image`, a new picture or "try again" is `generate_image`. Chats without a preset that supports edit keep the old words.
+
+**In the chat**, a card "Edit" beside the image prompt: small pictures of the sources, the instruction to change by hand, preset, quality with the size it makes, seed, batches, and the same buttons (Generate, and review, Review and Attach, as a reference). Its colour and heading differ from an image prompt.
+A button **Edit** at each picture (chat, "Generated", large view, Library) opens the same card without asking the model.
+
+**What came from what.** A result has `from`: the names and addresses of its pictures. It shows as "Edited from" with a small picture that leads there, and the large view shows the original while a button is held down. The Library keeps it in `made`, with the instruction in place of the prompt. A partial picture is marked as today. The original is never changed.
+
+**Sizes.** The shape of the first picture, the megapixels of the quality, else about 1 (the LoRA was trained at 512 to 1024). Width and height in steps of 16, the picture cut by the few pixels that are over. Turned as its EXIF says. For Anima the other pictures are fitted into the same size with a plain border, not stretched and not cut.
+
+## Not taken from the brief
+
+- Presets of their own for editing, denoising, templates and weights: the switch and the box do it.
+- A layer of "backends" with discovery and validation classes: a row in a table and one function that builds the request.
+- Hashes of pictures: our files never change, their name is random and kept.
+- Jobs that go on after a restart of CalHarness: none do today. They go on when the page is closed, and "Run it again" has everything.
+- SnapRef and `anima-ref-adapter-neo`: another way with an extension of its own, for several characters. Later, if the way above is not enough. Its settings (CFG 1, 6 steps, about 768) are not those of Anima Edit.
+
+## What to expect of it
+
+From those who tried it: natural language works best, with a few tags if something does not take. 30 steps, CFG 4, Shift 3, ER SDE or Euler a. It understands less than Qwen-Image-Edit, large changes are harder, some seeds fail, and it is **weak at photos**. Two people into one picture may work or not. For photos, Klein or Qwen-Image-Edit are the likely next step; none of them is installed now.
+
+## In this order
+
+1. `#img:` for attached pictures, with the small `#` on them.
+2. Kit, preset fields, request, sizes and checks, with the stand-in for Forge in the tests.
+3. The tool and the words to the model.
+4. The card, the button "Edit", "Edited from" and comparing.
+5. Several pictures: order, taking out, fitting.
+6. On the real Forge: a car red to blue, an attached photo, an edit of an edit, one of several, two pictures, odd sizes, stopping, and an ordinary picture right after that must be the same as before.
+7. Then Klein or Qwen-Image-Edit as a second row, to see that nothing else has to change.
+
+Each step is a commit, and 1 to 4 are released together.
+
+## Sources
+
+Forge's own code: `backend/diffusion_engine/{base,anima,flux2,qwen,qwen21}.py`, `backend/nn/anima.py`, `backend/misc/image_resize.py`, `extensions-builtin/sd_forge_image_stitch`, `modules/processing.py`, `modules/api/api.py`.
+[Anima Edit in Forge Neo](https://note.com/hirorohi03/n/na72233a8d6a4?hl=en), [notes on version 2](https://prompthero.com/ai-models/anima-edit-2650553-download/anima-edit-v20-beta), [AnimaEdit with SnapRef](https://civarchive.com/models/3041608?modelVersionId=3457314), [anima-ref-adapter-neo](https://github.com/LeonWGal/anima-ref-adapter-neo). The page of the LoRA on Civitai could not be read, so its licence is not checked.

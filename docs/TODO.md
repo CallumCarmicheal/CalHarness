@@ -5,6 +5,12 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
+Since 27 Dec 2026 first: **editing pictures** (8p, the plan is in IMAGE-EDIT.md). Then these, which the user keeps for after it:
+- Small `#` on everything attached, with `#img:` and `#attachment:` (8k). `#img:` is the first step of editing anyway.
+- Notifications from administrators (7D).
+- [x] Checking against the upgraded Forge: the user tried it, nothing has to change (27 Dec 2026).
+
+
 The order the user set on 26 Dec 2026: Forge as it is being built now (ids, `#forge:`, pictures in the message box), then what is missing on the page for users and workspaces (7D), then the rest of 8k with all it needs first, such as
 "Pictures the model was shown" in 8i.
 
@@ -319,6 +325,15 @@ A view on the right for all work that nobody waits for, in one list. Built on wh
 - [ ] Each user sees their own. Work of others counts as "something else" without its name.
 - [ ] Also in the command palette (`/tasks`), and "Restart CalHarness" shows the same list of what would be cut off.
 - [ ] First step: the list with the Library's summaries and Forge, with start now and stop. Then the others, one after another.
+
+### 8p. Editing pictures with Forge (asked for on 27 Dec 2026)
+"Make that car blue" changes the picture that is there. The whole plan, what was tried and why, is in IMAGE-EDIT.md.
+- [ ] `#img:` for attached pictures (8k).
+- [ ] "Supports edit" in a preset, with a box for what goes behind the instruction, such as `<lora:AnimeEditV2:1>`. The request, sizes by the shape of the picture and the quality, and checks for what is missing.
+- [ ] The tool `edit_image`, and when the model takes it in place of `generate_image`.
+- [ ] The card "Edit", a button at every picture, "Edited from" and comparing with the original.
+- [ ] Several pictures in order.
+- [ ] Try all of it on the real Forge, then a second model (Klein or Qwen-Image-Edit).
 
 ### 8o. More opening cards on the home page (asked for on 26 Dec 2026, low priority)
 
