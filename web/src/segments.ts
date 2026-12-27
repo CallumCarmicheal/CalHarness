@@ -1,3 +1,5 @@
+import { fenceFor, placeIn } from "./telling";
+
 export type Segment = { kind: "markdown" | "openui" | "html" | "svg"; text: string; closed: boolean };
 
 const LABEL = /^openui(-?lang)?$/i;
@@ -34,6 +36,21 @@ export function splitReply(text: string): Segment[] {
       return t.length >= fence.length && t === fence[0].repeat(t.length);
     };
     let end = i + 1;
+    if (placeIn(label)) {
+      // A whole text with code blocks of its own. Models often give it a fence that is too short, so blocks inside are counted, and it gets one that holds.
+      let inside = "";
+      for (; end < lines.length; end++) {
+        const mark = /^ {0,3}(`{3,}|~{3,})\s*(\S*)/.exec(lines[end]);
+        if (!mark) continue;
+        if (inside) { if (!mark[2] && mark[1][0] === inside[0] && mark[1].length >= inside.length) inside = ""; }
+        else if (mark[2]) inside = mark[1];
+        else if (isEnd(lines[end])) break;
+      }
+      const text = lines.slice(i + 1, end), strong = fenceFor(text.join("\n"));
+      plain.push(strong + label, ...text, ...(end < lines.length ? [strong] : []));
+      i = end;
+      continue;
+    }
     while (end < lines.length && !isEnd(lines[end])) end++;
     const body = lines.slice(i + 1, end).join("\n");
     if (LABEL.test(label) || ROOT.test(body)) {

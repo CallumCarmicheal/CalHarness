@@ -787,7 +787,7 @@ in context.py, when visual replies are on Auto and "Live HTML and SVG" is on.
 - **Which texts**: `prompt` and `ui.prompt` of a plugin, the notes of a server, and the descriptions of tools and of their arguments. Names, types and permissions are not among them.
 - **Where it comes in**: the prompts of a plugin before its own `told()` adds to them, so parts that depend on its settings stay. Descriptions last of all, in `Toolbox`, so the user's words win over `tools()` of the plugin.
 - **Where it is kept**: in the table of settings under `own_texts`, never in the files of the plugin. Each has the original it was written for (`base`), and up to ten earlier versions.
-- **When the original changes** (more than spaces): the bell and the settings say so. `merged` puts both together when they changed different lines. Else "Merge in a chat" writes a request into the message box of a new chat.
+- **When the original changes** (more than spaces): the bell and the settings say so. `merged` puts both together when they changed different lines. Else "Merge in a chat" writes a request into the message box of a new chat. Models often put its answer in a fence that is too short for the code blocks inside: `splitReply` counts those and gives it one that holds.
   The code block of the reply has the label `own-text:<source>:<key>`, and its button puts the text into the window, where only saving makes it count.
 
 ## The prompt of a picture

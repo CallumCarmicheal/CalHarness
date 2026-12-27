@@ -477,7 +477,6 @@ How it works is in ARCHITECTURE.md. Left:
 How it works is in ARCHITECTURE.md. Left:
 - [ ] Another text for one workspace or chat.
 - [ ] The own texts in the file of "Export these settings" of a plugin.
-- [ ] A try with a real model: does it copy the label of the code block exactly, and merge a text as long as Forge's?
 
 ### 8zf. The prompt of a picture (built on 27 Dec 2026)
 How it works is in ARCHITECTURE.md. Left:
