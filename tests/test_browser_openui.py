@@ -183,7 +183,7 @@ def test_grids_hold_anything(page):
     first, second = box.get_by_text("North", exact=True).first, box.get_by_text("South", exact=True).first
     page.wait_for_timeout(600)
     # Both at once: the page can still scroll between two questions.
-    at = box.evaluate("b => [...b.querySelectorAll('*')].filter((e) => !e.children.length && ['North', 'South'].includes(e.textContent.trim())).slice(0, 2).map((e) => [e.getBoundingClientRect().x, e.getBoundingClientRect().y])")
+    at = box.evaluate("b => ['North', 'South'].map((name) => [...b.querySelectorAll('*')].find((e) => !e.children.length && e.textContent.trim() === name).getBoundingClientRect()).map((r) => [r.x, r.y])")
     assert abs(at[0][1] - at[1][1]) < 3 and at[0][0] < at[1][0]
     codes = box.locator(".code-block")
     tops = codes.evaluate_all("all => all.slice(0, 2).map((e) => e.getBoundingClientRect().y)")
