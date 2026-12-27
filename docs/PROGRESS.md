@@ -212,3 +212,4 @@
 - [x] A chat beside the own words for plugins and MCP servers (27 Dec 2026): the user says what should be different, such as another name everywhere, and the model changes the drafts with tools. All of it can be saved, discarded or taken back at once. Long lines no longer push the window wide.
 - [x] Who opened a shared link (27 Dec 2026): the bell and a notification say so, and the link shows visits by day, who and with which browser, wrong passwords and downloads. No network addresses are kept.
 - [x] The texts of plugins and servers as a page beside the chats, opened from the Plugins section. The model there compares and merges three versions (the original from back then, the own text, the original now), can undo, and suggests improvements to it (27 Dec 2026).
+- [x] A port for shared links alone, for a public reverse proxy of the user's own, with its domain and HTTPS or HTTP in `.env` (27 Dec 2026). The share dialog makes and copies links with that domain.

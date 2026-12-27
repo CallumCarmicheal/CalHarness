@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -52,6 +53,40 @@ def https_port() -> int:
     return int(given)
 
 
+def share_port() -> int | None:
+    given = env("CALHARNESS_SHARE_PORT", "")
+    if not given:
+        return None
+    if not given.isdigit() or not 0 < int(given) < 65536 or int(given) == port() or switch("CALHARNESS_HTTPS") and int(given) == https_port():
+        raise SystemExit(f"CALHARNESS_SHARE_PORT must be a number from 1 to 65535 and another one than the other ports, and it is {given!r}. See the .env file.")
+    if not env("CALHARNESS_SHARE_DOMAIN", ""):
+        raise SystemExit("CALHARNESS_SHARE_PORT needs CALHARNESS_SHARE_DOMAIN, the name that your reverse proxy is reached by. See the .env file.")
+    return int(given)
+
+
+def share_host() -> str:
+    given = env("CALHARNESS_SHARE_HOST", "127.0.0.1").lower().replace("localhost", "127.0.0.1")
+    try:
+        return str(ipaddress.IPv4Address(given))
+    except ValueError:
+        raise SystemExit(f"CALHARNESS_SHARE_HOST must be an address such as 0.0.0.0 or 192.168.1.20, and it is {given!r}. See the .env file.") from None
+
+
+def share_domain() -> str:
+    """As a browser says it in Host: small letters, and no port where it is the usual one."""
+    given = env("CALHARNESS_SHARE_DOMAIN", "")
+    if not given:
+        return ""
+    name, _, at = given.lower().removeprefix("https://").removeprefix("http://").rstrip("/").partition(":")
+    try:
+        name = name.encode("idna").decode()
+    except UnicodeError:
+        name = ""
+    if not re.fullmatch(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?", name) or at and not (at.isdigit() and 0 < int(at) < 65536):
+        raise SystemExit(f"CALHARNESS_SHARE_DOMAIN must be a name such as share.example.com, and it is {given!r}. See the .env file.")
+    return name if at in ("", "443" if switch("CALHARNESS_SHARE_HTTPS", "1") else "80") else f"{name}:{at}"
+
+
 def own_certificate() -> tuple[Path, Path] | None:
     given = [env("CALHARNESS_HTTPS_CERT", ""), env("CALHARNESS_HTTPS_KEY", "")]
     if not any(given):
@@ -62,8 +97,8 @@ def own_certificate() -> tuple[Path, Path] | None:
     return paths[0], paths[1]
 
 
-def switch(key: str) -> bool:
-    given = env(key, "0").lower()
+def switch(key: str, usual: str = "0") -> bool:
+    given = env(key, usual).lower()
     if given not in ("1", "true", "yes", "on", "0", "false", "no", "off"):
         raise SystemExit(f"{key} must be 1 or 0, and it is {given!r}. See the .env file.")
     return given in ("1", "true", "yes", "on")
@@ -86,6 +121,12 @@ class Config:
     https_names: list[str] = field(default_factory=lambda: [n.strip().lower() for n in env("CALHARNESS_HTTPS_NAMES", "").split(",") if n.strip()])
     https_files: tuple[Path, Path] | None = field(default_factory=own_certificate)
 
+    # A listener for shared links alone, which a public reverse proxy leads to. See public.py.
+    share_port: int | None = field(default_factory=share_port)
+    share_host: str = field(default_factory=share_host)
+    share_domain: str = field(default_factory=share_domain)
+    share_https: bool = field(default_factory=lambda: switch("CALHARNESS_SHARE_HTTPS", "1"))  # As the proxy is reached from outside.
+
     # LM Studio's folder, for its log and its command. None turns both off.
     lm_home: Path | None = field(default_factory=lm_studio_home)
 
@@ -93,6 +134,11 @@ class Config:
     def listens(self) -> str | list[str]:
         """This computer always gets in at 127.0.0.1, also when one address of a network was named."""
         return self.host if self.host in ("127.0.0.1", "0.0.0.0") else ["127.0.0.1", self.host]
+
+    @property
+    def share_address(self) -> str | None:
+        """What shared links start with at the proxy."""
+        return f"http{'s' * self.share_https}://{self.share_domain}" if self.share_port and self.share_domain else None
 
     @property
     def db_path(self) -> Path:

@@ -174,6 +174,7 @@ class Api:
         self.secured: certificate.Used | None = None  # With HTTPS. Set at the start.
         self.links = links.Links(self.db, config, self.users, body_of, self.pictures_for, self.folders_of, self.scrubber, self.tidy, self.llm.called)
         self.links.public = self.public = public.Public(self.links, self.index, self.live, self.asset, config.data_dir)
+        self.links.proxied = self.proxied = public.Proxied(self.links, self.index, self.live, self.asset, config)
         self.uploads: dict[str, set[str]] = {}  # The pictures each user brought since the app started. They may not be in a message yet.
         self.seen: dict[tuple[str, str], tuple[float, str]] = {}
         self.drafts: Counter[str] = Counter()  # Images that were added to a message which is not sent yet.
@@ -1987,6 +1988,7 @@ def create_app(config: Config) -> Starlette:
         await api.sources.texts.load()
         await api.sources.host.sync()
         await api.plugins.sync()
+        await api.proxied.open()
         api.describer.start()
         api.prompts.start()
         api.agent.background.begin()
@@ -1994,6 +1996,7 @@ def create_app(config: Config) -> Starlette:
             yield
         finally:
             await api.public.close()
+            await api.proxied.close()
             await api.links.visits.close()
             await api.describer.close()
             await api.prompts.close()
@@ -2137,6 +2140,8 @@ def main() -> None:
         sys.exit(f"Port {config.port} is used by another program. Set CALHARNESS_PORT in the .env file to a free port and try again.")
     if config.https and taken(config.https_port):
         sys.exit(f"Port {config.https_port} is used by another program. Set CALHARNESS_HTTPS_PORT in the .env file to a free port and try again.")
+    if config.share_port and taken(config.share_port):
+        sys.exit(f"Port {config.share_port} is used by another program. Set CALHARNESS_SHARE_PORT in the .env file to a free port and try again.")
     known = about()
     print(f"CalHarness {known['version']} {known['commit']}".rstrip())
     print(f"CalHarness: {url}   (close this window or press Ctrl+C to stop{", Ctrl+R to restart" if "--keys" in sys.argv else ""})", flush=True)
@@ -2160,6 +2165,8 @@ def main() -> None:
         for address in in_network(config.host):
             print(f"In your network: http://{address}:{config.port}", flush=True)
         print("That is plain HTTP: whoever can listen in on this network can read passwords and chats. Use it only where you trust everyone, or through a VPN, or set CALHARNESS_HTTPS=1.", flush=True)
+    if config.share_address:
+        print(f"Shared links alone, for your reverse proxy at {config.share_address}: http://{config.share_host}:{config.share_port}", flush=True)
     server.open_url = url if open_browser else None
     if "--child" in sys.argv:
         def restart() -> None:

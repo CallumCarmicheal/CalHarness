@@ -43,6 +43,7 @@ class Links:
         self.db, self.config, self.users, self.body_of = db, config, people, body_of
         self.pictures_for, self.folders_of, self.scrubber, self.tidy = pictures_for, folders_of, scrubber, tidy
         self.called = called  # The name of a model.
+        self.proxied = None  # The port for a proxy of the user's own, also there.
         self.public = None  # The temporary addresses, see public.py. Set by the app.
         self.opened: dict[str, dict[str, int]] = {}  # Link -> the hash of the cookie of each who gave its password, and until when that counts. Kept nowhere else.
         self.visits = visits.Visits(db, people)
@@ -202,12 +203,12 @@ class Links:
                          " LEFT JOIN library_items i ON l.kind = 'file' AND i.id = l.target AND i.deleted_at IS NULL"
                          " WHERE l.user_id = ?1 AND (?2 IS NULL OR l.kind = ?2 AND l.target = ?3) ORDER BY l.created_at DESC", (who.id, kind, target))
         access = users.Access(c, who)
-        return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at")}, "name": f"Something in “{access.workspaces[r['place']]['name']}”, which is locked" if access.locked(r["place"]) else r["name"], "locked": bool(r["password"]), "opened": r["opened"] or 0, "opened_at": r["opened_at"], "tell": bool(r["tell"]), "public": (address := self.public.address(r["token"])), "trouble": self.public.trouble if address else "", "options": json.loads(r["options"]),
+        return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at")}, "name": f"Something in “{access.workspaces[r['place']]['name']}”, which is locked" if access.locked(r["place"]) else r["name"], "locked": bool(r["password"]), "opened": r["opened"] or 0, "opened_at": r["opened_at"], "tell": bool(r["tell"]), "public": (address := self.public.address(r["token"])), "trouble": self.public.trouble if address else "", "at_proxy": f"{self.proxied.address}/s/{r['token']}" if self.proxied.address and r["proxied"] else None, "options": json.loads(r["options"]),
                  "sealed": bool(r["seal"]), "agents": (has := self._has(r))["agents"], "over": bool(r["expires_at"] and r["expires_at"] < store.now()), "messages": has["messages"], "size": has["size"]} for r in rows]
 
     async def list(self, request: Request) -> Response:
         q = request.query_params
-        return JSONResponse({"links": await self.db.run(self._listed, users.current(), q.get("kind"), q.get("target"))})
+        return JSONResponse({"links": await self.db.run(self._listed, users.current(), q.get("kind"), q.get("target")), "proxy": self.proxied.address if users.current().computer else None})
 
     async def _fields(self, body: dict[str, Any], before: sqlite3.Row | None, proof: str | None) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -276,6 +277,7 @@ class Links:
             await self.db.run(lambda c: c.execute(f"UPDATE links SET {', '.join(f'{k} = ?' for k in fields)} WHERE token = ?", (*fields.values(), row["token"])) and None)
         if fields["access"] == "login":
             await self.public.remove(row["token"])
+            await self._proxy(row["token"], False)
         if "password" in fields:  # Whoever knew the old one is asked again.
             self.opened.pop(row["token"], None)
         return JSONResponse({"links": await self.db.run(self._listed, who, row["kind"], row["target"])})
@@ -303,6 +305,24 @@ class Links:
         await self.visits.write()  # Or one that is written next would count as looked at.
         await self.db.run(lambda c: c.execute("UPDATE links SET seen_at = ? WHERE token = ?", (now, row["token"])) and None)
         return JSONResponse({"news": await self.db.run(self.visits.news, users.current())})
+
+    async def _proxy(self, token: str, on: bool) -> None:
+        await self.db.run(lambda c: c.execute("UPDATE links SET proxied = ? WHERE token = ?", (on, token)) and None)
+
+    async def at_proxy(self, request: Request) -> Response:
+        """Opens one link at the domain of the user's own reverse proxy, or closes it there."""
+        row, body = await self._own(request), await self.body_of(request)
+        if type(body.get("on")) is not bool:
+            raise Invalid("on is true or false")
+        if body["on"]:
+            if not self.proxied.address:
+                raise Invalid("No reverse proxy is set up. See CALHARNESS_SHARE_PORT in .env.example.")
+            if row["access"] == "login":
+                raise Invalid("Nobody can sign in at the public address. Let anyone with the link open it. It can still have a password.")
+        else:
+            self.opened.pop(row["token"], None)
+        await self._proxy(row["token"], body["on"])
+        return JSONResponse({"links": await self.db.run(self._listed, users.current(), row["kind"], row["target"])})
 
     async def publish(self, request: Request) -> Response:
         """Gives one link a temporary address that opens from anywhere, or takes that away. `again` makes a new address."""
@@ -476,7 +496,7 @@ class Links:
             Route("/api/links", self.list), Route("/api/links", self.add, methods=["POST"]),
             Route("/api/links/news", self.news), Route("/api/links/{token}/visits", self.visited), Route("/api/links/{token}/seen", self.seen, methods=["POST"]),
             Route("/api/links/{token}", self.change, methods=["PATCH"]), Route("/api/links/{token}", self.remove, methods=["DELETE"]),
-            Route("/api/links/{token}/public", self.publish, methods=["POST"]),
+            Route("/api/links/{token}/public", self.publish, methods=["POST"]), Route("/api/links/{token}/proxy", self.at_proxy, methods=["POST"]),
             Route("/api/chats/{id}/copy.{kind}", self.file, methods=["POST"]),
             Route("/api/s/{token}", self.show), Route("/api/s/{token}", self.enter, methods=["POST"]),
             Route("/api/s/{token}/media/{name}", self.media), Route("/api/s/{token}/picture/{at}", self.picture), Route("/api/s/{token}/sealed/{name}", self.sealed), Route("/api/s/{token}/file", self.download),

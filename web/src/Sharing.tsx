@@ -9,7 +9,7 @@ import { People, useMe } from "./Users";
 import { Visits } from "./Visits";
 import { ago } from "./unread";
 
-export type Link = { token: string; kind: "chat" | "file"; target: string; name: string; access: "open" | "login"; /** It has a password. */ locked: boolean; /** Its copy is encrypted with that. */ sealed?: boolean; options: Shown; messages: number; /** How often others opened it, and when last. */ opened: number; opened_at: number | null; /** Its owner wants to know. */ tell: boolean; /** Of the locked pictures of an encrypted one, in bytes. */ size?: number; /** Sub-agents that are in it. */ agents: number; created_at: number; updated_at: number; expires_at: number | null; over: boolean; /** Its address for the whole internet, while there is one. */ public: string | null; /** Why that does not open on this computer. */ trouble?: string };
+export type Link = { token: string; kind: "chat" | "file"; target: string; name: string; access: "open" | "login"; /** It has a password. */ locked: boolean; /** Its copy is encrypted with that. */ sealed?: boolean; options: Shown; messages: number; /** Its address at the user's own reverse proxy, while it is open there. */ at_proxy?: string | null; /** How often others opened it, and when last. */ opened: number; opened_at: number | null; /** Its owner wants to know. */ tell: boolean; /** Of the locked pictures of an encrypted one, in bytes. */ size?: number; /** Sub-agents that are in it. */ agents: number; created_at: number; updated_at: number; expires_at: number | null; over: boolean; /** Its address for the whole internet, while there is one. */ public: string | null; /** Why that does not open on this computer. */ trouble?: string };
 type Kind = "workspace" | "folder" | "chat" | "file";
 
 const ACCESS = { open: "Anyone with the link", login: "Signed-in users" };
@@ -145,7 +145,7 @@ export function ShareDialog({ kind, id, name, visits, onClose }: { kind: Kind; i
   );
 }
 
-function LinkRow({ link: l, onChange, onError, named = false, visits = false }: { /** Its visits are open at once. */ visits?: boolean; link: Link; onChange: (links: Link[]) => void; onError: (text: string) => void; /** Says what it is to. */ named?: boolean }) {
+function LinkRow({ link: l, onChange, onError, proxy, named = false, visits = false }: { /** What public links start with, if there is a proxy. */ proxy?: string | null; /** Its visits are open at once. */ visits?: boolean; link: Link; onChange: (links: Link[]) => void; onError: (text: string) => void; /** Says what it is to. */ named?: boolean }) {
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -153,7 +153,13 @@ function LinkRow({ link: l, onChange, onError, named = false, visits = false }: 
   const [end, setEnd] = useState<End | null>(null);
   const { computer } = useMe();
   const publish = (on: boolean, again = false) => { setOpening(on); act(api<{ links: Link[] }>("POST", `/links/${l.token}/public`, { on, again }).finally(() => setOpening(false))); };
+  const atProxy = (on: boolean) => act(api<{ links: Link[] }>("POST", `/links/${l.token}/proxy`, { on }));
   const act = (work: Promise<{ links: Link[] }>) => { setBusy(true); void work.then((r) => onChange(r.links), (e: Error) => onError(e.message)).finally(() => setBusy(false)); };
+  const askPublic = () => setConfirm({
+        title: "Open this link to the internet?", action: "Open it",
+        text: `${l.locked ? "Whoever has the address and the password can read it from anywhere." : "Whoever has the address can read it from anywhere, without a password."} Only this link can be reached, not CalHarness itself. It goes through Cloudflare, with an address that ends when you stop it or CalHarness closes. The first time, Cloudflare's program for it is downloaded (about 60 MB).`,
+        run: () => publish(true),
+      });
   const facts = [l.locked ? `${ACCESS[l.access]}, with a password${l.sealed ? ", encrypted" : ""}` : ACCESS[l.access], ...(l.kind === "chat" ? [`${l.messages} message${l.messages === 1 ? "" : "s"} as of ${day(l.updated_at)}`, ...(l.agents ? [`${l.agents} sub-agent${l.agents === 1 ? "" : "s"}`] : []), ...(l.size ? [`${(l.size / 1e6).toFixed(1)} MB of pictures`] : [])] : []), l.over ? "Over" : l.expires_at ? `until ${moment(l.expires_at)}` : ""].filter(Boolean);
   return (
     <li className={l.over ? "over" : ""}>
@@ -163,11 +169,10 @@ function LinkRow({ link: l, onChange, onError, named = false, visits = false }: 
         {opening && <small role="status">Opening a way in through Cloudflare. The first time takes a minute…</small>}
       </span>
       <CopyButton label="Copy the link" text={() => addressOf(l)} />
-      {computer && l.access !== "login" && !l.over && !l.public && <IconButton icon="globe" size={15} label="Open it to the internet for a while" disabled={busy} onClick={() => setConfirm({
-        title: "Open this link to the internet?", action: "Open it",
-        text: `${l.locked ? "Whoever has the address and the password can read it from anywhere." : "Whoever has the address can read it from anywhere, without a password."} Only this link can be reached, not CalHarness itself. It goes through Cloudflare, with an address that ends when you stop it or CalHarness closes. The first time, Cloudflare's program for it is downloaded (about 60 MB).`,
-        run: () => publish(true),
-      })} />}
+      {computer && l.access !== "login" && !l.over && <>
+        {proxy && !l.at_proxy && <IconButton icon="globe" size={15} label={`Open it to the internet at ${proxy.replace(/^https?:\/\//, "")}`} disabled={busy} onClick={() => atProxy(true)} />}
+        {!l.public && <IconButton icon={proxy ? "bolt" : "globe"} size={15} label={`Open it to the internet for a while${proxy ? ", through Cloudflare" : ""}`} disabled={busy} onClick={askPublic} />}
+      </>}
       {l.kind === "chat" && <IconButton icon="retry" size={15} label={l.public ? "Update it to the chat as it is now, for both addresses" : "Update it to the chat as it is now"} disabled={busy} onClick={() => act(api("PATCH", `/links/${l.token}`, { update: true }))} />}
       <IconButton icon="clock" size={15} label="Change when it stops working" disabled={busy} onClick={() => setEnd(end ? null : l.expires_at && !l.over ? { after: "at", at: field(l.expires_at) } : { after: l.over ? "at" : "", at: tomorrow() })} />
       <IconButton icon="trash" size={15} label="Take the link back" disabled={busy} onClick={() => setConfirm({ title: "Take this link back?", action: "Take back", text: `It stops working at once, for everyone who has it.${l.public ? " So does its address on the internet." : ""}`, run: () => act(api("DELETE", `/links/${l.token}`)) })} />
@@ -175,13 +180,19 @@ function LinkRow({ link: l, onChange, onError, named = false, visits = false }: 
       {l.locked && passwords.has(l.token) && <div className="link-key">
         <Icon name="lock" size={14} /><code>{passwords.get(l.token)}</code>
         <CopyWords text={passwords.get(l.token)!} label="Copy password" />
-        <CopyWords text={withPassword(l.public ?? addressOf(l), passwords.get(l.token)!)} label="Copy link with password" />
+        <CopyWords text={withPassword(l.at_proxy ?? l.public ?? addressOf(l), passwords.get(l.token)!)} label="Copy link with password" />
         <small>Shown until you reload the page. The link with the password opens without asking.</small>
       </div>}
       {end && <form className="link-end" onSubmit={(e) => { e.preventDefault(); act(api<{ links: Link[] }>("PATCH", `/links/${l.token}`, until(end)).then((r) => { setEnd(null); return r; })); }}>
         <Ends value={end} onChange={setEnd} />
         <footer><button type="button" onClick={() => setEnd(null)}>Cancel</button><button type="submit" className="primary" disabled={busy || !!wrong(end)}>Save</button></footer>
       </form>}
+      {l.at_proxy && <div className="public-link">
+        <Icon name="globe" size={16} />
+        <a href={l.at_proxy} target="_blank" rel="noreferrer">{l.at_proxy.replace(/^https?:\/\//, "")}</a>
+        <CopyPublic address={l.at_proxy} />
+        <button type="button" className="stop-public" disabled={busy} onClick={() => atProxy(false)}>Close it there</button>
+      </div>}
       {l.public && <div className="public-link">
         <Icon name="globe" size={16} />
         <a href={l.public} target="_blank" rel="noreferrer">{l.public.replace("https://", "")}</a>
@@ -218,25 +229,29 @@ function Links({ kind, id, adding, onAdd, visits }: { visits?: string; kind: "ch
   const [end, setEnd] = useState<End>({ after: "", at: "" });
   const [shown, setShown] = useState(remembered);
   const [made, setMade] = useState("");
+  const [proxy, setProxy] = useState<string | null>(null), [outside, setOutside] = useState(localStorage.getItem("share-outside") === "on");
   const agents = useAgents(kind === "chat" ? id : "");
-  useEffect(() => { api<{ links: Link[] }>("GET", `/links?kind=${kind}&target=${id}`).then((r) => setLinks(r.links), (e: Error) => setError(e.message)); }, [kind, id]);
+  useEffect(() => { api<{ links: Link[]; proxy: string | null }>("GET", `/links?kind=${kind}&target=${id}`).then((r) => { setLinks(r.links); setProxy(r.proxy); }, (e: Error) => setError(e.message)); }, [kind, id]);
   const least = sealed && kind === "chat" ? 8 : 4;
   const make = () => {
     setError("");
     if (kind === "chat") localStorage.setItem("shared-options", JSON.stringify(shown));
     api<{ token: string; links: Link[] }>("POST", "/links", { kind, target: id, access, password: locked ? password : null, sealed: locked && sealed && kind === "chat", ...until(end), options: sent(shown) }).then(async (r) => {
-      setLinks(r.links);
+      let all = r.links;
+      if (proxy) localStorage.setItem("share-outside", outside ? "on" : "off");
+      if (proxy && outside && access === "open") await api<{ links: Link[] }>("POST", `/links/${r.token}/proxy`, { on: true }).then((next) => { all = next.links; }, (e: Error) => setError(e.message));
+      setLinks(all);
       if (locked) passwords.set(r.token, password);
       setPassword("");
       setVisible(false);
-      const copied = await copyText(`${location.origin}/s/${r.token}`).then(() => true, () => false);
+      const copied = await copyText(all.find((l) => l.token === r.token)?.at_proxy ?? `${location.origin}/s/${r.token}`).then(() => true, () => false);
       setMade(copied ? "The link is made and copied." : "The link is made.");
       onAdd(false);
     }, (e: Error) => setError(e.message));
   };
   if (!adding) return (
     <div className="share-list">
-      {!!links?.length && <ul className="links" aria-label="Links">{links.map((l) => <LinkRow key={l.token} link={l} visits={l.token === visits} onChange={(all) => { setLinks(all); setMade(""); }} onError={setError} />)}</ul>}
+      {!!links?.length && <ul className="links" aria-label="Links">{links.map((l) => <LinkRow key={l.token} link={l} proxy={proxy} visits={l.token === visits} onChange={(all) => { setLinks(all); setMade(""); }} onError={setError} />)}</ul>}
       {links && !links.length && <p className="hint">There is no link to this {kind} yet.</p>}
       {error && <p className="outcome error" role="alert">{error}</p>}
       <footer>{made && <span className="hint" role="status">{made}</span>}<button type="button" className="primary" onClick={() => { setMade(""); setError(""); onAdd(true); }}><Icon name="plus" size={14} />Add a new one</button></footer>
@@ -247,6 +262,7 @@ function Links({ kind, id, adding, onAdd, visits }: { visits?: string; kind: "ch
       <div className="share-rows">
         <Row name="Who can open it" why={WHY.access[access]}><Slant label="Who can open it" options={WHO} value={access} onChange={setAccess} /></Row>
         <Ends value={end} onChange={setEnd} />
+        {proxy && access === "open" && <Switch label="Open to the internet" hint={`At ${proxy.replace(/^https?:\/\//, "")}, until you close it there or the link ends.`} checked={outside} onChange={setOutside} />}
         <Switch label="Ask for a password" checked={locked} onChange={setLocked} />
         {locked && <Field label="Password of the link" hint={`At least ${least} characters. You can copy it once the link is made, but not look it up later.`}><span className="link-password">
           <input aria-label="Password of the link" type={visible ? "text" : "password"} autoComplete="new-password" spellCheck={false} value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -256,7 +272,7 @@ function Links({ kind, id, adding, onAdd, visits }: { visits?: string; kind: "ch
         {locked && kind === "chat" && <Switch label="Encrypt the shared copy" hint={sealed ? "Text and pictures are opened in the reader's browser, without sending the password. Nobody on the way can read along, Cloudflare included. If the password is forgotten, make a new link. The chat itself stays as it is on this computer." : undefined} checked={sealed} onChange={setSealed} />}
       </div>
       {kind === "chat" && <WhatToShow agents={agents} value={shown} onChange={setShown} />}
-      <p className="hint">{kind === "chat" ? "It shows the chat as it is now, until you update it." : "It shows the file as it is at that time, also after changes."} To send it outside your network, press the globe beside the link once it is made.</p>
+      <p className="hint">{kind === "chat" ? "It shows the chat as it is now, until you update it." : "It shows the file as it is at that time, also after changes."} {proxy ? "" : "To send it outside your network, press the globe beside the link once it is made."}</p>
       {error && <p className="outcome error" role="alert">{error}</p>}
       <footer><button type="button" onClick={() => { setError(""); onAdd(false); }}>Back</button><button type="submit" className="primary" disabled={locked && password.length < least || !!wrong(end)}>Make a link</button></footer>
     </form>
@@ -294,12 +310,13 @@ function AsFile({ id }: { id: string }) {
 export function LinksGroup() {
   const [links, setLinks] = useState<Link[] | null>(null);
   const [error, setError] = useState("");
-  const load = () => api<{ links: Link[] }>("GET", "/links").then((r) => setLinks(r.links), (e: Error) => setError(e.message));
+  const [proxy, setProxy] = useState<string | null>(null);
+  const load = () => api<{ links: Link[]; proxy: string | null }>("GET", "/links").then((r) => { setLinks(r.links); setProxy(r.proxy); }, (e: Error) => setError(e.message));
   useEffect(() => void load(), []);
   return (
     <Group title="Shared links">
       {error && <p className="outcome error" role="alert">{error}</p>}
-      {links?.length ? <ul className="links">{links.map((l) => <LinkRow key={l.token} link={l} named onChange={() => void load()} onError={setError} />)}</ul>
+      {links?.length ? <ul className="links">{links.map((l) => <LinkRow key={l.token} link={l} proxy={proxy} named onChange={() => void load()} onError={setError} />)}</ul>
         : links && <p className="hint">You have shared nothing with a link. Choose Share in the menu of a chat, or on the page of a file in the Library.</p>}
     </Group>
   );

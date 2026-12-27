@@ -360,13 +360,9 @@ One page with everything that is shared by a link, over all workspaces. Today th
 - [ ] Later it grows into a **privacy center**: what CalHarness keeps about a user and where, who can see what of theirs, signed-in browsers and "Proxy as" visits, and a button "Export all my data" (chats, Library, Knowledge Bases, memories, settings and links, as one file). An administrator does not get that file for somebody else.
 - [ ] The numbers of each link (built on 27 Dec 2026 in the dialog of the link) here too, and for administrators the totals.
 
-### 8zh. Shared links through a reverse proxy of one's own (asked for on 27 Dec 2026)
-A second listener on a port of its own that behaves like the one for Cloudflare: only shared links can be reached there, and nobody is signed in. A public reverse proxy leads to it.
-- [ ] The port, in `.env` or the settings of the server. Off without one. On this computer or the network, as the proxy may run elsewhere.
-- [ ] The domain name the proxy has, and whether it is HTTPS or HTTP to the outside. From these comes the address of a link in the share dialog, to copy, and it is what `Host` and `Origin` are compared with.
-- [ ] Which links: only those whose owner opened them, as with Cloudflare. Unlike there this has to stay after a restart, so it is kept with the link.
-- [ ] The same routes and protection as `public.py` (`OnlyShared`), and both ways at the same time. Cookies are `Secure` with HTTPS only.
-- [ ] Visits: the address the proxy gives tells visitors apart.
+### 8zh. Shared links through a reverse proxy of one's own (built on 27 Dec 2026)
+How it works is in ARCHITECTURE.md, "Ways in from outside". Left:
+- [ ] A try with a real nginx, Caddy or Traefik and a real domain.
 
 ### 8t. What is left of the settings of the server and of each user
 Built on 27 Dec 2026, see "Whose setting it is" in ARCHITECTURE.md.
