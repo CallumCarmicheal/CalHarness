@@ -182,9 +182,12 @@ def test_grids_hold_anything(page):
     expect(page.locator(".block-notice")).to_have_count(0)
     first, second = box.get_by_text("North", exact=True).first, box.get_by_text("South", exact=True).first
     page.wait_for_timeout(600)
-    assert abs(first.bounding_box()["y"] - second.bounding_box()["y"]) < 3 and first.bounding_box()["x"] < second.bounding_box()["x"]
+    # Both at once: the page can still scroll between two questions.
+    at = box.evaluate("b => [...b.querySelectorAll('*')].filter((e) => !e.children.length && ['North', 'South'].includes(e.textContent.trim())).slice(0, 2).map((e) => [e.getBoundingClientRect().x, e.getBoundingClientRect().y])")
+    assert abs(at[0][1] - at[1][1]) < 3 and at[0][0] < at[1][0]
     codes = box.locator(".code-block")
-    assert abs(codes.nth(0).bounding_box()["y"] - codes.nth(1).bounding_box()["y"]) < 3
+    tops = codes.evaluate_all("all => all.slice(0, 2).map((e) => e.getBoundingClientRect().y)")
+    assert abs(tops[0] - tops[1]) < 3
     expect(codes.nth(1)).to_contain_text("`Hello, ${name}!`")
     page.screenshot(path=SHOTS / "openui-grid.png")
     codes.nth(1).scroll_into_view_if_needed()
