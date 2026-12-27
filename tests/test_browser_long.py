@@ -80,7 +80,7 @@ def test_a_long_chat_keeps_what_was_opened_and_can_be_searched(page, client, lon
     # To a message that is not drawn, by its mark.
     page.get_by_role("button", name="Jump to latest").click()
     expect(page.get_by_text(f"answer {PAIRS - 1}.")).to_be_in_viewport()
-    page.keyboard.press("Control+Shift+P")
+    page.keyboard.press("Control+Space")
     page.keyboard.press("Backspace")
     page.keyboard.type("#question 50.")
     page.get_by_role("option").filter(has_text="question 50.").first.click()

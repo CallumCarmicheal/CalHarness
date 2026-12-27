@@ -8,7 +8,7 @@ import time
 import pytest
 
 from server.app import create_app
-from server.config import Config
+from server.config import Config, listening
 from server.users import RULES
 
 from .conftest import MAIL, PASSWORD, Client, Served, free_port
@@ -111,8 +111,8 @@ def test_the_env_file(monkeypatch, tmp_path):
             monkeypatch.setenv(f"CALHARNESS_{key}", given.get(key, ""))
         return Config(data_dir=tmp_path)
 
-    assert (config().host, config().listens, config().auto_login) == (HERE, HERE, None)
-    assert config(HOST="0.0.0.0").listens == "0.0.0.0" and config(HOST="localhost").host == HERE and config(HOST=DESK).listens == [HERE, DESK]
+    assert (config().host, listening(config().host), config().auto_login) == (HERE, HERE, None)
+    assert listening(config(HOST="0.0.0.0").host) == "0.0.0.0" and config(HOST="localhost").host == HERE and listening(config(HOST=DESK).host) == [HERE, DESK]
     assert config(AUTO_LOGIN="1").auto_login == "" and config(AUTO_LOGIN="1", AUTO_LOGIN_USER="sam").auto_login == "sam" and config(AUTO_LOGIN_USER="sam").auto_login is None
     assert config().auto_login_id == "" and config(AUTO_LOGIN="1", AUTO_LOGIN_USER_ID="1").auto_login_id == "1"
     for wrong in ({"HOST": "my-pc"}, {"AUTO_LOGIN": "sam"}):

@@ -45,8 +45,9 @@ class NotOpen(HTTPException):
 class Door(uvicorn.Server):
     """Another listener in the same program."""
 
-    def __init__(self, app: ASGIApp, port: int = 0, host: str = "127.0.0.1"):
-        super().__init__(uvicorn.Config(app, log_level="warning", lifespan="off", server_header=False, proxy_headers=False, limit_concurrency=200, timeout_graceful_shutdown=1))
+    def __init__(self, app: ASGIApp, port: int = 0, host: str = "127.0.0.1", used=None):
+        files = {"ssl_certfile": used.cert, "ssl_keyfile": used.key} if used else {}
+        super().__init__(uvicorn.Config(app, **files, log_level="warning", lifespan="off", server_header=False, proxy_headers=False, limit_concurrency=200, timeout_graceful_shutdown=1))
         self.socket = socket.socket()
         try:
             self.socket.bind((host, port))
@@ -367,11 +368,13 @@ class Proxied:
     async def _is_open(self, token: str) -> bool:
         return await self.links.db.run(lambda c: c.execute("SELECT 1 FROM links WHERE token = ? AND proxied AND access = 'open'", (token,)).fetchone() is not None)
 
-    async def open(self) -> None:
+    async def open(self, secured: Callable) -> None:
+        """`secured` gives the certificate, for when the way from the proxy to here is HTTPS too."""
         if not self.config.share_address:
             return
+        used = await asyncio.to_thread(secured, self.config) if self.config.share_use_https else None
         try:
-            self.door = Door(self.app, self.config.share_port, self.config.share_host)
+            self.door = Door(self.app, self.config.share_port, self.config.share_host, used)
         except OSError as error:  # The rest works without it.
             log.error("Shared links cannot be opened at %s: port %s could not be used (%s)", self.config.share_address, self.config.share_port, error)
             return

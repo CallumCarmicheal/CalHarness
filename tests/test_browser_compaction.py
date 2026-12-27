@@ -32,7 +32,7 @@ def test_shorten_read_edit_and_take_back(page, client):
     expect(page.locator(".jump li.noted")).to_have_count(1)
     page.screenshot(path=SHOTS / "notes-marks.png")
     page.mouse.move(800, 300)
-    page.keyboard.press("Control+Shift+P")
+    page.keyboard.press("Control+Space")
     page.keyboard.type("compact this")
     expect(page.get_by_role("option", name="Compact this chat")).to_have_attribute("aria-disabled", "true")  # Only the newest question stands below the notes.
     page.keyboard.press("Escape")

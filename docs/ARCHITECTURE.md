@@ -291,7 +291,7 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 
 - `JumpMarks.tsx` draws one mark per message at the left edge, or only the user's own when there are more than 34, or a sample of those.
   Pointing at them lists every message by its first line. It uses the stored path of the chat, not what is sent to the model.
-- `commands.ts` holds the ranking and the prefixes, `Palette.tsx` the box. Ctrl+P searches everything, Ctrl+Shift+P or F1 starts with `>`.
+- `commands.ts` holds the ranking and the prefixes, `Palette.tsx` the box. Ctrl+P searches everything, Ctrl+Space or F1 starts with `>`.
   `>` commands, `@` chats, `#` messages, `!` tools and servers, `:` settings, `?` the list of these.
 - **Messages are not in the search without a prefix.** On 60 chats of real prose "model" was in 35 messages and "settings" in 18, which would bury
   the commands of that name. The last line offers the same words with `#` instead.
@@ -628,12 +628,12 @@ Shared links on the internet are the exception, as they are for people without a
 | Temporary address of Cloudflare | a free port, only while a link is open to the internet | the routes of shared links, and only for links whose owner opened them |
 | A reverse proxy for shared links | `CALHARNESS_SHARE_PORT` | the routes of shared links, and only for links whose owner opened them there |
 | A tunnel or reverse proxy the user runs | `127.0.0.1:8765` | everything, after signing in |
-| Other computers of the network | the same, with `CALHARNESS_HOST` in `.env` | everything, after signing in |
+| Other computers of the network | the same, with `CALHARNESS_HOST` in `.env`. `CALHARNESS_HTTP_HOST` and `CALHARNESS_HTTPS_HOST` give each an address of its own | everything, after signing in |
 
 - **The temporary one** is a Starlette app of its own (`Public.app`) without the routes of CalHarness, so there is nothing to forbid. It drops who is signed in: the listener is started by a request of the owner,
   and asyncio would hand their name on to everything that comes in there. One tunnel serves all opened links. It ends with the last one, with CalHarness, or by itself, and nothing of it is stored. Opening one takes the right to use the computer.
 - **A reverse proxy of the user's own for shared links** (`public.Proxied`, `CALHARNESS_SHARE_PORT`, `_DOMAIN`, `_HTTPS`, `_HOST` in `.env`): the same app as for Cloudflare (`only_shared`), on a fixed port. The domain is what links there start with, and what `Host` and `Origin` have to be; `_HTTPS` says how the proxy is
-  reached from outside, so whether the address and Origin are `https` and cookies `Secure`. A wrong `Host` gets a 421, and the log says once that the proxy has to pass it on. Which links are open is kept (`links.proxied`, migration 049), so it stays after a restart. Both ways can be open at once. If the port cannot be used, the rest works.
+  reached from outside (`_USE_HTTPS`: how the proxy reaches this port, with the certificate of `certificate.py`, for one on another computer), so whether the address and Origin are `https` and cookies `Secure`. A wrong `Host` gets a 421, and the log says once that the proxy has to pass it on. Which links are open is kept (`links.proxied`, migration 049), so it stays after a restart. Both ways can be open at once. If the port cannot be used, the rest works.
 - **The password of a link** opens that link alone, for a day: its text and only the pictures that its own list names. The cookie holds a random value for the path of this link, and its hash is kept in memory (`Links.opened`) with the time it ends. Each picture asks again, so it ends
   at once when the link is removed, is no longer open to the internet, or gets another password, and for everyone with a restart.
 - `pycloudflared` only fetches the program, from Cloudflare's releases on GitHub (the newest, and without a checksum); one that is installed already is used instead. We start it ourselves, since the package neither reads on after the start, so the program stands still

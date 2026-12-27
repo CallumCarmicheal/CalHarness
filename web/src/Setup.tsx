@@ -112,7 +112,7 @@ function Ready({ onDone }: { onDone: () => void }) {
         <Tip icon="layers" title="Workspaces">Keep work, home and hobbies apart. Each has its own chats, folders and Library. Switch at the top left.</Tip>
         <Tip icon="user" title="Other people">Add them in the settings under Users. Everyone sees only their own things, and what is shared with them.</Tip>
         <Tip icon="disk" title="Your files">Mount a folder in a workspace, and choose what the model may do there. It asks before it changes anything.</Tip>
-        <Tip icon="search" title="Everything else">Ctrl+Shift+P finds every command, and / in the message box does too.</Tip>
+        <Tip icon="search" title="Everything else">Ctrl+Space finds every command, and / in the message box does too.</Tip>
       </ul>
       <footer><button type="submit" className="primary" autoFocus>Start chatting</button></footer>
     </form>

@@ -65,6 +65,6 @@ commit, merge into `main` (step 3 below), and tell them what is new, whether a r
 3. `git -C /n/ai/devel/CalHarness merge --ff-only accounts`
 4. `( cd /n/ai/devel/CalHarness && timeout 90 cmd //c ".\\publish.bat /q" )`
 5. `timeout 80 $P scripts/dev/outofbox.py /n/ai/devel/CalHarness/release`: `'new': True`, and 401 for each route.
-6. The user restarts by themself: Ctrl+Shift+P, `>restart`, Enter.
+6. The user restarts by themself: Ctrl+Space, `>restart`, Enter.
 
 There is no remote, and nothing is pushed.

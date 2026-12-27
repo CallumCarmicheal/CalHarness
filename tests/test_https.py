@@ -48,12 +48,12 @@ def test_the_certificate_is_kept_until_it_has_to_change(tmp_path, monkeypatch):
     assert limits.critical and "chat.example.com" in {str(s.value) for s in limits.value.permitted_subtrees}
 
 
-@pytest.fixture
-def running(tmp_path):
-    """The whole program, as start.bat has it, listening to the network."""
+@pytest.fixture(params=[{"HOST": "0.0.0.0"}, {"HTTP_HOST": "127.0.0.1", "HTTPS_HOST": "0.0.0.0"}], ids=["both", "https"])
+def running(tmp_path, request):
+    """The whole program, as start.bat has it, listening to the network with both, or with HTTPS alone."""
     port, tls = free_port(), free_port()
     out = open(tmp_path / "out.txt", "w+", encoding="utf-8")
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "CALHARNESS_DATA": str(tmp_path / "data"), "CALHARNESS_PORT": str(port), "CALHARNESS_HTTPS_PORT": str(tls), "CALHARNESS_HTTPS": "1", "CALHARNESS_HOST": "0.0.0.0"}
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "CALHARNESS_DATA": str(tmp_path / "data"), "CALHARNESS_PORT": str(port), "CALHARNESS_HTTPS_PORT": str(tls), "CALHARNESS_HTTPS": "1", **{f"CALHARNESS_{k}": v for k, v in request.param.items()}}
     program = subprocess.Popen([sys.executable, "-m", "server", "--child"], cwd=Path(__file__).parent.parent, env=env, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT)
     said = lambda: (tmp_path / "out.txt").read_text("utf-8")  # noqa: E731
     until = time.time() + 40
@@ -70,7 +70,8 @@ def running(tmp_path):
             out.close()
 
 
-def test_the_whole_program(running):
+def test_the_whole_program(running, request):
+    apart = "https" in request.node.callspec.id
     port, tls, folder, said, program = running
     assert "#setup=" in said(), said()
     code = said().split("#setup=")[1].split()[0]
@@ -94,9 +95,15 @@ def test_the_whole_program(running):
         assert plain.get(f"http://127.0.0.1:{port}/api/me").status_code == 200  # This computer still gets in as before.
         lan = next((a.split("//")[1].rsplit(":", 1)[0] for a in told["addresses"][1:]), None)
         if lan and lan[0].isdigit():
-            sent = plain.get(f"http://{lan}:{port}/s/abc?x=1")
-            assert sent.status_code == 307 and sent.headers["location"] == f"https://{lan}:{tls}/s/abc?x=1"
-            assert plain.get(f"http://{lan}:{port}/calharness.crt").content == (folder / "authority.crt").read_bytes()
+            if apart:
+                with pytest.raises(httpx2.TransportError):
+                    plain.get(f"http://{lan}:{port}/s/abc?x=1", timeout=3)
+                assert f"open https://{lan}:{tls}/calharness.crt there" in said()
+            else:
+                sent = plain.get(f"http://{lan}:{port}/s/abc?x=1")
+                assert sent.status_code == 307 and sent.headers["location"] == f"https://{lan}:{tls}/s/abc?x=1"
+                assert plain.get(f"http://{lan}:{port}/calharness.crt").content == (folder / "authority.crt").read_bytes()
+            assert web.get(f"https://{lan}:{tls}/calharness.crt").content == (folder / "authority.crt").read_bytes()
             assert web.get(f"https://{lan}:{tls}/api/me").status_code == 200
         with pytest.raises(httpx2.ConnectError):  # A device that does not trust it.
             plain.get(f"{here}/api/me")
@@ -116,13 +123,21 @@ def test_without_it_nothing_changes(door):  # noqa: F811
 
 def test_the_settings(monkeypatch, tmp_path):
     def config(**given):
-        for key in ("HTTPS", "HTTPS_PORT", "HTTPS_NAMES", "HTTPS_CERT", "HTTPS_KEY", "PORT"):
+        for key in ("HOST", "HTTP_HOST", "HTTPS_HOST", "HTTPS", "HTTPS_PORT", "HTTPS_NAMES", "HTTPS_CERT", "HTTPS_KEY", "PORT"):
             monkeypatch.setenv(f"CALHARNESS_{key}", given.get(key, ""))
         return Config()
 
     plain = config()
     assert not plain.https and plain.https_port == plain.port + 1 and plain.https_files is None
     assert config(HTTPS="1", HTTPS_NAMES="Chat.lan, 100.1.1.1").https_names == ["chat.lan", "100.1.1.1"]
+    # An address for each, or one for both.
+    at = lambda c: (c.host, c.https_host, c.reached)  # noqa: E731
+    assert at(plain) == ("127.0.0.1",) * 3 and at(config(HOST="0.0.0.0", HTTPS="1")) == ("0.0.0.0",) * 3
+    assert at(config(HTTP_HOST="localhost", HTTPS_HOST="0.0.0.0", HTTPS="1")) == ("127.0.0.1", "0.0.0.0", "0.0.0.0")
+    assert at(config(HOST="0.0.0.0", HTTP_HOST="127.0.0.1", HTTPS="1")) == ("127.0.0.1", "0.0.0.0", "0.0.0.0") and config(HTTPS_HOST="0.0.0.0").reached == "127.0.0.1"
+    for wrong in ({"HTTP_HOST": "0.0.0.0", "HTTPS": "1"}, {"HTTPS_HOST": "x"}):
+        with pytest.raises(SystemExit, match="HTTPS_HOST"):
+            config(**wrong)
     (tmp_path / "a.pem").write_text("x")
     for wrong in ({"HTTPS_PORT": "8765", "PORT": "8765"}, {"HTTPS_PORT": "x"}, {"HTTPS_CERT": str(tmp_path / "a.pem")}, {"HTTPS_CERT": str(tmp_path / "a.pem"), "HTTPS_KEY": str(tmp_path / "none.pem")}):
         with pytest.raises(SystemExit):

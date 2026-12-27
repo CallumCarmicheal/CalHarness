@@ -714,7 +714,7 @@ def test_general_and_chat_settings(page, client):
     expect(dialog.get_by_text("Temperature", exact=True)).to_be_visible()
     dialog.get_by_role("button", name="Close").click()
     # From the palette it opens on the right side.
-    page.keyboard.press("Control+Shift+P")
+    page.keyboard.press("Control+Space")
     page.get_by_role("dialog", name="Command palette").get_by_role("combobox").fill("steps per reply")
     page.get_by_role("option", name="Tool steps per reply").first.click()
     expect(dialog.get_by_role("radio", name="Defaults")).to_be_checked()

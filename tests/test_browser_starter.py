@@ -49,7 +49,7 @@ def test_restart_button(browser, tmp_path):  # noqa: F811
         assert second != first["started"]
         # The same with nothing but the keyboard. Escape leaves it.
         for key in ("Escape", "Enter"):
-            page.keyboard.press("Control+Shift+P")
+            page.keyboard.press("Control+Space")
             page.get_by_role("combobox").fill(">restart")
             expect(page.get_by_role("option", name="Restart CalHarness")).to_be_visible()
             page.keyboard.press("Enter")

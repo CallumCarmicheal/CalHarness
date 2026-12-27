@@ -1157,11 +1157,9 @@ def tools(given: list[dict], settings: dict) -> list[dict]:
                 given_["quality"] = {"type": "string", "enum": [*labels, *(["Source"] if editing else [])], "description": "Only when the user wants a quick try or more detail. It makes the picture smaller or larger and keeps its shape. " + ("Source keeps the size of the picture it starts from. Default: about 1 megapixel." if editing else f"Default: {_usual_quality(mine, settings)}")}
             if names := _size_names(mine, settings):
                 given_["size"]["description"] += " Or a name from the user's list" + (", as at generate_image." if editing else f": {names}.")
-            each = given_["sets"]["items"]["properties"]
-            if editing:
-                each |= {k: {**{x: v for x, v in given_[k].items() if x != "description"}, "description": "As at the top, for this edit only"} for k in ("quality", "preset") if k in given_}
-            else:
-                each |= {k: {**{x: v for x, v in given_[k].items() if x != "description"}, "description": "As at the top, for this image only"} for k in ("quality", "preset") if k in given_}
+            # Short, without the names a second time: the tools of Forge should still be sent in full where the context is 32K.
+            given_["sets"]["items"]["properties"] |= {k: {"type": "string", "description": "One of those at the top"} for k in ("quality", "preset") if k in given_}
+            if not editing:
                 usual = next((p for p in mine if p["id"] == settings.get("default_preset")), mine[0] if len(mine) == 1 else None if mine else {})
                 given_["size"]["description"] += f" Without it: {_size_in(usual, settings)}, from the preset." if usual is not None else " Without it, that of the preset."
         out.append(t)

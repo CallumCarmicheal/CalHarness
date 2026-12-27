@@ -11,7 +11,7 @@ from .test_plugins import forge, forged  # noqa: F401
 from .tool_helpers import add, config
 
 
-def palette(page, query: str = "", keys: str = "Control+Shift+P"):
+def palette(page, query: str = "", keys: str = "Control+Space"):
     page.keyboard.press(keys)
     box = page.get_by_role("dialog", name="Command palette")
     expect(box).to_be_visible()

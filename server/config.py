@@ -53,13 +53,30 @@ def port() -> int:
     return int(given)
 
 
-def host() -> str:
-    """Where to listen besides this computer: every network it is in, or one address of its own."""
-    given = env("CALHARNESS_HOST", "127.0.0.1").lower().replace("localhost", "127.0.0.1")
+def address(key: str, usual: str = "127.0.0.1") -> str:
+    given = env(key, usual).lower().replace("localhost", "127.0.0.1")
     try:
         return str(ipaddress.IPv4Address(given))
     except ValueError:
-        raise SystemExit(f"CALHARNESS_HOST must be an address such as 0.0.0.0 or 192.168.1.20, and it is {given!r}. See the .env file.") from None
+        raise SystemExit(f"{key} must be an address such as 0.0.0.0 or 192.168.1.20, and it is {given!r}. See the .env file.") from None
+
+
+def host() -> str:
+    """Where plain HTTP listens besides this computer: every network it is in, or one address of its own."""
+    return address("CALHARNESS_HTTP_HOST", address("CALHARNESS_HOST"))
+
+
+def https_host() -> str:
+    """The same for HTTPS. CALHARNESS_HOST is for both that say nothing of their own."""
+    given = address("CALHARNESS_HTTPS_HOST", address("CALHARNESS_HOST"))
+    if switch("CALHARNESS_HTTPS") and given == "127.0.0.1" and host() != given:
+        raise SystemExit("CALHARNESS_HTTPS_HOST is only this computer, and plain HTTP is open to the network, which is sent to HTTPS and would find nothing there. Set CALHARNESS_HTTPS_HOST to 0.0.0.0, or CALHARNESS_HTTP_HOST to 127.0.0.1. See the .env file.")
+    return given
+
+
+def listening(host: str) -> str | list[str]:
+    """This computer always gets in at 127.0.0.1, also when one address of a network was named."""
+    return host if host in ("127.0.0.1", "0.0.0.0") else ["127.0.0.1", host]
 
 
 def https_port() -> int:
@@ -81,11 +98,7 @@ def share_port() -> int | None:
 
 
 def share_host() -> str:
-    given = env("CALHARNESS_SHARE_HOST", "127.0.0.1").lower().replace("localhost", "127.0.0.1")
-    try:
-        return str(ipaddress.IPv4Address(given))
-    except ValueError:
-        raise SystemExit(f"CALHARNESS_SHARE_HOST must be an address such as 0.0.0.0 or 192.168.1.20, and it is {given!r}. See the .env file.") from None
+    return address("CALHARNESS_SHARE_HOST")
 
 
 def share_domain() -> str:
@@ -134,6 +147,7 @@ class Config:
     # HTTPS on a port of its own, see certificate.py. Plain HTTP is then only there for this computer.
     https: bool = field(default_factory=lambda: switch("CALHARNESS_HTTPS"))
     https_port: int = field(default_factory=https_port)
+    https_host: str = field(default_factory=https_host)
     https_names: list[str] = field(default_factory=lambda: [n.strip().lower() for n in env("CALHARNESS_HTTPS_NAMES", "").split(",") if n.strip()])
     https_files: tuple[Path, Path] | None = field(default_factory=own_certificate)
 
@@ -141,15 +155,16 @@ class Config:
     share_port: int | None = field(default_factory=share_port)
     share_host: str = field(default_factory=share_host)
     share_domain: str = field(default_factory=share_domain)
+    share_use_https: bool = field(default_factory=lambda: switch("CALHARNESS_SHARE_USE_HTTPS"))  # From the proxy to this port, for one on another computer.
     share_https: bool = field(default_factory=lambda: switch("CALHARNESS_SHARE_HTTPS", "1"))  # As the proxy is reached from outside.
 
     # LM Studio's folder, for its log and its command. None turns both off.
     lm_home: Path | None = field(default_factory=lm_studio_home)
 
     @property
-    def listens(self) -> str | list[str]:
-        """This computer always gets in at 127.0.0.1, also when one address of a network was named."""
-        return self.host if self.host in ("127.0.0.1", "0.0.0.0") else ["127.0.0.1", self.host]
+    def reached(self) -> str:
+        """Where others get in: with HTTPS, plain HTTP only sends them there."""
+        return self.https_host if self.https else self.host
 
     @property
     def share_address(self) -> str | None:

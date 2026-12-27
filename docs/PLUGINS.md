@@ -133,7 +133,7 @@ export default ({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBl
 
 ### Commands
 
-`commands` adds entries to the command palette (Ctrl+Shift+P). Like a button, a command runs only when the user picks it.
+`commands` adds entries to the command palette (Ctrl+Space). Like a button, a command runs only when the user picks it.
 
 ```json
 "commands": [{ "id": "count", "label": "Count the words of a text", "input": true, "placeholder": "The text to count" }]

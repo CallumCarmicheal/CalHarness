@@ -38,7 +38,7 @@ Drawn from what the user asked for, corrected and praised while CalHarness was b
 | A result, or a question about one | At its place in the chat, or in the message box. Not a popup |
 | Actions on a thing | Right-click, and the same menu behind its three dots. The most used also as icons on hover |
 | Commands on the chat | `/name`, with help and completion as it is typed. It is never sent to the model by mistake |
-| Everything else to find | The command palette (Ctrl+P, Ctrl+Shift+P) |
+| Everything else to find | The command palette (Ctrl+P, Ctrl+Space) |
 
 - Many entries: groups with a heading that folds ("Folders", "Mounts", "Today"), not coloured boxes around them. Plugins have an entry each, not one heap.
 - What makes something new opens on what is there already, then "Add a new one".

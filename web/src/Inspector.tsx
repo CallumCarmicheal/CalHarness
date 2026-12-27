@@ -84,7 +84,7 @@ export function Rail({ agents, view, visual, monitor, queued, aside, notes, made
       {views.map((id) => (
         <IconButton key={id} icon={VIEWS[id].icon} size={18} label={VIEWS[id].title} title={id === "tasks" ? (work.failed ? `Tasks: ${work.failed} did not work` : work.working ? "Tasks: at work" : "Tasks") : undefined} data-failed={id === "tasks" && work.failed > 0 || undefined} className={(id === "notes" && notes === "writing") || (id === "made" && made === "working") || (id === "tasks" && work.working > 0) ? "at-work" : ""} aria-pressed={!monitor && view === id} onClick={() => onView(view === id ? null : id)} />
       ))}
-      <IconButton icon="search" size={18} label="Commands (Ctrl+Shift+P)" className="apart" onClick={onPalette} />
+      <IconButton icon="search" size={18} label="Commands (Ctrl+Space)" className="apart" onClick={onPalette} />
       {admin && <IconButton icon="pulse" size={18} label="Monitor" aria-pressed={monitor} onClick={onMonitor} />}
       <IconButton icon="gear" size={18} label="Settings" aria-pressed={!monitor && view === "settings"} onClick={onSettings} />
     </div>

@@ -222,3 +222,6 @@
 - [x] Commands in the palette that fold or unfold all Forge blocks of the open chat, or only their pictures (27 Dec 2026). A passing thing: nothing is saved, and a press on a single block counts from then on.
 - [x] `CALHARNESS_ENV` names another `.env` file, so CalHarness can run a second time from another folder with data of its own (27 Dec 2026).
 - [x] Several edits in one call or one card: one picture changed in several ways, or several pictures in the same way, each from its original (27 Dec 2026). Only tried with a fake Forge and a fake model.
+- [x] The commands open with Ctrl+Space, or F1 as before. Browsers take Ctrl+Shift+P for a private window (27 Dec 2026).
+- [x] Plain HTTP and HTTPS can listen at different addresses: `CALHARNESS_HTTP_HOST`, `CALHARNESS_HTTPS_HOST` (27 Dec 2026).
+- [x] The port for shared links can be HTTPS itself, for a reverse proxy on another computer: `CALHARNESS_SHARE_USE_HTTPS` (27 Dec 2026).

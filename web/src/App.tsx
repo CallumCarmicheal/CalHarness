@@ -699,9 +699,10 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "F1" || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "p")) {
+      const commands = e.key === "F1" || (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.code === "Space"); // Not Ctrl+Shift+P, which browsers take for a private window.
+      if (commands || ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p")) {
         e.preventDefault(); // Not the print window.
-        const start = e.key === "F1" || e.shiftKey ? ">" : "";
+        const start = commands ? ">" : "";
         if (palette) setPalette(palette.start === start ? null : { ...palette, start });
         else if (!document.querySelector("dialog[open]:not(.settings-dialog)")) openPalette(start);
         return;

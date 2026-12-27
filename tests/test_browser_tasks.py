@@ -20,7 +20,7 @@ def test_the_view_of_tasks(summing, page):  # noqa: F811
         client.call("POST", "/api/library", {"name": f"{name}.md", "text": f"About {name}. " * 60})
     page.goto(client.base)
     expect(page.get_by_role("button", name="The lamps", exact=True)).to_be_visible()  # Before that the page may not listen to keys yet.
-    page.keyboard.press("Control+Shift+P")
+    page.keyboard.press("Control+Space")
     expect(page.get_by_role("combobox", name="Find anything")).to_be_focused()
     page.keyboard.type("tasks")
     page.keyboard.press("Enter")

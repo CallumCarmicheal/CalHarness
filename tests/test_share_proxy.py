@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import base64
 import re
+import ssl
 
 import httpx2
 import pytest
 
-from server.app import create_app
+from server.app import create_app, secured
 from server.config import Config
 
 from .conftest import Client, Served, free_port
@@ -111,6 +112,28 @@ def test_a_password_with_and_without_https(proxied, https):
         assert "copy" in web.get(f"/api/s/{token}", headers={"Cookie": given.split(";")[0]}).json()
 
 
+@pytest.mark.parametrize("both", [False, True])
+def test_https_from_the_proxy_to_here(proxied, tmp_path, both):
+    """For a proxy on another computer. With HTTPS for the network too, both use one certificate."""
+    client = proxied(share_use_https=True, https=both)
+    token = link(client, chat_in(client), password="open sesame")
+    put(client, token)
+    folder, port = tmp_path / "https", client.served.app.state.api.proxied.door.port
+    trusting = ssl.create_default_context(cafile=str(folder / "authority.crt"))
+    more = {"headers": {"Host": NAME, "Origin": f"https://{NAME}"}, "timeout": 10, "trust_env": False}
+    with httpx2.Client(base_url=f"https://127.0.0.1:{port}", verify=trusting, **more) as web:
+        assert web.get(f"/s/{token}").status_code == 200 and web.get("/api/me").status_code == 404
+        entered = web.post(f"/api/s/{token}", json={"password": "open sesame"})
+        assert entered.status_code == 200 and "; Secure" in entered.headers["set-cookie"]
+        assert web.get(f"/api/s/{token}", headers={"Host": "127.0.0.1"}).status_code == 421
+    with httpx2.Client(**more) as web, pytest.raises(httpx2.TransportError):
+        web.get(f"http://127.0.0.1:{port}/s/{token}")
+    # Its public name is not in the certificate, or every device would have to trust a new one.
+    config, before = client.served.app.state.api.config, (folder / "authority.crt").read_bytes()
+    secured(config)
+    assert (folder / "authority.crt").read_bytes() == before and NAME not in ssl._ssl._test_decode_cert(str(folder / "server.crt")).__repr__()
+
+
 def test_without_one_and_with_a_port_in_use(client, proxied):
     assert client.call("GET", "/api/links")["proxy"] is None
     put(client, link(client, chat_in(client)), expect=400)
@@ -120,11 +143,11 @@ def test_without_one_and_with_a_port_in_use(client, proxied):
 
 def test_how_it_is_written(monkeypatch):
     def read(**given):
-        for key in ("PORT", "DOMAIN", "HTTPS", "HOST"):
+        for key in ("PORT", "DOMAIN", "HTTPS", "USE_HTTPS", "HOST"):
             monkeypatch.setenv(f"CALHARNESS_SHARE_{key}", given.get(key, ""))
         return Config()
 
-    assert read().share_address is None
+    assert read().share_address is None and not read().share_use_https and read(PORT="8770", DOMAIN=NAME, USE_HTTPS="true").share_use_https
     assert read(PORT="8770", DOMAIN="https://Share.Example.com/").share_address == "https://share.example.com"
     assert read(PORT="8770", DOMAIN="share.example.com:443").share_domain == "share.example.com"
     assert read(PORT="8770", DOMAIN="share.example.com:8080", HTTPS="0").share_address == "http://share.example.com:8080"

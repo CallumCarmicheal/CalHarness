@@ -35,7 +35,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import attachments, certificate, chat_tools, context, goals, invites, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, users, variables, visits, whole, workspaces
 from .agent import Agent, Busy
-from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config
+from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config, listening
 from .db import Database, unsaved
 from .images import Refused, find_image
 from .hardware import currency
@@ -235,8 +235,8 @@ class Api:
 
     async def https(self, request: Request) -> Response:
         u = self.secured
-        at = [socket.gethostname().lower(), *in_network(self.config.host), *self.config.https_names] if self.config.host != "127.0.0.1" else ["localhost"]
-        return JSONResponse({"on": bool(u), "network": self.config.host != "127.0.0.1", "own": bool(u and not u.authority), "fingerprint": u.fingerprint if u else "", "addresses": [f"https://{a}:{self.config.https_port}" for a in dict.fromkeys(at)] if u else []})
+        at = [socket.gethostname().lower(), *in_network(self.config.https_host), *self.config.https_names] if self.config.https_host != "127.0.0.1" else ["localhost"]
+        return JSONResponse({"on": bool(u), "network": self.config.reached != "127.0.0.1", "own": bool(u and not u.authority), "fingerprint": u.fingerprint if u else "", "addresses": [f"https://{a}:{self.config.https_port}" for a in dict.fromkeys(at)] if u else []})
 
     async def restart(self, request: Request) -> Response:
         """Starts the server again with the code as it is now. The starter does it, see starter.py."""
@@ -1988,7 +1988,7 @@ def create_app(config: Config) -> Starlette:
         await api.sources.texts.load()
         await api.sources.host.sync()
         await api.plugins.sync()
-        await api.proxied.open()
+        await api.proxied.open(secured)
         api.describer.start()
         api.prompts.start()
         api.agent.background.begin()
@@ -2049,8 +2049,10 @@ def in_network(host: str) -> list[str]:
 def secured(config: Config) -> certificate.Used:
     if config.https_files:
         return certificate.Used(*config.https_files, None)
-    addresses = in_network(config.host) if config.host != "127.0.0.1" else []
-    return certificate.ready(config.https_dir, certificate.names(config.host, addresses, config.https_names))
+    # One for both ports. The name of the proxy is not in it: that is a public one, and each device would have to trust CalHarness again.
+    hosts = [h for h in ([config.https_host] if config.https else []) + ([config.share_host] if config.share_port and config.share_use_https else []) if h != "127.0.0.1"]
+    addresses = list(dict.fromkeys(a for h in hosts for a in in_network(h)))
+    return certificate.ready(config.https_dir, certificate.names("127.0.0.1", addresses, config.https_names))
 
 
 def already_running(url: str) -> bool:
@@ -2147,26 +2149,29 @@ def main() -> None:
     print(f"CalHarness: {url}   (close this window or press Ctrl+C to stop{", Ctrl+R to restart" if "--keys" in sys.argv else ""})", flush=True)
     app = create_app(config)
     server = Server(uvicorn.Config(
-        ToHttps(app, config.https_port) if config.https else app, host=config.listens, port=config.port, proxy_headers=False,
+        ToHttps(app, config.https_port) if config.https else app, host=listening(config.host), port=config.port, proxy_headers=False,
         log_level="warning", timeout_graceful_shutdown=2, server_header=False,
     ))
     server.url, server.users = url, app.state.api.users
     if config.https:
         used = app.state.api.secured = secured(config)
         server.https = Beside(uvicorn.Config(
-            app, host=config.listens, port=config.https_port, proxy_headers=False, ssl_certfile=used.cert, ssl_keyfile=used.key,
+            app, host=listening(config.https_host), port=config.https_port, proxy_headers=False, ssl_certfile=used.cert, ssl_keyfile=used.key,
             log_level="warning", timeout_graceful_shutdown=2, server_header=False, lifespan="off",
         ))
-        for address in in_network(config.host) if config.host != "127.0.0.1" else ["localhost"]:
+        for address in in_network(config.https_host) if config.https_host != "127.0.0.1" else ["localhost"]:
             print(f"With HTTPS: https://{address}:{config.https_port}", flush=True)
         if used.authority:
-            print(f"{'This is new. ' if used.new else ''}Each device has to trust it once: open http://{in_network(config.host)[0]}:{config.port}{CERTIFICATE} there, or Settings, HTTPS. Its SHA-256 fingerprint is\n{used.fingerprint}", flush=True)
+            from_ = f"http://{in_network(config.host)[0]}:{config.port}" if config.host != "127.0.0.1" or config.https_host == "127.0.0.1" else f"https://{in_network(config.https_host)[0]}:{config.https_port}"
+            print(f"{'This is new. ' if used.new else ''}Each device has to trust it once: open {from_}{CERTIFICATE} there{' and go past the warning' if from_.startswith('https') else ''}, or Settings, HTTPS. Its SHA-256 fingerprint is\n{used.fingerprint}", flush=True)
     elif config.host != "127.0.0.1":
         for address in in_network(config.host):
             print(f"In your network: http://{address}:{config.port}", flush=True)
         print("That is plain HTTP: whoever can listen in on this network can read passwords and chats. Use it only where you trust everyone, or through a VPN, or set CALHARNESS_HTTPS=1.", flush=True)
     if config.share_address:
-        print(f"Shared links alone, for your reverse proxy at {config.share_address}: http://{config.share_host}:{config.share_port}", flush=True)
+        print(f"Shared links alone, for your reverse proxy at {config.share_address}: http{'s' * config.share_use_https}://{config.share_host}:{config.share_port}", flush=True)
+        if config.share_use_https and not config.https_files:
+            print(f"The proxy has to trust {config.https_dir / 'authority.crt'}, or not check the certificate.", flush=True)
     server.open_url = url if open_browser else None
     if "--child" in sys.argv:
         def restart() -> None:

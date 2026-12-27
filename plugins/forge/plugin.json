@@ -42,14 +42,14 @@
         "title": {"type": "string", "description": "A few words"},
         "from": {"type": "string", "description": "Start from an image that is there, by its id such as #forge:red-car-1.1: takes its prompt, preset, size and seed. Use this in place of positive whenever the user wants an image again with a change, or more tries of it, so the prompt is not written again."},
         "sets": {"type": "array", "description": "For several images from this one prompt: one entry for each image, which only says what differs. What an entry does not say stays as at the top. {} is the prompt unchanged: include it only when the user wants that one too. For every combination of two things, write each combination as an entry. Without sets, one image is made.", "items": {"type": "object", "properties": {
-          "title": {"type": "string", "description": "A few words that say what differs"},
+          "title": {"type": "string", "description": "What differs, in a few words"},
           "replace": {"type": "object", "additionalProperties": {"type": "string"}, "description": "As at the top, for this image only"},
           "add": {"type": "string", "description": "Words to put at the end of the prompt"},
           "positive": {"type": "string", "description": "A whole prompt of its own, only when this image needs entirely different wording, such as for another type of model"},
           "size": {"type": "string", "description": "As at the top, for this image only. \"preset\" is the normal one."},
           "negative": {"type": "string"},
           "seed": {"type": "integer"},
-          "count": {"type": "integer", "description": "How many tries of this one. Default: 1"}
+          "count": {"type": "integer", "description": "How many tries"}
         }}},
         "replace": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Text in the prompt -> what stands there instead, everywhere it stands. Copy the text exactly as it is in the prompt, and keep it short. \"\" removes it, never \"no …\". For use with from."},
         "add": {"type": "string", "description": "Words to put at the end of the prompt. For use with from."},
@@ -63,19 +63,19 @@
     },
     {
       "name": "edit_image",
-      "description": "Change something in a picture that is already in this chat, and keep the rest of it, such as “Make the car blue” or “Take off her hat”. It works for pictures made here and for those the user attached. For a new picture, another scene or “Try again”, use generate_image. Changes add up: when the user asks for one change after another, each edit starts from the result of the one before, not from the first picture. If that result is still being made, call wait_for_picture with its id first. The picture it starts from stays as it is, and the changed one is added.",
+      "description": "Change something in a picture that is already in this chat, and keep the rest of it, such as “Make the car blue”. It works for pictures made here and for attached ones. For a new picture, another scene or “Try again”, use generate_image. Changes add up: each edit starts from the result of the one before, not from the first picture. If that is still being made, call wait_for_picture with its id first. The old picture stays, and the changed one is added.",
       "free": true,
       "parameters": {
         "type": "object",
         "required": ["pictures", "instruction", "title"],
         "properties": {
-          "pictures": {"type": "array", "items": {"type": "string"}, "description": "The picture to start from, one of these:\n- [\"latest\"]: the one made or attached last. Take this whenever the user goes on: after “Give her a scarf”, “Now make her jumper blue” is about the picture with the scarf.\n- [\"ask\"]: you are not sure which one is meant. The user picks it.\n- Its id, such as #img:2 for one the user attached or #forge:red-car-1.1 for one made here. The first number is the run, the last one the picture in it. An id always means the same picture.\nName more than one only to put them together: the first is image 1, the next is image 2."},
-          "instruction": {"type": "string", "description": "In plain sentences: exactly what changes and to what, then what stays. For example: Change the car's red paint to deep metallic blue. Keep the car model, wheels, background, lighting and camera angle unchanged. Name also what earlier edits added, such as her scarf, so that it stays."},
+          "pictures": {"type": "array", "items": {"type": "string"}, "description": "The picture to start from, one of these:\n- [\"latest\"]: the one made or attached last. Take this whenever the user goes on: after “Give her a scarf”, “Now make her jumper blue” is about the picture with the scarf.\n- [\"ask\"]: you are not sure which one is meant. The user picks it.\n- Its id, such as #img:2 for one the user attached or #forge:red-car-1.1 for one made here.\nName more than one only to put them together: the first is image 1, the next is image 2."},
+          "instruction": {"type": "string", "description": "In plain sentences: exactly what changes and to what, then what stays. For example: Change the car's red paint to deep metallic blue. Keep the car model, wheels, background, lighting and camera angle unchanged. Name also what earlier edits added, so that it stays."},
           "title": {"type": "string", "description": "A few words, such as Blue car"},
-          "sets": {"type": "array", "description": "For several edits in one call: one entry for each picture that should come out, which only says what differs, such as one car in three colours, or the same change to several pictures. What an entry does not say stays as at the top. {} is the edit unchanged. Each starts from the picture as it is now. Without sets, one edit is made.", "items": {"type": "object", "properties": {"title": {"type": "string", "description": "A few words that say what differs"}, "pictures": {"type": "array", "items": {"type": "string"}, "description": "Start from this picture in place of the one at the top. Its id."}, "replace": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Text copied exactly from the instruction -> what stands there instead"}, "instruction": {"type": "string", "description": "A whole instruction of its own, when the change is another one"}, "size": {"type": "string", "description": "As at the top, for this edit only"}, "count": {"type": "integer", "description": "How many tries of this one. Default: 1"}}}},
-          "count": {"type": "integer", "description": "How many tries of the same edit. Only when the user wants several. Default: 1"},
-          "size": {"type": "string", "description": "Only when the picture itself should get another shape or size. Without it, it keeps its shape. A ratio such as 3:2, or square, portrait, landscape, vertical, widescreen, ultrawide, super ultrawide, or exact such as 1280x720. Say in the instruction what fills the new space."},
-          "older": {"type": "boolean", "description": "true only when the user clearly wants to go back to an older version, such as “without the scarf after all” or “from the first one”. Default: false"}
+          "sets": {"type": "array", "description": "For several edits in one call, such as one car in three colours, or one change to several pictures: one entry for each picture that should come out. It only says what differs from the top, {} is no difference.", "items": {"type": "object", "properties": {"title": {"type": "string"}, "pictures": {"type": "array", "items": {"type": "string"}, "description": "Another picture to start from, by its id"}, "replace": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Text copied exactly from the instruction -> what stands there instead"}, "instruction": {"type": "string", "description": "A whole one of its own"}, "size": {"type": "string"}, "count": {"type": "integer"}}}},
+          "count": {"type": "integer", "description": "How many tries. Default: 1"},
+          "size": {"type": "string", "description": "Only when the picture itself should get another shape or size. Without it, it keeps its shape. A ratio such as 3:2, a shape such as portrait, or exact such as 1280x720. Say in the instruction what fills the new space."},
+          "older": {"type": "boolean", "description": "true only when the user clearly wants to go back to an older version, such as “without the scarf after all”. Default: false"}
         }
       }
     },

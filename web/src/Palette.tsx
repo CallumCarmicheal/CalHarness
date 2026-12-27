@@ -22,7 +22,7 @@ function settingsIn(root: HTMLElement): Setting[] {
 
 type Step = { title: string; list?: Command[]; ask?: Command["ask"] };
 
-/** One box to find and do anything, like in VS Code: Ctrl+P for everything, Ctrl+Shift+P for commands. The first character says what is searched. */
+/** One box to find and do anything, like in VS Code: Ctrl+P for everything, Ctrl+Space for commands. The first character says what is searched. */
 export function Palette({ start, commands, chats, selected, settings, chat, onChat, onSetting, onOpenChat, onError, onClose }: {
   start: string; commands: Command[]; chats: Chat[]; /** Text that was marked on the page, for commands that need one. */ selected: string;
   /** The settings, drawn once out of sight to read their names. */ settings: ReactNode;
@@ -81,7 +81,7 @@ export function Palette({ start, commands, chats, selected, settings, chat, onCh
     if (step?.ask) return [];
     if (step) return find(step.list!.map((c) => ({ ...c, quiet: false })), query, [], 400);
     if (mode === "?") {
-      return [{ name: "Type one of these first", items: (Object.keys(MODES) as Mode[]).filter((m) => m !== "?").map((m): Command => ({ id: `mode ${m}`, group: "", title: MODES[m], keys: m || "nothing", hint: m === ">" ? "Ctrl+Shift+P or F1" : m ? "" : "Ctrl+P" })) }];
+      return [{ name: "Type one of these first", items: (Object.keys(MODES) as Mode[]).filter((m) => m !== "?").map((m): Command => ({ id: `mode ${m}`, group: "", title: MODES[m], keys: m || "nothing", hint: m === ">" ? "Ctrl+Space or F1" : m ? "" : "Ctrl+P" })) }];
     }
     const found = find(forMode(all, mode), text, !mode || mode === ">" ? recent : [], !mode ? 7 : 200);
     const said = hits.flatMap((h) => h.messages.filter(() => h.chat_id !== chat?.id).slice(0, 3).map((m): Command => ({ id: `hit ${m.id}`, group: "In chats", title: m.snippet, hint: h.title, icon: "text", run: () => onOpenChat(h.chat_id, m.id) }))).slice(0, 40);

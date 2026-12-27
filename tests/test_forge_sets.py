@@ -191,3 +191,13 @@ def test_what_was_changed_together_belongs_to_its_own_picture():
         edit({"pictures": ["#img:1"]}, both)
     assert "#forge:p-1.1" in str(error.value) and "forge:p-2" not in str(error.value)
     assert len(edit({"pictures": ["#img:1"], "older": True}, both)[2]) == 1
+
+
+def test_the_tools_fit_where_the_context_is_small():
+    """A tenth of 32K. Above that the model only gets a list of their names, and has to look each up."""
+    import copy
+
+    from server.tools import size
+    presets = [{**ANIMA, "id": f"a{n}", "name": f"Anima: Realistic {n}", "edit": True} for n in range(4)] + [KLEIN, today.SDXL]
+    tools = plugin.tools(copy.deepcopy(today.MANIFEST["tools"]), today.settings(presets=presets))
+    assert size([{"type": "function", "function": {"name": f"plugin_forge__{t['name']}", "description": t["description"], "parameters": t["parameters"]}} for t in tools]) <= 32768 // 10
