@@ -1,3 +1,4 @@
+import { setNames } from "./modelNames";
 import { copyText } from "./clipboard";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentsDrop, AgentsView } from "./AgentsView";
@@ -26,6 +27,7 @@ import { PluginGroups, usualPlugins } from "./PluginsView";
 import { OwnTexts } from "./OwnTexts";
 import { onOwnTexts, type Wanted } from "./telling";
 import { SettingsDialog, type Place } from "./SettingsDialog";
+import type { Changes } from "./SettingsViews";
 import { SessionView } from "./SessionView";
 import { ContextMenus, type MenuItem } from "./ContextMenu";
 import { ModelsDialog } from "./ModelsDialog";
@@ -147,7 +149,7 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [allSettings, setAllSettings] = useState<Place | null>(null);
-  const [managing, setManaging] = useState(false);
+  const [managing, setManaging] = useState(false), mayLoad = me.admin || settings?.load_by === "everyone";
   const [retitling, setRetitling] = useState<Chat | null>(null);
   const [dialog, setDialog] = useState<"context" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -219,7 +221,7 @@ export function App() {
     window.addEventListener("restarted", told);
     return () => window.removeEventListener("restarted", told);
   }, []);
-  const loadStatus = useCallback(() => { api<Status>("GET", "/status").then((s) => { setSystemCurrency(s.currency ?? ""); setServer(s.server); setStatus(s); }, () => {}); }, []);
+  const loadStatus = useCallback(() => { api<Status>("GET", "/status").then((s) => { setSystemCurrency(s.currency ?? ""); setServer(s.server); setNames(s.names); setStatus(s); }, () => {}); }, []);
 
   const { state, online, visible } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); }, onLocked: () => shut(chatId!) });
   // A chat whose workspace was locked, by its own time or elsewhere. It opens again with the password.
@@ -601,7 +603,7 @@ export function App() {
   const allProps = settings && { usualModel, usual: pluginsThere,
     settings, models, look, onLook: changeLook, plugins, onPlugins: setPlugins, chatPlugins, onChatPlugins: setChatPlugins, chat: state?.chat ?? null, home, onMove: onPlace,
     onSaveChat: async (changes: Partial<Chat>) => { await api("PATCH", `/chats/${state!.chat.id}`, changes); },
-    onSave: async (changes: Partial<Settings>) => { setSettings(await api<Settings>("PATCH", "/settings", changes)); loadStatus(); },
+    onSave: async (changes: Changes) => { setSettings(await api<Settings>("PATCH", "/settings", changes)); loadStatus(); },
   };
   const rename = (chat: Chat, title: string) => void attempt(api("PATCH", `/chats/${chat.id}`, { title }).then(loadChats));
 
@@ -853,7 +855,7 @@ export function App() {
         { id: "sign-out", group, title: "Sign out", icon: "lock" as const, hint: me.name, words: "log out leave", quiet: true, run: () => void signOut().catch(fail) },
       ]),
       { id: "workspace-settings", group, title: "Mounts and settings of the workspace", icon: "disk", words: "folder project directory files access read write execute", quiet: true, run: bare(() => setPlacing("settings")) },
-      { id: "models", group, title: "Load or unload models", icon: "box", words: "lm studio strata vram context length", run: () => setManaging(true) },
+      ...(mayLoad ? [{ id: "models", group, title: "Load or unload models", icon: "box" as const, words: "lm studio strata vram context length", run: () => setManaging(true) }] : []),
       ...(me.admin ? [{ id: "restart", group, title: "Restart CalHarness…", icon: "retry" as const, words: "reload server reboot update", quiet: true, run: bare(askRestart) }] : []),
       { id: "settings", group, title: "Settings", icon: "gear", run: () => openSettings() },
       ...(plugins?.plugins.some((p) => p.ready && p.overview) ? [{ id: "made", group, title: "What was generated", icon: "picture" as const, words: "images pictures forge overview progress", run: show("made") }] : []),
@@ -920,7 +922,7 @@ export function App() {
           onKeep={(c) => void keepChat(c.id)} onDelete={removeChat} />
       )}
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
-      {cover === "admin" && me.admin ? <div className="stage"><AdminPage settings={settings} onSettings={(changes) => attempt(api<Settings>("PATCH", "/settings", changes).then(setSettings))} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "workspaces" ? <div className="stage"><WorkspaceHome workspaces={workspaces} chats={chats} current={workspace?.id} onChoose={goToWorkspace} onOpen={(id) => void openHit(id)} onNew={places.make}
+      {cover === "admin" && me.admin ? <div className="stage"><AdminPage onChanged={() => { loadStatus(); api<Settings>("GET", "/settings").then(setSettings, () => {}); }} settings={settings} onSettings={(changes) => attempt(api<Settings>("PATCH", "/settings", changes).then(setSettings))} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "workspaces" ? <div className="stage"><WorkspaceHome workspaces={workspaces} chats={chats} current={workspace?.id} onChoose={goToWorkspace} onOpen={(id) => void openHit(id)} onNew={places.make}
         onSettings={(id) => { goToWorkspace(id); setPlacing("settings"); }} onShare={(w) => places.share("workspace", w.id, w.name)} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "monitor" ? <div className="stage"><MonitorPage settings={settings} onPrice={() => openSettings("Monitor\nElectricity price per kWh")} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
           <header className="topbar">
             {!sidebarOpen && (
@@ -996,7 +998,7 @@ export function App() {
             {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
             {!mayWrite || (!chatId && workspace?.locked) ? <p className="no-writing">{workspace?.locked ? "" : chatId ? "You can read this chat, but not write in it." : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}</p> : <Composer commands={commands} onPalette={openPalette} onChatText={importChat} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={`${guard ?? ""} ${chatId ?? "new"}`} guard={guard} passing={state ? !!state.chat.temporary : temporary} chatId={chatId} running={running} made={madeHere.all} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
               sendKey={look.sendKey} size={sizeNow} blind={activeModel?.vision === false}>
-              {mayChange && <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus} onManage={() => setManaging(true)}
+              {mayChange && <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus} onManage={mayLoad ? () => setManaging(true) : undefined}
                 onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />}
               {mayChange && me.computer && <AccessButton workspace={workspace} chat={state?.chat ?? null} place={state ? state.chat : newPlace} home={(state ? state.chat.mount_id : newPlace?.mount_id) ?? null} chosen={newAccess} onSettings={() => { const at = state ? state.chat : newPlace, id = at?.folder_id ?? at?.mount_id; setPlacing(id ? { properties: id } : "settings"); }}
                 onChange={(mount, access) => (chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { access: { [mount]: access } })) : setNewAccess((old) => ({ ...old, [mount]: access })))} />}

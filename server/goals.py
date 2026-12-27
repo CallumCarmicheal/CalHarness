@@ -324,7 +324,7 @@ class Goals:
 
     async def _check(self, goal: dict[str, Any], claim: dict[str, Any] | None, settings: dict[str, Any], path: list[dict[str, Any]], model: str) -> tuple[str, str]:
         case = {"goal": goal["text"], "claim": f"{claim['claim']}: {claim['evidence']}" if claim else "none, it only stopped writing", "work": work_of(path, goal["id"])}
-        model = settings["goal_model"] or model
+        model = self.agent.llm.if_on(settings["goal_model"]) or model
         info = await self.agent.model(settings, model)
         # A claim is rare and ends the work, so it is thought through. A look after every turn has to be quick.
         limits = {"max_tokens": 400, "reasoning_effort": "none"} if not claim and info.get("can_skip_thinking") else {"max_tokens": 8000}

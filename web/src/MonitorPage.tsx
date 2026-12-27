@@ -1,3 +1,4 @@
+import { useNames } from "./modelNames";
 import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { setServer, useServer } from "./server";
 import { save } from "./dataMenu";
@@ -314,6 +315,7 @@ const STATUS: Record<RequestRow["status"], string> = { done: "Done", stopped: "S
 const or = <T,>(value: T | null, show: (v: T) => ReactNode) => (value === null ? <span className="none">–</span> : show(value));
 
 function Requests({ rows: every, detailed, log, price, others, onOthers }: { price: Price; others: boolean; onOthers: (on: boolean) => void; rows: RequestRow[]; detailed: boolean; log: boolean }) {
+  const called = useNames();
   const server = useServer();
   const [all, setAll] = useState(false);
   const measured = every.some((r) => r.wh != null);
@@ -343,7 +345,7 @@ function Requests({ rows: every, detailed, log, price, others, onOthers }: { pri
               {detailed && <td>{r.drafted ? `${n((r.accepted! / r.drafted) * 100)}%` : <span className="none">–</span>}</td>}
               <td>{or(r.seconds, duration)}</td>
               {measured && <td title={r.wh != null ? kwh(r.wh) : undefined}>{or(r.wh ?? null, (wh) => (price.perKwh ? money((wh / 1000) * price.perKwh, price.currency) : kwh(wh)))}</td>}
-              {detailed && <td className="model">{r.model || <span className="none">–</span>}</td>}
+              {detailed && <td className="model" title={r.model}>{called(r.model) || <span className="none">–</span>}</td>}
             </tr>
           ))}</tbody>
         </table></div>

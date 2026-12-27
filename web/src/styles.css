@@ -1786,6 +1786,30 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .admin-totals > div { padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
 .admin-totals dt { color: var(--muted); font-size: var(--small); }
 .admin-totals dd { margin: 2px 0 0; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.admin > .inner > .admin-card { margin-bottom: 0; }
+.admin-card > :is(.admin-rows, .admin-kinds, .field, input) { width: 100%; }
+.admin-card > .field > select { max-width: 320px; }
+.admin-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.admin-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto 180px; align-items: center; gap: 6px 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.admin-rows li > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.admin-rows b { font-weight: 500; }
+.admin-rows small, .admin-settings summary small { color: var(--muted); font-size: var(--small); }
+.admin-rows.models { max-height: 460px; overflow-y: auto; padding-right: 10px; }
+.admin-rows.models li { grid-template-columns: minmax(0, 1fr) minmax(0, 260px) auto; }
+.admin-rows.models li.off > span { opacity: 0.5; }
+.admin-settings { border-top: 1px solid var(--line); }
+.admin-settings summary { display: flex; align-items: center; gap: 8px; padding: 10px 0; cursor: pointer; list-style: none; }
+.admin-settings summary::-webkit-details-marker { display: none; }
+.admin-settings summary small { margin-left: auto; }
+.admin-settings:not([open]) summary > svg { transform: rotate(-90deg); }
+.admin-settings .admin-rows { padding-left: 21px; }
+.own.fixed { min-width: 0; margin: 0; padding: 0; border: 0; }
+.own.fixed > :not(.level) { opacity: 0.6; }
+.own.fixed .level svg { margin-right: 6px; vertical-align: -1px; }
+@media (max-width: 700px) {
+  .admin-rows li, .admin-rows.models li { grid-template-columns: minmax(0, 1fr) auto; }
+  .admin-rows li > :first-child { grid-column: 1 / -1; }
+}
 .admin-users { display: grid; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); list-style: none; overflow: hidden; }
 .admin-users li + li { border-top: 1px solid var(--line); }
 .admin-users li.hint { padding: 14px 16px; }

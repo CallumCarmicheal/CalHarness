@@ -227,7 +227,7 @@ def test_the_menu_of_the_first_user(page, client):
 
 def test_two_users_at_once(page, browser, client):  # noqa: F811
     """Two browsers, one server: nothing of one shows in the other."""
-    client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
+    client.call("PATCH", "/api/admin/settings", {"default_model": "fake-good"})
     bob = visitor(client, "Bob")
     there = browser.new_context(viewport={"width": 1400, "height": 900})
     try:

@@ -358,7 +358,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("POST", "/api/session/ticket"): "open",  # Only with the ticket of the start.
     ("POST", "/api/session"): "open", ("DELETE", "/api/session"): "user", ("POST", "/api/session/park"): "user", ("POST", "/api/session/resume"): "open",  # Only with the cookie of that user.
     ("GET", "/api/sessions"): "user", ("DELETE", "/api/sessions/{id}"): "user",
-    ("GET", "/api/admin"): "admin", ("DELETE", "/api/users/{id}/sessions/{session}"): "admin", ("POST", "/api/users/{id}/look"): "admin", ("DELETE", "/api/session/look"): "looking",  # The one thing to do while looking as somebody else.
+    ("GET", "/api/admin"): "admin", ("GET", "/api/admin/settings"): "admin", ("PATCH", "/api/admin/settings"): "admin", ("DELETE", "/api/users/{id}/sessions/{session}"): "admin", ("POST", "/api/users/{id}/look"): "admin", ("DELETE", "/api/session/look"): "looking",  # The one thing to do while looking as somebody else.
     ("GET", "/api/users"): "user", ("POST", "/api/users"): "admin", ("PATCH", "/api/users/{id}"): "user", ("DELETE", "/api/users/{id}"): "admin",
     ("GET", "/api/shares/{kind}/{id}"): ("", OWN), ("PUT", "/api/shares/{kind}/{id}"): ("", OWN),
     ("GET", "/view/{chat}/{message}/{block}"): "open", ("GET", "/s/{token}"): "open", ("GET", "/calharness.crt"): "open", ("GET", "/api/https"): "user", ("GET", "/api/s/{token}"): "open", ("POST", "/api/s/{token}"): "open",  # What the link needs is asked in links.py.
@@ -368,7 +368,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("POST", f"{_C}/copy.{{kind}}"): ("chat", READ),
     ("POST", f"{_C}/memories"): ("chat", INTERACT), ("PATCH", f"{_C}/memories/{{number}}"): ("chat", INTERACT), ("DELETE", f"{_C}/memories/{{number}}"): ("chat", INTERACT),
     ("GET", "/api/status"): "user", ("GET", "/api/variables"): "user", ("GET", "/api/about"): "user", ("POST", "/api/restart"): "admin", ("GET", "/api/unfinished"): "user", ("POST", "/api/unfinished"): "computer",
-    ("POST", "/api/models/load"): "admin", ("POST", "/api/models/unload"): "admin",
+    ("POST", "/api/models/load"): "user", ("POST", "/api/models/unload"): "user",  # See Models._may.
     ("GET", "/api/settings"): "user", ("PATCH", "/api/settings"): "user", ("POST", "/api/judge/try"): "admin",
     ("GET", "/api/workspaces"): "user", ("POST", "/api/workspaces"): "user", ("PATCH", _W): ("workspace", FULL), ("DELETE", _W): ("workspace", OWN),
     ("PUT", f"{_W}/password"): ("workspace", OWN), ("PUT", f"{_W}/relock"): ("workspace", OWN), ("PUT", f"{_W}/autolock"): ("workspace", OWN), ("POST", "/api/session/here"): "user",
@@ -468,7 +468,7 @@ def remove(c: Conn, id: str, to: str = FIRST) -> None:
     _keeps_admin(c, id)
     library.give_up(c, id, c.execute("SELECT id FROM workspaces WHERE user_id = ? ORDER BY position, created_at", (id,)).fetchone()["id"])
     c.execute("UPDATE workspaces SET user_id = ?, password = NULL, name = name || ' (' || ? || ')' WHERE user_id = ?", (to, user["name"], id))
-    for table, column in (("shares", "user_id"), ("sessions", "user_id"), ("links", "user_id"), ("looks", "user_id"), ("users", "id")):
+    for table, column in (("shares", "user_id"), ("sessions", "user_id"), ("links", "user_id"), ("looks", "user_id"), ("user_settings", "user_id"), ("users", "id")):
         c.execute(f"DELETE FROM {table} WHERE {column} = ?", (id,))
     c.execute("DELETE FROM shares WHERE user_id = ? AND kind = 'workspace' AND target IN (SELECT id FROM workspaces WHERE user_id = ?)", (to, to))
 
@@ -574,7 +574,7 @@ class Users:
     async def new_here(self) -> bool:
         """Nothing was set or written yet, so the page starts with the welcome."""
         if self.fresh:
-            self.fresh = await self.db.run(lambda c: not c.execute("SELECT 1 FROM settings WHERE key NOT IN ('library_filled', 'library_made', 'library_facts', 'library_described', 'cut_off_marked') AND key NOT LIKE 'server_known:%' UNION ALL SELECT 1 FROM chats LIMIT 1").fetchone())
+            self.fresh = await self.db.run(lambda c: not c.execute("SELECT 1 FROM settings WHERE key NOT IN ('library_filled', 'library_made', 'library_facts', 'library_described', 'cut_off_marked') AND key NOT LIKE 'server_known:%' UNION ALL SELECT 1 FROM user_settings UNION ALL SELECT 1 FROM chats LIMIT 1").fetchone())
         return self.fresh
 
     @property

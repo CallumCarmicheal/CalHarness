@@ -143,7 +143,7 @@ class LibraryTools:
         return False
 
     def _about_shared(self, c, call: Call) -> Ask | None:
-        way = store.get_settings(c)["library_shared"]
+        way = store.get_settings(c, library.owner_of(c, c.shelf))["library_shared"]
         if way == "never" or not self._touches_shared(c, call.args):
             return None
         shut = c.execute("SELECT 1 FROM workspaces WHERE id = ? AND password IS NOT NULL", (c.shelf,)).fetchone()
@@ -287,7 +287,7 @@ class LibraryTools:
 
     def _write(self, c, call: Call) -> ToolResult:
         args, tool = call.args, call.tool
-        if store.get_settings(c)["library_shared"] == "never" and self._touches_shared(c, args):
+        if store.get_settings(c, library.owner_of(c, c.shelf))["library_shared"] == "never" and self._touches_shared(c, args):
             raise ToolError(f"The user does not let you change {library.ROOT}. Use another folder of the Library.")
 
         def done(item: dict[str, Any], what: str) -> ToolResult:

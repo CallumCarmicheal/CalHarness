@@ -115,6 +115,11 @@ def _off(value: Any) -> str | None:
     return json.dumps(paths, ensure_ascii=False) if paths else None
 
 
+def _fixed(c: Conn, who: users.Who, body: dict[str, Any]) -> None:
+    if body.get("system_prompt") is not None:
+        store.may_set(c, who.id, ["system_prompt"])
+
+
 def _defaults(value: Any) -> str | None:
     """The model and the presets for its chats. Which settings of a plugin count is decided where they are read, in `Plugins.values`."""
     name = lambda v: isinstance(v, str) and len(v) <= 500  # noqa: E731
@@ -463,6 +468,7 @@ class WorkspacesApi:
                 users.Access(c, who).need("workspace", _get(c, "folders", id)["workspace_id"], users.OWN)
             if "parent_id" in body or "mount_id" in body:
                 may_put(c, who, {"workspace_id": _get(c, "folders", id)["workspace_id"], "mount_id": body.get("mount_id"), "folder_id": body.get("parent_id")})
+            _fixed(c, who, body)
             change_folder(c, id, body)
 
         await self.db.run(work)
@@ -498,7 +504,13 @@ class WorkspacesApi:
 
     def _change(self, work):
         async def handle(request: Request) -> Response:
-            await self.db.run(work, request.path_params["id"], await self.body_of(request))
+            body, who = await self.body_of(request), users.current()
+
+            def one(c):
+                _fixed(c, who, body)
+                work(c, request.path_params["id"], body)
+
+            await self.db.run(one)
             return await self._all()
         return handle
 
@@ -508,6 +520,7 @@ class WorkspacesApi:
         def work(c):
             if {"shared_library", "knowledge_off"} & body.keys():  # Of the Library, which only its owner has.
                 users.Access(c, who).need("workspace", id, users.OWN)
+            _fixed(c, who, body)
             change(c, id, body)
 
         await self.db.run(work)

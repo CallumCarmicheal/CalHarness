@@ -4,6 +4,7 @@ import { Input } from "./fields";
 import { Icon } from "./icons";
 import type { Person, Settings } from "./types";
 import { Confirm, Dialog, Field, IconButton, Switch, type ConfirmRequest } from "./ui";
+import { AdminSettings } from "./AdminSettings";
 import { AccountDialog, Avatar, day, PasswordDialog, takeWanted, useMe, type Look } from "./Users";
 
 type User = Person & {
@@ -22,7 +23,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString(
 const ago = (at: number | null) => (!at ? "Never" : Date.now() - at < 3_600_000 ? "Just now" : day(at));
 
 /** The users of CalHarness, for those who run it. Nothing of what they write is shown here. */
-export function AdminPage({ settings, onSettings, onChats }: { settings: Settings | null; onSettings: (changes: Partial<Settings>) => void; /** Shows the hidden chat list. */ onChats?: () => void; }) {
+export function AdminPage({ onChanged, settings, onSettings, onChats }: { /** Something that everyone has was changed. */ onChanged: () => void; settings: Settings | null; onSettings: (changes: Partial<Settings>) => void; /** Shows the hidden chat list. */ onChats?: () => void; }) {
   const me = useMe();
   const [all, setAll] = useState<Overview | null>(null), [problem, setProblem] = useState("");
   const [open, setOpen] = useState<string | null>(null), [find, setFind] = useState("");
@@ -81,6 +82,7 @@ export function AdminPage({ settings, onSettings, onChats }: { settings: Setting
           {settings && <Card title="Settings for all users">
             <Switch label="Tell users about Proxy as" checked={settings.show_looks} hint="They see under “Your account” when an administrator looked at CalHarness as them, also for earlier times. The record here is always kept." onChange={(show_looks) => onSettings({ show_looks })} />
           </Card>}
+          <AdminSettings onChanged={onChanged} />
         </>}
       </div>
       {adding && <AccountDialog title="Add a user" action="Add" other onSave={(body) => after(api("POST", "/users", body))} onClose={() => setAdding(false)} />}

@@ -39,6 +39,7 @@ def _visual() -> list[Guide]:
 
 
 def visual(settings: dict[str, Any], chat: dict[str, Any]) -> list[Guide]:
+    chat = store.as_allowed(chat, settings)
     off = (chat.get("ui_mode") or settings["ui_mode"]) == "off" or settings["openui_prompt"] != "compact"
     return [] if off else _visual()
 

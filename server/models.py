@@ -10,7 +10,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import store
+from . import store, users
 from .agent import Agent, Busy
 from .providers import LOAD
 
@@ -43,6 +43,11 @@ class Models:
     def routes(self) -> list[Route]:
         return [Route("/api/models/load", self.load, methods=["POST"]), Route("/api/models/unload", self.unload, methods=["POST"])]
 
+    def _may(self, settings: dict[str, Any]) -> None:
+        """It takes memory from everyone."""
+        if not users.current().admin and settings["load_by"] != "everyone":
+            raise users.Forbidden("Only administrators can load and unload models here.")
+
     def _idle(self) -> None:
         if self.loading:
             raise Busy(f"{self.loading['name']} is still being loaded.")
@@ -53,12 +58,13 @@ class Models:
         """`unload` names what has to go first, to make room."""
         body = await self.body_of(request)
         settings = await self.db.run(store.get_settings)
-        known = {m["key"]: m for m in await self.agent.list_models(settings) if m.get("key")}
+        self._may(settings)
+        known = {m["key"]: m for m in await self.agent.list_models(settings, every=True) if m.get("key")}
         llm = self.agent.llm
         if not llm.can(LOAD):
             raise store.Invalid(f"Models cannot be loaded from here in {llm.name}.")
         key, chosen, first = body.get("model"), options(body.get("options") or {}, llm.provider.load_options), body.get("unload") or []
-        if key not in known:
+        if key not in known or known[key]["off"]:
             raise store.NotFound("There is no such model")
         there = {i["id"] for m in known.values() for i in m.get("instances") or []}
         if not isinstance(first, list) or not all(isinstance(i, str) for i in first):
@@ -85,7 +91,8 @@ class Models:
     async def unload(self, request: Request) -> Response:
         instance = (await self.body_of(request)).get("id")
         settings = await self.db.run(store.get_settings)
-        if not any(i["id"] == instance for m in await self.agent.list_models(settings) for i in m.get("instances") or []):
+        self._may(settings)
+        if not any(i["id"] == instance for m in await self.agent.list_models(settings, every=True) for i in m.get("instances") or []):
             raise store.NotFound("This model is not loaded any more")
         self._idle()
         await self.agent.llm.unload(settings["lmstudio_url"], instance)

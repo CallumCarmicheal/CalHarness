@@ -7,10 +7,11 @@ import os
 import sqlite3
 import time
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
 from . import project, prompt, tags
-from .config import CHAT_LEVEL, DEFAULT_SETTINGS
+from .config import CHAT_LEVEL, DEFAULT_SETTINGS, USER_LEVEL
 
 Conn = sqlite3.Connection
 CHAT_FIELDS = {"title", "system_prompt", "model", "ui_mode", "sampling", "pinned", "servers", "overrides"}
@@ -23,6 +24,10 @@ class NotFound(Exception):
 
 class Invalid(Exception):
     pass
+
+
+class Fixed(Invalid):
+    """An administrator keeps this setting for everyone."""
 
 
 def now() -> int:
@@ -39,9 +44,49 @@ def _dump(value: Any) -> str:
 
 # --- settings -------------------------------------------------------------
 
-def get_settings(c: Conn) -> dict[str, Any]:
+def get_settings(c: Conn, user: str | None = None) -> dict[str, Any]:
+    """Of the server, or as they are for this user."""
     stored = {r["key"]: json.loads(r["value"]) for r in c.execute("SELECT key, value FROM settings")}
-    return {k: stored.get(k, v) for k, v in DEFAULT_SETTINGS.items()}
+    settings = {k: stored.get(k, v) for k, v in DEFAULT_SETTINGS.items()}
+    if user:
+        fixed = fixed_for(c, user, settings)
+        settings |= {k: v for k, v in own_settings(c, user).items() if k in USER_LEVEL and k not in fixed}
+    return settings
+
+
+def own_settings(c: Conn, user: str) -> dict[str, Any]:
+    return {r["key"]: json.loads(r["value"]) for r in c.execute("SELECT key, value FROM user_settings WHERE user_id = ?", (user,))}
+
+
+def fixed_for(c: Conn, user: str, settings: dict[str, Any] | None = None) -> dict[str, str]:
+    """The settings an administrator keeps for this user: whether they "see" them, or not ("hidden")."""
+    row = c.execute("SELECT admin FROM users WHERE id = ?", (user,)).fetchone()
+    access = settings["setting_access"] if settings else get_value(c, "setting_access", {})
+    return {} if row and row["admin"] else {k: v for k, v in access.items() if k in USER_LEVEL}
+
+
+def owner_of_chat(c: Conn, chat: dict[str, Any]) -> str:
+    row = c.execute("SELECT user_id FROM workspaces WHERE id = ?", (chat["workspace_id"],)).fetchone()
+    return row["user_id"] if row else ""
+
+
+def may_set(c: Conn, user: str, keys: Iterable[str]) -> None:
+    """For what counts in a chat or a place, and is a setting of the user as well."""
+    if fixed := sorted(set(keys) & fixed_for(c, user).keys()):
+        raise Fixed(f"An administrator set this for everyone: {', '.join(fixed)}")
+
+
+def set_own(c: Conn, user: str, values: dict[str, Any]) -> None:
+    """None goes back to what counts for everyone."""
+    for key, value in values.items():
+        if key not in USER_LEVEL:
+            raise Invalid(f"Unknown setting: {key}")
+        if value is None:
+            c.execute("DELETE FROM user_settings WHERE user_id = ? AND key = ?", (user, key))
+            continue
+        if type(value) is not type(DEFAULT_SETTINGS[key]):
+            raise Invalid(f"Wrong type for setting: {key}")
+        c.execute("INSERT OR REPLACE INTO user_settings(user_id, key, value) VALUES (?, ?, ?)", (user, key, json.dumps(value, ensure_ascii=False)))
 
 
 def folders_above(c: Conn, id: str | None) -> list[dict[str, Any]]:
@@ -54,18 +99,25 @@ def folders_above(c: Conn, id: str | None) -> list[dict[str, Any]]:
 
 
 def settings_for(c: Conn, chat_id: str) -> dict[str, Any]:
-    """The settings as they count in one chat."""
+    """The settings as they count in one chat: those of the user whose workspace it is in, whoever writes. `fixed`: what a chat cannot do its own way."""
     chat = get_chat(c, chat_id)
-    settings = get_settings(c)
+    owner = owner_of_chat(c, chat)
+    settings = get_settings(c, owner)
+    fixed = fixed_for(c, owner, settings)
     mount, workspace = (c.execute(f"SELECT system_prompt FROM {table} WHERE id = ?", (id,)).fetchall() for table, id in (("mounts", chat["mount_id"]), ("workspaces", chat["workspace_id"])))
     for place in (*folders_above(c, chat["folder_id"]), *mount, *workspace):  # The nearest one that has a prompt.
-        if place["system_prompt"] is not None:
+        if place["system_prompt"] is not None and "system_prompt" not in fixed:
             settings["system_prompt"] = place["system_prompt"]
             break
     if chat["usual"].get("model"):
         settings["default_model"] = chat["usual"]["model"]
-    settings = {**settings, **{k: v for k, v in chat["overrides"].items() if k in CHAT_LEVEL}}
-    return {**settings, "sampling": {**settings["sampling"], **chat["sampling"]}}
+    settings = {**settings, **{k: v for k, v in chat["overrides"].items() if k in CHAT_LEVEL and k not in fixed}}
+    return {**settings, "sampling": {**settings["sampling"], **({} if "sampling" in fixed else chat["sampling"])}, "fixed": fixed}
+
+
+def as_allowed(chat: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    """The chat without what it cannot do its own way."""
+    return {**chat, **{k: None for k in ("system_prompt", "ui_mode") if k in settings.get("fixed", {})}}
 
 
 def set_settings(c: Conn, values: dict[str, Any]) -> dict[str, Any]:

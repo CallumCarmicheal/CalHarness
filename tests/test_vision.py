@@ -171,8 +171,8 @@ def test_not_offered_to_a_model_that_cannot_see(seeing, requests, monkeypatch):
     llm = seeing.served.app.state.api.llm
     real = llm.models
 
-    async def blind(url):
-        return [{**m, "vision": False} for m in await real(url)]
+    async def blind(url, **more):
+        return [{**m, "vision": False} for m in await real(url, **more)]
 
     monkeypatch.setattr(llm, "models", blind)
     seeing.call("GET", "/api/status")

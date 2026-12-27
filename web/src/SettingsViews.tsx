@@ -11,10 +11,16 @@ import { ChatServers } from "./ChatServers";
 import { PluginGroups, pluginSection } from "./PluginsView";
 import type { Chat, Model, PluginList, Sampling, Server, ServerList, Settings } from "./types";
 import { ownCurrency } from "./money";
+import { NOT_IN_CHATS, sectionOf, type AppKey, type ChatKey } from "./settingKeys";
+import { useNames } from "./modelNames";
+import { useMe } from "./Users";
+import { Icon } from "./icons";
 import { Field, Group, Switch } from "./ui";
 
 const UI_MODES: Record<string, string> = { auto: "Auto", always: "Always", off: "Off" };
 
+/** Null goes back to what counts for everyone. */
+export type Changes = { [K in keyof Settings]?: Settings[K] | null };
 /** Whose settings are shown: those for every chat, or those of the open chat. */
 export type Level = {
   settings: Settings;
@@ -28,13 +34,12 @@ export type Level = {
   side?: "general" | "defaults";
   /** The model its workspace gives the chat. */
   usualModel?: { value: string; from: string } | null;
-  onSave: (changes: Partial<Settings>) => void;
+  onSave: (changes: Changes) => void;
   onSaveChat: (changes: Partial<Chat>) => void;
 };
 
 /** These are older than the other settings of a chat, and have their own place in it. */
 const COLUMNS = { system_prompt: "system_prompt", ui_mode: "ui_mode", default_model: "model", sampling: "sampling" } as const;
-type ChatKey = keyof typeof COLUMNS | "openui_prompt" | "live_html" | "turn_context" | "send_thoughts" | "continue_mode" | "suggestions" | "summaries" | "summary_model" | "summary_tokens" | "summary_min" | "compact" | "compact_at" | "max_steps" | "tool_timeout" | "tool_result_limit" | "attach_limit" | "answer_limit" | "approval" | "undo_files" | "project_notes" | "goal_turns" | "goal_minutes" | "goal_check" | "goal_model";
 const isColumn = (key: ChatKey): key is keyof typeof COLUMNS => key in COLUMNS;
 
 /** What a chat sets for itself, or undefined where it follows the general setting. */
@@ -49,20 +54,10 @@ const chatChange = (key: ChatKey, value: unknown): Partial<Chat> =>
 
 const THOUGHTS = { all: "All", reply: "Within one reply", none: "None" };
 
-/** In which section each of them is. A new one does not compile without its place. */
-const SECTION_OF: Record<ChatKey, string> = {
-  default_model: "Model and prompt", system_prompt: "Model and prompt", turn_context: "Model and prompt", project_notes: "Model and prompt",
-  sampling: "Sampling", send_thoughts: "Long chats", compact: "Long chats", compact_at: "Long chats", attach_limit: "Long chats",
-  ui_mode: "Visual replies", openui_prompt: "Visual replies", live_html: "Visual replies", suggestions: "After a reply", continue_mode: "After a reply",
-  summaries: "Thinking and tool calls", summary_model: "Thinking and tool calls", summary_min: "Thinking and tool calls", summary_tokens: "Thinking and tool calls",
-  approval: "Approval of tool calls", answer_limit: "When it needs you", undo_files: "Files", max_steps: "Limits", tool_timeout: "Limits", tool_result_limit: "Limits",
-  goal_turns: "Goals", goal_minutes: "Goals", goal_check: "Goals", goal_model: "Goals",
-};
-
 /** How many things the open chat does its own way, by the section they are in. */
 export function ownSections(chat: Chat, plugins: PluginList | null): Map<string, number> {
   const found = new Map<string, number>(), add = (section: string, n = 1) => { if (n) found.set(section, (found.get(section) ?? 0) + n); };
-  for (const key of Object.keys(SECTION_OF) as ChatKey[]) if (ownValue(chat, key) !== undefined) add(SECTION_OF[key]);
+  for (const [key, section] of sectionOf) if (!(NOT_IN_CHATS as readonly string[]).includes(key) && ownValue(chat, key as ChatKey) !== undefined) add(section);
   if (chat.servers || chat.overrides.tool_policy) add("Tools");
   if (chat.overrides.knowledge_off?.length) add("Tools");
   // A plugin that is off shows no settings, so they do not count either.
@@ -75,6 +70,29 @@ export function ownSections(chat: Chat, plugins: PluginList | null): Map<string,
 
 const plain = (value: unknown) => (typeof value === "boolean" ? (value ? "On" : "Off") : String(value));
 
+/** What an administrator keeps for everyone: it can be read and not changed. */
+const Kept = ({ children }: { children: ReactNode }) => (
+  <fieldset className="own fixed" disabled>
+    {children}
+    <p className="level"><Icon name="lock" size={12} />An administrator set this for everyone.</p>
+  </fieldset>
+);
+
+/** The way back to what counts for everyone, for a user who has something else. */
+function Everyone<K extends ChatKey | AppKey>({ of: key, settings, show, onSave }: { of: K; settings: Settings; show: (value: Settings[K]) => string; onSave: Level["onSave"] }) {
+  const usual = settings.usual[key] as Settings[K] | undefined;
+  return usual === undefined ? null : (
+    <p className="level">For everyone: <b>{show(usual)}</b><button type="button" className="link" onClick={() => onSave({ [key]: null })}>Use that</button></p>
+  );
+}
+
+/** A setting of the user that no chat has for itself. */
+function Mine<K extends AppKey>({ of: key, settings, onSave, show = plain, children }: { of: K; settings: Settings; onSave: Level["onSave"]; show?: (value: Settings[K]) => string; children: ReactNode }) {
+  const how = settings.fixed[key];
+  if (how) return how === "hidden" ? null : <Kept>{children}</Kept>;
+  return <div className="own">{children}<Everyone of={key} settings={settings} show={show} onSave={onSave} /></div>;
+}
+
 /** A setting that a chat may change. Shows which level counts, and the way back. */
 function PerChat<K extends ChatKey>({ of: key, level, show = plain, children }: {
   of: K; level: Level; show?: (value: Settings[K]) => string; children: (value: Settings[K], set: (value: Settings[K]) => void) => ReactNode;
@@ -84,7 +102,9 @@ function PerChat<K extends ChatKey>({ of: key, level, show = plain, children }: 
   const changed = own !== undefined, home = !here ? null : key === "system_prompt" ? level.home : key === "default_model" ? level.usualModel ?? null : null;
   const usual = (home ? home.value : settings[key]) as Settings[K];
   const set = (value: Settings[K]) => (here ? level.onSaveChat(chatChange(key, value)) : level.onSave({ [key]: value }));
-  if (level.side === "general") return null;
+  const how = settings.fixed[key];
+  if (level.side === "general" || how === "hidden") return null;
+  if (how) return <Kept>{children(settings[key], () => {})}</Kept>;
   return (
     <div className={`own ${here ? "here" : level.side ? "defaults" : "general"} ${changed ? "changed" : ""}`}>
       {children(here && changed ? own : usual, set)}
@@ -95,6 +115,7 @@ function PerChat<K extends ChatKey>({ of: key, level, show = plain, children }: 
           <button type="button" className="link" onClick={() => level.onSaveChat(chatChange(key, null))}>{here ? (home ? `Use that of “${home.from}”` : "Use the default") : "Remove it there"}</button>
         </p>
       )}
+      {!here && <Everyone of={key} settings={settings} show={show} onSave={level.onSave} />}
     </div>
   );
 }
@@ -124,6 +145,7 @@ function JudgeSettings({ settings, models, onSave }: { settings: Settings; model
 }
 
 const CONTINUE: Record<string, string> = { auto: "Auto", prefill: "Prefill only", instruction: "Instruction only" };
+const SHARED: Record<string, string> = { ask: "Asks before it changes something", allow: "May change it", never: "Only reads" };
 const SIZES: Record<string, string> = { compact: "Compact", full: "Full" };
 /** The server checks the same ranges. `rest` is where the bar stands while nothing is set. */
 const SAMPLING: { key: string; label: string; range: NumberRange; bar?: boolean; rest?: number }[] = [
@@ -138,7 +160,7 @@ const samplingText = (s: Sampling) => SAMPLING.filter(({ key }) => s[key] !== un
 const Options = ({ of }: { of: Record<string, string> }) => Object.entries(of).map(([id, name]) => <option key={id} value={id}>{name}</option>);
 
 /** How much is kept to undo changes of files. */
-function Kept({ settings, onSave }: { settings: Settings; onSave: (changes: Partial<Settings>) => void }) {
+function UndoSpace({ settings, onSave }: { settings: Settings; onSave: (changes: Partial<Settings>) => void }) {
   const [used, setUsed] = useState<{ changes: number; bytes: number } | null>(null);
   useEffect(() => { api<typeof used>("GET", "/file-changes").then(setUsed, () => {}); }, [settings.undo_mb]);
   if (!settings.undo_files && !used?.changes) return null;
@@ -168,6 +190,12 @@ function ProjectNotes({ chat }: { chat: Chat }) {
   );
 }
 
+/** These have something of the look or of the browser too, on the general side. */
+const OF_THE_LOOK = ["Thinking and tool calls", "When it needs you"];
+/** Whether a section has something for a user who is no administrator, who only finds what is their own. */
+export const hasOwn = (settings: Settings, section: string, side?: Level["side"]) =>
+  (side !== "defaults" && OF_THE_LOOK.includes(section)) || [...sectionOf].some(([key, its]) => its === section && settings.fixed[key] !== "hidden" && (!side || (side === "general") === (NOT_IN_CHATS as readonly string[]).includes(key)));
+
 /** All settings but looks, tools and plugins. For one chat, only those it can change. */
 export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goes between what is about replies and what is about tools. */ tools?: ReactNode; level: Level; models: Model[]; look: Appearance; onLook: (next: Appearance) => void }) {
   const { settings, here, side, onSave } = level;
@@ -181,11 +209,13 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
       {(value, save) => <Field label={label} hint={hint}><NumberBox min={min} max={max} whole value={value} onSave={(v) => save(v!)} /></Field>}
     </PerChat>
   );
-  const server = useServer();
-  const modelName = (empty: string) => (id: string) => models.find((m) => m.id === id)?.name ?? (id || empty);
+  const server = useServer(), called = useNames(), { admin } = useMe();
+  const modelName = (empty: string) => (id: string) => models.find((m) => m.id === id)?.name ?? (called(id) || empty);
+  /** Whether there is anything in a section. */
+  const has = (title: string) => admin || here || hasOwn(settings, title, side);
   return (
     <>
-      {app && (
+      {app && admin && (
         <Group title="Model server">
           <Field label="Address" hint={`${server.known ? `${server.Name} answers here.` : "Nothing was found here yet."} LM Studio and Strata are recognised by themselves, and any other server with the OpenAI API can chat too. LM Studio usually is at http://localhost:1234/v1. Strata shows its address under Serving.`}><Address value={settings.lmstudio_url} onSave={set("lmstudio_url")} /></Field>
           <Field label="API key" hint="Only needed if the server asks for one. It is never shown again.">
@@ -193,7 +223,7 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
           </Field>
         </Group>
       )}
-      {chats && <Group title="Model and prompt">
+      {chats && has("Model and prompt") && <Group title="Model and prompt">
         <PerChat of="default_model" level={level} show={modelName("Whichever is loaded")}>
           {(value, save) => <Field label={here ? "Model of this chat" : "Default model"}><ModelPicker value={value} models={models} empty="Whichever is loaded" onChange={save} /></Field>}
         </PerChat>
@@ -208,7 +238,7 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
         </PerChat>
         {here && level.chat?.mount_id && <ProjectNotes key={level.chat.id} chat={level.chat} />}
       </Group>}
-      {chats && <Group title="Sampling">
+      {chats && has("Sampling") && <Group title="Sampling">
         <PerChat of="sampling" level={level} show={samplingText}>
           {(_, save) => {
             const mine = here ? level.chat!.sampling : settings.sampling;
@@ -228,7 +258,7 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
           }}
         </PerChat>
       </Group>}
-      {chats && <Group title="Long chats">
+      {chats && has("Long chats") && <Group title="Long chats">
         <PerChat of="send_thoughts" level={level} show={(v) => THOUGHTS[v]}>
           {(value, save) => (
             <Field label="Thoughts the model gets again" hint="Its earlier thoughts help it to stay on course, and take up context. Some models leave out old ones by themselves. A change makes the model read the chat again.">
@@ -246,7 +276,7 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
         </PerChat>
         {number("attach_limit", "Characters of an attached text", 4000, 5_000_000, "Of a longer one the model gets the start, and reads the parts it needs in the Library.")}
       </Group>}
-      <Group title="Visual replies">
+      {has("Visual replies") && <Group title="Visual replies">
         <PerChat of="ui_mode" level={level} show={(v) => UI_MODES[v]}>
           {(value, save) => (
             <Field label="Visual replies" hint="Auto lets the model choose. Always makes every reply visual. Off tells it nothing about OpenUI.">
@@ -265,17 +295,17 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
           {(value, save) => <Switch label="Live HTML and SVG" hint="The model may draw, or build something small that works, right in the chat. It runs closed off from your chats, your files and the network. Only when visual replies are on Auto." checked={value} onChange={save} />}
         </PerChat>
         {app && (
-          <Switch label="Load remote images" hint="An image address can carry text from your chat to the site that hosts it. The page reloads for this when you close the settings."
-            checked={settings.load_remote_images} onChange={set("load_remote_images")} />
+          <Mine of="load_remote_images" settings={settings} onSave={onSave}><Switch label="Load remote images" hint="An image address can carry text from your chat to the site that hosts it. The page reloads for this when you close the settings."
+            checked={settings.load_remote_images} onChange={set("load_remote_images")} /></Mine>
         )}
-        {app && (
+        {app && admin && (
           <Field label="Image folders" hint="Replies may show images from these folders and the folders in them, and the model can ask to look at them. One full path per line. When empty, it asks you for a folder, or uses the mounts of the chat.">
             <Area rows={3} className="code" spellCheck={false} value={settings.image_folders.join("\n")}
               onSave={(v) => onSave({ image_folders: v.split("\n").map((f) => f.trim()).filter(Boolean) })} />
           </Field>
         )}
-      </Group>
-      <Group title="After a reply">
+      </Group>}
+      {has("After a reply") && <Group title="After a reply">
         <PerChat of="suggestions" level={level}>
           {(value, save) => <Switch label="Suggest follow-up messages" hint="After a reply, the model writes up to four things you could say next. This does not slow down your next message." checked={value} onChange={save} />}
         </PerChat>
@@ -288,16 +318,16 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
         </PerChat>
         {app && (
           <>
-            <Switch label="Recaps in the chat list" hint="Point at a chat in the list to read where it stands. The model writes this after a reply, in the same request as the suggested messages when those are on."
-              checked={settings.recaps} onChange={set("recaps")} />
-            <Switch label="Finish pictures that were cut off" hint="Pictures that were still to be made when CalHarness closed are made once you open it again. When this is off, you are asked."
-              checked={settings.finish_jobs} onChange={set("finish_jobs")} />
-            <Switch label="Smart chat titles" hint="After the first reply, the model is asked for a short title. Titles you typed yourself are never changed."
-              checked={settings.smart_titles} onChange={set("smart_titles")} />
+            <Mine of="recaps" settings={settings} onSave={onSave}><Switch label="Recaps in the chat list" hint="Point at a chat in the list to read where it stands. The model writes this after a reply, in the same request as the suggested messages when those are on."
+              checked={settings.recaps} onChange={set("recaps")} /></Mine>
+            <Mine of="finish_jobs" settings={settings} onSave={onSave}><Switch label="Finish pictures that were cut off" hint="Pictures that were still to be made when CalHarness closed are made once you open it again. When this is off, you are asked."
+              checked={settings.finish_jobs} onChange={set("finish_jobs")} /></Mine>
+            <Mine of="smart_titles" settings={settings} onSave={onSave}><Switch label="Smart chat titles" hint="After the first reply, the model is asked for a short title. Titles you typed yourself are never changed."
+              checked={settings.smart_titles} onChange={set("smart_titles")} /></Mine>
           </>
         )}
-      </Group>
-      <Group title="Thinking and tool calls">
+      </Group>}
+      {has("Thinking and tool calls") && <Group title="Thinking and tool calls">
         {app && <StepsSettings look={look} onChange={onLook} />}
         <PerChat of="summaries" level={level}>
           {(value, save) => <Switch label="Generate summaries for “Worked” sections" hint="After a reply, each longer thought gets a sentence and the whole section a short headline. This happens in the background and stops when you send a message." checked={value} onChange={save} />}
@@ -311,56 +341,56 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
         </PerChat>
         {number("summary_min", "Summarise thoughts longer than", 0, 100000, "In characters. A shorter thought is shown as it is. 0 summarises every thought.")}
         {number("summary_tokens", "Tokens read per summary", 500, 32000, "A longer thought is cut in the middle, so its beginning and its conclusion are read. More is slower.")}
-      </Group>
+      </Group>}
       {tools}
-      <Group title="Approval of tool calls">
+      {has("Approval of tool calls") && <Group title="Approval of tool calls">
         <PerChat of="approval" level={level} show={(v) => APPROVAL[v]}>
           {(value, save) => <Field label="Calls that would ask you" hint="Auto-approve only lets through what is clearly harmless and wanted. You are still asked about the rest, and always about deleting, passwords, system settings, publishing and the like. What you turned off stays off."><select value={value} onChange={(e) => save(e.target.value as Settings["approval"])}><Options of={APPROVAL} /></select></Field>}
         </PerChat>
-        {app && <JudgeSettings settings={settings} models={models} onSave={onSave} />}
-      </Group>
-      <Group title="When it needs you">
+        {app && admin && <JudgeSettings settings={settings} models={models} onSave={onSave} />}
+      </Group>}
+      {has("When it needs you") && <Group title="When it needs you">
         {app && (
           <>
             <Switch label="Show a notification" hint={noticeRefused ? "This browser does not allow it. Allow notifications for this address in the browser's settings, then try again." : "When a tool waits for your answer and you are not looking at that chat. Only for this browser, and only one of its tabs does it."}
               checked={notices} onChange={(on) => void setNotice(on).then((ok) => { setNotices(ok); setNoticeRefused(on && !ok); if (ok) new Notification("CalHarness", { body: "This is how it looks when something needs your answer.", icon: "/icon.svg" }); })} />
-            <Switch label="Play a sound" hint="Two soft notes at the same moment. A browser stays silent until you have clicked in the page once." checked={settings.attention_sound}
-              onChange={(on) => { if (on) void chime(); onSave({ attention_sound: on }); }} />
+            <Mine of="attention_sound" settings={settings} onSave={onSave}><Switch label="Play a sound" hint="Two soft notes at the same moment. A browser stays silent until you have clicked in the page once." checked={settings.attention_sound}
+              onChange={(on) => { if (on) void chime(); onSave({ attention_sound: on }); }} /></Mine>
           </>
         )}
         <PerChat of="answer_limit" level={level} show={(v) => (v ? `${v} s` : "No limit")}>
           {(value, save) => <Field label="Seconds a tool waits for your answer" hint="0 waits for as long as you need. Without an answer in time the call is not allowed, and the model is told so. Under Tools each tool can have its own."><NumberBox min={0} max={86400} whole value={value} onSave={(v) => save(v!)} /></Field>}
         </PerChat>
-      </Group>
-      <Group title="Files">
+      </Group>}
+      {has("Files") && <Group title="Files">
         <PerChat of="undo_files" level={level}>
           {(value, save) => <Switch label="Be able to undo what the model changes in files" hint="Each reply then has a button that puts its files back. Only the lines that were replaced are kept, compressed, in CalHarness's own database: no copies of your files. When off, nothing is written for this. What a command changes cannot be undone." checked={value} onChange={save} />}
         </PerChat>
-        {app && <Kept settings={settings} onSave={onSave} />}
-        {app && (
+        {app && admin && <UndoSpace settings={settings} onSave={onSave} />}
+        {app && admin && (
           <Switch label="Delete files that nothing uses any more" hint="When you take away an image, a message or a chat, its files are deleted too, also from the Library, unless something else still uses them. A file you moved out of the folder Attachments, described or changed always stays. When off, everything stays."
             checked={settings.delete_unused_files} onChange={(v) => onSave({ delete_unused_files: v })} />
         )}
-        {app && (
+        {app && admin && (
           <Switch label="Describe the files of the Library" hint="While nothing else is to do, the model writes a short summary and tags for each text and image, so that you and it find them again. It stops the moment you need the model, and goes on later from where it was. Only a model that is loaded already is used, and images need one that can see."
             checked={settings.library_summaries} onChange={(v) => onSave({ library_summaries: v })} />
         )}
-        {app && <Field label="The model in “All workspaces” of the Library" hint="What it changes there is changed in each workspace. In a workspace with a password you are always asked.">
-          <select value={settings.library_shared} onChange={(e) => onSave({ library_shared: e.target.value as Settings["library_shared"] })}><option value="ask">Asks before it changes something</option><option value="allow">May change it</option><option value="never">Only reads</option></select></Field>}
-        {app && settings.library_summaries && <Field label="Minutes of quiet before that" hint="Nothing written, clicked or changed here, and no other program using the model, as far as that is known."><NumberBox min={1} max={1440} whole value={settings.library_idle} onSave={(v) => onSave({ library_idle: v! })} /></Field>}
-      </Group>
-      {chats && <Group title="Goals">
+        {app && <Mine of="library_shared" settings={settings} onSave={onSave} show={(v) => SHARED[v]}><Field label="The model in “All workspaces” of the Library" hint="What it changes there is changed in each workspace. In a workspace with a password you are always asked.">
+          <select value={settings.library_shared} onChange={(e) => onSave({ library_shared: e.target.value as Settings["library_shared"] })}><Options of={SHARED} /></select></Field></Mine>}
+        {app && admin && settings.library_summaries && <Field label="Minutes of quiet before that" hint="Nothing written, clicked or changed here, and no other program using the model, as far as that is known."><NumberBox min={1} max={1440} whole value={settings.library_idle} onSave={(v) => onSave({ library_idle: v! })} /></Field>}
+      </Group>}
+      {chats && has("Goals") && <Group title="Goals">
         <PerChat of="goal_check" level={level} show={(v) => GOAL_CHECK[v]}>
           {(value, save) => <Field label="Who says that a goal is reached" hint="The check is a short question of its own, to a model that did not do the work and only goes by what the chat shows. After every turn it is asked more often, which costs time on one graphics card.">
             <select value={value} onChange={(e) => save(e.target.value as Settings["goal_check"])}>{Object.entries(GOAL_CHECK).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>}
         </PerChat>
-        <PerChat of="goal_model" level={level} show={(v) => v || "The model of the chat"}>
+        <PerChat of="goal_model" level={level} show={modelName("The model of the chat")}>
           {(value, save) => <Field label="Model that checks"><ModelPicker value={value} models={models} empty="The model of the chat" onChange={save} /></Field>}
         </PerChat>
         {number("goal_turns", "Turns until it stops", 0, 1000, "Then there is one last turn that sums up. 0 is no limit. Letting it go on counts from the start again.")}
         {number("goal_minutes", "Minutes until it stops", 0, 10080, "Without the time it waits for you. 0 is no limit.")}
       </Group>}
-      {chats && <Group title="Limits">
+      {chats && has("Limits") && <Group title="Limits">
         {number("max_steps", "Tool steps per reply", 1, 200)}
         {number("tool_timeout", "Seconds per tool call", 1, 3600)}
         {number("tool_result_limit", "Characters per tool result", 1000, 1000000, "Longer results are cut before the model gets them.")}

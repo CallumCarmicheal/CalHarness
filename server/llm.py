@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 from typing import TYPE_CHECKING, Any
@@ -25,6 +26,8 @@ class LLM:
     def __init__(self) -> None:
         # Prompt processing can take minutes on a long chat, so only connecting has a short limit.
         self.token = ""
+        self.rules: dict[str, dict[str, Any]] = {}  # The setting `model_rules`.
+        self.keys: dict[str, str] = {}  # What each model is known by there, by its id here.
         self.monitor: Monitor | None = None  # Set by the app.
         self.before: Callable[[str], Awaitable[None]] | None = None  # Waited for before each request, with what it is for.
         self.after: Callable[[], None] | None = None
@@ -54,7 +57,32 @@ class LLM:
         p.token = self.token
         return p
 
-    async def models(self, url: str) -> list[dict[str, Any]]:
+    # --- what administrators say about models ---
+
+    def rule(self, id: str) -> dict[str, Any]:
+        """A model that is loaded twice has a number behind its key."""
+        return next((r for k in (self.keys.get(id, id), re.sub(r":\d+$", "", id)) if (r := self.rules.get(k))), {})
+
+    def is_off(self, id: str) -> bool:
+        return bool(self.rule(id).get("off"))
+
+    def if_on(self, id: str) -> str:
+        return "" if self.is_off(id) else id
+
+    def called(self, id: str) -> str:
+        """The name for people."""
+        return self.rule(id).get("name") or id
+
+    def refused(self, id: str) -> LLMError:
+        return LLMError("model_off", f"{self.called(id)} was switched off by an administrator. Choose another model.")
+
+    async def models(self, url: str, every: bool = False) -> list[dict[str, Any]]:
+        """`every`: also those that are switched off."""
+        found = await self._ask_models(url)
+        self.keys = {m["id"]: m.get("key") or m["id"] for m in found}
+        return [{**m, "name": rule.get("name") or m["name"], "original": m["name"], "off": bool(rule.get("off"))} for m in found if not (rule := self.rule(m["id"])).get("off") or every]
+
+    async def _ask_models(self, url: str) -> list[dict[str, Any]]:
         known = self._known(url)
         kinds = [k for k in KINDS if not isinstance(known, k)]
         # The one from before is asked first. Any server speaks the standard, so that one comes last all the same: another may have taken its place.
@@ -84,6 +112,8 @@ class LLM:
                      on_reading: Callable[[dict], None] | None = None) -> AsyncIterator[tuple[str, Any]]:
         """Yields (kind, value): reasoning, text, break, retag, tool, usage, finish. Seen by the monitor.
         `on_reading` hears how far the model is with the prompt, if that is known."""
+        if self.is_off(str(body.get("model", ""))):
+            raise self.refused(str(body["model"]))
         if self.before:
             await self.before(what)
         call, status = self.monitor.begin(what, body, on_reading) if self.monitor else None, "stopped"

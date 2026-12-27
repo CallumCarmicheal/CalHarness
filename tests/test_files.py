@@ -95,8 +95,8 @@ def test_only_files_and_models_without_vision(client, requests, monkeypatch):
     assert client.state(chat)["chat"]["title"] == "cat.png"
     real = client.served.app.state.api.llm.models
 
-    async def blind(url):
-        return [{**m, "vision": False} for m in await real(url)]
+    async def blind(url, **more):
+        return [{**m, "vision": False} for m in await real(url, **more)]
 
     monkeypatch.setattr(client.served.app.state.api.llm, "models", blind)
     client.call("GET", "/api/status")

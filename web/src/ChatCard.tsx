@@ -1,3 +1,4 @@
+import { useNames } from "./modelNames";
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent } from "react";
 import { api } from "./api";
 import { accessName } from "./Access";
@@ -37,6 +38,7 @@ const k = (n: number) => (n < 1000 ? String(n) : `${(n / 1000).toLocaleString(un
 
 /** Where a chat stands and how full it is, in place of a plain tooltip. */
 export function ChatCard({ place, chat, models, workspace }: { place: Place; chat: Chat; models: Model[]; workspace?: Workspace }) {
+  const called = useNames();
   const where = placeOf(workspace, chat);
   const box = useRef<HTMLDivElement>(null);
   const [card, setCard] = useState<Card | null>(null);
@@ -65,7 +67,7 @@ export function ChatCard({ place, chat, models, workspace }: { place: Place; cha
         </div>
       )}
       <small>{chat.running ? (chat.needs_answer ? "Needs your answer" : "Replying now") : `Last active ${ago(chat.updated_at)}`}</small>
-      {card?.model && <small className="model">{model?.name ?? card.model}</small>}
+      {card?.model && <small className="model">{model?.name ?? called(card.model)}</small>}
     </div>
   );
 }

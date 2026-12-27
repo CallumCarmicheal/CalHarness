@@ -1,3 +1,4 @@
+import { useNames } from "./modelNames";
 import { copyText } from "./clipboard";
 import { Fragment, lazy, memo, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { FromChat } from "./ChatLinks";
@@ -113,13 +114,13 @@ function Outcome({ message }: { message: Message }) {
 }
 
 function Stats({ message, showModel }: { message: Message; showModel: boolean }) {
-  const { usage } = message;
+  const { usage } = message, called = useNames();
   const bits: string[] = [];
   if (usage?.completion_tokens) bits.push(`${usage.estimated ? "~" : ""}${usage.completion_tokens} tokens`);
   if (usage?.tokens_per_second) bits.push(`${usage.tokens_per_second} tok/s`);
   return (
     <span className="stats">
-      {showModel && message.model && <><Icon name="box" size={14} /><span className="model-name" title={message.model}>{message.model}</span></>}
+      {showModel && message.model && <><Icon name="box" size={14} /><span className="model-name" title={message.model}>{called(message.model)}</span></>}
       <span>{bits.join(" · ")}</span>
     </span>
   );

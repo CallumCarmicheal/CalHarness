@@ -1,3 +1,4 @@
+import { useNames } from "./modelNames";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
@@ -30,6 +31,7 @@ export function AgentsView({ chat, current, stamp, may, onOpen, onStarted, onErr
   /** The chat they work for. */ chat: Chat; current: string | null; /** Changes when it is worth looking again. */ stamp: string; may: boolean;
   onOpen: (id: string) => void; /** To the reply that started it. */ onStarted: (agent: string) => (() => void) | null; onError: (text: string) => void;
 }) {
+  const called = useNames();
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [query, setQuery] = useState("");
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -53,7 +55,7 @@ export function AgentsView({ chat, current, stamp, may, onOpen, onStarted, onErr
               <button type="button" className="agent-open" aria-current={a.id === current ? "page" : undefined} onClick={() => onOpen(a.id)}>
                 {a.needs_answer ? <span className="running-dot asks" /> : a.running ? <span className="spinner" /> : <Icon name="robot" size={16} />}
                 <span><b>{a.title}</b>
-                  <small>{[state, a.running ? "" : ago(a.updated_at), a.tools ? `${a.tools} tool call${a.tools > 1 ? "s" : ""}` : "", a.model].filter(Boolean).join(" · ")}</small>
+                  <small>{[state, a.running ? "" : ago(a.updated_at), a.tools ? `${a.tools} tool call${a.tools > 1 ? "s" : ""}` : "", a.model && called(a.model)].filter(Boolean).join(" · ")}</small>
                   {a.result && !a.running && <span className="agent-result">{a.result}</span>}</span>
               </button>
               <span className="task-tools">

@@ -5,9 +5,6 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-General / Chat settings and workspaces that lock by themselves are built, see ARCHITECTURE.md.
-- Left of it: one table in the code that says for each key where it belongs, together with 8t.
-
 Editing pictures is built (8p has what is left). After that come these, which the user kept for later:
 - Small `#` on everything attached, with `#attachment:` (8k). `#img:` is there for pictures.
 - Read-only looks for the blocks of plugins, in links, HTML and PDF (8q).
@@ -366,15 +363,10 @@ One page with everything that is shared by a link, over all workspaces. Today th
       Through the Cloudflare address everyone is a visitor, for nobody is signed in there. Previews made by Discord and the like (8r) are counted apart.
       To decide: how long single entries stay (30 days, then only the sums?) and that no addresses are kept, so that no list of who was there is left behind. A `GET` writes nothing today: the count is kept in memory and written now and then, never by the request itself.
 
-### 8t. Settings of the server and of each user (asked for on 27 Dec 2026, after Forge and the public links)
-Today it is mixed. Appearance belongs to each user and some settings can differ in a chat, but most of the rest is one set for everyone.
-- [ ] Go through every setting and sort it: **server** (LM Studio's address and token, other providers, tool servers, plugins and their addresses, energy price, monitor, limits of the computer), **user** (default model, system prompt, visual replies, thinking, suggestions, compaction, sounds, language of the clock), or **both**: a default from the server that a user can change for themselves. A table in ARCHITECTURE.md is the result, and one place in the code says it for each key.
-- [ ] A migration that keeps what is set now: it becomes the default of the server, and the first user's own.
-- [ ] LM Studio, other providers and access to models are only for administrators, on the server too and not only hidden on the page.
-- [ ] An access list for settings, in the admin center: for each one whether users can change it, only see it, or not see it at all. What is locked says so and by whom. Secrets are never shown to users.
-- [ ] Models: administrators choose which ones of LM Studio and of other providers can be used, and hide or switch off the rest. Later per user or group. The server checks it for every request, also for titles, summaries and judges. A chat with a model that is switched off says so and asks for another.
-- [ ] Names for models (aliases): an administrator writes what one is called, such as "Qwen3.8-27b - Danbooru" for `qwen3.8-27b-heretic-jp-…-i1@q4_k_s`. It stands everywhere in place of the id: picker, replies, monitor, exports, and searching finds both. The id stays in the details and is what LM Studio gets, so chats keep working when a name changes.
-- [ ] Who may load and unload models, since that takes memory from everyone.
+### 8t. What is left of the settings of the server and of each user
+Built on 27 Dec 2026, see "Whose setting it is" in ARCHITECTURE.md.
+- [ ] Which models can be used, per user or group. Today a model is on or off for everyone.
+- [ ] Permissions of tools and the switches of tool servers and plugins are still one set for everyone, which only administrators change.
 
 ### 8w. Admin center: polish, registration and invites (asked for on 27 Dec 2026)
 - [ ] Polish of the admin settings: go through the whole page for order, spacing, words and phones, the way the settings were done.

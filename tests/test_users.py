@@ -363,7 +363,7 @@ def test_each_user_has_a_look_of_their_own(client):
     client.call("PATCH", "/api/settings", {"appearance": {"theme": "dark"}})
     bob.call("PATCH", "/api/settings", {"appearance": {"theme": "light"}})
     assert client.call("GET", "/api/settings")["appearance"]["theme"] == "dark" and bob.call("GET", "/api/settings")["appearance"]["theme"] == "light"
-    bob.call("PATCH", "/api/settings", {"default_model": "x"}, expect=403)
+    bob.call("PATCH", "/api/settings", {"lmstudio_url": "http://127.0.0.1:1/v1"}, expect=403)
 
 
 def test_passwords():

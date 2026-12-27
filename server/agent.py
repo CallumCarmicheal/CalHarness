@@ -385,11 +385,13 @@ class Agent:
         run.save_after = min(SAVE_MOST, max(SAVE_EVERY, size / SAVE_RATE))
         await self.db.run(store.update_message, run.message_id, parts=run.parts)
 
-    async def list_models(self, settings: dict[str, Any]) -> list[dict[str, Any]]:
+    async def list_models(self, settings: dict[str, Any], every: bool = False) -> list[dict[str, Any]]:
+        """Those that can be used. `every`: also the ones that are switched off, for administrators and the monitor."""
         url = settings["lmstudio_url"]
-        models = await self.llm.models(url)
-        self.models, self.models_of = {m["id"]: m for m in models}, url
-        return models
+        models = await self.llm.models(url, every=True)
+        on = [m for m in models if not m["off"]]
+        self.models, self.models_of = {m["id"]: m for m in on}, url
+        return models if every else on
 
     async def model(self, settings: dict[str, Any], id: str) -> dict[str, Any]:
         """What the model server says about a model. Empty if it says nothing."""
@@ -403,6 +405,8 @@ class Agent:
     async def right_model(self, settings: dict[str, Any], path: list[dict[str, Any]], wanted: str | None) -> str:
         """The wanted model. Another one that is loaded when none was chosen, or when the model server does not have it: a chat may
         still name one of a server that was used before."""
+        if wanted and self.llm.is_off(wanted):
+            wanted = None
         if wanted and self.models_of == settings["lmstudio_url"] and (wanted in self.models or self.llm.can(AT_USE)):
             return wanted
         if wanted:
@@ -424,6 +428,7 @@ class Agent:
 
     async def prepare(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], model: str) -> tuple[Request, list]:
         """The request for a reply below this path, and the sections of its system message."""
+        chat = store.as_allowed(chat, settings)
         covered = latest(path)
         # Files of a chat that is saved are in the Library. Where the model cannot look there, this chat gives them itself.
         long = [p for p in files(path) if p.get("size")]  # Too long for their message, so there is only the start in it.
@@ -506,6 +511,8 @@ class Agent:
             return store.settings_for(c, message["chat_id"]), store.get_chat(c, message["chat_id"]), store.path_to(c, message["parent_id"])
 
         settings, chat, path = await self.db.run(read)
+        if (chosen := message["model"] or chat["model"]) and self.llm.is_off(chosen):
+            raise self.llm.refused(chosen)  # The user picks another one. For a chat that names none, one is found.
         model = await self.right_model(settings, path, message["model"] or chat["model"] or settings["default_model"])
         if model != message["model"]:
             message["model"] = model

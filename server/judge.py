@@ -236,7 +236,7 @@ class Judge:
                 log.warning("The server for auto-approve gave no answer: %s", error)
                 note = f" (The server for auto-approve was not used: {error}.)"
         try:
-            verdict = read_answer(await self._ask_model(settings, settings["judge_llm"] or model, state))
+            verdict = read_answer(await self._ask_model(settings, self.agent.llm.if_on(settings["judge_llm"]) or model, state))
         except TimeoutError:
             verdict = Verdict(False, "The model took too long to judge it.", "model")
         except Exception as error:  # Whatever went wrong, the user is there.

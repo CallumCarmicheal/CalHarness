@@ -9,7 +9,7 @@ import { ServersView } from "./ServersView";
 import { LinksGroup } from "./Sharing";
 import { AccountGroup, useMe } from "./Users";
 import { SECTIONS, sectionInfo, type SectionInfo } from "./sections";
-import { ChatTools, ownSections, MonitorSettings, SettingsGroups, type Level } from "./SettingsViews";
+import { ChatTools, ownSections, MonitorSettings, hasOwn, SettingsGroups, type Changes, type Level } from "./SettingsViews";
 import type { Chat, Model, PluginList, Settings } from "./types";
 import { Group, IconButton, openPart, Slant } from "./ui";
 
@@ -83,7 +83,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   start: string | null; scope?: Place["scope"]; docked?: boolean; /** Hears the place whenever it changes. */ onMove?: (place: Place) => void; /** Puts the window in the sidebar. */ onDock?: () => void; onClose: () => void;
   /** The open chat, and how to change it. */
   chat: Chat | null; home: Level["home"]; usualModel: Level["usualModel"]; /** The general plugins as they are for this chat's workspace. */ usual: PluginList | null; onSaveChat: (changes: Partial<Chat>) => Promise<void>; chatPlugins: PluginList | null; onChatPlugins: (list: PluginList) => void;
-  settings: Settings; models: Model[]; onSave: (changes: Partial<Settings>) => Promise<void>;
+  settings: Settings; models: Model[]; onSave: (changes: Changes) => Promise<void>;
   look: Appearance; onLook: (next: Appearance) => void;
   plugins: PluginList | null; onPlugins: (list: PluginList) => void;
 }) {
@@ -92,15 +92,15 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   /** Over the whole window. This browser keeps it. */
   const [full, setFull] = useState(() => { try { return localStorage.getItem(FULL) === "1"; } catch { return false; } });
   const resize = () => { setFull(!full); try { localStorage.setItem(FULL, full ? "" : "1"); } catch { /* Then only until it is closed. */ } };
+  const { admin } = useMe(), firstOf = admin ? "Model server" : "Visual replies";
   /** The section that was asked for. It stays the current one until the reader scrolls on their own. */
   const wanted = useRef<string | null>(start);
   /** The section of the setting that was jumped to. Near the end it cannot come to the top. */
   const held = useRef<string | null>(null);
-  const [current, setCurrent] = useState<string>(start?.split("\n")[0] ?? (first === "chat" ? "Model and prompt" : "Model server"));
-  const { admin } = useMe();
-  const [scope, setScope] = useState<Place["scope"]>(first === "general" && admin && sectionInfo(start?.split("\n")[0] ?? "")?.chats ? "defaults" : first);
+  const [current, setCurrent] = useState<string>(start?.split("\n")[0] ?? (first === "chat" ? "Model and prompt" : firstOf));
+  const [scope, setScope] = useState<Place["scope"]>(first === "general" && sectionInfo(start?.split("\n")[0] ?? "")?.chats ? "defaults" : first);
   const here = scope === "chat" && !!chat;
-  const side = here ? "chat" : scope === "general" || !admin ? "general" : "defaults";
+  const side = here ? "chat" : scope === "general" ? "general" : "defaults";
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Set<string> | null>(null);
   const [error, setError] = useState("");
@@ -132,13 +132,13 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
     const [title, label] = start?.split("\n") ?? [];
     if (!label || landed.current === start) return;
     const item = settingIn(content.current!, title, label);
-    if (!item) return void (scope === "general" && admin && setScope("defaults")); // Then it is one for chats.
+    if (!item) return void (scope === "general" && setScope("defaults")); // Then it is one for chats.
     landed.current = start;
     item.querySelector<HTMLElement>("input:checked, input, select, textarea, button")?.focus({ preventScroll: true });
     item.classList.add("found-setting");
     const timer = setTimeout(() => item.classList.remove("found-setting"), 2500);
     return () => clearTimeout(timer);
-  }, [start, scope, admin]);
+  }, [start, scope]);
   useEffect(() => {
     const root = content.current!;
     const inner = root.firstElementChild!;
@@ -211,14 +211,14 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   const show = (next: Place["scope"]) => {
     wanted.current = held.current = null;
     setScope(next);
-    setCurrent(next !== "general" ? "Model and prompt" : admin ? "Model server" : "Colours and theme");
+    setCurrent(next !== "general" ? "Model and prompt" : firstOf);
     content.current!.scrollTop = 0;
   };
 
   /** Both sides at once while searching, so nothing hides on the other one. */
-  const both = !here && admin && !!query.trim();
+  const both = !here && !!query.trim();
   const groups = Object.entries(SECTIONS).map(([name, fixed]) => {
-    const sections: Entry[] = fixed.filter((s) => (here ? s.chat : both ? true : side === "defaults" ? s.chat && !s.plain : admin ? !s.chats : s.all)).map((s) => ({ ...s, id: s.title }));
+    const sections: Entry[] = fixed.filter((s) => (here ? s.chat : (admin || (side !== "defaults" || both) && s.all || hasOwn(settings, s.title, both || side === "chat" ? undefined : side)) && (both || (side === "defaults" ? s.chat && !s.plain : !s.chats)))).map((s) => ({ ...s, id: s.title }));
     if (name === "Plugins" && (side !== "defaults" || both)) {
       for (const p of (here ? chatPlugins : plugins)?.plugins.filter((p) => p.enabled) ?? []) {
         sections.push({ id: pluginSection(p), title: p.name, icon: "plugin", parts: pluginParts(p, here).filter(Boolean) });
@@ -228,9 +228,9 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
   }).filter((g) => g.shown.length);
   const choose = (id: string) => { held.current = null; wanted.current = id; setCurrent(id); goTo(id, look.motion); };
 
-  const scopes = (chat || admin) && <>
+  const scopes = <>
     <Slant label="Settings" options={{ general: "General", chat: "Chat" }} value={side === "general" ? "general" : "chat"} onChange={(to) => show(to === "general" ? "general" : chat ? "chat" : "defaults")} />
-    {side !== "general" && admin && <Slant label="Settings of chats" options={{ defaults: "Defaults", chat: total ? `Current (${total})` : "Current" }} value={here ? "chat" : "defaults"} off={chat ? [] : ["chat"]} onChange={show} />}
+    {side !== "general" && <Slant label="Settings of chats" options={{ defaults: "Defaults", chat: total ? `Current (${total})` : "Current" }} value={here ? "chat" : "defaults"} off={chat ? [] : ["chat"]} onChange={show} />}
   </>;
   const differs = here && total > 0 && <button type="button" className="differs" onClick={nextOwn}><i />{total === 1 ? "Show what differs" : `Show the next of ${total} that differ`}</button>;
   const search = (
@@ -244,7 +244,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
     <div className={`settings-content ${query.trim() ? "searching" : ""}`} ref={content} onScroll={spy}>
       <div>
         {error && <p className="outcome error" role="alert">{error}</p>}
-        {(admin || here) && <SettingsGroups key={side} level={{ ...level, side: here || both ? undefined : side as "general" | "defaults" }} models={models} look={look} onLook={onLook} tools={here ? <ChatTools level={level} /> : side === "general" || both ? <Group title="Tools"><ServersView /></Group> : null} />}
+        <SettingsGroups key={side} level={{ ...level, side: here || both ? undefined : side as "general" | "defaults" }} models={models} look={look} onLook={onLook} tools={here ? <ChatTools level={level} /> : admin && (side === "general" || both) ? <Group title="Tools"><ServersView /></Group> : null} />
         {(side === "general" || both) && <AppearanceGroups look={look} onChange={onLook} />}
         {here ? <PluginGroups key="plugins-chat" list={chatPlugins} onList={onChatPlugins} chat={chat!.id} general={usual} /> : admin && (side === "general" || both) && <PluginGroups key="plugins-general" list={plugins} onList={onPlugins} />}
         {(side === "general" || both) && admin && <MonitorSettings settings={settings} onSave={level.onSave} />}
@@ -281,7 +281,7 @@ export function SettingsDialog({ start, scope: first = "general", docked = false
         <h2>Settings</h2>
         <div className="scope">
           {scopes}
-          <small>{here ? `Only for “${chat.title}”. What you leave alone follows the defaults.` : side === "defaults" ? "What every chat uses where it sets nothing itself, also the ones you have." : admin ? "What belongs to the app. How chats behave is under Chat." : "How CalHarness is for you."}</small>
+          <small>{here ? `Only for “${chat.title}”. What you leave alone follows the defaults.` : side === "defaults" ? "What every chat of yours uses where it sets nothing itself, also the ones you have." : `${admin ? "What belongs to the app." : "How CalHarness is for you."} How chats behave is under Chat.`}</small>
           {differs}
         </div>
         {search}

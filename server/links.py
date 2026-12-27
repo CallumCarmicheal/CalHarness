@@ -33,9 +33,10 @@ DAY = 86_400_000
 
 
 class Links:
-    def __init__(self, db, config, people: users.Users, body_of: Callable[[Request], Awaitable[dict[str, Any]]], pictures_for, folders_of, scrubber, tidy):
+    def __init__(self, db, config, people: users.Users, body_of: Callable[[Request], Awaitable[dict[str, Any]]], pictures_for, folders_of, scrubber, tidy, called: Callable[[str], str] = str):
         self.db, self.config, self.users, self.body_of = db, config, people, body_of
         self.pictures_for, self.folders_of, self.scrubber, self.tidy = pictures_for, folders_of, scrubber, tidy
+        self.called = called  # The name of a model.
         self.public = None  # The temporary addresses, see public.py. Set by the app.
         self.opened: dict[str, dict[str, int]] = {}  # Link -> the hash of the cookie of each who gave its password, and until when that counts. Kept nowhere else.
         self.making = 0  # How many links are being written. Their locked pictures are there before the link is.
@@ -51,6 +52,8 @@ class Links:
         if options["raw"]:
             for of, all_, its in [(chat, messages, path), *agents]:
                 await self.db.run(library.whole, self.config.library_dir, [p for m in [*all_, *its] for p in m["parts"]], of["id"])
+        for m in {id(m): m for all_, its in [(messages, path), *((a[1], a[2]) for a in agents)] for m in [*all_, *its] if m["model"]}.values():
+            m["model"] = self.called(m["model"])
         scrub = await self.scrubber()
         copy = await asyncio.to_thread(copies.make, chat, messages, path, options, scrub, agents)
         copy["media"] = sorted(await self.pictures_for(set(copy["media"])))
@@ -76,7 +79,7 @@ class Links:
         if not template.is_file():
             raise HTTPException(500, "The web build is missing its page for copies. Run pnpm build in web/.")
         copy = await self.copy(id, copies.options(body.get("options")))
-        settings, folders, look = await self.db.run(store.get_settings), await self.db.run(self.folders_of, who), await self.look(who.id, id)
+        settings, folders, look = await self.db.run(store.get_settings, who.id), await self.db.run(self.folders_of, who), await self.look(who.id, id)
         page = await asyncio.to_thread(lambda: copies.to_html(template.read_text("utf-8"), copy, self.config.media_dir, folders, look, settings["load_remote_images"]))
         if kind == "pdf":
             try:

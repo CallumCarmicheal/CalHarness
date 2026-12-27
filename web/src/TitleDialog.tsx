@@ -1,3 +1,4 @@
+import { useNames } from "./modelNames";
 import { useEffect, useRef, useState } from "react";
 import { stream } from "./api";
 import type { Chat } from "./types";
@@ -11,6 +12,7 @@ type Event =
 
 /** Shows the small side chat that looks for a title, then asks before anything is renamed. */
 export function TitleDialog({ chat, onRename, onClose }: { chat: Chat; onRename: (title: string) => void; onClose: () => void }) {
+  const called = useNames();
   const [ask, setAsk] = useState<Extract<Event, { type: "ask" }> | null>(null);
   const [said, setSaid] = useState({ reasoning: "", text: "" });
   const [title, setTitle] = useState<string | null>(null);
@@ -38,7 +40,7 @@ export function TitleDialog({ chat, onRename, onClose }: { chat: Chat; onRename:
   return (
     <Dialog title="Regenerate smart title" onClose={onClose}>
       <form className="title-dialog" onSubmit={(e) => { e.preventDefault(); if (title?.trim()) { onRename(title.trim()); onClose(); } }}>
-        <p role="status">{done ? <span className="hint">{ask && `Asked ${ask.model}`}</span> : <span className="shimmer">Processing…</span>}</p>
+        <p role="status">{done ? <span className="hint">{ask && `Asked ${called(ask.model)}`}</span> : <span className="shimmer">Processing…</span>}</p>
         <div className="side-chat" tabIndex={0} aria-label="Side chat">
           {ask?.messages.map((m, i) => (
             <details key={i} open={m.role !== "system"} className={m.role === "system" ? "aside" : "asked"}>

@@ -35,7 +35,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import attachments, certificate, chat_tools, context, goals, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, transfer, undo, users, variables, whole, workspaces
 from .agent import Agent, Busy
-from .config import ROOT, Config
+from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config
 from .db import Database, unsaved
 from .images import Refused, find_image
 from .hardware import currency
@@ -60,7 +60,9 @@ MAX_BODY = 64 * 1024 * 1024
 MAX_IMPORT = 64_000_000  # Of a chat with its pictures. Administrators can go beyond.
 MAX_FORM_STATE = 256 * 1024
 HIDDEN = ("lmstudio_token", "judge_key")  # The page only learns whether they are set.
+PRIVATE = ("judge_url", "judge_rules", "image_folders", "model_rules", "setting_access")  # Only for administrators.
 CHOICES = {
+    "load_by": ("admins", "everyone"),
     "library_shared": ("ask", "allow", "never"),
     "ui_mode": ("auto", "always", "off"),
     "openui_prompt": ("compact", "full"),
@@ -124,6 +126,12 @@ def check_chat(body: dict[str, Any]) -> dict[str, Any]:
     return body
 
 
+def own_ways(body: dict[str, Any]) -> list[str]:
+    """The settings that a chat is given for itself. Taking one away is always fine."""
+    own = body.get("overrides") if isinstance(body.get("overrides"), dict) else {}
+    return [k for k, v in {**own, **{k: body.get(k) for k in ("system_prompt", "ui_mode", "sampling")}}.items() if v not in (None, {})]
+
+
 def text_of(body: dict[str, Any], key: str) -> str:
     value = body.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -164,7 +172,7 @@ class Api:
         self.outbox.who = lambda id: self.users.who(id or users.FIRST)
         self.sources.visible = self.pictures_for
         self.secured: certificate.Used | None = None  # With HTTPS. Set at the start.
-        self.links = links.Links(self.db, config, self.users, body_of, self.pictures_for, self.folders_of, self.scrubber, self.tidy)
+        self.links = links.Links(self.db, config, self.users, body_of, self.pictures_for, self.folders_of, self.scrubber, self.tidy, self.llm.called)
         self.links.public = self.public = public.Public(self.links, self.index, self.live, self.asset, config.data_dir)
         self.uploads: dict[str, set[str]] = {}  # The pictures each user brought since the app started. They may not be in a message yet.
         self.seen: dict[tuple[str, str], tuple[float, str]] = {}
@@ -202,7 +210,8 @@ class Api:
         settings = await self.db.run(store.get_settings)
         try:
             models = await self.agent.list_models(settings)
-            return JSONResponse({"connected": True, "models": models, "error": None, "currency": currency(), "loading": self.models.loading, "server": self.llm.about()})
+            names = {id: n for id in {*self.llm.keys, *self.llm.rules} if (n := self.llm.rule(id).get("name"))}  # Also of models that a chat used once.
+            return JSONResponse({"connected": True, "models": models, "names": names, "error": None, "currency": currency(), "loading": self.models.loading, "server": self.llm.about()})
         except LLMError as error:
             return JSONResponse({"connected": False, "models": [], "error": str(error), "currency": currency()})
 
@@ -210,7 +219,8 @@ class Api:
         """What can stand in a system prompt, with the values for this chat, or for one that starts now."""
         id = request.query_params.get("chat")
         chat = await self.db.run(store.get_chat, id) if id else None
-        model = (chat or {}).get("model") or (await self.db.run(lambda c: store.settings_for(c, id) if id else store.get_settings(c)))["default_model"] or next((m["id"] for m in self.agent.models.values() if m["loaded"]), "")
+        me = users.current().id  # The database is another thread.
+        model = (chat or {}).get("model") or (await self.db.run(lambda c: store.settings_for(c, id) if id else store.get_settings(c, me)))["default_model"] or next((m["id"] for m in self.agent.models.values() if m["loaded"]), "")
         return JSONResponse(variables.listed(chat, model))
 
     async def about(self, request: Request) -> Response:
@@ -252,7 +262,7 @@ class Api:
 
     async def _loaded_models(self) -> list[dict[str, Any]]:
         try:
-            return await self.agent.list_models(await self.db.run(store.get_settings))
+            return await self.agent.list_models(await self.db.run(store.get_settings), every=True)
         except LLMError:
             return []
 
@@ -263,19 +273,27 @@ class Api:
 
         return EventSourceResponse(stream(), ping=15)
 
-    async def get_settings(self, request: Request) -> Response:
-        return JSONResponse(self._shown(await self.db.run(store.get_settings)))
+    async def _settings_of(self, who: users.Who) -> dict[str, Any]:
+        """As the page of this user gets them. `fixed`: what they cannot change. `usual`: what counts for everyone, where they have something else and are not alone here."""
+        def read(c):
+            general = store.get_settings(c)
+            return general, store.get_settings(c, who.id), store.fixed_for(c, who.id, general)
 
-    def _shown(self, settings: dict[str, Any]) -> dict[str, Any]:
-        who = users.current()
+        general, settings, fixed = await self.db.run(read)
         if who.id != users.FIRST and (own := self.users.rows[who.id]["appearance"]):
-            settings = {**settings, "appearance": json.loads(own)}
-        if not who.admin:  # Nothing about the computer of someone else.
-            return {**settings, **dict.fromkeys((*HIDDEN, "judge_url", "judge_rules"), ""), "image_folders": []}
-        return {**settings, **{k: mcp_config.MASK if settings[k] else "" for k in HIDDEN}}
+            settings["appearance"] = json.loads(own)
+        settings |= {"fixed": fixed, "usual": {k: general[k] for k in USER_LEVEL if general[k] != settings[k] and k not in fixed} if len(self.users.rows) > 1 else {}}
+        if who.admin:
+            return {**settings, **{k: mcp_config.MASK if settings[k] else "" for k in HIDDEN}}
+        # Nothing about the computer of someone else. What is hidden does not show in the page, which still works by it, so only its text stays here.
+        loads = {} if settings["load_by"] == "everyone" else {"load_options": {}}
+        return {**settings, **loads, **{k: DEFAULT_SETTINGS[k] for k in (*HIDDEN, *PRIVATE, *(["system_prompt"] if fixed.get("system_prompt") == "hidden" else []))}, "lmstudio_url": ""}
 
-    async def patch_settings(self, request: Request) -> Response:
-        body = await body_of(request)
+    async def get_settings(self, request: Request) -> Response:
+        return JSONResponse(await self._settings_of(users.current()))
+
+    async def _checked(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Settings that were sent, with what is wrong refused."""
         if "lmstudio_url" in body:
             url = str(body["lmstudio_url"]).strip().rstrip("/")
             if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).hostname:
@@ -300,13 +318,6 @@ class Api:
             raise HTTPException(400, "The time to answer must be a whole number of seconds up to one day")
         if len(json.dumps(body.get("appearance"))) > 200_000:
             raise HTTPException(400, "The appearance settings are too large")
-        if (who := users.current()).id != users.FIRST:
-            if body.keys() - {"appearance"} and not who.admin:
-                raise users.Forbidden("Only the person who runs CalHarness can change this setting.")
-            if "appearance" in body:
-                if not isinstance(body["appearance"], dict):
-                    raise HTTPException(400, "Wrong type for appearance")
-                await self.users.appearance(who, body.pop("appearance"))
         for key in HIDDEN:
             if body.get(key) == mcp_config.MASK:
                 del body[key]  # Left as it was.
@@ -321,9 +332,61 @@ class Api:
             body["judge_threshold"] = sure = float(sure)
         if isinstance(sure, float) and not 0.5 <= sure <= 1:
             raise HTTPException(400, "How sure the judge must be is a number from 0.5 to 1")
-        settings = await self.db.run(store.set_settings, body)
-        self.llm.token, self.monitor.settings = settings["lmstudio_token"], settings
-        return JSONResponse(self._shown(settings))
+        if "setting_access" in body:
+            access = body["setting_access"]
+            if not isinstance(access, dict) or any(k not in USER_LEVEL or v not in ("see", "hidden") for k, v in access.items()):
+                raise HTTPException(400, "setting_access says for a setting of the users that they only see it, or that it is hidden")
+        if "model_rules" in body:
+            rules = body["model_rules"]
+            if not isinstance(rules, dict) or len(rules) > 5000 or not all(isinstance(r, dict) and not r.keys() - {"name", "off"} and isinstance(r.get("name", ""), str) and len(r.get("name", "")) <= 100 and isinstance(r.get("off", False), bool) for r in rules.values()):
+                raise HTTPException(400, "model_rules has a name of up to 100 characters for a model, and whether it is off")
+            body["model_rules"] = {id: kept for id, r in rules.items() if (kept := {**({"name": n} if (n := " ".join(r.get("name", "").split())) else {}), **({"off": True} if r.get("off") else {})})}
+        return body
+
+    async def _keep(self, values: dict[str, Any]) -> None:
+        """For everyone."""
+        settings = await self.db.run(store.set_settings, values)
+        self.llm.token, self.llm.rules, self.monitor.settings = settings["lmstudio_token"], settings["model_rules"], settings
+
+    async def patch_settings(self, request: Request) -> Response:
+        """What belongs to each user is changed for whoever asks. None takes it back to what counts for everyone. The rest is for administrators."""
+        body, who = await body_of(request), users.current()
+        own = {k: body.pop(k) for k in USER_LEVEL & body.keys()}
+        if unknown := body.keys() - DEFAULT_SETTINGS.keys():
+            raise store.Invalid(f"Unknown setting: {min(unknown)}")
+        if body.keys() - {"appearance"} and not who.admin:
+            raise users.Forbidden("Only the person who runs CalHarness can change this setting.")
+        if own.get("approval") is not None and not who.computer:
+            raise users.Forbidden("You may not use the files of this computer. The person who runs CalHarness can allow it.")
+        body = await self._checked(body)
+        own = {**{k: None for k, v in own.items() if v is None}, **await self._checked({k: v for k, v in own.items() if v is not None})}
+        if "appearance" in body and who.id != users.FIRST:
+            if not isinstance(body["appearance"], dict):
+                raise HTTPException(400, "Wrong type for appearance")
+            await self.users.appearance(who, body.pop("appearance"))
+
+        def work(c):
+            store.may_set(c, who.id, own)
+            store.set_own(c, who.id, own)
+
+        await self.db.run(work)
+        await self._keep(body)
+        return JSONResponse(await self._settings_of(who))
+
+    async def admin_settings(self, request: Request) -> Response:
+        """What counts for every user who sets nothing, beside what the administrator at hand has, and every model there is."""
+        if request.method == "PATCH":
+            await self._keep(await self._checked(await body_of(request)))
+        who = users.current()
+        general, mine = await self.db.run(lambda c: (store.get_settings(c), store.get_settings(c, who.id)))
+        try:
+            models, error = await self.llm.models(general["lmstudio_url"], every=True), None
+        except LLMError as problem:
+            models, error = [], str(problem)
+        return JSONResponse({
+            "settings": {k: general[k] for k in USER_LEVEL}, "mine": {k: mine[k] for k in USER_LEVEL}, "access": general["setting_access"], "load_by": general["load_by"],
+            "models": [{"key": m.get("key") or m["id"], "original": m["original"], "loaded": m["loaded"]} for m in {m.get("key") or m["id"]: m for m in models}.values()], "rules": general["model_rules"], "error": error,
+        })
 
     async def try_judge(self, request: Request) -> Response:
         """A made-up harmless call, to see whether the server for auto-approve answers."""
@@ -360,6 +423,7 @@ class Api:
             c.execute("UPDATE chats SET made_by = ? WHERE id = ?", (who.id, chat["id"]))
             workspaces.put(c, chat["id"], place)
             may_open(who, access, body)
+            store.may_set(c, who.id, own_ways(body))
             workspaces.start_access(c, chat["id"])
             workspaces.set_access(c, chat["id"], access)
             return store.get_chat(c, chat["id"])
@@ -421,6 +485,7 @@ class Api:
             if place:
                 workspaces.may_put(c, who, place, chat_id)
             may_open(who, access, body)
+            store.may_set(c, who.id, own_ways(body))
             store.update_chat(c, chat_id, body)
             workspaces.put(c, chat_id, place)
             workspaces.set_access(c, chat_id, access) if access else None
@@ -579,7 +644,7 @@ class Api:
             raise HTTPException(404, "Not found")
         chat, _, path = await self.db.run(transfer.load, chat_id)
         await self.db.run(library.whole, self.config.library_dir, [p for m in path for p in m["parts"]], chat["id"])
-        return self._file(await asyncio.to_thread(transfer.to_markdown, chat, path, await self.scrubber()), chat["title"], "md", "text/markdown")
+        return self._file(await asyncio.to_thread(transfer.to_markdown, chat, [{**m, "model": m["model"] and self.llm.called(m["model"])} for m in path], await self.scrubber()), chat["title"], "md", "text/markdown")
 
     @staticmethod
     def _file(content: Any, title: str, extension: str, kind: str, **headers: str) -> Response:
@@ -1685,7 +1750,7 @@ class Api:
         page = self.config.web_dir / "index.html"
         if not page.exists():
             return HTMLResponse("<h1>The web build is missing</h1><p>Run <code>pnpm build</code> in web/.</p>", 500)
-        settings = await self.db.run(store.get_settings)
+        settings = await self.db.run(store.get_settings, who.id if (who := users.current()) else None)
         return FileResponse(page, headers={
             "Content-Security-Policy": content_security_policy(settings["load_remote_images"]),
             "Cache-Control": "no-cache",
@@ -1715,6 +1780,7 @@ class Api:
             *self.models.routes(),
             *self.workspaces.routes(),
             Route("/api/settings", self.get_settings),
+            Route("/api/admin/settings", self.admin_settings, methods=["GET", "PATCH"]),
             Route("/api/settings", self.patch_settings, methods=["PATCH"]), Route("/api/judge/try", self.try_judge, methods=["POST"]),
             Route("/api/chats", self.list_chats),
             Route("/api/chats", self.create_chat, methods=["POST"]),
@@ -1859,7 +1925,7 @@ def create_app(config: Config) -> Starlette:
         api.monitor.energy = {d.pop("day"): d for d in await api.db.run(store.energy)}
         api.monitor.save_energy = lambda *used: api.db.run(store.add_energy, *used)
         api.monitor.save = lambda row: api.db.run(store.save_request, row, KEPT_ROWS)
-        api.llm.token = api.monitor.settings["lmstudio_token"]
+        api.llm.token, api.llm.rules = api.monitor.settings["lmstudio_token"], api.monitor.settings["model_rules"]
         if api.monitor.settings["delete_unused_files"]:
             await asyncio.to_thread(media.remove_unused, config.media_dir, await api.db.run(media.names_in_use))
         await api.links.sweep()

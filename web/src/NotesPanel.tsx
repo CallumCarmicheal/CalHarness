@@ -1,3 +1,4 @@
+import { useNames } from "./modelNames";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { short } from "./ContextBreakdown";
 import { Icon } from "./icons";
@@ -22,6 +23,7 @@ function useClock(live: LiveNotes | null) {
 
 /** What the model thinks and writes while it shortens the chat, or what it wrote the last time. */
 export function NotesPanel({ live, message, onStop, onGoTo }: { live: LiveNotes | null; message?: Message; onStop?: () => void; onGoTo: (id: string) => void }) {
+  const called = useNames();
   const root = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const passed = useClock(live);
@@ -46,7 +48,7 @@ export function NotesPanel({ live, message, onStop, onGoTo }: { live: LiveNotes 
         <div className="fact"><dt>Messages above</dt><dd>{notes.messages}</dd></div>
         <div className="fact"><dt>Before</dt><dd>{short(notes.before)} tokens</dd></div>
         {!live && <div className="fact"><dt>After</dt><dd>{short(message!.compact!.after)} tokens</dd></div>}
-        {!live && message!.compact!.model && <div className="fact"><dt>Model</dt><dd>{message!.compact!.model}</dd></div>}
+        {!live && message!.compact!.model && <div className="fact"><dt>Model</dt><dd title={message!.compact!.model}>{called(message!.compact!.model)}</dd></div>}
       </dl>
       {live?.phase === "reading" && live.reading && <ReadingPrompt reading={live.reading} />}
       {thought && (

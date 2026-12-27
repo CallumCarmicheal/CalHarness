@@ -176,7 +176,21 @@ DEFAULT_SETTINGS = {
     "monitor_seconds": 1,
     "energy_price": 0.0,  # Per kWh. 0 shows no cost.
     "energy_currency": "",  # Such as EUR. Empty: as the browser's region.
+    "setting_access": {},  # What users who are no administrators cannot change: "see" or "hidden", by setting.
+    "model_rules": {},  # By the key of a model: `name` it has here, and `off` when nobody can use it.
+    "load_by": "admins",  # Who loads and unloads models: "admins" or "everyone".
 }
+
+# What there is once for the whole server, and only administrators change. Every other setting belongs to each user:
+# what is in the table `settings` is then only the default, see store.get_settings.
+SERVER_LEVEL = {
+    "lmstudio_url", "lmstudio_token", "load_options", "model_rules", "load_by", "setting_access",
+    "delete_unused_files", "library_summaries", "library_idle", "image_folders", "undo_mb", "answer_limits",
+    "judge_url", "judge_key", "judge_model", "judge_threshold", "judge_llm", "judge_rules",
+    "show_looks", "monitor_log", "monitor_seconds", "energy_price", "energy_currency",
+}
+# These have ways of their own: the look is kept with the user, see Users.appearance.
+USER_LEVEL = DEFAULT_SETTINGS.keys() - SERVER_LEVEL - {"appearance"}
 
 # What a chat may set for itself, in `chats.overrides`. The system prompt, the model, visual replies and sampling
 # can differ too, but have columns of their own.

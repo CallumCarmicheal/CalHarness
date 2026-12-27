@@ -1,3 +1,4 @@
+import { useNames } from "./modelNames";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { placeList } from "./placeList";
@@ -46,8 +47,8 @@ export function ModelPicker({ value, models, empty, placeholder = "Choose a mode
     button.current!.focus();
     if (row.id !== value) onChange(row.id);
   };
-  const current = models.find((m) => m.id === value);
-  const name = value ? current?.name ?? `${value} (not available)` : empty ?? placeholder;
+  const called = useNames(), current = models.find((m) => m.id === value);
+  const name = value ? current?.name ?? `${called(value)} (not available)` : empty ?? placeholder;
   return (
     <span className="model-picker" data-tip={`Model\n${name}${current ? (current.loaded === false ? "\nNot loaded yet" : current.loaded ? "\nLoaded" : "") : ""}`}>
       <button ref={button} type="button" className={!value && !empty ? "unset" : ""} aria-label={label && `${label}: ${name}`} aria-haspopup="listbox" aria-expanded={open} onClick={show}>

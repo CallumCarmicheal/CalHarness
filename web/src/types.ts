@@ -1,3 +1,4 @@
+import type { UserKey } from "./settingKeys";
 /** On the first of several steps: what they got done together. Only valid while there are that many. */
 type Worked = { worked?: { text: string; steps: number } };
 export type TextPart = { type: "text" | "reasoning"; text: string; /** How long the model thought. */ seconds?: number; /** A sentence about it, made in the background. */ summary?: string; /** In a copy that shows no more of it than that. */ brief?: boolean } & Worked;
@@ -182,7 +183,7 @@ export type Model = { id: string; name: string; loaded: boolean | null; context_
   /** The name to load it by, and what is loaded of it. Only where models can be loaded from here. */ key?: string; instances?: { id: string; config: Record<string, unknown> }[]; size?: number | null; quantization?: string | null;
   /** How it is loaded. */ details?: { engine: string | null; architecture: string | null; size: number | null; quantization: string | null; config: Record<string, unknown> } | null };
 export type ModelServer = { id: string; name: string; /** What it can do, see server/providers/base.py. */ features: ("load" | "at_use" | "log" | "timings")[]; load_options: string[] };
-export type Status = { /** The program that runs the models. */ server?: ModelServer | null; /** Of the region set in the system. */ currency?: string; connected: boolean; models: Model[]; error: string | null; loading?: { key: string; name: string; since: number } | null };
+export type Status = { /** What administrators called models, by id. */ names?: Record<string, string>; /** The program that runs the models. */ server?: ModelServer | null; /** Of the region set in the system. */ currency?: string; connected: boolean; models: Model[]; error: string | null; loading?: { key: string; name: string; since: number } | null };
 /** What is left out is decided by the model server. */
 export type LoadOptions = { context_length?: number; eval_batch_size?: number; num_experts?: number; flash_attention?: boolean; offload_kv_cache_to_gpu?: boolean };
 
@@ -200,6 +201,9 @@ export type Settings = {
   /** Describe the files of the Library while nothing else is to do. */ library_summaries: boolean;
   library_idle: number;
   /** Whether the model may change what is in "All workspaces". */ library_shared: "ask" | "allow" | "never";
+  /** What an administrator keeps for everyone. Hidden ones are not shown. */ fixed: Partial<Record<UserKey, "see" | "hidden">>;
+  /** What counts for everyone, where this user has something else. */ usual: Partial<Settings>;
+  load_by: "admins" | "everyone";
   openui_prompt: string;
   turn_context: boolean;
   /** Which thoughts the model gets again. */ send_thoughts: "all" | "reply" | "none";

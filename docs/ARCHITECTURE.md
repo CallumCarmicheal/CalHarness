@@ -166,18 +166,46 @@ No AI attribution in commits, ever. A global hook enforces it; never bypass it.
 - `ModelPicker.tsx` is the list of models. With no chosen model, page and server use the same rule: the default model, the one that
   answered last in this chat if it is loaded, or the only loaded one. If that leaves several, the page asks before it sends.
 
+## Whose setting it is
+
+`config.py` says it once for each key: what is in `SERVER_LEVEL` there is once and only administrators change it, `appearance` has its own way (`Users.appearance`, `workspace_looks`), and every other one
+is the user's (`USER_LEVEL`). The table `settings` holds those of the server and, for the user's ones, what everyone starts with. `user_settings` holds only what a user set. A new setting is the user's until it is
+put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name and a section for each, and `tests/test_user_settings.py` compares them and this table.
+
+| Whose | Settings |
+| --- | --- |
+| Server: model server | `lmstudio_url` `lmstudio_token` `load_options` `model_rules` `load_by` |
+| Server: judge of tool calls | `judge_url` `judge_key` `judge_model` `judge_threshold` `judge_llm` `judge_rules` |
+| Server: files and the computer | `image_folders` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` |
+| Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `show_looks` `setting_access` |
+| User, and each chat | `default_model` `system_prompt` `sampling` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
+| User only | `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `attention_sound` |
+| User, and each workspace | `appearance` |
+
+Tool servers, permissions of tools and plugins are the server's too, in tables of their own.
+
+- **In code**: `store.get_settings(c)` is the server and what everyone starts with, `get_settings(c, user)` is one user, and `settings_for(c, chat)` is a chat. In a chat the settings of the user whose workspace it
+  is in count, whoever writes there: a chat that is shared does not change with its reader.
+- **What users cannot change** (`setting_access`, by key `see` or `hidden`, in the admin center): it counts as it is for everyone, also over what a user, a workspace or a chat had. That is kept and is there again
+  when it is let go. `store.may_set` refuses changes with `Fixed`. Administrators are not bound. Hidden means not shown in the settings: the page still gets the value, because it works by it, except for the system
+  prompt. A chat still shows under "What the model sees" what the model was told.
+- `GET /api/settings` gives a page `fixed` and `usual` (what everyone has where this user differs, once there is more than one user). `PATCH` with `null` goes back to that. `/api/admin/settings` is what counts for everyone.
+- **Models** (`model_rules`, by key `{name, off}`): `LLM.models` leaves out what is off and puts the names in, and `LLM.stream` refuses a model that is off, so that nothing can get around it. Helpers that name one
+  (summaries, check of a goal, judge) take the model of the chat then. A chat that names one gets an error that says so. The name is only for people: requests and exports as JSON have the id. The page looks names up with
+  `useNames` (`modelNames.ts`), from `names` in `/api/status`.
+
 ## General settings and those of one chat
 
 - `config.CHAT_LEVEL` lists the settings a chat may change. They are kept in `chats.overrides`; the system prompt, model, visual
   replies, sampling and tool servers have older columns of their own. `store.settings_for(chat)` gives the settings that count there,
-  so everything that works on a chat must use it and not `get_settings`.
+  so everything that works on a chat must use it and not `get_settings`. What stands there where a chat sets nothing is the user's own setting, see above.
 - Not per chat, on purpose: the connection and token, image folders and remote images (these guard what leaves or is read from the
   computer), smart titles (made once), and looks.
 - `overrides.plugins` holds `{id: {enabled?, settings?}}` and is changed with `/api/plugins/{id}?chat=`. It is not exported, so an
   imported file can never turn a plugin on.
 - **The settings window has sides** (`Place.scope` in `SettingsDialog.tsx`): *General* is what belongs to the app, and *Chat* is either *Defaults* (what every chat uses where it sets nothing) or *Current* (the open chat). A setting inside `PerChat` is never in General. `sections.ts` says it
   for whole sections: `chats` (nothing of it is in General) and `plain` (no defaults, such as tools and plugins). `Level.side` says which one is drawn; without it both are, which is how searching finds everything, and the palette too. A link to a setting goes to the side it is on. The switch is `Slant` in `ui.tsx`.
-- **Which value counts** is decided on the server, by the id of the chat and never by what is open on the page: the chat's own, then a few things of its workspace, then the general one (`store.settings_for`, `Plugins.values`). A job of a plugin keeps the settings it began with.
+- **Which value counts** is decided on the server, by the id of the chat and never by what is open on the page: the chat's own, then a few things of its workspace, then that of the user whose workspace it is, then the one for everyone (`store.settings_for`, `Plugins.values`). A job of a plugin keeps the settings it began with.
 - **A workspace** sets only a system prompt, a default model, and which entry of a plugin's list is used, such as a Forge preset (`workspaces.defaults`, migration 033; `get_chat` carries it as `usual`). `Plugins.values` takes nothing else from there, so nobody sets an address that way. A full level for workspaces was left out on purpose.
 - **A look of its own for a workspace** (`workspace_looks`, migration 034) belongs to the user who set it, also in a workspace that is shared. It is a whole look, not a difference to the shared one. `App.tsx` draws `placeLook ?? shared` and saves to whichever it is; `LookPlace.tsx` has the checkbox and the mark beside each section. Links and copies of a chat use the look of its workspace.
 - On the page, `PerChat` in `SettingsViews.tsx` wraps such a setting: one description serves "Defaults", "Current" in that
@@ -671,7 +699,7 @@ again only when the chat is compacted, moves to another place, or the user asks 
 
 ## Loading models, and variables
 
-- `server/models.py` loads and unloads through the class of the program (LM Studio: `POST /api/v1/models/load` and `/unload`). Only a click of the user does this, never the
+- `server/models.py` loads and unloads through the class of the program (LM Studio: `POST /api/v1/models/load` and `/unload`). Only a click of someone who may (`load_by`) does this, never the
   app or a tool. It is refused while a reply is written. What is left out of the options is decided by the program. The last choice per model is in `load_options`.
 - `server/variables.py` fills in `{{date}}` and the like in the system prompt. Every value comes from the chat itself (`created_at`, its model), so the prompt stays
   the same for as long as the chat lives. A copy of a chat keeps `created_at` for that reason. Unknown names stay as they were written.
