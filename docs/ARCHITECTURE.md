@@ -552,7 +552,8 @@ again only when the chat is compacted, moves to another place, or the user asks 
 
 ## Slash commands
 - A command of the palette with `slash: ["name", "another name"]` can also be typed in the message box. One with `ask` or `list` becomes a chip and takes what
-  follows; the others run at once. `slash.ts` reads the text and holds no state, so a draft survives a reload. `/usr/bin` and unknown names are text.
+  follows; the others run at once. `slash.ts` reads the text and holds no state, so a draft survives a reload. `/usr/bin` is text.
+  A slash and one word is never sent, also when no command has that name: the list says so and offers to send it. A space before it makes it text at once.
 - Plugin commands get their id as name. The first command with a name wins, so a plugin cannot take over one of ours.
 
 ## Marks of LM Studio

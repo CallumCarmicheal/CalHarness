@@ -225,14 +225,18 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
   const pick = (c: Command | undefined) => {
     if (!c || c.off) return;
     if (takesMore(c)) change(`/${c.slash![0]} `);
-    else { change(""); c.run?.(); }
+    else { change(slash?.state === "name" ? slash.after ?? "" : ""); c.run?.(); } // What it does not take stays in the box.
     box.current!.focus();
   };
-  const ready = (command ? !command.off && (items ? !!chosen : !!slash && slash.state === "rest" && !!slash.rest.trim()) : items?.length ? !chosen?.off : !!text.trim() || files.length > 0) && !uploading && !lost;
-  const send = async () => {
-    if (!ready) return;
+  /** The list of a command was closed. It is still a command, so it opens again and nothing is sent. */
+  const shut = !!slash?.items && closed === text;
+  const ready = !shut && !(slash?.state === "name" && !items?.length) && (command ? !command.off && (items ? !!chosen : !!slash && slash.state === "rest" && !!slash.rest.trim()) : items?.length ? !chosen?.off : !!text.trim() || files.length > 0) && !uploading && !lost;
+  const send = async (asText = false) => {
+    if (shut) return setClosed(null);
+    if (!ready && !asText) return;
     if (items?.length) return pick(chosen);
-    if (command?.ask && slash?.state === "rest") {
+    if (command && slash?.state === "rest") {
+      if (!command.ask) return;
       const given = command.ask.files ? files.filter((f) => f.type !== "made") : [];
       change("");
       if (command.ask.files) setFiles([]);
@@ -264,12 +268,12 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
                 onPointerMove={() => c !== chosen && setAt(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(c)}>
                 {!command && <b>/{c.slash![0]}</b>}
                 <span>{c.title.replace(/…$/, "")}{!command && c.ask && <i>{c.ask.placeholder}</i>}</span>
-                <small>{c.off ?? c.hint}</small>
+                <small>{c.off ?? (slash?.state === "name" && slash.after ? "Takes nothing more. The rest stays in the box." : c.hint)}</small>
                 {c.on && <Icon name="check" size={14} />}
                 {!command && c.keys && <kbd>{c.keys}</kbd>}
               </div>
             ))}
-            {!items.length && <p className="hint" role="status">{command ? "Nothing matches." : "No command has this name. It is sent as text."}</p>}
+            {!items.length && <p className="hint" role="status">{command ? "Nothing matches." : <>There is no such command here, so nothing is sent. <button type="button" className="link" onMouseDown={(e) => e.preventDefault()} onClick={() => void send(true)}>Send it as a message</button></>}</p>}
             {!!items.length && <p className="palette-foot"><kbd>↑↓</kbd> choose <kbd>Tab</kbd> complete <kbd>Enter</kbd> {chosen && takesMore(chosen) ? "go on" : "run"} <kbd>Esc</kbd> close</p>}
           </div>
         )}

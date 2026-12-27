@@ -133,3 +133,5 @@
 - [x] An image prompt that becomes another scene gets a new id and title, so the Library names its pictures after it (26 Dec 2026).
 - [x] The Library's buttons stay above the list, its search opens from an icon, and it can be refreshed (26 Dec 2026).
 - [x] A custom hires fix at an image prompt, and qualities that show the size they make (26 Dec 2026).
+- [x] Lists of our own for checkpoints, VAE, upscalers, samplers, schedule types and detectors in the settings of plugins, with search, folders and "Look again" (27 Dec 2026).
+- [x] A slash and a word is never sent to the model by accident. `/wrap`, `/auto` and `/pin` say what they did, `/dark` and `/light` do what they are called (27 Dec 2026).

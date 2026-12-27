@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "./icons";
+import { placeList } from "./placeList";
 import type { Model } from "./types";
 
 type Row = { id: string; name: string; detail: string; model?: Model; group: string };
@@ -27,14 +28,7 @@ export function ModelPicker({ value, models, empty, placeholder = "Choose a mode
   const show = () => {
     const el = list.current!;
     if (el.matches(":popover-open")) return el.hidePopover();
-    const box = button.current!.getBoundingClientRect();
-    const [above, below] = [box.top - 16, innerHeight - box.bottom - 16];
-    const up = above > below;
-    const width = Math.min(Math.max(box.width, 580), innerWidth - 24);
-    Object.assign(el.style, {
-      width: `${width}px`, maxHeight: `${Math.min(520, up ? above : below)}px`, left: `${Math.max(12, Math.min(box.left, innerWidth - width - 12))}px`,
-      top: up ? "auto" : `${box.bottom + 6}px`, bottom: up ? `${innerHeight - box.top + 6}px` : "auto",
-    });
+    placeList(button.current!, el, 580);
     setQuery("");
     setAt(Math.max(0, rows.findIndex((r) => r.id === value)));
     el.showPopover();

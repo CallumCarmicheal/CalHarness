@@ -249,9 +249,11 @@ def test_presets_in_the_settings(page, client, forge_on, tmp_path):
     expect(entry.get_by_label("Frames")).to_have_count(0)
     expect(entry.get_by_label("Steps", exact=True)).to_have_attribute("placeholder", "32")
     expect(entry.get_by_role("spinbutton", name="Shift").or_(entry.get_by_role("textbox", name="Shift")).first).to_have_attribute("placeholder", "3")
-    entry.get_by_label("Checkpoint").fill("anima-x")
-    entry.get_by_label("Add to VAE and text encoder").fill("qwen_vae")
-    entry.get_by_label("Add to VAE and text encoder").press("Enter")
+    for field, name in (("Checkpoint", "anima-x"), ("Add to VAE and text encoder", "qwen_vae")):  # Forge is off, so they are typed.
+        entry.get_by_role("button", name=re.compile(f"^{field}:")).click()
+        entry.get_by_role("combobox", name=f"Search {field}").fill(name)
+        expect(entry.get_by_role("option", name=f"Use “{name}”")).to_be_visible()
+        page.keyboard.press("Enter")
     entry.get_by_label("Width", exact=True).fill("960")
     entry.get_by_label("Hires fix").click(force=True)
     entry.get_by_label("Upscale by").fill("1.5")
@@ -450,14 +452,17 @@ def test_detectors_of_a_preset(page, client, forge_on, forge):
     one = box.get_by_role("region", name="Detector 1")
     expect(one.get_by_label("Confidence", exact=True)).to_have_value("0.3")
     expect(one.get_by_role("slider", name="Drag to set: Confidence")).to_be_visible()
-    one.get_by_role("combobox", name="Detector").select_option("face_yolov8n.pt")  # As Forge lists them.
+    one.get_by_role("button", name=re.compile("^Detector:")).click()
+    one.get_by_role("option", name="face_yolov8n").click()  # As Forge lists them.
     one.get_by_label("Confidence", exact=True).fill("0.45")
     one.get_by_label("Confidence", exact=True).press("Enter")
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "forge-detector.png")
     for n in range(2, 10):
         box.get_by_role("button", name="Add another detector").click()
-        box.get_by_role("region", name=f"Detector {n}").get_by_role("combobox", name="Detector").select_option("hand_yolov8n.pt")
+        other = box.get_by_role("region", name=f"Detector {n}")
+        other.get_by_role("button", name=re.compile("^Detector:")).click()
+        other.get_by_role("option", name="hand_yolov8n").click()
     box.get_by_role("button", name="Delete Detector 4").click()
     page.wait_for_timeout(400)
     page.screenshot(path=SHOTS / "forge-detectors.png")
@@ -838,3 +843,57 @@ def test_pick_a_size_and_hires(page, client, forge_on):
     expect(lists.get_by_text("Super Ultrawide — 32:9")).to_be_visible()
     lists.scroll_into_view_if_needed()
     page.screenshot(path=SHOTS / "forge-sizes-settings.png")
+
+
+NAMES = {"checkpoints": ["Anima\\Nova\\NovaAsian_INT8_long_name_that_goes_on_and_on_3520500.safetensors [81c0a2aebb]", "Anima\\anima_fp16.safetensors [2978255d02]", "XL\\wai_fp16.safetensors", "loose.safetensors"],
+         "samplers": ["Euler", "Euler a", "ER SDE", "LCM"], "schedulers": ["Automatic", "Beta"], "modules": ["qwen_vae.safetensors", "xl_vae.safetensors"]}
+
+
+def test_pick_a_checkpoint_from_the_list(page, client, forge_on):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [{"id": "a", "name": "One", "kind": "Anima"}, {"id": "b", "name": "Two", "checkpoint": "wai_fp16", "modules": ["gone"]}]}})
+    answers = [{"lists": {}, "note": "Forge is not answering."}, {"lists": NAMES, "note": ""}]
+    page.route("**/api/plugins/forge/choices", lambda r: r.fulfill(json=answers.pop(0) if len(answers) > 1 else answers[0]))
+    page.set_viewport_size({"width": 1300, "height": 1000})
+    fresh(page)
+    settings(page, "Forge image generator")
+    box = page.get_by_role("dialog")
+    one = box.get_by_role("region", name="One", exact=True)
+    one.get_by_role("button", name="One", exact=False).first.click()
+    button = one.get_by_role("button", name=re.compile("^Checkpoint:"))
+    expect(button).to_have_accessible_name("Checkpoint: The one picked in Forge")
+    button.click()
+    options = one.get_by_role("listbox", name="Checkpoint").get_by_role("option")
+    expect(one.get_by_text("Forge is not answering.")).to_be_visible()
+    expect(options).to_have_count(2)  # None, and the one of the other preset.
+    one.get_by_role("button", name="Look again").click()
+    expect(options).to_have_count(5)
+    expect(one.locator(".model-list:popover-open h4")).to_have_text(["In use in your settings", "Others", "Anima"])
+    page.screenshot(path=SHOTS / "forge-checkpoints.png")
+    search = one.get_by_role("combobox", name="Search Checkpoint")
+    search.fill("int8 nova")
+    expect(options.first).to_contain_text("NovaAsian_INT8_long_name_that_goes_on_and_on_3520500")
+    page.keyboard.press("Enter")
+    expect(button).to_be_focused()
+    expect(button).to_contain_text("NovaAsian_INT8")
+    button.click()
+    page.keyboard.press("Escape")  # Closes the list, and not the settings.
+    expect(options).to_have_count(0)
+    expect(box).to_be_visible()
+    one.get_by_role("button", name=re.compile("^Sampler:")).click()
+    sampler = one.get_by_role("listbox", name="Sampler").get_by_role("option")
+    expect(sampler.first).to_contain_text("ER SDE")  # What is usual for Anima.
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "forge-samplers.png")
+    search, listed = one.get_by_role("combobox", name="Search Sampler").bounding_box(), one.locator(".model-list:popover-open").bounding_box()
+    assert search["x"] + search["width"] < listed["x"] + listed["width"]
+    assert one.get_by_role("button", name=re.compile("^Sampler:")).bounding_box()["height"] == one.get_by_label("Seed", exact=True).bounding_box()["height"]
+    sampler.filter(has_text="LCM").click()
+    page.wait_for_timeout(400)
+    got = client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"][0]
+    assert (got["checkpoint"], got["sampler"]) == (NAMES["checkpoints"][0], "LCM")
+    page.set_viewport_size({"width": 390, "height": 844})
+    button.scroll_into_view_if_needed()
+    button.click()
+    listed = one.locator(".model-list:popover-open").bounding_box()
+    assert listed["x"] >= 0 and listed["x"] + listed["width"] <= 390 and listed["y"] >= 0 and listed["y"] + listed["height"] <= 844
+    page.screenshot(path=SHOTS / "forge-checkpoints-phone.png")

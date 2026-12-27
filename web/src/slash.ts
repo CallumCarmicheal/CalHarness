@@ -2,7 +2,7 @@ import type { Command } from "./commands";
 
 /** What stands in the message box when it begins with a slash. */
 export type Slash =
-  /** The name is being typed. */ | { state: "name"; items: Command[]; query: string }
+  /** The name is being typed. `after` is what follows a command that takes nothing, or a name that is none. */ | { state: "name"; items: Command[]; query: string; after?: string }
   /** A command that wants something after it. `items` when that comes from a list. */ | { state: "rest"; command: Command; rest: string; items: Command[] | null }
   | null;
 
@@ -23,14 +23,14 @@ export function matching(commands: Command[], query: string): Command[] {
   return commands.map((c, i) => ({ c, i, at: rank(c) })).filter((r) => r.at < 9).sort((a, b) => a.at - b.at || a.i - b.i).map((r) => r.c);
 }
 
-/** Only at the very start, and only a word: `/usr/bin` and `and/or` are text. */
+/** Only at the very start, and only a word: `/usr/bin` and `and/or` are text. A slash and a word is never a message, whether there is such a command or not. A space before it makes it one. */
 export function readSlash(text: string, commands: () => Command[]): Slash {
   const found = /^\/([\p{L}\p{N}_-]*)(\s[\s\S]*)?$/u.exec(text);
-  if (!found) return null;
+  if (!found || (!found[1] && found[2]) || /^\d/.test(found[1])) return null;
   const known = commands().filter((c) => c.slash);
   if (found[2] === undefined) return { state: "name", items: matching(known, found[1]), query: found[1] };
   const command = known.find((c) => c.slash!.includes(clean(found[1])));
-  if (!command || !takesMore(command)) return null;
+  if (!command || !takesMore(command)) return { state: "name", items: command ? [command] : [], query: found[1], after: found[2].trim() };
   const rest = found[2].slice(1);
   if (!command.list) return { state: "rest", command, rest, items: null };
   const words = clean(rest).split(/\s+/).filter(Boolean);

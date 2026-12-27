@@ -59,12 +59,34 @@ def test_a_slash_in_text_is_text(page, client):
     say(page, "/usr/bin is a folder")
     finished(page, "You said: /usr/bin is a folder")
     box.fill("/nothinglikethis")
-    expect(page.get_by_text("It is sent as text")).to_be_visible()
-    box.press("Enter")
+    page.wait_for_timeout(150)
+    for text in ("/nothinglikethis", "/whatever is this"):  # A mistyped command does not go to the model.
+        box.fill(text)
+        box.press("Enter")
+        expect(box).to_have_value(text)
+        expect(page.get_by_text("so nothing is sent")).to_be_visible()
+    box.fill("/nothinglikethis")
+    page.get_by_role("button", name="Send it as a message").click()
     finished(page, "You said: /nothinglikethis")
     # Escape closes the list, and only that.
     box.fill("/new")
     box.press("Escape")
     expect(page.get_by_role("listbox")).to_have_count(0)
     box.press("Enter")
+    expect(page.get_by_role("listbox", name="Commands")).to_be_visible()  # Still a command, so it is not sent.
+    # A space after it changes nothing, and what it does not take is kept.
+    for text, left in (("/wrap ", ""), ("/wrap and more", "and more")):
+        box.fill(text)
+        box.press("Enter")
+        expect(box).to_have_value(left)
+        expect(page.get_by_text("Long lines in code blocks")).to_be_visible()
+    box.fill("/theme gra")
+    box.press("Escape")
+    box.press("Enter")
+    expect(page.get_by_role("listbox", name="Change the theme")).to_be_visible()
+    box.fill("")
+    box.press("Backspace")  # The chip.
+    box.fill(" /new")  # On purpose.
+    box.press("Enter")
     finished(page, "You said: /new")
+    assert not any("wrap" in t for t in page.locator("article").all_inner_texts())

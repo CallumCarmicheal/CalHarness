@@ -310,18 +310,16 @@ A view on the right for all work that nobody waits for, in one list. Built on wh
 - [ ] Also in the command palette (`/tasks`), and "Restart CalHarness" shows the same list of what would be cut off.
 - [ ] First step: the list with the Library's summaries and Forge, with start now and stop. Then the others, one after another.
 
-### 8n. A list of our own for checkpoints in the settings of Forge (asked for on 26 Dec 2026)
+### 8o. More opening cards on the home page (asked for on 26 Dec 2026, low priority)
 
-Today the field uses the browser's own list of suggestions. It cannot be styled, and cuts off the long names of files.
+Today there are always the same few, such as "Look through my pictures" and "Draw a chart".
 
-- [ ] A list in the look of the model picker below the message box, with the same search and keys: arrows, Enter, Esc.
-- [ ] Each checkpoint by its name in full, with the folder as a heading or a faint line. The type of file (fp16, bf16, int8) and the hash stand small beside it, and `.safetensors` is left out.
-- [ ] The search finds words in any order, in the folder too: "nova int8". The one in use is marked, those used last or in other presets come first.
-- [ ] As wide as the field at least, never cut off by the dialog, and usable on a phone.
-- [ ] A name that is not in the list can still be typed, for when Forge is not running. The list says so, and has "Look again".
-- [ ] **Low priority:** the same list for samplers and schedule types, in presets, detectors and "Without a preset". Their names already come from Forge, but only show as the browser's suggestions, so the fields look like plain text.
-      A real dropdown, with those that are usual for the type of model first, and a sign when Forge could not be asked.
-- [ ] One component for every setting of a plugin with `from`, so also VAE and text encoder, refiner, upscaler, sampler, schedule type and detectors.
+- [ ] 30 to 40 of them, written by Claude and kept in a file of their own: a title, one line, an icon, the message they send, and what they need.
+- [ ] Each time the home page opens it shows a different few, of different kinds, and not those of the last time. They stay as they are until the page is left. "Others" shows the next ones.
+- [ ] Some that fit the time of day, the weekday or the season, such as planning the day in the morning. Mixed in with the rest, one at most.
+- [ ] A card only shows when what it needs is there: a tool, a mount, a plugin such as Forge, a model that sees, a Knowledge Base.
+- [ ] Some for things that are planned, each marked with what it waits for, so it shows up by itself once that is built: memories (8c), web tools (8f), tasks (8m), the JavaScript tool (9).
+- [ ] A press puts the message into the box or sends it, as today.
 
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in

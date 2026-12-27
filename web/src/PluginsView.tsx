@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { Address, Area, Dial, Input, NumberBox, within } from "./fields";
-import { EntryList, Named, rangeOf, type Choices } from "./PluginEntries";
+import { NamePicker, NamesContext } from "./NamePicker";
+import { EntryList, rangeOf, type Choices } from "./PluginEntries";
 import { sizeFields } from "./sizes";
 import type { Plugin, PluginList, PluginSetting } from "./types";
 import { Field, Group, Part, Switch } from "./ui";
@@ -27,7 +28,7 @@ function Control({ setting: s, value, plugin, choices, onSave, onSet }: { settin
         : s.type === "long" ? <Area rows={2} value={String(value)} onSave={onSave} />
           : s.type === "number" ? <NumberBox {...range} value={Number(value)} onSave={onSave} onSize={pair ? ((...size) => onSet(Object.fromEntries(pair.map((half, i) => [half.key, within(size[i], rangeOf(half))])))) : undefined} />
           : s.type === "url" ? <Address value={String(value)} onSave={onSave} />
-            : s.from ? <Named names={choices[s.from] ?? []} value={String(value)} onSave={onSave} /> : <Input value={String(value)} spellCheck={false} onSave={onSave} />}
+            : s.from ? <NamePicker label={s.label} from={s.from} names={choices[s.from] ?? []} empty="" value={String(value)} onSave={onSave} /> : <Input value={String(value)} spellCheck={false} onSave={onSave} />}
     </Field>
   );
 }
@@ -35,21 +36,35 @@ function Control({ setting: s, value, plugin, choices, onSave, onSet }: { settin
 const said = (value: unknown) => (typeof value === "boolean" ? (value ? "On" : "Off") : String(value).trim() || "Empty");
 
 /** The names a plugin offers in its settings. Asked for once its section is there, and again with another address. */
-function useChoices(p: Plugin, wanted: boolean): { lists: Choices; note: string } {
+function useChoices(p: Plugin, wanted: boolean): { lists: Choices; note: string; asking: boolean; look: () => void } {
   const [found, setFound] = useState<{ lists: Choices; note: string }>({ lists: {}, note: "" });
+  const [asking, setAsking] = useState(false), [again, setAgain] = useState(0);
   const asks = wanted && p.ready && p.settings.some((s) => s.from || s.fields?.some((f) => f.from));
   const url = p.settings.filter((s) => s.type === "url").map((s) => p.values[s.key]).join();
   useEffect(() => {
     let here = true;
-    if (asks) void api<{ lists: Choices; note: string }>("GET", `/plugins/${p.id}/choices`).then((r) => { if (here) setFound(r); }, () => {});
+    if (asks) setAsking(true);
+    if (asks) void api<{ lists: Choices; note: string }>("GET", `/plugins/${p.id}/choices`).then((r) => { if (here) setFound(r); }, () => {}).finally(() => { if (here) setAsking(false); });
     return () => { here = false; };
-  }, [asks, p.id, url]);
-  return found;
+  }, [asks, p.id, url, again]);
+  return { ...found, asking, look: () => setAgain((n) => n + 1) };
+}
+
+/** Every name that is set in a plugin's settings, by the list it comes from. */
+function namesIn(settings: PluginSetting[], values: Record<string, unknown>, out: Record<string, string[]> = {}): Record<string, string[]> {
+  for (const s of settings) {
+    const value = values[s.key];
+    if (s.type === "list" && Array.isArray(value)) value.forEach((entry) => namesIn(s.fields ?? [], entry as Record<string, unknown>, out));
+    else if (s.from) (out[s.from] ??= []).push(...(Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === "string" && !!v));
+  }
+  return out;
 }
 
 function PluginSettings({ plugin: p, chat, general, run }: { plugin: Plugin; chat?: string; general?: Plugin; run: (method: string, path: string, body?: object) => void }) {
-  const { lists, note } = useChoices(p, !chat);
+  const { lists, note, asking, look } = useChoices(p, true);
+  const names = useMemo(() => ({ note, asking, look, used: namesIn(p.settings, p.values) }), [note, asking, p.settings, p.values]);
   return (
+    <NamesContext value={names}>
     <Group id={pluginSection(p)} title={p.name} about={p.description} icon="plugin">
       {pluginParts(p).filter((part) => !chat || p.settings.some((s) => (s.group ?? "") === part && s.type !== "list")).map((part) => (
         <Fragment key={part}>
@@ -71,6 +86,7 @@ function PluginSettings({ plugin: p, chat, general, run }: { plugin: Plugin; cha
       ))}
       {!p.settings.length && <p className="hint">This plugin has no settings.</p>}
     </Group>
+    </NamesContext>
   );
 }
 

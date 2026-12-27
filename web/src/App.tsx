@@ -628,12 +628,17 @@ export function App() {
         run: () => (chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model: m.id })) : setNewModel(m.id)),
       })) },
       { id: "theme", slash: ["theme"], group, title: "Change the theme…", icon: "palette", words: "colours colors appearance", list: () => Object.entries(THEMES).map(([id, t]) => ({ id, group: "Themes", title: t.name, on: id === ((isDark(look) && look.darkTheme) || look.theme) || undefined, run: () => put({ [isDark(look) && look.darkTheme ? "darkTheme" : "theme"]: id, accent: "" }) })) },
-      { id: "dark", slash: ["dark", "light"], group, title: isDark(look) ? "Light mode" : "Dark mode", icon: "eye", words: "dark light mode theme", run: () => put({ mode: isDark(look) ? "light" : "dark" }) },
-      { id: "wrap", slash: ["wrap"], group, title: "Wrap long lines in code", icon: "wrap", on: look.wrapCode, words: "word code lines", quiet: true, run: () => put({ wrapCode: !look.wrapCode }) },
+      { id: "dark", slash: ["dark"], group, title: "Dark mode", icon: "moon", on: isDark(look) || undefined, words: "dark light mode theme", quiet: isDark(look), run: () => put({ mode: "dark" }) },
+      { id: "light", slash: ["light"], group, title: "Light mode", icon: "sun", on: !isDark(look) || undefined, words: "dark light mode theme", quiet: !isDark(look), run: () => put({ mode: "light" }) },
+      { id: "wrap", slash: ["wrap"], group, title: "Wrap long lines in code blocks", hint: "Instead of scrolling sideways", icon: "wrap", on: look.wrapCode, words: "word code lines", quiet: true, run: () => {
+        put({ wrapCode: !look.wrapCode });
+        setNotice(look.wrapCode ? "Long lines in code blocks scroll sideways again" : "Long lines in code blocks now wrap");
+      } },
       { id: "monitor", slash: ["monitor"], group, title: monitor ? "Close the monitor" : "Open the monitor", icon: "pulse", words: "gpu speed power cost", run: bare(toggleMonitor) },
       { id: "approval", slash: ["auto"], group, title: "Auto-approve tool calls in this chat", icon: "shieldCheck", words: "permission ask judge", on: (chat ? chat.overrides.approval ?? settings?.approval : newApproval ?? settings?.approval) === "auto", quiet: true, run: () => {
         const next = (chat ? chat.overrides.approval ?? settings?.approval : newApproval ?? settings?.approval) === "auto" ? "ask" as const : "auto" as const;
         if (chat) void attempt(api("PATCH", `/chats/${chat.id}`, { overrides: { approval: next } })); else setNewApproval(next);
+        setNotice(next === "auto" ? "Tool calls in this chat are now approved automatically" : "Tool calls in this chat ask you first again");
       } },
       { id: "library", slash: ["library", "files"], group, title: "Open the Library", icon: "library", words: "files documents attachments notes", run: show("library") },
       { id: "workspace", slash: ["workspace"], group, title: "Switch workspace…", icon: "layers", hint: workspace?.name, words: "project folder switch", list: () => inOrder.map((w, i) => ({ id: w.id, group: w.owner ? "Shared with you" : "Workspaces", title: w.name, hint: w.owner ?? undefined, keys: i < 9 ? `Alt+${i + 1}` : undefined, on: w.id === workspace?.id || undefined, run: bare(() => chooseWorkspace(w.id)) })) },
@@ -666,7 +671,7 @@ export function App() {
         ...(!running && !state.working ? [{ id: "post-process", slash: ["summarise", "summarize"], group: "This chat", title: "Post process this chat", icon: "bulb" as const, words: "summaries summarise thoughts recap", hint: "Recap and summaries of all replies", quiet: true, run: inChat(() => void attempt(api("POST", `/chats/${chat.id}/post-process`))) }] : []),
         { id: "session", group: "This chat", title: "Session", icon: "gauge" as const, words: "context tokens tools", quiet: true, run: show("session") },
         { id: "retitle", group: "This chat", title: "Regenerate smart title", icon: "retry" as const, words: "rename name", quiet: true, run: () => setRetitling(chat) },
-        ...(chat.temporary ? [] : [{ id: "pin", slash: ["pin"], group: "This chat", title: chat.pinned ? "Unpin this chat" : "Pin this chat", icon: "pin" as const, quiet: true, run: () => void attempt(api("PATCH", `/chats/${chat.id}`, { pinned: !chat.pinned }).then(loadChats)) }]),
+        ...(chat.temporary ? [] : [{ id: "pin", slash: ["pin"], group: "This chat", title: chat.pinned ? "Unpin this chat" : "Pin this chat", icon: "pin" as const, quiet: true, run: () => void attempt(api("PATCH", `/chats/${chat.id}`, { pinned: !chat.pinned }).then(() => { setNotice(chat.pinned ? "The chat is unpinned" : "The chat is pinned to the top of the list"); return loadChats(); })) }]),
         { id: "md", group: "This chat", title: "Export as Markdown", icon: "save" as const, words: "save download", quiet: true, run: () => exportChat(chat.id, "md") },
         { id: "json", group: "This chat", title: "Export as JSON", icon: "save" as const, words: "save download backup", quiet: true, run: () => exportChat(chat.id, "json") },
         { id: "delete", slash: ["delete"], group: "This chat", title: "Delete this chat…", icon: "trash" as const, words: "remove", quiet: true, run: () => removeChat(chat) },

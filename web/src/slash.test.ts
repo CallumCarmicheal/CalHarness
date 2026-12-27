@@ -21,8 +21,10 @@ test("finds commands while they are typed", () => {
 });
 
 test("knows a command from text", () => {
-  for (const text of ["", "hello /new", "/usr/bin is a folder", "/ hello", " /new", "/new and more", "/what is this", "/2+2"]) expect(read(text)).toBeNull();
+  for (const text of ["", "hello /new", "/usr/bin is a folder", "/ hello", " /new", " /what is this", "/2+2", "/2 apples"]) expect(read(text)).toBeNull();
   expect(read("/")).toMatchObject({ state: "name", query: "" });
+  expect([read("/new "), read("/new and more")]).toMatchObject([{ state: "name", items: [{ id: "new" }], after: "" }, { state: "name", items: [{ id: "new" }], after: "and more" }]);
+  expect(read("/what is this")).toMatchObject({ state: "name", items: [], after: "is this" });
   expect(read("/Rename ")).toMatchObject({ state: "rest", rest: "", items: null });
   expect(read("/title My  lamp\nx")).toMatchObject({ state: "rest", rest: "My  lamp\nx" });
   const model = read("/model be");

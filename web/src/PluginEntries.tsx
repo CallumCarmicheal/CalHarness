@@ -1,6 +1,8 @@
-import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "./api";
 import { Area, Dial, Input, NumberBox, within } from "./fields";
+import { NamePicker } from "./NamePicker";
+import { partsOf } from "./names";
 import { sizeFields } from "./sizes";
 import type { PluginSetting } from "./types";
 import { Icon } from "./icons";
@@ -11,24 +13,14 @@ import { Field, IconButton, Switch } from "./ui";
 type Entry = { id: string; name?: string } & Record<string, unknown>;
 export type Choices = Record<string, string[]>;
 
-/** A text with names to choose from. Others can be typed, since the program that knows them may not run. */
-export function Named({ value, names, placeholder, onSave }: { value: string; names: string[]; placeholder?: string; onSave: (value: string) => void }) {
-  const id = useId();
-  return <><Input value={value} list={names.length ? id : undefined} placeholder={placeholder} spellCheck={false} onSave={onSave} />{names.length > 0 && <datalist id={id}>{names.map((n) => <option key={n} value={n} />)}</datalist>}</>;
-}
-
 /** Several names. */
-function Names({ label, value, names, hint, empty, onSave }: { label: string; value: string[]; names: string[]; hint?: string; /** What counts without any. */ empty?: string; onSave: (value: string[]) => void }) {
-  const id = useId(), [text, setText] = useState("");
-  const add = (name: string) => { if (name.trim() && !value.includes(name.trim())) onSave([...value, name.trim()]); setText(""); };
+function Names({ label, value, names, from, hint, empty, onSave }: { label: string; value: string[]; names: string[]; from?: string; hint?: string; /** What counts without any. */ empty?: string; onSave: (value: string[]) => void }) {
   return (
     <div className="field names" role="group" aria-label={label}>
       <span>{label}</span>
       <div>
-        {value.map((n) => <span key={n} className="name-chip">{n}<IconButton icon="close" size={12} label={`Take out ${n}`} onClick={() => onSave(value.filter((v) => v !== n))} /></span>)}
-        <input value={text} list={id} aria-label={`Add to ${label}`} placeholder={value.length ? "Add another" : empty || "Add one"} spellCheck={false}
-          onChange={(e) => (names.includes(e.target.value) ? add(e.target.value) : setText(e.target.value))} onBlur={() => add(text)} onKeyDown={(e) => { if (e.key === "Enter") add(text); }} />
-        <datalist id={id}>{names.filter((n) => !value.includes(n)).map((n) => <option key={n} value={n} />)}</datalist>
+        {value.map((n) => <span key={n} className="name-chip" title={n}>{partsOf(n).name}<IconButton icon="close" size={12} label={`Take out ${n}`} onClick={() => onSave(value.filter((v) => v !== n))} /></span>)}
+        <NamePicker label={`Add to ${label}`} value="" text={value.length ? "Add another" : empty || "Add one"} names={names} from={from} without={value} onSave={(n) => n && onSave([...value, n])} />
       </div>
       {hint && <small>{hint}</small>}
     </div>
@@ -69,15 +61,15 @@ function Fields({ plugin, colours, fields, entry, usual: known, general, choices
           {f.type === "list" ? <EntryList plugin={plugin} setting={f} value={(entry[f.key] as Entry[]) ?? []} general={{}} choices={choices} onSave={(v) => save(v.length ? v : undefined)} />
             : f.type === "number" && f.bar ? <Dial label={f.label} hint={f.hint} {...range} bar value={Number(entry[f.key] ?? instead(f, entry, known, general) ?? range.min)} onSave={save} />
             : f.type === "switch" ? <Switch label={f.label} hint={f.hint} checked={entry[f.key] === true} onChange={(on) => save(on || undefined)} />
-            : f.type === "names" ? <Names label={f.label} hint={f.hint} empty={f.empty} value={(entry[f.key] as string[]) ?? []} names={choices[f.from ?? ""] ?? []} onSave={(v) => save(v.length ? v : undefined)} />
+            : f.type === "names" ? <Names label={f.label} hint={f.hint} empty={f.empty} value={(entry[f.key] as string[]) ?? []} names={offered} from={f.from} onSave={(v) => save(v.length ? v : undefined)} />
               : (
                 <Field label={f.label} hint={f.hint}>
                   {f.type === "number" ? <NumberBox optional {...range} placeholder={without} value={entry[f.key] as number | undefined} onSave={save}
                     onSize={pair ? ((...size) => pair.forEach((half, i) => onChange(half.key, within(size[i], rangeOf(half))))) : undefined} />
                     : f.type === "choice" ? <select value={String(entry[f.key] ?? "")} onChange={(e) => save(e.target.value || undefined)}><option value="">{without || "Not chosen"}</option>{f.options?.map((o) => <option key={o}>{o}</option>)}</select>
-                    : f.pick && offered.length ? <select value={own} onChange={(e) => save(e.target.value || undefined)}><option value="">{without || "Not chosen"}</option>{own && !offered.includes(own) && <option>{own}</option>}{offered.map((o) => <option key={o}>{o}</option>)}</select>
                         : f.type === "long" ? <Area rows={3} placeholder={without} spellCheck={false} value={String(entry[f.key] ?? "")} onSave={(v) => save(v.trim() ? v : undefined)} />
-                      : <Named names={choices[f.from ?? ""] ?? f.options ?? []} placeholder={without} value={String(entry[f.key] ?? "")} onSave={(v) => save(v.trim() || undefined)} />}
+                      : f.from || f.options ? <NamePicker label={f.label} from={f.from} names={f.from ? offered : f.options!} empty={without} pick={f.pick} value={own} onSave={(v) => save(v || undefined)} />
+                        : <Input value={own} placeholder={without} spellCheck={false} onSave={(v) => save(v.trim() || undefined)} />}
                 </Field>
               )}
         </div>

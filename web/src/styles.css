@@ -787,6 +787,16 @@ kbd { margin-left: 5px; font: inherit; font-size: 0.82em; opacity: 0.75; }
 .model-list [role="option"] > span > * { overflow-wrap: anywhere; line-height: 1.35; }
 .model-list [role="option"] :is(small, svg) { flex: none; color: var(--muted); }
 .model-list .hint { margin: 10px; }
+/* One name out of many, such as a checkpoint. */
+.name-picker { display: flex; min-width: 0; }
+.name-picker > button { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; width: 100%; text-align: left; font-weight: 400; }
+.name-picker > button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name-picker > button > :is(svg, small) { flex: none; }
+.name-picker > button.empty > span, .name-picker > button > svg:last-child { color: var(--muted); }
+.name-picker > button > svg:first-child { color: var(--accent); }
+.names > div > .name-picker { flex: 1 1 160px; }
+.entry-fields .name-picker > button { height: 40px; padding: 0 12px; background: var(--raised); font-size: 1rem; }
+.name-picker .model-list > input.model-search { width: auto; }
 .suggestions { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 6px 0 0; }
 .suggestions button { max-width: 100%; padding: 5px 11px; border-color: transparent; background: none; color: var(--muted); text-align: left; }
 .suggestions button::before { content: "↳"; margin-right: 9px; opacity: 0.6; }
@@ -901,9 +911,9 @@ dialog.settings-dialog.full { width: 100vw; max-width: none; height: 100dvh; bor
 .settings-content > div > .group > :last-child:not(.page) { border-bottom-width: 1px; border-radius: 0 0 var(--radius) var(--radius); }
 .settings-content :is(.group, .own) > .field:not(:has(textarea, .palettes)) { grid-template-columns: minmax(0, 1fr) minmax(0, 300px); align-items: center; gap: 2px 24px; }
 .settings-content :is(.group, .own) > .field:not(:has(textarea, .palettes)) > small { grid-column: 1; }
-.settings-content :is(.group, .own) > .field:not(:has(textarea, .palettes)) > :is(input, select, .swatches, .model-picker) { grid-column: 2; grid-row: 1 / span 2; width: 100%; }
+.settings-content :is(.group, .own) > .field:not(:has(textarea, .palettes)) > :is(input, select, .swatches, .model-picker, .name-picker) { grid-column: 2; grid-row: 1 / span 2; width: 100%; }
 /* Without a hint there is one row, and the name stands in the middle of it. */
-.settings-content :is(.group, .own) > .field:not(:has(textarea, .palettes, > small:not(.wrong))) > :is(input, select, .swatches, .model-picker) { grid-row: 1; }
+.settings-content :is(.group, .own) > .field:not(:has(textarea, .palettes, > small:not(.wrong))) > :is(input, select, .swatches, .model-picker, .name-picker) { grid-row: 1; }
 .settings-content .model-picker > button { width: 100%; }
 .settings-content .switch-row small { max-width: 95ch; }
 .settings-content .servers > .editor-buttons { position: static; margin: 0; padding: 4px 0; border: 0; background: none; }
@@ -926,7 +936,7 @@ dialog.settings-dialog.full { width: 100vw; max-width: none; height: 100dvh; bor
 .settings-docked .settings-content > div > .group > header h3 { font-size: 1.1rem; }
 @container (max-width: 560px) {
   .settings-content :is(.group, .own) > .field.field:not(:has(textarea, .palettes)) { grid-template-columns: minmax(0, 1fr); gap: 5px; }
-  .settings-content :is(.group, .own) > .field.field.field > :is(input, select, .swatches, .model-picker) { grid-column: 1; grid-row: auto; }
+  .settings-content :is(.group, .own) > .field.field.field > :is(input, select, .swatches, .model-picker, .name-picker) { grid-column: 1; grid-row: auto; }
   .settings-content :is(.group, .own) > .dial.dial:has(> input) { grid-template-columns: minmax(0, 1fr) 112px; }
   .settings-content :is(.group, .own) > .dial.dial.dial.dial > :is(input, small) { grid-area: auto / 1 / auto / -1; }
   .settings-content :is(.group, .own) > .dial.dial.dial.dial > label > input { grid-area: 1 / 2; }
@@ -1247,7 +1257,7 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
   .scope > small { display: none; }
   .sees-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 40% minmax(0, 1fr); }
   .settings-content :is(.group, .own) > .field.field:not(:has(textarea, .palettes)) { grid-template-columns: minmax(0, 1fr); }
-  .settings-content :is(.group, .own) > .field.field.field > :is(input, select, .swatches, .model-picker) { grid-column: 1; grid-row: auto; }
+  .settings-content :is(.group, .own) > .field.field.field > :is(input, select, .swatches, .model-picker, .name-picker) { grid-column: 1; grid-row: auto; }
   .settings-content :is(.group, .own) > .dial.dial:has(> input) { grid-template-columns: minmax(0, 1fr) 112px; }
   .settings-content :is(.group, .own) > .dial.dial.dial.dial > :is(input, small) { grid-area: auto / 1 / auto / -1; }
   .settings-content :is(.group, .own) > .dial.dial.dial.dial > label > input { grid-area: 1 / 2; }
@@ -1911,7 +1921,7 @@ details.entry-part > .entry-fields { margin-top: 14px; }
 .entry-fields > .small { grid-column: span 3; }
 .entry-fields > .wide { grid-column: 1 / -1; }
 .entry-fields .field > span { color: var(--muted); font-size: var(--small); }
-.entry-fields :is(input:not([type="checkbox"], [type="range"]), select, textarea) { width: 100%; background: var(--raised); }
+.entry-fields :is(input:not([type="checkbox"], [type="range"], .model-search), select, textarea) { width: 100%; background: var(--raised); }
 .entry-fields .names input { width: auto; }
 .entry-fields .field > input { text-align: left; }
 .entry-fields textarea { field-sizing: content; min-height: 84px; max-height: 320px; }
