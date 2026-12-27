@@ -345,6 +345,8 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
           <Switch label="Describe the files of the Library" hint="While nothing else is to do, the model writes a short summary and tags for each text and image, so that you and it find them again. It stops the moment you need the model, and goes on later from where it was. Only a model that is loaded already is used, and images need one that can see."
             checked={settings.library_summaries} onChange={(v) => onSave({ library_summaries: v })} />
         )}
+        {app && <Field label="The model in “All workspaces” of the Library" hint="What it changes there is changed in each workspace. In a workspace with a password you are always asked.">
+          <select value={settings.library_shared} onChange={(e) => onSave({ library_shared: e.target.value as Settings["library_shared"] })}><option value="ask">Asks before it changes something</option><option value="allow">May change it</option><option value="never">Only reads</option></select></Field>}
         {app && settings.library_summaries && <Field label="Minutes of quiet before that" hint="Nothing written, clicked or changed here, and no other program using the model, as far as that is known."><NumberBox min={1} max={1440} whole value={settings.library_idle} onSave={(v) => onSave({ library_idle: v! })} /></Field>}
       </Group>
       {chats && <Group title="Goals">

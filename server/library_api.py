@@ -39,12 +39,17 @@ class LibraryApi:
 
     def _titles(self, c, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         titles = {r["id"]: r["title"] for r in c.execute("SELECT id, title FROM chats WHERE id IN (SELECT chat_id FROM library_items)")}
-        return [{**i, "chat_title": titles.get(i["chat_id"])} for i in items]
+        # What is in "All workspaces" is seen without the password of the workspace it came from, so it does not say where that was.
+        shut = {r["id"] for r in c.execute("SELECT c.id FROM chats c JOIN workspaces w ON w.id = c.workspace_id WHERE w.password IS NOT NULL")}
+        return [{**i, "chat_id": None, "chat_title": None} if i["chat_id"] in shut and library.in_shared(i["path"]) else {**i, "chat_title": titles.get(i["chat_id"])} for i in items]
 
     async def all(self, request: Request) -> Response:
         def read(c):
             items = [{**i, "made": {"partial": True} if (i["made"] or {}).get("partial") else None} for i in library.listed(c)]  # The rest is on its own page.
-            return {"items": self._titles(c, items), "deleted": self._titles(c, library.listed(c, deleted=True)), "folders": library.folders(c), "knowledge": knowledge.bases(c)}
+            folders = library.folders(c)
+            if c.shared and library.ROOT not in folders:  # Also while it is empty, or nobody could put something there.
+                folders.insert(0, library.ROOT)
+            return {"items": self._titles(c, items), "deleted": self._titles(c, library.listed(c, deleted=True)), "folders": folders, "knowledge": knowledge.bases(c), "shared": bool(c.shared)}
 
         return JSONResponse(await self._on(request, read))
 

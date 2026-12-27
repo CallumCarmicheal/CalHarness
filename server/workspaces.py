@@ -101,6 +101,8 @@ def change(c: Conn, id: str, body: dict[str, Any]) -> None:
         c.execute("UPDATE workspaces SET system_prompt = ? WHERE id = ?", (_prompt(body["system_prompt"]), id))
     if "defaults" in body:
         c.execute("UPDATE workspaces SET defaults = ? WHERE id = ?", (_defaults(body["defaults"]), id))
+    if "shared_library" in body:
+        c.execute("UPDATE workspaces SET shared_library = ? WHERE id = ?", (int(body["shared_library"] is True), id))
 
 
 def _defaults(value: Any) -> str | None:
@@ -123,7 +125,7 @@ def remove(c: Conn, id: str) -> None:
     if id in (FIRST, first):
         raise Invalid("This workspace is where chats go when another one is removed, so it stays")
     c.execute("UPDATE chats SET workspace_id = ?, mount_id = NULL, folder_id = NULL WHERE workspace_id = ?", (first, id))
-    with library.on(c, id):
+    with library.on(c, id, shared=False):
         library.transfer(c, first, everything=True)
     for table, column in (("mounts", "workspace_id"), ("folders", "workspace_id"), ("library_order", "workspace_id"), ("workspaces", "id")):
         c.execute(f"DELETE FROM {table} WHERE {column} = ?", (id,))

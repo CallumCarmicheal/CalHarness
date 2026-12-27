@@ -8,7 +8,7 @@ import { MountDialog } from "./MountDialog";
 import { OwnLook } from "./LookPlace";
 import { ModelPicker } from "./ModelPicker";
 import type { Model, Mount, PluginList, Usual, Workspace } from "./types";
-import { Dialog, Field, Group, IconButton, type ConfirmRequest } from "./ui";
+import { Dialog, Field, Group, IconButton, Switch, type ConfirmRequest } from "./ui";
 
 /** Where a chat is, or where a new one goes. The most exact one counts. */
 export type Where = { workspace_id?: string; mount_id?: string | null; folder_id?: string | null };
@@ -91,6 +91,9 @@ export function WorkspaceDialog({ workspace, general, models, plugins, onLook, o
             </select></Field>;
         }))}
       </Group>
+      {own && <Group title="Library" icon="library">
+        <Switch label="All workspaces" hint="The folder that you have in each of your workspaces, with its Knowledge Bases. Turned off, neither you nor the model has it here." checked={!!workspace.shared_library} onChange={(shared_library) => now("PATCH", `/workspaces/${workspace.id}`, { shared_library })} />
+      </Group>}
       <Group title="Appearance" icon="palette" about="How this workspace looks for you. Others who use it have their own.">
         <OwnLook />
         <button type="button" onClick={onLook}>Change the appearance</button>

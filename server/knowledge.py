@@ -91,13 +91,13 @@ def bases(c: Conn) -> list[dict[str, Any]]:
 def mark(c: Conn, path: Any, on: bool, about: Any = None, listed: Any = None) -> None:
     path = library.known_folder(c, path)
     if not on:
-        c.execute("DELETE FROM knowledge WHERE workspace_id = here() AND path = ?", (path,))
+        c.execute("DELETE FROM knowledge WHERE workspace_id = spot(path) AND path = ?", (path,))
         return
-    c.execute("INSERT OR IGNORE INTO knowledge(workspace_id, path, created_at) VALUES (here(), ?, ?)", (path, now()))
+    c.execute("INSERT OR IGNORE INTO knowledge(workspace_id, path, created_at) VALUES (spot(?1), ?1, ?2)", (path, now()))
     if about is not None:
-        c.execute("UPDATE knowledge SET about = ? WHERE workspace_id = here() AND path = ?", (" ".join(str(about).split())[:library.ABOUT], path))
+        c.execute("UPDATE knowledge SET about = ? WHERE workspace_id = spot(path) AND path = ?", (" ".join(str(about).split())[:library.ABOUT], path))
     if listed is not None:
-        c.execute("UPDATE knowledge SET listed = ? WHERE workspace_id = here() AND path = ?", (int(bool(listed)), path))
+        c.execute("UPDATE knowledge SET listed = ? WHERE workspace_id = spot(path) AND path = ?", (int(bool(listed)), path))
 
 
 def of(path: str, among: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -178,7 +178,7 @@ def search(c: Conn, articles: dict[str, dict[str, Any]], words: str) -> list[dic
         out.append({"article": articles[r["item_id"]], "heading": r["heading"], "place": " ".join(r["place"].split())[:400]})
         if len(out) == FOUND:
             break
-    return out
+    return sorted(out, key=lambda f: library.in_shared(f["article"]["path"]))  # What this workspace says goes first.
 
 
 def _around(text: str, terms: list[str]) -> str:

@@ -129,7 +129,11 @@ class Tasks:
 
     def _shelves(self, c, who: users.Who) -> list[str]:
         access = users.Access(c, who)
-        return [w["id"] for w in access.workspaces.values() if w["user_id"] == who.id and not access.locked(w["id"])]
+        return [w["id"] for w in access.workspaces.values() if w["user_id"] == who.id and not access.locked(w["id"])] + [library.shelf_of(who.id)]
+
+    def _lacking(self, c, shelf: str) -> list[dict[str, Any]]:
+        with library.on(c, shelf, shared=shelf.startswith("all:")):  # Else what is in "All workspaces" would come once for each of them.
+            return self.describer.lacking(c)
 
     def _library(self, c, who: users.Who, brief: bool) -> dict[str, Any]:
         d, settings, items, total = self.describer, store.get_settings(c), [], 0
@@ -146,7 +150,7 @@ class Tasks:
         if brief:
             return {"items": items}
         for shelf in shelves:
-            for i in library.within(c, shelf, d.lacking):
+            for i in self._lacking(c, shelf):
                 state = "out" if i["id"] in held else "failed" if i["failed"] else "waiting"
                 if d.item and i["id"] == d.item["id"] or not settings["library_summaries"] and i["id"] not in asked and state == "waiting":
                     continue
@@ -206,7 +210,7 @@ class Tasks:
             settings, held = store.get_settings(c), store.get_value(c, "library_held", [])
             if not settings["library_summaries"]:
                 return [i for i in self.describer.wanted]
-            return [i["id"] for shelf in self._shelves(c, who) for i in library.within(c, shelf, self.describer.lacking) if i["id"] not in held]
+            return [i["id"] for shelf in self._shelves(c, who) for i in self._lacking(c, shelf) if i["id"] not in held]
 
         # The one asked for last comes last. The newest first, as when it goes by itself.
         return [*chats, *(f"library:{i}" for i in await self.db.run(files))]

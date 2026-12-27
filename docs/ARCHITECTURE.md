@@ -419,6 +419,10 @@ among the messages that are sent. So a memory shows up there by itself once its 
 - **Whose:** each workspace has its own (`workspace_id`, migration 024), and only the workspace's owner sees it, whatever is shared. Work on it happens inside `library.on(c, workspace)`.
   The SQL functions `here()` and `on_shelf()` read that, and raise when nobody said whose Library it is, so a forgotten check fails and leaks nothing. Addresses with an id check the item's
   workspace, others take `?workspace=` (rule `"library"` in `users.py`). In a chat of someone else the model is offered no Library tools. What others attach there goes to the owner.
+- **"All workspaces"** (`library.ROOT`) belongs to the user: `workspace_id` is `all:<user>`, and the path starts with the name of the folder in the database too. So `on_shelf` finds it from each
+  workspace and nothing that reads has to know of it. Whatever writes takes `spot(path)` for the place and asks `may(path)` first; moving something in or out is a plain move, and ids stay. The folder itself is always there and never a row.
+  `workspaces.shared_library` turns it off for one workspace. `library_shared` says whether the model may write there; in a workspace with a password it always asks. An item there does not name a chat of a workspace that has a password (`_titles`).
+  When a user is removed, it goes into one of their workspaces (`give_up`). A folder that had the name before is now "All workspaces (own)" (migration 045).
 - **Pictures** (`/api/media/…`) are given to those who have them in a Library, can read a chat that holds them as an image, or just uploaded them (`Api.pictures_for`). Writing the address into
   a chat, a sent attachment or an imported file gives no access.
 - `server/library.py` holds everything, `library_tools.py` is what the model can do and `library_api.py` what the page can do. A path is only a name in the

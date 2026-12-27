@@ -20,10 +20,11 @@ class Connection(sqlite3.Connection):
     about the Library works, so that nobody sees what is not theirs because a check was forgotten."""
 
     shelf: str | None = None
+    shared: str | None = None  # Where "All workspaces" of its owner is, if this workspace has it.
 
 
 def with_shelves(conn: sqlite3.Connection) -> sqlite3.Connection:
-    """Gives the queries of the Library their two functions."""
+    """Gives the queries of the Library their functions."""
     def here() -> str:
         if not conn.shelf or conn.shelf == "*":
             raise RuntimeError("Say whose Library this is about")
@@ -32,10 +33,16 @@ def with_shelves(conn: sqlite3.Connection) -> sqlite3.Connection:
     def on_shelf(workspace: str) -> bool:
         if not conn.shelf:
             raise RuntimeError("Say whose Library this is about")
-        return conn.shelf in ("*", workspace)
+        return conn.shelf == "*" or workspace in (conn.shelf, conn.shared)
+
+    def spot(path: str) -> str:
+        """Where something with this path is kept. Nowhere when it cannot be here, see library.may."""
+        from .library import in_shared
+        return conn.shared or "" if in_shared(path) else here() if conn.shelf != conn.shared else ""
 
     conn.create_function("here", 0, here)
     conn.create_function("on_shelf", 1, on_shelf)
+    conn.create_function("spot", 1, spot)
     return conn
 
 

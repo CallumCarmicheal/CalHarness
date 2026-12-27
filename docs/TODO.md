@@ -439,19 +439,12 @@ Today the model alone writes the plan (`server/plan.py`), the user only sees it 
 Sources: [Claude Code](https://code.claude.com/docs/en/goal), [Codex](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex), [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/goals/),
 [opencode-goal](https://github.com/mirsella/opencode-goal), [@beremaran/opencode-goal](https://socket.dev/npm/package/@beremaran/opencode-goal), [Cline](https://docs.cline.bot/resources/deprecations).
 
-### 8y. A part of the Library that all workspaces share (asked for on 27 Dec 2026)
-Asked for: a global Knowledge Base that does not depend on the workspace, as a folder in the Library, shared by all workspaces of a user, so that common
-things are not kept twice. Today each workspace has a Library of its own (`workspace_id` on every table of it, `library.on`). What follows is my proposal.
-- [ ] A folder "All workspaces" at the top of the Library in every workspace of the user, with its own icon. `All workspaces/…` is its path for the model and in `#` tags. (The user found "Everywhere" and "Shared" too vague.) It is one place, not copies: a change in one workspace is there in all.
-- [ ] Everything of the Library works in it: files, folders, Knowledge Bases, order, search, summaries, trash. It cannot be renamed, moved or deleted. A folder of one's own that already has this name is kept and gets another one, and the user is told.
-- [ ] "Move to All workspaces" and "Copy to All workspaces" at a file, folder or Knowledge Base, and back into a workspace. Ids stay when something is moved, so tags and pictures in old chats still work. A folder that exists on both sides asks: merge, rename or cancel.
-- [ ] The model: search and reading look in the workspace and in "All workspaces", and each result says where it is from. When both know something, the workspace goes first. Whether it may **write** there is a setting of its own, "Ask" by default, as a mistake reaches every workspace.
-- [ ] A Knowledge Base in "All workspaces" is offered in every workspace. A workspace can turn off "All workspaces", or single Knowledge Bases of it, so that the start of the prompt stays small.
-- [ ] **Whose it is:** the user's, not the workspace's. In a chat in someone else's workspace there is no such folder, as with the Library today, and sharing a workspace never shares it.
-- [ ] **Workspaces with a password:** what is in "All workspaces" can be seen without that password, so moving something there out of such a workspace says so first. A chat in it can read "All workspaces", but the model never writes there from it without being asked,
-  and an item in "All workspaces" does not name the locked chat it came from. The test that asks every address for a word of a locked workspace covers this too.
-- [ ] Deleting a workspace leaves "All workspaces" alone. Before that, it offers to move things of its Library there.
-- [ ] How: a shelf for each user beside those of the workspaces, for which `on_shelf` also answers yes. Files are found by `workspace_id` in many places, so each of those has to be looked at. A numbered migration that changes nothing that is there.
+### 8y. "All workspaces": a part of the Library that all workspaces share (built on 27 Dec 2026)
+How it works is in ARCHITECTURE.md. Left:
+- [ ] "Copy to All workspaces", beside moving it there.
+- [ ] A question when a folder with the same name is there already: merge, rename or cancel. Today folders are merged, and a file with the same name stops it.
+- [ ] A workspace can turn off single Knowledge Bases of it. Today it is all or nothing, and each chat can turn off single ones.
+- [ ] Before a workspace is deleted, offer to move things of its Library there.
 
 ### 8za. Whole files in the chat, word for word (built on 27 Dec 2026)
 See ARCHITECTURE.md "Whole files". Left:

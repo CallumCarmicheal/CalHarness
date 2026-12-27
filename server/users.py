@@ -36,7 +36,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import media, store
+from . import library, media, store
 from .store import Invalid, NotFound
 
 Conn = sqlite3.Connection
@@ -230,6 +230,8 @@ class Access:
         return [*([(given + w["relock"] * 3600 - now, "time")] if w["relock"] else []), *([(max(given, self.who.presence.active) + w["lock_away"] * 60 - now, "away")] if w["lock_away"] else [])]
 
     def workspace(self, id: str) -> int:
+        if id == f"all:{self.me}" and self.me:  # What they have in "All workspaces", see library.ROOT.
+            return OWN
         w = self.workspaces.get(id)
         return 0 if not w or not self.me else OWN if w["user_id"] == self.me else self.shared.get(("workspace", id), 0)
 
@@ -288,6 +290,8 @@ class Access:
                    "look": json.loads(looks[w["id"]]) if w["id"] in looks and not self.locked(w["id"]) else None,
                    # For the page, which closes it then by itself. What counts is `locked`.
                    "locks_in": max(0, round(left[0])) if left else None, "locks_by": left[1] if left else None}
+            if row["locked"] or w["user_id"] != self.me:
+                del row["shared_library"]  # Only its owner has a Library there.
             if row["locked"]:
                 row["system_prompt"], row["defaults"] = None, {}
             else:
@@ -460,6 +464,7 @@ def remove(c: Conn, id: str, to: str = FIRST) -> None:
     if id == to:
         raise Invalid("Another administrator has to remove you")
     _keeps_admin(c, id)
+    library.give_up(c, id, c.execute("SELECT id FROM workspaces WHERE user_id = ? ORDER BY position, created_at", (id,)).fetchone()["id"])
     c.execute("UPDATE workspaces SET user_id = ?, password = NULL, name = name || ' (' || ? || ')' WHERE user_id = ?", (to, user["name"], id))
     for table, column in (("shares", "user_id"), ("sessions", "user_id"), ("links", "user_id"), ("looks", "user_id"), ("users", "id")):
         c.execute(f"DELETE FROM {table} WHERE {column} = ?", (id,))
@@ -487,7 +492,7 @@ def usage(c: Conn) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]
         used[r["user_id"]]["messages"], sizes[r["user_id"]]["text"]["chats"] = r["n"], r["size"]
     for r in c.execute(f"SELECT w.user_id, {text} AS text {whose} WHERE text LIKE '%/api/media/%'"):
         sizes[r["user_id"]]["names"] |= media.names_in(r["text"])
-    shelf = "FROM library_items i JOIN workspaces w ON w.id = i.workspace_id"
+    shelf = "FROM library_items i JOIN (SELECT id, user_id FROM workspaces UNION ALL SELECT 'all:' || id, id FROM users) w ON w.id = i.workspace_id"
     for r in c.execute(f"SELECT w.user_id, count(*) AS n {shelf} WHERE i.deleted_at IS NULL GROUP BY w.user_id"):
         used[r["user_id"]]["files"] = r["n"]
     for r in c.execute(f"SELECT w.user_id, v.media, v.size {shelf} JOIN library_versions v ON v.item_id = i.id"):
@@ -671,12 +676,14 @@ class Users:
     @staticmethod
     def _shelf(c: Conn, who: Who, item: str | None, workspace: str | None) -> str:
         """The Library a request is about. Nobody learns whether there is something in that of someone else."""
-        access = Access(c, who)
+        access, given = Access(c, who), workspace
         if item is not None:
             row = c.execute("SELECT workspace_id FROM library_items WHERE id = ?", (item,)).fetchone()
             workspace = row["workspace_id"] if row else ""
             if access.workspace(workspace) != OWN:
                 raise NotFound(f"There is nothing called {item} in the Library")
+            if workspace.startswith("all:") and access.workspace(given or "") == OWN and not access.locked(given) and access.workspaces.get(given, {}).get("shared_library"):
+                workspace = given  # So that it can be moved into this one.
         workspace = workspace or access.home()
         access.need("workspace", workspace, OWN)
         return workspace

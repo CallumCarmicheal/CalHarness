@@ -110,12 +110,16 @@ class LibraryTools:
 
     def notes(self) -> str:
         return ("The Library holds files that belong to this app: what the user attached to messages, what they put there, and what you wrote. It is shared by all chats of this workspace and is not a folder on the computer. "
+                f"What is in {library.ROOT}/ is there in the user's other workspaces too: write there only what they want everywhere. "
                 "The user can open, change and download everything in it. After you wrote something there, name it in your reply and do not repeat the text.")
 
     async def ask(self, call: Call) -> Ask | None:
-        if call.tool in ("write_item", "edit_item", "move_item", "describe_item"):
+        if call.tool in WRITES:
             try:
-                return await self._on(call, self._about_knowledge, call)
+                if ask := await self._on(call, self._about_shared, call):
+                    return ask
+                if call.tool in ("write_item", "edit_item", "move_item", "describe_item"):
+                    return await self._on(call, self._about_knowledge, call)
             except store.NotFound:
                 return None
         if call.tool != "delete_folder":
@@ -126,6 +130,26 @@ class LibraryTools:
             return None  # The call itself says what is wrong.
         return Ask(f"This deletes the folder {path} of the Library with {len(items)} item{'s' * (len(items) != 1)}. You can restore them there.",
                    details=[i["path"] for i in items[:20]] + ([f"… and {len(items) - 20} more"] if len(items) > 20 else []), always=False)
+
+    @staticmethod
+    def _touches_shared(c, args: dict[str, Any]) -> bool:
+        """Whether a call changes something in "All workspaces", by a path or by an id."""
+        for key in ("path", "item", "to", "folder"):
+            try:
+                if library.in_shared(library.clean_path(args.get(key))) or library.in_shared(library.find(c, args.get(key), deleted=None)["path"]):
+                    return True
+            except (store.NotFound, store.Invalid):  # A bad name is refused by the call itself.
+                pass
+        return False
+
+    def _about_shared(self, c, call: Call) -> Ask | None:
+        way = store.get_settings(c)["library_shared"]
+        if way == "never" or not self._touches_shared(c, call.args):
+            return None
+        shut = c.execute("SELECT 1 FROM workspaces WHERE id = ? AND password IS NOT NULL", (c.shelf,)).fetchone()
+        if way == "allow" and not shut:
+            return None
+        return Ask(f"This changes “{library.ROOT}” in your Library, which is there in each of your workspaces." + (" This workspace has a password, and what is there can be seen without it." if shut else ""), always=False)
 
     @staticmethod
     def _about_knowledge(c, call: Call) -> Ask | None:
@@ -180,6 +204,7 @@ class LibraryTools:
         if call.tool == "list_items":
             return ToolResult(self._listed(items, args, page))
         if call.tool == "search_items":
+            items.sort(key=lambda i: library.in_shared(i["path"]))  # What this workspace says goes first.
             words = args.get("text")
             if not isinstance(words, str) or not words.strip() or len(words) > 500:
                 raise ToolError("text must be what to look for, at most 500 characters.")
@@ -262,6 +287,8 @@ class LibraryTools:
 
     def _write(self, c, call: Call) -> ToolResult:
         args, tool = call.args, call.tool
+        if store.get_settings(c)["library_shared"] == "never" and self._touches_shared(c, args):
+            raise ToolError(f"The user does not let you change {library.ROOT}. Use another folder of the Library.")
 
         def done(item: dict[str, Any], what: str) -> ToolResult:
             return ToolResult(f"{what} {item['path']} (id {item['id']}).", data={"item": {k: item[k] for k in ("id", "path", "kind")}})

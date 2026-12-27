@@ -86,7 +86,15 @@ def test_chats_that_are_not_saved(client, chat, tmp_path):
     loose = client.call("POST", "/api/chats", {"temporary": True})["id"]
     client.send(loose, "hello")
     client.call("POST", f"/api/chats/{loose}/memories", {"text": "zebra crossing"}, expect=201)
-    assert not any(b"zebra crossing" in f.read_bytes() for f in tmp_path.glob("chat.db*"))
+
+    def saved() -> bytes:
+        try:
+            return b"".join(f.read_bytes() for f in tmp_path.glob("chat.db*"))
+        except PermissionError:  # Windows, while SQLite has it.
+            return b""
+
+    from .test_compaction import wait_for
+    assert b"zebra crossing" not in wait_for(saved, "the database")
     client.call("POST", f"/api/chats/{loose}/keep", {})
     assert kept(client, loose) == {1: "zebra crossing"}
 

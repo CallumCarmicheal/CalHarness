@@ -20,7 +20,7 @@ export type LibraryItem = {
 };
 type Shown = LibraryItem & { text: string | null; history: { id: string; size: number; by: "user" | "model"; created_at: number }[] };
 type Base = { path: string; about: string; listed: boolean };
-type All = { items: LibraryItem[]; deleted: LibraryItem[]; folders: string[]; knowledge: Base[] };
+type All = { items: LibraryItem[]; deleted: LibraryItem[]; folders: string[]; knowledge: Base[]; /** Whether "All workspaces" is on here. */ shared: boolean };
 type Describing = { on: boolean; left: number; now: string; minutes: number };
 type Hit = { id: string; places: number; lines: { line: number; hit: boolean; text: string }[] };
 
@@ -32,6 +32,9 @@ let wantedFolder: string | null = null;
 /** Shows a folder, also when the Library is only about to open. */
 export const showFolder = (path: string) => { wantedFolder = path; window.dispatchEvent(new Event(FOLDER)); };
 
+/** A folder that is there in every workspace of the user. As in server/library.py. */
+export const ROOT = "All workspaces";
+const inShared = (path: string) => `${path}/`.toLowerCase().startsWith(`${ROOT.toLowerCase()}/`);
 const nameOf = (path: string) => path.split("/").pop()!;
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 const below = (path: string, folder: string) => !folder || path.toLowerCase().startsWith(`${folder.toLowerCase()}/`);
@@ -134,7 +137,8 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, ch
     onConfirm({ title: `Delete the folder ${nameOf(path)}?`, text: `It holds ${plural(count, "item")}. You can restore ${count === 1 ? "it" : "them"} under Deleted.`, action: "Delete", run });
   };
 
-  const elsewhere = (what: { id: string } | { folder: string }): MenuItem[] => others.slice(0, 8).map((w) => ({ label: `Move to ${w.name}`, icon: "layers" as const, onSelect: () => void act(api("POST", "/library/move", { ...what, to: w.id })) }));
+  const toShared = (path: string, folder: boolean): MenuItem[] => all?.shared && !inShared(path) ? [{ label: `Move to ${ROOT}`, icon: "globe" as const, onSelect: () => moveInto(path, ROOT, folder) }] : [];
+  const elsewhere = (what: { id: string } | { folder: string }, path: string): MenuItem[] => (inShared(path) ? [workspace, ...others] : others).slice(0, 8).map((w) => ({ label: `Move to ${w.name}`, icon: "layers" as const, onSelect: () => void act(api("POST", "/library/move", { ...what, to: w.id })) }));
 
   /** The names in a folder, as they are shown: folders first. */
   const namesIn = (parent: string) => [...all!.folders, ...all!.items.map((i) => i.path)].filter((p) => folderOf(p).toLowerCase() === parent.toLowerCase()).map(nameOf);
@@ -151,8 +155,11 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, ch
     ...(folderOf(path) ? [{ label: "Move out of this folder", icon: "left" as const, onSelect: () => moveInto(path, folderOf(folderOf(path)), all!.folders.includes(path)) }] : []),
     "line",
   ];
-  const moveInto = (path: string, parent: string, folder: boolean) => {
+  const moveInto = (path: string, parent: string, folder: boolean, sure = false) => {
     const to = [parent, nameOf(path)].filter(Boolean).join("/");
+    if (workspace.has_password && inShared(to) && !inShared(path) && !sure) return onConfirm({
+      title: `Move ${nameOf(path)} to ${ROOT}?`, text: "This workspace has a password. What is there can be seen in your other workspaces without it.", action: "Move", safe: true, run: () => moveInto(path, parent, folder, true),
+    });
     if (folder) return void act(api("PATCH", "/library/folders", { path, to }));
     void act(api("PATCH", `/library/${all!.items.find((i) => i.path === path)!.id}`, { path: `${to}` }));
   };
@@ -210,7 +217,8 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, ch
     { label: "Download", icon: "save", onSelect: () => download(i.id) },
     ...(i.chat_title !== null ? [{ label: `Go to its chat`, icon: "chats" as const, onSelect: () => onChat(i.chat_id!) }] : []),
     { label: i.summary ? "Write its summary again" : "Write a summary", icon: "retry", onSelect: () => void act(api("POST", `/library/${i.id}/describe`)) },
-    ...elsewhere({ id: i.id }),
+    ...toShared(i.path, false),
+    ...elsewhere({ id: i.id }, i.path),
     "line",
     { label: "Delete", icon: "trash", danger: true, onSelect: () => remove(i) },
   ];
@@ -294,7 +302,8 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, ch
         </form>
       )}
       {busy > 0 && <p className="hint" role="status">Adding {plural(busy, "file")}…</p>}
-      {!words && !!here && (above ? <p className="hint">This is in the Knowledge Base {above.path}.</p> : (
+      {!words && here === ROOT && <p className="hint">What is in here is there in each of your workspaces. Nobody else sees it, also when you share a workspace.</p>}
+      {!words && !!here && here !== ROOT && (above ? <p className="hint">This is in the Knowledge Base {above.path}.</p> : (
         <section className={`knowledge ${base ? "on" : ""}`} aria-label="Knowledge Base">
           <Switch label="Knowledge Base" hint={base ? undefined : "The model can then search the texts in this folder, and looks here first."} checked={!!base} onChange={(on) => mark({ on })} />
           {base && <>
@@ -317,8 +326,8 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, ch
           const within = all.items.filter((i) => below(i.path, path)), count = within.length, marked = all.knowledge.some((b) => b.path.toLowerCase() === path.toLowerCase());
           return (
             <li key={path} className="folder" {...carry(path, true)}>
-              <button type="button" className="library-row" onClick={() => setFolder(path)}><Icon name={marked ? "book" : "folder"} size={18} /><span><b>{nameOf(path)}</b><small>{count ? plural(count, "item") : "Empty"}{marked && " · Knowledge Base"}{!!count && <> · <Tokens tokens={within.reduce((n, i) => n + tokensOf(i), 0)} length={length} /></>}</small></span></button>
-              <Menu icon="more" size={15} label={`More for the folder ${nameOf(path)}`} items={[...moveMenu(path, inside), { label: "Name it in the message", icon: "hash", onSelect: () => nameInMessage(idOf(path, true)) }, ...elsewhere({ folder: path }), { label: "Delete", icon: "trash", danger: true, onSelect: () => removeFolder(path) }]} />
+              <button type="button" className="library-row" onClick={() => setFolder(path)}><Icon name={path === ROOT ? "globe" : marked ? "book" : "folder"} size={18} /><span><b>{nameOf(path)}</b><small>{count ? plural(count, "item") : "Empty"}{marked && " · Knowledge Base"}{!!count && <> · <Tokens tokens={within.reduce((n, i) => n + tokensOf(i), 0)} length={length} /></>}</small></span></button>
+              <Menu icon="more" size={15} label={`More for the folder ${nameOf(path)}`} items={path === ROOT ? [{ label: "Name it in the message", icon: "hash", disabled: !count, onSelect: () => nameInMessage(idOf(path, true)) }] : [...moveMenu(path, inside), { label: "Name it in the message", icon: "hash", onSelect: () => nameInMessage(idOf(path, true)) }, ...toShared(path, true), ...elsewhere({ folder: path }, path), { label: "Delete", icon: "trash", danger: true, onSelect: () => removeFolder(path) }]} />
             </li>
           );
         })}
@@ -332,10 +341,10 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, ch
         ))}
       </ul>
       {words ? found && !items.length && <p className="hint">Nothing in the Library has “{words}”.</p>
-        : !items.length && !inside.length && <p className="hint">{here ? "This folder is empty." : "Files you attach and texts the model writes are kept here. Drop files here to add some."}</p>}
+        : !items.length && inside.every((f) => f === ROOT) && !inside.some((f) => all.items.some((i) => below(i.path, f))) && <p className="hint">{here ? "This folder is empty." : "Files you attach and texts the model writes are kept here. Drop files here to add some."}</p>}
       {!words && describing && (describing.now ? <p className="hint describing" role="status"><span className="spinner" />Describing {nameOf(describing.now)}{describing.left > 1 && `, ${describing.left - 1} more to go`}</p>
         : describing.on && describing.left > 0 && !!all.items.length && <p className="hint">{plural(describing.left, "file")} without a summary. The model writes them when nothing happened for {plural(describing.minutes, "minute")}, and stops as soon as you need it.</p>)}
-      {!words && !!(inside.length + items.length > 1) && <p className="hint">Drag to change the order, onto a folder to move something there, or into the message to name it. <button type="button" className="link" onClick={() => arrange(here, [])}>Sort by name</button></p>}
+      {!words && !!(inside.filter((f) => f !== ROOT).length + items.length > 1) && <p className="hint">Drag to change the order, onto a folder to move something there, or into the message to name it. <button type="button" className="link" onClick={() => arrange(here, [])}>Sort by name</button></p>}
       {words && found?.more && <p className="hint">There may be more. Type more to narrow it down.</p>}
     </div>
   );

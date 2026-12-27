@@ -130,6 +130,7 @@ export type Person = { id: string; name: string; /** Only of oneself, and all of
 export type ChatFolder = { level?: Level; id: string; mount_id: string | null; parent_id: string | null; name: string; access: string | null; system_prompt: string | null };
 export type Workspace = {
   /** Empty when only something in it is shared. */ level: Level | ""; /** Null when it is yours. */ owner: string | null; has_password: boolean; /** What its chats use when they set nothing themselves. */ defaults: Usual; /** The look this user has only there. */ look: object | null; /** Its password was not given yet, or its time is over. */ locked: boolean; /** Hours until the password is asked for again. */ relock: number | null; /** Minutes without anyone there until it locks. */ lock_away: number | null; /** Once no window is in it, or none of CalHarness is open. */ lock_left: boolean; lock_closed: boolean; /** Seconds until it locks, and whether that is for the hours of the password or because nobody is there. */ locks_in: number | null; locks_by: "time" | "away" | null;
+  /** Whether its Library has "All workspaces". */ shared_library?: number;
   id: string; name: string; system_prompt: string | null; mounts: Mount[]; folders: ChatFolder[] };
 
 /** What a chat works towards. See server/goals.py. */
@@ -198,6 +199,7 @@ export type Settings = {
   delete_unused_files: boolean;
   /** Describe the files of the Library while nothing else is to do. */ library_summaries: boolean;
   library_idle: number;
+  /** Whether the model may change what is in "All workspaces". */ library_shared: "ask" | "allow" | "never";
   openui_prompt: string;
   turn_context: boolean;
   /** Which thoughts the model gets again. */ send_thoughts: "all" | "reply" | "none";

@@ -296,7 +296,8 @@ async def completions(request: Request):
     elif "think bare" in prompt:
         tagged = "Bare thoughts here.\n</think>\n\n"
 
-    delay = 0.05 if "slow" in prompt else 0.12 if "This chat is getting too long" in prompt and "slow notes" in json.dumps(messages) else 0.001
+    # The notes first: a pinned message is quoted in what asks for them, so "slow" can be in there too.
+    delay = 0.12 if "This chat is getting too long" in prompt and "slow notes" in json.dumps(messages) else 0.05 if "slow" in prompt else 0.001
     limit = body.get("max_tokens") if partial is None else None
 
     state = request.app.state

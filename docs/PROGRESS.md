@@ -206,3 +206,4 @@
 - [x] Goals (27 Dec 2026): `/goal` keeps a chat at work until it is reached. What the model claims is checked by a question of its own, and turns and minutes are limited.
 - [x] The model sets the size of a picture when the user asks for one: exact, a ratio, or a shape such as widescreen. It stands in the size list as its choice and can be changed (27 Dec 2026).
 - [x] `/fork-with-edits` (27 Dec 2026): a copy of the chat in which something changes all through it, such as C++ to C#. The model looks through it first, then rewrites it piece by piece by rules the user can change, and each change is taken or left. Plain find and replace too, without a model.
+- [x] "All workspaces" in the Library (27 Dec 2026): a folder, with Knowledge Bases, that a user has in each of their workspaces. The model reads it everywhere and asks before it changes something there. A workspace can turn it off.

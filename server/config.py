@@ -135,6 +135,7 @@ DEFAULT_SETTINGS = {
     "load_remote_images": True,
     "delete_unused_files": True,  # Images that no message, queue or draft uses any more.
     "library_summaries": True,  # Describe the files of the Library while nothing else is to do. See describing.py.
+    "library_shared": "ask",  # Whether the model may change what is in "All workspaces": "ask", "allow" or "never".
     "library_idle": 5,  # Minutes without anything before that starts.
     "image_folders": [],  # None until the user names one.
     "lmstudio_token": "",

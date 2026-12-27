@@ -61,6 +61,7 @@ MAX_IMPORT = 64_000_000  # Of a chat with its pictures. Administrators can go be
 MAX_FORM_STATE = 256 * 1024
 HIDDEN = ("lmstudio_token", "judge_key")  # The page only learns whether they are set.
 CHOICES = {
+    "library_shared": ("ask", "allow", "never"),
     "ui_mode": ("auto", "always", "off"),
     "openui_prompt": ("compact", "full"),
     "send_thoughts": ("all", "reply", "none"),

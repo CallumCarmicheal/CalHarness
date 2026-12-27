@@ -58,7 +58,7 @@ def test_adding_finding_attaching_and_deleting(lib, client):
     page.get_by_role("button", name="Library", exact=True).click()
     panel = page.get_by_role("complementary", name="Library")
     expect(panel).to_contain_text("Drop files here")
-    panel.get_by_role("button", name="Folder").click()
+    panel.get_by_role("button", name="Folder", exact=True).click()
     panel.get_by_label("Name of the folder").fill("Lamps")
     page.keyboard.press("Enter")
     panel.get_by_role("button", name="Lamps Empty").click()
@@ -192,8 +192,8 @@ def test_order_summaries_and_the_text_of_a_knowledge_base(lib, client):
     # Onto a folder.
     panel.get_by_role("button", name="Library", exact=True).click()
     panel.locator(".library-trail").get_by_role("button", name="Library").click()
-    panel.locator("li", has_text="loose.md").drag_to(panel.locator("li.folder"))
-    expect(panel.locator("li.folder")).to_contain_text("4 items")
+    panel.locator("li", has_text="loose.md").drag_to(panel.locator("li.folder").last)
+    expect(panel.locator("li.folder").last).to_contain_text("4 items")
 
 
 def test_a_chat_is_forked_from_the_list(lib, client):
@@ -239,7 +239,7 @@ def test_the_header_stays_and_the_list_can_be_asked_for_again(lib, client):
     page.get_by_role("button", name="Library", exact=True).click()
     panel = page.get_by_role("complementary", name="Library")
     rows = panel.get_by_role("list", name="Library").get_by_role("listitem")
-    expect(rows).to_have_count(30)
+    expect(rows).to_have_count(31)  # With "All workspaces".
     rows.last.scroll_into_view_if_needed()
     expect(panel.get_by_role("button", name="Open the search")).to_be_in_viewport()
     page.wait_for_timeout(200)
