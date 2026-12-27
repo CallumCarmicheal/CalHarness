@@ -476,6 +476,17 @@ message is already kept word for word. So raising that limit under "Long chats" 
 - [ ] Sub-agents and `/aside` get it only if the user or the model asks for it, as it would be read again for each. Exports and shared links contain it only where the attached files are chosen.
 - [ ] Tests: 80,000 tokens word for word in the request, before and after two compactions; too large; changed meanwhile; unpinned; a locked workspace. Then one try on the real model with a word hidden at the end of the file.
 
+### 8zb. HTTPS in the LAN with a certificate of its own (asked for on 27 Dec 2026)
+Asked for: `https://` on the LAN with a self-signed certificate. That each computer has to trust it first is fine.
+- [ ] `CALHARNESS_HTTPS=1` in `.env`, off by default. At the first start CalHarness makes a small authority of its own and, signed by it, the certificate it uses. Each device trusts only the authority, once, and a renewed certificate or a new address needs nothing more.
+- [ ] The certificate names localhost, the name of this computer and its addresses in the LAN, plus what `.env` adds. When an address changes or it is about to run out, a new one is made at the start.
+- [ ] The keys stay in `data/`, readable only for this Windows account where the system can do that. They are never in a log, an export, a backup for others or the release zip. The authority is limited to private addresses and these names, so its key is of no use for other sites.
+- [ ] Own files instead: `CALHARNESS_CERT` and `CALHARNESS_KEY`, for mkcert or a real certificate.
+- [ ] The certificate of the authority (never its key) can be downloaded, with a few lines for Windows, Android, iPhone and Firefox. The start prints its fingerprint, to compare.
+- [ ] With HTTPS the session cookie is `Secure`, `Origin` is checked with `https://`, and the ticket link of the start uses it. What still comes over `http://` is sent on, and gets no session.
+- [ ] cloudflared: how it reaches an address with this certificate, or keeps its own plain listener on this computer. The listener for shared links stays as restricted as it is.
+- [ ] Tests: start with and without, a changed address, an expired certificate, the cookie, the event stream, a restart. Look first at what uvicorn needs, and at `cryptography` as the only new package.
+
 ### 9. A tool that runs JavaScript in a sandbox (asked for on 26 Dec 2026, the next large tool feature)
 The whole request is in [JAVASCRIPT-TOOL.md](JAVASCRIPT-TOOL.md). In short: `run_javascript` for sums, statistics, JSON, text and algorithms. QuickJS-NG in
 WebAssembly, run by Wasmtime from Python in a worker process that CalHarness starts and stops itself. No browser, Node or Docker, and it works
