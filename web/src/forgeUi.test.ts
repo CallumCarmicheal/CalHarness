@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 // @ts-ignore
-import { aboutRuns, byScale, wished, cutRuns, changesBetween, editSize, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, parseEdit, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without, presetNamed, qualityAsked, changed, runsOf } from "../../plugins/forge/ui.js";
+import { aboutRuns, byScale, wished, cutRuns, changesBetween, editSize, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, parseEdit, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without, presetNamed, qualityAsked, changed, runsOf, editsOf, readEdit } from "../../plugins/forge/ui.js";
 // @ts-ignore
 import today from "../../tests/forge_today.json";
 // @ts-ignore
@@ -169,4 +169,14 @@ test("sets", () => {
   expect(view("forgeui", `${block}<set>{"count": 3}</set>`)).toContain(String.raw`["{\"count\":3}"]`);
   expect(parse(`${block}<set>{}</set><set>{"replace": {"bl`)!.sets).toEqual(["{}"]);
   expect(parse(`${block}<set>{oops}</set>`)!.sets).toEqual(["{oops}"]);
+});
+
+test("several edits from one instruction", () => {
+  for (const { main, sets, gives } of (shared as any).edits)
+    expect(editsOf({ ...main, positive: main.instruction }, sets.map((s: any) => readEdit(JSON.stringify(s)))).map(({ positive, ...r }: any) => ({ ...r, instruction: positive }))).toEqual(gives);
+  const block = "<title>Paint</title><picture>#img:1</picture><edit>Make it red.</edit><preset>k</preset>";
+  expect(view("forgeedit", `${block}<seed>5</seed><set>{}</set><set>{"pictures": ["#img:2"]}</set>`)).toBe('root = Card([p])\np = ImageEdit("Paint", "Make it red.", ["img:1"], "k", "", "", "5", ["{}","{\\"pictures\\": [\\"#img:2\\"]}"])');
+  // One set is the same as none, but for its tries. One that is still being written waits.
+  expect(view("forgeedit", `${block}<set>{"replace": {"red": "blue"}, "count": 2}</set>`)).toBe('root = Card([p])\np = ImageEdit("Paint", "Make it blue.", ["img:1"], "k", "", "", "", ["{\\"count\\":2}"])');
+  expect(view("forgeedit", `${block}<set>{"replace": {"re`)).toBe('root = Card([p])\np = ImageEdit("Paint", "Make it red.", ["img:1"], "k")');
 });

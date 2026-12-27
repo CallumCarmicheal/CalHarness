@@ -76,6 +76,7 @@ def with_negative(own: str, text: str, kind: str) -> str:
 
 ARTICLE = re.compile(r"^(?:an?|the) +(?=\S)", re.I)
 SAYS = ("title", "positive", "negative", "add", "size", "quality", "preset")  # Texts in a set. The rest are `replace`, `seed` and `count`.
+EDIT_SAYS = ("title", "instruction", "add", "size", "quality", "preset")  # The same for an edit, which has `pictures` too.
 
 
 def _place(old: str, new: str, text: str) -> str:
@@ -127,6 +128,16 @@ def runs_of(main: dict, sets: list[dict]) -> list[dict]:
         titles.add(title.lower())
         out.append({**run, "title": title})
     return out
+
+
+def edits_of(main: dict, sets: list[dict]) -> list[dict]:
+    """The same for edits: words are replaced in the instruction, and a set can have pictures of its own."""
+    def named(s: dict) -> str:
+        said = " ".join(s.get("instruction", "").split()[:6]).rstrip(".,") or ("" if (name := _named_after(s)) == "As it is" else name)
+        return ", ".join(t for t in (said, *(f"#{p}" for p in s.get("pictures", []))) if t) or "As it is"
+
+    runs = runs_of({**main, "positive": main.get("instruction", "")}, [{**s, "title": s.get("title") or named(s), "positive": s.get("instruction", "")} for s in sets])
+    return [{**{k: v for k, v in r.items() if k != "positive"}, "instruction": r["positive"], "pictures": s.get("pictures") or main.get("pictures", [])} for r, s in zip(runs, sets, strict=True)]
 
 
 # --- types of models --------------------------------------------------------
@@ -901,6 +912,14 @@ Keep the car model, wheels, background, lighting and camera angle unchanged. Let
 - A new picture, another scene, or “try again”: that is a new image, made as above from its prompt.
 - Only the wording of a prompt: change the prompt."""
 
+EDIT_SETS = """
+
+**Several edits at once**: one call of `edit_image` with `sets`, one for each picture that should come out. Each starts from the picture as it is now, not from what another set makes. A set only says what differs from the top:
+- “The car in red, green and black”: the instruction at the top for red, and {"sets": [{"title": "Red"}, {"title": "Green", "replace": {"deep red": "dark green"}}, {"title": "Black", "replace": {"deep red": "glossy black"}}]}
+- “Put snow on both”: {"sets": [{"pictures": ["#img:1"]}, {"pictures": ["#forge:red-car-1.1"]}]}, with one instruction at the top that is true for all of them.
+- Changes that have nothing in common: a whole `instruction` in each set.
+Two changes that should be in the same picture are one instruction, not two sets. In a forgeedit block each set is a line of its own at the end, such as `<set>{"title": "Green", "replace": {"deep red": "dark green"}}</set>`."""
+
 EDIT_HOW = """
 
 How to write the instruction:
@@ -1102,7 +1121,7 @@ def told(prompt: str, settings: dict) -> str:
     other = next((p["name"] for p in named if not _alike(p.get("kind"), named[0].get("kind"))), "")
     prompt += SETS.format(kinds=SETS_KINDS if other else "", example=SETS_KIND.format(name=other) if other else "")
     if able:
-        prompt += EDITING + ("" if full else EDIT_HOW.format(models=_listed(able, EDIT_STYLE)))
+        prompt += EDITING + EDIT_SETS + ("" if full else EDIT_HOW.format(models=_listed(able, EDIT_STYLE)))
     if settings.get("direct") in ("Generate", "Generate and review"):
         prompt += STARTS
     prompt += "".join(f"\n\n{text}" for _, text in chapters.values()) if full else DETAILS.format(chapters="\n".join(f"- {name}: {about}" for name, (about, _) in chapters.items()))
@@ -1138,8 +1157,10 @@ def tools(given: list[dict], settings: dict) -> list[dict]:
                 given_["quality"] = {"type": "string", "enum": [*labels, *(["Source"] if editing else [])], "description": "Only when the user wants a quick try or more detail. It makes the picture smaller or larger and keeps its shape. " + ("Source keeps the size of the picture it starts from. Default: about 1 megapixel." if editing else f"Default: {_usual_quality(mine, settings)}")}
             if names := _size_names(mine, settings):
                 given_["size"]["description"] += " Or a name from the user's list" + (", as at generate_image." if editing else f": {names}.")
-            if not editing:
-                each = given_["sets"]["items"]["properties"]
+            each = given_["sets"]["items"]["properties"]
+            if editing:
+                each |= {k: {**{x: v for x, v in given_[k].items() if x != "description"}, "description": "As at the top, for this edit only"} for k in ("quality", "preset") if k in given_}
+            else:
                 each |= {k: {**{x: v for x, v in given_[k].items() if x != "description"}, "description": "As at the top, for this image only"} for k in ("quality", "preset") if k in given_}
                 usual = next((p for p in mine if p["id"] == settings.get("default_preset")), mine[0] if len(mine) == 1 else None if mine else {})
                 given_["size"]["description"] += f" Without it: {_size_in(usual, settings)}, from the preset." if usual is not None else " Without it, that of the preset."
@@ -1179,11 +1200,11 @@ def _results(wish: Wish) -> list[tuple[dict, list[dict]]]:
     return [(e, its) for e, its in made if its]
 
 
-def _set_of(wish: Wish, last: dict) -> list[dict]:
+def _set_of(wish: Wish, last: dict, line: set | None = None) -> list[dict]:
     """All pictures of one prompt or edit: one click can make several, and its button can be pressed again. They are versions of the same, so none of them is newer than the others.
-    So are those of all sets that were started together."""
+    So are those of all sets that were started together. With `line` only edits of the pictures in it."""
     same = lambda e: e["press"]["id"] if e.get("press") else (e.get("message"), e.get("source"), e.get("label"), [f.get("tag") for f in e.get("from") or []])  # noqa: E731
-    return [p for e, its in _results(wish) if same(e) == same(last) for p in its]
+    return [p for e, its in _results(wish) if same(e) == same(last) and (line is None or (e.get("from") or [{}])[0].get("tag") in line) for p in its]
 
 
 def _latest(wish: Wish) -> list[dict]:
@@ -1200,7 +1221,7 @@ def _since(wish: Wish, tag: str) -> tuple[dict, list[dict]] | None:
         if (extra.get("from") or [{}])[0].get("tag") in line:
             line |= {p["tag"] for p in its} | {extra["tag"]}
             newest = extra
-    return (newest, _set_of(wish, newest)) if newest else None
+    return (newest, _set_of(wish, newest, line)) if newest else None
 
 
 def _coming(wish: Wish, tag: str) -> dict | None:
@@ -1311,9 +1332,9 @@ def _exact(name: str, known) -> str:
     return plain if plain in known else parts[0] if len(parts) == 1 else name
 
 
-def _names(wish: Wish) -> list[str]:
+def _names(named: Any) -> list[str]:
     """What the model wrote in pictures, without # and brackets."""
-    named = wish.args.get("pictures")
+    named = named.args.get("pictures") if isinstance(named, Wish) else named
     named = [named] if isinstance(named, str) else named if isinstance(named, list) else []
     return [n.strip().strip("[]").lstrip("#").lower() for n in named if isinstance(n, str) and n.strip()]
 
@@ -1348,10 +1369,10 @@ def _picture(wish: Wish) -> list[dict]:
         named = list(known)
     out = []
     if len(named) > 4:
-        raise PluginError("At most four pictures at a time.")
+        raise PluginError("At most four pictures go into one edit. To change each of them by itself, give each a set with its own pictures.")
     named = [p["tag"] if p else name for name in named for p in (_latest(wish) if name == "latest" else [None])]
     if wish.tool != "view_picture" and len(_names(wish)) == 1 and len(named) > 1:
-        raise PluginError(f"The latest are several pictures. Name one of them: {', '.join(f'#{n}' for n in named)}. Ask the user if you do not know which.")
+        raise PluginError(f"The latest are several pictures. Name one of them: {', '.join(f'#{n}' for n in named)}. Ask the user if you do not know which. If they want all of them changed, give each a set with its own pictures.")
     if len(named) > 4:
         raise PluginError(f"The latest are {len(named)} pictures: {_ids([known[n] for n in named])}. Name up to four of them.")
     for name in named:
@@ -1403,7 +1424,93 @@ def _kept(wish: Wish) -> dict:
     return {"direct": name} if (name := next((k for k, v in WAYS.items() if v == way), "")) else {}
 
 
+def _planned_edits(wish: Wish) -> dict:
+    """All edits of a call with sets, each from its own picture as it is now, not from what another one makes. What is wrong is said before anything is queued."""
+    top, sets = _fields({k: v for k, v in wish.args.items() if k in (*EDIT_SAYS, "count")}, "The call", EDIT_SAYS), _given_sets(wish) or [{}]
+    if any("ask" in s.get("pictures", []) for s in sets):
+        raise PluginError("In sets, name each picture by its id. last_pictures lists them.")
+    own = lambda names: [p["tag"] for p in _picture(altered(wish, args={**wish.args, "pictures": names}, answers={}))]  # noqa: E731
+    main = {**{k: top[k] for k in ("instruction", "size", "quality") if k in top}}
+    if any("pictures" not in s for s in sets):
+        main["pictures"] = [p["tag"] for p in _picture(wish)]
+    told = [{**{k: top[k] for k in ("count",) if k in top}, **s, **({"pictures": own(s["pictures"])} if "pictures" in s else {})} for s in sets]
+    able, picked = edit_presets(wish.settings), next(iter(wish.answers.get("preset") or []), "")
+    known = {p["tag"]: p for p in wish.pictures}
+    first = main.get("pictures") or told[0]["pictures"]
+    main["preset"] = usual = picked or _edit_preset(wish, [known[t] for t in first])[0]
+    runs = edits_of(main, told)
+    seen: set = set()
+    for run, s in zip(runs, told, strict=True):
+        if run["missing"]:
+            raise PluginError(f"“{run['missing'][0][:200]}” does not stand in the instruction, so it cannot be replaced. Copy the text exactly as it is there, or give that set a whole instruction of its own.")
+        if not run["instruction"].strip():
+            raise PluginError("instruction must say what to change, and what stays.")
+        run["preset"] = s["preset"] = _named_preset(wish, able, s["preset"]) if "preset" in s else usual
+        edit_wish(run.get("size", ""), run.get("quality", ""), (1024, 1024), wish.settings, _preset_in(wish, run["preset"]))
+        me = (run["instruction"], *run["pictures"], run["preset"], _plain(run.get("size", "")), _plain(run.get("quality", "")), run.get("seed"))
+        if me in seen:
+            raise _Twice("Two of these edits would be exactly the same. {} means just as at the top, so say in each set what differs: other pictures, other words, or a whole instruction of its own. For several tries of one, use count.")
+        seen.add(me)
+        if s["preset"] == usual:
+            del s["preset"]
+    many_, most = [run.get("count", 1) for run in runs], int(wish.settings.get("most") or 8)
+    if sum(many_) > most:
+        raise PluginError(f"This would be {sum(many_)} pictures, and the user allows {most} in one call. Do not call this again now, also not in parts. Tell them the number and ask which ones they want.")
+    if len(runs) > 1:  # One for all, so that only what was asked for differs.
+        main["seed"] = random.randrange(4294967294)
+        runs = [{"seed": main["seed"], **run} for run in runs]
+    return {"title": _said(wish, "title")[:100] or "Edit", "main": main, "sets": [{**s, "title": r["title"]} for s, r in zip(told, runs, strict=True)], "runs": runs, "many": many_}
+
+
+def _several(wish: Wish) -> bool:
+    return any(wish.args.get(k) not in (None, "", [], {}, 1) for k in ("sets", "count"))
+
+
+def _ask_edits(wish: Wish) -> Ask | None:
+    sets = _given_sets(wish)
+    which = _which(wish) if any("pictures" not in s for s in sets or [{}]) else None
+    title = _said(wish, "title") or "Edit"
+    plan = _plan(wish if not which else altered(wish, answers={**wish.answers, "picture": [which.default]}))
+    runs, able, known = plan["runs"], edit_presets(wish.settings), {p["tag"]: p for p in wish.pictures}
+    details = [plan["main"].get("instruction") or runs[0]["instruction"], *(f"{s['title']}: {_differs({**s, 'preset': _preset_in(wish, s['preset']).get('name', '')} if 'preset' in s else s)}" for s in plan["sets"] if len(runs) > 1)]
+    if wish.settings["direct"] in WAYS:
+        return Ask(f"Which picture is “{title}” about?", [which], details=details, always=False) if which else None
+    total = sum(plan["many"])
+    shown = list(dict.fromkeys(t for r, s in zip(runs, plan["sets"], strict=True) if "pictures" in s or not which for t in r["pictures"]))
+    return Ask(f"Make {total} edited pictures “{title}”?" if total > 1 else f"Change this picture: “{title}”?", [
+        *([which] if which else []),
+        Control("way", "choice", "", [*(WAY_ALL if total > 1 else WAY), {"value": "show", "label": "Show me the edits first", "hint": "With all their buttons. Nothing is generated yet."}], default="generate"),
+        *([Control("preset", "choice", "Preset", [{"value": p["id"], "label": p.get("name") or "Preset"} for p in able], default=plan["main"]["preset"])] if len(able) > 1 and not any("preset" in s for s in plan["sets"]) else []),
+        _again(),
+    ], details=details, images=[known[t]["url"] for t in shown], always=False)
+
+
+def _start_edits(wish: Wish) -> Reply:
+    plan = _plan(wish)
+    title, main, runs = plan["title"], plan["main"], plan["runs"]
+    way, alone = WAYS.get(wish.settings["direct"]) or next(iter(wish.answers.get("way") or []), "show"), len(runs) == 1
+    first = runs[0] if alone else {**main, "pictures": main.get("pictures") or runs[0]["pictures"]}
+    sets = ([{"count": runs[0]["count"]}] if runs[0].get("count", 1) > 1 else []) if alone else plan["sets"]
+    block = "\n".join([f"<title>{title}</title>", f"<picture>{' '.join(f'#{n}' for n in first['pictures'])}</picture>", f"<edit>\n{first.get('instruction', '')}\n</edit>", f"<preset>{first['preset']}</preset>",
+                       *(f"<{k}>{first[k]}</{k}>" for k in ("size", "quality") if first.get(k)), *([f"<seed>{first['seed']}</seed>"] if "seed" in first else []), *(f"<set>{json.dumps(s, ensure_ascii=False)}</set>" for s in sets)])
+    if way == "show":
+        return Reply(f"The user sees the edit{'' if alone else f' with its {len(runs)} sets'}, with buttons to change it and to start it. Nothing is made yet. Do not write the instruction again.", ("forgeedit", block))
+    press, starts, order = {"id": uuid.uuid4().hex[:12], "of": len(runs)}, [], list(dict.fromkeys(r["preset"] for r in runs))
+    for n in sorted(range(len(runs)), key=lambda n: order.index(runs[n]["preset"])):  # Forge loads a model only once this way.
+        run = runs[n]
+        name, label = base_of(run["pictures"][0]), title if alone else f"{title}, {run['title']}"
+        data = {"preset": run["preset"], **{k: run[k] for k in ("size", "quality", "seed") if run.get(k) not in (None, "")}, **({"count": run["count"]} if run.get("count", 1) > 1 else {}), **({"id": name} if name else {}), **({} if alone else {"press": press})}
+        starts.append((n, Start("edit-review" if way == "review" else "edit", run["instruction"], label, label, data, run["pictures"])))
+    place, tries = {n: at for at, (n, _) in enumerate(starts, 1)}, lambda n: f", {plan['many'][n]} tries" if plan["many"][n] > 1 else ""
+    listed = f"It is queued as {{id}}{tries(0)}." if alone else "They are queued:\n" + "\n".join(f"- {run['title']}: {{id{place[n]}}}, from {', '.join(f'#{t}' for t in run['pictures'])}{tries(n)}" for n, run in enumerate(runs)) + "\n"
+    return Reply(f"{listed} The changed pictures appear in the chat by themselves when they are finished, " + ("and you are then asked once to review them all together. " if way == "review" else "for the user only. ")
+                 + "The old ones stay as they are. You cannot see the new ones yet, so do not say how they look or that they are done. Say in one short sentence what you asked for. If the user then wants something else changed, go on from the new one they mean: call wait_for_picture with its id first.",
+                 ("forgeedit", block), starts[0][1] if alone else [start for _, start in starts])
+
+
 def _ask_edit(wish: Wish) -> Ask | None:
+    if _several(wish):
+        return _ask_edits(wish)
     if not (text := _said(wish, "instruction")):
         raise PluginError("instruction must say what to change, and what stays.")
     which, title = _which(wish), _said(wish, "title") or "Edit"
@@ -1427,6 +1534,8 @@ def _can_be(wish: Wish, preset: str) -> None:
 
 
 def _edit(wish: Wish) -> Reply:
+    if _several(wish):
+        return _start_edits(wish)
     text, pictures = _said(wish, "instruction"), _picture(wish)
     if not text:
         raise PluginError("instruction must say what to change, and what stays.")
@@ -1475,7 +1584,7 @@ def _clean(text: str) -> str:
     return re.sub(r"</?(id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit|set)\b", "", text, flags=re.I).strip()
 
 
-def _fields(raw: Any, where: str) -> dict:
+def _fields(raw: Any, where: str, says: tuple[str, ...] = SAYS) -> dict:
     """What stands in a set, or at the top of the call. Models write numbers as text at times, and whole objects too."""
     if isinstance(raw, str):
         with suppress(ValueError):
@@ -1486,7 +1595,9 @@ def _fields(raw: Any, where: str) -> dict:
     for key, value in raw.items():
         if value in (None, "", [], {}) or key == "id":
             continue
-        if key in SAYS and isinstance(value, str):
+        if key == "pictures" and says is EDIT_SAYS:
+            out[key] = _names(value)
+        elif key in says and isinstance(value, str):
             if text := _clean(value):
                 out[key] = text
         elif key in ("seed", "count") and re.fullmatch(r"\d{1,10}(\.0)?", str(value)) and not isinstance(value, bool):
@@ -1496,7 +1607,7 @@ def _fields(raw: Any, where: str) -> dict:
         elif key == "replace" and isinstance(value, dict) and all(isinstance(v, str | int | float | None) for v in value.values()):
             out[key] = {_clean(old): _clean("" if new is None else str(new)) for old, new in value.items() if _clean(old)}
         else:
-            raise PluginError(f"{where} cannot have “{str(key)[:40]}” like that. It can have replace (an object: text in the prompt -> what stands there instead), {', '.join(SAYS)}, seed and count.")
+            raise PluginError(f"{where} cannot have “{str(key)[:40]}” like that. It can have replace (an object: text in the {'instruction' if says is EDIT_SAYS else 'prompt'} -> what stands there instead), {', '.join(says)}{', pictures' if says is EDIT_SAYS else ''}, seed and count.")
     return out
 
 
@@ -1508,7 +1619,7 @@ def _given_sets(wish: Wish) -> list[dict]:
         except ValueError:
             raise PluginError("sets must be a list of objects, one for each image.") from None
     given = given if isinstance(given, list) else [given] if given else []
-    return [_fields(s, f"Set {n}") for n, s in enumerate(given, 1)]
+    return [_fields(s, f"Set {n}", EDIT_SAYS if wish.tool == "edit_image" else SAYS) for n, s in enumerate(given, 1)]
 
 
 def _slug(name: str) -> str:
@@ -1587,15 +1698,16 @@ class _Twice(PluginError):
 
 
 def _plan(wish: Wish) -> dict:
-    """As `_planned`. Models like to write the size of some sets at the top as well, and then those without one come out twice. They mean the normal one."""
+    """As `_planned`, or `_planned_edits` for edits. Models like to write the size of some sets at the top as well, and then those without one come out twice. They mean the normal one."""
+    planned = _planned_edits if wish.tool == "edit_image" else _planned
     try:
-        return _planned(wish)
+        return planned(wish)
     except _Twice:
         said = _given_sets(wish)
         both = {k for k in ("size", "quality", "preset") if any(k in s and _plain(s[k]) == _plain(_said(wish, k)) for s in said) and any(k not in s for s in said)}
         if not both:
             raise
-        return _planned(altered(wish, args={k: v for k, v in wish.args.items() if k not in both}))
+        return planned(altered(wish, args={k: v for k, v in wish.args.items() if k not in both}))
 
 
 def _planned(wish: Wish) -> dict:
@@ -1662,7 +1774,8 @@ def _planned(wish: Wish) -> dict:
 def _differs(s: dict) -> str:
     """What a set changes, in a line for the user."""
     said = [f"“{old}” becomes “{new}”" if new else f"without “{old}”" for old, new in s.get("replace", {}).items()]
-    said += [s["positive"]] if "positive" in s else []
+    said += [s[k] for k in ("positive", "instruction") if k in s]
+    said += [f"from {', '.join(f'#{t}' for t in s['pictures'])}"] if "pictures" in s else []
     said += [f"and {s['add']}"] if "add" in s else []
     said += [f"{k.capitalize()}: {s[k]}" for k in ("size", "quality", "preset", "negative", "seed") if k in s] + ([f"{s['count']} tries"] if s.get("count", 1) > 1 else [])
     return "; ".join(said) or "as it is above"

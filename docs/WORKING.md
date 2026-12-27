@@ -53,6 +53,12 @@ Never stop, load or unload anything there without being asked. Ask before longer
 - The user's chats: `data/chat.db` in the main checkout only to read (`file:…?mode=ro`), and only what the task needs.
 - Never put our certificate into the user's trusted ones.
 
+## Preview, before the suite
+The user tries changes while the suite runs, which mostly finds nothing (asked for on 27 Dec 2026). So once a piece is usable and its own tests, `tsc` and `pnpm build` pass:
+commit, merge into `main` (step 3 below), and tell them what is new, whether a restart is needed or a refresh is enough, and that the suite is still to come. Then run the suite, and fix what it finds in another commit.
+- **Not with a new migration**, or anything else that changes what is saved in the user's data: that waits for the suite.
+- The user knows that a page still open can break until it is refreshed. Nothing has to guard against that.
+
 ## Release
 1. The suite passed, docs are current, `git log --oneline accounts..main` is empty (else rebase).
 2. Commit without lines about an AI or a session. The message must not start with `/`.

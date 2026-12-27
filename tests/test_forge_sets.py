@@ -133,3 +133,61 @@ def test_all_of_one_press_are_the_latest():
     assert plugin._last_preset(wish) == "a"  # Not that of the last try with another one.
     wish.running, wish.tool, wish.args = [{**e, "status": "running", "started": 5 + n} for n, e in enumerate(pressed)], "wait_for_picture", {}
     assert plugin.tool(wish).wait == ["1", "2"]
+
+
+KLEIN = {**today.KLEIN, "id": "k", "name": "Klein 4B"}
+RED = "Change the car's paint to deep red. Keep the rest."
+IMAGES = ({"tag": "img:1", "label": "a", "url": "/api/media/a.png"}, {"tag": "img:2", "label": "b", "url": "/api/media/b.png"})
+
+
+def edit(args, made=(), direct="Generate", pictures=IMAGES, answers=None, running=(), **more):
+    wish = today.wish({"title": "Paint", "pictures": ["#img:1"], "instruction": RED, **args}, made, pictures=pictures, answers=answers, running=running, direct=direct, **more)
+    wish.tool = "edit_image"
+    asked, reply = plugin.ask(wish), plugin.tool(wish)
+    return asked, reply, reply.start if isinstance(reply.start, list) else [reply.start] if reply.start else []
+
+
+def test_edits_by_sets(chance):  # noqa: F811
+    for case in SHARED["edits"]:
+        assert plugin.edits_of(case["main"], case["sets"]) == case["gives"]
+    _, reply, starts = edit({"sets": [{"title": "Red"}, {"title": "Green", "replace": {"deep red": "dark green"}}, {"pictures": ["#img:2"], "count": 2}]})
+    assert [(s.source, s.pictures) for s in starts] == [("Paint, Red", ["img:1"]), ("Paint, Green", ["img:1"]), ("Paint, #img:2", ["img:2"])]
+    assert "dark green" in starts[1].text and starts[2].text == RED and starts[2].data["count"] == 2 and {s.data["seed"] for s in starts} == {4242} and starts[0].data["press"]["of"] == 3
+    assert reply.show[0] == "forgeedit" and reply.show[1].count("<set>") == 3 and reply.show[1].count(RED) == 1 and "- Green: {id2}, from #img:1" in reply.text
+    # One set, or some tries, is one edit.
+    _, reply, [one] = edit({"sets": [{"replace": {"deep red": "blue"}}]})
+    assert "blue" in one.text and one.source == "Paint" and "press" not in one.data and "<set>" not in reply.show[1]
+    _, reply, [one] = edit({"count": 3})
+    assert one.data["count"] == 3 and '<set>{"count": 3}</set>' in reply.show[1]
+    # Without sets it goes as before.
+    _, reply, [one] = edit({})
+    assert one.text == RED and "It is queued as {id}" in reply.text
+
+
+def test_edits_are_checked_first(chance):  # noqa: F811
+    for args, says in (({"sets": [{}, {}]}, "exactly the same"), ({"sets": [{}, {"replace": {"purple": "x"}}]}, "does not stand in the instruction"), ({"sets": [{}, {"pictures": ["#img:9"]}]}, "no picture #img:9"),
+                       ({"sets": [{"pictures": ["ask"]}, {}]}, "by its id"), ({"sets": [{"count": 9}]}, "allows"), ({"sets": [{"size": "huge"}, {}]}, "huge"), ({"sets": [{"positive": "x"}]}, "cannot have")):
+        with pytest.raises(PluginError, match=says):
+            edit(args)
+    # A picture at the top is not needed when each set has its own.
+    assert len(edit({"pictures": [], "sets": [{"pictures": ["#img:1"]}, {"pictures": ["#img:2"]}]})[2]) == 2
+
+
+def test_the_question_for_edits(chance):  # noqa: F811
+    asked, reply, starts = edit({"sets": [{"title": "Red"}, {"pictures": ["#img:2"]}]}, direct="Ask me", answers={"way": ["generate"]})
+    assert asked.text == "Make 2 edited pictures “Paint”?" and asked.images == ["/api/media/a.png", "/api/media/b.png"] and asked.details[2] == "#img:2: from #img:2" and len(starts) == 2
+    # Which one is meant is asked for those that have none of their own.
+    asked, _, starts = edit({"pictures": ["ask"], "sets": [{}, {"replace": {"deep red": "blue"}}]}, direct="Ask me", answers={"way": ["review"], "picture": ["img:1"]})
+    assert asked.controls[0].id == "picture" and {tuple(s.pictures) for s in starts} == {("img:1",)} and starts[0].action == "edit-review"
+
+
+def test_what_was_changed_together_belongs_to_its_own_picture():
+    """Two pictures changed with one press: the newer version of the first is not the other one."""
+    def made(n, source):
+        return {**MADE, "id": f"p{n}", "tag": f"forge:p-{n}", "label": "Snow", "from": [{"tag": source}], "press": {"id": "x", "of": 2}, "data": {"Instruction": "snow", "Preset": "Klein 4B"}, "started": n}
+
+    both = (made(1, "img:1"), made(2, "img:2"))
+    with pytest.raises(PluginError, match="changed since") as error:
+        edit({"pictures": ["#img:1"]}, both)
+    assert "#forge:p-1.1" in str(error.value) and "forge:p-2" not in str(error.value)
+    assert len(edit({"pictures": ["#img:1"], "older": True}, both)[2]) == 1

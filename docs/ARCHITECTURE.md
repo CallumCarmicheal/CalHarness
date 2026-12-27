@@ -811,6 +811,8 @@ back. The server only hands out the two files named in plugin.json, and only whi
   - Each set is a job of its own with its own id, started in the order of the presets, so Forge loads a model only once. Jobs of one press have the same `press: {id, of}` in their data: the review waits for the last of them (`_all_of` in `server/plugins.py`), "latest" means all of them, and `wait_for_picture` without an id waits for all.
   - A finished job keeps its text and data as `job`, which is what `from` reads. For older pictures it takes what the Library knows. The page never gets `job`.
   - A prompt only goes to another type of model if both are written alike (`_alike`: SD 1.5, SDXL and Anima). Otherwise the set needs a `positive` of its own.
+  - **Edits** have them too: a set of `edit_image` or of a `forgeedit` block can have other `pictures`, words to `replace` in the instruction, or a whole `instruction`. `edits_of` and `editsOf` do it with `runs_of` and `runsOf`, and the card is the same `Sets`. `_planned_edits` checks all before anything starts.
+    A call without `sets` and `count` goes the way of before (`_several`). Of edits started together, only those of the same picture count as its newer versions (`line` in `_set_of`).
 - **Folding all of them**: `foldAll.ts` keeps what was said for all blocks and all pictures of a plugin, by chat, in the page only. A block or its pictures ask `useTold` first and their own state second. A press writes down that this one has gone past the last order (`goOwnWay`). Plugins join in with `ui.folding` and `useFolded`.
 - "From a picture made with Forge" reads the text Forge writes into its files. The prompt is left out, since it belongs to that picture.
 

@@ -155,3 +155,80 @@ def test_all_blocks_are_folded_from_the_palette(page, client, forge_on, forge): 
     page.reload()
     expect(fox.locator(".forge-text")).to_be_visible()
     expect(sets.locator(".forge-text:visible")).to_have_count(0)
+
+
+KLEIN = {"id": "k", "name": "Klein 4B", "kind": "Flux.2 Klein", "width": 1024, "height": 1024, "edit": True}
+
+
+def test_edits_with_sets(page, client, forge_on, forge):  # noqa: F811
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": [*PRESETS, KLEIN]}})
+    fresh(page)
+    for name in ("Fox", "Owl"):
+        say(page, f"one\n```forgeui\n<id>{name.lower()}</id>\n<title>{name}</title>\n<positive>\na {name.lower()} in snow\n</positive>\n```")
+        one = page.get_by_role("region", name=name, exact=True)
+        one.get_by_role("button", name="Generate", exact=True).click()
+        expect(one.locator("img[alt^=Made]")).to_have_count(1, timeout=9000)
+    forge.app.state.requests.clear()
+    edits = """now
+```forgeedit
+<title>Coat</title>
+<picture>#forge:fox-1.1</picture>
+<edit>
+Change the fur to deep red. Keep everything else as it is.
+</edit>
+<set>{"title": "Red"}</set>
+<set>{"title": "Green", "replace": {"deep red": "dark green"}, "size": "1:1"}</set>
+<set>{"title": "The owl", "pictures": ["#forge:owl-1.1"]}</set>
+```"""
+    say(page, edits)
+    card = page.get_by_role("region", name="Coat", exact=True)
+    tabs = card.get_by_role("group", name="Sets of Coat")
+    expect(card.get_by_role("button", name="Edit all 3")).to_be_enabled()
+    page.wait_for_timeout(400)
+    card.scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "forge-edit-sets.png")
+    tabs.get_by_role("button", name="Green", exact=True).click()
+    expect(card.get_by_label("Instruction for Coat, Green")).to_have_value("Change the fur to dark green. Keep everything else as it is.")
+    card.get_by_role("button", name="Edit all 3").click()
+    side = card.locator(".forge-side")
+    expect(side.locator("img[alt^=Made]")).to_have_count(3, timeout=9000)
+    sent = forge.app.state.requests
+    assert len(sent) == 3 and len({r["seed"] for r in sent}) == 1 and sorted("dark green" in r["prompt"] for r in sent) == [False, False, True]
+    assert [(r["width"], r["height"]) for r in sent if "dark green" in r["prompt"]] == [(1024, 1024)]
+    page.wait_for_timeout(400)
+    side.scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "forge-edit-sets-made.png")
+    # One more from what stands there, with another picture. It is still there after a load.
+    card.get_by_role("button", name="Add a set").click()
+    mine = card.get_by_role("region", name="Coat, Green, changed")
+    mine.get_by_label("Instruction for").fill("Give it a hat.")
+    page.wait_for_timeout(700)
+    page.reload()
+    expect(mine.get_by_label("Instruction for")).to_have_value("Give it a hat.")
+    mine.get_by_role("button", name="Only this one").click()
+    expect(side.locator("img[alt^=Made]")).to_have_count(4, timeout=9000)
+    page.emulate_media(color_scheme="dark")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(400)
+    card.scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "forge-edit-sets-phone.png")
+    assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_the_model_edits_with_sets(page, client, forge_on, forge):  # noqa: F811
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": [*PRESETS, KLEIN]}})
+    fresh(page)
+    say(page, "one\n```forgeui\n<id>fox</id>\n<title>Fox</title>\n<positive>\na fox in snow\n</positive>\n```")
+    fox = page.get_by_role("region", name="Fox", exact=True)
+    fox.get_by_role("button", name="Generate", exact=True).click()
+    expect(fox.locator("img[alt^=Made]")).to_have_count(1, timeout=9000)
+    say(page, "call plugin_forge__edit_image " + json.dumps({"title": "Coat", "pictures": ["latest"], "instruction": "Change the fur to deep red.", "sets": [{"title": "Red"}, {"replace": {"deep red": "dark green"}}]}))
+    ask = page.get_by_role("region", name="Allow edit_image?")
+    expect(ask).to_contain_text("Make 2 edited pictures “Coat”?")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-edit-sets-ask.png")
+    ask.get_by_role("button", name="Proceed").click()
+    finished(page, "They are queued")
+    card = page.get_by_role("region", name="Coat", exact=True)
+    expect(card.locator(".forge-side img[alt^=Made]")).to_have_count(2, timeout=9000)
+    expect(page.locator("section.extra")).to_have_count(3)  # The fox, and each edit once.
