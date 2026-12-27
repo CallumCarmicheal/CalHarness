@@ -115,6 +115,9 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 .search input:is(:hover, :focus) { background: var(--raised); }
 .sidebar > footer { display: flex; align-items: center; gap: 8px; }
 .sidebar .connection { display: flex; align-items: center; gap: 7px; min-width: 0; margin-left: auto; padding: 4px 8px; border: 0; background: none; color: var(--muted); font-size: var(--small); line-height: 1.45; text-align: left; }
+/* Said in full only when something is wrong. */
+.sidebar .connection.fine { padding: 8px; }
+.sidebar .connection.fine > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .sidebar .connection:hover { background: var(--hover); color: var(--text); }
 .sidebar > footer i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
 .sidebar > footer i.on { background: var(--s); }
@@ -1575,8 +1578,15 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .avatar { display: grid; flex: none; place-items: center; border-radius: 50%; background: oklch(0.52 0.11 var(--hue)); color: #fff; font-style: normal; font-weight: 600; letter-spacing: 0.02em; }
 .account-form { display: grid; gap: 14px; }
 .avatar.square { border-radius: 27%; }
-.user-button { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 9px 4px 4px; border: 0; border-radius: 99px; background: none; }
-.user-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-button { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; padding: 4px 9px 4px 5px; border: 0; background: none; text-align: left; }
+.user-button > span { display: grid; min-width: 0; line-height: 1.25; }
+.user-button span > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-button span > b { font-weight: 500; }
+.user-button small { color: var(--muted); }
+.signed-in { display: grid; gap: 12px; justify-items: start; }
+.group > .signed-in + .hint { margin-top: 0; }
+.signed-in h4 { margin: 0; font-size: 1rem; font-weight: 500; }
+.signed-in > :is(ul, .switch-row) { width: 100%; }
 .finish { display: flex; align-items: center; gap: 16px; }
 .finish p { display: grid; gap: 3px; margin: 0; }
 .finish button { flex: none; margin-left: auto; }

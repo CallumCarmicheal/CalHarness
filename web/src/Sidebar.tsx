@@ -35,7 +35,8 @@ export function chatAge(at: number): string {
   return minutes < 1 ? "now" : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : minutes < 525_600 ? `${Math.floor(minutes / 1440)}d` : `${Math.floor(minutes / 525_600)}y`;
 }
 
-export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onKeep, onAccount, onSettings, onRetitle, onFork, onExport, connection, onMonitor, grouped, models, workspaces, workspace, places }: {
+export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDelete, onImport, onHide, onKeep, onAccount, onSettings, onRetitle, onFork, onExport, connection, onMonitor, onError, grouped, models, workspaces, workspace, places }: {
+  onError: (e: unknown) => void;
   workspaces: Workspace[]; workspace: Workspace | undefined;
   places: {
     choose: (workspace: string) => void; make: () => void; settings: () => void; /** Of a mount or a folder. */ properties: (id: string) => void; /** To choose a folder of this computer. */ mount: () => void; explore: (mount: Mount) => void; copyPath: (mount: Mount) => void; renameMount: (mount: Mount) => void; unmount: (mount: Mount) => void; share: (kind: "workspace" | "folder" | "chat", id: string, name: string) => void; lock: () => void; /** Takes a chat out of its mount. */ unmountChat: (chat: Chat) => void; move: (chat: Chat, where: Where) => void; moveFolder: (folder: ChatFolder, where: Where) => void; moveFolderTo: (folder: ChatFolder) => void; moveTo: (chat: Chat) => void; newChat: (where: Where) => void;
@@ -55,6 +56,18 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
     return { label: w.name, checked: w.id === workspace?.id, mark: <Avatar place name={w.name} size={26} />, onSelect: () => places.choose(w.id),
       detail: [w.owner, w.locked ? "Locked" : `${n} chat${n === 1 ? "" : "s"}`, w.mounts.length && `${w.mounts.length} mount${w.mounts.length === 1 ? "" : "s"}`].filter(Boolean).join(", ") };
   };
+  const workspaceMenu: MenuItem[] = [
+    { heading: "Workspaces" },
+    ...workspaces.filter((w) => !w.owner).map(choice),
+    ...(workspaces.some((w) => w.owner) ? [{ heading: "Shared with you" }, ...workspaces.filter((w) => w.owner).map(choice)] : []),
+    "line",
+    ...(whole ? [{ label: "New folder", icon: "folder" as const, onSelect: () => places.addFolder({}) }] : []),
+    ...(own && me.computer ? [{ label: "Add a mount", icon: "disk" as const, onSelect: places.mount }] : []),
+    ...(whole ? [{ label: "Mounts and settings", icon: "gear" as const, onSelect: places.settings }] : []),
+    ...(own && !me.alone ? [{ label: "Share this workspace…", icon: "user" as const, onSelect: () => places.share("workspace", workspace.id, workspace.name) }] : []),
+    ...(workspace?.has_password && !workspace.locked ? [{ label: "Lock it now", icon: "lock" as const, onSelect: places.lock }] : []),
+    { label: "New workspace", icon: "plus", onSelect: places.make },
+  ];
   const { card, cardOf, hideCard } = useChatCard();
   const [, tick] = useState(0);
   useEffect(() => {
@@ -245,18 +258,7 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
         <IconButton icon="import" label="Import a chat" onClick={() => picker.current!.click()} />
       </header>
       {workspaces.length > 0 && (
-        <button type="button" className="workspace-button" aria-haspopup="menu" title="Workspace" onClick={(e) => openMenu(e, [
-          { heading: "Workspaces" },
-          ...workspaces.filter((w) => !w.owner).map(choice),
-          ...(workspaces.some((w) => w.owner) ? [{ heading: "Shared with you" }, ...workspaces.filter((w) => w.owner).map(choice)] : []),
-          "line",
-          ...(whole ? [{ label: "New folder", icon: "folder" as const, onSelect: () => places.addFolder({}) }] : []),
-          ...(own && me.computer ? [{ label: "Add a mount", icon: "disk" as const, onSelect: places.mount }] : []),
-          ...(whole ? [{ label: "Mounts and settings", icon: "gear" as const, onSelect: places.settings }] : []),
-          ...(own && !me.alone ? [{ label: "Share this workspace…", icon: "user" as const, onSelect: () => places.share("workspace", workspace.id, workspace.name) }] : []),
-          ...(workspace?.has_password && !workspace.locked ? [{ label: "Lock it now", icon: "lock" as const, onSelect: places.lock }] : []),
-          { label: "New workspace", icon: "plus", onSelect: places.make },
-        ], "Workspaces")}>{workspace?.locked ? <Icon name="lock" size={15} /> : <Avatar place name={workspace?.name ?? ""} size={20} />}<span>{workspace?.name}{workspace?.owner && <small>{workspace.owner}</small>}</span><Icon name="down" size={12} /></button>
+        <button type="button" className="workspace-button" aria-haspopup="menu" title="Workspace" onClick={(e) => openMenu(e, workspaceMenu, "Workspaces")}>{workspace?.locked ? <Icon name="lock" size={15} /> : <Avatar place name={workspace?.name ?? ""} size={20} />}<span>{workspace?.name}{workspace?.owner && <small>{workspace.owner}</small>}</span><Icon name="down" size={12} /></button>
       )}
       <div className="search"><Icon name="search" size={15} />
       <input type="search" aria-label="Search chats" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)}
@@ -285,9 +287,9 @@ export function Sidebar({ chats, current, onOpen, onNew, onRename, onPin, onDele
         return (mount || folder) && <PlaceCard key={card.id} place={card} mount={mount} folder={folder} chats={countIn(card.id)} />;
       })()}
       <footer>
-        <UserButton onSettings={onAccount} />
+        <UserButton workspace={workspace} places={workspaces.length ? [...workspaceMenu, "line"] : []} onSettings={onAccount} onError={onError} />
         <IconButton icon="gear" size={17} label="App settings" onClick={onSettings} />
-        {connection && <button type="button" className="connection" title={me.admin ? "Open the monitor" : undefined} disabled={!me.admin} onClick={onMonitor}><i className={connection.ok ? "on" : ""} />{connection.text}</button>}
+        {connection && <button type="button" className={`connection ${connection.ok ? "fine" : ""}`} title={`${connection.text}${me.admin ? "\nOpen the monitor" : ""}`} disabled={!me.admin} onClick={onMonitor}><i className={connection.ok ? "on" : ""} /><span>{connection.text}</span></button>}
       </footer>
       <input ref={picker} type="file" accept=".json,application/json" hidden aria-label="Chat file to import"
         onChange={(e) => { if (e.target.files?.[0]) onImport(e.target.files[0]); e.target.value = ""; }} />

@@ -7,7 +7,7 @@ from server.config import Config
 
 from .test_browser import SHOTS, browser, expect, finished, page, say  # noqa: F401
 from .test_browser import choose_model  # noqa: F401
-from .test_users import PASSWORD, share, visitor
+from .test_users import PASSWORD, account, share, visitor
 from .conftest import Served, free_port
 from .test_workspaces import every, make
 
@@ -202,3 +202,102 @@ def test_a_locked_workspace(page, client):
     expect(side.get_by_role("button", name="a secret", exact=True)).to_be_visible()
     expect(page.locator("#composer")).to_be_visible()
     assert not every(client)["My chats"]["locked"]
+
+
+def test_the_menu_of_the_first_user(page, client):
+    """Easy to find, also before there is any password."""
+    page.set_viewport_size({"width": 1500, "height": 950})
+    client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
+    page.reload()
+    button = page.get_by_role("button", name="Me, in My chats")
+    button.click()
+    menu = page.get_by_role("menu", name="User and workspace")
+    for name in ("My chats", "New workspace", "Your account", "Set a password", "Add a user"):
+        expect(menu.get_by_text(name).first).to_be_visible()
+    expect(menu.get_by_text("Sign out")).to_have_count(0)
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "users-menu-alone.png")
+    menu.get_by_role("menuitem", name="Add a user").click()
+    box = page.get_by_role("dialog", name="Your account")
+    expect(box).to_contain_text("you need an email and a password yourself")
+    for label, value in (("Full name", "Sam"), ("Email", "sam@example.com"), ("Password", PASSWORD), ("Password once more", PASSWORD)):
+        box.get_by_label(label, exact=label == "Password once more").first.fill(value)
+    box.get_by_role("button", name="Save").click()
+    expect(page.get_by_role("dialog", name="Add a user")).to_be_visible()
+
+
+def test_two_users_at_once(page, browser, client):  # noqa: F811
+    """Two browsers, one server: nothing of one shows in the other."""
+    client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
+    account(client)
+    bob = visitor(client, "Bob")
+    there = browser.new_context(viewport={"width": 1400, "height": 900})
+    try:
+        two = there.new_page()
+        for p, login in ((page, "me@example.com"), (two, bob.mail)):
+            p.goto(client.base)
+            p.evaluate("localStorage.clear()")
+            p.reload()
+            p.get_by_label("Email or name").fill(login)
+            p.get_by_label("Password").fill(PASSWORD)
+            p.get_by_role("button", name="Sign in").click()
+            expect(p.locator("#composer")).to_be_visible()
+        say(page, "mine alone")
+        say(two, "from bob")
+        finished(page, "You said: mine alone")
+        finished(two, "You said: from bob")
+        for p, own, other in ((page, "mine alone", "from bob"), (two, "from bob", "mine alone")):
+            side = p.get_by_role("navigation", name="Chats")
+            expect(side.get_by_role("button", name=own, exact=True)).to_be_visible()
+            expect(side.get_by_role("button", name=other, exact=True)).to_have_count(0)
+        two.get_by_role("button", name="Signed in as Bob").click()
+        two.get_by_role("menuitem", name="Sign out").click()
+        expect(two.get_by_text("Welcome back")).to_be_visible()
+        say(page, "still here")
+        finished(page, "You said: still here")
+    finally:
+        there.close()
+    page.problems[:] = [p for p in page.problems if "403" not in p and "401" not in p]
+
+
+def test_switching_without_a_password(page, client):
+    page.set_viewport_size({"width": 1500, "height": 950})
+    account(client)
+    bob = visitor(client, "Bob")
+    page.goto(client.base)
+
+    def enter(login):
+        page.get_by_label("Email or name").fill(login)
+        page.get_by_label("Password").fill(PASSWORD)
+        page.get_by_role("button", name="Sign in").click()
+
+    page.reload()
+    enter("me@example.com")
+    page.get_by_role("button", name="Signed in as Me").click()
+    page.get_by_role("menuitem", name="Your account").click()
+    here = page.get_by_role("region", name="Where you are signed in")
+    expect(here.get_by_role("listitem").filter(has_text="this one")).to_have_count(1)
+    here.get_by_text("Stay signed in when I switch user").click()
+    here.scroll_into_view_if_needed()
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "users-sessions.png")
+    page.keyboard.press("Escape")
+    # From the command palette.
+    page.keyboard.press("Control+p")
+    page.keyboard.type("switch user")
+    page.keyboard.press("Enter")
+    page.get_by_role("option", name="Someone else").click()
+    expect(page.get_by_text("Still signed in")).to_be_visible()
+    page.screenshot(path=SHOTS / "users-waiting.png")
+    page.get_by_role("button", name="Someone else").click()
+    enter(bob.mail)
+    page.get_by_role("button", name="Signed in as Bob").click()
+    page.wait_for_timeout(200)
+    page.screenshot(path=SHOTS / "users-menu-two.png")
+    page.get_by_role("menuitem", name="Switch to Me").click()
+    expect(page.get_by_role("button", name="Signed in as Me")).to_be_visible()
+    # Bob did not ask to stay, so he needs his password.
+    page.get_by_role("button", name="Signed in as Me").click()
+    page.get_by_role("menuitem", name="Switch to Bob").click()
+    expect(page.get_by_text("Welcome back")).to_be_visible()
+    page.problems[:] = [p for p in page.problems if "403" not in p and "401" not in p]

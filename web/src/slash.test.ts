@@ -20,6 +20,14 @@ test("finds commands while they are typed", () => {
   expect(names("zzz")).toEqual([]);
 });
 
+test("points to the command palette for what is only there", () => {
+  expect(read("/dark")).toMatchObject({ items: [], elsewhere: true });
+  expect(read("/dark now")).toMatchObject({ items: [], elsewhere: true, after: "now" });
+  expect(read("/re")).toMatchObject({ items: [{ id: "rename" }, { id: "retry" }] });
+  expect(read("/zzz")).toMatchObject({ items: [] });
+  expect(read("/zzz")).not.toHaveProperty("elsewhere");
+});
+
 test("knows a command from text", () => {
   for (const text of ["", "hello /new", "/usr/bin is a folder", "/ hello", " /new", " /what is this", "/2+2", "/2 apples"]) expect(read(text)).toBeNull();
   expect(read("/")).toMatchObject({ state: "name", query: "" });

@@ -43,6 +43,7 @@ LEVELS = {"read": READ, "interact": INTERACT, "full": FULL, "own": OWN}
 NAMES = {v: k for k, v in LEVELS.items()}
 KINDS = ("workspace", "folder", "chat")
 SESSION_DAYS = 90
+USED_EVERY, SHORT = 10 * 60_000, 16  # How exactly the last use of a session is kept, and how much of its hash names it.
 # Tools that touch nothing but the chats themselves and the Library of the user, see library.open_to. All others take the right `computer`.
 HARMLESS = {"user", "plan", "chats", "library", "knowledge"}
 
@@ -88,6 +89,13 @@ def acting(who: Who | None):
 
 
 # --- passwords ------------------------------------------------------------
+
+def browser_of(agent: str) -> str:
+    """"Chrome on Windows", as far as a browser says what it is."""
+    name = next((n for mark, n in (("Edg", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari")) if mark in agent), "")
+    on = next((n for mark, n in (("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Windows", "Windows"), ("Mac OS", "Mac"), ("Linux", "Linux")) if mark in agent), "")
+    return f"{name} on {on}" if name and on else name or on
+
 
 ACCOUNT, ROUNDS = 8, 12  # The fewest characters for an account, and how slow bcrypt is made: about a fifth of a second.
 
@@ -271,7 +279,8 @@ _C, _M, _Q, _W, _F = "/api/chats/{id}", "/api/messages/{id}", "/api/queue/{id}",
 RULES: dict[tuple[str, str], Any] = {
     ("GET", "/"): "open", ("GET", "/live"): "open", ("GET", "/{path:path}"): "open",
     ("GET", "/api/me"): "open", ("POST", "/api/setup"): "open",  # Only until there is an account.
-    ("POST", "/api/session"): "open", ("DELETE", "/api/session"): "user",
+    ("POST", "/api/session"): "open", ("DELETE", "/api/session"): "user", ("POST", "/api/session/park"): "user", ("POST", "/api/session/resume"): "open",  # Only with the cookie of that user.
+    ("GET", "/api/sessions"): "user", ("DELETE", "/api/sessions/{id}"): "user",
     ("GET", "/api/users"): "user", ("POST", "/api/users"): "admin", ("PATCH", "/api/users/{id}"): "user", ("DELETE", "/api/users/{id}"): "admin",
     ("GET", "/api/shares/{kind}/{id}"): ("", OWN), ("PUT", "/api/shares/{kind}/{id}"): ("", OWN),
     ("GET", "/view/{chat}/{message}/{block}"): "open", ("GET", "/s/{token}"): "open", ("GET", "/api/s/{token}"): "open", ("POST", "/api/s/{token}"): "open",  # What the link needs is asked in links.py.
@@ -399,6 +408,7 @@ class Users:
         self.cookie = f"calharness_{port}"  # Cookies do not tell ports apart.
         self.rows: dict[str, dict[str, Any]] = {}
         self.sessions: dict[str, str] = {}
+        self.used: dict[str, int] = {}  # When each session was last used, as it is in the database.
         self.unlocked: dict[str, set[str]] = {}
         self.tries = Tries()
         self.fresh = True  # See new_here.
@@ -406,8 +416,9 @@ class Users:
     async def load(self) -> None:
         def read(c: Conn):
             c.execute("DELETE FROM sessions WHERE created_at < ?", (store.now() - SESSION_DAYS * 86_400_000,))
-            return {r["id"]: dict(r) for r in c.execute("SELECT * FROM users ORDER BY created_at")}, {r["key"]: r["user_id"] for r in c.execute("SELECT * FROM sessions")}
-        self.rows, self.sessions = await self.db.run(read)
+            return {r["id"]: dict(r) for r in c.execute("SELECT * FROM users ORDER BY created_at")}, [dict(r) for r in c.execute("SELECT * FROM sessions")]
+        self.rows, sessions = await self.db.run(read)
+        self.sessions, self.used = {r["key"]: r["user_id"] for r in sessions}, {r["key"]: r["used_at"] for r in sessions}
         self.fresh = self.fresh and self.alone
 
     async def new_here(self) -> bool:
@@ -458,6 +469,9 @@ class Users:
         who = current()
         if who is None:
             raise SignIn
+        if who.key and store.now() - self.used.get(who.key, 0) > USED_EVERY:
+            self.used[who.key] = store.now()
+            await self.db.run(lambda c: c.execute("UPDATE sessions SET used_at = ? WHERE key = ?", (store.now(), who.key)) and None)
         if chat := request.query_params.get("chat"):  # Some routes answer for a chat that is named there.
             await self.db.run(lambda c: Access(c, who).need("chat", chat, READ))
         if rule == "user":
@@ -503,7 +517,7 @@ class Users:
     async def me(self, request: Request) -> Response:
         who = current()
         # Who uses this computer is nobody's business before they signed in.
-        return JSONResponse({"user": self._whole(self.rows[who.id]) if who else None, "alone": self.alone, "new": await self.new_here()})
+        return JSONResponse({"user": self._whole(self.rows[who.id]) if who else None, "alone": self.alone, "new": await self.new_here(), "waiting": self._waiting(request)})
 
     async def setup(self, request: Request) -> Response:
         """The first account, or the wish to have none."""
@@ -522,16 +536,67 @@ class Users:
 
         await self.db.run(work)
         await self.load()
-        return await self._open_session(FIRST, JSONResponse({"ok": True}, status_code=201))
+        return await self._open_session(request, FIRST, JSONResponse({"ok": True}, status_code=201))
 
-    async def _open_session(self, id: str, response: Response) -> Response:
-        token = secrets.token_urlsafe(32)
-        await self.db.run(lambda c: c.execute("INSERT INTO sessions(key, user_id, created_at) VALUES (?, ?, ?)", (_key(token), id, store.now())) and None)
-        self.sessions[_key(token)] = id
+    async def _open_session(self, request: Request, id: str, response: Response) -> Response:
+        token, now, browser = secrets.token_urlsafe(32), store.now(), browser_of(request.headers.get("user-agent", ""))
+        await self.db.run(lambda c: c.execute("INSERT INTO sessions(key, user_id, created_at, browser, used_at) VALUES (?, ?, ?, ?, ?)", (_key(token), id, now, browser, now)) and None)
+        self.sessions[_key(token)], self.used[_key(token)] = id, now
         if (who := current()) and who.id == id:  # What was open when nobody had to sign in stays open.
             self.unlocked[_key(token)] = set(who.unlocked)
-        response.set_cookie(self.cookie, token, max_age=SESSION_DAYS * 86_400, httponly=True, samesite="strict", path="/")
+        if self._parked(request, id):  # Signed in anew, so the one that waited is not needed any more.
+            await self._end([_key(request.cookies[f"{self.cookie}_{id}"])])
+            response.delete_cookie(f"{self.cookie}_{id}", path="/")
+        self._give(response, self.cookie, token)
         return response
+
+    @staticmethod
+    def _give(response: Response, name: str, token: str) -> None:
+        response.set_cookie(name, token, max_age=SESSION_DAYS * 86_400, httponly=True, samesite="strict", path="/")
+
+    async def _end(self, keys: list[str]) -> None:
+        await self.db.run(lambda c: c.executemany("DELETE FROM sessions WHERE key = ?", [(k,) for k in keys]) and None)
+        for key in keys:
+            for kept in (self.sessions, self.used, self.unlocked):
+                kept.pop(key, None)
+
+    # Someone can stay signed in while another user has this browser. Their session then waits in a cookie of its own.
+
+    def _parked(self, request: Request, id: str) -> bool:
+        token = request.cookies.get(f"{self.cookie}_{id}")
+        return bool(token) and self.sessions.get(_key(token)) == id
+
+    def _waiting(self, request: Request) -> list[dict[str, Any]]:
+        return [{"id": r["id"], "name": r["name"], "login": r["email"] or r["name"]} for r in self.rows.values() if not self.alone and self._parked(request, r["id"])]
+
+    async def park(self, request: Request) -> Response:
+        who, response = current(), JSONResponse({"ok": True})
+        if not who.key:
+            raise Invalid("Nobody has to sign in here.")
+        self.unlocked.pop(who.key, None)  # Workspaces with a password ask for it again.
+        self._give(response, f"{self.cookie}_{who.id}", request.cookies[self.cookie])
+        response.delete_cookie(self.cookie, path="/")
+        return response
+
+    async def resume(self, request: Request) -> Response:
+        id = str((await self.body_of(request)).get("user") or "")
+        if not self._parked(request, id):
+            raise Forbidden("Sign in again, with the password.")
+        response = JSONResponse({"ok": True})
+        if (who := current()) and who.key:
+            await self._end([who.key])
+        self._give(response, self.cookie, request.cookies[f"{self.cookie}_{id}"])
+        response.delete_cookie(f"{self.cookie}_{id}", path="/")
+        return response
+
+    async def signed_in(self, request: Request) -> Response:
+        """Where a user is signed in. The part of the hash that names a session opens nothing."""
+        who = current()
+        if request.method == "DELETE":
+            id = request.path_params["id"]
+            await self._end([k for k, user in self.sessions.items() if user == who.id and k != who.key and (id == "others" or k[:SHORT] == id)])
+        rows = await self.db.run(lambda c: [dict(r) for r in c.execute("SELECT * FROM sessions WHERE user_id = ? ORDER BY used_at DESC", (who.id,))])
+        return JSONResponse({"sessions": [{"id": r["key"][:SHORT], "browser": r["browser"], "created_at": r["created_at"], "used_at": self.used.get(r["key"], r["used_at"]), "here": r["key"] == who.key} for r in rows]})
 
     async def _verify(self, what: str, password: Any, kept: str | None) -> None:
         self.tries.check(what)
@@ -560,13 +625,10 @@ class Users:
         if not right:
             raise Forbidden("The email or the password is not right.")
         row["password"] = await self._renew("users", row["id"], body.get("password"), row["password"])
-        return await self._open_session(row["id"], JSONResponse({"ok": True}))
+        return await self._open_session(request, row["id"], JSONResponse({"ok": True}))
 
     async def sign_out(self, request: Request) -> Response:
-        key = current().key
-        await self.db.run(lambda c: c.execute("DELETE FROM sessions WHERE key = ?", (key,)) and None)
-        self.sessions.pop(key, None)
-        self.unlocked.pop(key, None)
+        await self._end([current().key])
         response = JSONResponse({"ok": True})
         response.delete_cookie(self.cookie, path="/")
         return response
@@ -615,7 +677,7 @@ class Users:
         await self.db.run(work)
         await self.load()
         response = JSONResponse({"users": [self._whole(r) for r in self.rows.values()]})
-        return await self._open_session(id, response) if before and not self.alone else response
+        return await self._open_session(request, id, response) if before and not self.alone else response
 
     async def remove(self, request: Request) -> Response:
         await self.db.run(remove, request.path_params["id"])
@@ -660,6 +722,7 @@ class Users:
     def routes(self) -> list[Route]:
         return [
             Route("/api/me", self.me), Route("/api/setup", self.setup, methods=["POST"]), Route("/api/session", self.sign_in, methods=["POST"]), Route("/api/session", self.sign_out, methods=["DELETE"]),
+            Route("/api/session/park", self.park, methods=["POST"]), Route("/api/session/resume", self.resume, methods=["POST"]), Route("/api/sessions", self.signed_in), Route("/api/sessions/{id}", self.signed_in, methods=["DELETE"]),
             Route("/api/users", self.list), Route("/api/users", self.add, methods=["POST"]),
             Route("/api/users/{id}", self.change, methods=["PATCH"]), Route("/api/users/{id}", self.remove, methods=["DELETE"]),
             Route("/api/shares/{kind}/{id}", self.shares), Route("/api/shares/{kind}/{id}", self.shares, methods=["PUT"]),

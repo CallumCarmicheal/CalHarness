@@ -61,9 +61,9 @@ function savedFiles(key: string): (Attachment | MadePart)[] {
   }
 }
 
-export function Composer({ made, chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onCompact, onChatText, commands, onLook }: {
+export function Composer({ made, chatId, running, blind, size, sendKey, pasteLimit, children, onSend, onStop, onError, onDetails, onCompact, onChatText, commands, onPalette, onLook }: {
   /** What can be attached or named here. */ made: Made[]; chatId: string | null; running: boolean; blind: boolean; size: ChatSize | null;
-  sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: (Attachment | MadePart)[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; onCompact?: () => void; /** A chat was dropped or pasted, to open it. */ onChatText: (text: string) => void; /** For a slash at the start. */ commands: () => Command[]; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
+  /** Opens the command palette with this typed. */ onPalette: (start: string) => void; sendKey: "enter" | "ctrl"; /** Longer pasted text becomes a file. */ pasteLimit: number; onSend: (text: string, files: (Attachment | MadePart)[]) => Promise<boolean>; onStop: () => void; onError: (text: string) => void; onDetails: () => void; onCompact?: () => void; /** A chat was dropped or pasted, to open it. */ onChatText: (text: string) => void; /** For a slash at the start. */ commands: () => Command[]; /** The menu for how this box looks. */ onLook: MenuItem[]; children: ReactNode;
 }) {
   const openMenu = useContext(MenuContext);
   const key = `draft:${chatId ?? "new"}`;
@@ -231,8 +231,12 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
   /** The list of a command was closed. It is still a command, so it opens again and nothing is sent. */
   const shut = !!slash?.items && closed === text;
   const ready = !shut && !(slash?.state === "name" && !items?.length) && (command ? !command.off && (items ? !!chosen : !!slash && slash.state === "rest" && !!slash.rest.trim()) : items?.length ? !chosen?.off : !!text.trim() || files.length > 0) && !uploading && !lost;
+  const elsewhere = slash?.state === "name" && slash.elsewhere ? slash : null;
+  /** What was typed after the name stays in the box. */
+  const toPalette = () => { change(elsewhere!.after ?? ""); onPalette(`>${elsewhere!.query}`); };
   const send = async (asText = false) => {
     if (shut) return setClosed(null);
+    if (elsewhere && !asText) return toPalette();
     if (!ready && !asText) return;
     if (items?.length) return pick(chosen);
     if (command && slash?.state === "rest") {
@@ -273,7 +277,7 @@ export function Composer({ made, chatId, running, blind, size, sendKey, pasteLim
                 {!command && c.keys && <kbd>{c.keys}</kbd>}
               </div>
             ))}
-            {!items.length && <p className="hint" role="status">{command ? "Nothing matches." : <>There is no such command here, so nothing is sent. <button type="button" className="link" onMouseDown={(e) => e.preventDefault()} onClick={() => void send(true)}>Send it as a message</button></>}</p>}
+            {!items.length && <p className="hint" role="status">{command ? "Nothing matches." : elsewhere ? <>This is in the command palette. <button type="button" className="link" onMouseDown={(e) => e.preventDefault()} onClick={toPalette}>Open it there</button> <kbd>Enter</kbd></> : <>There is no such command here, so nothing is sent. <button type="button" className="link" onMouseDown={(e) => e.preventDefault()} onClick={() => void send(true)}>Send it as a message</button></>}</p>}
             {!!items.length && <p className="palette-foot"><kbd>↑↓</kbd> choose <kbd>Tab</kbd> complete <kbd>Enter</kbd> {chosen && takesMore(chosen) ? "go on" : "run"} <kbd>Esc</kbd> close</p>}
           </div>
         )}

@@ -415,7 +415,7 @@ the whole window, below a bar with the chat's name, a way back and a button that
 
 ## Users
 
-`server/users.py`, migrations 020 and 025, `web/src/Users.tsx`, `web/src/Setup.tsx`.
+`server/users.py`, migrations 020, 025 and 028, `web/src/Users.tsx`, `web/src/Setup.tsx`.
 
 - **What it is for:** keeping the chats of several people at one computer apart. It does not protect against someone who can open the files of this Windows
   account, and nothing is encrypted, also not in a workspace with a password.
@@ -424,6 +424,8 @@ the whole window, below a bar with the chat's name, a way back and a button that
 - With one user and no password nobody signs in. A password brings the sign-in page, and whoever set it stays signed in. Others can only be added after that.
 - **The welcome** (`Setup.tsx`): shown when nothing was set and no chat exists (`Users.new_here`), so never to someone who used CalHarness before. It makes the
   first user, checks LM Studio, and lets one pick a look. `POST /api/setup` works only once.
+- **Staying signed in**: `POST /api/session/park` moves the cookie of a user to one of its own (`calharness_<port>_<user>`), and `/resume` moves it back, only for whoever has that cookie. `/api/me` names those who wait in this browser and
+  nobody else. Whether someone parks or signs out is their own choice, kept in the browser (`stay`). `GET /api/sessions` lists where one is signed in. A session is named by the start of its hash, which opens nothing (migration 028).
 - **Switching**: the server tells nobody who its users are, not even whether a name exists (`POST /api/session` answers the same, and takes as long). The page
   remembers who signed in with this browser (`accounts` in localStorage: name and email, no password) and offers them. Each user has a workspace that was open last.
 - `WhoIsThere` puts the user of a request into a context variable (`users.current()`), which the tasks of a reply inherit. `RULES` names **every** route and what it
@@ -551,6 +553,7 @@ again only when the chat is compacted, moves to another place, or the user asks 
   or one that is loaded, never the model of the file, which would load it. A new reply interrupts it and it goes on after that. Not after a restart.
 
 ## Slash commands
+- **Which gets a slash**: what acts on this chat or on what is being written (`/pin`, `/auto`, `/compact`). The look, windows, workspaces and users are only in the palette. Their names after a slash open it there.
 - A command of the palette with `slash: ["name", "another name"]` can also be typed in the message box. One with `ask` or `list` becomes a chip and takes what
   follows; the others run at once. `slash.ts` reads the text and holds no state, so a draft survives a reload. `/usr/bin` is text.
   A slash and one word is never sent, also when no command has that name: the list says so and offers to send it. A space before it makes it text at once.

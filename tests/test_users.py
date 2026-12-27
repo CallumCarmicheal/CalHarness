@@ -64,7 +64,7 @@ def test_signing_in(client):
     assert client.call("GET", "/api/me")["user"]["id"] == "first"  # Whoever added the user stays signed in.
     stranger = visitor(client)
     r = stranger.http.get("/api/me")
-    assert r.json() == {"user": None, "alone": False, "new": False}  # Not even who uses this computer.
+    assert r.json() == {"user": None, "alone": False, "new": False, "waiting": []}  # Not even who uses this computer.
     stranger.call("GET", "/api/chats", expect=401)
     r = bob.http.post("/api/session", json={"login": bob.mail, "password": PASSWORD})
     cookie = r.headers["set-cookie"].lower()
@@ -459,3 +459,44 @@ def test_a_picture_needs_more_than_its_address(client):
     client.call("DELETE", f"/api/chats/{chat}")  # It is still in the Library of the owner.
     client.served.app.state.api.seen.clear()
     assert (get(client), get(bob)) == (200, 404)
+
+
+def test_where_one_is_signed_in(client):
+    bob, again, other = visitor(client, "Bob"), visitor(client), visitor(client, "Eve")
+    again.http.headers["User-Agent"] = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
+    again.call("POST", "/api/session", {"login": bob.mail, "password": PASSWORD})
+    seen = bob.call("GET", "/api/sessions")["sessions"]
+    assert [(s["here"], s["browser"]) for s in sorted(seen, key=lambda s: s["here"])] == [(False, "Firefox on Linux"), (True, "")]
+    theirs = next(s["id"] for s in seen if not s["here"])
+    # Nobody ends what is not theirs, and the one in use is not ended here.
+    other.call("DELETE", f"/api/sessions/{theirs}")
+    bob.call("DELETE", f"/api/sessions/{next(s['id'] for s in seen if s['here'])}")
+    again.call("GET", "/api/chats")
+    assert len(bob.call("DELETE", f"/api/sessions/{theirs}")["sessions"]) == 1
+    again.call("GET", "/api/chats", expect=401)
+    again.call("POST", "/api/session", {"login": bob.mail, "password": PASSWORD})
+    bob.call("DELETE", "/api/sessions/others")
+    again.call("GET", "/api/chats", expect=401)
+    bob.call("GET", "/api/chats")
+    other.call("GET", "/api/chats")
+
+
+def test_staying_signed_in_while_another_user_is_here(client):
+    bob, stranger = visitor(client, "Bob"), visitor(client)
+    eve = visitor(client, "Eve")
+    bob.call("POST", "/api/session/park")
+    bob.call("GET", "/api/chats", expect=401)
+    assert [w["name"] for w in bob.call("GET", "/api/me")["waiting"]] == ["Bob"] and stranger.call("GET", "/api/me")["waiting"] == []
+    # Only this browser has the cookie, and only that of Bob.
+    stranger.call("POST", "/api/session/resume", {"user": bob.id}, expect=403)
+    bob.call("POST", "/api/session/resume", {"user": eve.id}, expect=403)
+    bob.call("POST", "/api/session", {"login": eve.mail, "password": PASSWORD})
+    assert bob.call("GET", "/api/me")["user"]["name"] == "Eve"
+    bob.call("POST", "/api/session/resume", {"user": bob.id})
+    me = bob.call("GET", "/api/me")
+    assert me["user"]["name"] == "Bob" and me["waiting"] == []
+    # A new password ends the one that waits too.
+    bob.call("POST", "/api/session/park")
+    client.call("PATCH", f"/api/users/{bob.id}", {"password": "something else"})
+    assert bob.call("GET", "/api/me")["waiting"] == []
+    bob.call("POST", "/api/session/resume", {"user": bob.id}, expect=403)

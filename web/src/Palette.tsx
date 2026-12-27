@@ -24,7 +24,7 @@ type Step = { title: string; list?: Command[]; ask?: Command["ask"] };
 
 /** One box to find and do anything, like in VS Code: Ctrl+P for everything, Ctrl+Shift+P for commands. The first character says what is searched. */
 export function Palette({ start, commands, chats, selected, settings, chat, onChat, onSetting, onOpenChat, onError, onClose }: {
-  start: Mode; commands: Command[]; chats: Chat[]; /** Text that was marked on the page, for commands that need one. */ selected: string;
+  start: string; commands: Command[]; chats: Chat[]; /** Text that was marked on the page, for commands that need one. */ selected: string;
   /** The settings, drawn once out of sight to read their names. */ settings: ReactNode;
   /** The open chat, for the tools it uses. */ chat: Chat | null; onChat: (changes: Partial<Chat>) => void;
   onSetting: (section: string, label: string) => void; onOpenChat: (chat: string, message?: string) => void; onError: (error: unknown) => void; onClose: () => void;

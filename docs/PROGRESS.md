@@ -62,7 +62,7 @@
 - [x] Slash commands in the message box (26 Dec 2026), from the same list as the command palette, also those of plugins.
 - [x] LM Studio's own marks around thoughts are taken out of replies and imported chats, and part the thoughts into blocks.
 - [x] What the model does in the background (title, suggestions, recap, summaries) is shown beside the model picker, and can be stopped there.
-- [x] Long lines of code wrap. A button on each block, a setting and `/wrap` turn that off for all blocks.
+- [x] Long lines of code wrap. A button on each block, a setting and the command palette turn that off for all blocks.
 - [x] `/aside` (or `/btw`): a question on the side that knows the chat but does not become part of it. Shown at the right, only in memory, can be kept as a chat.
 - [x] Temporary chats: only in memory, gone when CalHarness closes, marked in the list, can be kept.
 - [x] Plugins can add components to the OpenUI toolkit, with their own instructions, buttons and saved values.
@@ -134,4 +134,6 @@
 - [x] The Library's buttons stay above the list, its search opens from an icon, and it can be refreshed (26 Dec 2026).
 - [x] A custom hires fix at an image prompt, and qualities that show the size they make (26 Dec 2026).
 - [x] Lists of our own for checkpoints, VAE, upscalers, samplers, schedule types and detectors in the settings of plugins, with search, folders and "Look again" (27 Dec 2026).
-- [x] A slash and a word is never sent to the model by accident. `/wrap`, `/auto` and `/pin` say what they did, `/dark` and `/light` do what they are called (27 Dec 2026).
+- [x] A slash and a word is never sent to the model by accident. `/auto` and `/pin` say what they did.
+- [x] Slash commands are only for this chat and what is being written. What belongs to the app is in the command palette, and typing its name after a slash leads there (27 Dec 2026).
+- [x] User and workspace at the bottom left with one menu, commands for them in the palette, the list of signed-in browsers, and switching user without a password for those who want it (27 Dec 2026).

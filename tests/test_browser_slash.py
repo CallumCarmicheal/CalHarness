@@ -40,9 +40,8 @@ def test_commands_in_the_message_box(page, client):
     box.fill("/rename ")
     box.press("Backspace")
     expect(box).to_have_value("/rename")
-    box.fill("/theme gra")
-    themes = page.get_by_role("listbox", name="Change the theme").get_by_role("option")
-    expect(themes.first).to_be_visible()
+    box.fill("/model good")
+    expect(page.get_by_role("listbox", name="Change the model").get_by_role("option").first).to_be_visible()
     box.press("Enter")
     expect(box).to_have_value("")
     box.fill("/fork")
@@ -75,18 +74,34 @@ def test_a_slash_in_text_is_text(page, client):
     box.press("Enter")
     expect(page.get_by_role("listbox", name="Commands")).to_be_visible()  # Still a command, so it is not sent.
     # A space after it changes nothing, and what it does not take is kept.
-    for text, left in (("/wrap ", ""), ("/wrap and more", "and more")):
+    for text, left in (("/auto ", ""), ("/auto and more", "and more")):
         box.fill(text)
         box.press("Enter")
         expect(box).to_have_value(left)
-        expect(page.get_by_text("Long lines in code blocks")).to_be_visible()
-    box.fill("/theme gra")
+        expect(page.get_by_text("Tool calls in this chat")).to_be_visible()
+    box.fill("/model good")
     box.press("Escape")
     box.press("Enter")
-    expect(page.get_by_role("listbox", name="Change the theme")).to_be_visible()
+    expect(page.get_by_role("listbox", name="Change the model")).to_be_visible()
     box.fill("")
     box.press("Backspace")  # The chip.
     box.fill(" /new")  # On purpose.
     box.press("Enter")
     finished(page, "You said: /new")
     assert not any("wrap" in t for t in page.locator("article").all_inner_texts())
+
+
+def test_what_belongs_to_the_app_is_in_the_palette(page, client):
+    box = page.get_by_label("Message", exact=True)
+    box.fill("/")
+    names = page.get_by_role("listbox", name="Commands").locator("b").all_inner_texts()
+    assert "/new" in names and not {"/wrap", "/theme", "/dark", "/settings", "/workspace", "/account"} & set(names), names
+    box.fill("/wrap")
+    expect(page.get_by_text("This is in the command palette")).to_be_visible()
+    page.screenshot(path=SHOTS / "slash-elsewhere.png")
+    box.press("Enter")
+    palette = page.get_by_role("dialog")
+    expect(palette.get_by_role("option", name="Wrap long lines in code blocks")).to_be_visible()
+    page.keyboard.press("Enter")
+    expect(page.get_by_text("Long lines in code blocks")).to_be_visible()
+    expect(box).to_have_value("")

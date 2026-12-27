@@ -3,7 +3,7 @@ import { api } from "./api";
 import { AppearanceGroups, AppearancePage } from "./AppearancePage";
 import { Follow } from "./Follow";
 import { applyAppearance, charts, isDark, layoutOf, readAppearance, rememberedAppearance, still, type Appearance, COMPOSER_WIDTHS, COMPOSERS, WIDTHS } from "./appearance";
-import type { Command, Mode } from "./commands";
+import type { Command } from "./commands";
 import type { FileChat } from "./chatFile";
 import { AsideView } from "./AsideView";
 import { Composer } from "./Composer";
@@ -28,7 +28,7 @@ import { setSystemCurrency } from "./money";
 import { AccessButton, ApprovalButton } from "./Access";
 import { PropertiesDialog } from "./Properties";
 import { ShareDialog } from "./Sharing";
-import { atLeast, Unlock, useMe } from "./Users";
+import { atLeast, otherUsers, signOut, switchUser, Unlock, useMe } from "./Users";
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
 import { QueueBar, QueuePanel } from "./QueueView";
@@ -134,7 +134,7 @@ export function App() {
   const [askModel, setAskModel] = useState(0);
   /** The command palette: what it starts with, and the text that was marked when it opened. */
   /** The picture a message is being written about. */
-  const [palette, setPalette] = useState<{ start: Mode; marked: string } | null>(null);
+  const [palette, setPalette] = useState<{ start: string; marked: string } | null>(null);
   /** The monitor covers the chat, which stays open behind it. */
   const [monitor, setMonitor] = useState(monitorInUrl);
   const [mark, setMark] = useState<Mark | null>(null);
@@ -510,7 +510,7 @@ export function App() {
     setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 60);
   };
 
-  const openPalette = (start: Mode) => {
+  const openPalette = (start: string) => {
     const field = document.activeElement;
     const marked = field instanceof HTMLTextAreaElement ? field.value.slice(field.selectionStart, field.selectionEnd) : getSelection()?.toString() ?? "";
     setPalette({ start, marked: marked.trim().slice(0, 4000) });
@@ -602,6 +602,7 @@ export function App() {
   ];
 
   /** What the command palette offers beside tools, settings and chats. */
+  /** `slash` is for what acts on this chat or on what is being written. What belongs to the app (its look, its windows, workspaces, users) is only in the palette. */
   const commands = (): Command[] => {
     const chat = state?.chat, last = path.at(-1);
     /** The settings window would cover what these show. */
@@ -627,28 +628,37 @@ export function App() {
         id: m.id, group: "Models", title: m.name, words: m.id, hint: m.loaded ? "Loaded" : "", on: m.id === (activeModel?.id ?? wantedModel) || undefined,
         run: () => (chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model: m.id })) : setNewModel(m.id)),
       })) },
-      { id: "theme", slash: ["theme"], group, title: "Change the theme…", icon: "palette", words: "colours colors appearance", list: () => Object.entries(THEMES).map(([id, t]) => ({ id, group: "Themes", title: t.name, on: id === ((isDark(look) && look.darkTheme) || look.theme) || undefined, run: () => put({ [isDark(look) && look.darkTheme ? "darkTheme" : "theme"]: id, accent: "" }) })) },
-      { id: "dark", slash: ["dark"], group, title: "Dark mode", icon: "moon", on: isDark(look) || undefined, words: "dark light mode theme", quiet: isDark(look), run: () => put({ mode: "dark" }) },
-      { id: "light", slash: ["light"], group, title: "Light mode", icon: "sun", on: !isDark(look) || undefined, words: "dark light mode theme", quiet: !isDark(look), run: () => put({ mode: "light" }) },
-      { id: "wrap", slash: ["wrap"], group, title: "Wrap long lines in code blocks", hint: "Instead of scrolling sideways", icon: "wrap", on: look.wrapCode, words: "word code lines", quiet: true, run: () => {
+      { id: "theme", group, title: "Change the theme…", icon: "palette", words: "colours colors appearance", list: () => Object.entries(THEMES).map(([id, t]) => ({ id, group: "Themes", title: t.name, on: id === ((isDark(look) && look.darkTheme) || look.theme) || undefined, run: () => put({ [isDark(look) && look.darkTheme ? "darkTheme" : "theme"]: id, accent: "" }) })) },
+      { id: "dark", group, title: "Dark mode", icon: "moon", on: isDark(look) || undefined, words: "dark light mode theme", quiet: isDark(look), run: () => put({ mode: "dark" }) },
+      { id: "light", group, title: "Light mode", icon: "sun", on: !isDark(look) || undefined, words: "dark light mode theme", quiet: !isDark(look), run: () => put({ mode: "light" }) },
+      { id: "wrap", group, title: "Wrap long lines in code blocks", hint: "Instead of scrolling sideways", icon: "wrap", on: look.wrapCode, words: "word code lines", quiet: true, run: () => {
         put({ wrapCode: !look.wrapCode });
         setNotice(look.wrapCode ? "Long lines in code blocks scroll sideways again" : "Long lines in code blocks now wrap");
       } },
-      { id: "monitor", slash: ["monitor"], group, title: monitor ? "Close the monitor" : "Open the monitor", icon: "pulse", words: "gpu speed power cost", run: bare(toggleMonitor) },
+      { id: "monitor", group, title: monitor ? "Close the monitor" : "Open the monitor", icon: "pulse", words: "gpu speed power cost", run: bare(toggleMonitor) },
       { id: "approval", slash: ["auto"], group, title: "Auto-approve tool calls in this chat", icon: "shieldCheck", words: "permission ask judge", on: (chat ? chat.overrides.approval ?? settings?.approval : newApproval ?? settings?.approval) === "auto", quiet: true, run: () => {
         const next = (chat ? chat.overrides.approval ?? settings?.approval : newApproval ?? settings?.approval) === "auto" ? "ask" as const : "auto" as const;
         if (chat) void attempt(api("PATCH", `/chats/${chat.id}`, { overrides: { approval: next } })); else setNewApproval(next);
         setNotice(next === "auto" ? "Tool calls in this chat are now approved automatically" : "Tool calls in this chat ask you first again");
       } },
-      { id: "library", slash: ["library", "files"], group, title: "Open the Library", icon: "library", words: "files documents attachments notes", run: show("library") },
-      { id: "workspace", slash: ["workspace"], group, title: "Switch workspace…", icon: "layers", hint: workspace?.name, words: "project folder switch", list: () => inOrder.map((w, i) => ({ id: w.id, group: w.owner ? "Shared with you" : "Workspaces", title: w.name, hint: w.owner ?? undefined, keys: i < 9 ? `Alt+${i + 1}` : undefined, on: w.id === workspace?.id || undefined, run: bare(() => chooseWorkspace(w.id)) })) },
-      { id: "workspace-settings", slash: ["mounts"], group, title: "Mounts and settings of the workspace", icon: "disk", words: "folder project directory files access read write execute", quiet: true, run: bare(() => setPlacing("settings")) },
-      { id: "models", slash: ["load", "unload"], group, title: "Load or unload models", icon: "box", words: "lm studio vram context length", run: () => setManaging(true) },
-      { id: "settings", slash: ["settings", "config"], group, title: "Settings", icon: "gear", run: () => openSettings() },
-      ...(plugins?.plugins.some((p) => p.ready && p.overview) ? [{ id: "made", slash: ["generated"], group, title: "What was generated", icon: "picture" as const, words: "images pictures forge overview progress", run: show("made") }] : []),
+      { id: "library", group, title: "Open the Library", icon: "library", words: "files documents attachments notes", run: show("library") },
+      { id: "workspace", group, title: "Switch workspace…", icon: "layers", hint: workspace?.name, words: "project folder switch", list: () => inOrder.map((w, i) => ({ id: w.id, group: w.owner ? "Shared with you" : "Workspaces", title: w.name, hint: w.owner ?? undefined, keys: i < 9 ? `Alt+${i + 1}` : undefined, on: w.id === workspace?.id || undefined, run: bare(() => chooseWorkspace(w.id)) }) as Command).concat({ id: "make-workspace", group: "New", title: "New workspace…", icon: "plus", run: bare(places.make) }) },
+      { id: "new-workspace", group, title: "New workspace…", icon: "plus", words: "project add create", quiet: true, run: bare(places.make) },
+      ...(workspace?.has_password && !workspace.locked ? [{ id: "lock", group, title: "Lock this workspace", icon: "lock" as const, hint: workspace.name, words: "password close", quiet: true, run: bare(places.lock) }] : []),
+      { id: "account", group, title: "Your account", icon: "user", hint: me.alone ? undefined : me.name, words: "user name email password profile sessions browsers", quiet: true, run: () => openSettings("Users") },
+      ...(me.alone ? [] : [
+        { id: "switch-user", group, title: "Switch user…", icon: "branch" as const, hint: me.name, words: "account someone person", list: () => [
+          ...otherUsers(me).map((k) => ({ id: k.login, group: "Users", title: k.name, hint: k.ready ? "Still signed in here" : k.login, icon: "user" as const, run: () => void switchUser(me, k).catch(fail) })),
+          { id: "someone else", group: "Users", title: "Someone else…", icon: "user" as const, run: () => void switchUser(me).catch(fail) }] },
+        { id: "sign-out", group, title: "Sign out", icon: "lock" as const, hint: me.name, words: "log out leave", quiet: true, run: () => void signOut().catch(fail) },
+      ]),
+      { id: "workspace-settings", group, title: "Mounts and settings of the workspace", icon: "disk", words: "folder project directory files access read write execute", quiet: true, run: bare(() => setPlacing("settings")) },
+      { id: "models", group, title: "Load or unload models", icon: "box", words: "lm studio vram context length", run: () => setManaging(true) },
+      { id: "settings", group, title: "Settings", icon: "gear", run: () => openSettings() },
+      ...(plugins?.plugins.some((p) => p.ready && p.overview) ? [{ id: "made", group, title: "What was generated", icon: "picture" as const, words: "images pictures forge overview progress", run: show("made") }] : []),
       { id: "settings-side", group, title: "Settings beside the chat", icon: "panel", words: "dock sidebar", quiet: true, run: show("settings") },
       { id: "chat-list", group, title: sidebarOpen ? "Hide the chat list" : "Show the chat list", icon: "sidebar", words: "sidebar", quiet: true, run: bare(() => setSidebarOpen(!sidebarOpen)) },
-      { id: "import", slash: ["import"], group, title: "Import a chat…", icon: "import", words: "lm studio conversation open json", quiet: true, run: () => {
+      { id: "import", group, title: "Import a chat…", icon: "import", words: "lm studio conversation open json", quiet: true, run: () => {
         const input = Object.assign(document.createElement("input"), { type: "file", accept: ".json,application/json" });
         input.onchange = () => { if (input.files?.[0]) { setAllSettings(null); importChat(input.files[0]); } };
         input.click();
@@ -662,12 +672,13 @@ export function App() {
         ...(chat.temporary ? [{ id: "keep", slash: ["keep"], group: "This chat", title: "Keep this chat", icon: "save" as const, hint: "Saves it", off: running ? "Wait for the reply" : undefined, run: () => void keepChat(chat.id) }] : []),
         { id: "compact", slash: ["compact"], group: "This chat", title: "Compact this chat", icon: "layers" as const, words: "make room context compaction shorten summarise notes", hint: "Notes in place of older messages", quiet: !compact,
           off: compact ? undefined : running ? "Wait for the reply" : state.compacting ? "It is being done" : "Nothing to shorten yet", run: compact && inChat(compact) },
+        ...(levelHere === "own" && !chat.temporary ? [{ id: "share", slash: ["share"], group: "This chat", title: "Share this chat…", icon: "share" as const, words: "link people users html pdf", quiet: true, run: bare(() => setPlacing({ share: "chat", id: chat.id, name: chat.title })) }] : []),
         { id: "fork", slash: ["fork", "branch"], group: "This chat", title: "Fork this chat", icon: "branch" as const, words: "branch copy duplicate", hint: "A copy to go on with", quiet: true, off: !last ? "It is still empty" : running ? "Wait for the reply" : undefined, run: () => last && actions.branch(last) },
         { id: "rename", slash: ["rename", "title"], group: "This chat", title: "Rename this chat", icon: "edit" as const, words: "title name", quiet: true, ask: { placeholder: "New title", run: (text: string) => rename(chat, text) } },
         { id: "move", slash: ["move"], group: "This chat", title: "Move this chat…", icon: "folder" as const, words: "folder workspace project", quiet: true, off: mother ? "It moves with the chat it works for" : undefined, run: bare(() => places.moveTo(chat)) },
         { id: "export", slash: ["export"], group: "This chat", title: "Export this chat…", icon: "save" as const, quiet: true, list: () => [
           { id: "export-md", group: "", title: "Markdown", hint: "To read", icon: "save" as const, run: () => exportChat(chat.id, "md") }, { id: "export-json", group: "", title: "JSON", hint: "To import again", icon: "save" as const, run: () => exportChat(chat.id, "json") }] },
-        { id: "chat-settings", slash: ["chat"], group: "This chat", title: "Settings for this chat", icon: "sliders" as const, words: "prompt sampling", run: show("chat") },
+        { id: "chat-settings", group: "This chat", title: "Settings for this chat", icon: "sliders" as const, words: "prompt sampling", run: show("chat") },
         ...(!running && !state.working ? [{ id: "post-process", slash: ["summarise", "summarize"], group: "This chat", title: "Post process this chat", icon: "bulb" as const, words: "summaries summarise thoughts recap", hint: "Recap and summaries of all replies", quiet: true, run: inChat(() => void attempt(api("POST", `/chats/${chat.id}/post-process`))) }] : []),
         { id: "session", group: "This chat", title: "Session", icon: "gauge" as const, words: "context tokens tools", quiet: true, run: show("session") },
         { id: "retitle", group: "This chat", title: "Regenerate smart title", icon: "retry" as const, words: "rename name", quiet: true, run: () => setRetitling(chat) },
@@ -692,7 +703,7 @@ export function App() {
     <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
       {sidebarOpen && (
         <Sidebar workspaces={workspaces} workspace={workspace} places={places} models={models} chats={chats} current={monitor ? null : chatId} onMonitor={toggleMonitor} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
-          onAccount={() => openSettings("Users")} onSettings={() => openSettings()} onRetitle={setRetitling} onFork={(c) => void attempt(api<Chat>("POST", `/messages/${c.active_leaf_id}/branch`).then((copy) => open(copy.id)))} onExport={(c, kind) => exportChat(c.id, kind)} connection={status && { ok: status.connected, text: status.connected ? "LM Studio" : "LM Studio is not connected" }}
+          onError={fail} onAccount={() => openSettings("Users")} onSettings={() => openSettings()} onRetitle={setRetitling} onFork={(c) => void attempt(api<Chat>("POST", `/messages/${c.active_leaf_id}/branch`).then((copy) => open(copy.id)))} onExport={(c, kind) => exportChat(c.id, kind)} connection={status && { ok: status.connected, text: status.connected ? "LM Studio" : "LM Studio is not connected" }}
           onOpen={(id, message) => { if (narrow()) setSidebarOpen(false); void openHit(id, message); }}
           onNew={() => { if (narrow()) setSidebarOpen(false); newChat(); }}
           onRename={rename}
@@ -769,7 +780,7 @@ export function App() {
             )}
             {state && plan && <PlanBar plan={plan} running={running} />}
             {state && <QueueBar chat={state.chat} queue={state.queue} running={running} onError={setNotice} open={view === "queue"} onOpen={() => setView("queue")} />}
-            {!mayWrite || (!chatId && workspace?.locked) ? <p className="no-writing">{workspace?.locked ? "" : chatId ? "You can read this chat, but not write in it." : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}</p> : <Composer commands={commands} onChatText={importText} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} made={madeHere.all} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
+            {!mayWrite || (!chatId && workspace?.locked) ? <p className="no-writing">{workspace?.locked ? "" : chatId ? "You can read this chat, but not write in it." : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}</p> : <Composer commands={commands} onPalette={openPalette} onChatText={importText} pasteLimit={look.pasteLimit} onLook={sizeMenu} key={chatId ?? "new"} chatId={chatId} running={running} made={madeHere.all} onSend={(text, files) => send(text, files, undefined, true)} onStop={stop} onError={setNotice} onCompact={compact} onDetails={() => setDialog("context")}
               sendKey={look.sendKey} size={sizeNow} blind={activeModel?.vision === false}>
               {mayChange && <ModelPicker label="Model" placeholder={status ? "Choose a model" : "Looking for models…"} models={models} value={activeModel?.id ?? wantedModel} ask={askModel} onOpen={loadStatus} onManage={() => setManaging(true)}
                 onChange={(model) => chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model })) : setNewModel(model)} />}

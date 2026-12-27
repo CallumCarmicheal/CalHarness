@@ -47,14 +47,11 @@ D. Users
 - [x] Sessions: each sign-in is kept in the database under the hash of a random cookie, for 90 days, also after a restart. A private window, another browser or a browser profile has a cookie of its own, so
       several users can be signed in at once. Windows with the same cookies have the same user.
 
-Where to find it (asked for on 26 Dec 2026). The menus exist, but are easy to miss:
-- [ ] The bottom of the left panel always shows the user and the workspace. Today the workspace menu is at the top of the panel, and the user button at the bottom only shows once the first user has a password.
-- [ ] The user button also shows while there is only one user without a password. Its menu then offers "Your account", "Set a password" and "Add a user", which explains that the first user needs a password for it.
-- [ ] One menu for both, or two buttons side by side: switch workspace, new workspace, mounts and settings, share, lock; switch user, account, sign out. Also with the panel narrow and on a phone.
-- [ ] Command palette: "New workspace" (also at the end of the list of "Switch workspace…"), "Switch user…" with the users this browser knows, "Your account", "Sign out" and "Lock this workspace". Each only where it can be done.
-- [ ] Switching user signs out and asks for the password each time. To explore: a browser that keeps several users signed in, so that switching back needs none. Off by default, for whoever is at the browser gets into all of them.
-- [ ] A list of the browsers one is signed in with, under Users: browser, first and last use, "this one", and sign out for each or for all others. Today only a new password ends the others.
-- [ ] A test with two users signed in at the same time in two browser contexts: lists, open chats and running replies stay apart, and signing out in one leaves the other alone.
+- [x] The bottom of the left panel always shows the user and the workspace, with one menu for both. Also before there is a password: it then offers to set one and to add a user. The same in the command palette (27 Dec 2026).
+- [x] A list of the browsers one is signed in with, to sign out of each. Whoever wants to can stay signed in while someone else uses the browser: off at first, and each decides for themself (27 Dec 2026).
+- [x] A test with two users signed in at the same time in two browsers.
+
+Still open:
 - [ ] Links open only on this computer, for the server listens on 127.0.0.1. To send them to others it needs a way in for them, as an option: a listener that serves shared links and nothing else, HTTPS, and a warning.
 - [ ] Left for later: the name of the writer beside a message in a shared chat.
 
@@ -268,6 +265,10 @@ C. Tags in the message box
 - [ ] **A small `#` in the corner of everything attached** (asked for on 26 Dec 2026): pictures and texts in a message, in the message box, in "Generated" and in the Library. A press puts its id in the message being written,
       so nothing has to be uploaded or attached again. One rule for every kind: the id alone goes along while the model still has the thing, and the thing itself goes along again once it is compacted, left out or hidden, as with `#forge:` today.
       An attached file is in the Library already, so its id is that of the Library (`#lib:`), and `#img:` and `#attachment:` only look among those of this chat. Deleted from the Library, the tag says so.
+- [ ] **Drag from the Library or a Knowledge Base into the message box** (asked for on 27 Dec 2026): the item becomes a chip there, `#kb:` for something in a Knowledge Base and `#lib:` for the rest. A folder that is a Knowledge Base can be dragged too.
+      - What is kept is the id: `#kb:<ID>`, so renaming or moving the file never breaks it. The user only sees the title, as it is now, like with `#forge:`: in the box, in the chat, in quotes and in exports. A press opens the item.
+      - Every item needs an id that stays. Files of the Library have one. Folders and Knowledge Bases are only known by their path today, so they need one too, given to those that are there with a migration.
+      - The model gets the id with the title and the path as they are now, to read or search with the Library tools. A short text goes along in full, as with the paperclip. If the item is gone, the chip and the model are told so.
 - [ ] The prefix `forge` comes from the plugin (a key in its plugin.json), so other plugins that make something can bring their own. A plugin cannot take a prefix that is in use.
 - [ ] Text such as `#include`, `# Heading` or `#123` stays text. Only a known prefix with something chosen becomes a tag. Several tags in a message, also in queued and edited messages and in "Review and Attach".
 

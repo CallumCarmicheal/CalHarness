@@ -8,8 +8,10 @@ import type { Level, Person, Workspace } from "./types";
 import { Confirm, Dialog, Field, Group, IconButton, Switch, type ConfirmRequest } from "./ui";
 
 /** Whose page this is. `alone`: there are no other users and no password, so nothing of this shows. */
-export type Me = Person & { alone: boolean };
-export const MeContext = createContext<Me>({ id: "first", name: "Me", email: null, admin: true, computer: true, has_password: false, alone: true });
+export type Me = Person & { alone: boolean; waiting: Waiting[] };
+/** Someone else who stays signed in with this browser, by their own wish. */
+export type Waiting = { id: string; name: string; login: string };
+export const MeContext = createContext<Me>({ id: "first", name: "Me", email: null, admin: true, computer: true, has_password: false, alone: true, waiting: [] });
 export const useMe = () => useContext(MeContext);
 
 const RANK: Record<Level | "", number> = { "": 0, read: 1, interact: 2, full: 3, own: 4 };
@@ -21,7 +23,7 @@ export const LEVELS: Record<"read" | "interact" | "full", { name: string; hint: 
   full: { name: "Full access", hint: "Can also start, change and delete chats" },
 };
 
-type Answer = { user: Person | null; alone: boolean; /** Nothing was set up yet. */ new: boolean };
+type Answer = { user: Person | null; alone: boolean; waiting: Waiting[]; /** Nothing was set up yet. */ new: boolean };
 
 /** Shows the app, or asks who is there first. */
 export function Gate({ children }: { children: ReactNode }) {
@@ -38,8 +40,8 @@ export function Gate({ children }: { children: ReactNode }) {
   }, [look]);
   if (!answer) return problem ? <div className="gate"><p role="alert">{problem}</p><button type="button" onClick={look}>Try again</button></div> : null;
   if (welcome) return <Setup onDone={() => { setWelcome(false); look(); }} />;
-  if (!answer.user) return <SignIn onDone={look} />;
-  return <MeContext.Provider key={answer.user.id} value={{ ...answer.user, alone: answer.alone }}>{children}</MeContext.Provider>;
+  if (!answer.user) return <SignIn waiting={answer.waiting} onDone={look} />;
+  return <MeContext.Provider key={answer.user.id} value={{ ...answer.user, alone: answer.alone, waiting: answer.waiting }}>{children}</MeContext.Provider>;
 }
 
 type Known = { login: string; name: string };
@@ -55,9 +57,20 @@ export function Avatar({ name, size = 30, place = false }: { name: string; size?
   return <b className={place ? "avatar square" : "avatar"} aria-hidden="true" style={{ width: size, height: size, fontSize: size * (place ? 0.46 : 0.4), "--hue": hue } as React.CSSProperties}>{letters}</b>;
 }
 
-export function SignIn({ onDone, note }: { onDone: () => void; note?: string }) {
-  const [people, setPeople] = useState(known);
-  const [chosen, setChosen] = useState<Known | null>(() => known().find((k) => k.login === sessionStorage.getItem("switch-to")) ?? (known().length === 1 ? known()[0] : null));
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const loginOf = (me: Person) => me.email ?? me.name;
+/** Who wants to stay signed in with this browser while someone else uses it. Each decides for themself. */
+const staying = (): string[] => { try { const list = JSON.parse(localStorage.getItem("stay") ?? "[]"); return Array.isArray(list) ? list.filter((s) => typeof s === "string") : []; } catch { return []; } };
+const stays = (login: string) => staying().some((s) => same(s, login));
+const setStays = (login: string, on: boolean) => localStorage.setItem("stay", JSON.stringify([...staying().filter((s) => !same(s, login)), ...(on ? [login] : [])]));
+/** Someone who stayed signed in goes on without a password. */
+const resume = (who: Waiting) => api("POST", "/session/resume", { user: who.id });
+
+export function SignIn({ onDone, note, waiting = [] }: { onDone: () => void; note?: string; waiting?: Waiting[] }) {
+  const all = () => [...known(), ...waiting.filter((w) => !known().some((k) => same(k.login, w.login)))];
+  const [people, setPeople] = useState<Known[]>(all);
+  const there = (k: Known) => waiting.find((w) => same(w.login, k.login));
+  const [chosen, setChosen] = useState<Known | null>(() => people.find((k) => k.login === sessionStorage.getItem("switch-to")) ?? (people.length === 1 && !there(people[0]) ? people[0] : null));
   const [other, setOther] = useState(!people.length);
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
@@ -87,8 +100,8 @@ export function SignIn({ onDone, note }: { onDone: () => void; note?: string }) 
       {!chosen && !other && (
         <ul>
           {people.map((k) => (
-            <li key={k.login}><button type="button" onClick={() => pick(k)}><Avatar name={k.name} /><span>{k.name}<small>{k.login !== k.name && k.login}</small></span></button>
-              <IconButton icon="close" size={12} label={`Forget ${k.name} in this browser`} onClick={() => { forget(k.login); setPeople(known()); if (!known().length) setOther(true); }} /></li>
+            <li key={k.login}><button type="button" onClick={() => { const w = there(k); if (w) resume(w).then(onDone, () => pick(k)); else pick(k); }}><Avatar name={k.name} /><span>{k.name}<small>{[k.login !== k.name && k.login, there(k) && "Still signed in"].filter(Boolean).join(" · ")}</small></span></button>
+              {!there(k) && <IconButton icon="close" size={12} label={`Forget ${k.name} in this browser`} onClick={() => { forget(k.login); setPeople(all()); if (!all().length) setOther(true); }} />}</li>
           ))}
         </ul>
       )}
@@ -126,21 +139,48 @@ export function AccountFields({ value, onChange, other = false }: { value: Accou
 
 export const signOut = () => api("DELETE", "/session").then(() => { location.hash = "/"; location.reload(); });
 
-/** At the bottom of the chat list: who is signed in, and how to become someone else. */
-export function UserButton({ onSettings }: { onSettings: () => void }) {
+/** Hands the browser to someone else, or to the page that asks who is there. */
+export async function switchUser(me: Me, to?: { login: string }) {
+  const there = me.waiting.find((w) => to && same(w.login, to.login));
+  if (to) sessionStorage.setItem("switch-to", to.login);
+  await (stays(loginOf(me)) ? api("POST", "/session/park") : api("DELETE", "/session"));
+  if (there) await resume(there).then(() => sessionStorage.removeItem("switch-to"), () => {}); // Else the password is asked for.
+  location.hash = "/";
+  location.reload();
+}
+/** Those who can take over here, as far as this browser knows. */
+export const otherUsers = (me: Me): (Known & { ready: boolean })[] => [...me.waiting.map((w) => ({ login: w.login, name: w.name, ready: true })),
+  ...known().filter((k) => !same(k.login, me.email ?? "") && !same(k.login, me.name) && !me.waiting.some((w) => same(w.login, k.login))).map((k) => ({ ...k, ready: false }))].slice(0, 8);
+
+/** What the settings should open with: the first account, or another user. */
+let wanted: "account" | "add" | null = null;
+export const askForUser = (what: "account" | "add") => { wanted = what; window.dispatchEvent(new Event("user-wanted")); };
+
+/** At the bottom of the chat list: whose page this is and in which workspace, and how to change either. */
+export function UserButton({ workspace, places, onSettings, onError }: { workspace?: Workspace; /** The menu of the workspace. */ places: MenuItem[]; onSettings: () => void; onError: (e: unknown) => void }) {
   const me = useMe();
   const openMenu = useContext(MenuContext);
-  if (me.alone) return null;
-  const others = known().filter((k) => ![me.email?.toLowerCase(), me.name.toLowerCase()].includes(k.login.toLowerCase()));
+  const others = otherUsers(me);
+  const go = (to?: { login: string }) => void switchUser(me, to).catch(onError);
   const items: MenuItem[] = [
-    { heading: me.email ?? me.name },
+    ...places,
+    { heading: me.alone ? "You" : loginOf(me) },
     { label: "Your account", icon: "user", onSelect: onSettings },
-    ...(others.length ? ["line" as const, ...others.slice(0, 6).map((k) => ({ label: `Switch to ${k.name}`, icon: "branch" as const, onSelect: () => { sessionStorage.setItem("switch-to", k.login); void signOut(); } }))] : []),
-    "line",
-    ...(others.length ? [] : [{ label: "Switch user", icon: "branch" as const, onSelect: () => void signOut() }]),
-    { label: "Sign out", icon: "lock", onSelect: () => void signOut() },
+    ...(me.alone ? [
+      { label: "Set a password…", icon: "lock" as const, detail: "Until then CalHarness opens without asking", onSelect: () => { onSettings(); askForUser("account"); } },
+      { label: "Add a user…", icon: "plus" as const, detail: "You need a password first", onSelect: () => { onSettings(); askForUser("add"); } },
+    ] : [
+      ...others.map((k) => ({ label: `Switch to ${k.name}`, mark: <Avatar name={k.name} size={22} />, detail: k.ready ? "Still signed in here" : "", onSelect: () => go(k) })),
+      { label: others.length ? "Someone else…" : "Switch user", icon: "branch" as const, onSelect: () => go() },
+      ...(me.admin ? [{ label: "Add a user…", icon: "plus" as const, onSelect: () => { onSettings(); askForUser("add"); } }] : []),
+      { label: "Sign out", icon: "lock" as const, onSelect: () => void signOut().catch(onError) },
+    ]),
   ];
-  return <button type="button" className="user-button" aria-haspopup="menu" title={me.name} aria-label={`Signed in as ${me.name}`} onClick={(e) => openMenu(e, items, "User")}><Avatar name={me.name} size={26} /><span>{me.name}</span></button>;
+  return (
+    <button type="button" className="user-button" aria-haspopup="menu" title="User and workspace" aria-label={`${me.alone ? me.name : `Signed in as ${me.name}`}${workspace ? `, in ${workspace.name}` : ""}`} onClick={(e) => openMenu(e, items, "User and workspace")}>
+      <Avatar name={me.name} size={28} /><span><b>{me.name}</b>{workspace && <small>{workspace.name}</small>}</span>
+    </button>
+  );
 }
 
 /** In place of the chats of a workspace whose password was not given yet. */
@@ -225,7 +265,13 @@ export function UsersGroup() {
   const [users, setUsers] = useState<Person[]>([]);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
-  const [finishing, setFinishing] = useState(false);
+  const [finishing, setFinishing] = useState<false | "account" | "add">(false); // "add": to add someone after it.
+  useEffect(() => {
+    const look = () => { if (wanted && me.alone) setFinishing(wanted); else if (wanted === "add") setAdding(true); wanted = null; };
+    look();
+    window.addEventListener("user-wanted", look);
+    return () => window.removeEventListener("user-wanted", look);
+  }, [me.alone]);
   const [password, setPassword] = useState<Person | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const changed = () => window.dispatchEvent(new Event("users-changed"));
@@ -254,14 +300,14 @@ export function UsersGroup() {
       {me.alone && (
         <section className="finish">
           <p><b>Finish your account</b><small>With an email and a password you can add other people, and each of you sees only their own chats and Library. Until then CalHarness opens without asking.</small></p>
-          <button type="button" className="primary" onClick={() => setFinishing(true)}>Set it up</button>
+          <button type="button" className="primary" onClick={() => setFinishing("account")}>Set it up</button>
         </section>
       )}
       {me.admin && !me.alone && <button type="button" onClick={() => setAdding(true)}><Icon name="plus" size={14} />Add a user</button>}
-      {!me.alone && <button type="button" onClick={() => void signOut().catch((e: Error) => setError(e.message))}>Sign out</button>}
+      {!me.alone && <SignedIn onError={setError} />}
       <p className="hint">Users keep the chats of several people on this computer apart. It is no protection against someone who can open the files of this Windows account.</p>
       {adding && <AccountDialog title="Add a user" action="Add" other onSave={(body) => take(api("POST", "/users", body))} onClose={() => setAdding(false)} />}
-      {finishing && <AccountDialog title="Your account" action="Save" start={{ name: me.name === "Me" ? "" : me.name, email: me.email ?? "" }} onSave={(body) => take(api("PATCH", `/users/${me.id}`, body)).then(() => remember({ login: body.email, name: body.name }))} onClose={() => setFinishing(false)} />}
+      {finishing && <AccountDialog title="Your account" action="Save" note={finishing === "add" ? "Before there can be other users, you need an email and a password yourself. Without them they could open everything of yours." : undefined} start={{ name: me.name === "Me" ? "" : me.name, email: me.email ?? "" }} onSave={(body) => take(api("PATCH", `/users/${me.id}`, body)).then(() => { remember({ login: body.email, name: body.name }); if (finishing === "add") setAdding(true); })} onClose={() => setFinishing(false)} />}
       {password && <PasswordDialog title={`Password of ${password.name}`} has={password.has_password && password.id === me.id} keep={users.length > 1} about={password.id === me.id ? "You are asked for it when you sign in." : `This replaces the password of ${password.name}, who then has to sign in again.`}
         save={(current, word) => take(api("PATCH", `/users/${password.id}`, { current, password: word || null }))} onClose={() => setPassword(null)} />}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}
@@ -269,8 +315,32 @@ export function UsersGroup() {
   );
 }
 
-function AccountDialog({ title, action, start, other = false, onSave, onClose }: {
-  title: string; action: string; start?: Partial<Account>; other?: boolean; onSave: (body: { name: string; email: string; password: string }) => Promise<void>; onClose: () => void;
+type Session = { id: string; browser: string; created_at: number; used_at: number; here: boolean };
+const day = (at: number) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(at).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+
+/** Every browser one is signed in with, to sign out of each. */
+function SignedIn({ onError }: { onError: (text: string) => void }) {
+  const me = useMe();
+  const [list, setList] = useState<Session[]>([]), [stay, setStay] = useState(() => stays(loginOf(me)));
+  const take = (work: Promise<{ sessions: Session[] }>) => void work.then((r) => setList(r.sessions), (e: Error) => onError(e.message));
+  useEffect(() => take(api("GET", "/sessions")), [me.id]);
+  return (
+    <section className="signed-in" aria-label="Where you are signed in">
+      <h4>Where you are signed in</h4>
+      <ul className="people">
+        {list.map((s) => (
+          <li key={s.id}><Icon name="link" size={16} /><span>{s.browser || "A browser"}{s.here && " (this one)"}<small>Since {day(s.created_at)}, last used {Date.now() - s.used_at < 3_600_000 ? "just now" : day(s.used_at)}</small></span>
+            <button type="button" aria-label={s.here ? "Sign out" : `Sign out of ${s.browser || "a browser"}`} onClick={() => (s.here ? void signOut().catch((e: Error) => onError(e.message)) : take(api("DELETE", `/sessions/${s.id}`)))}>Sign out</button></li>
+        ))}
+      </ul>
+      {list.length > 1 && <button type="button" onClick={() => take(api("DELETE", "/sessions/others"))}>Sign out everywhere else</button>}
+      <Switch label="Stay signed in when I switch user" hint="Only in this browser. You come back without a password, and so can anyone who sits at it." checked={stay} onChange={(on) => { setStays(loginOf(me), on); setStay(on); }} />
+    </section>
+  );
+}
+
+function AccountDialog({ title, action, start, note, other = false, onSave, onClose }: {
+  title: string; note?: string; action: string; start?: Partial<Account>; other?: boolean; onSave: (body: { name: string; email: string; password: string }) => Promise<void>; onClose: () => void;
 }) {
   const [account, setAccount] = useState<Account>({ name: "", email: "", password: "", again: "", ...start });
   const [error, setError] = useState("");
@@ -283,6 +353,7 @@ function AccountDialog({ title, action, start, other = false, onSave, onClose }:
         const { again: _, ...body } = account;
         onSave({ ...body, name: body.name.trim(), email: body.email.trim() }).then(onClose, (p: Error) => setError(p.message));
       }}>
+        {note && <p className="hint">{note}</p>}
         <AccountFields value={account} other={other} onChange={(v) => { setAccount(v); setError(""); }} />
         {error && <p className="outcome error" role="alert">{error}</p>}
         <footer><button type="button" onClick={onClose}>Cancel</button><button type="submit" className="primary">{action}</button></footer>
