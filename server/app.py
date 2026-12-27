@@ -44,6 +44,7 @@ from .library_api import LibraryApi
 from .llm import LLM, SAMPLING_KEYS, LLMError
 from .mcp_config import ConfigError
 from .monitor import KEPT_ROWS, Monitor
+from .picture_prompts import PicturePrompts
 from .plugins import PICTURE_LIMIT, PluginError, Plugins
 from .plugins import TOOLS as PLUGIN_TOOLS
 from .prompt import no_images
@@ -149,6 +150,7 @@ class Api:
         self.agent.plugin_prompts = self.plugins.prompts
         self.plugins.sources = self.sources.builtin
         self.plugins.review, self.plugins.finished = self._review, self.outbox.go_on
+        self.prompts = PicturePrompts(self.db, config.media_dir)
         self.tasks = tasks.Tasks(self.db, self.agent, self.describer, self.plugins, body_of)
         self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
         self.library.changed = self._tell_chats
@@ -1764,12 +1766,14 @@ def create_app(config: Config) -> Starlette:
         await api.sources.host.sync()
         await api.plugins.sync()
         api.describer.start()
+        api.prompts.start()
         api.agent.background.begin()
         try:
             yield
         finally:
             await api.public.close()
             await api.describer.close()
+            await api.prompts.close()
             await api.outbox.close()
             await api.agent.shutdown()
             with unsaved():  # The rest goes with the memory. This takes their images away.

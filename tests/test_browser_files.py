@@ -21,11 +21,11 @@ def test_attach_by_button_paste_and_drop(page, client, requests):
     page.get_by_label("Files to attach").set_input_files([file("cat.png", PNG, "image/png"), file("notes.txt", b"some notes", "text/plain")])
     waiting = page.locator(".composer .attachments li")
     expect(waiting).to_have_count(2)
-    # A very large picture in a type the model cannot read arrives smaller, as a PNG.
+    # A very large photo arrives smaller. A PNG stays as it is, as a generator can have hidden the prompt in its pixels.
     page.evaluate("""async () => {
         const c = new OffscreenCanvas(3000, 1500); c.getContext('2d').fillRect(0, 0, 3000, 1500);
-        const f = new File([await c.convertToBlob({type: 'image/png'})], 'wide.png', {type: 'image/png'});
-        for (const [type, where] of [['paste', '#composer'], ['drop', 'body']]) {
+        const as = async (type, name) => new File([await c.convertToBlob({type})], name, {type});
+        for (const [type, where, f] of [['paste', '#composer', await as('image/jpeg', 'wide.jpg')], ['drop', 'body', await as('image/png', 'wide.png')]]) {
             const d = new DataTransfer(); d.items.add(f);
             document.querySelector(where).dispatchEvent(type === 'paste'
                 ? new ClipboardEvent('paste', {clipboardData: d, bubbles: true, cancelable: true})
@@ -33,7 +33,8 @@ def test_attach_by_button_paste_and_drop(page, client, requests):
         }
     }""")
     expect(waiting).to_have_count(4)
-    assert waiting.nth(2).locator("img").evaluate("e => e.decode().then(() => [e.naturalWidth, e.naturalHeight])") == [2048, 1024]
+    sizes = sorted(waiting.nth(n).locator("img").evaluate("e => e.decode().then(() => [e.naturalWidth, e.naturalHeight])") for n in (2, 3))
+    assert sizes == [[2048, 1024], [3000, 1500]]
     page.screenshot(path=SHOTS / "attach-draft.png")
     with page.expect_request(lambda r: r.method == "DELETE" and "/api/attachments/" in r.url):
         waiting.nth(3).get_by_role("button", name="Remove").click()

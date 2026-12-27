@@ -467,8 +467,19 @@ def how_made(item: dict[str, Any]) -> str:
     """The same in words, for the model."""
     if not (made := item.get("made")):
         return ""
-    said = [f"Made with {made.get('title') or 'a plugin'}.", tags.unfinished(made), *tags.facts(made), f"Its prompt:\n{made['prompt']}" if made.get("prompt") else ""]
+    by = f"Its file says that it was made with {made.get('title')}" + (", worked out from a graph of nodes, so it can be incomplete" if made.get("graph") else "") if made.get("read") else f"Made with {made.get('title') or 'a plugin'}"
+    said = [f"{by}.", tags.unfinished(made), *tags.facts(made), f"Its prompt:\n{made['prompt']}" if made.get("prompt") else ""]
     return "\n".join(line for line in said if line)
+
+
+def made_of(c: Conn, chat_id: str, urls: list[str]) -> dict[str, dict[str, Any]]:
+    """What the Library of this chat's workspace keeps of how these pictures were made."""
+    out = {}
+    for url in urls:
+        row = c.execute("""SELECT i.made FROM library_items i JOIN library_versions v ON v.item_id = i.id WHERE v.media = ? AND i.workspace_id = ? AND i.made IS NOT NULL""", (url.removeprefix("/api/media/"), place_of(c, chat_id))).fetchone()
+        if row:
+            out[url] = json.loads(row["made"])
+    return out
 
 
 def file_made(c: Conn, folder: Path, media_dir: Path, chat_id: str, extra: dict[str, Any], prompt: str = "") -> None:

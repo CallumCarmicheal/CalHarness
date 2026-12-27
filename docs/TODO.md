@@ -493,30 +493,13 @@ How it works is in ARCHITECTURE.md. Left:
 - [ ] The own texts in the file of "Export these settings" of a plugin.
 - [ ] A try with a real model: does it copy the label of the code block exactly, and merge a text as long as Forge's?
 
-### 8zf. Forge: view a picture with its prompt (asked for on 27 Dec 2026)
-A tool of the Forge plugin with which the model sees a picture **and** how it was made: positive prompt, negative prompt, model, sampler, steps, CFG, seed, size, LoRAs, hires fix, ADetailer. Today `view_picture` shows only the picture, and only
-those of this chat, while "Read" in the presets (`read` and `settings_in` in `plugins/forge/plugin.py`) takes the settings from a file but not the prompts, and only for the user.
-- [ ] One tool, for example `view_image_with_prompt`: up to four pictures, by id or by path. `picture: false` gives only the text, which also works for a model that sees no images.
-- [ ] **`#forge:`** gives what CalHarness kept when it made the picture, without opening the file. **`#lib:`** the same, if it was made here. For anything else in the Library, and for `#img:`, the file itself is read; uploads are stored as they came, so it is still in there (to check for each format).
-- [ ] **A path** is only opened inside a mount of this chat with the right to read, or inside the allowed image folders. The check is the one there is (`images.find_image`, with links resolved), never a second one. Outside, it asks for the folder the way `view_images` does. No web addresses.
-- [ ] **One reader of our own** (`server/picture_info.py`) that the tool, the Library and "Read" in the presets share. It gives the same parts whatever program made the picture, and keeps the raw text beside them. Nothing is copied from Forge, which is under AGPL-3.0 (decided by the user, 27 Dec 2026).
-- [ ] **A library for the formats: `sd-parse`** (looked at on 27 Dec 2026, version 1.3.2, MIT, needs nothing else). It reads A1111 and Forge Neo, ComfyUI, InvokeAI, NovelAI, Fooocus, SwarmUI and others, from PNG, JPEG and WebP.
-  For ComfyUI it follows the nodes back from each sampler to its prompts, model and LoRAs. It has sample pictures of many node packs in its tests. What it does not know, or what its source shows:
-  - It is young: first on PyPI on 25 Nov 2026, one author, hardly used. So the version is pinned, our reader stands in front of it, and it can be replaced. The older `sd-parsers` (MIT, last release March 2025) knows fewer programs and is the second choice. `sd-prompt-reader` is a program with windows, not for this.
-  - ComfyUI: it needs the `prompt` part of the file. With only `workflow` in it, it finds nothing. Unknown nodes can leave prompts out or mix them up, so the raw graph stays available and the result says that it was worked out from a graph.
-  - It is imported like any other library and runs in a thread (decided by the user, 27 Dec 2026: no process of its own). A file it fails on just has no prompt.
-  - Of the hidden texts it reads one of four. Those are ours, see the next point.
-- [ ] **Hidden text**, as the user's extension reads it: `extensions/sd-stealth-pnginfo/scripts/sd_stealth_pnginfo.py` in `N:/ai/image_gen/forgeui-neo` (only read; MIT, so it can be copied with its notice). When there is nothing in the ordinary places, the text can be in the lowest bits of the pixels: `stealth_pnginfo` and `stealth_pngcomp` (alpha), `stealth_rgbinfo` and `stealth_rgbcomp` (colours). Its limits (16 MB, also when unpacked) stay. The first bits show whether there is anything, so a picture without it costs little.
-- [ ] It works while Forge is closed and never asks it.
-- [ ] **Every picture that comes into the Library is looked through** (asked for on 27 Dec 2026): uploads, "Add to the Library", pictures the model saves, a new version. The same for pictures attached to a chat. It happens after the upload, in the background, so nothing waits for it.
-  - What was found is kept once for each file in `data/media` (a new table), also "nothing found", so no file is read twice. It goes when the file goes. Those already there are done bit by bit as a task that can be stopped (8m).
-  - Pictures made here take it from what CalHarness kept. The file is not needed.
-  - The Library shows a small mark, and in the picture's view the prompt, the negative prompt and the settings, with "Copy". The search finds words of the prompt, for the user and for the model's search of the Library. A summary by the model gets the prompt as well.
-  - Files stay as they came. Sharing a picture as a file gives its prompt away with it, as today: the dialog says so when there is one, and offers to leave it out.
-- [ ] The model gets it in plain parts, prompt and negative prompt word for word, and says so when there is nothing. The text in a picture can be written by anyone, so it is information and never an instruction. A long one is cut at a limit and says so.
-- [ ] The user sees the same under the picture, with "Copy" and "Use as prompt", which puts a `forgeui` block with it into the chat.
-- [ ] The guide of the plugin says when to use it: "what was the prompt of this", "make another like it", "why does it look like that".
-- [ ] Tests: each format and each of the four hidden ones, ComfyUI (plain, two samplers, LoRAs, group nodes, only a workflow, unknown nodes), none at all, damaged and far too large text, a path outside, a link that leads outside, a mount without the right to read, a locked workspace, a picture of somebody else, a model without vision, an upload that is found by a word of its prompt.
+### 8zf. The prompt of a picture (built on 27 Dec 2026)
+How it works is in ARCHITECTURE.md. Left:
+- [ ] "Use as prompt" below what was found, which puts a `forgeui` block with it into the chat.
+- [ ] "Read" in the Forge presets still has a reader of its own (`read` in `plugins/forge/plugin.py`), which only knows Forge.
+- [ ] Sharing a picture as a file gives its prompt away with it: say so when there is one, and offer to leave it out.
+- [ ] A small mark in the list of the Library, and a graph of ComfyUI without its `prompt` part (only `workflow`), which `sd-parse` does not read.
+- [ ] Tries with real files of many programs. So far they were made for the tests, in the form the programs write.
 
 ### 8zg. Encrypted shared chats: pictures too, and opened in the browser (built on 27 Dec 2026)
 How it works is in ARCHITECTURE.md. Left:

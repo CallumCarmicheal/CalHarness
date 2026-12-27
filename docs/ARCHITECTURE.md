@@ -781,3 +781,12 @@ in context.py, when visual replies are on Auto and "Live HTML and SVG" is on.
 - **Where it is kept**: in the table of settings under `own_texts`, never in the files of the plugin. Each has the original it was written for (`base`), and up to ten earlier versions.
 - **When the original changes** (more than spaces): the bell and the settings say so. `merged` puts both together when they changed different lines. Else "Merge in a chat" writes a request into the message box of a new chat.
   The code block of the reply has the label `own-text:<source>:<key>`, and its button puts the text into the window, where only saving makes it count.
+
+## The prompt of a picture
+
+- `server/picture_info.py` reads how a picture was made out of its file. The formats of the programs are known by `sd-parse` (MIT, pinned, only called there). Text hidden in the lowest bits of the pixels (`stealth_pnginfo`, `stealth_pngcomp`, `stealth_rgbinfo`, `stealth_rgbcomp`) is read by code of our own.
+  A PNG whose text would become larger than 16 MB when unpacked is left alone. Whatever goes wrong with a file, it only has no prompt.
+- `server/picture_prompts.py` looks every few seconds for pictures of the Library that were not looked through, reads them one after the other in a thread, and notes that in `picture_info` (migration 041). What it finds goes into `library_items.made`, where it also is for pictures made here, with `read: true`.
+  So the page, the search and `library.how_made` have it. The summaries of the Library still do not get it, as a model would only copy it.
+- The browser draws large photos again before it sends them, which loses such text. `mayHavePrompt` in `upload.ts` leaves every PNG as it is, and a JPEG or WebP that shows signs of a prompt.
+- **`view_image_with_prompt`** (`server/builtin.py`, beside `view_images`) takes ids (`#forge:`, `#img:`, `#lib:`), paths and addresses. Paths go through the same check and the same question as those of `view_images`. For ids it takes what is kept, and reads the file only when there is nothing.

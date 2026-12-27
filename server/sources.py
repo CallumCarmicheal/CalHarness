@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import mcp_config, store
+from . import library, mcp_config, store, tags
 from .builtin import AskUser, LocalImages
 from .config import Config
 from .db import Database
@@ -25,13 +25,35 @@ class Sources:
         self.db = db
         self.host = McpHost(db, config.mcp_path)
         self.texts = Texts(db)
-        self.builtin: dict[str, Source] = {s.id: s for s in (LocalImages(self._image_folders, self._allow_folders, config.media_dir, lambda names: self.visible(names)), AskUser(), Plan(), Memories(db), Guides(db), LibraryTools(db, config.library_dir, config.media_dir), Knowledge(db, config.library_dir), Files(db))}
+        self.builtin: dict[str, Source] = {s.id: s for s in (LocalImages(self._image_folders, self._allow_folders, config.media_dir, lambda names: self.visible(names), self._pictures), AskUser(), Plan(), Memories(db), Guides(db), LibraryTools(db, config.library_dir, config.media_dir), Knowledge(db, config.library_dir), Files(db))}
 
     async def _image_folders(self, chat_id: str) -> list[str]:
         return await self.db.run(store.image_folders, chat_id)
 
     async def _allow_folders(self, chat_id: str, folders: list[str]) -> None:
         await self.db.run(store.allow_folders, chat_id, folders)
+
+    async def _pictures(self, chat_id: str, ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+        """What ids of pictures stand for in this chat, with what is kept of how each was made."""
+        who = users.current()
+
+        def look(c):
+            out: dict[str, list[dict[str, Any]]] = {}
+            for id in ids:
+                if id.startswith("#lib:"):
+                    try:
+                        with library.on(c, library.open_to(c, chat_id, who.id if who else "")):
+                            item = library.find(c, id.removeprefix("#lib:"))
+                        out[id] = [{"id": id, "label": item["path"], "url": item["url"], "how": library.how_made(item)}] if item["url"] else []
+                    except store.NotFound:
+                        continue
+                    continue
+                for m in tags.meant(c, chat_id, id):
+                    kept = library.made_of(c, chat_id, [url for _, url in m["images"]])
+                    out[id] = [{"id": f"#{tag}", "label": m["extra"]["label"], "url": url, "how": library.how_made({"made": kept.get(url)})} for tag, url in m["images"]]
+            return out
+
+        return await self.db.run(look)
 
     async def visible(self, names: set[str]) -> set[str]:
         """Which of these pictures the user at hand may see. The app puts its own check here."""

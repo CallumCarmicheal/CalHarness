@@ -201,3 +201,4 @@
 - [x] HTTPS for the LAN with an authority of its own (`CALHARNESS_HTTPS=1`), and Settings → HTTPS says how a device comes to trust it (27 Dec 2026).
 - [x] Random passwords for shared links, and a link that has the password after `#`, which opens without asking (27 Dec 2026).
 - [x] Own words for what plugins and MCP servers tell the model: before, after or instead of each text, with earlier versions, a notice when the original changes, and a merge by itself or in a chat (27 Dec 2026).
+- [x] The prompt of a picture (27 Dec 2026): every picture that comes into the Library is looked through for what Forge, ComfyUI, NovelAI, InvokeAI and others wrote into it, also hidden in its pixels. It can be searched, and the model has `view_image_with_prompt`.

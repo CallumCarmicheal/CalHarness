@@ -177,7 +177,7 @@ def test_not_offered_to_a_model_that_cannot_see(seeing, requests, monkeypatch):
     monkeypatch.setattr(llm, "models", blind)
     seeing.call("GET", "/api/status")
     seeing.send(seeing.new_chat(), "hello")
-    assert [t["function"]["name"] for t in requests[-1]["tools"]] == ["images__list_images"]
+    assert [t["function"]["name"] for t in requests[-1]["tools"]] == ["images__list_images", "images__view_image_with_prompt"]
 
 
 def test_images_from_servers_are_seen_too(client, requests):
