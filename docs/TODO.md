@@ -367,6 +367,13 @@ Today it is mixed. Appearance belongs to each user and some settings can differ 
 - [ ] Names for models (aliases): an administrator writes what one is called, such as "Qwen3.8-27b - Danbooru" for `qwen3.8-27b-heretic-jp-…-i1@q4_k_s`. It stands everywhere in place of the id: picker, replies, monitor, exports, and searching finds both. The id stays in the details and is what LM Studio gets, so chats keep working when a name changes.
 - [ ] Who may load and unload models, since that takes memory from everyone.
 
+### 8u. Tools in the command center, tidied up (asked for on 27 Dec 2026, can be done at any time)
+The list behind `/tools` (`!` in the command palette, `web/src/Palette.tsx`) is all over the place. Each server stands there twice ("… in this chat" and "…, all chats"), then every one of its tools, all in one flat group called "Tools".
+- [ ] One group for each server, with its name as the heading and how many of its tools are on. Servers that are used in this chat come first, the ones that are switched off last.
+- [ ] One line for a server, with "this chat" and "all chats" as two states of it and not as two commands. The same for a tool, so it is clear what a press changes.
+- [ ] Tools stay folded under their server until it is opened or the search finds one. Readable names, with the technical one small beside it.
+- [ ] The right state at each: on, asks first, never, or off because its server is. A server that failed says so.
+
 ### 8o. More opening cards on the home page (asked for on 26 Dec 2026, low priority)
 
 Today there are always the same few, such as "Look through my pictures" and "Draw a chart".
