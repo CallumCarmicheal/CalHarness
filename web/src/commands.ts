@@ -58,7 +58,11 @@ export function fit(command: Command, words: string[]): number | null {
 
 export type Section = { name: string; items: Command[] };
 
-/** What to show, in groups with the best one first. Without a query: the last used ones, then the short list. */
+/** What is done with the open chat. It comes before the rest. */
+export const HERE = "This chat";
+const starts = (text: string, words: string[]) => { const parts = clean(text).split(/[^\p{L}\p{N}]+/u); return words.every((w) => parts.some((p) => p.startsWith(w))); };
+
+/** What to show, in groups with the best one first, and those for the open chat before all others. Without a query: the last used ones, then the short list. */
 export function find(commands: Command[], query: string, recent: string[], most = 7): Section[] {
   const words = wordsOf(query);
   const groups = new Map<string, Command[]>();
@@ -71,5 +75,9 @@ export function find(commands: Command[], query: string, recent: string[], most 
     const score = (c: Command) => { const value = fit(c, words); return value === null ? null : value - (recent.includes(c.id) ? 0.5 : 0) + (c.off ? 3 : 0) + (c.quiet ? 1.5 : 0); }; // Actions before single settings and tools.
     commands.map((c) => ({ c, at: score(c) })).filter((f) => f.at !== null).sort((a, b) => a.at! - b.at!).forEach(({ c }) => add(c.group, c));
   }
-  return [...groups].map(([name, items]) => ({ name, items }));
+  const sections = [...groups].map(([name, items]) => ({ name, items })), at = sections.findIndex((s) => s.name === HERE);
+  // Not for a word that is only found out of sight, nor over something that was typed in full: Enter takes the first one.
+  const typed = words.join(" "), full = commands.some((c) => c.group !== HERE && clean(c.title).replace(/…$/, "") === typed);
+  if (at > 0 && !full && sections[at].items.some((c) => !c.off && starts(`${c.title} ${c.hint ?? ""}`, words))) sections.splice(sections[0].name === "Used last" ? 1 : 0, 0, ...sections.splice(at, 1));
+  return sections;
 }

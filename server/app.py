@@ -1699,6 +1699,23 @@ class Api:
         begun = await self.plugins.start(request.path_params["id"], *(text_of(body, k) for k in ("plugin", "action", "label", "text")))
         return JSONResponse(begun, status_code=202)
 
+    async def plugin_think(self, request: Request) -> Response:
+        """A component of a plugin asks the model something, beside the chat. When the page no longer waits for it, the model stops too."""
+        body = await body_of(request)
+        data = body.get("data")
+        if not isinstance(data, dict) or len(json.dumps(data)) > attachments.TEXT_LIMIT:
+            raise HTTPException(400, "That is too much, or not of the right kind")
+        work = asyncio.create_task(self.plugins.think(request.path_params["id"], text_of(body, "plugin"), data, self.agent.background.beside))
+        try:
+            while not (await asyncio.wait({work}, timeout=0.5))[0]:
+                if await request.is_disconnected():
+                    return Response(status_code=499)
+            return JSONResponse(work.result())
+        except TimeoutError:
+            raise HTTPException(504, "The model took too long.") from None
+        finally:
+            work.cancel()
+
     async def plugin_file(self, request: Request) -> Response:
         plugin = self.plugins.all.get(request.path_params["id"])
         path = plugin.ui_file(request.path_params["file"]) if plugin else None
@@ -1900,7 +1917,7 @@ class Api:
             Route("/api/plugins/{id}/choices", self.plugin_choices), Route("/api/plugins/{id}/read", self.plugin_read, methods=["POST"]),
             Route("/api/chats/{id}/made", self.made), Route("/api/workspaces/{id}/made", self.made),
             Route("/api/messages/{id}/progress", self.plugin_progress),
-            Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]), Route("/api/messages/{id}/pictures", self.add_picture, methods=["POST"]),
+            Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]), Route("/api/messages/{id}/think", self.plugin_think, methods=["POST"]), Route("/api/messages/{id}/pictures", self.add_picture, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}/again", self.extra_again, methods=["POST"]),
             Route("/api/unfinished", self.unfinished),
             Route("/api/unfinished", self.finish_jobs, methods=["POST"]),

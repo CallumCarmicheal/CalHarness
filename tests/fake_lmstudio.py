@@ -235,6 +235,14 @@ async def completions(request: Request):
         # The words of the test decide: only "kindly" is a yes.
         prompt, full = "", "I think it is fine: true" if "judge badly" in said else json.dumps({"reason": "You asked for this." if "kindly" in said else "You did not ask for this.", "safe": "kindly" in said})
 
+    if messages[0]["role"] == "system" and "The user has a card with several pictures" in text_of(messages[0]["content"]):
+        wish, key = text_of(messages[-1]["content"]).rsplit("What the user wants: ", 1)[1], "instruction" if '"instruction"' in text_of(messages[0]["content"]) else "prompt"
+        if "slowly" in wish:
+            await asyncio.sleep(3)
+        chosen = json.loads(re.findall(r"^\d+\. (.+)$", text_of(messages[-1]["content"]), re.M)[int(re.findall(r"^Selected: (\d+)", text_of(messages[-1]["content"]), re.M)[0]) - 1])
+        one = lambda colour: {"title": f"{colour.capitalize()} bike", key: re.sub(r"\b(blue racing car|red bike|red)\b", f"{colour} bike", chosen[key])}  # noqa: E731
+        prompt, full = "", "I would rather not." if "badly" in wish else "Here it is:\n```json\n" + json.dumps({"sets": [{"title": "Portrait", "size": "2:3", "preset": "Nothing like it"}] if "portrait" in wish else [one(c) for c in ("yellow", "green") if c in wish]}) + "\n```"
+
     if prompt.startswith("Write a title"):
         asked = text_of(messages[-3]["content"] if len(messages) > 2 else "")
         full = "" if "untitled" in asked else '**Title:** "A smart name."\n\nmore'

@@ -1834,6 +1834,82 @@ def _start_sets(wish: Wish) -> Reply:
                  + "You cannot see them yet, so do not describe them." + after, ("forgeui", block), [start for _, start in starts])
 
 
+SMART = """You write {what}s for an image {generator}. The user has a card with several pictures, each with {a} {what} and settings of its own. One of them is selected, and the user says what should be different. You write the new entry. It is added at the end of the card, and those that are there stay as they are.
+
+Answer with JSON alone, such as {{"sets": [{{"title": "Yellow bike", "{key}": "the whole new {what}"}}]}}
+- `{key}`: the whole new {what}. Take the selected one word for word and change only what the user asks for, in every place where it stands, and what no longer fits because of it. Keep its order, style and length. If only settings change, leave it out.
+- `title`: two to five words for what differs from the others.
+- Only what the user asks for, otherwise leave it out: {more}`size` (a ratio such as 3:2, portrait, landscape, or exact such as 1280x720{sizes}), `quality` ({qualities}), `preset` ({presets}), `seed` (a number), `count` (how many tries).
+- One entry, unless the user asks for several. Then one for each, eight at most.
+- The user can name others of the card by title, number or what is in them, to take something over from them.{wording}"""
+MOST_SMART = 8
+
+
+def _json_in(text: str) -> Any:
+    """The first object or list in an answer, whatever the model wrote around it."""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    for m in re.finditer(r"[{\[]", text):
+        with suppress(ValueError):
+            return json.JSONDecoder(strict=False).raw_decode(text, m.start())[0]
+    return None
+
+
+def _smart_sets(answer: str, editing: bool, presets: list[dict], tags: set[str]) -> list[dict]:
+    """What the model wrote, as sets. What it got wrong is left out where the rest still makes sense."""
+    found, key = _json_in(answer), "instruction" if editing else "positive"
+    found = found.get("sets", found) if isinstance(found, dict) else found
+    names, out = {str(p.get("name") or "").lower(): p["name"] for p in presets if p.get("name")}, []
+    for raw in found if isinstance(found, list) else [found]:
+        if not isinstance(raw, dict):
+            continue
+        raw = {key if k in ("prompt", "positive", "instruction") else k: v for k, v in raw.items()}
+        one: dict = {}
+        for k, v in raw.items():
+            if k in ("title", key, "size", "quality", "preset", "seed", "count", "pictures" if editing else "negative"):
+                with suppress(PluginError):
+                    one |= _fields({k: v}, "A set", EDIT_SAYS if editing else SAYS)
+        if "preset" in one and not (name := names.get(one["preset"].lower())):
+            del one["preset"]
+        elif "preset" in one:
+            one["preset"] = name
+        if "pictures" in one and not (one["pictures"] and set(one["pictures"]) <= tags):
+            del one["pictures"]
+        if set(one) - {"title"}:
+            out.append(one)
+    return out[:MOST_SMART]
+
+
+async def think(data: dict, settings: dict, ask: Any) -> dict:
+    """"Smart" in a card with sets: new sets from what the user wants different in the selected one. ui.js adds them."""
+    editing, wish = data.get("edit") is True, str(data.get("wish") or "").strip()[:4000]
+    given = [s for s in data.get("sets") or [] if isinstance(s, dict)][:60]
+    at = next((n for n, s in enumerate(given) if s.get("title") == data.get("open")), None)
+    if not wish or at is None:
+        raise PluginError("Say what should be different.")
+    presets = [settled(p) for p in (edit_presets(settings) if editing else settings.get("presets") or [])]
+    key, what = ("instruction", "instruction") if editing else ("prompt", "prompt")
+    kinds = {p.get("kind") or "" for p in presets}
+    style = _listed(presets, EDIT_STYLE if editing else STYLE, "" if editing else OTHERS) if len(kinds) > 1 else ""
+    sizes = _size_names(presets, settings)
+    system = SMART.format(what=what, a="an" if editing else "a", key=key, generator="editor" if editing else "generator",
+                          more="`pictures` (their ids, the one to change first), " if editing else "`negative` (what to keep out, all of it), ",
+                          sizes=f"; the list has {sizes}" if sizes else "", qualities=", ".join(f"“{q}”" for q in _qualities(presets or [{}], settings)) or "none here",
+                          presets=", ".join(f"“{p['name']}”" for p in presets if p.get("name")) or "none here",
+                          wording=f"\n- With another preset, word it for that type of model:\n{style}" if style else "")
+
+    def told_of(n: int, s: dict) -> str:
+        text = str(s.get("positive") or "")
+        shown = {"title": s.get("title"), key: text if n == at or len(text) <= 1500 else text[:1500] + " …", **{k: s[k] for k in ("negative", "size", "quality", "preset", "seed", "count", "pictures") if s.get(k) not in (None, "", [])}}
+        return f"{n + 1}. {json.dumps(shown, ensure_ascii=False)}"
+
+    asked = "The card:\n" + "\n".join(told_of(n, s) for n, s in enumerate(given)) + f"\n\nSelected: {at + 1}, “{given[at].get('title')}”\n\nWhat the user wants: {wish}"
+    tags = {str(t) for s in given for t in s.get("pictures") or []}
+    for _ in range(2):
+        if sets := _smart_sets(await ask(system, asked), editing, presets, tags):
+            return {"sets": sets}
+    raise PluginError("The model did not answer with a prompt that can be used. Try it again, or say it in another way.")
+
+
 def write(wish: Wish) -> tuple[str, str]:
     """The block for /forge:gen and /forge:edit, from what the user wrote after it."""
     text = _said(wish, "text")

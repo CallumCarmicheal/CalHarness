@@ -102,6 +102,7 @@ def test_the_welcome(page, fake, tmp_path):
         for label, value in (("Full name", "Sam Doe"), ("Email", "sam@example.com"), ("Password", PASSWORD), ("Password once more", PASSWORD)):
             page.get_by_label(label, exact=label == "Password once more").first.fill(value)
         page.get_by_role("button", name="Create my account").click()
+        expect(page.get_by_role("status")).to_contain_text(re.compile("reachable|Connected"), timeout=15000)  # It has looked at the usual address, so nothing changes the field any more.
         page.get_by_label(re.compile("^Address")).fill(f"http://127.0.0.1:{fake.port}/v1")
         page.get_by_role("button", name="Check again").click()
         expect(page.get_by_role("status")).to_contain_text("Connected to LM Studio.")

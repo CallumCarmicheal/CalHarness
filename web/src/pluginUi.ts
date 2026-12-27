@@ -3,6 +3,7 @@ import { createParser, defineComponent, useGetFieldValue, useIsStreaming, useSet
 import { z } from "zod/v4";
 import { api } from "./api";
 import { Results } from "./Extras";
+import { MenuContext } from "./ContextMenu";
 import { goOwnWay, useTold } from "./foldAll";
 import { Icon } from "./icons";
 import { withPlainStrings } from "./localImages";
@@ -58,6 +59,8 @@ function useBlock(plugin: string) {
     pictures: () => all.filter((m) => m.status !== "running").flatMap((m) => picturesIn(m).map((p) => ({ ...p, label: m.label }))).reverse(),
     /** Adds a picture from this computer to the chat, and gives its id, such as "img:3". */
     add: (file: File) => upload(file).then((picture) => api<{ tag: string }>("POST", `/messages/${block.message.id}/pictures`, { picture })).then((r) => r.tag),
+    /** Lets `think` in plugin.py ask the model of this chat something, beside the chat, and gives what it returns. With `signal` it can be stopped. */
+    think: <T = unknown>(data: Record<string, unknown>, signal?: AbortSignal) => api<T>("POST", `/messages/${block.message.id}/think`, { plugin, data }, signal),
     /** Puts a text in the message box. */ compose: block.compose,
     notify: block.notify,
     /** The names `choices` in plugin.py gives, by the name of the list. Empty for users who may not see the settings, or when there are none. */
@@ -88,7 +91,10 @@ function Made({ plugin, source, folded }: { plugin: string; source: string; /** 
   return React.createElement(Results, { message: block.message, plugin, source: block.scope + source, onShare: block.share, folded });
 }
 
-export const kit = { Made, React, h: React.createElement, z, define: defineComponent, Icon, IconButton, CopyButton, useBlock, useSaved, useFolded };
+/** The app's own menu for a right click: `onContextMenu: (e) => menu(e, [{ label, icon, onSelect }, "line", { label, icon, danger, onSelect }])`. */
+const useMenu = () => React.useContext(MenuContext);
+
+export const kit = { Made, React, h: React.createElement, z, define: defineComponent, Icon, IconButton, CopyButton, useBlock, useSaved, useFolded, useMenu };
 
 const loading = new Map<string, Promise<void>>();
 const ready = new Map<string, DefinedComponent<any>[]>();

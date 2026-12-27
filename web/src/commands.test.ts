@@ -25,3 +25,14 @@ test("the first character says what is searched", () => {
 test("without a query it shows what was used last and hides quiet ones", () => {
   expect(ids("", ["temp", "gone"])).toEqual([["Used last", "temp"], ["Actions", "new", "theme", "ren"]]);
 });
+
+test("what is for the open chat comes first", () => {
+  const some = [c("set", "Settings"), c("folder", "Forge folder", { group: "Settings", quiet: true }), c("fold", "Fold all blocks", { group: "This chat", hint: "Forge image generator", words: "images", quiet: true }), c("chat-set", "Settings for this chat", { group: "This chat" })];
+  const names = (query: string, recent: string[] = []) => find(some, query, recent).map((s) => s.name);
+  expect(names("forge")).toEqual(["This chat", "Settings"]);
+  expect(names("sett")[0]).toBe("This chat");
+  expect(names("settings")[0]).toBe("Actions"); // Typed in full.
+  expect(names("", ["set"])).toEqual(["Used last", "This chat"]);
+  const off = some.map((x) => (x.group === "This chat" ? { ...x, off: "There are none" } : x));
+  expect(find(off, "forge", [])[0].name).toBe("Settings");
+});

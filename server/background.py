@@ -294,15 +294,25 @@ class Background:
         """Without thinking where the model allows it. Otherwise it needs room to think first."""
         if (await self.agent.model(settings, model)).get("can_skip_thinking"):
             return {"max_tokens": tokens, "reasoning_effort": "none"}
-        return {"max_tokens": 1500}
+        return {"max_tokens": max(1500, tokens * 3)}
 
-    async def _ask(self, settings: dict[str, Any], model: str, messages: list[dict[str, str]], tokens: int, what: str) -> str:
+    async def _ask(self, settings: dict[str, Any], model: str, messages: list[dict[str, str]], tokens: int, what: str, seconds: int = SECONDS) -> str:
         body = {"model": model, "messages": messages, "temperature": 0.3, **await self._limits(settings, model, tokens)}
         text = ""
-        async with asyncio.timeout(SECONDS):
+        async with asyncio.timeout(seconds):
             async for kind, value in self.agent.llm.stream(settings["lmstudio_url"], body, what):
                 text += value if kind == "text" else ""
         return text
+
+    async def beside(self, chat_id: str, system: str, text: str) -> str:
+        """Asks the model of a chat something that has nothing to do with its messages. Nothing is saved."""
+        def read(c):
+            chat = store.get_chat(c, chat_id)
+            return store.settings_for(c, chat_id), chat, store.path_to(c, chat["active_leaf_id"])
+
+        settings, chat, path = await self.db.run(read)
+        model = await self.agent.right_model(settings, path, chat.get("model") or next((m["model"] for m in reversed(path) if m["model"]), None))
+        return await self._ask(settings, model, [{"role": "system", "content": system}, {"role": "user", "content": text}], 2000, "Plugin", 180)
 
     async def improvements(self, model: str, kind: str, name: str, diffs: dict[str, str], originals: list[str]) -> list[str]:
         """What the user could ask for next, from what they have changed in the texts of a plugin or server."""

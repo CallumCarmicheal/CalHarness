@@ -923,7 +923,7 @@ export function App() {
       ] : []),
       ...(chat ? (chatPlugins ?? plugins)?.plugins ?? [] : []).filter((p) => p.enabled && p.ready && p.ui?.folding).flatMap((p) => {
         const there = path.some((m) => m.extras?.some((e) => e.plugin === p.id) || p.ui!.views.some((v) => JSON.stringify(m.parts).includes(v)));
-        return foldings(p.ui!.folding!).map((f): Command => ({ id: `plugin ${p.id} ${f.id}`, group: "This chat", title: f.title, words: "collapse expand close open hide prompts images", icon: f.id.includes("pictures") ? "picture" : "layers", quiet: true,
+        return foldings(p.ui!.folding!).map((f): Command => ({ id: `plugin ${p.id} ${f.id}`, group: "This chat", title: f.title, hint: p.name, words: "collapse expand close open hide prompts images", icon: f.id.includes("pictures") ? "picture" : "layers", quiet: true,
           off: there ? undefined : "There are none in this chat", run: inChat(() => foldAll(chatId!, p.id, f.to)) }));
       }),
       ...((chatPlugins ?? plugins)?.plugins ?? []).filter((p) => p.enabled && p.ready).flatMap((p) => p.commands.map((c): Command => {

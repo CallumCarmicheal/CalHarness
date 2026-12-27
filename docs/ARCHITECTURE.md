@@ -291,7 +291,7 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 
 - `JumpMarks.tsx` draws one mark per message at the left edge, or only the user's own when there are more than 34, or a sample of those.
   Pointing at them lists every message by its first line. It uses the stored path of the chat, not what is sent to the model.
-- `commands.ts` holds the ranking and the prefixes, `Palette.tsx` the box. Ctrl+P searches everything, Ctrl+Space or F1 starts with `>`.
+- `commands.ts` holds the ranking and the prefixes, `Palette.tsx` the box. Ctrl+P searches everything, Ctrl+Space or F1 starts with `>`. What acts on the open chat (`HERE`) comes first when its title or hint has the words, unless another title was typed in full.
   `>` commands, `@` chats, `#` messages, `!` tools and servers, `:` settings, `?` the list of these.
 - **Messages are not in the search without a prefix.** On 60 chats of real prose "model" was in 35 messages and "settings" in 18, which would bury
   the commands of that name. The last line offers the same words with `#` instead.

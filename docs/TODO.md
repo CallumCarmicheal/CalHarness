@@ -395,6 +395,11 @@ To build, in this order:
 - [ ] "Go on from this one", and "Finish this one" (drafts without hires fix, then with it, same seed and size).
 - [ ] Saved sets, to use with another prompt. Crossing two lists at the card.
 
+**To try with the real Forge**, once the user says that it runs again (they closed it on 27 Dec 2026, so nothing live until then):
+- Edits by sets: "Make the car red, green and black, as three separate pictures", "Put snow on both of these".
+- An edit with Klein into another shape (8zc).
+- "Smart" on a card with sets, and generating what it wrote. The writing itself needs only their model server.
+
 ### 8zj. `/fork-with-edits`: faster, to watch and to talk to (asked for on 27 Dec 2026, **next after 8zi**)
 A real chat had 131 texts with 300,000 characters. The model found 77 of them touched, and after 4 of those there were still 210,000 characters to go.
 

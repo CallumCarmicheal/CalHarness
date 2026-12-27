@@ -1,14 +1,15 @@
 import { noteRun } from "./restarts";
 
-export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+export async function api<T = unknown>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
       method,
       headers: method === "GET" ? undefined : { "Content-Type": "application/json" },
-      body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
+      body: method === "GET" ? undefined : JSON.stringify(body ?? {}), signal,
     });
   } catch {
+    signal?.throwIfAborted();
     throw new Error("CalHarness is not responding. Check that its window is still open.");
   }
   noteRun(response);

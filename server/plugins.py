@@ -622,6 +622,17 @@ class Plugins:
             raise PluginError("This plugin reads no files.")
         return await asyncio.to_thread(reader, data)
 
+    async def think(self, message_id: str, plugin_id: str, data: dict[str, Any], beside: Callable[[str, str, str], Awaitable[str]]) -> dict[str, Any]:
+        """What a component wants the model to work out, beside the chat. The plugin words the question and reads the answer."""
+        def read(c):
+            return store.get_chat(c, store.get_message(c, message_id)["chat_id"])
+
+        plugin, chat = self.all.get(plugin_id), await self.db.run(read)
+        work = getattr(plugin.module, "think", None) if plugin and self.ready(plugin, chat) else None
+        if not callable(work):
+            raise PluginError("This plugin is not ready.")
+        return await work(data, self.values(plugin, chat), lambda system, text: beside(chat["id"], system, text))
+
     def progress(self, message_id: str) -> dict[str, Any]:
         return {id: told for id, (message, told) in self.running.items() if message == message_id}
 

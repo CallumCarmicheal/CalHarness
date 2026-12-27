@@ -201,3 +201,24 @@ def test_the_tools_fit_where_the_context_is_small():
     presets = [{**ANIMA, "id": f"a{n}", "name": f"Anima: Realistic {n}", "edit": True} for n in range(4)] + [KLEIN, today.SDXL]
     tools = plugin.tools(copy.deepcopy(today.MANIFEST["tools"]), today.settings(presets=presets))
     assert size([{"type": "function", "function": {"name": f"plugin_forge__{t['name']}", "description": t["description"], "parameters": t["parameters"]}} for t in tools]) <= 32768 // 10
+
+
+def test_smart_reads_what_the_model_wrote():
+    import asyncio
+
+    presets = [{"id": "a", "name": "Nova"}]
+    read = lambda text, editing=False: plugin._smart_sets(text, editing, presets, {"img:1", "img:2"})  # noqa: E731
+    assert read('<think>{"sets": []}</think>Sure:\n```json\n{"sets": [{"title": "Yellow", "prompt": "a yellow\nbike", "preset": "nova", "mood": "x"}]}\n```') == [{"title": "Yellow", "positive": "a yellow\nbike", "preset": "Nova"}]
+    assert read('{"title": "Tall", "size": "2:3", "preset": "Unknown", "seed": "7"}') == [{"title": "Tall", "size": "2:3", "seed": 7}]
+    assert read('[{"instruction": "Paint it", "pictures": ["#img:2"]}, {"instruction": "Paint", "pictures": ["#img:9"]}]', True) == [{"instruction": "Paint it", "pictures": ["img:2"]}, {"instruction": "Paint"}]
+    assert read("I would rather not.") == read('{"sets": [{"title": "Nothing"}]}') == read('{"sets": [{"prompt": "cut') == []
+    assert len(read(json.dumps([{"prompt": "x"}] * 20))) == 8
+    asked = []
+
+    async def ask(system, text):
+        asked.append((system, text))
+        return "no" if len(asked) == 1 else '{"prompt": "a yellow bike"}'
+
+    data = {"wish": "yellow", "open": "Red", "sets": [{"title": "Blue", "positive": "a blue bike"}, {"title": "Red", "positive": "a red bike", "size": "3:2"}]}
+    assert asyncio.run(plugin.think(data, {"presets": presets, "sizes": [], "width": 512, "height": 512}, ask)) == {"sets": [{"positive": "a yellow bike"}]}
+    assert len(asked) == 2 and "Selected: 2, “Red”" in asked[0][1] and '"size": "3:2"' in asked[0][1] and "“Nova”" in asked[0][0]

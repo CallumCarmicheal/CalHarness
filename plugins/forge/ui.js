@@ -456,7 +456,7 @@ export function filled(template, picks) {
   return template.replace(/\{([^{}]+)\}/g, (whole, name) => picks[name.trim()] ?? whole);
 }
 
-export default function components({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBlock, useSaved, useFolded }) {
+export default function components({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBlock, useSaved, useFolded, useMenu }) {
   const { useState, useMemo, useRef, useEffect } = React;
 
   /** The prompt with its pieces to click. Commas are faint, and what a piece does gives it its colour. Sentences are left as text. */
@@ -538,7 +538,8 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       setSent(false);
     };
     // Another shape is only known once the picture is there to be measured.
-    within?.tell({ go, preset: pick, ready: !lacks && (!!real || (!props.size && size_ === "asked")), text, tags: found.map((p) => p.one?.tag ?? p.tag) });
+    within?.tell({ go, preset: pick, ready: !lacks && (!!real || (!props.size && size_ === "asked")), text, tags: found.map((p) => p.one?.tag ?? p.tag),
+      picked: { ...(saved && preset ? { preset: preset.name } : {}), ...(size_ === "asked" ? {} : { size: listed ? `${listed.width}x${listed.height}` : "" }), ...(picked === "asked" ? {} : { quality: picked === `auto:${SOURCE}` ? SOURCE : picked }), ...(seed === (props.seed ?? "") || seed === "" ? {} : { seed: Number(seed) }) } });
     const others = adding ? block.pictures().filter((p) => !found.some((f) => f.one?.tag === p.tag)) : [];
     const bring = async (files) => {
       setUploading(true);
@@ -647,7 +648,9 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       await block.run(action, { text, title, source: title, data: { ...(together.press ? { press: together.press } : {}), ...(together.seed !== undefined && preset?.seed === undefined ? { seed: together.seed } : {}), ...(id ? { id } : {}), negative, type: type ?? "append", edited, preset: pick, ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies, ...(over.width ? { width, height } : {}), ...("hires" in over ? { hires: hires === "own" ? ownHires(typedHires) : hires } : {}) } });
       setSent(false);
     };
-    within?.tell({ go, preset: pick, ready: !!text.trim(), text, edited });
+    within?.tell({ go, preset: pick, ready: !!text.trim(), text, edited, negative,
+      // What was chosen by hand here, in the words of a set.
+      picked: { ...(saved && preset?.name ? { preset: preset.name } : {}), ...(size === "asked" ? {} : { size: size === "" ? "preset" : start.join("x") }), ...(quality === "asked" ? {} : { quality: quality || "preset" }), ...(seed === (firstSeed ?? "") || seed === "" ? {} : { seed: Number(seed) }) } });
     const made = !within && h(Made, { key: "made", plugin: "forge", source: title, folded });
     if (folded) return h(React.Fragment, null, made); // The same one as below, so that it notices.
     return h(React.Fragment, null,
@@ -772,15 +775,45 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
 
   const chanceSeed = () => Math.floor(Math.random() * 4294967294);
 
+  /** One line to say what should be different from the open set. The model writes the new one beside the chat, so nothing of it stands in there. */
+  function Smart({ block, at, edit, sets, asIs, onSets, onClose }) {
+    const [wish, setWish] = useState(""), [work, setWork] = useState(null), [problem, setProblem] = useState(""), field = useRef(null), running = useRef(null), here = useRef(onSets);
+    here.current = onSets;
+    useEffect(() => { if (!work) field.current?.focus({ preventScroll: true }); }, [work, at.title]);
+    useEffect(() => () => running.current?.abort(), []);
+    const go = async () => {
+      if (!wish.trim() || work) return;
+      const stop = running.current = new AbortController(), from = asIs(at);
+      setWork(at.title);
+      setProblem("");
+      try {
+        const found = await block.think({ edit, wish: wish.trim(), open: at.title, sets: sets() }, stop.signal);
+        here.current(from, found.sets.map((s) => ({ ...s, title: s.title || wish.trim().slice(0, 60) })));
+        setWish("");
+      } catch (error) {
+        if (!stop.signal.aborted) setProblem(error.message);
+      }
+      setWork(null);
+    };
+    return h("form", { className: "forge-ask", onSubmit: (e) => { e.preventDefault(); void go(); }, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (work) running.current.abort(); else onClose(); } } },
+      h("span", { className: "forge-wish" },
+        h("input", { ref: field, value: wish, maxLength: 4000, readOnly: !!work, "aria-label": "What should be different", placeholder: `What should be different from “${at.title}”? Such as: a yellow bike instead`, onChange: (e) => setWish(e.target.value) }),
+        work ? h(IconButton, { key: "stop", icon: "stop", size: 15, label: "Stop", onClick: () => running.current.abort() }) : h(IconButton, { key: "send", type: "submit", icon: "send", size: 15, label: "Write it", disabled: !wish.trim() })),
+      work && h("p", { className: "hint", role: "status" }, h("span", { className: "shimmer" }, `Writing a new one from “${work}”…`)),
+      problem && h("p", { className: "hint failed", role: "alert" }, problem));
+  }
+
   /** One prompt, or with `edit` one instruction, with its sets: a tab for each, buttons that start them together, and the pictures side by side. */
   function Sets({ props, sets, edit = false }) {
     const [readOne, runsFor, verb] = edit ? [readEdit, editsOf, "Edit"] : [readSet, runsOf, "Generate"];
     const title = props.title || (edit ? "Edit" : "Image prompt"), block = useBlock("forge"), id = idOf(props);
-    const [folded, setFolded] = useFolded("forge", title, () => runs.map((r) => r.source)), [open, setOpen] = useSaved(`${title}: open`, ""), [off, setOff] = useSaved(`${title}: left out`, []), [added, setAdded] = useSaved(`${title}: added`, []);
+    const [folded, setFolded] = useFolded("forge", title, () => every.map((r) => r.source)), [open, setOpen] = useSaved(`${title}: open`, ""), [off, setOff] = useSaved(`${title}: left out`, []), [added, setAdded] = useSaved(`${title}: added`, []), [gone, setGone] = useSaved(`${title}: taken out`, []);
+    const menu = useMenu(), tabs = useRef(null), newest = useRef([]), [smart, setSmart] = useState(false);
+    newest.current = added; // A new one can come much later, see Smart.
     const [sent, setSent] = useState(false), told = useRef({});
     const read = [...sets.map(readOne), ...added].filter(Boolean), unread = block.live ? 0 : sets.length + added.length - read.length;
     const main = { ...(edit ? { pictures: props.pictures ?? [] } : {}), positive: (edit ? props.text : props.positive) ?? "", negative: props.negative ?? "", size: props.size ?? "", quality: props.quality ?? "", preset: props.preset ?? "", ...(props.seed ? { seed: props.seed } : {}) };
-    const runs = runsFor(main, read).map((r, n) => ({ ...r, source: `${title}, ${r.title}`, own: n >= read.length - added.length ? n - (read.length - added.length) : -1 }));
+    const every = runsFor(main, read).map((r, n) => ({ ...r, n, source: `${title}, ${r.title}` })), left = every.filter((r) => !gone.includes(r.title)), runs = left.length ? left : every;
     const at = runs.find((r) => r.title === open) ?? runs[0], ticked = runs.filter((r) => !off.includes(r.title)), last = (r) => block.results(r.source).at(-1)?.status;
     const failed = runs.filter((r) => last(r) === "error");
     const go = async (action, which = ticked) => {
@@ -794,29 +827,54 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       for (const one of order.flatMap((preset) => ready.filter((t) => t.preset === preset))) await one.go(action, together);
       setSent(false);
     };
-    const copy = () => {
-      const now = told.current[at.title], { title: _, ...set } = read[runs.indexOf(at)];
-      const next = { ...set, ...(edit ? { pictures: now?.tags ?? at.pictures } : {}), ...(now?.edited || (edit && now && now.text !== at.positive) ? { positive: now.text, replace: undefined, add: undefined } : {}), title: `${at.title.slice(0, 50)}, changed` };
-      setAdded([...added, next]);
-      setOpen(runsFor(main, [...read, next]).at(-1).title);
+    /** A set as it stands in the card now, with what was changed in it by hand. */
+    const asIs = (r) => {
+      const now = told.current[r.title], { title: _, ...set } = read[r.n];
+      return { ...set, ...(edit ? { pictures: now?.tags ?? r.pictures } : now && now.negative !== r.negative ? { negative: now.negative } : {}), ...(now?.edited || (edit && now && now.text !== r.positive) ? { positive: now.text, replace: undefined, add: undefined } : {}), ...now?.picked };
     };
+    /** At the end, and the first of them is opened. */
+    const append = (sets) => {
+      const before = [...read.slice(0, read.length - added.length), ...newest.current], all = runsFor(main, [...before, ...sets]);
+      setAdded([...newest.current, ...sets]);
+      setOpen(all[before.length].title);
+    };
+    const copy = (r) => append([{ ...asIs(r), title: `${r.title.slice(0, 50)}, changed` }]);
+    const takeOut = (r) => {
+      const next = runs[runs.indexOf(r) + 1] ?? runs[runs.indexOf(r) - 1];
+      if (!next) return;
+      setGone([...gone, r.title]);
+      if (r === at) setOpen(next.title);
+    };
+    const onTab = (r) => [
+      { label: "Another one, starting from this", icon: "plus", onSelect: () => copy(r) },
+      { label: "Say what should be different…", icon: "bulb", onSelect: () => { setOpen(r.title); setSmart(true); } },
+      { label: "Make only this one", icon: "check", disabled: ticked.length === 1 && ticked[0] === r, onSelect: () => setOff(runs.filter((o) => o !== r).map((o) => o.title)) },
+      "line", { label: "Take it out", icon: "trash", danger: true, disabled: runs.length < 2, onSelect: () => takeOut(r) }];
     const actions = block.actions.filter((a) => (edit ? a.for === "ImageEdit" : !a.for)).map((a, n) => (n ? a : { ...a, label: ticked.length === runs.length ? `${verb} all ${runs.length}` : `${verb} ${ticked.length} of ${runs.length}` }));
     return h("section", { className: `forge-prompt forge-sets${edit ? " forge-edit" : ""}`, "aria-label": title, "data-card": title },
       h("header", null, h(IconButton, { icon: folded ? "right" : "down", size: 15, label: `${folded ? "Unfold" : "Fold"} ${title}`, "aria-expanded": !folded, onClick: () => setFolded(!folded) }),
         h("h4", { className: "forge-fold", onClick: () => setFolded(!folded) }, title, edit ? title !== "Edit" && h("small", null, "Edit") : id && h("small", { title: "Under this name the model finds this prompt again, also much later in the chat" }, id)),
         h(CopyButton, { label: `Copy the main ${edit ? "instruction" : "prompt"}`, text: () => main.positive })),
-      !folded && h("div", { className: "forge-tabs", role: "group", "aria-label": `Sets of ${title}` },
-        runs.map((r) => h("span", { key: r.title, className: `forge-tab ${last(r) ?? ""}${r === at ? " open" : ""}` },
+      !folded && h("div", { ref: tabs, className: "forge-tabs", role: "group", "aria-label": `Sets of ${title}` },
+        runs.map((r) => h("span", { key: r.title, className: `forge-tab ${last(r) ?? ""}${r === at ? " open" : ""}`, title: block.live ? undefined : "Right-click for more", onContextMenu: block.live ? undefined : (e) => menu(e, onTab(r)) },
           h("input", { type: "checkbox", "aria-label": `Make ${r.title} too`, title: "Whether it is made with the others", checked: !off.includes(r.title), disabled: block.live, onChange: () => setOff(off.includes(r.title) ? off.filter((t) => t !== r.title) : [...off, r.title]) }),
-          h("button", { type: "button", "aria-pressed": r === at, onClick: () => setOpen(r.title) }, r.title))),
-        !block.live && at && h(IconButton, { icon: "plus", size: 15, label: `Another set, starting from “${at.title}”`, "aria-label": "Add a set", onClick: copy })),
+          h("button", { type: "button", "aria-pressed": r === at, onClick: () => setOpen(r.title), onKeyDown: (e) => {
+            if (e.key !== "Delete" || block.live || runs.length < 2) return;
+            takeOut(r);
+            setTimeout(() => tabs.current?.querySelector("[aria-pressed=true]")?.focus(), 50);
+          } }, r.title))),
+        !block.live && at && h(IconButton, { icon: "plus", size: 15, label: `Another set, starting from “${at.title}”`, "aria-label": "Add a set", onClick: () => copy(at) }),
+        !block.live && at && h("button", { type: "button", className: "forge-chip forge-smart", "aria-expanded": smart, title: `Say what should be different from “${at.title}”. The model writes the new one and puts it at the end`, onClick: () => setSmart(!smart) }, h(Icon, { name: "bulb", size: 13 }), "Smart")),
+      !folded && smart && at && !block.live && h(Smart, { block, at, edit, onClose: () => setSmart(false), onSets: (from, sets) => append(sets.map(({ positive, instruction, ...set }) => ({ ...from, ...set, ...(positive || instruction ? { positive: positive || instruction, replace: undefined, add: undefined } : {}) }))), asIs,
+        sets: () => runs.map((r) => { const now = told.current[r.title]; return { title: r.title, positive: now?.text ?? r.positive, negative: now?.negative ?? r.negative, size: r.size, quality: r.quality, preset: r.preset, seed: r.seed, count: r.count, ...(edit ? { pictures: now?.tags ?? r.pictures } : {}), ...now?.picked }; }) }),
+      !folded && gone.length > 0 && h("p", { className: "hint forge-out" }, "Taken out:", gone.map((name) => h("button", { key: name, type: "button", className: "link", title: "Bring it back", "aria-label": `Bring back ${name}`, onClick: () => { setGone(gone.filter((g) => g !== name)); setOpen(name); } }, name, h(Icon, { name: "undo", size: 12 })))),
       unread > 0 && h("p", { className: "hint", role: "status" }, `${unread === 1 ? "One set" : `${unread} sets`} could not be read, so ${unread === 1 ? "it is" : "they are"} left out.`),
       runs.map((r) => h(edit ? Edit : Prompt, { key: r.title, props: { ...props, ...(edit ? { text: r.positive, pictures: r.pictures } : {}), ideas: [], title: r.source, positive: r.positive, negative: r.negative, preset: r.preset, size: r.size, quality: r.quality, seed: r.seed === undefined ? "" : String(r.seed), count: r.count },
-        within: { title: r.title, main: main.positive, missing: r.missing, hidden: folded || r !== at, tell: (t) => { told.current[r.title] = t; }, ...(r.own < 0 ? {} : { remove: () => { setAdded(added.filter((_, n) => n !== r.own)); setOpen(""); } }) } })),
+        within: { title: r.title, main: main.positive, missing: r.missing, hidden: folded || r !== at, tell: (t) => { told.current[r.title] = t; }, ...(runs.length < 2 || block.live ? {} : { remove: () => takeOut(r) }) } })),
       !folded && h("footer", { className: "forge-all" }, failed.length > 0 && failed.length < runs.length && h("button", { type: "button", className: "link", disabled: block.live || sent, onClick: () => void go(edit ? "edit" : "generate", failed) }, failed.length === 1 ? "Only the one that failed" : `Only the ${failed.length} that failed`),
         h(Go, { actions, off: block.live || sent || !ticked.length, go })),
-      h("div", { className: "forge-side" }, runs.map((r) => h("div", { key: r.title, hidden: !block.results(r.source).length },
-        h("button", { type: "button", className: "link", onClick: () => { setFolded(false); setOpen(r.title); } }, r.title), h(Made, { plugin: "forge", source: r.source, folded })))));
+      h("div", { className: "forge-side" }, every.map((r) => h("div", { key: r.title, hidden: !block.results(r.source).length },
+        runs.includes(r) ? h("button", { type: "button", className: "link", onClick: () => { setFolded(false); setOpen(r.title); } }, r.title) : h("small", { className: "hint" }, r.title), h(Made, { plugin: "forge", source: r.source, folded })))));
   }
 
   const ImagePrompt = define({
