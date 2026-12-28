@@ -1,6 +1,6 @@
 # Panels: cards of plugins outside the browser
 
-A proposal of 28 Dec 2026, asked for by the user. **Nothing of it is built.** The server side and the Forge plugin are for the chat that works on `main`, drawing it in the terminal for the one that works on `tui`.
+A proposal of 28 Dec 2026, asked for by the user. **Built so far: panels on messages, with `ImagePrompt` of Forge without sets** (`server/panels.py`, `server/cards.py`). Not built: `ImageEdit`, sets, visual replies (`components`), pages and `rows`. The server side and the Forge plugin are for the chat that works on `main`, drawing it in the terminal for the one that works on `tui`.
 
 ## The problem
 What a plugin shows is React in `ui.js`. The terminal cannot run that, and it holds rules nobody else has: which size "wide" gives, what the sets change, what goes along with "Generate". The terminal would have to write each plugin again.
@@ -12,6 +12,17 @@ A plugin can describe its card as **data**, in Python: a `Panel` with texts, pic
 - **Both faces share what the user changed**: the panel reads and writes the same `form_state` as `useSaved`, under the same names. A prompt changed in the terminal is changed on the page after it loads the chat again.
 - No drawing instructions: no colours, columns or keys in cells. A panel says what a thing is.
 - A plugin without panels loses nothing. The terminal then shows the text of the block and the buttons of `blocks`, through routes that are there.
+
+## What came out differently
+- `Field` has two more things. **`part`**: several fields share one name, whose value is an object, such as `Fox: own hires` with `denoising` and `hires_steps`. They are sent as `{"Fox: own hires": {"denoising": 0.4}}`, and only the parts given change. Name and part together are what is unique.
+- **`empty: true`**: `""` can be sent to empty the field, which is not the same as `null`. `null` goes back to what the model wrote. An empty seed means by chance, `null` means the seed in the block.
+- `One` has **`scope`** besides `source`. Every extra whose `source` starts with `scope` belongs to this card, also when it was started under another title.
+- What is as usual is left out of the JSON: no `hint` means `""`, no `main` means false. A field always has `kind`, `name`, `label` and `value`.
+- A number outside `min` and `max` is brought inside. Every other wrong value is a 400 with the reason, and then nothing of that change is kept.
+- `panel` may return `None`: then this block is no card, and stands there as code. Forge does that with a block without tags, which has the buttons of `blocks`.
+- `press` can start only some of several jobs. Those go on, and `note` says how many were started and why not the rest.
+- A Forge card with sets has `problem` and no buttons until sets are built.
+- At most 40 cards of one message.
 
 ## In plugin.json
 

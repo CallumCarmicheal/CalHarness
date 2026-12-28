@@ -407,6 +407,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("PUT", "/api/permissions"): "admin", ("GET", "/api/monitor/events"): "admin",
     ("GET", "/api/texts"): "admin", ("GET", "/api/texts/{source}/desk"): "admin", ("POST", "/api/texts/{source}/improve"): "admin", ("POST", "/api/texts/{source}/desk"): "admin", ("GET", "/api/texts/{source}"): "admin", ("PUT", "/api/texts/{source}"): "admin", ("POST", "/api/texts/{source}"): "admin",
     ("GET", "/api/plugins"): "user", ("POST", "/api/plugins/reload"): "admin", ("PATCH", "/api/plugins/{id}"): "admin", ("GET", "/api/plugins/{id}/ui/{file}"): "user",
+    ("GET", f"{_M}/panels"): ("message", READ), ("PATCH", f"{_M}/panels/{{panel}}"): ("message", INTERACT), ("POST", f"{_M}/panels/{{panel}}/press"): ("message", INTERACT, "computer"),
     ("GET", "/api/plugins/{id}/choices"): "admin", ("POST", "/api/plugins/{id}/read"): "admin", ("GET", f"{_M}/progress"): ("message", READ),
     **{(m, p): "library" for m, p in (
         ("GET", "/api/library"), ("POST", "/api/library"), ("GET", "/api/library/names"), ("GET", "/api/library/search"), ("GET", "/api/library/uses"), ("GET", "/api/library/unused"), ("GET", "/api/library/disk"), ("POST", "/api/library/disk"), ("POST", "/api/library/remove"),

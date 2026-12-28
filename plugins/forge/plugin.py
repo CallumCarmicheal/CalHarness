@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 import httpx2
 
 from server.asking import Ask, Control
-from server.plugins import Job, Look, PluginError, Reading, Reply, Result, Start, Stopped, Wish, lasting
+from server.plugins import Action, Element, Field, Job, Look, Panel, PluginError, Pressed, Reading, Reply, Result, Start, Stopped, View, Wish, lasting
 
 BUILT_IN = "Built into the checkpoint"
 NO_API = "Forge is running without its API. Start it with --api. If that is set in webui-user.bat, start that file and not webui.bat."
@@ -2022,6 +2022,242 @@ def _answer(wish: Wish) -> Reply:
     return Reply("It is queued as {id}." + made + " The image appears in the chat by itself when it is finished, " + ("and you are then asked to review it. " if way == "review" else "for the user only. ")
                  + "You cannot see it yet, so do not describe it. Do not write the prompt again. Say in one short sentence what you changed or made.",
                  ("forgeui", block), Start(way, positive, title, title, data))
+
+
+# --- the card as data, for programs that cannot run ui.js ------------------
+# The same card as `Prompt` and `Start` there, with the same names in the state, so a change made in one is there in the other. What only ui.js knew about "Generate" is here
+# once more: tests/test_forge_panel.py presses both and compares what they start. Not here yet: several sets in one card, and `forgeedit`.
+
+CARD_TAGS = "id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit|set"
+CARD_TAG = re.compile(rf"<({CARD_TAGS})\b([^>]*)>([\s\S]*?)(?:</\1\s*>|(?=<(?:{CARD_TAGS})\b)|\Z)", re.I)
+TYPES = {"append": "after the preset's", "prepend": "before the preset's", "set": "instead of the preset's"}
+HIRES_FIELDS = (("hires_scale", "Upscale by", False), ("denoising", "Denoising", False), ("hires_steps", "Hires steps", True), ("hires_cfg", "Hires CFG", False))
+OWN = "own"  # In place of a listed size or hires fix: what was typed.
+
+
+def _read_set(body: str) -> dict | None:
+    """What stands in one <set>, or None when it cannot be read. `readSet` in ui.js does the same."""
+    try:
+        raw = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    out = {k: raw[k].strip() for k in SAYS if isinstance(raw.get(k), str) and raw[k].strip()}
+    for key, least in (("seed", 0), ("count", 1)):
+        if re.fullmatch(r"\d{1,10}", str(raw.get(key, ""))) and least <= int(raw[key]) < 2**32:
+            out[key] = int(raw[key])
+    if isinstance(raw.get("replace"), dict) and (pairs := {old.strip(): str(new or "").strip() for old, new in raw["replace"].items() if old.strip()}):
+        out["replace"] = pairs
+    return out
+
+
+def card_in(text: str) -> dict | None:
+    """What stands in a forgeui block, or None without tags. `parse` and `view` in ui.js do the same."""
+    found, sets = {}, []
+    for name, more, body in CARD_TAG.findall(tidied(text)):
+        if name.lower() != "set":
+            found.setdefault(name.lower(), (body.strip(), more))
+        elif body.strip():
+            sets.append(body.strip())
+    if not found:
+        return None
+    said = lambda key: found.get(key, ("", ""))[0]  # noqa: E731
+    kind = TYPE.search(found.get("negative", ("", ""))[1])
+    card = {"title": said("title") or "Image prompt", "positive": said("positive"), "negative": said("negative"), "type": kind[1].lower() if kind else "append", "id": re.sub(r"[\s_]+", "-", said("id").strip().lower()),
+            "preset": said("preset"), "seed": said("seed") if re.fullmatch(r"\d+", said("seed")) else "", "size": said("size"), "quality": said("quality"), "count": 0, "sets": sets}
+    if len(sets) == 1 and (alone := _read_set(sets[0])) is not None:  # One set is the same as none.
+        run = runs_of({k: card[k] for k in ("positive", "negative", "size", "quality", "preset") if card[k]}, [alone])[0]
+        if not run["missing"]:
+            card |= {"positive": run["positive"], **{k: str(run[k]) for k in ("negative", "size", "quality", "preset", "seed") if k in run}, "count": run.get("count", 0) if run.get("count", 0) > 1 else 0, "sets": []}
+    return card
+
+
+def _half_up(n: float) -> int:
+    """As Math.round does it."""
+    return math.floor(n + 0.5)
+
+
+def _typed(value: Any) -> float | None:
+    """A number that is kept as text, as somebody typed it."""
+    try:
+        n = float(str(value).strip().replace(",", ".")) if isinstance(value, str | int | float) and str(value).strip() else math.nan
+    except ValueError:
+        return None
+    return (int(n) if n == int(n) else n) if math.isfinite(n) else None
+
+
+def _by_quality(size: tuple[int, int], quality: dict | None, of: dict, listed: bool) -> tuple[int, int]:
+    """`sized` in ui.js: a listed size is made for the quality marked as `base`, so the others go from there. Any other size goes by its area."""
+    if not (quality or {}).get("megapixels") or (listed and quality.get("base")):
+        return size
+    base = next((q.get("megapixels") for q in of.get("qualities") or [] if q.get("base")), None) if listed else None
+    by, step = math.sqrt(quality["megapixels"] / (base or size[0] * size[1] / 1e6)), of.get("step") or 64
+    return tuple(min(4096, max(64, _half_up(side * by / step) * step)) for side in size)
+
+
+def _preset_said(presets: list[dict], said: str) -> str | None:
+    """`presetNamed` in ui.js: “Klein 4B” is enough for “Flux: Klein 4B”, as long as no other one fits too."""
+    plain = lambda text: str(text or "").strip().strip("\"'“”").lower()  # noqa: E731
+    if not (wanted := plain(said)):
+        return None
+    exact = next((p for p in presets if p["id"] == said.strip()), None) or next((p for p in presets if plain(p.get("name")) == wanted), None)
+    near = [p for p in presets if (name := plain(p.get("name"))) and (wanted in name or name in wanted)]
+    return exact["id"] if exact else near[0]["id"] if len(near) == 1 else None
+
+
+def _card(view: View, card: dict) -> dict:
+    """All a card comes to: what counts now for each field, and the `data` of its job."""
+    title, s = card["title"], view.settings
+    kept = lambda name, usual=None: view.state.get(f"{title}: {name}", usual)  # noqa: E731
+    text_of = lambda name, usual: v if isinstance(v := kept(name), str) else usual  # noqa: E731
+    text, negative = text_of("prompt", card["positive"]), text_of("negative", card["negative"])
+    kind = v if (v := kept("type")) in TYPES else card["type"]
+    presets, notes = s.get("presets") or [], []
+    # A card shows what it was made with, whatever is picked further down later.
+    used = next((e.get("data") or {} for e in reversed(view.made) if e.get("source") == title), {}).get("Preset")
+    named, known = _preset_said(presets, card["preset"]), {"", *(p["id"] for p in presets)}
+    pick = next((id for id in (kept("preset"), named, next((p["id"] for p in presets if used and p.get("name") == used), None), s.get("default_preset") or None) if id is not None and id in known), presets[0]["id"] if presets else "")
+    preset = settled(next((p for p in presets if p["id"] == pick), {})) if pick else {}
+    if card["preset"] and not named:
+        notes.append(f"There is no preset “{card['preset'][:80]}”, so this takes " + (f"“{preset.get('name')}”." if preset else "none."))
+
+    of = sizes_for(preset.get("kind", ""), s.get("sizes") or [])
+    sizes = [x for x in of.get("sizes") or [] if x.get("label") and x.get("width") and x.get("height")]
+    qualities = [q for q in of.get("qualities") or [] if q.get("label") and q.get("megapixels")]
+    size, usual = text_of("size", "asked"), (int(preset.get("width", s["width"])), int(preset.get("height", s["height"])))
+    most = s.get("megapixels") or MEGAPIXELS
+    try:
+        wish = wished(card["size"], usual, s.get("sizes") or [], preset.get("kind", ""), most)
+    except PluginError:
+        wish = None
+        notes.append(f"The model asked for the size “{card['size'][:40]}”, which is not possible here, so this takes that of the preset.")
+    listed, own_size = next((x for x in sizes if x["label"] == size), None), text_of("own size", "")
+    own = tuple(min(4096, max(64, _half_up(int(n) / 8) * 8)) for n in m.groups()) if (m := re.fullmatch(r"\s*(\d{2,4})\s*[x×*, ]\s*(\d{2,4})\s*", own_size, re.I)) else None
+    start = (wish or usual) if size == "asked" else (listed["width"], listed["height"]) if listed else own if size == OWN and own else usual
+    in_list = bool(listed) or any((x["width"], x["height"]) == start for x in sizes)
+    asked = next((q for q in qualities if _plain(q["label"]) == _plain(card["quality"])), None) if card["quality"] else None
+    asks = asked if asked and not asked.get("base") and not (size == "asked" and EXACT.fullmatch(_plain(card["size"]))) else None
+    large = _by_quality(start, asks, of, in_list)
+    if not_so := bool(card["quality"].strip()) and not asked or bool(asks) and large[0] * large[1] > most * 1e6:
+        if text_of("quality", "asked") == "asked":
+            notes.append(f"The model asked for the quality “{card['quality'][:40]}”, which is not possible here, so this takes the usual one.")
+    quality = text_of("quality", "asked")
+    better = (asks if quality == "asked" and not not_so else next((q for q in qualities if q["label"] == quality), None)) or (next((q for q in qualities if q.get("base")), None) if in_list else None)
+    final = _by_quality(start, better, of, in_list)
+
+    hires, typed = text_of("hires", ""), kept("own hires") if isinstance(kept("own hires"), dict) else {}
+    own_hires = {k: min(high, max(low, _half_up(n) if k == "hires_steps" else n)) for k, (low, high) in HIRES.items() if (n := _typed(typed.get(k))) is not None}
+    if isinstance(typed.get("upscaler"), str) and typed["upscaler"]:
+        own_hires["upscaler"] = typed["upscaler"]
+    quick = [q for q in s.get("quick_hires") or [] if q.get("name")]
+    hires = hires if hires in ("off", OWN) or any(q["id"] == hires for q in quick) else ""
+
+    seed, vary = text_of("seed", card["seed"]), _typed(text_of("variation", ""))
+    count, batch = (text_of(key, usual) for key, usual in (("batches", str(card["count"]) if card["count"] else ""), ("batch size", "1" if card["count"] else "")))
+    data = {**({"id": card["id"]} if card["id"] else {}), "negative": negative, "type": kind, "edited": (text, negative, kind) != (card["positive"], card["negative"], card["type"]), "preset": pick,
+            **{key: int(value) for key, value in (("seed", seed), ("count", count), ("batch", batch)) if value.isdecimal()}, **({} if vary is None else {"variation": min(1, vary)}),
+            **({"width": final[0], "height": final[1]} if final != usual else {}), **({"hires": own_hires if hires == OWN else hires} if hires else {})}
+    return {"title": title, "text": text, "negative": negative, "type": kind, "presets": presets, "preset": preset, "pick": pick, "notes": notes, "data": data, "usual": usual, "wish": wish, "size": size if listed or size == OWN or (size == "asked" and wish) else "",
+            "sizes": sizes, "qualities": qualities, "better": better, "start": start, "in_list": in_list, "of": of, "final": final, "own_size": own_size, "size_problem": size == OWN and bool(own_size.strip()) and not own, "hires": hires, "quick": quick, "typed": typed,
+            "seed": seed, "variation": vary, "count": count, "batch": batch}
+
+
+def _times(size: tuple[int, int]) -> str:
+    return f"{size[0]} × {size[1]}"
+
+
+def _facts_of(now: dict, settings: dict) -> dict[str, str]:
+    """What it comes to, as below the card on the page."""
+    preset = preset_of(Job("generate", None, [], settings, now["data"]))
+    get = lambda key: preset.get(key, settings.get(key))  # noqa: E731
+    w, h = now["final"]
+    size = _times((w, h))
+    if preset.get("hires"):
+        x, y, by = preset.get("hires_width") or 0, preset.get("hires_height") or 0, preset.get("hires_scale", 2)
+        size += f" → {_times(tuple(rounded(n) for n in ((x or y * w / h, y or x * h / w) if x or y else (w * by, h * by))))}"
+    out = {"Preset": now["preset"].get("name") or "None", "Size": size, "Steps": f"{get('steps'):g}", "CFG": f"{get('cfg'):g}"}
+    if preset.get("frames", 1) > 1:
+        out["Frames"] = f"{preset['frames']:g}"
+    if (vary := now["data"].get("variation", preset.get("variation", 0))) > 0:
+        out["Variation"] = f"{vary:g}"
+    count, batch = (now["data"].get(key) or preset.get(key) or 1 for key in ("count", "batch"))
+    if count * batch > 1 and not preset.get("frames", 1) > 1:
+        out["Pictures"] = f"{count} × {batch}" if min(count, batch) > 1 else str(max(count, batch))
+    return out
+
+
+@lru_cache(maxsize=1)
+def _buttons() -> tuple[dict, ...]:
+    """Those of the page, without the ones that belong to something else."""
+    given = json.loads(Path(__file__).with_name("plugin.json").read_text(encoding="utf-8"))
+    return tuple(a for a in given["ui"]["actions"] if not a.get("for"))
+
+
+def panel(view: View) -> Panel | None:
+    if not (card := card_in(view.text)):
+        return None  # As it was before there were tags: the page shows it as code too, with the buttons of `blocks`.
+    title = card["title"]
+    if card["sets"] or view.state.get(f"{title}: as sets"):
+        return Panel(title, body=[Element("text", card["positive"], "Prompt")] if card["positive"] else [], problem="This card makes several pictures at once. For now that works only in the browser.")
+    now, s = _card(view, card), view.settings
+    key, preset = (lambda name: f"{title}: {name}"), now["preset"]
+    option = lambda value, label, hint="", group="": {"value": value, "label": label, **({"hint": hint} if hint else {}), **({"group": group} if group else {})}  # noqa: E731
+    shape = lambda label: re.split(r"\s[—–-]\s", label)[0]  # noqa: E731
+    shapes = [shape(x["label"]) for x in now["sizes"]]
+    better, start, usual = now["better"], now["start"], now["usual"]
+    body: list = [
+        Field("long", key("prompt"), "Prompt", now["text"], rows=6, placeholder="What the image should show"),
+        Field("long", key("negative"), "Negative prompt", now["negative"], rows=2, empty=True, hint="What to keep out, besides what the preset has"),
+    ]
+    if now["negative"]:
+        body.append(Field("choice", key("type"), "Goes", now["type"], options=[option(k, v) for k, v in TYPES.items()]))
+        if float(preset.get("cfg", s["cfg"])) <= 1:
+            body.append(Element("text", "At CFG 1, what to keep out does nothing.", tone="muted"))
+    if now["presets"]:
+        body.append(Field("choice", key("preset"), "Preset", now["pick"], options=[*(option(p["id"], p.get("name") or "Without a name", p.get("kind", "")) for p in now["presets"]), option("", "No preset")]))
+    if now["sizes"]:
+        body.append(Field("choice", key("size"), "Size", now["size"], hint="Before the hires fix", options=[
+            *([option("asked", "As the model chose", _times(now["wish"]))] if now["wish"] else []), option("", "As the preset", _times(usual)),
+            *(option(x["label"], x["label"], _times(_by_quality((x["width"], x["height"]), better, now["of"], True)), shape(x["label"]) if shapes.count(shape(x["label"])) > 1 else "") for x in now["sizes"]), option(OWN, "Another size")]))
+        if now["size"] == OWN:
+            body.append(Field("text", key("own size"), "Width and height", now["own_size"], placeholder="960x1680", limit=14, empty=True, problem="Write it like 960x1680. Until then it is that of the preset." if now["size_problem"] else ""))
+    if now["qualities"]:
+        body.append(Field("choice", key("quality"), "Quality", (better or {}).get("label", ""), hint="More pixels take longer and need more memory", options=[
+            *([] if now["in_list"] and any(q.get("base") for q in now["qualities"]) else [option("", "As it is")]), *(option(q["label"], q["label"], _times(_by_quality(start, q, now["of"], now["in_list"]))) for q in now["qualities"])]))
+    body.append(Field("choice", key("hires"), "Hires fix", now["hires"], hint="Makes the picture larger in a second pass", options=[
+        option("", "As the preset", "on" if preset.get("hires") else "off"), option("off", "Off"), *(option(q["id"], q["name"]) for q in now["quick"]), option(OWN, "Custom")]))
+    if now["hires"] == OWN:
+        fixed = preset.get("hires") and (preset.get("hires_width") or preset.get("hires_height"))
+        for name, label, whole in HIRES_FIELDS:
+            low, high = HIRES[name]
+            body.append(Field("number", key("own hires"), label, _typed(now["typed"].get(name)), part=name, usual=preset.get(name, {"hires_scale": "fixed" if fixed else 2, "denoising": 0.6}.get(name, "same")), min=low, max=high, whole=whole, empty=True, as_text=True))
+        there = view.choices.get("upscalers") or [x["upscaler"] for x in (*now["presets"], *now["quick"]) if x.get("upscaler")]
+        picked = now["typed"].get("upscaler") or ""
+        body.append(Field("choice", key("own hires"), "Upscaler", picked, part="upscaler", options=[option("", "As the preset", preset.get("upscaler") or "Latent"), *(option(u, u) for u in dict.fromkeys([*there, *([picked] if picked else [])]))]))
+    last = next((e["data"]["Seed"] for e in reversed(view.made) if e.get("source") == title and e["status"] == "done" and "Seed" in (e.get("data") or {})), None)
+    number = lambda name, label, value, usual_, most, whole=True, hint="": Field("number", key(name), label, _typed(value), usual=usual_, min=0 if name in ("seed", "variation") else 1, max=most, whole=whole, empty=True, as_text=True, hint=hint)  # noqa: E731
+    body += [
+        number("seed", "Seed", now["seed"], preset.get("seed", "random"), 4294967295, hint="The same seed gives the same picture again" + (f". The last one was {last}" if last is not None else "")),
+        number("variation", "Variation", now["variation"], preset.get("variation", 0), 1, False, "Mixes in the noise of a second seed, from 0 to 1"),
+        number("batches", "Batches", now["count"], preset.get("count", 1), 16, hint="One after another, each with another seed"),
+        *([] if preset.get("frames", 1) > 1 else [number("batch size", "Batch size", now["batch"], preset.get("batch", 1), 8, hint="Made at once. Takes more memory")]),
+        *(Element("text", note, tone="muted") for note in now["notes"]),
+    ]
+    facts_ = _facts_of(now, s)
+    body.append(Element("facts", facts=facts_))
+    off = "" if now["text"].strip() else "There is no prompt yet."
+    more = [Action("keep_seed", "Keep the last seed", f"{last}, so the picture stays alike while you change the prompt or the preset", more=True)] if last is not None and now["seed"] != str(last) else []
+    return Panel(title, ", ".join(facts_[k] for k in ("Size", "Preset")), body, [*(Action(a["id"], a["label"], a.get("hint", ""), main=not n, off=off) for n, a in enumerate(_buttons())), *more])
+
+
+def press(view: View, action: str) -> Pressed:
+    now = _card(view, card_in(view.text))
+    title = now["title"]
+    if action == "keep_seed":
+        last = next(e["data"]["Seed"] for e in reversed(view.made) if e.get("source") == title and e["status"] == "done" and "Seed" in (e.get("data") or {}))
+        return Pressed(state={f"{title}: seed": str(last)})
+    return Pressed([Start(action, now["text"], title, title, now["data"])])
 
 
 # --- a preset from a picture ----------------------------------------------

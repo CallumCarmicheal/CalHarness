@@ -175,6 +175,29 @@ async def run(job: Job) -> Result:
 - Raise `PluginError` for problems worth reading. Other errors are logged and shown as a general failure.
 - `run` must be async. Use `asyncio.to_thread` for slow blocking work, or the whole server waits. A job may take an hour.
 
+### Panels: a card as data
+Components in `ui.js` run only in the browser. For the terminal a plugin can describe the same card in Python. Name its code blocks in plugin.json, in small letters: `"panels": {"labels": ["dish"]}`.
+
+```python
+from server.plugins import Action, Element, Field, Panel, Pressed, Start, View
+
+def panel(view: View) -> Panel | None:
+    people = view.state.get("people", 2)
+    return Panel("Soup", f"for {people}", [
+        Element("text", view.text),
+        Field("number", "people", "People", people, min=1, max=12, whole=True),
+    ], [Action("cook", "Cook", main=True)])
+
+def press(view: View, action: str) -> Pressed:
+    return Pressed([Start(action, view.text, "Soup", data={"people": view.state.get("people", 2)})])
+```
+
+- `panel` runs after every change, on a thread and with a limit of 2 seconds. It only works something out: it starts, asks and writes nothing. `None` leaves the block as code.
+- `view.state` has what the user changed, by the names of `useSaved` in ui.js. Use the same names, and a change in one is there in the other. It can also come from the page, so check it.
+- `press` works out what is made from `view`, and may be async. It returns jobs to start, changes to the card (`None` takes one away), text for the message box, settings to save (administrators only) or a note.
+- `as_text=True` for a number that ui.js keeps as text. `part` when several fields are kept together under one name.
+- All elements and fields are in `server/panels.py`, with what they are for in TUI-PLUGINS.md. `components` can be named too, but cards in visual replies are not read yet.
+
 ### Numbers in the monitor
 
 A plugin can have a `monitor` function, with or without `run`. It is called about every two seconds while the monitor is open and the plugin is on.

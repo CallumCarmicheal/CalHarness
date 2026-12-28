@@ -45,6 +45,7 @@ from .llm import LLM, SAMPLING_KEYS, LLMError
 from .mcp_config import ConfigError
 from .monitor import KEPT_ROWS, Monitor
 from .picture_prompts import PicturePrompts
+from .cards import Cards, TooMuch
 from .plugins import PICTURE_LIMIT, PluginError, Plugins
 from .plugins import TOOLS as PLUGIN_TOOLS
 from .prompt import no_images
@@ -157,6 +158,7 @@ class Api:
         self.monitor = self.llm.monitor = Monitor(home and home / "server-logs", home and home / "bin" / lms, self._loaded_models)
         self._restarting: asyncio.Task | None = None  # Waits for the last picture.
         self.plugins = Plugins(self.db, config, self.agent.publish_state)
+        self.cards = Cards(self.plugins, lambda chat, system, text: self.agent.background.beside(chat, system, text), MAX_FORM_STATE)
         self.plugins.texts = self.sources.texts
         self.monitor.home, self.monitor.plugins, self.monitor.llm = home, self.plugins.monitors, self.llm
         self.agent.plugin_prompts = self.plugins.prompts
@@ -1746,7 +1748,11 @@ class Api:
         data = body.get("data")
         if not isinstance(data, dict) or len(json.dumps(data)) > attachments.TEXT_LIMIT:
             raise HTTPException(400, "That is too much, or not of the right kind")
-        work = asyncio.create_task(self.plugins.think(request.path_params["id"], text_of(body, "plugin"), data, self.agent.background.beside))
+        return await self._while_there(request, self.plugins.think(request.path_params["id"], text_of(body, "plugin"), data, self.agent.background.beside))
+
+    async def _while_there(self, request: Request, doing: Any) -> Response:
+        """Stops the work when nobody waits for its answer any more."""
+        work = asyncio.create_task(doing)
         try:
             while not (await asyncio.wait({work}, timeout=0.5))[0]:
                 if await request.is_disconnected():
@@ -1756,6 +1762,30 @@ class Api:
             raise HTTPException(504, "The model took too long.") from None
         finally:
             work.cancel()
+
+    async def panels(self, request: Request) -> Response:
+        """The cards of plugins in a reply as data, for programs that cannot run their components."""
+        return JSONResponse({"panels": await self.cards.all(request.path_params["id"])})
+
+    async def change_panel(self, request: Request) -> Response:
+        body = await body_of(request)
+        try:
+            return JSONResponse(await self.cards.change(request.path_params["id"], request.path_params["panel"], body.get("state")))
+        except TooMuch:
+            raise HTTPException(413, "This card holds too much to save") from None
+
+    async def press_panel(self, request: Request) -> Response:
+        body = await body_of(request)
+        said = body.get("said", "")
+        if not isinstance(said, str) or len(said) > attachments.TEXT_LIMIT:
+            raise HTTPException(400, "The text is too long")
+        try:
+            answer = await self._while_there(request, self.cards.press(request.path_params["id"], request.path_params["panel"], text_of(body, "action"), said))
+        except TooMuch:
+            raise HTTPException(413, "This card holds too much to save") from None
+        if answer.status_code == 200:
+            answer.status_code = 202
+        return answer
 
     async def plugin_file(self, request: Request) -> Response:
         plugin = self.plugins.all.get(request.path_params["id"])
@@ -1959,6 +1989,7 @@ class Api:
             Route("/api/plugins/{id}/choices", self.plugin_choices), Route("/api/plugins/{id}/read", self.plugin_read, methods=["POST"]),
             Route("/api/chats/{id}/made", self.made), Route("/api/workspaces/{id}/made", self.made),
             Route("/api/messages/{id}/progress", self.plugin_progress),
+            Route("/api/messages/{id}/panels", self.panels, methods=["GET"]), Route("/api/messages/{id}/panels/{panel}", self.change_panel, methods=["PATCH"]), Route("/api/messages/{id}/panels/{panel}/press", self.press_panel, methods=["POST"]),
             Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]), Route("/api/messages/{id}/think", self.plugin_think, methods=["POST"]), Route("/api/messages/{id}/pictures", self.add_picture, methods=["POST"]),
             Route("/api/messages/{id}/extras/{extra}/again", self.extra_again, methods=["POST"]),
             Route("/api/unfinished", self.unfinished),

@@ -8,6 +8,7 @@
     {"labels": ["forgeui.positive", "forgeui", "imagegen.positive", "imagegen", "imagegen.postive"], "title": "Image prompt", "actions": [{"id": "generate", "label": "Generate", "running": "Generating the image", "hint": "Queues it in Forge. The finished image appears below, for you only."}, {"id": "review", "label": "Generate and review", "running": "Generating the image for the model", "hint": "Queues it in Forge. The model then gets the image, its settings and the time it took, and says what it thinks.", "review": "The image the user started from your prompt is finished and attached, with how it was made. Look at it closely. Say briefly how well it matches what the user wants and what is wrong with it, if anything. If a change would help, give the improved prompt in a new forgeui block. If it is good, say so and leave it."}, {"id": "attach", "label": "Review and Attach", "running": "Generating the image for your message", "hint": "Queues it in Forge, and lets you write a message meanwhile. It is sent with the image as soon as that is finished.", "attach": true}]},
     {"labels": ["forgeui.negative", "imagegen.negative"], "title": "Negative prompt"}
   ],
+  "panels": { "labels": ["forgeui", "imagegen"] },
   "ui": {
     "script": "ui.js",
     "style": "ui.css",

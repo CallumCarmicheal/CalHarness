@@ -471,7 +471,7 @@ What is not there yet:
 
 ### 8zq. Panels: cards of plugins outside the browser (asked for on 28 Dec 2026 through the chat that builds the terminal, **after 8zj**)
 The proposal is TUI-PLUGINS.md. Here: `server/`, `plugins/forge`, their tests and PLUGINS.md. The other chat does `tui/` and `tests/test_tui*.py`. The branches stay apart: `tui` is not merged. When a piece is on `main`, the other chat gets its commit.
-- [ ] The routes, `panels` in plugin.json, and a small plugin in the tests with one of each element and field. With it `ImagePrompt` of Forge without sets. That much is enough for the terminal to begin.
+- [x] The routes, `panels` in plugin.json, and a small plugin in the tests with one of each element and field. With it `ImagePrompt` of Forge without sets. That much is enough for the terminal to begin (28 Dec 2026).
 - [ ] `ImageEdit`.
 - [ ] Sets. What only `ui.js` knows moves to Python, with a test that both give the same `data`.
 - [ ] After panels: **pages of plugins** ("Chat name > Forge > Saved sets", asked for through the same chat on 28 Dec 2026). `pages` in plugin.json, `page` and `press_page`, the element `rows`, `go` in `Pressed`, routes for a chat and a workspace with their `RULES`, and a place for the state of a page, which is a migration. "Saved sets" of Forge is the first one.

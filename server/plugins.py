@@ -25,6 +25,7 @@ from . import library, media, pictures, programs, store, tags, users
 from .asking import Ask, Call, Control
 from .config import ROOT, Config
 from .db import Database
+from .panels import Action, Element, Field, Panel, Pressed, View  # noqa: F401  Plugins take them from here.
 from .prompt import TOOL_SIDE
 from .texts import Texts, of_tools
 from .tools import Tool, ToolError, ToolResult
@@ -222,6 +223,10 @@ class Plugin:
             if not isinstance(ui.get("prompt", ""), str):
                 raise PluginError("the prompt of ui must be text")
             Plugin._check_actions(ui.get("actions", []))
+
+        texts = lambda given: isinstance(given, list) and all(isinstance(x, str) and x for x in given)  # noqa: E731
+        if (cards := manifest.get("panels")) is not None and not (texts(cards.get("labels", [])) and all(x == x.lower() for x in cards.get("labels", [])) and texts(cards.get("components", []))):
+            raise PluginError("panels has labels of code blocks, in small letters, and maybe the names of components")
 
         for t in manifest.get("tools", []):
             if not all(isinstance(t.get(k), str) and t[k] for k in ("name", "description")) or not isinstance(t.get("parameters", {}), dict) or not isinstance(t.get("free", False), bool):
@@ -476,6 +481,7 @@ class Plugins:
     def __init__(self, db: Database, config: Config, publish: Any):
         self.db, self.config, self._publish = db, config, publish
         self.review: Callable[[str, str, list[str], str, str], Awaitable[None]] | None = None  # Set by the app: (chat, message, results, name of the button, what to ask).
+        self.lists: dict[str, dict[str, list[str]]] = {}  # What `choices` of each plugin said last.
         self.presses: dict[str, int] = {}  # How many of one press were begun so far, by its id.
         self.finished: Callable[[str], Awaitable[Any]] | None = None  # Set by the app: a message of this chat may have waited for it.
         self.texts = Texts(db)  # The app puts the one here that the tools have.
@@ -561,7 +567,7 @@ class Plugins:
                 "id": p.id, "name": p.name, "description": str(p.manifest.get("description", "")), "bundled": p.bundled,
                 "enabled": self.enabled(p.id, chat), "ready": self.ready(p, chat), "error": p.error,
                 "settings": p.manifest.get("settings", []), "values": self.values(p, chat), "own": self._own(chat).get(p.id, {}),
-                "blocks": p.manifest.get("blocks", []), "tools": [t["name"] for t in p.manifest.get("tools", [])], "commands": p.manifest.get("commands", []), "ui": p.ui(), "texts": self.texts.state(TOOLS + p.id, self.originals(p)) if p.module else {"own": 0, "changed": 0}, "overview": p.manifest.get("overview") is True,
+                "blocks": p.manifest.get("blocks", []), "panels": p.manifest.get("panels"), "tools": [t["name"] for t in p.manifest.get("tools", [])], "commands": p.manifest.get("commands", []), "ui": p.ui(), "texts": self.texts.state(TOOLS + p.id, self.originals(p)) if p.module else {"own": 0, "changed": 0}, "overview": p.manifest.get("overview") is True,
             } for p in self.all.values()],
         }
 
@@ -621,7 +627,8 @@ class Plugins:
             return {"lists": {}, "note": ""}
         try:
             async with asyncio.timeout(15):
-                return {"lists": await ask(self.values(plugin)), "note": ""}
+                self.lists[id] = await ask(self.values(plugin))
+                return {"lists": self.lists[id], "note": ""}
         except PluginError as error:
             return {"lists": {}, "note": str(error)}
         except Exception as error:
