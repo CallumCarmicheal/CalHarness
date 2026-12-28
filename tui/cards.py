@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
 from textual import work
 from textual.app import ComposeResult
@@ -277,8 +277,11 @@ class Card(OfPlugin):
         self.all = [
             s for e in reversed(self.extras) if e["status"] != "running" for s in of_extra(e, self.message, failed=True)
         ]
-        for gallery in self.query(Gallery).filter(".page-body > Gallery"):  # None when the page was closed meanwhile.
+        for gallery in self.query(Gallery).filter(
+            ".page-body > Gallery, .card-body > Gallery"
+        ):  # None when the page was closed meanwhile.
             await gallery.show(self.all)
+            gallery.display = bool(self.all)
         for making in self.query(Making):
             making.show(running(self.extras))
 
@@ -299,7 +302,7 @@ class Card(OfPlugin):
         super().say()
         picture = self.chosen_picture()
         for tile in self.query(Picture):
-            tile.choose(tile.shown == picture)
+            tile.choose(self.active and tile.shown == picture)
 
     def choose(self, row: Any) -> None:
         was = self.chosen_picture()
@@ -383,6 +386,11 @@ class Carding(Paging):
         if (self.cards.get(id) or ("",))[0] == mark:
             self.keep_cards(id, found)
 
+    def look_at_cards(self: Any, id: str) -> None:
+        """Asks again, as something may have changed that the parts of the message do not tell."""
+        if known := self.cards.get(id):
+            self.run_worker(self._ask_cards(id, known[0]), exclusive=True, group=f"cards {id}")
+
     def keep_cards(self: Any, id: str, found: list[dict[str, Any]]) -> None:
         if (known := self.cards.get(id)) and known[1] != found:
             self.cards[id] = (known[0], found)
@@ -400,21 +408,13 @@ class Carding(Paging):
         else:
             self.tell("This card is not there any more.")
 
-    def card_link(self: Any, message: str, href: str) -> None:
-        self.open_card(message, unquote(href.removeprefix("card:")))
-
-    def action_open_card(self: Any, message: str, n: int) -> None:
-        cards = (self.cards.get(message) or ("", []))[1]
-        if n < len(cards):
-            self.open_card(message, cards[n]["id"])
-
     def card_commands(self: Any, message: str) -> list[Command]:
         return [
             Command(
                 f"card {n}",
                 "",
                 one_line(c["panel"]["title"] if c["panel"] else "Card", 100),
-                lambda c=c: self.open_card(message, c["id"]),
+                lambda c=c: self.to_card(message, c["id"]),
                 hint=one_line((c["panel"] or {}).get("about", ""), 60),
             )
             for n, c in enumerate((self.cards.get(message) or ("", []))[1])
@@ -422,9 +422,7 @@ class Carding(Paging):
 
     @work(exclusive=True, group="cards")
     async def open_cards(self: Any) -> None:
-        """The last card of the chat, or a list when there are several."""
-        if isinstance(self.page, Card):
-            return self.back_to(0)
+        """A list of the cards of the chat. A single one gets the keys at once."""
         labels, chat = self.card_labels, self.chat_id
         mine = [m for m in reversed(self.chat.path) if wanted(m, labels)][:20]
         for m in mine:

@@ -54,7 +54,15 @@ VerticalScroll.page-body { padding: 0 1; }
 .page-body .making { padding: 0 1; }
 .page-body .making > .gallery { margin: 1 0 0 0; }
 .card-row.leads { margin: 1 0 0 0; }
-Card .page-body .gallery { margin: 1 0; }
+Card .page-body .gallery, .card-body > .gallery { margin: 1 0; }
+.in-chat { height: auto; width: 100%; background: $side; border: round $line; padding: 0 1; margin: 1 0; }
+.in-chat.inside { border: round $accent; }
+.in-chat > Head { height: auto; width: 100%; }
+.in-chat > Head.chosen { background: $hover; }
+.card-body { height: auto; width: 100%; padding: 1 0 0 0; }
+.card-body > * { height: auto; width: 100%; }
+.card-body .making { padding: 0 1; }
+.card-body .making > .gallery { margin: 1 0 0 0; }
 
 /* The menu of the right button */
 Menu { align: left top; background: transparent; }

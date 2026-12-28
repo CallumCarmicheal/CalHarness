@@ -1907,6 +1907,8 @@ class Paging(Acting):
         before = box.document.get_line(box.cursor_location[0])[: box.cursor_location[1]]
         box.insert(f"{' ' if before and not before[-1].isspace() else ''}{text} ")
         self.tell(f"{text} is in your message")
+        if self.inside:  # It goes on there.
+            self.leave_inside()
 
     def name_of_item(self: Any, id: str, path: str) -> str:
         """What stands for it in a message. The last part of its path, unless two have the same."""

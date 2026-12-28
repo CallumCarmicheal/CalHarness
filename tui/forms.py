@@ -157,6 +157,18 @@ class Form(Page):
         self.pressing = False
         self.wide, self.beginning = 0, set[int]()
 
+    arrows = False  # Whether every field shows how it is changed, not only the chosen one.
+    active = True  # Whether the keys are here. A card in the chat has them only sometimes.
+
+    def box(self) -> Widget | None:
+        """What the rows stand in."""
+        return next(iter(self.query(VerticalScroll)), None)
+
+    def lost(self, rows: list[Row]) -> None:
+        """What was chosen is gone."""
+        first = next((r for r in rows if r.usable), None)
+        self.at = self.name_of(first.item) if first else None
+
     # --- what a page says of itself ---
 
     def parts(self) -> list[dict[str, Any]]:
@@ -239,7 +251,7 @@ class Form(Page):
 
     async def draw(self) -> None:
         async with self.drawing:
-            if not self.is_attached or not (body := next(iter(self.query(VerticalScroll)), None)):
+            if not self.is_attached or not (body := self.box()):
                 return
             items, rows = self.items(), list(self.query(Row))
             if len(items) > len(rows):
@@ -254,8 +266,7 @@ class Form(Page):
             self.measure(items)
             await self.drawn()
             if not self.chosen_row() and not self.chosen_picture():
-                first = next((r for r in rows[: len(items)] if r.usable), None)
-                self.at = self.name_of(first.item) if first else None
+                self.lost(rows[: len(items)])
             self.say()
 
     async def drawn(self) -> None:
@@ -291,7 +302,7 @@ class Form(Page):
     def paint(self, row: Row) -> None:
         kind, what = row.item
         width = max(12, row.content_size.width or self.size.width - 6)
-        on = self.name_of(row.item) == self.at and row.usable
+        on = self.active and self.name_of(row.item) == self.at and row.usable
         row.set_class(on, "chosen")
         row.set_class(row.n in self.beginning, "leads")
         row.update(
@@ -299,7 +310,7 @@ class Form(Page):
             if kind == "action"
             else self.link(what, width)
             if kind == "link"
-            else self.field(what, width, on)
+            else self.field(what, width, on or self.arrows)
             if kind == "field"
             else self.element(what, width)
         )

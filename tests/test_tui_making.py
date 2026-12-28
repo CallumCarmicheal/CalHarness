@@ -150,13 +150,13 @@ def test_on_its_card_and_with_its_name(client, forge):
         await s.press("ctrl+x", "f")
         await s.shows("an endless lighthouse")
         await s.press("g")
-        page = s.app.page
+        page = s.app.inside
         await s.until(
             lambda: page.query_one(Making).query(Picture) and page.query_one(Making).query(Picture).first().last,
             "the preview on the card",
         )
         await s.press("escape")
-        await s.until(lambda: not s.app.page, "the chat")
+        await s.until(lambda: not s.app.inside, "the chat")
         await s.until(
             lambda: [m for m in s.app.main.query(Making) if "40%" in str(m.query_one("Static").render())],
             "the line in the chat",

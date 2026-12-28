@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from tui.box import Box
-from tui.cards import Card
+from tui.incard import InCard
 from tui.steps import Step
 from tui.windows import Choose, Line, Menu, Palette
 
@@ -225,8 +225,8 @@ def test_from_a_card_and_from_the_list(forged):
     async def story(s: Screen):
         await s.shows("Fox")
         await s.press("ctrl+x", "f")
-        await s.until(lambda: isinstance(s.app.page, Card) and s.app.page.chosen_row(), "the card")
-        s.app.start(next(c for c in s.app.page.commands() if c.id == "page forge sets"))
+        await s.until(lambda: isinstance(s.app.inside, InCard), "the card")
+        s.app.start(next(c for c in s.app.inside.commands() if c.id == "page forge sets"))
         await s.shows("Nothing is saved yet")
         s.app.back_to(0)
         s.app.main.query_one("#list").focus()

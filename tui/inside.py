@@ -15,6 +15,7 @@ from . import openui
 from .charts import number, said
 from .chat import clean, one_line
 from .commands import Command
+from .incard import InCard
 from .live import Large, Live, Pane
 from .openui import Node
 from .parts import Log
@@ -33,21 +34,25 @@ def _dates(text: str, both: bool) -> list[date] | None:
     return found if len(found) == (2 if both else 1) and found == sorted(found) else None
 
 
+def message_of(block: Visual | Live | InCard) -> str:
+    return block.message if isinstance(block, InCard) else str(block.message["id"])
+
+
 class Inside(Placing):
     """The part of Terminal that knows the visual replies of the open chat."""
 
     def _begin_inside(self: Any) -> None:
-        self.inside: Visual | Live | None = None
+        self.inside: Visual | Live | InCard | None = None
         self.left: tuple[str, str] | None = None  # The live block that was left last.
         self.unkept: dict[tuple[str, str], Any] = {}  # Timers, by message and block.
 
     # --- going there ---
 
-    def visuals(self: Any, message: str | None = None) -> list[Visual | Live]:
+    def visuals(self: Any, message: str | None = None) -> list[Any]:
         """The blocks of a message, or those of the last one that has any."""
         for view in reversed(self.main.query_one(Log).views):
             if message in (None, view.message["id"]) and (
-                found := [w for w in view.query("Visual, Live") if isinstance(w, (Visual, Live))]
+                found := [w for w in view.query("Visual, Live, InCard") if isinstance(w, (Visual, Live, InCard))]
             ):
                 return found
         return []
@@ -61,20 +66,26 @@ class Inside(Placing):
         if all(v.live for v in found):
             return self.tell("It is still being written.")
         self.back_to(0)
-        self.chosen = found[0].message["id"]
+        self.chosen = message_of(found[0])
         self.mark(True)
-        visual = next((v for v in found if v.controls or isinstance(v, Live)), found[0])
+        visual = next((v for v in found if v.controls or isinstance(v, (Live, InCard))), found[0])
         # Esc and Tab lead from one live block to the next.
-        if at := next((n + 1 for n, v in enumerate(found) if (v.message["id"], v.block) == self.left), 0):
+        if at := next(
+            (n + 1 for n, v in enumerate(found) if isinstance(v, Live) and (message_of(v), v.block) == self.left), 0
+        ):
             visual = found[at % len(found)]
         self.left = None
         self.to_control(visual, visual.controls[0] if visual.controls else None)
         return None
 
     def to_control(self: Any, visual: Visual | Live, control: Control | None, go: bool = True) -> None:
-        if self.inside and self.inside is not visual:
-            self.inside.choose(None)
-        self.inside = visual
+        before, self.inside = self.inside, visual
+        if before and before is not visual:
+            before.rest() if isinstance(before, InCard) else before.choose(None)
+        if isinstance(visual, InCard):
+            self.chosen = visual.message
+            self.mark()
+            return visual.wake()
         visual.choose(control)
         self.mark()
         if not go:
@@ -94,7 +105,7 @@ class Inside(Placing):
     def leave_inside(self: Any) -> None:
         was, self.inside = self.inside, None
         if was:
-            was.choose(None)
+            was.rest() if isinstance(was, InCard) else was.choose(None)
         self.left = (was.message["id"], was.block) if isinstance(was, Live) else None
         self.mark()
         self.say()
@@ -116,9 +127,11 @@ class Inside(Placing):
                 return False  # Those of the app stay its own.
             visual.run.key(key, self.typed)
             return True
-        all_ = [(v, c) for v in self.visuals(visual.message["id"]) for c in v.controls]
+        if isinstance(visual, InCard):
+            return self._card_key(visual, key)
+        all_ = self.places_in(self.visuals(visual.message["id"]))
         control = visual.chosen
-        at = next((n for n, (_, c) in enumerate(all_) if c is control), -1)
+        at = next((n for n, (v, c) in enumerate(all_) if v is visual and c is control), -1)
         if way := {"down": 1, "tab": 1, "j": 1, "up": -1, "shift+tab": -1, "k": -1}.get(key):
             if all_ and 0 <= (to := at + way if at >= 0 else 0) < len(all_):
                 self.to_control(*all_[to])
@@ -139,11 +152,62 @@ class Inside(Placing):
             self.start(c)
         elif key in ("pageup", "pagedown"):
             self.main.query_one(Log).page(-1 if key == "pageup" else 1)
+        elif key.startswith(("ctrl+", "alt+")):
+            return False  # Those of the app.
         elif len(key) > 1 and key not in ("delete", "backspace"):
             self.leave_inside()  # A key for something else.
             self.leave_message()
             return False
         return True
+
+    @staticmethod
+    def places_in(blocks: list[Any]) -> list[tuple[Any, Control | None]]:
+        """What Tab goes through: each part of a visual reply, and each card as a whole."""
+        return [(v, c) for v in blocks for c in ([None] if isinstance(v, InCard) else v.controls)]
+
+    def _card_key(self: Any, card: InCard, key: str) -> bool:
+        """The keys of a card in the chat. At its ends ↑ and ↓ go on to what is beside it, and Tab does so at once."""
+        log = self.main.query_one(Log)
+        at, last = card.here(), len(card.stops()) - 1
+        way = {"tab": 1, "shift+tab": -1}.get(key) or (key == "down" and at == last) - (key == "up" and at == 0)
+        if way:
+            places = self.places_in([v for view in log.views for v in self.visuals(view.message["id"])])
+            to = next(n for n, (v, _) in enumerate(places) if v is card) + way
+            if 0 <= to < len(places):
+                self.to_control(*places[to])
+        elif card.key(key):
+            pass
+        elif key in ("m", "full_stop", "shift+f10"):
+            card.menu()
+        elif key in ("pageup", "pagedown"):
+            log.page(-1 if key == "pageup" else 1)
+        elif key.startswith(("ctrl+", "alt+")):
+            return False  # Those of the app.
+        elif len(key) > 1 and key not in ("delete", "backspace"):
+            self.leave_inside()  # A key for something else.
+            self.leave_message()
+            return False
+        return True
+
+    def reading(self: Any) -> None:
+        """The chat stays where it is, also while something is written at its end."""
+        self.main.query_one(Log).release_anchor()
+
+    def to_card(self: Any, message: str, id: str) -> None:
+        """Gives a card in the chat the keys. One that is further up than what is drawn opens as a page."""
+        self.back_to(0)
+        card = next((v for v in self.visuals(message) if isinstance(v, InCard) and v.one["id"] == id), None)
+        self.to_control(card, None) if card else self.open_card(message, id)
+
+    def into_cards(self: Any) -> None:
+        """Into the last card of the chat, or of the chosen message. The same key goes back."""
+        if isinstance(self.inside, InCard):
+            return self.leave_inside()
+        self.back_to(0)
+        blocks = [v for view in self.main.query_one(Log).views for v in self.visuals(view.message["id"])]
+        cards = [v for v in blocks if isinstance(v, InCard)]
+        mine = [c for c in cards if c.message == self.chosen] or cards
+        return self.to_control(mine[-1], None) if mine else self.open_cards()
 
     def use_control(self: Any, visual: Visual, control: Control, at: Any = None) -> None:
         if control.press_ and not visual.live:
@@ -151,6 +215,8 @@ class Inside(Placing):
         self.call_after_refresh(self.say)
 
     def inside_hint(self: Any) -> str:
+        if isinstance(self.inside, InCard):
+            return self.inside.hint()
         if isinstance(self.inside, Live):
             return f"Esc back   {self.options.key('menu')} menu   The other keys go into the block"
         control, out = self.inside.chosen, ["Esc back"]
@@ -230,8 +296,11 @@ class Inside(Placing):
         ]
 
     def visual_menu(self: Any, visual: Visual, control: Control | None, at: Any = None) -> None:
+        if isinstance(visual, InCard):
+            return visual.menu(at)
         about = "Live view" if isinstance(visual, Live) else one_line(visual.text() or "Visual reply", 60)
         self.push_screen(Menu(self.visual_commands(visual, control), at, about), lambda c: self.start(c) if c else None)
+        return None
 
     @on(Visual.Menu)
     def _visual_menu(self: Any, event: Visual.Menu) -> None:
@@ -427,7 +496,7 @@ class Inside(Placing):
         }
 
     def fix_visual(self: Any, message: str, block: str) -> None:
-        visual = next((v for v in self.visuals(message) if v.block == block), None)
+        visual = next((v for v in self.visuals(message) if not isinstance(v, InCard) and v.block == block), None)
         if not visual or self.sending or not self._may_send():
             return None
         self.sending = True

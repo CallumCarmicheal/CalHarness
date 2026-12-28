@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import re
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
-from .chat import Message, one_line
+from .chat import Message
 
 # As in server/plugins.py: which block it is comes as a number.
+MARK = "\ue000"  # Stands around the id of a card. No letter of any language.
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`\n]*\n(.*?)^ {0,3}\1[`~]*[ \t]*$", re.M | re.S)
 
 
@@ -24,23 +25,21 @@ def wanted(message: Message, labels: set[str]) -> bool:
     )
 
 
-def plain_markdown(text: str) -> str:
-    return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~&])", r"\\\1", one_line(text, 200))
-
-
-def with_cards(text: str, part: int, cards: list[dict[str, Any]], sign: str) -> str:
-    """The text of a reply with a line in place of each card's code."""
+def with_cards(text: str, part: int, cards: list[dict[str, Any]]) -> str:
+    """The text of a reply with a mark in place of each card's code, for `at_cards`."""
     mine, count = {c["block"]: c for c in cards if c["part"] == part}, -1
 
-    def line(m: re.Match[str]) -> str:
+    def mark(m: re.Match[str]) -> str:
         nonlocal count
         count += 1
-        if not (card := mine.get(count)):
-            return m[0]
-        panel = card["panel"] or {"title": "This card", "about": card.get("error", "")}
-        about = plain_markdown(panel.get("problem") or panel.get("about") or "")
-        return f"[{sign} {plain_markdown(panel['title'])}](card:{quote(card['id'], safe='')})" + (
-            f"  {about}" if about else ""
-        )
+        card = mine.get(count)
+        return f"\n{MARK}{quote(card['id'], safe='')}{MARK}\n" if card else m[0]
 
-    return FENCE.sub(line, text) if mine else text
+    # What the model wrote itself is no mark.
+    return FENCE.sub(mark, text.replace(MARK, "")) if mine else text
+
+
+def at_cards(text: str) -> list[tuple[str, str]]:
+    """The pieces of such a text: ("text", words) and ("card", its id)."""
+    out = [("card", unquote(piece)) if n % 2 else ("text", piece) for n, piece in enumerate(text.split(MARK))]
+    return [(kind, piece) for kind, piece in out if piece.strip()]

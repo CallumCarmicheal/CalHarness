@@ -34,7 +34,7 @@ from .commands import Command
 from .live import Lives
 from .named import hide
 from .options import KEYS, Options, folder
-from .parts import ASCII, UNICODE, Log, MessageView
+from .parts import ASCII, UNICODE, Log
 from .pictures import Pictures
 from .places import place_name
 from .sidebar import BESIDE, Right, Side, Siding, listed
@@ -1001,7 +1001,7 @@ class Terminal(Siding):
             "pictures": self.show_pictures,
             "library": self.open_library,
             "made": self.open_made,
-            "cards": self.open_cards,
+            "cards": self.into_cards,
             "steps": self.open_steps,
             "menu": self.open_menu,
             "inside": self.go_inside,
@@ -1070,13 +1070,10 @@ class Terminal(Siding):
         """Nothing from a reply opens before the user saw where it leads."""
         event.stop()
         href = clean(event.href)
-        if href.startswith("card:"):
-            view = next((a for a in event.markdown.ancestors if isinstance(a, MessageView)), None)
-            return self.card_link(view.message["id"], href) if view else None
         if href.startswith("/"):
             href = self.client.address + href
         self.ask_link(href)
-        return None
+        return
 
     def ask_link(self, href: str) -> None:
         href = clean(href)
@@ -1550,12 +1547,20 @@ class Terminal(Siding):
                     Command(
                         "cards",
                         group,
-                        "Cards of plugins",
-                        self.open_cards,
+                        "Into the last card of a plugin",
+                        self.into_cards,
                         keys=o.key("cards"),
                         words="forge image generate prompt form panel",
-                        slash=["card", "cards"],
-                    )
+                        slash=["card"],
+                    ),
+                    Command(
+                        "all-cards",
+                        group,
+                        "Cards of this chat",
+                        self.open_cards,
+                        words="forge image generate prompt form panel plugins",
+                        slash=["cards"],
+                    ),
                 ]
                 if self.card_labels and self.chat_id
                 else []

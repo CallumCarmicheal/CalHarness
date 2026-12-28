@@ -125,7 +125,7 @@ KEYS: dict[str, tuple[list[str], str]] = {
     "changes": (["ctrl+x d"], "Changed files"),
     "library": (["ctrl+x k"], "Library"),
     "made": (["ctrl+x v"], "Generated images"),
-    "cards": (["ctrl+x f"], "Cards of plugins, such as Forge's"),
+    "cards": (["ctrl+x f"], "Into the last card of a plugin, such as Forge's"),
     "steps": (["ctrl+x z"], "Pages of plugins, such as Forge's saved sets"),
     "settings": (["ctrl+x s"], "Settings"),
     "tools": (["ctrl+x w"], "Tools and tool servers"),

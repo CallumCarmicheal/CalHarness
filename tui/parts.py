@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 from pygments.token import Token
@@ -13,14 +14,13 @@ from textual.content import Content
 from textual.geometry import Offset
 from textual.highlight import HighlightTheme, highlight
 from textual.message import Message as Event
-from textual.style import Style
 from textual.widget import Widget
 from textual.widgets import Markdown, Static
 from textual.widgets.markdown import MarkdownFence
 
 from . import openui
 from .chat import Message, brief, clean, duration, one_line, tokens
-from .fences import with_cards
+from .fences import MARK, at_cards, with_cards
 from .making import Making, running, titled
 from .pictures import Gallery, Shown, of_extras, of_part
 
@@ -179,8 +179,25 @@ def arguments(input: dict[str, Any]) -> Content:
     return cut(lines or [Content.styled("No arguments", "$muted")])
 
 
+def pieces_of(text: str, cards: dict[str, Any], visuals: bool) -> list[openui.Piece]:
+    """The words, visual blocks and cards of a text, in their order."""
+    out: list[openui.Piece] = []
+    for piece in openui.split(text):
+        if piece.kind == "visual" and not visuals:  # One line then, see Fence.
+            out.append(replace(piece, kind="text", text=f"```openui\n{piece.text}\n```"))
+        elif piece.kind == "text" and MARK in piece.text:
+            out += [
+                replace(piece, kind=kind, text=what)
+                for kind, what in at_cards(piece.text)
+                if kind == "text" or what in cards
+            ]
+        else:
+            out.append(piece)
+    return out
+
+
 class Said(Vertical):
-    """A text of the model that has visual blocks: those, and the words around them."""
+    """A text of the model that has visual blocks or cards of plugins: those, and the words around them."""
 
     def __init__(self, message: Message, part: int, text: str, live: bool):
         super().__init__(classes="said")
@@ -191,22 +208,30 @@ class Said(Vertical):
         await self.show(self.message, self.text, self.live)
 
     async def show(self, message: Message, text: str, live: bool) -> None:
+        from .incard import InCard
         from .live import Live
         from .visual import Visual
 
-        lives = self.app.lives  # type: ignore[attr-defined]
+        app: Any = self.app
+        lives = app.lives
         self.message, self.text, self.live = message, text, live
         if not self.is_attached:
             return
-        wanted = openui.split(text)
+        cards = {c["id"]: c for c in app.cards_of(message)}
+        wanted = pieces_of(text, cards, app.options["visuals"] == "drawn")
         for n, piece in enumerate(wanted):
             writing = live and n == len(wanted) - 1 and not piece.closed
             there = self.pieces[n] if n < len(self.pieces) else None
-            if piece.kind == "visual":
+            if piece.kind == "card":
+                if isinstance(there, InCard) and there.one["id"] == piece.text:
+                    await there.sync(cards[piece.text])
+                    continue
+                new: Any = InCard(app.workspace_id, message, cards[piece.text])
+            elif piece.kind == "visual":
                 if isinstance(there, Visual):
                     await there.show(message, piece.text, writing)
                     continue
-                new: Any = Visual(message, f"{self.part}.{piece.at}", piece.text, writing)
+                new = Visual(message, f"{self.part}.{piece.at}", piece.text, writing)
             elif piece.kind == "live" and lives.on:
                 if isinstance(there, Live):
                     await there.show(message, piece.text, writing)
@@ -352,7 +377,8 @@ class MessageView(Vertical):
         self.message, self.versions, self.open = message, versions, open
         self.pieces: list[tuple[str, Widget]] = []
         self.foot = Static(classes="foot")
-        self.seen: dict[int, Gallery] = {}  # Pictures below a part, by its number. Those of all cards have -1.
+        self.seen: dict[int, Gallery] = {}  # Pictures below a part, by its number. Those of no card have -1.
+        self.cards: dict[str, Any] = {}  # Those below the call of a tool.
 
     def compose(self) -> ComposeResult:
         yield self.foot
@@ -377,7 +403,11 @@ class MessageView(Vertical):
             elif kind == "text":
                 out.append(
                     (
-                        "mine" if self.message["role"] == "user" else "said" if self._drawn(part["text"]) else "prose",
+                        "mine"
+                        if self.message["role"] == "user"
+                        else "said"
+                        if self._drawn(self.prose(part))
+                        else "prose",
                         part,
                     )
                 )
@@ -388,7 +418,9 @@ class MessageView(Vertical):
         return out
 
     def _drawn(self, text: str) -> bool:
-        """Whether there are visual blocks in it, and they are to be drawn here."""
+        """Whether there are cards or visual blocks in it, and they are to be drawn here."""
+        if MARK in text:
+            return True
         low, app = text.lower(), self.app
         visual, live = (
             app.options["visuals"] == "drawn" and ("root" in text or "openui" in low),
@@ -402,9 +434,33 @@ class MessageView(Vertical):
         text = self.app.named(part["text"])  # type: ignore[attr-defined]
         if not (cards := self.app.cards_of(self.message)):  # type: ignore[attr-defined]
             return text
-        return with_cards(
-            text, next(n for n, p in enumerate(self.message["parts"]) if p is part), cards, self.app.signs["block"]
-        )  # type: ignore[attr-defined]
+        return with_cards(text, next(n for n, p in enumerate(self.message["parts"]) if p is part), cards)
+
+    @property
+    def loose(self) -> Message:
+        """The message without the pictures of its cards, which stand on those."""
+        scopes = tuple(c["scope"] for c in self.app.cards_of(self.message))  # type: ignore[attr-defined]
+        if not scopes:
+            return self.message
+        extras = self.message.get("extras") or []
+        return {**self.message, "extras": [e for e in extras if not str(e.get("source") or "").startswith(scopes)]}
+
+    async def _show_cards(self) -> None:
+        """Those that a tool made, below its call. The others stand in their texts."""
+        from .incard import InCard
+
+        parts, app = self.message["parts"], self.app
+        wanted = {c["id"]: c for c in app.cards_of(self.message) if parts[c["part"]].get("type") == "tool"}  # type: ignore[attr-defined]
+        for id in [id for id in self.cards if id not in wanted or not self.cards[id].is_attached]:
+            await self.cards.pop(id).remove()
+        after: dict[int, Widget] = {}
+        for id, one in wanted.items():
+            if id in self.cards:
+                await self.cards[id].sync(one)
+            else:
+                self.cards[id] = InCard(app.workspace_id, self.message, one)  # type: ignore[attr-defined]
+                await self.mount(self.cards[id], after=after.get(one["part"], self.pieces[one["part"]][1]))
+            after[one["part"]] = self.cards[id]
 
     def _make(self, kind: str, part: dict[str, Any], live: bool) -> Widget:
         options = self.app.options  # type: ignore[attr-defined]
@@ -478,13 +534,15 @@ class MessageView(Vertical):
                 if isinstance(widget, (Prose, Said)):
                     await widget.settle()
         await self._show_pictures()
+        await self._show_cards()
         await self._show_making()
         self.draw_foot()
 
     async def _show_making(self) -> None:
-        now, there = titled(running(self.message.get("extras")), self.app.cards_of(self.message)), self.query(Making)  # type: ignore[attr-defined]
+        now = titled(running(self.loose.get("extras")), self.app.cards_of(self.message))  # type: ignore[attr-defined]
+        there = next((w for w in self.children if isinstance(w, Making)), None)  # Not that of a card.
         if there and now:
-            there.first(Making).show(now)
+            there.show(now)
         elif there:
             await there.remove()
         elif now:
@@ -504,7 +562,7 @@ class MessageView(Vertical):
                 elif mine:
                     first = at if first < 0 else first
                     wanted.setdefault(first, []).extend(mine)
-            if cards := of_extras(self.message):
+            if cards := of_extras(self.loose):
                 wanted[-1] = cards
         for at in [at for at in self.seen if at not in wanted or not self.seen[at].is_attached]:
             await self.seen.pop(at).remove()
@@ -524,16 +582,7 @@ class MessageView(Vertical):
 
     def draw_foot(self) -> None:
         signs, m, out = self.app.signs, self.message, []  # type: ignore[attr-defined]
-        for n, card in enumerate(self.app.cards_of(m)):  # type: ignore[attr-defined]
-            if m["parts"][card["part"]].get("type") == "tool":  # Those of a text stand in it.
-                panel = card["panel"] or {"title": "This card", "about": card.get("error", "")}
-                out.append(
-                    Content.assemble(
-                        (f"{signs['block']} {one_line(panel['title'], 80)}", "$accent underline"),
-                        (f"  {one_line(panel.get('problem') or panel.get('about') or '', 160)}", "$muted"),
-                    ).stylize(Style.from_meta({"@click": f"app.open_card('{m['id']}', {n})"}))
-                )
-        for extra in m.get("extras") or []:
+        for extra in self.loose.get("extras") or []:
             if extra["status"] == "running":
                 continue  # See making.py.
             if self.app.pictures.on and extra["images"] and extra["status"] != "running" and not extra.get("note"):  # type: ignore[attr-defined]

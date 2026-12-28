@@ -6,8 +6,9 @@ from textual.widgets import Input, TextArea
 
 from tui.box import Box
 from tui.cards import Card
-from tui.fences import with_cards
+from tui.fences import MARK, at_cards, with_cards
 from tui.forms import KEEP, Row, number_in, stepped
+from tui.incard import HEAD, Head, InCard
 from tui.windows import Menu
 
 from .test_panels import DISH, block_id, cards, field, kitchen
@@ -17,24 +18,14 @@ from .test_tui_pages import forge
 
 
 def test_a_card_stands_where_its_code_was():
-    card = {
-        "id": "dish:a b",
-        "part": 0,
-        "block": 1,
-        "panel": {"title": "Soup *hot* [x](http://evil)", "about": "for 2"},
-    }
+    card = {"id": "dish:a b", "part": 0, "block": 1}
     text = "One\n```python\nx\n```\nand\n```dish\nboil\n```\nend"
-    shown = with_cards(text, 0, [card], "#")
-    assert (
-        "```python\nx\n```" in shown
-        and "boil" not in shown
-        and "](card:dish%3Aa%20b)" in shown
-        and "](http" not in shown
-        and shown.endswith("end")
-    )
-    assert with_cards(text, 1, [card], "#") == text and "Broke" in with_cards(
-        text, 0, [{**card, "panel": None, "error": "Broke"}], "#"
-    )
+    pieces = at_cards(with_cards(text, 0, [card]))
+    assert [kind for kind, _ in pieces] == ["text", "card", "text"] and pieces[1][1] == "dish:a b"
+    assert "```python\nx\n```" in pieces[0][1] and "boil" not in pieces[0][1] and pieces[2][1].strip() == "end"
+    assert with_cards(text, 1, [card]) == text
+    # A mark that the model writes is none.
+    assert [k for k, _ in at_cards(with_cards(f"{MARK}dish{MARK}\n{text}", 0, [card]))] == ["text", "card", "text"]
 
 
 def test_steps_and_numbers():
@@ -68,7 +59,7 @@ def test_steps_and_numbers():
 
 async def on(s: Screen, label: str) -> None:
     """Goes to a row by the arrow keys alone."""
-    page = s.app.page
+    page = s.app.inside or s.app.page
     await s.press("home")
     for _ in range(40):
         if (row := page.chosen_row()) and label in (
@@ -89,15 +80,14 @@ def test_every_field_by_keyboard(kitchen):
 
     async def is_now(s, name, value, part=None):
         await s.until(lambda: now(name, part) == value, f"{name} = {value}, it is {now(name, part)}")
-        await s.until(lambda: not s.app.page.lock.locked(), "the end of the change")
+        await s.until(lambda: not s.app.inside.lock.locked(), "the end of the change")
 
     async def story(s: Screen):
-        await s.shows("Soup")
-        assert "boil it" not in s.text()
+        await s.shows("What is in it")  # All of it stands in the reply.
         await s.press("ctrl+x", "f")
-        await s.shows("› Soup")
-        await s.shows("What is in it")
-        assert isinstance(s.app.page, Card) and "Heat" not in s.text()  # Folded.
+        card = s.app.inside
+        assert isinstance(card, InCard) and card.at == HEAD and not s.app.pages
+        assert "Heat" not in s.text()  # Folded.
         await on(s, "course")
         await s.press("right")
         await is_now(s, "course", "c")  # B is sold out.
@@ -144,16 +134,18 @@ def test_every_field_by_keyboard(kitchen):
         await s.press("escape")
         await on(s, "Fixed")
         await s.press("enter")
-        assert s.app.page and now("fixed") == "x"
+        assert s.app.inside and now("fixed") == "x"
         await on(s, "Pepper")
         await s.press("enter")
         await s.until(lambda: s.app.screen.query(Input), "the line")
         s.app.screen.query_one(Input).value = "2"
         await s.press("enter")
         await is_now(s, "fine", 2, "pepper")
+        await s.press("home")
+        await s.shows("for 5")
         await s.press("escape")
-        await s.until(lambda: not s.app.pages, "the chat")
-        await s.shows("for 5")  # The line in the chat follows.
+        await s.until(lambda: not s.app.inside and s.app.chosen == message, "the message")
+        assert not card.has_class("inside")
 
     play(kitchen, story, chat=chat)
 
@@ -165,7 +157,7 @@ def test_buttons_and_what_comes_of_them(kitchen):
         await s.shows("Soup")
         await s.press("ctrl+x", "f")
         await s.shows("[ Cook ]")
-        page = s.app.page
+        page = s.app.inside
         assert "Name it" not in s.text()  # Only in the menu.
         letter = {a["id"]: k for k, a in page.letters().items()}
         await s.press(letter["cook"])
@@ -183,7 +175,7 @@ def test_buttons_and_what_comes_of_them(kitchen):
         s.app.files = []
         await s.until(lambda: not page.pressing, "the end of it")
         await s.press(letter["tell"])
-        await s.until(lambda: not s.app.pages and len(s.app.chat.path) == 4, "the message it sends")
+        await s.until(lambda: not s.app.inside and len(s.app.chat.path) == 4, "the message it sends")
         await s.done()
 
     play(kitchen, story, chat=chat)
@@ -202,19 +194,20 @@ def test_a_card_by_mouse(kitchen):
         return line.index(text, line.index(after)) + 1, y
 
     async def story(s: Screen):
-        await s.pilot.click(offset=await where(s, "Soup"))
-        await s.shows("› Soup")
-        await s.pilot.click(offset=await where(s, "More"))
+        await s.shows("What is in it")
+        page = s.app.main.query_one(InCard)
+        await s.pilot.click(offset=await where(s, "More", "▸"))
         await s.shows("Heat")
+        assert not s.app.inside and s.app.main.query_one(Box).has_focus  # One goes on writing.
         x, y = await where(s, "What is in it")
-        tabs = next(r for r in s.app.page.query(Row) if r.item[1]["kind"] == "tabs")
+        tabs = next(r for r in page.query(Row) if r.item[1]["kind"] == "tabs")
         await s.pilot.click(offset=(tabs.region.x + 9, tabs.region.y))  # The third.
         await s.until(
             lambda: next(e for e in cards(kitchen, message)[0]["panel"]["body"] if e["kind"] == "tabs")["value"] == "c",
             "the tab",
         )
-        hot = next(r for r in s.app.page.query(Row) if r.item[1].get("label") == "Hot")
-        s.app.page.target().scroll_to_widget(hot, animate=False)
+        hot = next(r for r in page.query(Row) if r.item[1].get("label") == "Hot")
+        hot.scroll_visible(animate=False)
         await s.pilot.pause(0.2)
         await s.pilot.click(hot)
         await s.until(lambda: field(cards(kitchen, message)[0], "hot")["value"] is False, "the switch")
@@ -222,6 +215,85 @@ def test_a_card_by_mouse(kitchen):
         await s.until(lambda: isinstance(s.app.screen, Menu), "the menu")
         await s.pilot.click(offset=await where(s, "Back to what it was"))
         await s.until(lambda: field(cards(kitchen, message)[0], "hot")["value"] is True, "it to be as it was")
+        await s.pilot.click(page.query_one(Head), offset=(6, 0))
+        await s.until(lambda: page.region.height == 3, "one line of it")
+        await s.pilot.click(page.query_one(Head), offset=(6, 0))
+        await s.until(lambda: page.region.height > 10, "all of it")
+        page.query_one(Head).scroll_visible(animate=False)
+        await s.pilot.pause(0.2)
+        await s.pilot.click(page.query_one(Head), button=3)
+        await s.until(lambda: isinstance(s.app.screen, Menu), "the menu of the card")
+        assert {"Fold it", "As a page of its own"} <= {c.title for c in s.app.screen.commands}
+        await s.press("escape")
+        await s.pilot.click(offset=await where(s, "As a page"))
+        await s.shows("› Soup")
+        assert isinstance(s.app.page, Card)
+
+    play(kitchen, story, chat=chat)
+
+
+def test_folding_and_going_on_by_keyboard(kitchen):
+    chat, message = reply_with(kitchen, f"One\n\n{DISH}\n\nTwo\n\n```dish\nfry it\n```\n\nThree")
+
+    async def story(s: Screen):
+        await s.until(lambda: len(s.app.main.query(InCard)) == 2 and "Three" in s.text(), "both")
+        one, two = s.app.main.query(InCard)
+        await s.press("ctrl+x", "f")
+        assert s.app.inside is two
+        await s.press("enter")
+        await s.until(lambda: two.region.height == 3, "one line of it")
+        assert "fry it" not in s.text() and "Enter unfold" in s.text()
+        await s.press("shift+tab")
+        assert s.app.inside is one and two.at == HEAD
+        await s.press("end", "down")  # Behind the last of its rows comes the next card.
+        assert s.app.inside is two
+        await s.press("up")
+        assert s.app.inside is one
+        await s.press("left")
+        await s.until(lambda: one.region.height == 3, "one line of it")
+        await s.press("right")
+        await s.until(lambda: one.region.height > 10, "all of it")
+        await s.press("ctrl+x", "f")
+        assert not s.app.inside
+
+    async def again(s: Screen):
+        await s.until(lambda: len(s.app.main.query(InCard)) == 2, "both")
+        one, two = s.app.main.query(InCard)
+        await s.until(lambda: one.region.height > 10 and two.region.height == 3, "each as it was left")
+
+    play(kitchen, story, chat=chat)
+    play(kitchen, again, chat=chat)
+
+
+def test_folded_on_the_page(kitchen):
+    chat, message = reply_with(kitchen, DISH)
+    folded = {"Soup: folded": {"value": True, "componentType": "Saved"}}
+    block = {"block": cards(kitchen, message)[0]["id"], "state": folded}
+    kitchen.call("PUT", f"/api/messages/{message}/form-state", block)
+
+    async def story(s: Screen):
+        await s.until(lambda: s.app.main.query(InCard), "the card")
+        await s.until(lambda: s.app.main.query_one(InCard).region.height == 3, "one line of it")
+
+    play(kitchen, story, chat=chat)
+
+
+def test_the_chat_stays_where_it_is(kitchen):
+    """Nothing jumps while one works in a card, also when it gets longer or something is written below."""
+    chat, message = reply_with(kitchen, "\n\n".join([*(f"Line {n}" for n in range(60)), DISH]))
+
+    async def story(s: Screen):
+        await s.shows("What is in it")
+        await s.press("ctrl+x", "f")
+        card, log = s.app.inside, s.app.main.query_one("#log")
+        await on(s, "More")
+        await s.pilot.pause(0.2)
+        before = log.scroll_y
+        await s.press("enter")
+        await s.shows("Heat")
+        await s.pilot.pause(0.2)
+        row = card.chosen_row()
+        assert log.scroll_y == before and log.region.y <= row.region.y < log.region.bottom
 
     play(kitchen, story, chat=chat)
 
@@ -230,11 +302,19 @@ def test_cards_that_fail_or_are_none(kitchen):
     chat, message = reply_with(kitchen, f"```broken\nb\n```\n\n{DISH}\n\n```shy\nkept as code\n```")
 
     async def story(s: Screen):
-        await s.shows("could not show this")
+        await s.until(lambda: len(s.app.main.query(InCard)) == 2, "both")
         await s.shows("kept as code")
-        await s.press("ctrl+x", "f")
+        broken, soup = s.app.main.query(InCard)
+        assert "could not show this" in str(broken.query_one(Head).render())
+        s.app.start(next(c for c in s.app.commands() if c.id == "all-cards"))
         await s.shows("Cards of this chat")
         await s.press(*"soup", "enter")
+        await s.until(lambda: s.app.inside is soup, "the card")
+        for size in ((200, 50), (40, 16), (24, 10), (120, 36)):
+            await s.pilot.resize_terminal(*size)
+            await s.pilot.pause(0.2)
+            assert soup.region.right <= size[0]
+        soup.large()
         await s.shows("› Soup")
         for size in ((200, 50), (40, 16), (24, 10), (120, 36)):
             await s.pilot.resize_terminal(*size)
@@ -259,7 +339,7 @@ def test_an_image_card_of_forge(client, forge):
         await s.shows("Lighthouse")
         await s.press("ctrl+x", "f")
         await s.shows("a lighthouse at dusk")
-        page = s.app.page
+        page = s.app.inside
         await on(s, "Seed")
         await s.press("enter")
         await s.until(lambda: s.app.screen.query(Input), "the line")

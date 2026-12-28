@@ -6,6 +6,7 @@ import pytest
 
 pytest.importorskip("playwright")
 
+from tui.incard import InCard
 from tui.windows import Menu
 
 from .test_forge_panel import edits, many_sets
@@ -24,9 +25,9 @@ def test_pictures_of_an_edit_and_their_order(edits):
         return field(cards(client, message)[n], "Edit 0: which")["value"]
 
     async def story(s: Screen):
-        await s.shows("Edit 0")
-        s.app.open_card(message, cards(client, message)[n]["id"])
-        await s.shows("› Edit 0")
+        await s.until(lambda: len(s.app.main.query(InCard)) == len(cards(client, message)), "the cards")
+        s.app.to_card(message, cards(client, message)[n]["id"])
+        await s.until(lambda: s.app.inside, "the card")
         await on(s, "Pictures")
         await s.press("enter")
         await s.until(lambda: s.app.screen.query("#find"), "the pictures of the chat")
@@ -52,10 +53,10 @@ def test_sets_of_a_card(many_sets):
         return next(e for e in card()["panel"]["body"] if e["kind"] == "tabs")
 
     async def story(s: Screen):
-        await s.shows("S0")
-        s.app.open_card(message, card()["id"])
+        await s.until(lambda: len(s.app.main.query(InCard)) == len(cards(client, message)), "the cards")
+        s.app.to_card(message, card()["id"])
         await s.shows("Bike")
-        page = s.app.page
+        page = s.app.inside
         await on(s, tabs()["name"])
         await s.press("right")
         await s.until(lambda: tabs()["value"] == "Bike", "the next set")
