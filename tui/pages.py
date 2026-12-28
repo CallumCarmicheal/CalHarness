@@ -416,7 +416,7 @@ class Shelf(Page):
             Command("name", "", "Name it in your message", lambda: app.put_in(f"#lib:{app.name_of_item(id, path)}"), keys="N"),
             *([Command("whole", "", "Put all of it in your message", whole, keys="W")] if text else []),
             Command("attach", "", "Attach", lambda: app.run_worker(attach()), keys="A"),
-            Command("save", "", "Save as a file…", lambda: app.save_as(name_of(path), bytes_of), keys="S"),
+            Command("save", "", "Save as a file…", lambda: app.save_as(name_of(path), bytes_of, picture=not text), keys="S"),
             Command("rename", "", "Rename…", lambda: self.rename(path, False, id), keys="R"),
             Command("move", "", "Move to…", keys="V", list=lambda: self.ways_to(path, False, id=id)),
             Command("copy", "", "Copy to…", list=lambda: self.ways_to(path, False, True, id)),

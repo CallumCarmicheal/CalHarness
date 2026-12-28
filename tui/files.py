@@ -80,6 +80,11 @@ def text_body(name: str, text: str) -> dict[str, str]:
     return {"name": name, "data": base64.b64encode(text.encode()).decode()}
 
 
+def named_as(name: str, data: bytes) -> str:
+    """The name with the ending of a JPG if it is one."""
+    return name[:-4] + ".jpg" if name.lower().endswith(".png") and data[:3] == b"\xff\xd8\xff" else name
+
+
 def safe_name(name: str) -> str:
     """A name that every system takes as one file, wherever it came from."""
     name = re.sub(r'[<>:"/\\\\|?*\x00-\x1f]', "-", name).strip(" .")[:150] or "file"

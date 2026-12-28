@@ -822,10 +822,15 @@ class Acting(App[int]):
     def save_picture(self: Any, shown: Shown) -> None:
         name = re.sub(r"[^\w.-]+", "-", shown.tag.partition(":")[2] or shown.name).strip("-.")[:80] or "picture"
         ending = "." + shown.url.rpartition(".")[2]
-        self.save_as(name if name.lower().endswith(ending) else name + ending, lambda: self.pictures.file(shown.url))
+        self.save_as(name if name.lower().endswith(ending) else name + ending, lambda: self.pictures.file(shown.url), picture=True)
 
     @work(exclusive=True, group="save-as")
-    async def save_as(self: Any, name: str, get: Callable[[], Awaitable[bytes]]) -> None:
+    async def save_as(self: Any, name: str, get: Callable[[], Awaitable[bytes]], picture: bool = False) -> None:
+        if picture:  # One that was compressed is a JPG at the address of a PNG.
+            try:
+                name = local.named_as(name, await get())
+            except Failed as error:
+                return self.tell(error, bad=True)
         said, note = str(Path.cwd() / local.safe_name(name)), ""
         while said := await self.push_screen_wait(Line("Save it as", said, note=note)):
             file = local.full(said)

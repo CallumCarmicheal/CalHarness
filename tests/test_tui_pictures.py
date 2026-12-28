@@ -19,6 +19,8 @@ from tui.themes import GROUPS, THEMES, colours, tone
 from tui.viewer import Viewer
 from tui.windows import Bar, split
 
+from .test_compress import attach
+from .test_compress import drawn as soft
 from .test_tui import ROOT, Screen, home, play  # noqa: F401
 
 
@@ -149,7 +151,9 @@ def test_pictures_stand_side_by_side_and_open(client, tmp_path, monkeypatch):
         await s.press("enter")
         await s.until(lambda: list(tmp_path.glob("*.png")), "the file")
         assert Image.open(next(tmp_path.glob("*.png"))).size == (300, 200)
-        await s.press("s", "enter")
+        await s.press("s")
+        await s.shows("Save it as")
+        await s.press("enter")
         await s.shows("There is a file with this name already")
         await s.press("escape", "n")
         await s.until(lambda: not isinstance(s.app.screen, Viewer), "the chat")
@@ -290,5 +294,25 @@ def test_the_bar(client):
             bar = s.app.screen.query_one(Bar)
             assert bar.region.width and bar.region.right <= width
         await asyncio.sleep(0)
+
+    play(client, story, chat=chat)
+
+
+def test_a_compressed_picture_is_saved_as_what_it_is(client, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    client.call("PATCH", "/api/servers/library", {"enabled": True})
+    part, chat = attach(client, "fox.png", soft()), client.new_chat()
+    client.send(chat, "look", attachments=[part])
+    client.call("POST", f"{part['url']}/compress")
+
+    async def story(s: Screen):
+        await drawn(s, 1)
+        await s.press("ctrl+x", "i")
+        await s.until(lambda: isinstance(s.app.screen, Viewer) and s.app.screen.picture.last, "the large one")
+        await s.press("s")
+        await s.shows("Save it as")
+        await s.press("enter")
+        await s.until(lambda: list(tmp_path.glob("*.jpg")), "a JPG")
+        assert Image.open(next(tmp_path.glob("*.jpg"))).format == "JPEG" and not list(tmp_path.glob("*.png"))
 
     play(client, story, chat=chat)
