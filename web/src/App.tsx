@@ -170,7 +170,13 @@ export function App() {
   const [editing, setEditing] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("sidebar") !== "closed" && !narrow());
   const [view, setView] = useState<View | "visual" | null>(savedView);
-  const [agentsOpen, setAgentsOpen] = useState(false);
+  const [agentsPeek, setAgentsPeek] = useState(false), peeking = useRef(0);
+  /** With a moment on the way to it, and one to get from the button onto it. */
+  const peekAgents = (over: boolean) => {
+    clearTimeout(peeking.current);
+    peeking.current = window.setTimeout(() => { if (over || !document.querySelector("dialog[open]")) setAgentsPeek(over); }, over ? 150 : 400);
+  };
+  const showAgents = () => { clearTimeout(peeking.current); setAgentsPeek(false); setView("agents"); };
   const [plugins, setPlugins] = useState<PluginList | null>(null);
   const [chatPlugins, setChatPlugins] = useState<PluginList | null>(null);
   const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
@@ -331,6 +337,12 @@ export function App() {
   /** The chat whose sub-agents belong here: this one, or the one this agent works for. */
   const family = mother ?? (state ? chats.find((c) => c.id === state.chat.id) : undefined);
   const agents = family ? chats.filter((c) => c.parent_id === family.id) : [];
+  /** With `onAll` only the last ones. */
+  const agentsList = family && ((onAll?: () => void) => {
+    const away = () => { setAgentsPeek(false); if (narrow()) setView(null); };
+    return <AgentsView key={family.id} onAll={onAll} chat={family} current={chatId} stamp={agents.map((a) => `${a.id}${a.running}${a.needs_answer}${a.updated_at}`).join()} may={levelHere === "full" || levelHere === "own"} onOpen={(id) => { away(); open(id); }} onError={setNotice}
+      onStarted={(id) => { const at = state?.chat.id === family.id && state.messages.find((m) => m.parts.some((p) => p.type === "tool" && p.data?.chat?.id === id)); return at ? () => { away(); void goTo(at.id); } : null; }} />;
+  });
   const work = useWork();
   const othersRunning = chats.some((c) => c.running && c.id !== chatId);
   useEffect(() => {
@@ -943,7 +955,7 @@ export function App() {
           { id: "export-md", group: "", title: "Markdown", hint: "To read", icon: "save" as const, run: () => exportChat(chat.id, "md") }, { id: "export-json", group: "", title: "JSON or ZIP…", hint: "To import again", icon: "save" as const, run: () => exportChat(chat.id, "json") }] },
         { id: "chat-settings", group: "This chat", title: "Settings for this chat", icon: "sliders" as const, words: "prompt sampling", run: show("chat") },
         ...(!running && !state.working ? [{ id: "post-process", slash: ["summarise", "summarize"], group: "This chat", title: "Post process this chat", icon: "bulb" as const, words: "summaries summarise thoughts recap", hint: "Recap and summaries of all replies", quiet: true, run: inChat(() => void attempt(api("POST", `/chats/${chat.id}/post-process`))) }] : []),
-        ...(agents.length ? [{ id: "agents", slash: ["agents"], group: "This chat", title: "Sub-agents", icon: "robot" as const, hint: String(agents.length), words: "subagents children delegated", run: () => setAgentsOpen(true) }] : []),
+        ...(agents.length ? [{ id: "agents", slash: ["agents"], group: "This chat", title: "Sub-agents", icon: "robot" as const, hint: String(agents.length), words: "subagents children delegated", run: showAgents }] : []),
         { id: "session", group: "This chat", title: "Session", icon: "gauge" as const, words: "context tokens tools", quiet: true, run: show("session") },
         { id: "retitle", group: "This chat", title: "Regenerate smart title", icon: "retry" as const, words: "rename name", quiet: true, run: () => setRetitling(chat) },
         ...(chat.temporary ? [] : [{ id: "pin", slash: ["pin"], group: "This chat", title: chat.pinned ? "Unpin this chat" : "Pin this chat", icon: "pin" as const, quiet: true, run: () => void attempt(api("PATCH", `/chats/${chat.id}`, { pinned: !chat.pinned }).then(() => { setNotice(chat.pinned ? "The chat is unpinned" : "The chat is pinned to the top of the list"); return loadChats(); })) }]),
@@ -976,7 +988,7 @@ export function App() {
     <ContextMenus>
     <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
       {sidebarOpen && (
-        <Sidebar workspaces={workspaces} workspace={workspace} places={places} models={models} chats={chats} current={cover ? null : chatId} onMonitor={toggleMonitor} onAgents={(c) => { if (narrow()) setSidebarOpen(false); if (c.id !== family?.id || cover) open(c.id); setAgentsOpen(true); }} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
+        <Sidebar workspaces={workspaces} workspace={workspace} places={places} models={models} chats={chats} current={cover ? null : chatId} onMonitor={toggleMonitor} onAgents={(c) => { if (narrow()) setSidebarOpen(false); if (c.id !== family?.id || cover) open(c.id); showAgents(); }} grouped={look.groupChats} onImport={importChat} onHide={() => setSidebarOpen(false)}
           onError={fail} onAccount={() => openSettings("Your account")} onAdmin={openAdmin} onSettings={() => openSettings()} onRetitle={setRetitling} onFork={(c) => void attempt(api<Chat>("POST", `/messages/${c.active_leaf_id}/branch`).then((copy) => open(copy.id)))} onExport={(c, kind) => exportChat(c.id, kind)} connection={status && { ok: status.connected, text: status.connected ? "LM Studio" : "LM Studio is not connected" }}
           onOpen={(id, message) => { if (narrow()) setSidebarOpen(false); void openHit(id, message); }}
           onNew={() => { if (narrow()) setSidebarOpen(false); newChat(); }}
@@ -1099,6 +1111,7 @@ export function App() {
             {shownView === "library" && workspace?.owner && <div className="page"><p className="hint">This workspace belongs to {workspace.owner}, and only they see its Library. Yours are in your own workspaces.</p></div>}
             {shownView === "library" && workspace?.owner === null && <LibraryView onPictures={() => allPictures("library")} onWorkspaces={setWorkspaces} length={activeModel?.context_length} key={workspace.id} workspace={workspace} others={workspaces.filter((w) => w.owner === null && w.id !== workspace.id)} open={libraryItem} onOpen={setLibraryItem} stamp={libraryStamp} chat={state?.chat ?? null} onSaveChat={(changes) => void attempt(api("PATCH", `/chats/${chatId}`, changes))} onError={setNotice} onConfirm={setConfirm} onChat={(id) => { if (narrow()) setView(null); void openHit(id); }} onEdit={editIn} />}
             {shownView === "made" && <MadeView onAll={() => allPictures()} chat={state?.chat.id ?? null} workspace={state?.chat.temporary ? null : workspace?.id ?? null} path={path} onGoTo={(id, message) => { if (narrow()) setView(null); void openHit(id, message); }} onEdit={editIn} onUse={chatId && mayWrite ? usePicture : undefined} />}
+            {shownView === "agents" && <div className="page">{agentsList?.() ?? <p className="hint">Sub-agents belong to one chat. Open one to see its own.</p>}</div>}
             {shownView === "tasks" && <TasksView workspace={workspace?.id ?? null} onOpen={(id, message) => { if (narrow()) setView(null); void openHit(id, message); }} onFile={openInLibrary} onSettings={() => openSettings("Files\nDescribe the files of the Library")} onError={setNotice} />}
             {shownView === "queue" && (state ? <QueuePanel chat={state.chat} queue={state.queue} running={running} onError={setNotice} /> : <p className="page hint">A queue belongs to one chat.</p>)}
             {shownView === "aside" && (aside ? (
@@ -1113,9 +1126,8 @@ export function App() {
       </main>
       </div>}
       <Alerts chats={chats} texts={newTexts} links={linkNews} onLink={showVisits} onTexts={(source) => showTexts({ source })} onOpen={(id) => { if (id !== chatId || cover) open(id); if (narrow()) setView(null); setFollowing(true); }} />
-      {agentsOpen && family && !cover && <AgentsDrop onClose={() => setAgentsOpen(false)}><AgentsView key={family.id} chat={family} current={chatId} stamp={agents.map((a) => `${a.id}${a.running}${a.needs_answer}${a.updated_at}`).join()} may={levelHere === "full" || levelHere === "own"} onOpen={(id) => { setAgentsOpen(false); open(id); }} onError={setNotice}
-              onStarted={(id) => { const at = state?.chat.id === family.id && state.messages.find((m) => m.parts.some((p) => p.type === "tool" && p.data?.chat?.id === id)); return at ? () => { setAgentsOpen(false); void goTo(at.id); } : null; }} /></AgentsDrop>}
-      <Rail rewriting={!!state?.chat.rewrite} agents={family && agents.length && !cover ? { count: agents.length, busy: agents.some((a) => a.running), open: agentsOpen, onToggle: () => setAgentsOpen(!agentsOpen) } : null} work={work} made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
+      {agentsPeek && shownView !== "agents" && !cover && agentsList && <AgentsDrop onHover={peekAgents} onClose={() => setAgentsPeek(false)}>{agentsList(() => showAgents())}</AgentsDrop>}
+      <Rail rewriting={!!state?.chat.rewrite} agents={family && agents.length && !cover ? { count: agents.length, busy: agents.some((a) => a.running), onHover: peekAgents } : null} work={work} made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
       <PictureToolsContext.Provider value={pictureTools}><PictureViewer own acts={pictureActs} attachable={mayWrite && !workspace?.locked} onLeave={backToChat} made={madeAll} onEdit={edits?.edit} onUse={chatId && mayWrite ? usePicture : undefined} blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => { backToChat(); return send(text, files, context, true); } : undefined} /></PictureToolsContext.Provider>
       {soon && !notice && <div className="toast" role="status">{workspace.locks_by === "away" ? <>“{workspace.name}” locks in a minute, as nobody seems to be here. <button type="button" className="link" onClick={stay}>Stay</button></> : `“${workspace.name}” asks for its password again in a minute. What you typed is kept.`}</div>}

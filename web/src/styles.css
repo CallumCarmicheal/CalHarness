@@ -135,7 +135,7 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 .sidebar li.all-agents { margin-left: 16px; }
 .sidebar li.all-agents button { flex: 1; padding: calc(4px * var(--gap)) 9px; border: 0; background: none; color: var(--accent); font-size: var(--small); text-align: left; }
 .agents-button > span { position: absolute; top: 0; right: -1px; min-width: 16px; padding: 0 4px; border-radius: 99px; background: var(--hover); color: var(--text); font-size: 0.7rem; font-weight: 600; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
-.agents-button[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.agents-button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
 .sidebar li input { flex: 1; margin: 1px; padding: 3px 8px; }
 .chat-link { flex: 1; display: flex; align-items: center; gap: 7px; min-width: 0; padding: calc(5px * var(--gap)) 9px; border: 0; background: none; text-align: left; }
 .chat-link:hover:not(:disabled) { background: none; }
@@ -1334,7 +1334,6 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
   .topbar { padding-right: 88px; }
   .app .alerts { top: 5px; right: 46px; }
   .app .alerts-panel { right: -38px; }
-  .app .agents-drop { top: 48px; right: 10px; }
   .topbar h1 { margin-right: 0; }
   .stage > .monitor { margin-top: 0; }
   .monitor-head { padding-right: 72px; }
@@ -1489,9 +1488,15 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
 .agent-open { flex: 1; display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 9px 4px 9px 10px; border: 0; background: none; text-align: left; }
 .agent-open:hover:not(:disabled) { background: none; }
 .agent-open > :is(svg, .spinner, .running-dot) { flex: none; margin-top: 3px; }
-.agent-open > span:last-child { display: grid; gap: 2px; min-width: 0; }
+.agent-open > span:last-child { flex: 1; display: grid; gap: 2px; min-width: 0; }
 .agent-open b { font-weight: 500; overflow-wrap: anywhere; }
-.agent-result { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
+/* What it wrote, set off from what is said about it. */
+.agent-reply { display: grid; gap: 2px; min-width: 0; margin-top: 6px; padding: 6px 10px 7px; border-left: 2px solid var(--accent); border-radius: 0 calc(var(--radius) * 0.6) calc(var(--radius) * 0.6) 0; background: color-mix(in oklab, var(--accent) 8%, var(--bg)); }
+.agent-reply > i { color: var(--accent); font-size: 0.75rem; font-style: normal; font-weight: 600; }
+.agent-reply > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 6; color: var(--text); font-size: var(--small); overflow-wrap: anywhere; }
+.agents-drop .agent-reply > span { -webkit-line-clamp: 2; }
+.agents { display: grid; gap: 8px; }
+.agents-all { display: flex; align-items: center; justify-content: center; gap: 4px; border-color: transparent; background: none; color: var(--accent); }
 .copy-agents { display: flex; gap: 6px; padding: 8px 22px; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .copy-agents button { flex: none; display: flex; align-items: center; gap: 6px; max-width: 260px; padding: 4px 10px; font-size: var(--small); }
 .copy-agents button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1502,8 +1507,8 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
 .alerts > button > span { position: absolute; top: 1px; right: 0; min-width: 16px; padding: 0 4px; border-radius: 99px; background: var(--danger); color: var(--bg); font-size: 0.7rem; font-weight: 600; line-height: 16px; text-align: center; }
 .alerts-panel { position: absolute; top: calc(100% + 6px); right: 0; width: min(360px, calc(100vw - 20px)); max-height: min(480px, 70dvh); padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); box-shadow: 0 10px 32px rgb(0 0 0 / 0.35); overflow-y: auto; animation: float-in 0.15s ease-out; }
 .agents-drop { position: fixed; top: 50px; right: 52px; z-index: 6; width: min(400px, calc(100vw - 20px)); max-height: min(560px, 78dvh); }
-.agents-drop .agents { display: grid; gap: 8px; }
 .agents-drop .agents li button { width: auto; }
+.agents-drop .agents li .task-tools { display: flex; }
 .agents-drop .agents .agent-open { flex: 1; padding: 9px 4px 9px 10px; }
 .alerts-panel h2 { margin: 0 0 8px; font-size: 0.95rem; font-weight: 600; }
 .alerts-panel p { margin: 0; }

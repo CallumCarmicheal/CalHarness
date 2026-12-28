@@ -11,6 +11,8 @@ export const VIEWS = {
   library: { title: "Library", icon: "library" },
   made: { title: "Generated", icon: "picture" },
   tasks: { title: "Tasks", icon: "tasks" },
+  /** Its button stands first, and only in a chat that has some. */
+  agents: { title: "Sub-agents", icon: "robot" },
   appearance: { title: "Appearance", icon: "palette" },
   queue: { title: "Queue", icon: "queue" },
   aside: { title: "On the side", icon: "aside" },
@@ -53,7 +55,7 @@ export function Inspector({ view, motion, onClose, onPopOut, children }: { view:
 
 export function Rail({ agents, rewriting, view, visual, monitor, queued, aside, notes, made, work, onView, onVisual, onSettings, onMonitor, onPalette }: {
   view: View | "visual" | null; visual: boolean; onView: (view: View | null) => void; onVisual: () => void; onSettings: () => void;
-  /** The sub-agents of this chat, if it has any. Their list drops down beside the button. */ agents: { count: number; busy: boolean; open: boolean; onToggle: () => void } | null;
+  /** The sub-agents of this chat, if it has any. The last ones are shown while the mouse is over the button. */ agents: { count: number; busy: boolean; onHover: (over: boolean) => void } | null;
   /** There are notes, or they are being written. */ notes: "none" | "there" | "writing";
   /** A plugin makes things, and is at it in this chat. */ made: "none" | "there" | "working";
   /** What goes on in the background. */ work: { working: number; failed: number };
@@ -63,13 +65,13 @@ export function Rail({ agents, rewriting, view, visual, monitor, queued, aside, 
   /** The monitor page is open. */ monitor: boolean; onMonitor: () => void; onPalette: () => void;
 }) {
   const { admin } = useMe();
-  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue") && (id !== "aside" || aside) && (id !== "rewrite" || rewriting) && (id !== "made" || made !== "none" || view === "made"));
+  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && id !== "agents" && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue") && (id !== "aside" || aside) && (id !== "rewrite" || rewriting) && (id !== "made" || made !== "none" || view === "made"));
   // On a phone the strip would take width from the chat, so it is one button in the top bar.
   if (useMedia("(max-width: 720px)")) {
     return (
       <div className="rail-menu">
         <Menu icon="panel" size={18} label="Views and settings" items={[
-          ...(agents ? [{ label: `Sub-agents (${agents.count})`, icon: "robot" as const, onSelect: agents.onToggle }] : []),
+          ...(agents ? [{ label: `Sub-agents (${agents.count})`, icon: "robot" as const, onSelect: () => onView(!monitor && view === "agents" ? null : "agents") }] : []),
           ...(visual ? [{ label: "Visual reply", icon: "panel" as const, onSelect: () => (view === "visual" ? onView(null) : onVisual()) }] : []),
           ...views.map((id) => ({ label: id === "queue" ? `Queue (${queued})` : VIEWS[id].title, icon: VIEWS[id].icon, onSelect: () => onView(!monitor && view === id ? null : id) })),
           "line",
@@ -82,7 +84,8 @@ export function Rail({ agents, rewriting, view, visual, monitor, queued, aside, 
   }
   return (
     <div className="rail" role="toolbar" aria-label="Right sidebar" aria-orientation="vertical">
-      {agents && <button type="button" className={`icon-button agents-button ${agents.busy ? "at-work" : ""}`} aria-label={`Sub-agents (${agents.count})`} title={agents.busy ? "Sub-agents: at work" : "Sub-agents"} aria-expanded={agents.open} onClick={agents.onToggle}><Icon name="robot" size={18} /><span aria-hidden="true">{agents.count > 99 ? "99+" : agents.count}</span></button>}
+      {agents && <button type="button" className={`icon-button agents-button ${agents.busy ? "at-work" : ""}`} aria-label={`Sub-agents (${agents.count})`} aria-pressed={!monitor && view === "agents"}
+        onPointerEnter={(e) => { if (e.pointerType === "mouse") agents.onHover(true); }} onPointerLeave={() => agents.onHover(false)} onClick={() => onView(!monitor && view === "agents" ? null : "agents")}><Icon name="robot" size={18} /><span aria-hidden="true">{agents.count > 99 ? "99+" : agents.count}</span></button>}
       {visual && <IconButton icon="panel" size={18} label="Visual reply" aria-pressed={view === "visual"} onClick={() => (view === "visual" ? onView(null) : onVisual())} />}
       {views.map((id) => (
         <IconButton key={id} icon={VIEWS[id].icon} size={18} label={VIEWS[id].title} title={id === "tasks" ? (work.failed ? `Tasks: ${work.failed} did not work` : work.working ? "Tasks: at work" : "Tasks") : undefined} data-failed={id === "tasks" && work.failed > 0 || undefined} className={(id === "notes" && notes === "writing") || (id === "made" && made === "working") || (id === "tasks" && work.working > 0) ? "at-work" : ""} aria-pressed={!monitor && view === id} onClick={() => onView(view === id ? null : id)} />
