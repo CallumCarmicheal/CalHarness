@@ -258,6 +258,12 @@ class Around(Placing):
                 out += [Command(f"place {r[1]['id']}", "Folders", one_line(r[1]["name"], 100), lambda r=r: self.show_place(w, r[1]), hint="Mount" if "path" in r[1] else "Folder", quiet=True) for r in rows]
             if w["level"] == "own" and self.me.get("computer"):
                 out.append(Command("mount", group, "Add a mount…", lambda: self.add_mount(w), hint="A folder the model can work in", words="files computer directory", quiet=True, slash=["mount"]))
+        steps = [*self.step_commands("chat"), *self.step_commands("workspace")]
+        if len(steps) == 1:
+            steps[0].keys = o.key("steps")
+        elif steps:
+            out.append(Command("steps", group, "Pages of plugins", self.open_steps, keys=o.key("steps"), words="forge saved sets"))
+        out += steps
         for _, name, about, fields in SECTIONS:
             if name != "Tools" and (self.me.get("admin") or not fields or any(f[4].get("only") != "admin" for f in fields)):
                 out.append(Command(f"section {name}", "Settings", name, lambda name=name: self.show_section(name), words=clean(about) + " " + " ".join(f[1] for f in fields), quiet=True))

@@ -1202,6 +1202,7 @@ class Paging(Acting):
             Command("pin", "", "Unpin" if c["pinned"] else "Pin", lambda: self.do("PATCH", f"/chats/{id}", {"pinned": not c["pinned"]}), keys="P"),
             Command("move", "", "Move to…", lambda: self.move_chat(c), keys="V"),
             Command("share", "", "Share…", lambda: self.share_chat(c), keys="S", off="" if (c.get("level") or "own") == "own" else "Only its owner can share it."),
+            *(self.step_commands("chat", group="") if id == self.chat_id else []),
             Command("browser", "", "Open in the browser", lambda: self.open_url(f"{self.client.address}/#/chat/{id}"), keys="B"),
             Command("delete", "", "Delete…", lambda: self.delete(c), keys="X"),
         ], at, c["title"]), lambda got: self.start(got) if got else None)

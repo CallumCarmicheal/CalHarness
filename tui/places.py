@@ -10,11 +10,11 @@ from urllib.parse import quote
 from textual.geometry import Offset
 
 from .acting import counted
-from .cards import Carding
 from .chat import one_line
 from .client import Failed
 from .commands import Command
 from .forms import Form
+from .steps import Stepping
 from .windows import Choices, Choose, Line, Menu, Palette
 
 LEVELS = ["read", "interact", "full", "own"]
@@ -213,6 +213,7 @@ class WorkspacePage(Form):
         def give(change: dict[str, Any]) -> Any:
             return app.placed("PATCH", path, {"defaults": {**usual, **change}})
 
+        out += [{"kind": "link", "name": c.id, "label": c.title, "value": c.hint, "hint": "A page of this plugin", "run": c.run} for c in app.step_commands("workspace")] if app.workspace_id == self.place else []
         out.append(app.model_field("model", "Default model", usual.get("model") or "", "As in general", lambda v: give({"model": v}), off=no, hint="For the chats of this workspace that set nothing themselves."))
         for p in app.plugins:
             for s in p["settings"] if p.get("enabled") else []:
@@ -314,7 +315,7 @@ class Browse(Form):
         return out
 
 
-class Placing(Carding):
+class Placing(Stepping):
     """The part of Terminal that knows where chats are."""
 
     def _begin_places(self: Any) -> None:

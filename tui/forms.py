@@ -81,6 +81,7 @@ class Row(Static):
     def __init__(self, item: tuple[str, dict[str, Any]]):
         super().__init__(classes="card-row")
         self.item = item
+        self.n = 0  # Which one it is on the page.
 
     @property
     def usable(self) -> bool:
@@ -202,8 +203,8 @@ class Form(Page):
                 rows += new
             if gone := rows[len(items):]:
                 await body.remove_children(gone)
-            for row, item in zip(rows, items):
-                row.item = item
+            for n, (row, item) in enumerate(zip(rows, items)):
+                row.item, row.n = item, n
             self.measure(items)
             await self.drawn()
             if not self.chosen_row() and not self.chosen_picture():
@@ -229,12 +230,12 @@ class Form(Page):
     def chosen_picture(self) -> Shown | None:
         return next((s for s in self.all if ("picture", s.url or s.extra) == self.at), None)
 
-    def paint(self, row: Row, n: int | None = None) -> None:
+    def paint(self, row: Row) -> None:
         kind, what = row.item
         width = max(12, row.content_size.width or self.size.width - 6)
         on = self.name_of(row.item) == self.at and row.usable
         row.set_class(on, "chosen")
-        row.set_class((list(self.query(Row)).index(row) if n is None else n) in self.beginning, "leads")
+        row.set_class(row.n in self.beginning, "leads")
         row.update(self.button(what, width) if kind == "action" else self.link(what, width) if kind == "link" else self.field(what, width, on) if kind == "field" else self.element(what, width))
 
     def button(self, a: dict[str, Any], width: int) -> Content:
@@ -340,8 +341,8 @@ class Form(Page):
         return what.get("off") or what.get("hint") or "", words
 
     def say(self) -> None:
-        for n, row in enumerate(self.query(Row)):
-            self.paint(row, n)
+        for row in self.query(Row):
+            self.paint(row)
         self.say_hint()
 
     def say_hint(self) -> None:

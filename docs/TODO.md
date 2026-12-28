@@ -569,10 +569,10 @@ Four suggestions of what to do next, made from the user's recent chats while not
 
 Worked on in `.claude/worktrees/tui`, branch `tui`. What is there, the choices and every feature of the page with its place in the terminal: TUI.md. Steps 1 to 3, "Talk", "Work" and "Around it", are built, and pictures, the Library, generated images and cards of plugins. Everything there works by keyboard alone and also by mouse.
 - [ ] Left of step 3: own texts of plugins and servers.
+- [ ] For `main`: on Python 3.12, a link to a chat and its HTML and PDF export answer 500 (`Links.copy` in `server/links.py`: the `id` of the line for `agents` hides the function `id` below it). Told on 28 Dec 2026. Two tests of `test_tui_around.py` fail there until then.
 - [ ] Step 4, "To see": how far a picture in the making is (in the chat, with its preview), monitor, admin center.
 - [ ] Drafts of the page in every workspace, not only in those with a password (`guard` in `Composer.tsx`), so that they are the same in both.
 - [ ] Visual replies (OpenUI) as real controls of the terminal: TUI-OPENUI.md. The reader first.
-- [ ] Pages of plugins, such as Forge's saved sets: TUI-PLUGINS.md. The server side and Forge are for `main`, drawing them for `tui`.
 - [ ] A test that compares the commands of the page with those of the terminal, so that a new one is not forgotten here.
 - [ ] Tries by hand: pictures in kitty or Ghostty, SSH, a real model.
 - [ ] Much later: the same terminal app in a tab of the browser, see the end of TUI.md.

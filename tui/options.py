@@ -77,6 +77,7 @@ KEYS: dict[str, tuple[list[str], str]] = {
     "library": (["ctrl+x k"], "Library"),
     "made": (["ctrl+x v"], "Generated images"),
     "cards": (["ctrl+x f"], "Cards of plugins, such as Forge's"),
+    "steps": (["ctrl+x z"], "Pages of plugins, such as Forge's saved sets"),
     "settings": (["ctrl+x s"], "Settings"),
     "tools": (["ctrl+x w"], "Tools and tool servers"),
     "agents": (["ctrl+x h"], "Sub-agents of this chat"),

@@ -725,7 +725,7 @@ class Terminal(Around):
         done: dict[str, Callable[[], Any]] = {
             "palette": lambda: self.palette(), "commands": lambda: self.palette(">"), "find_chat": lambda: self.palette("@"), "quit": lambda: self.exit(0), "new": lambda: self.open_new(),
             "chats": self.toggle_side, "next_chat": lambda: self.beside(1), "previous_chat": lambda: self.beside(-1), "retry": lambda: self.run_command("regenerate"), "model": lambda: self.run_command("model"),
-            "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look, "message": self.choose, "files": self.change_files, "pictures": self.show_pictures, "library": self.open_library, "made": self.open_made, "cards": self.open_cards, "menu": self.open_menu,
+            "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look, "message": self.choose, "files": self.change_files, "pictures": self.show_pictures, "library": self.open_library, "made": self.open_made, "cards": self.open_cards, "steps": self.open_steps, "menu": self.open_menu,
             "settings": self.open_settings, "tools": lambda: self.run_command("tools"), "tasks": self.open_tasks, "agents": self.open_agents,
             "paste_picture": self.paste_picture, "plan": self.fold_around, "changes": self.changed_files, "context": lambda: self.run_command("context"),
             "page_up": lambda: log.page(-1), "page_down": lambda: log.page(1), "top": lambda: (log.release_anchor(), log.scroll_home(animate=False)), "bottom": lambda: (log.scroll_end(animate=False), log.anchor()),
