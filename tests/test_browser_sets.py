@@ -293,6 +293,71 @@ def test_going_on_from_one_and_finishing_it(page, client, forge_on, forge):  # n
     page.screenshot(path=SHOTS / "forge-finish-phone.png")
 
 
+def test_saved_sets_and_every_combination(page, client, forge_on, forge):  # noqa: F811
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    forge.app.state.requests.clear()
+    fresh(page)
+    say(page, BLOCK.replace("<set>{\"title\": \"Fails\", \"add\": \"refuse\"}</set>", '<set>{"title": "Green truck", "replace": {"blue racing car": "green truck"}}</set>\n<set>{"title": "Snow", "add": "deep snow"}</set>'))
+    card = page.get_by_role("region", name="Various vehicles", exact=True)
+    tabs = card.get_by_role("group", name="Sets of Various vehicles")
+    more, item = tabs.get_by_role("button", name="More for sets"), lambda name: page.get_by_role("menuitem", name=name)
+    # The vehicles with the times: those that change the same words are one list.
+    tabs.get_by_role("button", name="Red bike", exact=True).click()
+    more.click()
+    page.screenshot(path=SHOTS / "forge-sets-more.png")
+    item("Combine sets").click()
+    panel = card.get_by_role("group", name="Combine sets")
+    first, second = panel.get_by_role("group", name="Each of", exact=True), panel.get_by_role("group", name="with each of")
+    expect(first.get_by_role("button", pressed=True)).to_have_text(["Red bike", "Green truck"])
+    expect(second.get_by_role("button", pressed=True)).to_have_text(["At night", "Snow"])
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-combine.png")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.emulate_media(color_scheme="dark")
+    panel.scroll_into_view_if_needed()
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "forge-combine-phone.png")
+    page.emulate_media(color_scheme="light")
+    page.set_viewport_size({"width": 1600, "height": 900})
+    panel.get_by_role("button", name="Add 4 sets").click()
+    expect(tabs.get_by_role("button", pressed=True)).to_have_text("Red bike + At night")
+    # What went into them is no longer made alone, so only these and the prompt as it is.
+    card.get_by_role("button", name="Generate 5 of 9").click()
+    expect(card.locator(".forge-side img[alt^=Made]")).to_have_count(5, timeout=9000)
+    prompts = [r["prompt"] for r in forge.app.state.requests]
+    assert sorted(("red bike" in p, "green truck" in p, "night" in p, "deep snow" in p) for p in prompts) == sorted([(False,) * 4, (True, False, True, False), (True, False, False, True), (False, True, True, False), (False, True, False, True)])
+    # Some are saved, and used with another prompt, which gets sets by hand.
+    for name in ("As it is", "Red bike + At night", "Red bike + Snow", "Green truck + At night", "Green truck + Snow"):
+        tabs.get_by_label(f"Make {name} too", exact=True).uncheck()
+    for name in ("At night", "Snow"):
+        tabs.get_by_label(f"Make {name} too", exact=True).check()
+    more.click()
+    item("Save these sets").click()
+    card.get_by_label("Name of these sets").fill("Weathers")
+    page.screenshot(path=SHOTS / "forge-sets-keep.png")
+    page.keyboard.press("Enter")
+    expect(card.get_by_label("Name of these sets")).to_have_count(0)
+    [kept] = client.call("GET", "/api/plugins")["plugins"][[p["id"] for p in client.call("GET", "/api/plugins")["plugins"]].index("forge")]["values"]["saved_sets"]
+    assert kept["name"] == "Weathers" and [json.loads(line)["title"] for line in kept["sets"].splitlines()] == ["At night", "Snow"]
+    say(page, "another\n```forgeui\n<title>Fox</title>\n<positive>\na red fox, early morning\n</positive>\n```")
+    fox = page.get_by_role("region", name="Fox", exact=True)
+    fox.get_by_label("Hires for Fox").select_option("off")
+    fox.get_by_role("button", name="Generate", exact=True).click()
+    expect(fox.locator("img[alt^=Made]")).to_have_count(1, timeout=9000)
+    fox.get_by_role("button", name="Several pictures from this prompt").click()
+    expect(fox.locator("img[alt^=Made]")).to_have_count(1)  # What was made before stays in the card.
+    tabs = fox.get_by_role("group", name="Sets of Fox")
+    expect(tabs.get_by_role("button", name="Back to one prompt")).to_be_visible()
+    tabs.get_by_role("button", name="More for sets").click()
+    item("Weathers").click()
+    expect(tabs.get_by_role("button", pressed=True)).to_have_text("At night")
+    expect(fox.get_by_text("does not stand in the prompt")).to_be_visible()  # Only the hour is in this prompt.
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-sets-used.png")
+    page.reload()
+    expect(fox.get_by_role("button", name="Generate all 3")).to_be_visible()
+
+
 def test_all_blocks_are_folded_from_the_palette(page, client, forge_on, forge):  # noqa: F811
     client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
     fresh(page)
@@ -407,6 +472,30 @@ Change the fur to deep red. Keep everything else as it is.
     card.scroll_into_view_if_needed()
     page.screenshot(path=SHOTS / "forge-edit-sets-phone.png")
     assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_one_edit_becomes_several(page, client, forge_on, forge):  # noqa: F811
+    kept = {"id": "s1", "name": "Colours", "for": "Edits", "sets": '{"title": "Blue", "instruction": "Make the fur blue."}\n{"title": "Pink", "instruction": "Make the fur pink."}'}
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": [*PRESETS, KLEIN], "saved_sets": [kept]}})
+    fresh(page)
+    say(page, "one\n```forgeui\n<id>fox</id>\n<title>Fox</title>\n<positive>\na fox in snow\n</positive>\n```")
+    page.get_by_role("region", name="Fox", exact=True).get_by_role("button", name="Generate", exact=True).click()
+    expect(page.locator("img[alt^=Made]")).to_have_count(1, timeout=9000)
+    forge.app.state.requests.clear()
+    say(page, "now\n```forgeedit\n<title>Coat</title>\n<picture>#forge:fox-1.1</picture>\n<edit>\nPut snow on it.\n</edit>\n```")
+    card = page.get_by_role("region", name="Coat", exact=True)
+    card.get_by_label("Seed for Coat").fill("77")
+    card.get_by_role("button", name="Several edits of this picture").click()
+    tabs = card.get_by_role("group", name="Sets of Coat")
+    tabs.get_by_role("button", name="More for sets").click()
+    page.get_by_role("menuitem", name="Colours").click()
+    expect(card.get_by_label("Instruction for Coat, Blue")).to_have_value("Make the fur blue.")
+    expect(card.get_by_role("button", name="Edit all 3")).to_be_enabled()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-edit-grown.png")
+    card.get_by_role("button", name="Edit all 3").click()
+    expect(card.locator(".forge-side img[alt^=Made]")).to_have_count(3, timeout=9000)
+    assert sorted(r["prompt"].splitlines()[0] for r in forge.app.state.requests) == ["Make the fur blue.", "Make the fur pink.", "Put snow on it."] and {r["seed"] for r in forge.app.state.requests} == {77}
 
 
 def test_the_model_edits_with_sets(page, client, forge_on, forge):  # noqa: F811

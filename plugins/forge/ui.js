@@ -110,6 +110,20 @@ export function editsOf(main, sets) {
   return runsOf(main, sets.map((s) => ({ ...s, title: s.title || named(s) }))).map((r, n) => ({ ...r, pictures: sets[n].pictures ?? main.pictures ?? [] }));
 }
 
+/** Two sets in one, such as a red bike and at night. Null when that makes no sense: both change the same words, or both have a whole prompt. Two instructions follow each other. */
+export function combined(one, other, edit = false) {
+  if (Object.keys(one.replace ?? {}).some((old) => other.replace?.[old] !== undefined) || (!edit && one.positive && other.positive)) return null;
+  const out = { ...one, ...other, title: `${(one.title ?? "").slice(0, 28)} + ${(other.title ?? "").slice(0, 28)}` }, both = (key, join) => { if (one[key] && other[key]) out[key] = join(one[key], other[key]); };
+  if (one.replace && other.replace) out.replace = { ...one.replace, ...other.replace };
+  both("add", tidyJoin);
+  both("negative", tidyJoin);
+  both("positive", (a, b) => (a === b ? a : `${a}\n${b}`));
+  return out;
+}
+
+/** What a set changes, without its name. */
+export const says = (set) => Object.keys(set).some((key) => key !== "title" && set[key] !== undefined && set[key] !== "");
+
 const tagsIn = (text) => [...text.matchAll(/#?([a-z][\w-]*:[\p{L}\p{N}][\p{L}\p{N}_-]*(?:\.\d+)?)/giu)].map((m) => m[1].toLowerCase());
 
 /** What stands in a forgeedit block: which pictures, the first is the one to change, and what to change. */
@@ -499,7 +513,8 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     : h("button", { key: a.id, type: "button", className: a === actions[0] ? "primary" : "", title: a.hint, disabled: off, onClick: () => void go(a.id) }, a.label)));
 
   /** Changes a picture that is there, by an instruction. The size comes from the picture. */
-  function Edit({ props, within }) {
+  function Edit({ props, within, onGrow }) {
+    const now = useRef({});
     const title = props.title || "Edit", written = props.text ?? "", block = useBlock("forge");
     const [own, setOwn] = useSaved(`${title}: instruction`, null), text = own ?? written;
     const [shut, setFolded] = useFolded("forge", title), folded = !within && shut; // Inside a card with sets, that one folds.
@@ -538,7 +553,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       setSent(false);
     };
     // Another shape is only known once the picture is there to be measured.
-    within?.tell({ go, preset: pick, ready: !lacks && (!!real || (!props.size && size_ === "asked")), text, tags: found.map((p) => p.one?.tag ?? p.tag),
+    (within?.tell ?? ((t) => { now.current = t; }))({ go, preset: pick, ready: !lacks && (!!real || (!props.size && size_ === "asked")), text, tags: found.map((p) => p.one?.tag ?? p.tag),
       picked: { ...(saved && preset ? { preset: preset.name } : {}), ...(size_ === "asked" ? {} : { size: listed ? `${listed.width}x${listed.height}` : "" }), ...(picked === "asked" ? {} : { quality: picked === `auto:${SOURCE}` ? SOURCE : picked }), ...(seed === (props.seed ?? "") || seed === "" ? {} : { seed: Number(seed) }) } });
     const others = adding ? block.pictures().filter((p) => !found.some((f) => f.one?.tag === p.tag)) : [];
     const bring = async (files) => {
@@ -559,6 +574,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       h("header", null, within ? h("h4", null, within.title) : h(IconButton, { icon: folded ? "right" : "down", size: 15, label: `${folded ? "Unfold" : "Fold"} ${title}`, "aria-expanded": !folded, onClick: () => setFolded(!folded) }),
         !within && h("h4", { className: "forge-fold", onClick: () => setFolded(!folded) }, title, title !== "Edit" && h("small", null, "Edit")),
         !folded && ((own !== null && own !== written && written) || (ownTags && props.pictures?.length && ownTags.join() !== props.pictures.join())) && h(IconButton, { icon: "undo", size: 15, label: "Undo my changes", onClick: () => { setOwn(null); setOwnTags(null); } }),
+        !folded && onGrow && !block.live && found.length > 0 && h(IconButton, { icon: "plus", size: 15, label: "Several edits of this picture\nEach with an instruction, a size or a preset of its own", "aria-label": "Several edits of this picture", onClick: () => onGrow({ text, pictures: now.current.tags, ...now.current.picked }) }),
         within?.remove && h(IconButton, { icon: "trash", size: 15, label: "Take this set out", onClick: within.remove }),
         h(CopyButton, { label: "Copy the instruction", text: () => text })),
       within?.missing.length > 0 && h("p", { className: "hint", role: "status" }, `${within.missing.map((m) => `“${m.slice(0, 80)}”`).join(" and ")} ${within.missing.length > 1 ? "do" : "does"} not stand in the instruction, so nothing was changed for it.`),
@@ -606,7 +622,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
   }
 
   /** The presets, the buttons that start Forge, and what came of it. */
-  function Start({ id, text, negative, type, title, edited, folded, wanted, firstSeed, asked, askedQuality, firstCount, within }) {
+  function Start({ id, text, negative, type, title, edited, folded, wanted, firstSeed, asked, askedQuality, firstCount, within, tell }) {
     const block = useBlock("forge");
     const presets = block.settings.presets ?? [];
     const [saved, setSaved] = useSaved(`${title}: preset`, null);
@@ -648,7 +664,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       await block.run(action, { text, title, source: title, data: { ...(together.press ? { press: together.press } : {}), ...(together.seed !== undefined && preset?.seed === undefined ? { seed: together.seed } : {}), ...(id ? { id } : {}), negative, type: type ?? "append", edited, preset: pick, ...(seed === "" ? {} : { seed: Number(seed) }), ...(count === "" ? {} : { count: Number(count) }), ...(batch === "" ? {} : { batch: Number(batch) }), ...varies, ...(over.width ? { width, height } : {}), ...("hires" in over ? { hires: hires === "own" ? ownHires(typedHires) : hires } : {}) } });
       setSent(false);
     };
-    within?.tell({ go, preset: pick, ready: !!text.trim(), text, edited, negative,
+    (within?.tell ?? tell)?.({ go, preset: pick, ready: !!text.trim(), text, edited, negative,
       // What was chosen by hand here, in the words of a set.
       picked: { ...(saved && preset?.name ? { preset: preset.name } : {}), ...(size === "asked" ? {} : { size: size === "" ? "preset" : start.join("x") }), ...(quality === "asked" ? {} : { quality: quality || "preset" }), ...(seed === (firstSeed ?? "") || seed === "" ? {} : { seed: Number(seed) }) } });
     const made = !within && h(Made, { key: "made", plugin: "forge", source: title, folded });
@@ -702,7 +718,8 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       made);
   }
 
-  function Prompt({ props, within }) {
+  function Prompt({ props, within, onGrow }) {
+    const now = useRef({});
     const title = props.title || "Image prompt", written = props.positive ?? "", wroteNegative = props.negative ?? "";
     const block = useBlock("forge"), id = idOf(props);
     const [own, setOwn] = useSaved(`${title}: prompt`, null);
@@ -744,6 +761,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         !folded && edited && h(IconButton, { icon: "undo", size: 15, label: "Undo my changes", onClick: () => { setOwn(null); setOwnNegative(null); setOwnType(null); setPicked(null); } }),
         !folded && before && !writing && h(IconButton, { icon: "layers", size: 15, label: showOld ? "Hide what changed" : "Show what changed", "aria-pressed": showOld, onClick: () => setShowOld(!showOld) }),
         !folded && h(IconButton, { icon: writing ? "check" : "edit", size: 15, label: writing ? "Done" : "Edit the text", onClick: () => { setWriting(!writing); setPicked(null); } }),
+        !folded && onGrow && !block.live && text.trim() && h(IconButton, { icon: "plus", size: 15, label: "Several pictures from this prompt\nEach differs in a few words, a size or a preset", "aria-label": "Several pictures from this prompt", onClick: () => onGrow({ positive: text, negative, type, ...now.current.picked }) }),
         within?.remove && h(IconButton, { icon: "trash", size: 15, label: "Take this set out", onClick: within.remove }),
         h(CopyButton, { label: "Copy the prompt", text: () => text })),
       within?.missing.length > 0 && h("p", { className: "hint", role: "status" }, `${within.missing.map((m) => `“${m.slice(0, 80)}”`).join(" and ")} ${within.missing.length > 1 ? "do" : "does"} not stand in the prompt, so nothing was changed for it.`),
@@ -770,7 +788,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         h("span", { className: "forge-wish" },
           h("input", { ref: input, value: wish, "aria-label": `What to change in ${title}`, placeholder: wishes.length ? "And…" : "Change something…", disabled: block.live, onChange: (e) => setWish(e.target.value) }),
           (wishes.length > 0 || wish.trim()) && h(IconButton, { type: "submit", icon: "send", size: 15, label: "Ask" }))),
-      h(Start, { id, text, negative, type, title, edited, folded, wanted: props.preset, firstSeed: props.seed, asked: props.size, askedQuality: props.quality, firstCount: props.count, within }));
+      h(Start, { id, text, negative, type, title, edited, folded, wanted: props.preset, firstSeed: props.seed, asked: props.size, askedQuality: props.quality, firstCount: props.count, within, tell: (t) => { now.current = t; } }));
   }
 
   const chanceSeed = () => Math.floor(Math.random() * 4294967294);
@@ -803,12 +821,43 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       problem && h("p", { className: "hint failed", role: "alert" }, problem));
   }
 
+  /** Every one of some sets with every one of others. */
+  function Combine({ all, open, edit, onSets, onClose }) {
+    // Those that change the same words as the open one are probably one list, and the rest the other.
+    const [side, setSide] = useState(() => Object.fromEntries(all.map(({ title, set }) => [title, title === open.title || combined(open, set, edit) === null ? 1 : 2])));
+    const of = (n) => all.filter((s) => side[s.title] === n).map((s) => s.set), pairs = of(1).flatMap((a) => of(2).map((b) => combined(a, b, edit))), made = pairs.filter(Boolean).slice(0, 24);
+    const row = (n, label) => h("div", { className: "forge-option", role: "group", "aria-label": label }, h("span", null, label),
+      h("div", null, all.map(({ title }) => h("button", { key: title, type: "button", className: "forge-chip", "aria-pressed": side[title] === n, onClick: () => setSide({ ...side, [title]: side[title] === n ? 0 : n }) }, title))));
+    return h("div", { className: "forge-ask forge-combine", role: "group", "aria-label": "Combine sets", onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } } },
+      row(1, "Each of"), row(2, "with each of"),
+      pairs.length > made.length && h("p", { className: "hint", role: "status" }, pairs.some((p) => !p) ? `${pairs.filter((p) => !p).length} left out, as both sets change the same words${edit ? "" : " or have a whole prompt"}.` : "At most 24 at once."),
+      h("footer", null, h("button", { type: "button", className: "link", onClick: onClose }, "Cancel"), h("button", { type: "button", disabled: !made.length, onClick: () => onSets(made, all.filter((s) => side[s.title]).map((s) => s.title)) }, made.length === 1 ? "Add 1 set" : `Add ${made.length} sets`)));
+  }
+
+  /** A name for sets that are kept in the settings. */
+  function Keep({ block, sets, left, saved, edit, onClose }) {
+    const [name, setName] = useState(""), [problem, setProblem] = useState(""), field = useRef(null), kind = edit ? "Edits" : "Prompts";
+    const there = saved.find((s) => s.name === name.trim() && s.for === kind);
+    useEffect(() => field.current?.focus({ preventScroll: true }), []);
+    const go = () => {
+      if (!name.trim() || !sets.length) return;
+      const one = { id: there?.id ?? `s${Date.now().toString(36)}`, name: name.trim(), for: kind, sets: sets.map((s) => JSON.stringify(s)).join("\n") };
+      block.save({ saved_sets: there ? saved.map((s) => (s === there ? one : s)) : [...saved, one] }).then(() => { block.notify(`Saved as “${one.name}”.`); onClose(); }, (e) => setProblem(e.message));
+    };
+    return h("form", { className: "forge-ask", onSubmit: (e) => { e.preventDefault(); go(); }, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } } },
+      h("span", { className: "forge-wish" },
+        h("input", { ref: field, value: name, maxLength: 60, "aria-label": "Name of these sets", placeholder: `A name for ${sets.length === 1 ? "this set" : `these ${sets.length} sets`}, such as: Weathers`, onChange: (e) => setName(e.target.value) }),
+        h(IconButton, { type: "submit", icon: "save", size: 15, label: there ? "Replace the saved ones" : "Save", disabled: !name.trim() || !sets.length })),
+      (there || left > 0) && h("p", { className: "hint", role: "status" }, [there && `This replaces “${there.name}”.`, left > 0 && `${left} left out, as ${left === 1 ? "it has a whole prompt" : "they have whole prompts"} of ${left === 1 ? "its" : "their"} own.`].filter(Boolean).join(" ")),
+      problem && h("p", { className: "hint failed", role: "alert" }, problem));
+  }
+
   /** One prompt, or with `edit` one instruction, with its sets: a tab for each, buttons that start them together, and the pictures side by side. */
-  function Sets({ props, sets, edit = false }) {
+  function Sets({ props, sets, edit = false, onBack }) {
     const [readOne, runsFor, verb] = edit ? [readEdit, editsOf, "Edit"] : [readSet, runsOf, "Generate"];
     const title = props.title || (edit ? "Edit" : "Image prompt"), block = useBlock("forge"), id = idOf(props);
     const [folded, setFolded] = useFolded("forge", title, () => every.map((r) => r.source)), [open, setOpen] = useSaved(`${title}: open`, ""), [off, setOff] = useSaved(`${title}: left out`, []), [added, setAdded] = useSaved(`${title}: added`, []), [gone, setGone] = useSaved(`${title}: taken out`, []);
-    const menu = useMenu(), tabs = useRef(null), newest = useRef([]), [smart, setSmart] = useState(false);
+    const menu = useMenu(), tabs = useRef(null), newest = useRef([]), [tool, setTool] = useState(""); // Which line is open below the tabs.
     newest.current = added; // A new one can come much later, see Smart.
     const [sent, setSent] = useState(false), told = useRef({});
     const read = [...sets.map(readOne), ...added].filter(Boolean), unread = block.live ? 0 : sets.length + added.length - read.length;
@@ -847,9 +896,25 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     };
     const onTab = (r) => [
       { label: "Another one, starting from this", icon: "plus", onSelect: () => copy(r) },
-      { label: "Say what should be different…", icon: "bulb", onSelect: () => { setOpen(r.title); setSmart(true); } },
+      { label: "Say what should be different…", icon: "bulb", onSelect: () => { setOpen(r.title); setTool("smart"); } },
       { label: "Make only this one", icon: "check", disabled: ticked.length === 1 && ticked[0] === r, onSelect: () => setOff(runs.filter((o) => o !== r).map((o) => o.title)) },
       "line", { label: "Take it out", icon: "trash", danger: true, disabled: runs.length < 2, onSelect: () => takeOut(r) }];
+    const asSets = () => runs.map((r) => {
+      const { pictures, ...set } = asIs(r), own = edit && pictures?.join() !== main.pictures.join() ? { pictures } : {};
+      return { title: r.title, set: JSON.parse(JSON.stringify({ ...set, ...own, title: r.title })) };
+    }).filter((s) => says(s.set));
+    /** To keep: without what belongs to this chat, and only what works with another prompt. */
+    const toKeep = () => {
+      const all = asSets().filter((s) => !off.includes(s.title));
+      if (edit) return { sets: all.map(({ title, set: { pictures, replace, add, positive, ...set } }) => { const text = told.current[title]?.text ?? positive; return { ...set, ...(text && text !== main.positive ? { instruction: text } : {}) }; }).filter(says), left: 0 };
+      const sets = all.map((s) => s.set).filter((s) => !s.positive);
+      return { sets, left: all.length - sets.length };
+    };
+    const kept = (block.settings.saved_sets ?? []).map((s) => ({ ...s, read: String(s.sets ?? "").split("\n").map(readOne).filter(Boolean) })).filter((s) => s.read.length && (s.for === "Edits") === edit);
+    const onMore = (e) => menu(e, [
+      ...(kept.length ? [{ heading: "Saved sets" }, ...kept.map((s) => ({ label: s.name, icon: "layers", detail: s.read.map((r) => r.title).filter(Boolean).join(", ").slice(0, 80), onSelect: () => append(s.read) })), "line"] : []),
+      { label: "Combine sets…", icon: "beside", disabled: asSets().length < 2, onSelect: () => setTool("combine") },
+      ...(block.save ? [{ label: "Save these sets…", icon: "save", disabled: !toKeep().sets.length, onSelect: () => setTool("keep") }] : [])], "More for sets");
     const actions = block.actions.filter((a) => (edit ? a.for === "ImageEdit" : !a.for)).map((a, n) => (n ? a : { ...a, label: ticked.length === runs.length ? `${verb} all ${runs.length}` : `${verb} ${ticked.length} of ${runs.length}` }));
     return h("section", { className: `forge-prompt forge-sets${edit ? " forge-edit" : ""}`, "aria-label": title, "data-card": title },
       h("header", null, h(IconButton, { icon: folded ? "right" : "down", size: 15, label: `${folded ? "Unfold" : "Fold"} ${title}`, "aria-expanded": !folded, onClick: () => setFolded(!folded) }),
@@ -864,8 +929,12 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
             setTimeout(() => tabs.current?.querySelector("[aria-pressed=true]")?.focus(), 50);
           } }, r.title))),
         !block.live && at && h(IconButton, { icon: "plus", size: 15, label: `Another set, starting from “${at.title}”`, "aria-label": "Add a set", onClick: () => copy(at) }),
-        !block.live && at && h("button", { type: "button", className: "forge-chip forge-smart", "aria-expanded": smart, title: `Say what should be different from “${at.title}”. The model writes the new one and puts it at the end`, onClick: () => setSmart(!smart) }, h(Icon, { name: "bulb", size: 13 }), "Smart")),
-      !folded && smart && at && !block.live && h(Smart, { block, at, edit, onClose: () => setSmart(false), onSets: (from, sets) => append(sets.map(({ positive, instruction, ...set }) => ({ ...from, ...set, ...(positive || instruction ? { positive: positive || instruction, replace: undefined, add: undefined } : {}) }))), asIs,
+        !block.live && at && h("button", { type: "button", className: "forge-chip forge-smart", "aria-expanded": tool === "smart", title: `Say what should be different from “${at.title}”. The model writes the new one and puts it at the end`, onClick: () => setTool(tool === "smart" ? "" : "smart") }, h(Icon, { name: "bulb", size: 13 }), "Smart"),
+        !block.live && at && h(IconButton, { icon: "more", size: 15, label: "Saved sets, and combining", "aria-label": "More for sets", onClick: onMore }),
+        !block.live && onBack && runs.length === 1 && runs[0].n === 0 && h(IconButton, { icon: "undo", size: 15, label: edit ? "Back to one edit" : "Back to one prompt", onClick: onBack })),
+      !folded && tool === "combine" && at && !block.live && h(Combine, { all: asSets(), open: asSets().find((s) => s.title === at.title)?.set ?? asSets()[0]?.set ?? {}, edit, onClose: () => setTool(""), onSets: (sets, parts) => { append(sets); setOff([...new Set([...off, ...parts])]); setTool(""); } }),
+      !folded && tool === "keep" && !block.live && h(Keep, { block, ...toKeep(), saved: block.settings.saved_sets ?? [], edit, onClose: () => setTool("") }),
+      !folded && tool === "smart" && at && !block.live && h(Smart, { block, at, edit, onClose: () => setTool(""), onSets: (from, sets) => append(sets.map(({ positive, instruction, ...set }) => ({ ...from, ...set, ...(positive || instruction ? { positive: positive || instruction, replace: undefined, add: undefined } : {}) }))), asIs,
         sets: () => runs.map((r) => { const now = told.current[r.title]; return { title: r.title, positive: now?.text ?? r.positive, negative: now?.negative ?? r.negative, size: r.size, quality: r.quality, preset: r.preset, seed: r.seed, count: r.count, ...(edit ? { pictures: now?.tags ?? r.pictures } : {}), ...now?.picked }; }) }),
       !folded && gone.length > 0 && h("p", { className: "hint forge-out" }, "Taken out:", gone.map((name) => h("button", { key: name, type: "button", className: "link", title: "Bring it back", "aria-label": `Bring back ${name}`, onClick: () => { setGone(gone.filter((g) => g !== name)); setOpen(name); } }, name, h(Icon, { name: "undo", size: 12 })))),
       unread > 0 && h("p", { className: "hint", role: "status" }, `${unread === 1 ? "One set" : `${unread} sets`} could not be read, so ${unread === 1 ? "it is" : "they are"} left out.`),
@@ -873,7 +942,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         within: { title: r.title, main: main.positive, missing: r.missing, hidden: folded || r !== at, tell: (t) => { told.current[r.title] = t; }, ...(runs.length < 2 || block.live ? {} : { remove: () => takeOut(r) }) } })),
       !folded && h("footer", { className: "forge-all" }, failed.length > 0 && failed.length < runs.length && h("button", { type: "button", className: "link", disabled: block.live || sent, onClick: () => void go(edit ? "edit" : "generate", failed) }, failed.length === 1 ? "Only the one that failed" : `Only the ${failed.length} that failed`),
         h(Go, { actions, off: block.live || sent || !ticked.length, go })),
-      h("div", { className: "forge-side" }, every.map((r) => h("div", { key: r.title, hidden: !block.results(r.source).length },
+      h("div", { className: "forge-side" }, block.results(title).length > 0 && h(Made, { key: "before", plugin: "forge", source: title, folded }), every.map((r) => h("div", { key: r.title, hidden: !block.results(r.source).length },
         runs.includes(r) ? h("button", { type: "button", className: "link", onClick: () => { setFolded(false); setOpen(r.title); } }, r.title) : h("small", { className: "hint" }, r.title), h(Made, { plugin: "forge", source: r.source, folded })))));
   }
 
@@ -883,7 +952,9 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     description: "One image prompt with buttons to change it and to make the image",
     component: function One({ props }) {
       const sets = (props.sets ?? []).filter((s) => typeof s === "string"), alone = sets.length === 1 && readSet(sets[0]);
-      return sets.length > 1 || (alone && Object.keys(alone).join() !== "count") ? h(Sets, { props, sets }) : h(Prompt, { props: alone ? { ...props, count: alone.count } : props });
+      const [grown, setGrown] = useSaved(`${props.title || "Image prompt"}: as sets`, null); // What the card was when sets were added by hand.
+      if (grown) return h(Sets, { props: { ...props, ...grown }, sets: ["{}"], onBack: () => setGrown(null) });
+      return sets.length > 1 || (alone && Object.keys(alone).join() !== "count") ? h(Sets, { props, sets }) : h(Prompt, { onGrow: setGrown, props: alone ? { ...props, count: alone.count } : props });
     },
   });
 
@@ -936,7 +1007,9 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
     description: "Changes a picture that is there by an instruction, with buttons to start it",
     component: function Change({ props }) {
       const sets = (props.sets ?? []).filter((s) => typeof s === "string"), alone = sets.length === 1 && readEdit(sets[0]);
-      return sets.length > 1 || (alone && Object.keys(alone).join() !== "count") ? h(Sets, { props, sets, edit: true }) : h(Edit, { props: alone ? { ...props, count: alone.count } : props });
+      const [grown, setGrown] = useSaved(`${props.title || "Edit"}: as sets`, null);
+      if (grown) return h(Sets, { props: { ...props, ...grown }, sets: ["{}"], edit: true, onBack: () => setGrown(null) });
+      return sets.length > 1 || (alone && Object.keys(alone).join() !== "count") ? h(Sets, { props, sets, edit: true }) : h(Edit, { onGrow: setGrown, props: alone ? { ...props, count: alone.count } : props });
     },
   });
 

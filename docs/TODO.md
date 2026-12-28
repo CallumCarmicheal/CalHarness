@@ -393,7 +393,8 @@ To build, in this order:
 - [x] Sets for `edit_image` and its card: instructions x pictures, each from its original (27 Dec 2026). Only tried with a fake Forge and a fake model. To try on the user's Qwen and Forge, ask before.
 - [x] Comparing two of the pictures side by side, large (27 Dec 2026).
 - [x] "Go on from this one", and "Finish this one" (drafts without hires fix, then with it, same seed and size), at every picture and in the large view (28 Dec 2026). A variation is kept when finishing, but a new card has no field for its second seed.
-- [ ] Saved sets, to use with another prompt. Crossing two lists at the card.
+- [x] Saved sets, to use with another prompt, and every combination of two lists, both under “…” at the tabs of a card. The plus at a card with one prompt or one edit gives it sets (28 Dec 2026).
+- [ ] A set cannot say a hires fix, a variation or a batch size of its own. They are picked in its tab, and are not taken along when a set is copied, saved or combined.
 
 **To try with the real Forge**, once the user says that it runs again (they closed it on 27 Dec 2026, so nothing live until then):
 - Edits by sets: "Make the car red, green and black, as three separate pictures", "Put snow on both of these".

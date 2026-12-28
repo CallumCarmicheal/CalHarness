@@ -4,6 +4,7 @@ import { z } from "zod/v4";
 import { api } from "./api";
 import { Results } from "./Extras";
 import { MenuContext } from "./ContextMenu";
+import { useMe } from "./Users";
 import { goOwnWay, useTold } from "./foldAll";
 import { Icon } from "./icons";
 import { withPlainStrings } from "./localImages";
@@ -38,11 +39,14 @@ function choicesOf(plugin: string) {
   return found;
 }
 
+/** A component has changed the settings of its plugin. */
+export const PLUGINS_CHANGED = "plugins-changed";
+
 /** Everything a component can do, for the plugin it belongs to. */
 function useBlock(plugin: string) {
   const block = React.useContext(BlockContext)!;
   const { all } = React.useContext(MadeContext);
-  const mine = block.plugins.find((p) => p.id === plugin);
+  const mine = block.plugins.find((p) => p.id === plugin), me = useMe();
   return {
     /** The reply is still being written, so buttons should wait. */ live: useIsStreaming() || block.live,
     settings: mine?.values ?? {},
@@ -63,6 +67,8 @@ function useBlock(plugin: string) {
     think: <T = unknown>(data: Record<string, unknown>, signal?: AbortSignal) => api<T>("POST", `/messages/${block.message.id}/think`, { plugin, data }, signal),
     /** Puts a text in the message box. */ compose: block.compose,
     notify: block.notify,
+    /** Changes settings of the plugin, for all chats. Missing for users who may not. */
+    save: me.admin ? (settings: Record<string, unknown>) => api("PATCH", `/plugins/${plugin}`, { settings }).then(() => { window.dispatchEvent(new Event(PLUGINS_CHANGED)); }) : undefined,
     /** The names `choices` in plugin.py gives, by the name of the list. Empty for users who may not see the settings, or when there are none. */
     choices: () => choicesOf(plugin),
     /** The same component in earlier replies of this chat, newest first. */

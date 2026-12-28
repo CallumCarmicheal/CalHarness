@@ -126,6 +126,7 @@ export default ({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBl
 - `block.send(text, context, { title, text, source })` shows what the message is about as a quote above it, with the last picture made for `source`. A click on it leads back to the element with
   `data-card` set to that title. The model gets `context`, so put in it what it needs to know of the card.
 - `block.send(text, context)` sends a message as the user, `block.compose(text)` only puts it in the message box, `block.settings` are the plugin's settings.
+- `await block.save({ key: value })` changes settings of the plugin for all chats, such as a list the user adds to from a component. A list is given whole. It is missing for users who are no administrators, so leave its button out then.
 - `await block.think(data, signal)` asks the model of the chat something beside the chat, so nothing of it stands there. It calls `async def think(data, settings, ask) -> dict` in plugin.py, which words the question, calls `await ask(system, text)`
   as often as it needs, and returns what the page gets. `signal` is that of an `AbortController`, to stop it. "Smart" in a Forge card with sets works like that.
 - `const menu = useMenu()` opens the app's menu at a right click: `onContextMenu: (e) => menu(e, [{ label, icon, onSelect }, "line", { label, icon, danger: true, onSelect }])`.

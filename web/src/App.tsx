@@ -612,6 +612,11 @@ export function App() {
   const openSettings = (start: string | null = null, scope: Place["scope"] = "general") => { if (view === "settings") setView(null); setAllSettings({ start, scope }); };
   // The answer to a question can change settings of a plugin, see `lasting` in server/plugins.py.
   const settingsShown = !!allSettings || docked;
+  useEffect(() => {
+    const again = () => { api<PluginList>("GET", "/plugins").then(setPlugins, () => {}); if (chatId) api<PluginList>("GET", `/plugins?chat=${chatId}`).then(setChatPlugins, () => {}); };
+    window.addEventListener("plugins-changed", again); // See `save` in pluginUi.ts, which is only loaded with a visual reply.
+    return () => window.removeEventListener("plugins-changed", again);
+  }, [chatId]);
   useEffect(() => { if (settingsShown) api<PluginList>("GET", "/plugins").then(setPlugins, () => {}); }, [settingsShown]);
   // The image rule is part of the page's security policy, so a change needs a fresh page once the settings are closed.
   const remoteImages = useRef<boolean | null>(null);

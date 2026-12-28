@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 // @ts-ignore
-import { aboutRuns, byScale, wished, cutRuns, changesBetween, editSize, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, parseEdit, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without, presetNamed, qualityAsked, changed, runsOf, editsOf, readEdit } from "../../plugins/forge/ui.js";
+import { aboutRuns, byScale, combined, says, wished, cutRuns, changesBetween, editSize, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, parseEdit, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without, presetNamed, qualityAsked, changed, runsOf, editsOf, readEdit } from "../../plugins/forge/ui.js";
 // @ts-ignore
 import today from "../../tests/forge_today.json";
 // @ts-ignore
@@ -179,4 +179,14 @@ test("several edits from one instruction", () => {
   // One set is the same as none, but for its tries. One that is still being written waits.
   expect(view("forgeedit", `${block}<set>{"replace": {"red": "blue"}, "count": 2}</set>`)).toBe('root = Card([p])\np = ImageEdit("Paint", "Make it blue.", ["img:1"], "k", "", "", "", ["{\\"count\\":2}"])');
   expect(view("forgeedit", `${block}<set>{"replace": {"re`)).toBe('root = Card([p])\np = ImageEdit("Paint", "Make it red.", ["img:1"], "k")');
+});
+
+test("two sets become one", () => {
+  const bike = { title: "Red bike", replace: { "blue car": "red bike" } }, night = { title: "Night", replace: { morning: "night" }, add: "stars", size: "3:2" };
+  expect(combined(bike, night)).toEqual({ title: "Red bike + Night", replace: { "blue car": "red bike", morning: "night" }, add: "stars", size: "3:2" });
+  expect(combined({ ...bike, add: "rain," }, night)!.add).toBe("rain, stars");
+  expect(combined(bike, { title: "Truck", replace: { "blue car": "green truck" } })).toBeNull(); // The same words.
+  expect(combined({ positive: "a" }, { positive: "b" })).toBeNull();
+  expect(combined({ positive: "Make it red." }, { positive: "Put snow on it.", pictures: ["img:1"] }, true)).toMatchObject({ positive: "Make it red.\nPut snow on it.", pictures: ["img:1"] });
+  expect([says({ title: "As it is" }), says({ title: "x", seed: 0 })]).toEqual([false, true]);
 });

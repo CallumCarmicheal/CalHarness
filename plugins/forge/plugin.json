@@ -277,6 +277,16 @@
       ]
     },
     {
+      "key": "saved_sets", "group": "Saved sets", "label": "Saved sets", "item": "group of sets", "type": "list",
+      "hint": "Kept from a card with “Save these sets…”, to use with another prompt. Each line is one set, as JSON.",
+      "summary": ["{for}"],
+      "default": [],
+      "fields": [
+        {"key": "for", "label": "For", "type": "choice", "options": ["Prompts", "Edits"], "default": "Prompts"},
+        {"key": "sets", "label": "Sets", "type": "text", "rows": 8, "limit": 20000}
+      ]
+    },
+    {
       "key": "quick_hires", "group": "Quick hires", "label": "Quick hires", "item": "hires preset", "type": "list",
       "hint": "To pick at each image prompt, on top of its preset and its size. An empty field uses what the preset has.",
       "summary": ["× {hires_scale}", "Denoising {denoising}", "{upscaler}"],

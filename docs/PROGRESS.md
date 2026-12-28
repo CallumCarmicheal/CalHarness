@@ -229,3 +229,4 @@
 - [x] Sets in a Forge card: take one out by right click, Delete or its bin, and bring it back. "Smart" writes a new one from what should be different in the open one (27 Dec 2026).
 - [x] Two pictures large, side by side, zoomed and moved together, with what they were not made with alike (27 Dec 2026).
 - [x] At every picture Forge made: "Go on from this one" puts its prompt, preset, size and seed in a new card, and "Finish this one" makes a draft once more with the hires fix (28 Dec 2026). Only tried with a fake Forge.
+- [x] Sets of a Forge card can be saved under a name and used with another prompt, and two lists of them combined, each with each. Any card with one prompt or one edit can get sets with its plus (28 Dec 2026).
