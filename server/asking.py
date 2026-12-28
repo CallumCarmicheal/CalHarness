@@ -59,6 +59,7 @@ class Call:
     context: list[Any] = field(default_factory=list)  # The `data` of all results of this source that the model still has before it, oldest first.
     message_id: str = ""  # The reply this call is in.
     call_id: str = ""
+    page: int = 0  # The most letters of one piece of a text, or 0 for what the settings say.
     data: Any = None  # What the last call of this source above this one kept, see `ToolResult.data`.
 
 

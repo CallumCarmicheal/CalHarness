@@ -340,7 +340,11 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - The model writes them at the end of the chat itself, so what it has read is reused. About a fifth of the context stays as it is.
 - It starts at `compact_at` percent after a reply, or during one when messages would be left out otherwise. If it fails, old turns are left out as before,
   and it is not tried again for 8 messages. Taking automatic notes away turns it off for that chat.
-- Attached texts are not in the notes. The model gets their names and reads them with `chat_files__read_attachment`.
+- Attached texts are not in the notes. The app lists all of them itself, and the newest 40 pictures, with the full name of the tool that this chat has for reading them (`Request.reads`).
+- **Inside a reply** (`Compactor.inside`): when what a reply has read itself no longer fits, the model writes notes in place of its earlier steps and goes on. The newest step stays, since its results were not seen yet.
+  They are in `so_far` of the last call they stand for, with `facts` from the app: the last calls, the end of what the user already has, and the plan. `prompt.since` gives what is still sent, and whoever asks what the model has in its context goes through it.
+  It is off together with `compact`, and tried once in a reply when it fails.
+- One piece of a long text has at most as many letters as the context has tokens, about a quarter of it (`agent.page_of`), however large `tool_result_limit` is.
 - **Rolling.** Later notes are made from the last notes and the messages after them, never from everything again. The model is told to take the old ones over
   in the same words. A chat that is already too long for one request gets its notes in pieces that way, at most four before a reply.
 - Notes on notes lose detail with every round, in every harness. Ours keeps the messages, so the model can search them with `chat_files__search_earlier_messages`.

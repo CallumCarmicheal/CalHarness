@@ -194,11 +194,11 @@ def test_long_texts_come_in_pieces(lib):
     for _ in range(9):
         got = view(item="long.txt", from_line=at)
         seen += [x for x in got.split("\n") if x.startswith("line ")]
-        if "Next: from_line " not in got:
+        if "[Goes on. Next: " not in got:
             break
         at = int(got.rsplit("from_line ", 1)[1].rstrip("]"))
     assert seen == [f"line {i}" for i in range(1, 400)]
-    assert "from_line 1, from_character 1700" in view(item="wide.txt")
+    assert "library__view_item with item" in (got := view(item="wide.txt")) and "from_line 1, from_character 1700]" in got
     assert view(item="wide.txt", from_line=1, from_character=3400).endswith("END")
 
 

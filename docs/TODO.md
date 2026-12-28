@@ -8,7 +8,7 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 1. **8zq**: cards and pages of plugins as data, for the terminal, are there. Visual replies (`components`) are left, for later.
 2. **8zn**: press and hold is there. To be tried on a real iPhone and Android phone.
 3. What is left of **8zi** (sets) and **8zj** (`/fork-with-edits`) is small, and goes with the rest.
-4. **8zk**: attachments the model knows of, also after a compaction, and large files worked through part by part.
+4. **8zk**: attachments and large files part by part are built. To be tried with a real model, and with sums a tool that calculates is still safer (section 9).
 5. **8zp**: pictures as JPG with their generation info, and **8zo**: the Library tools for administrators. The user gave no order for these two.
 6. What the user kept for later, below, and then whatever is most useful of the rest. The user said: "continue the TODO, do what ever you think is good next".
 
@@ -522,12 +522,12 @@ The model answered that it has no `read_attachment`, only `library__view_item`, 
 - Notes only ever stand for whole turns (`context.turn_starts`). **Nothing makes room inside one reply**: when the results of its own tool calls fill the context, only older messages go, and then the request is too large. So a file larger than the context cannot be read to its end in one reply.
 
 **Plan**: first the names and the list. Then notes inside a reply: when what this reply has read no longer fits, the model writes down how far it is, what comes next and what is carried along, and goes on from there. The app adds the last calls itself, so that the place in the file does not depend on the model. The user sees all steps as before, with a line where it was shortened.
-- [ ] The likely cause: `prompt.py` always names `search_items`, `view_item` and `read_attachment`, whichever of them the model has in that chat, and without the front part of their names. It may only name tools that are there, by their full names. Confirm with that chat.
-- [ ] The model is told which attachments it can use: name, id, kind, size, and the tool that reads each.
-- [ ] That list goes through a compaction unchanged. The app writes it, not the model, so no file is lost or renamed.
-- [ ] Reading in pieces: each says which part it is, of how many, and how to get the next.
-- [ ] A file larger than the context: read some, write out that part of the answer, compact, and go on. What was read last, what was written already and what is carried along (such as a running total) has to survive the compaction.
-- [ ] Try it with that kind of file: a JSONL of 400,000 characters with a sum that is known, on a small context. For sums, a tool that calculates is safer than the model.
+- [x] (28 Dec 2026) The likely cause: `prompt.py` always names `search_items`, `view_item` and `read_attachment`, whichever of them the model has in that chat, and without the front part of their names. It may only name tools that are there, by their full names. Confirm with that chat.
+- [x] (28 Dec 2026) The model is told which attachments it can use: name, id, kind, size, and the tool that reads each.
+- [x] (28 Dec 2026) That list goes through a compaction unchanged. The app writes it, not the model, so no file is lost or renamed.
+- [x] (28 Dec 2026) Reading in pieces: each says which part it is, of how many, and how to get the next.
+- [x] (28 Dec 2026) A file larger than the context: read some, write out that part of the answer, compact, and go on. What was read last, what was written already and what is carried along (such as a running total) has to survive the compaction.
+- [ ] With the fake model a JSONL of 120,000 characters gets the right sum in a context of 8,192 (`tests/test_long_files.py`). **Not tried with a real model yet.** Try it with that kind of file: a JSONL of 400,000 characters with a sum that is known, on a small context. For sums, a tool that calculates is safer than the model.
 
 ### 8u. Tools in the command center, tidied up (asked for on 27 Dec 2026, can be done at any time)
 The list behind `/tools` (`!` in the command palette, `web/src/Palette.tsx`) is all over the place. Each server stands there twice ("… in this chat" and "…, all chats"), then every one of its tools, all in one flat group called "Tools".

@@ -18,18 +18,19 @@ from typing import TYPE_CHECKING, Any
 from . import context, plan, store, tags, whole
 from .attachments import with_id
 from .llm import LLMError
-from .prompt import build_messages
+from .prompt import assistant_messages, build_messages, since
 from .tools import Tool, ToolError, ToolResult, read_on
 
 if TYPE_CHECKING:
-    from .agent import Agent, Request
+    from .agent import Agent, Request, Run
 
 log = logging.getLogger("calharness")
 KEEP = 0.2  # Share of the context that the newest messages may keep.
 WORTH = 0.1  # Share of the context that must be won before the app starts by itself.
 ROOM = 4096  # For the notes, and for a model that thinks first.
 SECONDS = 600
-LISTED = 40  # Files the model is told about.
+LISTED = 40  # Pictures the model is told about. Texts are all named.
+TAIL = 1_500  # Letters of what the user has already got, for notes inside a reply.
 
 ASK = """This chat is getting too long for you, so its messages {upto} will be replaced by notes that you write now. You will carry on from these notes and the messages after them, so write down what you need.
 
@@ -59,6 +60,18 @@ PINS = """The user pinned these. You will keep getting them word for word, so do
 AGAIN = """You can get the results of {tools} again at any time. Write nothing from them in the notes, also not that you read them.
 
 """
+INSIDE = """[From the app, not from the user] Your context is full in the middle of this task. What you did so far in this reply will be replaced by notes that you write now, and you go on from them right after. The results of your last calls come after the notes, you have not seen them yet, so do not guess what they say. Use these headings and leave out one with nothing under it:
+## The task
+What the user asked for, close to their own words, with every condition.
+## Done so far
+Which parts were read or done, exactly up to where, and what was found in them.
+## Carried along
+Every value, list, count or running total that is needed to finish, exactly as it is now, and up to where it counts.
+## What comes next
+The next steps, and how the answer is to look.
+
+You cannot see again what is not in the notes unless you read it again. At most {words} words, as plain markdown. Do not use tools, and do not answer the user yet. Start right away with the first heading."""
+FACTS = """[From the app, not from the user] Your context was full in the middle of this reply, so the notes above stand for what you did in it up to here. Go on with the task from there, and do not begin again."""
 ROUNDS = 4  # A chat that does not fit at once gets its notes in pieces, each from the last notes and the next messages.
 
 
@@ -80,6 +93,8 @@ def named(tag: str | None) -> str:
 
 
 def _listed(covered: list[dict[str, Any]], ids: bool) -> list[str]:
+    """Written by the app, so that notes on notes lose none."""
+    texts: dict[str, str] = {}
     out = []
     for m in covered:
         for p in m["parts"]:
@@ -87,13 +102,14 @@ def _listed(covered: list[dict[str, Any]], ids: bool) -> list[str]:
                 continue  # It is there in full.
             if p["type"] == "file" and p.get("id"):
                 start = " ".join(p["text"][:400].split())[:100]
-                out.append(f"- Attached text {p['id']}: {p['name']}, {p.get('size') or len(p['text']):,} characters. It starts with: {start}")
+                texts[p["id"]] = (f"- Attached text {p['id']}: {p['name']}, {p.get('size') or len(p['text']):,} characters. It starts with: {start}")
             elif p["type"] == "image":
                 out.append(f"- Image {p['id'] + ', address ' if ids and p.get('id') else ''}{p['url']}: {p.get('name') or 'unnamed'}, sent by the user{named(p.get('tag'))}")
         for e in m.get("extras") or []:
             if e.get("shared", True) and not e.get("attached") and tags.usable(e):
                 out += [f"- Image {url}: made with {e['title']}{named(tag)}" for url, tag in zip(e["images"], tags.of_images(e), strict=True)]
-    return out[-LISTED:]
+    more = [f"- {len(out) - LISTED} older images, which are not named here"] if len(out) > LISTED else []
+    return [*texts.values(), *more, *out[-LISTED:]]
 
 
 def numbered(messages: list[dict[str, Any]], after: int = 0) -> list[tuple[int, dict[str, Any]]]:
@@ -118,8 +134,9 @@ def pin_parts(pins: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]]:
             if full:
                 out += [{"type": "context", "pins": True, "text": f"From message {number}, kept whole:"}, *({**p, "message": m["id"]} for p in full)]
             continue
-        said = []
-        for p in m["parts"]:
+        notes, parts = since(m["parts"])
+        said = [notes["text"]] if notes else []
+        for p in parts:
             if p["type"] == "text" and p["text"].strip():
                 said.append(p["text"].strip())
             elif p["type"] == "file" and not p.get("whole"):
@@ -146,15 +163,15 @@ def note(path: list[dict[str, Any]], in_library: bool = False) -> dict[str, Any]
     if listed := _listed(covered, in_library):
         text += "\n\nResources from those messages:\n" + "\n".join(listed)
         if in_library:
-            text += "\nThey are in the Library. When you need one, read it with view_item or look at it with view_image, by its id."
+            text += "\nThey are in the Library. When you need one, read it with library__view_item or look at it with library__view_image, by its id."
         elif files(covered):
-            text += "\nRead an attached text with the read_attachment tool when you need what it says."
+            text += "\nRead an attached text with the chat_files__read_attachment tool when you need what it says."
     if (stood := plan.standing(covered)) and stood[1]["steps"]:
         text += "\n\nHow the plan stood by then. " + plan.told(stood[1])
     seen: dict[str, None] = {f"{p['again']} ({p['name']})": None for m in covered for p in m["parts"] if p.get("again")}
     if seen:
         text += "\n\nYou viewed these there. You do not have them any more, so call the same tool again when you need one:\n" + "\n".join(f"- {s}" for s in list(seen)[-LISTED:])
-    text += "\n\nThe old messages are kept. When you need something from them that is not in the notes, look it up with the search_earlier_messages tool before you ask the user."
+    text += "\n\nThe old messages are kept. When you need something from them that is not in the notes, look it up with the chat_files__search_earlier_messages tool before you ask the user."
     return {"type": "context", "notes": True, "text": text}
 
 
@@ -322,6 +339,44 @@ class Compactor:
             self.live.pop(chat_id, None)
             await self.agent.publish_state(chat_id)
 
+    async def inside(self, run: Run, request: Request) -> bool:
+        """Makes room in the middle of a reply that has read more than fits: notes in place of its earlier steps, for the model only. They are kept with the last call they stand for.
+        The newest step stays, since the model has not seen its results. False when there was no need, or no way."""
+        length = request.context_length
+        if not length or run.no_notes or await asyncio.to_thread(request.tokens, run.left_out, len(request.path), run.parts) <= length - context.reply_room(length, request.body.get("max_tokens")):
+            return False
+        tools = [(i, p) for i, p in enumerate(run.parts) if p["type"] == "tool"]
+        begins = max((i for i, p in tools if p.get("so_far")), default=-1)
+        cut = max((i for i, p in tools if p["step"] < tools[-1][1]["step"]), default=-1)
+        if cut <= begins:
+            return False
+        done = run.parts[:cut + 1]
+        await self.agent._set_phase(run, "compacting")
+        try:
+            sent = [*request.history, *await asyncio.to_thread(assistant_messages, done, self.agent.loader(request), request.settings["send_thoughts"] != "none")]
+            free = length - await asyncio.to_thread(request.tokens, run.left_out, len(request.path), done)
+            text = await self._write(request, [*sent, {"role": "user", "content": INSIDE.format(words=max(150, min(1500, length // 45)))}], round(max(500, min(8000, free - 800))), lambda kind, value: None)
+        except (LLMError, TimeoutError, Failed) as error:
+            log.info("No notes inside a reply: %s", error)
+            run.no_notes = True
+            return False
+        run.parts[cut]["so_far"] = {"text": text, "facts": self._facts(run.message, done), "model": request.body["model"], "at": store.now()}
+        await self.agent._show(run, run.parts[cut])
+        await self.agent._set_phase(run, "waiting")
+        return True
+
+    @staticmethod
+    def _facts(message: dict[str, Any], done: list[dict[str, Any]]) -> str:
+        """What must be right, whatever the model wrote."""
+        out = [FACTS]
+        calls = [p for p in done if p["type"] == "tool"]
+        out.append("Your last calls that the notes stand for:\n" + "\n".join(f"- {p['name']} with {json.dumps(p.get('args') or {}, ensure_ascii=False)[:500]}" for p in calls[-3:]))
+        if text := "\n\n".join(p["text"].strip() for p in done if p["type"] == "text" and p["text"].strip()):
+            out.append(f"The user already has what you wrote in this reply. Do not write it again. It ends with:\n{text[-TAIL:]}")
+        if (stood := plan.standing([{**message, "parts": done}])) and stood[1]["steps"]:
+            out.append(plan.told(stood[1]))
+        return "\n\n".join(out)
+
     def watched(self, chat_id: str) -> dict[str, Any] | None:
         """What was written so far, for a page that opens now."""
         live = self.live.get(chat_id)
@@ -393,8 +448,10 @@ class Compactor:
             old=OLD if request.note else "", pins=PINS.format(starts="\n".join(starts)) if starts else "", words=max(150, min(2000, length // 45)),
         )
         messages = await asyncio.to_thread(request.messages, 0, end, self.agent.loader(request))
-        body = {**request.body, "temperature": 0.3, "max_tokens": round(max(500, min(8000, length - request.tokens(0, end) - 300))),
-                "messages": [*messages, {"role": "user", "content": question}]}
+        return await self._write(request, [*messages, {"role": "user", "content": question}], round(max(500, min(8000, length - request.tokens(0, end) - 300))), tell)
+
+    async def _write(self, request: Request, messages: list[dict[str, Any]], most: int, tell: Callable[[str, Any], None]) -> str:
+        body = {**request.body, "temperature": 0.3, "max_tokens": most, "messages": messages}
         text, finish = "", None
         started = time.monotonic()
         async with asyncio.timeout(SECONDS):

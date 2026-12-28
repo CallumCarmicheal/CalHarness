@@ -182,7 +182,7 @@ def chunk(delta: dict, finish=None) -> str:
     return "data: " + json.dumps({"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n"
 
 
-async def tool_calls(calls: list[str], thought: str = ""):
+async def tool_calls(calls: list[str], thought: str = "", read: int = 42):
     yield chunk({"role": "assistant"})
     if thought:
         yield chunk({"reasoning_content": thought})
@@ -192,7 +192,7 @@ async def tool_calls(calls: list[str], thought: str = ""):
         for i in range(0, len(arguments), 7):
             yield chunk({"tool_calls": [{"index": index, "function": {"arguments": arguments[i:i + 7]}}]})
     yield chunk({}, "tool_calls")
-    yield "data: " + json.dumps({"choices": [], "usage": {"prompt_tokens": 42, "completion_tokens": 9}}) + "\n\n"
+    yield "data: " + json.dumps({"choices": [], "usage": {"prompt_tokens": read, "completion_tokens": 9}}) + "\n\n"
     yield "data: [DONE]\n\n"
 
 
@@ -209,7 +209,18 @@ async def completions(request: Request):
     if "too long" in prompt and "too long for you" not in prompt:
         return JSONResponse({"error": {"message": "The number of tokens exceeds the context length"}}, status_code=400)
 
-    if prompt.startswith("call "):
+    if adding := next((t for m in messages if m["role"] == "user" and (t := re.search(r"add up (\w+)", text_of(m["content"])))), None):
+        # Reads a file of numbers piece by piece and adds them up, only from what it was sent.
+        notes = next((text_of(m["content"]) for m in reversed(messages) if m["role"] == "assistant" and "Total so far" in text_of(m["content"])), "")
+        results = [text_of(m["content"]) for m in messages if m["role"] == "tool"]
+        total = int(re.search(r"Total so far: (\d+)", notes)[1] if notes else 0) + sum(int(n) for r in results for n in re.findall(r'"amount": (\d+)', r))
+        if "Your context is full in the middle" in text_of(last["content"]):
+            full = "" if "without notes" in json.dumps(messages) else f"## The task\nAdd up all amounts of the file.\n## Carried along\nTotal so far: {total}"
+        elif not results or (more := re.search(r"Goes on\. Next: \S+ with .*from_line (\d+)", results[-1])):
+            return StreamingResponse(tool_calls([f'library__view_item {{"item": "{adding[1]}", "from_line": {more[1] if results else 1}}}'], read=len(json.dumps(messages, ensure_ascii=False)) // 3), media_type="text/event-stream")
+        else:
+            full = f"The sum is {total}."
+    elif prompt.startswith("call "):
         # "call name {json}". Use " ;; " between calls made together and " >> " between steps. "call loop ..." never ends.
         after = messages[max(i for i, m in enumerate(messages) if m["role"] == "user") + 1:]
         done = sum(1 for m in after if m.get("tool_calls"))

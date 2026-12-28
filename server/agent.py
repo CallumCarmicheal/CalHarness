@@ -22,7 +22,7 @@ from .judge import GIVE_UP, Judge, Verdict, case, needs_user, said_by_user, show
 from .library_tools import ID as LIBRARY
 from .llm import LLM, LLMError
 from .providers import AT_USE
-from .prompt import LoadImage, assistant_messages, build_messages, in_turns, no_images, sampling_params
+from .prompt import LoadImage, assistant_messages, build_messages, in_turns, no_images, sampling_params, since
 from .sources import Sources
 from .tools import Options, Source, Toolbox, ToolError, cut, parse_args, written_calls
 
@@ -44,8 +44,13 @@ def last_data(parts: list[dict[str, Any]], source: str) -> Any:
 
 def in_context(run: Run, request: Request, source: str) -> list[Any]:
     """What this source of tools gave with its results, of all that the model still gets to see."""
-    parts = [*(p for m in request.path[run.left_out:] for p in m["parts"]), *run.parts]
+    parts = [*(p for m in request.path[run.left_out:] for p in since(m["parts"])[1]), *since(run.parts)[1]]
     return [p["data"] for p in parts if p["type"] == "tool" and p.get("server") == source and p.get("data") is not None]
+
+
+def page_of(settings: dict[str, Any], context_length: int | None) -> int:
+    """Letters of one piece of a long text. In a small context at most as many as it has tokens, which is about a quarter of it."""
+    return min(settings["tool_result_limit"], max(2000, context_length or 10**9))
 
 
 def kept_data(path: list[dict[str, Any]]) -> dict[str, Any]:
@@ -75,6 +80,7 @@ class Run:
         self.thinking_since: float | None = None
         self.apart = False  # What comes next starts a new block, also when it is of the same kind.
         self.left_out = 0  # Old messages that no longer fit.
+        self.no_notes = False  # It did not work in this reply, so it is not tried at every step. See `Compactor.inside`.
         self.approvals: dict[str, asyncio.Future[str]] = {}  # By call id: "yes", "no" or "late".
         self.checking: set[str] = set()  # Calls that a judge looks at, or will, before the user is asked.
         self.waited = 0.0  # Seconds that calls waited for the user.
@@ -102,6 +108,7 @@ class Request:
     articles: list[dict[str, Any]] = field(default_factory=list)  # Of the Knowledge Base, those that always go along in full.
     memories: list[dict[str, Any]] = field(default_factory=list)  # What is remembered in this chat, also what was forgotten.
     covered: int = 0  # How many messages the notes stand for.
+    reads: list[str] = field(default_factory=list)  # The tools for the rest of a long attached text.
     own: dict[str, Source] = field(default_factory=dict)  # Tools that only this chat has.
     data: dict[str, Any] = field(default_factory=dict)  # What each source kept last in this chat, see `ToolResult.data`.
 
@@ -115,7 +122,7 @@ class Request:
         if notes and (lead := self.lead(start)):
             first, rest = (path[0], path[1:]) if path and path[0]["role"] == "user" else ({"role": "user", "parts": []}, path)
             path = [{**first, "parts": [*lead, *first["parts"]]}, *rest]
-        return build_messages(path, self.system, self.settings["turn_context"], load, self.settings["send_thoughts"] == "all")
+        return build_messages(path, self.system, self.settings["turn_context"], load, self.settings["send_thoughts"] == "all", self.reads)
 
     def tokens(self, start: int, end: int, parts: list[dict[str, Any]] = (), notes: bool = True) -> float:
         """About how large a request with these messages is, and with a reply that is being written."""
@@ -445,18 +452,19 @@ class Agent:
         offered = bool(covered or long) and await self.sources.offers(chat, LIBRARY, "view_item")
         in_library = offered and not chat["temporary"]
         gives = [*({} if in_library else {p["id"]: p for p in files(path[:covered])}).values(), *([] if offered else long)]
-        own = {Earlier.id: Earlier(path[:covered], settings["tool_result_limit"], gives, lambda id: self._whole_text(id, chat["id"]))} if covered or gives else {}
+        own = {Earlier.id: Earlier(path[:covered], page_of(settings, (await self.model(settings, model)).get("context_length")), gives, lambda id: self._whole_text(id, chat["id"]))} if covered or gives else {}
         if self.goals and chat["goal"]:  # Also when it is over, so that the prompt stays as it is until the user clears it.
             own[self.goals.id] = self.goals
         own |= self.desks.tools(chat["id"])
         toolbox, known = await self.toolbox(settings, chat, model, own), await self.model(settings, model)
         articles = await self._articles(chat)
         sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"), model, project.section(await self.project_of(settings, chat, path, known.get("context_length"))), whole.section(articles))), toolbox.definitions()
+        reads = [name for name, t in toolbox.all.items() if (t.source, t.name) in ((LIBRARY, "search_items"), (LIBRARY, "view_item"), (Earlier.id, "read_attachment"))]
         body = {"model": model, **sampling_params(settings["sampling"])}
         if tools:
             body["tools"] = tools
         return Request(
-            url=settings["lmstudio_url"], body=body, path=path[covered:], note=note(path, in_library), pins=numbered(path[:covered]), articles=articles, memories=await self.db.run(memories.every, chat["id"]), covered=covered, own=own, data=kept_data(path), system=context.system_text(sections), history=[],
+            url=settings["lmstudio_url"], body=body, path=path[covered:], note=note(path, in_library), reads=reads, pins=numbered(path[:covered]), articles=articles, memories=await self.db.run(memories.every, chat["id"]), covered=covered, own=own, data=kept_data(path), system=context.system_text(sections), history=[],
             context_length=known.get("context_length"), vision=known.get("vision") is not False,
             scale=context.scale(path), toolbox=toolbox, settings=settings,
         ), sections
@@ -598,6 +606,8 @@ class Agent:
         if run.left_out > before and request.settings["compact"]:
             request.__dict__.update((await self._context(run, run.message)).__dict__)
             await self._set_phase(run, "waiting")
+        if request.settings["compact"]:
+            await self.compactor.inside(run, request)
         messages = request.history + await asyncio.to_thread(assistant_messages, run.parts, self.loader(request), request.settings["send_thoughts"] != "none")
         first = len(run.parts)
         stats, finish, calls = Stats(context.request_tokens(messages, request.body.get("tools", []))), None, ToolCalls()
@@ -843,7 +853,7 @@ class Agent:
                 raise ToolError(f"The server {part['server']} was turned off.")
             async with asyncio.timeout(None if getattr(source, "patient", False) else seconds):
                 if hasattr(source, "run"):
-                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}, lambda: self._room(run, request), tell, in_context(run, request, part["server"]), run.message_id, part["call_id"], (await self._plan_now(run) if part["server"] == plan.ID else last_data(run.parts, part["server"])) or request.data.get(part["server"])))
+                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}, lambda: self._room(run, request), tell, in_context(run, request, part["server"]), run.message_id, part["call_id"], page_of(request.settings, request.context_length), (await self._plan_now(run) if part["server"] == plan.ID else last_data(run.parts, part["server"])) or request.data.get(part["server"])))
                 else:
                     result = await source.call(part["tool"], part["input"])
             whole = result.whole

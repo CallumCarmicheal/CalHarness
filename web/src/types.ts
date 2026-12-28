@@ -33,6 +33,7 @@ export type ToolPart = {
   /** The real result, when the user has edited it. */
   original?: string;
   full_length?: number;
+  /** The reply got too long by itself here: for the model, these notes stand for its steps up to this call. `facts` is what the app added. */ so_far?: { text: string; facts: string; model?: string; at?: number };
   images?: string[];
   seconds?: number;
 } & Worked;

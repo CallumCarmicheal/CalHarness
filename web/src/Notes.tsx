@@ -5,7 +5,7 @@ import { short } from "./ContextBreakdown";
 import { Icon } from "./icons";
 import { OpenContext } from "./look";
 import { Markdown } from "./Markdown";
-import type { Message } from "./types";
+import type { Message, ToolPart } from "./types";
 import { ago } from "./unread";
 
 type Attempt = (work: Promise<unknown>) => Promise<boolean>;
@@ -65,6 +65,20 @@ export function CopiedNotes({ notes }: { notes: NonNullable<Message["compact"]> 
         <i /><span><Icon name="layers" size={14} /><b>The chat was compacted here</b>{notes.before > 0 && <small>{short(notes.before)} → {short(notes.after)} tokens</small>}<Icon name={open ? "up" : "down"} size={13} /></span><i />
       </button>
       {open && <div className="notes"><p className="hint">From here on the model had these notes in place of the messages above.</p><Markdown text={notes.text} /></div>}
+    </section>
+  );
+}
+
+/** In the middle of a reply that read more than fits, below the last call the notes stand for. */
+export function StepNotes({ notes }: { notes: NonNullable<ToolPart["so_far"]> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="notes-line in-steps" aria-label="Notes to go on">
+      <button type="button" className="fold-notes" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <i /><span><Icon name="layers" size={14} /><b>The model made notes to go on</b><Icon name={open ? "up" : "down"} size={13} /></span><i />
+      </button>
+      {open && <div className="notes"><p className="hint">The context was full, so for the model these notes stand for the steps above. You still see all of them.</p><Markdown text={notes.text} />
+        <details><summary>What the app added</summary><p className="facts-added">{notes.facts}</p></details></div>}
     </section>
   );
 }

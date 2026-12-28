@@ -200,7 +200,7 @@ class LibraryTools:
 
     async def _read(self, call: Call) -> ToolResult:
         args = call.args
-        page = (await self.db.run(store.settings_for, call.chat_id))["tool_result_limit"] - 300
+        page = (call.page or (await self.db.run(store.settings_for, call.chat_id))["tool_result_limit"]) - 300
 
         if call.tool == "list_items" and args.get("all") is not True:
             def look(c):
@@ -282,13 +282,14 @@ class LibraryTools:
             raise ToolError(f"This text has only {len(lines):,} lines.")
         rest = "\n".join([lines[first - 1][inside:], *lines[first:]])
         head = f"{item['path']} (id {item['id']})"
+        share = f"about {round(100 * (len(text) - len(rest) + page) / len(text))}% of it with what comes before" if len(rest) > page else ""
         if len(rest) <= page:
             return (f"{head}, all of it:" if first == 1 and not inside else f"{head}, line {first:,} to the end:") + f"\n\n{rest}"
         end = rest.rfind("\n", 0, page)
         if end <= 0:  # One line that is longer than a piece.
-            return f"{head}, part of line {first:,} of {len(lines):,}:\n\n{rest[:page]}\n\n[Goes on. Next: from_line {first}, from_character {inside + page}]"
+            return f"{head}, part of line {first:,} of {len(lines):,}, {share}:\n\n{rest[:page]}\n\n{read_on(ID, 'view_item', 'Goes on. Next', item=item['id'], from_line=first, from_character=inside + page)}"
         last = first + rest.count("\n", 0, end)
-        return f"{head}, lines {first:,} to {last:,} of {len(lines):,}:\n\n{rest[:end]}\n\n[Goes on. Next: from_line {last + 1}]"
+        return f"{head}, lines {first:,} to {last:,} of {len(lines):,}, {share}:\n\n{rest[:end]}\n\n{read_on(ID, 'view_item', 'Goes on. Next', item=item['id'], from_line=last + 1)}"
 
     def _look(self, items: list[dict[str, Any]]) -> ToolResult:
         lines, images = [], []

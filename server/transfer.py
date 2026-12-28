@@ -239,6 +239,8 @@ def _tool(p: dict, folder: Path) -> dict[str, Any]:
             out[key] = p[key]
     if isinstance(p.get("seconds"), (int, float)):
         out["seconds"] = p["seconds"]
+    if isinstance(notes := p.get("so_far"), dict) and all(isinstance(notes.get(k), str) and notes[k] for k in ("text", "facts")):
+        out["so_far"] = {"text": notes["text"], "facts": notes["facts"], **{k: notes[k] for k, kind in (("model", str), ("at", int)) if type(notes.get(k)) is kind}}
     if out.get("server") == plan.ID and (kept := plan.clean(p.get("data"))):
         out["data"] = kept
     elif agent := _agent((p.get("data") or {}).get("chat") if isinstance(p.get("data"), dict) else None, "id"):

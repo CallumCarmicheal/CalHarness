@@ -11,6 +11,7 @@ from typing import Any
 from . import store
 from .asking import Call
 from .db import Database
+from .prompt import since
 from .tools import Tool, ToolError, ToolResult
 
 ID = "memory"
@@ -72,7 +73,7 @@ def told(memories: list[dict[str, Any]], path: list[dict[str, Any]]) -> list[dic
     """What goes in front of these messages."""
     if not memories:
         return []
-    seen = {p.get("call_id") for m in path for p in m["parts"] if p["type"] == "tool" and p.get("server") == ID}
+    seen = {p.get("call_id") for m in path for p in since(m["parts"])[1] if p["type"] == "tool" and p.get("server") == ID}
     kept = [f"{m['number']}. {m['text']}" for m in memories if not m["forgotten"] and m["last_call"] not in seen]
     gone = [str(m["number"]) for m in memories if m["forgotten"] and m["made_call"] in seen and m["last_call"] not in seen]
     out = []

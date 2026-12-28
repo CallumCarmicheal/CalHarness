@@ -699,7 +699,7 @@ class Files:
 
     async def run(self, call: Call) -> ToolResult:
         mounts, args = await self._allowed(call), call.args
-        page = (await self.db.run(store.settings_for, call.chat_id))["tool_result_limit"]
+        page = call.page or (await self.db.run(store.settings_for, call.chat_id))["tool_result_limit"]
         if call.tool == "run":
             place, text, seconds = self._run_args(mounts, args)
             if call.ask["keep"].get("cwd") != str(place.path) if call.ask else _why_ask(text):

@@ -246,3 +246,4 @@
 - [x] Cards of plugins as data, for the terminal: which cards a reply has, changing them and pressing their buttons, with Forge's cards for images, edits and their sets as the first. Both faces start the same job (28 Dec 2026). Only tried against the fake Forge.
 - [x] Pages of plugins as data, for the terminal: about a chat or a workspace, with steps, lists and buttons at each line. "Saved sets" of Forge is the first, to use, rename, thin out and delete them (28 Dec 2026).
 - [x] Press and hold on a touch screen opens the menus of a right click, larger and beside the finger, with "Mark this text" in messages (28 Dec 2026).
+- [x] Large attached files: the model is told only of tools it has, no text falls off the list after a compaction, and a reply that reads more than fits makes notes in the middle and goes on (28 Dec 2026).

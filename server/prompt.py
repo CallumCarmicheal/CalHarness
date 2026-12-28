@@ -18,9 +18,16 @@ def no_images(url: str, side: int) -> None:
     return None
 
 
+def since(parts: list[dict]) -> tuple[dict[str, Any] | None, list[dict]]:
+    """(the notes that stand for the first parts of this reply, the parts after them). See `Compactor.inside`: a reply that reads a lot can get too long by itself."""
+    at = next((i for i in range(len(parts) - 1, -1, -1) if parts[i].get("so_far")), None)
+    return (None, parts) if at is None else (parts[at]["so_far"], parts[at + 1:])
+
+
 def assistant_messages(parts: list[dict], load_image: LoadImage = no_images, thoughts: bool = False) -> list[dict[str, Any]]:
     """One stored reply can hold several model turns. With thoughts, the template of the model decides which of them it sees."""
-    out: list[dict[str, Any]] = []
+    notes, parts = since(parts)
+    out: list[dict[str, Any]] = [{"role": "assistant", "content": notes["text"]}, {"role": "user", "content": f"<context>\n{notes['facts']}\n</context>"}] if notes else []
     text, thought, calls, results, step = "", "", [], [], None
 
     def flush() -> None:
@@ -64,13 +71,13 @@ def assistant_messages(parts: list[dict], load_image: LoadImage = no_images, tho
     return out
 
 
-def _user_part(part: dict, load_image: LoadImage) -> list[dict]:
+def _user_part(part: dict, load_image: LoadImage, reads: list[str]) -> list[dict]:
     if part["type"] == "context":
         return [{"type": "text", "text": f"<context>\n{part['text']}\n</context>"}]
     if part["type"] == "file":
         name = part["name"].replace('"', "'")
         rest = "" if not part.get("size") else (
-            f"\n\n[Only the start. The whole text has {part['size']:,} characters and the id {part['id']}. Read the parts you need by that id, with search_items and view_item, or with read_attachment.]")
+            f"\n\n[Only the start. The whole text has {part['size']:,} characters and the id {part['id']}. " + (f"Read the parts you need by that id, with {' or '.join(reads)}.]" if reads else "You have no tool here that reads the rest.]"))
         return [{"type": "text", "text": f'<file name="{name}">\n{part["text"]}{rest}\n</file>'}]
     if part["type"] == "image":
         about = [{"type": "text", "text": f"<context>\n{part['about']}\n</context>"}] if part.get("about") else []
@@ -84,10 +91,10 @@ def _user_part(part: dict, load_image: LoadImage) -> list[dict]:
     return [{"type": "text", "text": part["text"]}]
 
 
-def user_content(parts: list[dict], context: bool = True, load_image: LoadImage = no_images) -> str | list[dict]:
-    """Timed facts are left out when the user has turned them off. Context from a pressed button stays."""
+def user_content(parts: list[dict], context: bool = True, load_image: LoadImage = no_images, reads: list[str] = ()) -> str | list[dict]:
+    """`reads` are the tools for the rest of a long file, as the model has them. Timed facts are left out when the user has turned them off. Context from a pressed button stays."""
     kept = [p for p in parts if context or not (p["type"] == "context" and p.get("at"))]
-    out = [item for p in kept for item in _user_part(p, load_image)]
+    out = [item for p in kept for item in _user_part(p, load_image, reads)]
     return "\n\n".join(p["text"] for p in out) if all(p["type"] == "text" for p in out) else out
 
 
@@ -132,7 +139,7 @@ GONE = "[The user deleted the message that was here.]"
 
 
 def build_messages(
-    path: list[dict], system_prompt: str, context: bool = True, load_image: LoadImage = no_images, thoughts: bool = False,
+    path: list[dict], system_prompt: str, context: bool = True, load_image: LoadImage = no_images, thoughts: bool = False, reads: list[str] = (),
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] if system_prompt.strip() else []
     attached = {p["url"] for m in path if m["role"] == "user" for p in m["parts"] if p["type"] == "image"}  # The model gets those with that message.
@@ -166,7 +173,7 @@ def build_messages(
                 if extra.get("shared", True) and tags.usable(extra) and not (extra["images"] and attached.issuperset(extra["images"])):
                     made += _made(extra)
             continue
-        content = user_content([*made, *named(message["parts"])], context, load_image)
+        content = user_content([*made, *named(message["parts"])], context, load_image, reads)
         made = []
         if not content:
             continue

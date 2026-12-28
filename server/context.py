@@ -18,6 +18,7 @@ from typing import Any
 
 from . import guides, variables
 from .config import ROOT
+from .prompt import since
 from .tools import Toolbox
 
 PROMPTS = ROOT / "server" / "prompts"
@@ -251,7 +252,10 @@ def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], t
     add("Tools", tools)
     for message in path:
         mine = message["role"] == "user"
-        for part in message["parts"]:
+        notes, parts = since(message["parts"])
+        if notes:
+            add("Compaction", estimate_tokens(notes["text"] + notes["facts"]))
+        for part in parts:
             kind = part["type"]
             if kind == "text":
                 add("Your messages" if mine else "Replies", estimate_tokens(part["text"]))
