@@ -35,7 +35,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import attachments, certificate, chat_tools, context, goals, invites, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, users, variables, visits, whole, workspaces
 from .agent import Agent, Busy
-from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config, listening
+from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config, about_start, listening
 from .db import Database, unsaved
 from .images import Refused, find_image
 from .hardware import currency
@@ -2171,7 +2171,10 @@ def main() -> None:
     if config.share_port and taken(config.share_port):
         sys.exit(f"Port {config.share_port} is used by another program. Set CALHARNESS_SHARE_PORT in the .env file to a free port and try again.")
     known = about()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")  # A folder can have letters that this terminal does not know.
     print(f"CalHarness {known['version']} {known['commit']}".rstrip())
+    print("\n".join(about_start(config)))
     print(f"CalHarness: {url}   (close this window or press Ctrl+C to stop{", Ctrl+R to restart" if "--keys" in sys.argv else ""})", flush=True)
     app = create_app(config)
     server = Server(uvicorn.Config(

@@ -221,6 +221,7 @@
 - [x] Sets (27 Dec 2026): one call of `generate_image`, or one `forgeui` card, makes several pictures from one prompt, and each set only says what differs. `from` takes the prompt, preset, size and seed of a picture that is there. The card has a tab for each set, makes all, some or only what failed, and shows the pictures side by side. The model reviews them once, together. The calls were tried on the user's Qwen, the making only with a fake Forge.
 - [x] Commands in the palette that fold or unfold all Forge blocks of the open chat, or only their pictures (27 Dec 2026). A passing thing: nothing is saved, and a press on a single block counts from then on.
 - [x] `CALHARNESS_ENV` names another `.env` file, so CalHarness can run a second time from another folder with data of its own (27 Dec 2026).
+- [x] The start says which program folder, `.env`, data folder and database it uses, and where each setting comes from (28 Dec 2026).
 - [x] Several edits in one call or one card: one picture changed in several ways, or several pictures in the same way, each from its original (27 Dec 2026). Only tried with a fake Forge and a fake model.
 - [x] The commands open with Ctrl+Space, or F1 as before. Browsers take Ctrl+Shift+P for a private window (27 Dec 2026).
 - [x] Plain HTTP and HTTPS can listen at different addresses: `CALHARNESS_HTTP_HOST`, `CALHARNESS_HTTPS_HOST` (27 Dec 2026).

@@ -11,7 +11,7 @@ import pytest
 from PIL import Image
 
 from server.asking import BadAnswer, checked
-from server.config import Config, read_env
+from server.config import Config, about_start, read_env
 
 from .conftest import path_of, text_of
 from .test_context import on
@@ -203,6 +203,25 @@ def test_the_env_file(tmp_path, monkeypatch):
     monkeypatch.setenv("CALHARNESS_PORT", "99999")
     with pytest.raises(SystemExit, match="1 to 65535"):
         Config()
+
+
+def test_the_start_says_where_everything_comes_from(tmp_path, monkeypatch):
+    for key in [k for k in os.environ if k.startswith("CALHARNESS_")]:
+        monkeypatch.delenv(key)
+    file = tmp_path / ".env"
+    file.write_text("CALHARNESS_PORT=9001\nCALHARNESS_DATA=data\nCALHARNESS_AUTO_LOGIN_USER=someone@example.com\n")
+    monkeypatch.setenv("CALHARNESS_ENV", str(file))
+    monkeypatch.setenv("CALHARNESS_PORT", "9002")
+    (tmp_path / "data.old").mkdir()
+    (tmp_path / "data.old" / "chat.db").write_bytes(b"x" * 2_000_000)
+    told = "\n".join(about_start(Config()))
+    assert f"{file} (CALHARNESS_ENV)" in told and f"{tmp_path / 'data'} (from the .env file)" in told
+    assert "9002 (set before the start, which counts more than 9001 in the .env file)" in told
+    assert "new and empty" in told and f"There is one in {tmp_path / 'data.old'}" in told
+    assert "someone@example.com" not in told and not (tmp_path / "data").exists()
+    (tmp_path / "data.old").rename(tmp_path / "data")
+    told = "\n".join(about_start(Config()))
+    assert "chat.db, 2.0 MB, last changed" in told and "There is one in" not in told
 
 
 def test_a_release_has_no_data_and_notices_personal_things():
