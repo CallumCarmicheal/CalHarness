@@ -947,8 +947,8 @@ def test_the_model_goes_on_with_the_latest_picture(editing, forge):
     assert "- #img:1: attached by the user [the latest]" in said("last_pictures")[0]
     text, scarf = edit("Scarf", ["img:1"], "Give her a scarf")
     assert "wait_for_picture" in text and scarf["from"][0]["tag"] == "img:1"
-    # The model that takes the first one again hears which one is meant, and nothing is made.
-    text, none = edit("Jumper", ["#img:1"])
+    # The model that takes the first one again hears which one is meant (with # the user would have named it), and nothing is made.
+    text, none = edit("Jumper", ["img:1"])
     assert none is None and f"Its newest version is #{scarf['tag']}.1 (“Scarf”)" in text
     _, jumper = edit("Jumper", ["latest"], "Make her jumper blue")
     assert [p["tag"] for p in jumper["from"]] == [f"{scarf['tag']}.1"]

@@ -298,6 +298,10 @@ C. Tags in the message box
 - [ ] The prefix `forge` comes from the plugin (a key in its plugin.json), so other plugins that make something can bring their own. A plugin cannot take a prefix that is in use.
 - [ ] Text such as `#include`, `# Heading` or `#123` stays text. Only a known prefix with something chosen becomes a tag. Several tags in a message, also in queued and edited messages and in "Review and Attach".
 
+### 8zw. The workspace window with a sidebar, like the settings (asked for on 28 Dec 2026)
+"Workspace" (`Workspaces.tsx`) is one long dialog: name, folders, system prompt, usual settings, Library and Knowledge Bases, and deleting.
+- [ ] A list of its sections at the left, as `SettingsDialog.tsx` has it, with the same look and the same parts where they fit. On a phone as the settings do it.
+
 ### 8zv. "Key bindings & Controls" in the settings (asked for on 28 Dec 2026)
 There is no such page yet. The keys are written into the code: the commands open with Ctrl+Space, F1 or Ctrl+P, Alt+N, Alt+R, Alt+↑ and Esc in `App.tsx`, and more in the message box, the picture viewer, the Library, tool cards and editors.
 - [ ] One list of all actions that can have a key, with the usual one, and one place that hears the keys and looks there. The command palette, tips and menus show the key from this list, so that nothing says an old one.

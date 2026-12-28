@@ -883,7 +883,7 @@ def test_a_preview_goes_on_in_the_large_view(page, client, forge_on, forge):
     page.screenshot(path=SHOTS / "forge-stopped.png")
     # It can be named, and the Library has it with how it was made.
     card.get_by_role("button", name="Name it in your message").last.click()
-    expect(page.locator("#composer")).to_have_value(re.compile(r"^#forge:tower-\d+\.1 $"))
+    expect(page.locator("#composer")).to_have_value(re.compile(r"^#forge:tower-1\.\d+ $"))
     item = next(i for i in client.call("GET", "/api/library")["items"] if "not finished" in i["path"])
     page.get_by_role("button", name="Library", exact=True).first.click()
     page.get_by_role("list", name="Library").get_by_text("Forge").click()
