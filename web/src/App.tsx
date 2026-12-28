@@ -5,7 +5,7 @@ import { letsGo, look as lookAt, newEnd, stayAtEnd, toEnd } from "./atEnd";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentsDrop, AgentsView } from "./AgentsView";
 import { Alerts, type ChangedTexts } from "./Alerts";
-import { api } from "./api";
+import { api, outdated } from "./api";
 import { AppearanceGroups, AppearancePage } from "./AppearancePage";
 import { Follow } from "./Follow";
 import { applyAppearance, charts, isDark, layoutOf, readAppearance, rememberedAppearance, still, type Appearance, COMPOSER_WIDTHS, COMPOSERS, WIDTHS } from "./appearance";
@@ -612,6 +612,12 @@ export function App() {
   const openSettings = (start: string | null = null, scope: Place["scope"] = "general") => { if (view === "settings") setView(null); setAllSettings({ start, scope }); };
   // The answer to a question can change settings of a plugin, see `lasting` in server/plugins.py.
   const settingsShown = !!allSettings || docked;
+  // After it was away, it can have come back as another version.
+  const [newer, setNewer] = useState(false), away = useRef(false);
+  useEffect(() => {
+    if (!online) away.current = true;
+    else if (away.current) { away.current = false; void outdated().then(setNewer); }
+  }, [online]);
   useEffect(() => {
     const again = () => { api<PluginList>("GET", "/plugins").then(setPlugins, () => {}); if (chatId) api<PluginList>("GET", `/plugins?chat=${chatId}`).then(setChatPlugins, () => {}); };
     window.addEventListener("plugins-changed", again); // See `save` in pluginUi.ts, which is only loaded with a visual reply.
@@ -999,6 +1005,7 @@ export function App() {
         {look.follow && look.backdrop !== "none" && !still(look) && <Follow glow={look.backdrop === "glow"} />}
         <DeleteContext.Provider value={mayChange}><WriteContext.Provider value={mayWrite ? usePicture : null}><MadeContext.Provider value={madeHere}><EditContext.Provider value={edits ?? null}><PictureToolsContext.Provider value={pictureTools}><ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}><WholeContext.Provider value={wholeFiles}>
         <div className={`conversation ${mayWrite ? "" : "only-read"} ${mayChange ? "" : "no-change"}`}>
+          {online && newer && <div className="banner" role="status">CalHarness was updated. <button type="button" onClick={() => location.reload()}>Refresh the page</button></div>}
           {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}
           {online && status && !status.connected && (
             <div className="banner" role="status">{status.error} <button type="button" onClick={loadStatus}>Check again</button></div>

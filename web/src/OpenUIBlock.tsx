@@ -1,3 +1,4 @@
+import { outdated } from "./api";
 import { copyText } from "./clipboard";
 import { Component, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Renderer, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/react-lang";
@@ -80,6 +81,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
   const [parsed, setParsed] = useState<ParseResult | null>(null);
   const [crash, setCrash] = useState<{ code: string; text: string } | null>(null);
   const [blank, setBlank] = useState(false);
+  const [attempt, setAttempt] = useState(0), [old, setOld] = useState(false);
   const [badImages, setBadImages] = useState<string[]>([]);
   const base = useTheme();
   const { chartColours, dark } = useContext(LookContext);
@@ -88,15 +90,18 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
   const form = useFormState(message, id);
   const response = useMemo(() => withLocalImages(withIcons(writing ? withoutHalfAddress(withPlainStrings(code)) : withPlainStrings(code))), [code, writing]);
 
-  // A block can parse and still show nothing, for example a card whose parts were all dropped.
+  // A block can parse and still show nothing, for example a card whose parts were all dropped. On a busy computer it can also just take long, so it is looked at again whenever something changes in it.
   useEffect(() => {
     if (writing || waiting) return setBlank(false);
-    const timer = setTimeout(() => {
+    const look = () => {
       const el = view.current;
       setBlank(!!el && !el.innerText.trim() && !el.querySelector("img, svg, canvas, input, textarea, button, hr"));
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [response, writing, waiting, showCode]);
+    };
+    let timer = window.setTimeout(look, 300);
+    const watcher = new MutationObserver(() => { clearTimeout(timer); timer = window.setTimeout(look, 60); });
+    watcher.observe(view.current!, { childList: true, subtree: true, characterData: true });
+    return () => { clearTimeout(timer); watcher.disconnect(); };
+  }, [response, writing, waiting, showCode, attempt]);
 
   // The library knows no keys for its pictures. `PictureViewer` takes the click and the key.
   useEffect(() => {
@@ -104,13 +109,16 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
   }, [parsed, writing]);
 
   const crashed = crash?.code === response ? crash.text : null;
+  const failed = !writing && !waiting && (!!crashed || !parsed?.root || blank);
   const problems = [
     ...broken,
     ...(crashed ? [crashed] : []),
     ...errors.filter((e) => e.severity !== "warning").map((e) => [e.statementId && `${e.statementId}:`, e.message, e.hint].filter(Boolean).join(" ")),
     ...(parsed?.meta.unresolved ?? []).map((name) => `"${name}" is used but never defined.`),
   ];
-  const failed = !writing && !waiting && (!!crashed || !parsed?.root || blank);
+  if (failed && !problems.length) problems.push(!parsed?.root ? "The block could be read, but nothing in it says what to show." : `It was drawn without an error, but nothing came out of ${[...new Set([...response.matchAll(/=\s*([A-Z]\w*)\(/g)].map((m) => m[1]))].slice(0, 4).join(", ") || "it"}.`);
+  useEffect(() => { if (failed) void outdated().then(setOld); }, [failed]);
+  const again = () => { setCrash(null); setErrors([]); setBlank(false); setAttempt(attempt + 1); };
   const partly = !writing && !waiting && !failed && problems.length > 0;
 
   /** This block, for a message that is about it. */
@@ -172,7 +180,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
           e.stopPropagation();
           actions.openLink(link.getAttribute("href")!);
         }}>
-        <Boundary code={response} onFail={(text) => setCrash({ code: response, text })}>
+        <Boundary key={attempt} code={response} onFail={(text) => setCrash({ code: response, text })}>
           <AskContext.Provider value={actions.compose}>
           <ThemeContext.Provider value={themed}>
           <BlockContext.Provider value={block}>
@@ -185,7 +193,9 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
       </div>
       {(failed || partly) && (
         <div className="block-notice" role="status">
-          {off.length ? <span>This uses the plugin {off.map((p) => p.name).join(" and ")}, which is off in this chat.</span> : <><span>{failed ? "This block could not be shown." : "Some of this block could not be shown."}</span>
+          {off.length ? <span>This uses the plugin {off.map((p) => p.name).join(" and ")}, which is off in this chat.</span>
+            : old ? <><span>CalHarness was updated while this page was open, so this block no longer fits the page.</span><button type="button" onClick={() => location.reload()}>Refresh the page</button></> : <><span>{failed ? `This block could not be shown. ${problems[0]!.slice(0, 200)}` : "Some of this block could not be shown."}</span>
+          {failed && <button type="button" onClick={again}>Try again</button>}
           {!!message.chat_id && <button type="button" onClick={fix}>Ask the model to fix it</button>}</>}
           {problems.length > 0 && <details><summary>Details</summary><ul>{problems.map((p, i) => <li key={i}>{p}</li>)}</ul><CopyButton label="Copy the details" text={() => problems.join("\n")} /></details>}
         </div>

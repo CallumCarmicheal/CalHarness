@@ -230,3 +230,4 @@
 - [x] Two pictures large, side by side, zoomed and moved together, with what they were not made with alike (27 Dec 2026).
 - [x] At every picture Forge made: "Go on from this one" puts its prompt, preset, size and seed in a new card, and "Finish this one" makes a draft once more with the hires fix (28 Dec 2026). Only tried with a fake Forge.
 - [x] Sets of a Forge card can be saved under a name and used with another prompt, and two lists of them combined, each with each. Any card with one prompt or one edit can get sets with its plus (28 Dec 2026).
+- [x] A block that cannot be shown says why, and can be tried again without a refresh. One that is slow to draw is no longer called empty after 0.3 seconds. A page that is older than the server says so and offers to refresh (28 Dec 2026).

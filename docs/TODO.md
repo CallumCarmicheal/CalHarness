@@ -406,12 +406,21 @@ To build, in this order:
 A real chat had 131 texts with 300,000 characters. The model found 77 of them touched, and after 4 of those there were still 210,000 characters to go.
 
 **1. The window overflows** (small, first)
-- [ ] The list in `RewriteReview` (`.rewrite ul`, `li`) has no `minmax(0, 1fr)`, so the longest line of a diff probably makes the whole window wider. A test in `test_browser_look.py` with a long line in the diff, the rules and a title, wide and on a phone.
-- [ ] The buttons stay at the bottom while the list scrolls. Now they come after the last diff.
+- [x] The longest line of a diff no longer makes the window wider (28 Dec 2026).
+- [x] The buttons stay at the bottom while the list scrolls. 
 
 **2. Faster.** Why it is slow (`_scan`, `_write` in `server/rewriting.py`):
 every text is read once to look for what is touched and again to be rewritten; each text is a request of its own, also a title or a line of a summary; and what stands before a text (6,000 characters) is another each time, so the model server can keep nothing of what it read.
-- [ ] Measure first: time to read, time to write, and requests, on a chat of that size.
+- [x] Measured on 28 Dec 2026 (`scripts/dev/measure_rewrite.py`, a made-up chat of 52,000 characters, 24 of 53 texts touched, qwen4-35b-a3b on the user's server). Each way was stopped after about 100 seconds, so the times for 300,000 characters are reckoned from the part that was done:
+
+  | Way | 300,000 characters | Left over |
+  |---|---|---|
+  | Today: look for what is touched | 3.5 minutes | found all 24, and 28 too many |
+  | Today: then rewrite | 25 minutes | nothing |
+  | One conversation, only the changed places | 19 minutes | "Forge" twice |
+  | The same, words replaced by the app first | 14 minutes | nothing |
+
+  **Writing is what takes the time** (41 to 57 tokens a second), reading only a fifth to two fifths. So: words by the app, one conversation, and as little written as can be.
 - [ ] **What is only a word for a word, the app does.** The model names such pairs (Forge -> Comfy), the user sees them, and they are replaced everywhere at once, without the model. It then only gets the texts where more has to change.
 - [ ] **One conversation instead of single requests.** Texts are added at its end and the answers stay in it, so all before is read already and names stay the same by themselves. When it is full, it starts again with the instruction and the rules.
 - [ ] Several short texts in one step. Looking and changing in the same pass, so nothing is read twice. The rules can still be seen and changed first, from the first few texts.
@@ -434,6 +443,13 @@ every text is read once to look for what is touched and again to be rewritten; e
 - [ ] Accept, leave out and "Differently…" at every level: all, a message, a kind, one text. Failed ones are at the top with "Try again".
 - [ ] By keyboard: next, previous, accept, leave out. What was decided is kept when the panel is closed.
 - [ ] Fast with 300,000 characters and hundreds of tool calls: what is folded is not drawn. On a phone the bar becomes one button.
+
+### 8zn. Press and hold on a phone (asked for on 28 Dec 2026, **after 8zj**, before 8zk)
+What a right click opens cannot be reached on a phone yet.
+- [ ] Press and hold opens the same menu, everywhere there is one: chats and folders in the sidebar, messages, code, tables, pictures, suggestions, the tabs of sets in a Forge card. In one place, `ContextMenu.tsx`, not in each component. iPhones send no `contextmenu` event at all, Android does.
+- [ ] Scrolling, marking text and dragging still work. The press does not also count as a click, and the menu stays open when the finger is lifted.
+- [ ] The menu fits a finger: larger lines, and never under the finger or outside the screen.
+- [ ] What says "Right-click for more" says "Hold for more" there.
 
 ### 8zk. Attachments and compaction: large files part by part (asked for on 27 Dec 2026, **the next investigation after 8zj**)
 What happened: the user pasted a JSONL file of 390,495 characters and asked to read all of it and work out the running total. The message said: attached as "Pasted text.txt" with id d90c4242ee16, "Read the necessary parts using search_items and view_item with that id, or with read_attachment."

@@ -1400,3 +1400,45 @@ def test_pictures_that_were_cut_off_are_offered(page, client, forge):  # noqa: F
     cut_off("slow d")
     until(lambda: client.message(chat, message)["extras"][-1]["status"] == "done", 20)
     assert client.message(chat, message)["extras"][-2]["status"] == "error"
+
+
+SLOW = "Look:\n```forgeui\n<title>Slow</title>\n<positive>\na fox\n</positive>\n```"
+
+
+def other_script(page, old: str, new: str) -> None:
+    from pathlib import Path
+    script = Path("plugins/forge/ui.js").read_text(encoding="utf-8")
+    assert old in script
+    page.route("**/api/plugins/forge/ui/ui.js*", lambda r: r.fulfill(body=script.replace(old, new), content_type="text/javascript"))
+
+
+def test_a_card_that_is_slow_to_draw_is_still_shown(page, client, forge_on):  # noqa: F811
+    """It was looked at once, after 0.3 seconds, and then called empty for good."""
+    other_script(page, "return [ImagePrompt,", "return [{ ...ImagePrompt, component: function Late(all) { const [late, setLate] = useState(false); useEffect(() => { const t = setTimeout(() => setLate(true), 4000); "
+                 "return () => clearTimeout(t); }, []); return late ? h(ImagePrompt.component, all) : null; } },")
+    fresh(page)
+    say(page, SLOW)
+    notice = page.locator(".block-notice")
+    expect(notice).to_contain_text("nothing came out of Card, ImagePrompt")
+    page.screenshot(path=SHOTS / "block-empty.png")
+    expect(page.get_by_role("region", name="Slow", exact=True)).to_be_visible(timeout=8000)
+    expect(notice).to_have_count(0)
+
+
+def test_an_old_page_says_that_it_is_old(page, client, forge_on):  # noqa: F811
+    one = "component: function One({ props }) {"
+    other_script(page, one, one + " if (!window.fixed) return null;")
+    fresh(page)
+    say(page, SLOW)
+    notice = page.locator(".block-notice")
+    expect(notice.get_by_role("button", name="Try again")).to_be_visible()
+    page.evaluate("window.fixed = true")
+    notice.get_by_role("button", name="Try again").click()
+    expect(page.get_by_role("region", name="Slow", exact=True)).to_be_visible()
+    # The server gives out another page now.
+    page.route(client.base + "/", lambda r: r.fulfill(body='<script type="module" src="/assets/index-other.js"></script>', content_type="text/html") if r.request.resource_type == "fetch" else r.continue_())
+    page.evaluate("window.fixed = false")
+    say(page, "again\n" + SLOW)
+    expect(notice.last).to_contain_text("was updated while this page was open")
+    expect(notice.last.get_by_role("button", name="Refresh the page")).to_be_visible()
+    page.screenshot(path=SHOTS / "block-old-page.png")

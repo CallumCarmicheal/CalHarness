@@ -166,3 +166,23 @@ def test_fork_with_edits_in_the_page(page, client):  # noqa: F811
     expect(page.locator(".message.user")).to_contain_text("a lantern for the hall")
     bar.get_by_role("button", name="The original").click()
     expect(page.locator(".message.user")).to_contain_text("a lamp for the hall")
+
+
+def test_long_lines_stay_in_the_window(page, client):  # noqa: F811
+    chat = client.new_chat()
+    for n in range(4):
+        client.send(chat, f"lamp {n} " + "alongwordwithoutaspace" * 40 + "\n" + "a very long line about the lamp " * 30)
+    fork = begin(client, chat, find={"find": "lamp", "with": "lantern"})
+    page.goto(f"{client.base}/#/chat/{fork}")
+    page.get_by_role("region", name="Fork with edits").get_by_role("button", name="Look at them").click()
+    dialog = page.get_by_role("dialog", name="What was rewritten")
+    expect(dialog.locator(".diff").first).to_be_visible()
+    for name, size in (("", (1500, 900)), ("-phone", (390, 844))):
+        page.set_viewport_size({"width": size[0], "height": size[1]})
+        page.wait_for_timeout(300)
+        page.screenshot(path=SHOTS / f"rewrite-long{name}.png")
+        assert dialog.evaluate("d => d.scrollWidth - d.clientWidth") <= 0
+        # The buttons are there without scrolling to the end.
+        assert dialog.evaluate("d => d.scrollHeight - d.clientHeight") > 100
+        button, window = dialog.get_by_role("button", name="Later").bounding_box(), dialog.bounding_box()
+        assert button["y"] + button["height"] <= window["y"] + window["height"]
