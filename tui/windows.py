@@ -243,7 +243,7 @@ class Menu(Window):
 
     def on_key(self, event: events.Key) -> None:
         key = {"left": "←", "right": "→", "delete": "x"}.get(event.key, event.key)
-        if c := next((c for c in self.commands if c.keys and c.keys.lower() == key), None):
+        if c := next((c for c in self.commands if c.keys and key != "enter" and c.keys.lower() == key), None):  # Enter is for the row that is chosen.
             event.stop()
             self.dismiss(c)
 

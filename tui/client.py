@@ -136,6 +136,25 @@ class Client:
         except ValueError:
             raise Failed(f"What answers at {self.address} is not CalHarness.") from None
 
+    async def load(self, method: str, path: str, body: Any, file: Path) -> int:
+        """Writes what comes into a file, never over one that is there, and gives its size. Nothing stays of one that broke off."""
+        try:
+            async with self.http.stream(method, f"/api{path}", **({} if method == "GET" else {"json": body}), timeout=httpx2.Timeout(600, connect=5)) as response:
+                if response.status_code != 200:
+                    await response.aread()
+                    raise self._problem(response)
+                with file.open("xb") as out:
+                    try:
+                        async for more in response.aiter_bytes():
+                            out.write(more)
+                        return out.tell()
+                    except BaseException:
+                        out.close()
+                        file.unlink(missing_ok=True)
+                        raise
+        except httpx2.HTTPError as error:
+            raise self._unreachable(error) from None
+
     async def picture(self, url: str) -> bytes:
         """A picture of the server, never one from elsewhere."""
         try:

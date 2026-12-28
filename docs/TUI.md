@@ -1,9 +1,9 @@
 # CalHarness in the terminal
 
-The investigation for 8zm in TODO.md, made on 27 Dec 2026. **Steps 1 and 2 are built**, see the next section. The rest of this file is the plan, and the tables under "Every feature" say what it should have in the end, not what is there.
+The investigation for 8zm in TODO.md, made on 27 Dec 2026. **Steps 1 to 3 are built**, see the next section. The rest of this file is the plan, and the tables under "Every feature" say what it should have in the end, not what is there.
 Work on it happens in the worktree `.claude/worktrees/tui`, branch `tui`.
 
-## What is built (steps 1 and 2)
+## What is built (steps 1 to 3)
 Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used last opens. In a script: `calharness ask "…"`, with `--json`, `--save`, `-m`, `--chat`, `-c`, and text from a pipe. `login` and `logout` work without the screen too. `--server https://…` and `--certificate` are for another computer.
 
 | File in `tui/` | What it does |
@@ -18,6 +18,12 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 | `acting.py` | Step 2: a chosen message, files, drafts, plan, goal, changed files, what the model sees |
 | `aside.py` | A question on the side |
 | `pages.py` | Pages in the place of the chat: generated images, the Library, and the path to them |
+| `forms.py` | A page of rows to go through and change: fields, switches, choices, links, buttons. Cards and everything of step 3 say with `parts()` what is on them |
+| `places.py` | Mounts and folders in the list, moving, their pages, a workspace, and adding a mount |
+| `settings.py` | Every setting, for the user and for one chat, in one table (`SECTIONS`) |
+| `tools.py` | Models, tool servers with their tools, and the settings of plugins |
+| `working.py`, `sharing.py` | Sub-agents and tasks; links, people, export and import |
+| `around.py` | The commands that open these, the account, and About |
 | `cards.py`, `fences.py` | Cards of plugins: the line that stands in a reply for each, and the page where it is filled in |
 | `files.py`, `named.py` | Files of this computer and the clipboard, and what `#` names. The rules of `upload.ts`, `tags.ts` and `named.ts` |
 | `app.py`, `style.tcss` | The app, its keys and commands, and where everything stands |
@@ -29,11 +35,20 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 **Pages**: the first line is a path, "Chat name › Library › Notes", and each part goes there with a click; Esc goes one step back. `Ctrl+X K` or `/library` opens the Library, `Ctrl+X V` or `/generated` the generated images of the chat or the workspace, and both stand at the right end of that line. Tab goes between the page and the message box, so a thing of the Library can be named while writing. In the Library: folders, search, reading, changing in the app, older versions, new texts and files, renaming, moving and copying, also to other workspaces, the order, Knowledge Bases, which chats use a file, several files at once (Space, or Ctrl and a click), and cleaning up what no chat uses or what is left on the disk. What is deleted there is gone for good, so it asks first and says where it is still used. Deleting a chat asks whether its files go too. Sharing a file and editing a picture are left to the browser.
 **Cards of plugins**: in a reply a line such as "▦ Fox in the snow" stands where the code of a card was. A click on it, `Ctrl+X F` or `/card` opens it as a page, "Chat name › Fox in the snow". ↑ ↓ go through the fields, the buttons and the pictures it made; Enter changes or presses; ← → step through choices, numbers and tabs; Z puts a field back. Each button shows its letter, and the rest is in the menu. What is being made shows how far it is. Forge's cards for images and for edits work there, also with sets. Everything comes from the plugin as data (TUI-PLUGINS.md), so a card of another plugin with a `panel` works the same way. A plugin without one keeps its code in the reply.
 **Menus**: `Shift+F10`, `Ctrl+X X` or the right button of the mouse, on messages, pictures, chats of the list and everything on a page. Each row has the letter that does the same without the menu.
-**Not there yet**: sub-agents, tasks, settings and tools, folders of chats (made or changed), moving, sharing, import, pages of plugins (Forge's saved sets), and in the chat itself how far a picture in the making is. Visual replies are one line each, and `Ctrl+X O` opens the chat in the browser.
+**Since step 3**, each a page with the same keys as a card, where a slash finds a row:
+- **The list of chats** shows mounts and folders inside each other. Enter or a click folds one, and its menu makes a chat or a folder in it, renames, moves, shares and removes it. `/folder`, `/move`, `/mount`, `/place` for the workspace with its prompt, model, mounts, Library and password.
+- **`Ctrl+X S` or `/settings`**: everything the user can set, and on a second tab what this chat does its own way (`/chat-settings`). Z goes back to the general value. A slash finds a setting wherever it stands. Plugins are there with all their settings, also lists such as Forge's presets, whose entries are pages of their own. So are the account and About.
+- **`Ctrl+X W` or `/tools`**: servers on and off, each tool's permission and how long it waits, a new server from a command, an address or JSON, and what LM Studio has. **`/models`** loads and unloads.
+- **`Ctrl+X H` or `/agents`**, **`Ctrl+X J` or `/tasks`**, **`/memories`**: what works beside the chat, with a way to each, and to stop, start or leave it out.
+- **`/share`**: links with their password, end and what they show, who opened them, the internet through Cloudflare or a proxy, and people here. A password of a link is shown until the app ends, and kept nowhere. **`/export`**: ZIP, JSON, Markdown, HTML, PDF, without what is ticked off. A file of the Library is shared from its menu. **`/import`** a path: a file of CalHarness or LM Studio.
+
+**Not there yet**: pages of plugins (Forge's saved sets), own texts of plugins and servers, the monitor, the admin center, and in the chat itself how far a picture in the making is. Visual replies are one line each, and `Ctrl+X O` opens the chat in the browser.
 
 **Choices**
 - **Everything works by keyboard alone and also by mouse** (the user, 28 Dec 2026). What is new gets a key that is shown on the screen, a click, and a place in the menu. The hints below a page are both: a key and something to click.
 - **A page does not replace the chat**, which stays behind it as it was. Sending a message, opening another chat, or another workspace closes the pages. They ask the server again every 10 seconds while they are shown, every 2 while a picture is being made.
+- **What can do harm asks first and says what it does**, and such a question begins at "Leave it": opening a link to the internet, taking one back, deleting a workspace, removing a server.
+- **Settings have one table for each client.** A new one of the page (`settings.ts`, `ChatSettings.tsx`) has to be added to `SECTIONS` in `tui/settings.py` too.
 - **The look** is that of the page as long as the user sets nothing else: theme, accent, dark or light, contrast and the key that sends. `/look` changes it at once and writes `tui.toml` (in `%APPDATA%\CalHarness` or `~/.config/calharness`; `CALHARNESS_TUI_HOME` names another folder). A file with a mistake in it is said and never written over.
 - **Keys** are handled in one place (`_take_key`), with pairs such as `Ctrl+X N`, because terminals keep many keys for themselves. Each has a second way.
 - **Any size of the window**: from 100 columns the list of chats is shown by itself, below 72 it covers the chat while it is open, below 16 lines the frames and the title go. The message box and the answers of a question always stay on the screen. Who reads further up stays at the same message when the width changes.
@@ -150,8 +165,8 @@ Why not something else:
 | Questions of the model: choice, several, text, switch | Same |
 | Changes of files as a diff, undo | Same |
 | Auto-approve and its reasons | Same |
-| Servers, tools and permissions, per chat too | Same |
-| Add or change an MCP server | Differently: its JSON in the editor |
+| Servers, tools and permissions, per chat too | Same (built) |
+| Add or change an MCP server | Same: a command, an address or JSON, in the editor (built) |
 | Access to mounts (read, write, execute) | Same |
 
 ### Around the chat
@@ -166,7 +181,7 @@ Why not something else:
 | What the model sees | Same, as a tree to unfold |
 | Ask on the side | Same |
 | Sub-agents, tasks, alerts | Same. Alerts by the terminal's own notification and bell |
-| Memories of a chat | Same |
+| Memories of a chat | Same, `/memories` (built) |
 | Fork with edits | Same, with the change shown as a diff |
 | Import and export (Markdown, JSON, ZIP, HTML, PDF) | Same, to a path. Choosing parts of an import: differently, as a list to tick |
 | Share, links and passwords | Same |
@@ -178,11 +193,11 @@ Why not something else:
 | Models: choose, load, unload | Same |
 | Sampling, prompts | Same. Long texts in the editor |
 | Theme and accent | Same colours. Sizes, fonts, backgrounds and CSS mean nothing here |
-| Plugins on and off, their settings | Same. Lists such as Forge's presets: differently, in the editor |
+| Plugins on and off, their settings | Same. Lists such as Forge's presets are pages of their own (built) |
 | Monitor | Differently: numbers, bars and small curves |
 | Admin center, users, invites | Same |
 | Own texts of plugins and servers, with the model beside them | Differently: the text in the editor, the talk as a chat |
-| Library: list, search, read, change, attach, Knowledge Bases | Same (built). Sharing a file: browser |
+| Library: list, search, read, change, attach, Knowledge Bases | Same (built) |
 
 ### Pictures and visual replies
 | Feature | In the terminal |
@@ -212,7 +227,7 @@ Each can be used by itself.
 1. **Talk** (built on 28 Dec 2026): sign in, chats, replies as they come, tools and approval, stop, queue, `/commands`, palette, `ask`.
 2. **Work** (built on 28 Dec 2026): edit, versions, fork, diffs and undo, attachments, `#` and `@`, plan, goal, context, compaction.
    Pictures, the coloured bar of the context, and the pages for the Library and generated images came right after it.
-3. **Around it**: folders, workspaces, search, settings, models, tools, sub-agents, tasks, alerts, sharing, import and export.
+3. **Around it** (built on 28 Dec 2026): folders, workspaces, search, settings, models, tools, sub-agents, tasks, alerts, sharing, import and export.
 4. **To see**: visual replies (TUI-OPENUI.md), Forge, monitor, admin center.
 
 ## Tests

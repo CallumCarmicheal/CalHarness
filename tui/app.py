@@ -24,18 +24,18 @@ from textual.content import Content
 from textual.widgets import Markdown, OptionList, Static
 from textual.widgets.option_list import Option
 
-from .acting import AGAIN, Suggest
+from .acting import AGAIN, Suggest, counted
+from .around import Around
 from .asking import AskCard
 from .box import Box, Offers
 from .chat import Chat, clean, duration, one_line, plan_of, text_of, tokens, versions_of
-from .acting import counted
-from .cards import Carding
 from .client import ROOT, Client, Failed
 from .commands import Command
 from .named import hide
 from .options import KEYS, Options, folder
 from .parts import ASCII, Log, MessageView, UNICODE
 from .pictures import Pictures
+from .places import place_name, tree
 from .themes import colours, from_account, theme_for
 from .windows import Choices, Choose, Line, Look, Palette, SignIn, Write
 
@@ -45,7 +45,7 @@ PHASES = {"waiting": "Waiting for the model", "thinking": "Thinking", "writing":
 STOPPED = {"user": "you paused it", "stopped": "a reply was stopped", "error": "a reply failed", "restart": "CalHarness was restarted", "made": "pictures are being made"}
 
 
-class Terminal(Carding):
+class Terminal(Around):
     CSS_PATH = "style.tcss"
     TITLE = "CalHarness"
     ENABLE_COMMAND_PALETTE = False
@@ -87,6 +87,7 @@ class Terminal(Carding):
         self._begin_work()
         self._begin_pages()
         self._begin_cards()
+        self._begin_around()
         self.register_theme(theme_for(self.look))  # The stylesheet needs its names from the start.
         self.theme = "calharness"
 
@@ -553,6 +554,8 @@ class Terminal(Carding):
         head = Content.styled("CalHarness", "bold $accent")
         if self.new.get("temporary"):
             head = Content.assemble(head, ("\nThis chat will not be saved", "$muted"))
+        if where := place_name(self.workspace, self.new):
+            head = Content.assemble(head, (f"\nA new chat in {one_line(where, 80)}", "$muted"))
         width = max(len(o.key(k)) for k, _ in rows)
         lines = [Content.assemble((o.key(k).rjust(width), "$ink"), "  ", (what.ljust(26), "$muted")) for k, what in rows if o.key(k)]
         label.update(head if low else Content("\n").join([head, Content(""), *lines]))
@@ -578,13 +581,8 @@ class Terminal(Carding):
 
     # --- the list of chats ---
 
-    def rows(self) -> list[tuple[str, list[dict[str, Any]]]]:
-        here = [c for c in self.chats if not c.get("parent_id") and c["workspace_id"] == self.workspace_id]
-        folders = {f["id"]: f["name"] for f in (self.workspace or {}).get("folders") or []}
-        groups = [("Pinned", [c for c in here if c["pinned"]])]
-        groups += [(name, [c for c in here if not c["pinned"] and c["folder_id"] == id]) for id, name in folders.items()]
-        groups.append(("Chats", [c for c in here if not c["pinned"] and c["folder_id"] not in folders]))
-        return [(name, sorted(chats, key=lambda c: -c["updated_at"])) for name, chats in groups if chats]
+    def rows(self) -> list[tuple[str, Any, int]]:
+        return tree(self.workspace, self.chats, self.folded_places)
 
     def draw_list(self) -> None:
         found = self.main.query("#side.shown #list")
@@ -593,14 +591,23 @@ class Terminal(Carding):
         rows, room = found.first(OptionList), max(10, self.main.query_one("#list").size.width - 2)
         want: list[Any] = [(room, self.theme, self.options["symbols"], tuple(self.look.values()))]
         options: list[Option] = []
-        for name, chats in self.rows():
-            want.append(name)
-            options.append(Option(Content.styled(one_line(name, room), "$muted bold"), disabled=True))
-            for c in chats:
+        for kind, what, deep in self.rows():
+            before = "  " * min(deep, max(0, room // 2 - 8) // 2)  # A deep folder leaves room for its names.
+            left = room - len(before) - 2
+            if kind == "head":
+                want.append(what)
+                options.append(Option(Content.styled(one_line(what, room), "$muted bold"), disabled=True))
+            elif kind == "place":
+                count, sign = str(what["count"] or ""), self.signs["open" if what["open"] else "shut"]
+                name = Content(one_line(what["name"])).truncate(max(1, left - len(count) - 1), ellipsis=True, pad=True).plain
+                want.append((what["id"], name, count, sign, deep))
+                options.append(Option(Content.assemble((f"{before}{sign} ", "$muted"), (name, "$ink bold" if "path" in what else "$ink"), (f" {count}", "$muted")), id=f"place:{what['id']}"))
+            else:
+                c = what
                 sign, colour = (self.signs["ask"], "$accent bold") if c.get("needs_answer") else (self.signs["run"], "$accent") if c.get("running") else (" ", "")
-                title = Content(one_line(c["title"])).truncate(room - 2, ellipsis=True, pad=True).plain
-                want.append((c["id"], title, sign, c["id"] == self.chat_id))
-                options.append(Option(Content.assemble((f"{sign} ", colour), (title, "$accent" if c["id"] == self.chat_id else "$ink")), id=c["id"]))
+                title = Content(one_line(c["title"])).truncate(left, ellipsis=True, pad=True).plain
+                want.append((c["id"], title, sign, deep, c["id"] == self.chat_id))
+                options.append(Option(Content.assemble(before, (f"{sign} ", colour), (title, "$accent" if c["id"] == self.chat_id else "$ink")), id=c["id"]))
         self.main.query_one("#side-title", Static).update(Content(one_line((self.workspace or {}).get("name") or "Chats", room)))
         if want == self.shown_rows:
             return
@@ -615,6 +622,8 @@ class Terminal(Carding):
 
     @on(OptionList.OptionSelected, "#list")
     def _picked(self, event: OptionList.OptionSelected) -> None:
+        if (id := event.option_id or "").startswith("place:"):
+            return self.fold_place(id.removeprefix("place:"))
         self.open(event.option_id)
         self.main.query_one(Box).focus()
 
@@ -717,6 +726,7 @@ class Terminal(Carding):
             "palette": lambda: self.palette(), "commands": lambda: self.palette(">"), "find_chat": lambda: self.palette("@"), "quit": lambda: self.exit(0), "new": lambda: self.open_new(),
             "chats": self.toggle_side, "next_chat": lambda: self.beside(1), "previous_chat": lambda: self.beside(-1), "retry": lambda: self.run_command("regenerate"), "model": lambda: self.run_command("model"),
             "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look, "message": self.choose, "files": self.change_files, "pictures": self.show_pictures, "library": self.open_library, "made": self.open_made, "cards": self.open_cards, "menu": self.open_menu,
+            "settings": self.open_settings, "tools": lambda: self.run_command("tools"), "tasks": self.open_tasks, "agents": self.open_agents,
             "paste_picture": self.paste_picture, "plan": self.fold_around, "changes": self.changed_files, "context": lambda: self.run_command("context"),
             "page_up": lambda: log.page(-1), "page_down": lambda: log.page(1), "top": lambda: (log.release_anchor(), log.scroll_home(animate=False)), "bottom": lambda: (log.scroll_end(animate=False), log.anchor()),
             "stop": self.stop,
@@ -751,7 +761,7 @@ class Terminal(Carding):
             self.main.query_one(Box).focus()
 
     def beside(self, way: int) -> None:
-        ids = [c["id"] for _, chats in self.rows() for c in chats]
+        ids = [c["id"] for kind, c, _ in tree(self.workspace, self.chats, set()) if kind == "chat"]  # Also in folders that are folded.
         if ids:
             at = ids.index(self.chat_id) + way if self.chat_id in ids else 0 if way > 0 else -1
             self.open(ids[at % len(ids)])
@@ -830,6 +840,7 @@ class Terminal(Carding):
     async def begin(self) -> str | None:
         """The new chat, once something is said in it."""
         body = {**({"model": self.new["model"]} if self.new.get("model") else {}), **({"temporary": True} if self.new.get("temporary") else {}), **({"workspace_id": self.workspace_id} if self.workspace_id else {}),
+                **{k: self.new[k] for k in ("mount_id", "folder_id") if self.new.get(k)},
                 **({"overrides": {"approval": self.new["approval"]}} if self.new.get("approval") else {})}
         made = await self.ask("POST", "/chats", body)
         return made["id"] if made else None
@@ -1025,11 +1036,12 @@ class Terminal(Carding):
                 Command("compact", this, "Compact this chat", lambda: self.do("POST", f"/chats/{id}/compact"), hint="Notes in place of older messages", words="room context shorten summarise", quiet=True, off=wait or ("" if answered else "Nothing to shorten yet"), slash=["compact"]),
                 Command("fork", this, "Fork this chat", self.fork, hint="A copy to go on with", words="branch copy duplicate", quiet=True, off=wait or ("" if last else "It is still empty"), slash=["fork", "branch"]),
                 Command("rename", this, "Rename this chat", ask=rename, words="title name", placeholder="New title", quiet=True, slash=["rename", "title"]),
-                Command("export", this, "Save this chat as Markdown", self.export, words="download file", quiet=True, slash=["export"]),
+                Command("export", this, "Save this chat as a file…", self.export, words="download export markdown html pdf json zip", quiet=True, off="" if path else "It is still empty", slash=["export"]),
                 *([] if running else [Command("post-process", this, "Post process this chat", lambda: self.do("POST", f"/chats/{id}/post-process"), hint="Recap and summaries of all replies", quiet=True, slash=["summarise", "summarize"])]),
                 *([] if chat.get("temporary") else [Command("pin", this, "Unpin this chat" if chat["pinned"] else "Pin this chat", lambda: self.do("PATCH", f"/chats/{id}", {"pinned": not chat["pinned"]}, "Unpinned" if chat["pinned"] else "Pinned to the top of the list"), quiet=True, slash=["pin"])]),
                 Command("delete", this, "Delete this chat…", self.delete, words="remove", quiet=True, slash=["delete"]),
             ]
+        out += self.around_commands()
         for p in self.plugins:
             for c in p.get("commands") or [] if p.get("enabled") and p.get("ready") else []:
                 out.append(self._plugin_command(p, c, wait))
@@ -1081,24 +1093,6 @@ class Terminal(Carding):
     async def fork(self, message: str = "") -> None:
         if made := await self.ask("POST", f"/messages/{message or self.chat.path[-1]['id']}/branch"):
             self.open(made["id"])
-
-    def export(self) -> None:
-        async def save(name: str) -> None:
-            file = Path(name).expanduser()
-            try:
-                response = await self.client.http.get(f"/api/chats/{self.chat_id}/export.md")
-                if response.status_code != 200:
-                    raise Failed(f"The chat could not be exported ({response.status_code}).")
-                with file.open("xb") as out:  # Never over something that is there.
-                    out.write(response.content)
-            except FileExistsError:
-                return self.tell(f"{file} exists already. Take another name.", bad=True)
-            except Exception as error:  # noqa: BLE001 - A folder that is missing, or a lost connection.
-                return self.tell(error, bad=True)
-            self.tell(f"Saved as {file.resolve()}")
-
-        name = "".join(c if c.isalnum() or c in " -_" else "" for c in self.chat.info["title"]).strip()[:60] or "chat"
-        self.push_screen(Line("Save this chat as Markdown", f"{name}.md"), lambda said: self.run_worker(save(said)) if said else None)
 
     def delete(self, chat: dict[str, Any] | None = None) -> None:
         """Says what it has in the Library, and whether that goes too. As DeleteChat in Files.tsx."""

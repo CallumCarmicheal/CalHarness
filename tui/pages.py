@@ -424,6 +424,7 @@ class Shelf(Page):
             Command("describe", "", "Write its summary again" if i["summary"] else "Write a summary", lambda: self.act(("POST", f"/{id}/describe"), said="The model writes it when nothing else is to do")),
             *([Command("always", "", "Always give the model all of this", lambda: self.act(("PATCH", f"/{id}", {"always": not i.get("always")})), on=bool(i.get("always")), switch=True, hint=f"In every chat that uses {name_of(base['path'])}")] if base and text else []),
             *([Command("used", "", "Go to a chat that uses it…", list=lambda: [Command(c, "", one_line(title, 60), lambda c=c: app.go_to_chat(c)) for c, title in self.chats_of(id)])] if self.chats_of(id) else []),
+            Command("share", "", "Share it with a link…", lambda: app.share_file(id, name_of(path))),
             Command("drop", "", "Delete…", lambda: self.drop_items([i]), keys="X"),
         ]
 
@@ -1068,7 +1069,8 @@ class Paging(Acting):
     def go_only(self: Any, page: Page) -> None:
         if not self.workspace_id:
             return self.tell("There is no open workspace.")
-        if self.pages and type(self.pages[0]) is type(page):
+        same = lambda p: (type(p), getattr(p, "chat", None), getattr(p, "kind", None))  # noqa: E731
+        if self.pages and same(self.pages[0]) == same(page):
             return self.back_to(1 if len(self.pages) > 1 else 0)  # The same key goes back.
         self.back_to(0)
         self.go(page)
@@ -1198,6 +1200,8 @@ class Paging(Acting):
             Command("open", "", "Open", lambda: self.open(id), keys="O"),
             Command("rename", "", "Rename…", lambda: self.push_screen(Line("Rename this chat", c["title"]), named), keys="R"),
             Command("pin", "", "Unpin" if c["pinned"] else "Pin", lambda: self.do("PATCH", f"/chats/{id}", {"pinned": not c["pinned"]}), keys="P"),
+            Command("move", "", "Move to…", lambda: self.move_chat(c), keys="V"),
+            Command("share", "", "Share…", lambda: self.share_chat(c), keys="S", off="" if (c.get("level") or "own") == "own" else "Only its owner can share it."),
             Command("browser", "", "Open in the browser", lambda: self.open_url(f"{self.client.address}/#/chat/{id}"), keys="B"),
             Command("delete", "", "Delete…", lambda: self.delete(c), keys="X"),
         ], at, c["title"]), lambda got: self.start(got) if got else None)
