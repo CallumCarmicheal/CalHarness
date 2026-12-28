@@ -1,25 +1,26 @@
-"""How long `/fork-with-edits` takes, and where the time goes: today's single requests against one conversation. A made-up chat, never one of the user's.
+"""How long `/fork-with-edits` takes on a real model, from the start to the diff. The app itself runs here, sandboxed: a data folder of its own that is gone afterwards, a port of its own, and a made-up chat of 52,000 characters. Nothing of the user's is read.
 
-Call: python -X utf8 -u scripts/dev/measure_rewrite.py [scan] [single] [talk] [talk-words]
-It uses the user's model server, so ask them first. Each way stops after 100 seconds, and the times are reckoned up to 300,000 characters."""
+Call: python -X utf8 -u scripts/dev/measure_rewrite.py [seconds at most, 540]
+It uses the model that is loaded in the user's model server, and loads nothing. They allowed that on 28 Dec 2026. Times are reckoned up to 300,000 characters."""
 
 from __future__ import annotations
 
-import json
 import random
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 import httpx2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from server.rewriting import SCAN, WRITE, Failed, _json, changed, joined, pieces  # noqa: E402
+from server import store  # noqa: E402
+from server.app import create_app  # noqa: E402
+from server.config import Config  # noqa: E402
+from tests.conftest import Client, Served, free_port  # noqa: E402
 
-URL = "http://127.0.0.1:47831"
-MOST, WHOLE = 100, 300_000
-ROOM = 14_000  # What the app takes with a context as large as this one.
+URL, WHOLE = "http://127.0.0.1:47831", 300_000
 INSTRUCTION = "The program Forge is now called Comfy, everywhere. And all C++ code becomes C#, with the names and the comments kept as far as C# allows."
 VERBS, NOUNS = "load resize blend encode sort cache measure split merge scan".split(), "Image Queue Palette Header Tile Sampler Report Folder Preset Mask".split()
 
@@ -52,135 +53,82 @@ def texts(seed: int = 5) -> list[tuple[str, str]]:
     return out
 
 
-class Talk:
-    """What is asked, with the times the server says."""
-
-    def __init__(self, way: str) -> None:
-        self.way, self.start, self.calls, self.read, self.cached, self.wrote, self.read_s, self.write_s, self.chars, self.failed = way, time.time(), 0, 0, 0, 0, 0.0, 0.0, 0, 0
-        self.http = httpx2.Client(timeout=300)
-
-    def ask(self, messages: list[dict], size: int) -> str:
-        began, first, out, usage, timings = time.time(), None, "", {}, {}
-        body = {"model": MODEL, "messages": messages, "temperature": 0.2, "max_tokens": size, "reasoning_effort": "none", "stream": True, "stream_options": {"include_usage": True}}
-        with self.http.stream("POST", f"{URL}/v1/chat/completions", json=body) as answer:
-            if answer.status_code != 200:
-                raise SystemExit(answer.read().decode()[:400])
-            for line in answer.iter_lines():
-                if not line.startswith("data: {"):
-                    continue
-                part = json.loads(line[6:])
-                usage, timings = part.get("usage") or usage, part.get("timings") or timings
-                for c in part.get("choices") or []:
-                    if said := (c.get("delta") or {}).get("content"):
-                        first = first or time.time()
-                        out += said
-        end = time.time()
-        cached = timings.get("cache_n") or ((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
-        self.calls += 1
-        self.cached += cached
-        self.read += usage.get("prompt_tokens", 0) - cached
-        self.wrote += usage.get("completion_tokens", 0)
-        self.read_s += (first or end) - began
-        self.write_s += end - (first or end)
-        return out
-
-    @property
-    def over(self) -> bool:
-        return time.time() - self.start > MOST
-
-    def tell(self, whole: int) -> None:
-        took = time.time() - self.start
-        print(f"\n== {self.way}: {self.chars:,} of {whole:,} characters in {took:.0f} s, {self.calls} requests, {self.failed} failed\n"
-              f"   read {self.read:,} tokens in {self.read_s:.0f} s ({self.read / max(self.read_s, .01):,.0f}/s), {self.cached:,} known already; wrote {self.wrote:,} in {self.write_s:.0f} s ({self.wrote / max(self.write_s, .01):.0f}/s)\n"
-              f"   300,000 characters would take about {took / max(self.chars, 1) * WHOLE / 60:.1f} minutes", flush=True)
+def chat_of(c, made: list[tuple[str, str]], model: str) -> str:
+    chat, at, parts = store.create_chat(c, title="Forge and its images", model=model)["id"], None, []
+    for who, text in [*made, ("You", "")]:
+        if who == "You":
+            if parts:
+                at, parts = store.add_message(c, chat, at, "assistant", parts, model=model)["id"], []
+            if text:
+                at = store.add_message(c, chat, at, "user", [{"type": "text", "text": text}])["id"]
+        elif who == "Summary":
+            parts[-1]["summary"] = text
+        else:
+            parts.append({"type": "reasoning" if who == "Thought" else "text", "text": text})
+    return chat
 
 
-def look(new: str) -> str:
-    left = len(re.findall(r"\bForge\b", new)), len(re.findall(r"```cpp|std::", new))
-    return f"Forge left {left[0]} times, C++ {left[1]} times"
-
-
-def scan(all_: list[tuple[str, str]]) -> None:
-    talk, rules, hit, at = Talk("scan, today"), "", [], 0
-    while at < len(all_) and not talk.over:
-        batch, size = [], 0
-        while at < len(all_) and (not batch or size + len(all_[at][1]) <= ROOM):
-            batch.append((at + 1, *all_[at]))
-            size += len(all_[at][1])
-            at += 1
-        body = "\n\n".join(f"[{n}] {who}:\n{text}" for n, who, text in batch)
+def main(most: float) -> None:
+    model = next(m["id"] for m in httpx2.get(f"{URL}/v1/models", timeout=5).json()["data"] if m.get("status", {}).get("value") == "loaded")
+    made = texts()
+    size = sum(len(t) for _, t in made)
+    print(f"{model}\n{len(made)} texts, {size:,} characters, {sum('Forge' in t or '```cpp' in t for _, t in made)} touched", flush=True)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        port = free_port()
+        app = create_app(Config(data_dir=Path(folder), port=port, lm_home=None))
+        served, client = Served(app, port), Client(port)
         try:
-            found = _json(talk.ask([{"role": "system", "content": SCAN}, {"role": "user", "content": f"The instruction:\n{INSTRUCTION}\n\nThe rules so far:\n{rules or 'None yet.'}\n\nThe texts:\n\n{body}"}], 2500))
-            hit += found["touched"]
-            rules = joined(rules, found["rules"])
-        except Failed:
-            talk.failed += 1
-        talk.chars += size
-    true = {n for n, (_, text) in enumerate(all_[:at], 1) if "Forge" in text or "```cpp" in text}
-    talk.tell(sum(len(t) for _, t in all_))
-    print(f"   touched: {len(true & set(hit))} of {len(true)} found, {len(set(hit) - true)} too many, {len(rules):,} characters of rules")
+            api = app.state.api
+            client.enter(api.users.code)
+            off = dict.fromkeys(("smart_titles", "suggestions", "recaps", "summaries", "library_summaries", "compact", "monitor_log"), False)
+            client.call("PATCH", "/api/settings", {"lmstudio_url": f"{URL}/v1", "default_model": model, **off})
+            db = store.connect(Path(folder) / "chat.db") if hasattr(store, "connect") else __import__("sqlite3").connect(Path(folder) / "chat.db", timeout=20)
+            db.row_factory = __import__("sqlite3").Row
+            with db:
+                chat = chat_of(db, made, model)
+                db.execute("UPDATE chats SET workspace_id = (SELECT id FROM workspaces LIMIT 1) WHERE id = ?", (chat,))
+            db.close()
+            calls, ask = [], api.rewriter._ask
 
+            async def timed(settings, model, info, messages, size, chat_id):
+                began = time.monotonic()
+                answer = await ask(settings, model, info, messages, size, chat_id)
+                calls.append((time.monotonic() - began, sum(len(m["content"]) for m in messages), len(answer)))
+                return answer
 
-def single(all_: list[tuple[str, str]]) -> None:
-    """As `_write` does it, only with the texts that are touched."""
-    talk, rules, before, out = Talk("write, today"), "- Forge becomes Comfy", "", []
-    for who, text in all_:
-        if talk.over:
-            break
-        if "Forge" in text or "```cpp" in text:
-            for piece in pieces(text, ROOM):
-                said = f"The instruction:\n{INSTRUCTION}\n\nThe rules:\n{rules}\n\nWhat stands before it, already rewritten, only for you to know. Names that are in both have to be the same ones:\n<before>\n{before[-6000:]}\n</before>\n\nThe text to rewrite ({who}):\n<text>\n{piece}\n</text>"
-                try:
-                    text, more = changed(piece, talk.ask([{"role": "system", "content": WRITE}, {"role": "user", "content": said}], (len(piece) + 2000) // 2 + 1500))
-                    rules = joined(rules, more)
-                except Failed as error:
-                    talk.failed += 1
-                    print("  ", who, error)
-        talk.chars += len(all_[len(out)][1])
-        before += "\n\n" + text
-        out.append(text)
-    talk.tell(sum(len(t) for _, t in all_))
-    print("  ", look("\n".join(out)))
+            api.rewriter._ask = timed
+            end = time.monotonic() + most
 
+            def until(phase: str, name: str) -> dict:
+                began, first, said = time.monotonic(), len(calls), 0.0
+                while True:
+                    state = client.call("GET", f"/api/chats/{fork}/rewrite")
+                    over = time.monotonic() > end
+                    if state["phase"] == phase or state["paused"] or over:
+                        break
+                    if time.monotonic() - said > 20:
+                        said = time.monotonic()
+                        print(f"   {name}: {state['done']} of {state['total']}, {state['left']} s left as it says", flush=True)
+                    time.sleep(0.5)
+                took, mine = time.monotonic() - began, calls[first:]
+                print(f"== {name}: {took:.0f} s, {len(mine)} requests, {sum(c[2] for c in mine):,} characters written, {state['done']} of {state['total']} done{' (stopped, time was up)' if over else ''}{' PAUSED: ' + state['paused'] if state['paused'] else ''}\n"
+                      f"   300,000 characters: about {took / size * WHOLE / 60:.1f} minutes{', if the rest is as fast: ' + format(took / max(state['done'], 1) * state['total'] / size * WHOLE / 60, '.1f') if over else ''}", flush=True)
+                return {**state, "over": over or bool(state["paused"])}
 
-TALK = WRITE.split("Answer in one of these ways")[0].replace("You rewrite one text of a chat", "You rewrite the texts of a chat, one part after another,") + """Each message brings some numbered texts. Names that you chose before stay the same.
-
-Answer for each text that has to change, in order, and leave out those that stay as they are:
-<edit n="3"><old>the exact text that is there, whole lines are fine, long enough to be there only once</old><new>what it becomes</new></edit>
-One text can have several. When nothing in the message has to change, answer with <same/> only."""
-
-
-def conversation(all_: list[tuple[str, str]], words: bool) -> None:
-    """Everything in one conversation: looked at and changed in the same pass. With `words` the app has replaced plain words before."""
-    talk, out = Talk("one conversation" + (", words by the app" if words else "")), {}
-    told = f"The instruction:\n{INSTRUCTION}" + ("\n\nThe app has replaced Forge with Comfy already." if words else "")
-    messages, at = [{"role": "system", "content": f"{TALK}\n\n{told}"}], 0
-    all_ = [(who, text.replace("Forge", "Comfy") if words else text) for who, text in all_]
-    while at < len(all_) and not talk.over:
-        batch, size = [], 0
-        while at < len(all_) and (not batch or size + len(all_[at][1]) <= 8000):
-            batch.append((at + 1, *all_[at]))
-            size += len(all_[at][1])
-            at += 1
-        messages.append({"role": "user", "content": "\n\n".join(f'<text n="{n}" who="{who}">\n{text}\n</text>' for n, who, text in batch)})
-        answer = talk.ask(messages, 8000)
-        messages.append({"role": "assistant", "content": answer})
-        new = {n: text for n, _, text in batch}
-        for n, old, to in re.findall(r'<edit n="(\d+)">\s*<old>\n?(.*?)\n?</old>\s*<new>\n?(.*?)\n?</new>\s*</edit>', answer, re.S):
-            if int(n) in new and old and new[int(n)].count(old) == 1:
-                new[int(n)] = new[int(n)].replace(old, to)
-            else:
-                talk.failed += 1
-        out |= new
-        talk.chars += size
-    talk.tell(sum(len(t) for _, t in all_))
-    print("  ", look("\n".join(out.values())))
+            fork = client.call("POST", f"/api/chats/{chat}/rewrite", {"instruction": INSTRUCTION})["id"]
+            ready = until("ready", "looking through it")
+            print(f"   words: {ready['words']}\n   rules: {ready['rules'][:900]}\n   texts: { {s: sum(i['state'] == s for i in ready['items']) for s in ('touched', 'words', 'same')} }", flush=True)
+            if not ready["over"]:
+                client.call("PATCH", f"/api/chats/{fork}/rewrite", {"action": "write", "rules": ready["rules"], "words": ready["words"], "chosen": [i["n"] for i in ready["items"] if i["state"] in ("touched", "words")]})
+                review = until("review", "rewriting")
+                new = [r[0] for r in __import__("sqlite3").connect(Path(folder) / "chat.db").execute("SELECT coalesce(new, old) FROM rewrite_items WHERE chat_id = ?", (fork,))]
+                whole = "\n".join(new)
+                print(f"   states: { {s: sum(i['state'] == s for i in review['items']) for s in ('changed', 'same', 'failed', 'touched')} }, notes: {[i['note'] for i in review['items'] if i['note']][:5]}\n"
+                      f"   left over: Forge {len(re.findall(r'\bForge\b', whole))} times, C++ in {sum(bool(re.search('```cpp|std::', t)) for t in new)} texts", flush=True)
+            client.call("DELETE", f"/api/chats/{fork}/rewrite")  # Nothing goes on at the model server.
+        finally:
+            served.stop()
 
 
 if __name__ == "__main__":
-    MODEL = httpx2.get(f"{URL}/v1/models", timeout=5).json()["data"][0]["id"]
-    made = texts()
-    print(f"{MODEL}\n{len(made)} texts, {sum(len(t) for _, t in made):,} characters, {sum('Forge' in t or '```cpp' in t for _, t in made)} touched")
-    ways = {"scan": lambda: scan(made), "single": lambda: single(made), "talk": lambda: conversation(made, False), "talk-words": lambda: conversation(made, True)}
-    for way in sys.argv[1:] or ways:
-        ways[way]()
+    main(float(sys.argv[1]) if len(sys.argv) > 1 else 540)

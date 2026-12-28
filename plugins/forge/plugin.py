@@ -458,6 +458,8 @@ def prepare(job: Job) -> dict:
     for key in ("seed", "subseed"):
         if body.get(key) == -1:
             body[key] = random.randrange(4294967294)
+    if not preset.get("frames"):
+        job.many = (body.get("n_iter") or 1) * (body.get("batch_size") or 1)
     return {"body": body, "preset": preset, "task": new_task()}
 
 
@@ -1221,7 +1223,8 @@ def _presets(wish: Wish) -> Reply:
 
 def _results(wish: Wish) -> list[tuple[dict, list[dict]]]:
     """What was made here with the pictures that are left of it, oldest first."""
-    made = [(e, [p for p in wish.pictures if e.get("tag") and (p["tag"] == e["tag"] or p["tag"].startswith(f"{e['tag']}."))]) for e in sorted(wish.made, key=lambda e: e.get("started") or 0)]
+    of = lambda e, tag: tag in e["ids"] if "ids" in e else tag == e.get("tag") or tag.startswith(f"{e.get('tag')}.")  # noqa: E731
+    made = [(e, [p for p in wish.pictures if of(e, p["tag"])]) for e in sorted(wish.made, key=lambda e: e.get("started") or 0)]
     return [(e, its) for e, its in made if its]
 
 
@@ -1241,7 +1244,7 @@ def _latest(wish: Wish) -> list[dict]:
 
 def _since(wish: Wish, tag: str) -> tuple[dict, list[dict]] | None:
     """The newest version of a picture that was changed since, over any number of steps."""
-    line, newest = {tag, tag.partition(".")[0]}, None
+    line, newest = {tag, _run_of(wish, tag)}, None
     for extra, its in _results(wish):
         if (extra.get("from") or [{}])[0].get("tag") in line:
             line |= {p["tag"] for p in its} | {extra["tag"]}
@@ -1251,7 +1254,7 @@ def _since(wish: Wish, tag: str) -> tuple[dict, list[dict]] | None:
 
 def _coming(wish: Wish, tag: str) -> dict | None:
     """An edit of this picture, or of a later version of it, that is still being made."""
-    line = {tag, tag.partition(".")[0]}  # An older edit can name a run without the number of its only picture.
+    line = {tag, _run_of(wish, tag)}  # An older edit can name a run without the number of its only picture.
     for extra, its in _results(wish):
         if (extra.get("from") or [{}])[0].get("tag") in line:
             line |= {p["tag"] for p in its} | {extra["tag"]}
@@ -1268,9 +1271,10 @@ def _together(running: list[dict]) -> list[dict]:
     return [e for e in running if e.get("press") and e["press"] == last.get("press")] or [last]
 
 
-def _run_of(name: str) -> str:
-    """The run a picture is from: forge:scarf-2 for forge:scarf-2.1. While it is being made, that is the only id there is."""
-    return name.replace("@", "-").partition(".")[0]
+def _run_of(wish: Wish, name: str) -> str:
+    """The id of the start a picture is from: forge:scarf-2 for forge:scarf-2.1. While it is being made, that is the only id there is. One more start at the same card is forge:scarf-2.2 itself."""
+    plain = name.replace("@", "-")
+    return next((e["tag"] for e in (*wish.made, *wish.running, *wish.waited) if e.get("tag") and (plain == e["tag"] or plain in e.get("ids", ()))), plain.partition(".")[0])
 
 
 def _unfinished(extra: dict) -> str:
@@ -1282,7 +1286,7 @@ def _wait(wish: Wish) -> Reply:
     """Only for the runs that are meant. Others may be in the queue before and after them."""
     results, running = _results(wish), {e["tag"]: e for e in wish.running if e.get("tag")}
     ready, failed = {e["tag"]: (e, its) for e, its in results}, {e["tag"]: e for e in wish.waited if e.get("tag")}
-    if named := list(dict.fromkeys(_run_of(n) for n in _names(wish) if n not in ("latest", "ask"))):
+    if named := list(dict.fromkeys(_run_of(wish, n) for n in _names(wish) if n not in ("latest", "ask"))):
         if missing := [n for n in named if n not in running and n not in ready and n not in failed]:
             raise PluginError(f"#{missing[0]} is not being made, and there is no such picture. " + (f"Being made now: {', '.join(f'#{t}' for t in running)}." if running else "Nothing is being made."))
     elif failed:
@@ -1384,7 +1388,7 @@ def _picture(wish: Wish) -> list[dict]:
         named = [next(iter(known)) if n == "ask" else n for n in named]
     if "latest" in named and wish.running:
         raise PluginError(_unfinished(_newest(wish.running)))
-    if soon := next((e for n in named for e in wish.running if e.get("tag") == _run_of(n)), None):
+    if soon := next((e for n in named for e in wish.running if e.get("tag") == _run_of(wish, n)), None):
         raise PluginError(_unfinished(soon))
     if not known:
         raise PluginError("There is no picture in this chat that could be changed. The user can attach one, or you make a new one with generate_image.")
@@ -1408,9 +1412,11 @@ def _picture(wish: Wish) -> list[dict]:
         out.append(known[name])
     if wish.tool == "view_picture":
         return out
-    if not picked and wish.args.get("older") is not True and (soon := _coming(wish, out[0]["tag"])):
+    free = picked or wish.args.get("older") is True
+    exact = lambda e: out[0]["tag"] in wish.named and not e.get("since")  # The user named the older one, knowing the newer. What this reply itself made of it is another matter.  # noqa: E731
+    if not free and (soon := _coming(wish, out[0]["tag"])) and not exact(soon):
         raise PluginError(_unfinished(soon))
-    if not picked and wish.args.get("older") is not True and (newer := _since(wish, out[0]["tag"])) and not {p["tag"] for p in newer[1]} & {p["tag"] for p in out}:
+    if not free and (newer := _since(wish, out[0]["tag"])) and not exact(newer[0]) and not {p["tag"] for p in newer[1]} & {p["tag"] for p in out}:
         name, several = newer[0].get("label") or "Edit", len(newer[1]) > 1
         raise PluginError(f"#{out[0]['tag']} was changed since. " + (f"There are several new versions: {_ids(newer[1])} (“{name}”). Call this again with [\"ask\"], so the user picks one, or with the one they named" if several else f"Its newest version is {_ids(newer[1])} (“{name}”), and that is most likely the one the user means. Call this again with it")
                           + ", or with older: true if the user clearly wants to start from the old one.")
@@ -1422,7 +1428,7 @@ def _edit_preset(wish: Wish, pictures: list[dict]) -> tuple[str, list[dict]]:
     able = edit_presets(wish.settings)
     if not able:
         raise PluginError(NO_PRESET)
-    base = pictures[0]["tag"].rsplit(".", 1)[0]
+    base = _run_of(wish, pictures[0]["tag"])
     used = [e["data"].get("Preset") for e in (*(e for e in wish.made if e.get("tag") == base), *(e for e in reversed(wish.made) if e.get("from"))) if e.get("data")]
     return _named_preset(wish, able) or chosen(able, wish.settings.get("default_edit"), *(p["id"] for name in used for p in able if p.get("name") == name))["id"], able
 
@@ -1674,7 +1680,7 @@ def _source(wish: Wish) -> dict | None:
     name = name or _same_scene(wish)
     if not name:
         raise PluginError(NO_PROMPT)
-    if going := next((e for e in wish.running if e.get("tag") == _run_of(name)), None):
+    if going := next((e for e in wish.running if e.get("tag") == _run_of(wish, name)), None):
         tag, extra = going["tag"], going  # Its prompt is known already.
     else:
         tag = _exact(name, known)
@@ -1695,8 +1701,8 @@ def _source(wish: Wish) -> dict | None:
     presets, name = wish.settings["presets"], facts_.get("Preset")
     preset = next((p["id"] for p in presets if name and p.get("name") == name), "") or next((p["id"] for p in presets if p["id"] == data.get("preset")), "")
     size = re.search(r"(\d{2,5})\s*[x×]\s*(\d{2,5})", str(facts_.get("Size") or f"{data.get('width')}x{data.get('height')}"))
-    seeds, number = str(facts_.get("Seeds") or "").split(", "), int(tag.partition(".")[2] or 1)
-    seed = seeds[number - 1] if len(seeds) >= number and seeds[0] else facts_.get("Seed", (((again.get("saved") or {}).get("body")) or {}).get("seed"))
+    seeds, number = str(facts_.get("Seeds") or "").split(", "), int(tag.partition(".")[2] or 1) - int(str(extra.get("tag") or "").partition(".")[2] or 1) + 1
+    seed = seeds[number - 1] if len(seeds) >= number > 0 and seeds[0] else facts_.get("Seed", (((again.get("saved") or {}).get("body")) or {}).get("seed"))
     return {"tag": tag, "positive": text.strip(), "negative": (negative or "").strip(), "type": kind, "preset": preset, "size": (int(size[1]), int(size[2])) if size else None, "seed": int(seed) if re.fullmatch(r"\d{1,10}", str(seed)) else None}
 
 
@@ -1972,7 +1978,7 @@ def _card_of(wish: Wish, tag: str) -> str:
     """A card with what one picture was made with, to change it from there."""
     wish.args["from"] = tag.strip() or "latest"
     was = _source(wish)
-    label = next((e.get("label") for e in wish.made if e.get("tag") == _run_of(was["tag"])), "") or "Image prompt"
+    label = next((e.get("label") for e in wish.made if e.get("tag") == _run_of(wish, was["tag"])), "") or "Image prompt"
     own = settled(next((p for p in wish.settings["presets"] if p["id"] == was["preset"]), {}))
     usual = tuple(int(own.get(k, wish.settings[k])) for k in ("width", "height"))
     scene = re.fullmatch(r"forge:(.+?)-\d+(?:\.\d+)?", was["tag"])

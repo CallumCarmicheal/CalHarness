@@ -138,7 +138,7 @@ def _without_media(m: dict, left: Set[str]) -> dict:
     def fewer(one: dict, beside: str) -> dict:
         if not any(map(gone, one.get("images") or [])):
             return one
-        numbers = one.get(beside) or (list(range(1, len(one["images"]) + 1)) if beside == "numbers" else [])
+        numbers = one.get(beside) or (tags.numbers_of(one) if beside == "numbers" else [])
         kept = [(u, n) for u, n in zip_longest(one["images"], numbers) if u and not gone(u)]
         return {**one, "images": [u for u, _ in kept], **({beside: [n for _, n in kept]} if numbers else {})}
 

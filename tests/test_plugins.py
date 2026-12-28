@@ -567,20 +567,20 @@ def test_a_quote_goes_with_a_copy(forged, client):
 def test_pictures_have_ids(forged, forge, requests):
     chat, message = reply_with(forged, "Here")
     tags = [start(forged, message, "tower", id=name)["tag"] for name in ("Old_Tower", "old-tower", "")]
-    assert tags == ["forge:old-tower-1", "forge:old-tower-2", "forge:tower-1"]
+    assert tags == ["forge:old-tower-1", "forge:old-tower-1.2", "forge:tower-1"]
     deadline = time.time() + 10
     while any(e["status"] == "running" for e in forged.message(chat, message)["extras"]):
         assert time.time() < deadline
         time.sleep(0.03)
     # Named for the first time, so the model gets the picture itself, with its id.
-    forged.send(chat, "make #forge:old-tower-2 taller, not #forge:none-1")
+    forged.send(chat, "make #forge:old-tower-1.2 taller, not #forge:none-1")
     sent = requests[-1]["messages"][-1]["content"]
-    assert [p["type"] for p in sent].count("image_url") == 1 and "Its id: #forge:old-tower-2." in str(sent)
+    assert [p["type"] for p in sent].count("image_url") == 1 and "Its id: #forge:old-tower-1.2." in str(sent)
     asked = path_of(forged.state(chat))[2]["parts"]
     [named] = [p for p in asked if p.get("tag")]
     assert named["about"]["message"] == message and named["images"] == forged.message(chat, message)["extras"][1]["images"]
     # It still has that one, so now the id is enough.
-    forged.send(chat, "and #forge:old-tower-2 wider")
+    forged.send(chat, "and #forge:old-tower-1.2 wider")
     assert "image_url" not in str(requests[-1]["messages"][-1]["content"]) and "means the picture with that id" in str(requests[-1]["messages"][-1])
     assert str(requests[-1]["messages"]).count("'image_url':") == 1
     # The ids stay in a branch and an import, and go on counting there.
@@ -590,7 +590,7 @@ def test_pictures_have_ids(forged, forge, requests):
     for copy in (branch, brought):
         reply = path_of(forged.state(copy))[1]
         assert [e["tag"] for e in reply["extras"]] == tags
-        assert start(forged, reply["id"], "tower", id="old-tower")["tag"] == "forge:old-tower-3"
+        assert start(forged, reply["id"], "tower", id="old-tower")["tag"] == ("forge:old-tower-1.3" if copy == branch else "forge:old-tower-2")  # A file does not say which card a picture belongs to.
 
 
 def test_a_named_picture_is_sent_again_after_compaction():
@@ -820,7 +820,7 @@ def test_changing_a_picture(editing, forge):
     sent = forge.app.state.requests[-1]
     assert sent["prompt"] == "silver wheels" and (sent["steps"], sent["cfg_scale"], sent["sampler_name"], sent["scheduler"], sent["distilled_cfg_scale"]) == (4, 1, "Euler", "Beta", 2)
     assert (sent["width"], sent["height"]) == (864, 576) and sent["override_settings"] == {"sd_model_checkpoint": "klein.safetensors", "reference_max_side": 0, "anima_do_reference": False, "klein_do_reference": True}
-    assert again["tag"] == "forge:car-2" and again["from"][0]["tag"] == "forge:car-1.1"
+    assert again["tag"] == "forge:car-1.2" and again["from"][0]["tag"] == "forge:car-1.1"
     # An ordinary picture says that neither is on, whatever Forge has.
     press(client, chat, message)
     sent = forge.app.state.requests[-1]
@@ -1310,18 +1310,31 @@ def test_several_pictures_of_one_edit(editing, forge):
     client, chat, message = editing
     client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [KLEIN], "direct": "Generate"}})
     tags = [change(client, chat, message, "a red scarf", id="scarf")["tag"] for _ in range(3)]
-    assert tags == ["forge:scarf-1", "forge:scarf-2", "forge:scarf-3"]
+    assert tags == ["forge:scarf-1", "forge:scarf-1.2", "forge:scarf-1.3"]
     said = lambda name, **args: tool_parts(client.message(chat, client.send(chat, f"call plugin_forge__{name} " + json.dumps(args))))[0]  # noqa: E731
     assert said("last_pictures")["result"].count("[the latest]") == 3
-    assert "several new versions: #forge:scarf-1.1, #forge:scarf-2.1, #forge:scarf-3.1" in said("edit_image", title="Hat", instruction="hat", pictures=["img:1"])["result"]
+    assert "several new versions: #forge:scarf-1.1, #forge:scarf-1.2, #forge:scarf-1.3" in said("edit_image", title="Hat", instruction="hat", pictures=["img:1"])["result"]
     assert len(said("view_picture", pictures=["latest"])["images"]) == 3
     _, part = edit_asked(client, chat, pictures=["latest"])
     [which] = part["ask"]["controls"]
-    assert [o["value"] for o in which["options"]] == [f"{t}.1" for t in tags[::-1]]
+    assert [o["value"] for o in which["options"]] == ["forge:scarf-1.3", "forge:scarf-1.2", "forge:scarf-1.1"]
     decide(client, chat, part, picture=["forge:scarf-1.1"])
     # One of them that the user named is taken as it is.
-    result = said("edit_image", title="Hat", instruction="hat", pictures=["#forge:scarf@2.1"])  # Other ways to write it are understood.
-    assert "<picture>#forge:scarf-2.1</picture>" in result["data"]["show"]["text"]
+    result = said("edit_image", title="Hat", instruction="hat", pictures=["#forge:scarf@1.2"])  # Other ways to write it are understood.
+    assert "<picture>#forge:scarf-1.2</picture>" in result["data"]["show"]["text"]
+
+
+def test_a_picture_the_user_names_is_taken_as_it_is(editing, forge):
+    """It was changed since, and the user names the old one all the same."""
+    client, chat, message = editing
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [KLEIN], "direct": "Generate"}})
+    old = change(client, chat, message, "a red scarf", id="scarf")["tag"] + ".1"
+    newer = change(client, chat, message, "a hat", [old], id="hat")["tag"] + ".1"
+    edit = lambda words, picture=old: tool_parts(client.message(chat, client.send(chat, f"call plugin_forge__edit_image {json.dumps({'title': f'Blue{words}', 'instruction': 'blue', 'pictures': [picture]})}")))[0]["result"]  # noqa: E731
+    # The model alone: it hears of the newer one. The test names no picture with # here.
+    assert f"#{old} was changed since" in edit("") and f"Its newest version is #{newer}" in edit("")
+    assert "It is queued as" in edit(f", from #{old}")
+    assert "was changed since" in edit(f", like #{newer}")  # Another one was named.
 
 
 def test_many_pictures_of_one_run(editing, forge):
@@ -1372,13 +1385,13 @@ def test_a_number_is_never_given_twice(editing, forge):
     client, chat, message = editing
     one = lambda: change(client, chat, message, "a red scarf", id="scarf")  # noqa: E731
     first, second = one(), one()
-    assert [first["tag"], second["tag"]] == ["forge:scarf-1", "forge:scarf-2"]
+    assert [first["tag"], second["tag"]] == ["forge:scarf-1", "forge:scarf-1.2"]
     client.call("DELETE", f"/api/messages/{message}/extras/{second['id']}/pictures/all")
     third = one()
-    assert third["tag"] == "forge:scarf-3"  # And nothing named the second.
-    after = change(client, chat, message, "x", ["forge:scarf-3"], id="hat")  # Without the last number, where there is one picture.
-    assert after["from"][0]["tag"] == "forge:scarf-3.1"
-    assert "no picture #forge:scarf-2.1" in change(client, chat, message, pictures=["forge:scarf-2.1"], ok=400)["error"]
+    assert third["tag"] == "forge:scarf-1.3"  # And nothing named the second.
+    after = change(client, chat, message, "x", ["forge:scarf-1.3"], id="hat")
+    assert after["from"][0]["tag"] == "forge:scarf-1.3"
+    assert "no picture #forge:scarf-1.2" in change(client, chat, message, pictures=["forge:scarf-1.2"], ok=400)["error"]
     # The same for what the user attached, also when its message is gone.
     photo = lambda n: client.call("POST", "/api/attachments", {"name": "b.png", "data": base64.b64encode(png((n, 200, 30), (300, 200))).decode()})  # noqa: E731
     asked = client.send(chat, "look", attachments=[photo(1)])

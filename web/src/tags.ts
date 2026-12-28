@@ -15,14 +15,17 @@ export const madeIn = (messages: Message[]): Made[] =>
 
 export const MadeContext = createContext<{ all: Made[]; go: (made: Made) => void }>({ all: [], go: () => {} });
 
-/** `forge:fox-2.1` is the first picture of the second run. The number stays when others are deleted. What the user attached has no runs. */
-const numbered = (m: { tag?: string; numbers?: number[] }, i: number) => (/^(img|lib|kb):/.test(m.tag ?? "") ? m.tag! : `${m.tag}.${m.numbers?.[i] ?? i + 1}`);
+/** Which picture of its card it is. A later start there is `forge:fox-2.3` itself, so its first one is 3. */
+export const numberOf = (m: { tag?: string; numbers?: number[] }, i: number) => m.numbers?.[i] ?? Number(m.tag?.split(".")[1] ?? 1) + i;
+
+/** `forge:fox-2.1` is the first picture of the second card of that name. The number stays when others are deleted. What the user attached has none. */
+export const numbered = (m: { tag?: string; numbers?: number[] }, i: number) => (/^(img|lib|kb):/.test(m.tag ?? "") ? m.tag! : `${m.tag?.split(".")[0]}.${numberOf(m, i)}`);
 
 /** Each picture of a result with the id it has alone. */
 export const picturesIn = (m: Made): { tag: string; url: string }[] => m.images.map((url, i) => ({ url, tag: numbered(m, i) }));
 
-/** What a button writes for a result: the one picture by its own id, or the run where it has several. One that is not finished yet is the run. */
-export const nameOf = (m: { tag?: string; images: string[]; numbers?: number[] }): string => (m.images.length === 1 ? numbered(m, 0) : m.tag ?? "");
+/** What a button writes for a result: the one picture by its own id, or all where it has several. What the first start at a card made has a name together, a later one only those of its pictures. One that is not finished yet has its own. */
+export const nameOf = (m: { tag?: string; images: string[]; numbers?: number[] }): string => (m.images.length === 1 ? numbered(m, 0) : m.images.length && m.tag?.includes(".") ? m.images.map((_, i) => numbered(m, i)).join(" #") : m.tag ?? "");
 
 /** The one behind an address, for what only knows the image. */
 export function byUrl(all: Made[], src: string): { made: Made; tag: string } | undefined {
@@ -41,10 +44,13 @@ export const PictureToolsContext = createContext<(picture: OfPicture) => Picture
 /** What an id such as `forge:fox-snow-2.3` stands for, with only the picture that is meant. */
 export function findMade(all: Made[], id: string): Made | undefined {
   const [, whole, number] = id.toLowerCase().match(/^(.*?)(?:\.(\d+))?$/)!;
-  const made = all.find((m) => m.tag === whole);
-  if (!made || !number || made.status === "running") return made;
-  const one = made.numbers ? made.images[made.numbers.indexOf(Number(number))] : made.images[Number(number) - 1];
-  return one ? { ...made, images: [one] } : undefined;
+  const full = number ? `${whole}.${number}` : whole;
+  for (const m of number ? all : []) {
+    const i = m.images.findIndex((_, i) => numbered(m, i) === full);
+    if (i >= 0) return { ...m, images: [m.images[i]], numbers: [Number(number)] };
+  }
+  const made = all.find((m) => m.tag === full) ?? all.find((m) => m.tag === whole);
+  return !number || made?.status === "running" ? made : undefined;
 }
 
 /** A text in pieces: those with `made` or `item` are tags of something there is. */

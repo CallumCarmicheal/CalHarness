@@ -242,3 +242,4 @@
 - [x] Deleting a chat can take its files along: how many go, how many stay and which chats still use them (28 Dec 2026).
 - [x] What is deleted from the Library is gone from the database and the disk at once. The list of deleted items and "Restore" are gone, also for the model, which now always has to ask before it deletes (28 Dec 2026).
 - [x] Tried on the real Forge (28 Dec 2026): finishing one draft with the hires fix (same picture, 960 × 1680 to 1216 × 2112), several edits of one picture, and Klein into another shape.
+- [x] Pictures of one card count up together, `#forge:red-car-1.1`, `1.2`, `1.3`, also those the user starts there (they were 2.1 and 3.1). A picture the user names is edited as it is, also when there is a newer version (28 Dec 2026).

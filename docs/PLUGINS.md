@@ -197,7 +197,7 @@ Buttons only work on finished replies, and only the user can press them. The mod
 
 ### Running again
 
-`def prepare(job: Job) -> dict` is optional. What it returns comes to `run` as `job.saved`, and is kept in the database with the block, `job.data` and the action until the job is finished. If CalHarness or the
+`def prepare(job: Job) -> dict` is optional. What it returns comes to `run` as `job.saved`, and is kept in the database with the block, `job.data` and the action until the job is finished. If CalHarness or the It can set `job.many`, how many pictures there will be, so that their numbers are in a row also when the next job starts before they are there.
 other program closes meanwhile, "Run it again" starts the job with the same `job.saved`. Settle there whatever is left to chance: the Forge plugin puts its whole request with the seeds in it. No secrets: it is stored as it is.
 
 `def prepare_again(job: Job) -> dict` is optional too. It gets the old `job.saved` when a job is run again, and returns what to use now. The Forge plugin gives the request a new id there and remembers the old one, so
@@ -214,6 +214,7 @@ that `run` can take back a request that Forge still has.
   had pressed it.
 - `start` can also be a list of `Start`. `{id1}`, `{id2}` … in `text` become their ids, and `{id}` is the first. With the same `"press": {"id": …, "of": how many}` in the `data` of each they count as one: the model reviews them together. `block.run` in ui.js can give `press` in its `data` as well.
 - `wish.pictures` are all pictures of the chat. `made` in one is what the Library knows of how it was made: `prompt` and `data`.
+- `wish.named` are the ids of the pictures that the user's message names or brings along. They mean exactly these, so do not send the model to a newer version. What was made or started after that message has `since` in `made` and `running`, and `ids` are the ids of its pictures.
 - `ask(wish)` is optional and gives the question the user sees first, with controls. What they chose is in `wish.answers`. Without a question the tool runs at once, so ask before anything that costs something.
 - `"free": true` leaves out the general question of the app, because `ask` has a better one.
 - `Reply(wait=[id, …])` waits until those results of `wish.running` are finished, and then calls `tool` again. The new `wish.waited` says what came of it, also of what failed. The time limit for tools does not count, and stopping the reply ends only the waiting.

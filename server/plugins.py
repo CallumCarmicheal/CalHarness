@@ -76,6 +76,7 @@ class Job:
     pictures: list[Picture] = field(default_factory=list)  # Those that were named for it, in that order. Found and checked by the server.
     of: dict[str, Any] | None = None  # The picture whose button was pressed, see "pictures" of ui: {"data": the facts about it, "number": which of its run}. `block` and `data` are those it was made with. `prepare` works out what changes.
     stopping: asyncio.Event = field(default_factory=asyncio.Event)  # Set when the user wants it to stop. Only for plugins with "stop": true. Others are cut off.
+    many: int = 1  # How many pictures it is going to be. `prepare` can say it, so that they get numbers in a row.
     tell: Callable[..., None] = lambda *_, **__: None  # tell(share=0.4, note="Step 12 of 30", picture="data:image/jpeg;base64,...") while it runs.
 
 
@@ -97,6 +98,7 @@ class Wish:
     made: list[dict[str, Any]]  # What this plugin made in this chat so far, oldest first: title, label, data, images, message.
     answers: dict[str, Any] = field(default_factory=dict)  # What the user chose, by the id of the control.
     running: list[dict[str, Any]] = field(default_factory=list)  # What it is making right now, as in `made` but without images.
+    named: set[str] = field(default_factory=set)  # The pictures that the message being answered names or brings along, by their tags. Then the user means exactly these. What was made or started since that message has `since` in `made` and `running`.
     waited: list[dict[str, Any]] = field(default_factory=list)  # After a `Reply(wait=…)`: what came of those, also what failed (`status`, `note`).
     pictures: list[dict[str, Any]] = field(default_factory=list)  # Every picture of this chat, oldest first: tag, label, url. Also those the user attached. `made` is what the Library knows of how it was made, where it does: prompt, data.
 
@@ -409,14 +411,20 @@ class PluginTools:
                     seen |= {tag: {"tag": tag, "label": e["label"], "url": url} for tag, url in zip(tags.of_images(e), e["images"], strict=True)}
         kept = library.made_of(c, chat_id, [p["url"] for p in seen.values()])
         seen = {tag: {**p, "made": kept[p["url"]]} if p["url"] in kept else p for tag, p in seen.items()}
-        mine = [{**e, "message": m["id"]} for m in path for e in m.get("extras") or [] if e["plugin"] == self.plugin.id]
+        asked = max((n for n, m in enumerate(path) if m["role"] == "user"), default=-1)
+        mine = [{**e, "message": m["id"], "ids": tags.of_images(e) if e.get("tag") else [], **({"since": True} if n > asked else {})} for n, m in enumerate(path) for e in m.get("extras") or [] if e["plugin"] == self.plugin.id]
         return chat, *([e for e in mine if e["status"] == of] for of in ("done", "running")), list(seen.values())
+
+    def named(self, c, chat_id: str) -> set[str]:
+        """The pictures in the message that is being answered."""
+        asked = next((m for m in reversed(store.path_to(c, store.get_chat(c, chat_id)["active_leaf_id"])) if m["role"] == "user"), {"parts": []})
+        return {tag for p in asked["parts"] for tag in (p.get("ids") or [p.get("named") or p.get("tag")]) if p["type"] in ("context", "image") and tag}
 
     async def _wish(self, call: Call) -> tuple[Wish, dict[str, Any]]:
         chat, made, running, pictures = await self.plugins.db.run(self.read, call.chat_id)
         if not self.plugins.ready(self.plugin, chat):
             raise ToolError("This plugin is off in this chat.")
-        return Wish(call.tool, call.args, self.plugins.values(self.plugin, chat), made, call.answers, running, pictures=pictures), chat
+        return Wish(call.tool, call.args, self.plugins.values(self.plugin, chat), made, call.answers, running, named=await self.plugins.db.run(self.named, call.chat_id), pictures=pictures), chat
 
     async def ask(self, call: Call) -> Ask | None:
         ask = getattr(self.plugin.module, "ask", None)
@@ -681,7 +689,7 @@ class Plugins:
         if not plugin or not self.ready(plugin, chat):
             raise PluginError("This plugin is not ready.")
         block, *after = (Block(**b) for b in old["blocks"])
-        job = Job(old["job"], block, after, self.values(plugin, chat), old["data"], old["saved"])
+        job = Job(old["job"], block, after, self.values(plugin, chat), old["data"], old["saved"], many=old.get("many", 1))
         if job.saved and callable(renew := getattr(plugin.module, "prepare_again", None)):
             job.saved = renew(job)
         await self._begin(plugin, old["action"], job, message, extra.get("source", ""), at, extra.get("from") or [])
@@ -719,7 +727,7 @@ class Plugins:
         if not extra or extra["status"] != "done" or not extra.get("job"):
             raise PluginError("How this picture was made is not known any more.")
         old = extra["job"]
-        job = Job(action_id, Block(extra["label"], old["text"]), [], self.values(plugin, chat), {k: v for k, v in (old.get("data") or {}).items() if k != "press"}, of={"data": extra.get("data") or {}, "number": number})
+        job = Job(action_id, Block(extra["label"], old["text"]), [], self.values(plugin, chat), {k: v for k, v in (old.get("data") or {}).items() if k != "press"}, of={"data": extra.get("data") or {}, "number": max(1, number - tags.numbers_of({**extra, "numbers": None})[0] + 1) if extra["images"] else 1})
         return await self._begin(plugin, action, job, message, extra.get("source", ""))
 
     async def begin_for_tool(self, plugin: Plugin, start: Start, settings: dict[str, Any], message_id: str, source: str) -> dict[str, Any]:
@@ -796,7 +804,7 @@ class Plugins:
             **({"from": given} if given else {}),  # The pictures it is made from.
             **({"press": pressed} if pressed else {}),  # Those with the same one were started together.
             **({"source": source} if source else {}),  # The component that asked for it.
-            "again": {"action": action, "job": job.action, "blocks": [asdict(b) for b in (job.block, *job.after)], "data": job.data, "saved": job.saved},
+            "again": {"action": action, "job": job.action, "blocks": [asdict(b) for b in (job.block, *job.after)], "data": job.data, "saved": job.saved, "many": job.many},
         }
         extra["tag"] = await self._save(message, extra)
         self.ended[extra["id"]] = asyncio.Event()

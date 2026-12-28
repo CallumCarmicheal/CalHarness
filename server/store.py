@@ -433,7 +433,9 @@ def put_extra(c: Conn, message_id: str, extra: dict[str, Any]) -> str:
     message = get_message(c, message_id)
     extras = message["extras"] or []
     known = next((e for e in extras if e["id"] == extra["id"]), None)
-    extra = {**extra, "tag": extra.get("tag") or (known or {}).get("tag") or tags.new(c, message["chat_id"], extra)}
+    extra = {**extra, "tag": extra.get("tag") or (known or {}).get("tag") or tags.new(c, message["chat_id"], extra, extras)}
+    if known and known["status"] == "running" and extra["images"]:
+        extra = tags.fitted(c, message["chat_id"], extra, tags.many_of(known))
     update_message(c, message_id, extras=[extra if e["id"] == extra["id"] else e for e in extras] if known else [*extras, extra])
     return extra["tag"]
 
@@ -475,7 +477,7 @@ def drop_pictures(c: Conn, message_id: str, extra_id: str, name: str = "") -> se
     gone = {u for u in extra["images"] if not name or u == f"/api/media/{name}"} if extra else set()
     if not gone:
         raise NotFound("This picture is not there any more")
-    numbers = extra.get("numbers") or list(range(1, len(extra["images"]) + 1))
+    numbers = tags.numbers_of(extra)
     left = [(u, n) for u, n in zip(extra["images"], numbers, strict=True) if u not in gone]
     new = {**{k: v for k, v in extra.items() if k != "sheet"}, "images": [u for u, _ in left], "numbers": [n for _, n in left]}
     gone |= {extra["sheet"]} if extra.get("sheet") else set()  # It shows the deleted one as well.

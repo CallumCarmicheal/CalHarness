@@ -11,7 +11,7 @@ from plugins.forge import plugin
 from server.plugins import PluginError
 
 from . import forge_today as today
-from .test_plugins import ANIMA, chance, finished, forge, forged, until, wait_part  # noqa: F401
+from .test_plugins import ANIMA, chance, finished, forge, forged, path_of, until, wait_part  # noqa: F401
 from .tool_helpers import tool_parts
 
 SHARED = json.loads((Path(__file__).parent / "forge_sets.json").read_text(encoding="utf-8"))
@@ -245,11 +245,11 @@ def test_one_of_several_is_finished(forged, forge, requests):  # noqa: F811
     press(first, 3)
     finer, body = done(2), sent[-1]
     assert (body["seed"], body["width"], body["height"], body["hr_scale"], body["prompt"]) == (42, 640, 960, 1.5, sent[-2]["prompt"]) and body["enable_hr"] and "n_iter" not in body and body["negative_prompt"] == sent[-2]["negative_prompt"]
-    assert finer["tag"] == "forge:fox-2" and finer["source"] == "Fox" and finer["label"] == "Fox" and finer["data"]["Hires fix"] == "960 × 1472"  # In steps of 64, as Forge does.
+    assert finer["tag"] == "forge:fox-1.4" and finer["source"] == "Fox" and finer["label"] == "Fox" and finer["data"]["Hires fix"] == "960 × 1472"  # In steps of 64, as Forge does.
     assert "already" in press(finer, 1, 400)["error"]
     # Without a hires fix in its preset, the first quick one. With a variation, it is the second seed that counts up.
     other = make(3, preset="plain", variation=0.3, variation_seed=7, batch=2)
-    press(other, 2)
+    press(other, 6)  # The second of forge:fox-1.5 and forge:fox-1.6.
     done(4)
     assert (sent[-1]["seed"], sent[-1]["subseed"], sent[-1]["subseed_strength"], sent[-1]["hr_scale"]) == (40, 8, 0.3, 1.25) and "batch_size" not in sent[-1]
     assert "not known" in client.call("POST", f"/api/messages/{message}/plugin", {"plugin": "forge", "action": "finish", "of": "nothing"}, expect=400)["error"]
@@ -261,3 +261,46 @@ def test_one_of_several_is_finished(forged, forge, requests):  # noqa: F811
     text = client.message(chat, on("#forge:fox-1.2")["message_id"])["parts"][0]["text"]
     assert text == f"```forgeui\n<id>fox</id>\n<title>Fox</title>\n<positive>\na red fox\n</positive>\n<negative type=\"append\">\nfog\n</negative>\n<preset>{draft['id']}</preset>\n<size>640x960</size>\n<seed>41</seed>\n```"
     assert "no picture" in on("#forge:fox-9", 400)["error"] and len(requests) == before
+
+
+def test_pictures_of_one_card_count_up_together(forged, forge):  # noqa: F811
+    """The model makes the first one, the user presses Generate at its card: 1.1, 1.2, 1.3, and not 2.1 and 3.1."""
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"direct": "Generate", "presets": [ANIMA]}})
+    chat = forged.new_chat()
+    tool = lambda name, **args: "call plugin_forge__" + name + " " + json.dumps(args)  # noqa: E731
+    said = lambda name, **args: tool_parts(forged.message(chat, forged.send(chat, tool(name, **args))))[0]["result"]  # noqa: E731
+    message = forged.send(chat, tool("generate_image", id="red-car", title="Cool red car", positive="a red car"))
+    extras = lambda: forged.message(chat, message)["extras"]  # noqa: E731
+    until(lambda: extras()[0]["status"] == "done")
+    source = extras()[0]["source"]
+    press = lambda at=message, source=source, **data: forged.call("POST", f"/api/messages/{at}/plugin", {"plugin": "forge", "action": "generate", "text": "a red car", "title": "Cool red car", "source": source, "data": {"id": "red-car", "seed": 40, **data}}, expect=202)["tag"]  # noqa: E731
+    settled = lambda: until(lambda: all(e["status"] == "done" for e in extras()))  # noqa: E731
+    assert extras()[0]["tag"] == "forge:red-car-1" and press() == "forge:red-car-1.2" and press() == "forge:red-car-1.3"
+    settled()
+    # Several at once keep numbers in a row, also when the next one is started before they are there.
+    assert press(count=3) == "forge:red-car-1.4" and press() == "forge:red-car-1.7"
+    settled()
+    pictures = [e["images"] for e in extras()]
+    assert [len(p) for p in pictures] == [1, 1, 1, 3, 1] and not any(e.get("numbers") for e in extras())
+    # Each id is that one picture, for the model, for the plugin and in a message.
+    seen = said("view_picture", pictures=["#forge:red-car-1.2", "#forge:red-car-1.5"])
+    assert "Image 1: #forge:red-car-1.2" in seen and "Image 2: #forge:red-car-1.5" in seen
+    assert "#forge:red-car-1.4, #forge:red-car-1.5, #forge:red-car-1.6: " in said("last_pictures") and "is finished: #forge:red-car-1.3" in said("wait_for_picture", pictures=["#forge:red-car-1.3"])
+    assert "made several pictures" in said("view_picture", pictures=["#forge:red-car-1"])
+    assert "no picture #forge:red-car-1.8" in said("view_picture", pictures=["#forge:red-car-1.8"])
+    named = lambda text: [p["images"] for p in forged.message(chat, forged.message(chat, forged.send(chat, text))["parent_id"])["parts"] if p.get("tag")]  # noqa: E731
+    assert named("like #forge:red-car-1.3, not #forge:red-car-1.6") == [pictures[2], pictures[3][2:]] and named("and #forge:red-car-1") == [pictures[0]]
+    text = lambda tag: forged.message(chat, forged.call("POST", f"/api/chats/{chat}/send", {"text": f"/forge:on {tag}", "attachments": [], "command": {"plugin": "forge", "command": "on"}}, expect=201)["message_id"])["parts"][0]["text"]  # noqa: E731
+    assert "<seed>42</seed>" in text("#forge:red-car-1.6") and "<seed>40</seed>" in text("#forge:red-car-1.7")  # Its own seed, wherever its numbers begin.
+    # A number is not given again. The others keep theirs.
+    many = extras()[3]["id"]
+    forged.call("DELETE", f"/api/messages/{message}/extras/{many}/pictures/{pictures[3][0].rsplit('/', 1)[1]}")
+    forged.call("DELETE", f"/api/messages/{message}/extras/{extras()[4]['id']}/pictures/all")
+    assert extras()[3]["numbers"] == [5, 6] and named("#forge:red-car-1.5") == [pictures[3][1:2]] and press() == "forge:red-car-1.8"
+    settled()
+    # Another card has a number of its own, and a branch goes on where this one is.
+    other = forged.send(chat, tool("generate_image", id="red-car", title="Cool red car", positive="a red car"))
+    assert forged.message(chat, other)["extras"][0]["tag"] == "forge:red-car-2"
+    branch = forged.call("POST", f"/api/messages/{other}/branch")["id"]
+    first = next(m for m in path_of(forged.state(branch)) if m["extras"])
+    assert [e["tag"] for e in first["extras"]] == [e["tag"] for e in extras()] and press(first["id"]) == "forge:red-car-1.9" and press() == "forge:red-car-1.9"

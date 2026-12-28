@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cutTags, findMade, madeIn, picturesIn, readTag, type Made } from "./tags";
+import { cutTags, findMade, madeIn, nameOf, picturesIn, readTag, type Made } from "./tags";
 
 const made = (tag: string, label: string, images = ["/a"]): Made => ({ message: "m", extra: tag, tag, label, status: "done", images });
 const all = [made("forge:fox-1", "Fox in snow"), made("forge:fox-2", "Fox in snow", ["/a", "/b"]), made("forge:sea-1", "Sea")];
@@ -27,4 +27,13 @@ test("pictures the user attached", () => {
   expect(all.map((m) => [m.message, m.tag, m.label])).toEqual([["u", "img:1", "car.png"], ["a", "forge:fox-1", "Fox"]]);
   expect(picturesIn(all[1])).toEqual([{ url: "/a", tag: "forge:fox-1.1" }, { url: "/c", tag: "forge:fox-1.3" }]);
   expect(readTag("#image:", 7, all)?.items.map((i) => i.tag)).toEqual(["img:1"]);
+});
+
+test("later pictures of one card", () => {
+  const card = [made("forge:car-1", "Car"), made("forge:car-1.2", "Car", ["/b"]), made("forge:car-1.3", "Car", ["/c", "/d"]), { ...made("forge:car-1.5", "Car", []), status: "running" as const }];
+  expect(card.flatMap(picturesIn).map((p) => p.tag)).toEqual(["forge:car-1.1", "forge:car-1.2", "forge:car-1.3", "forge:car-1.4"]);
+  expect(["1", "1.1", "1.2", "1.4"].map((n) => findMade(card, `forge:car-${n}`)?.images)).toEqual([["/a"], ["/a"], ["/b"], ["/d"]]);
+  expect(findMade(card, "forge:car-1.5")?.status).toBe("running");
+  expect(findMade(card, "forge:car-1.6")).toBeUndefined();
+  expect(card.map(nameOf)).toEqual(["forge:car-1.1", "forge:car-1.2", "forge:car-1.3 #forge:car-1.4", "forge:car-1.5"]);
 });

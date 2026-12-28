@@ -2,7 +2,7 @@ import { goOwnWay, useTold } from "./foldAll";
 import { createContext, useContext, useEffect, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
-import { EditContext, PictureToolsContext, type Use, nameOf } from "./tags";
+import { EditContext, PictureToolsContext, type Use, nameOf, numbered, numberOf } from "./tags";
 import type { Extra, MadePart, Message } from "./types";
 import { Confirm, IconButton, Picture } from "./ui";
 
@@ -101,10 +101,10 @@ export function Extras({ message, chat, extras, titled = true, onShare, folds = 
               {e.status !== "running" && (e.note || !e.images.length) && <div className="told"><p className={e.status === "error" && !e.stopped ? "failed" : "hint"} role={e.status === "error" ? (e.stopped ? "status" : "alert") : undefined}>{e.note || "Finished."}</p>{e.status === "error" && !e.partial && onShare && <Dismiss message={message} extra={e} />}</div>}
               {e.images.length > 0 && <div className="tool-images">
                 {e.images.map((url, i) => {
-                  const picture = <Picture key={url} src={url} alt={`${e.partial ? "Not finished:" : "Made from"} ${e.label}`} />, n = e.numbers?.[i] ?? i + 1, tag = `${e.tag}.${n}`;
+                  const picture = <Picture key={url} src={url} alt={`${e.partial ? "Not finished:" : "Made from"} ${e.label}`} />, n = numberOf(e, i), tag = numbered(e, i);
                   if (e.partial) return <span key={url} className="unfinished">{picture}</span>;
                   if ((e.images.length === 1 && !e.numbers) || !onShare) return picture;
-                  const seed = String(e.data?.Seeds ?? "").split(", ")[n - 1];
+                  const seed = String(e.data?.Seeds ?? "").split(", ")[n - numberOf({ tag: e.tag }, 0)];
                   return (
                     <span key={url} className="one-of">{picture}<small title={seed ? `Seed ${seed}` : undefined}>{n}</small>
                       <span>
@@ -128,7 +128,7 @@ export function Extras({ message, chat, extras, titled = true, onShare, folds = 
                     : <IconButton icon={shared ? "eye" : "eyeOff"} size={15} aria-pressed={shared} label={shared ? "Hide from the model" : "Show to the model"} onClick={() => onShare(e.id, !shared)} />)}
                   {onShare && write && e.tag && e.images.length > 0 && <>
                     <IconButton icon="clip" size={15} label="Attach to your message" onClick={() => write({ message, extra: e.id, tag: nameOf(e), as: "image" })} />
-                    <IconButton icon="hash" size={15} label={e.images.length > 1 ? `Name these ${e.images.length} pictures together in your message\n#${e.tag}` : `Name it in your message\n#${nameOf(e)}`} aria-label={e.images.length > 1 ? "Name all in your message" : "Name it in your message"} onClick={() => write({ message, extra: e.id, tag: nameOf(e), as: "reference" })} />
+                    <IconButton icon="hash" size={15} label={e.images.length > 1 ? `Name these ${e.images.length} pictures together in your message\n#${nameOf(e)}` : `Name it in your message\n#${nameOf(e)}`} aria-label={e.images.length > 1 ? "Name all in your message" : "Name it in your message"} onClick={() => write({ message, extra: e.id, tag: nameOf(e), as: "reference" })} />
                   </>}
                   {onShare && editor && e.tag && !e.partial && e.images.length === 1 && !e.numbers && <IconButton icon="edit" size={15} label={editor.label} title={editor.hint} onClick={() => editor.edit(nameOf(e))} />}
                   {onShare && e.tag && e.images.length === 1 && !e.numbers && more(e, nameOf(e))}

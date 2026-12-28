@@ -446,7 +446,8 @@ every text is read once to look for what is touched and again to be rewritten; e
 - [x] Changed places rather than the whole text wherever that is shorter.
 - [ ] Summaries of thoughts last, and only what the replaced words did not settle. Thoughts themselves can be left out with one press, with how long they would take.
 - [x] How long is left, from the speed so far.
-- [ ] Measure it again with the real model (28 Dec 2026: only tried with a fake one).
+- [x] Measured with the real model (28 Dec 2026, `scripts/dev/measure_rewrite.py`, sandboxed, a made-up chat of 52,000 characters, the graphics card busy with something else at 95 %): looking through it 57 s, rewriting 150 s, 25 texts changed, none failed, no "Forge" and no C++ left. That is about 20 minutes for 300,000 characters.
+- [ ] While it rewrites, two requests took 150 s and the count stood at 0 of 8 for most of it. Count a text as done as soon as it is written, not when its whole part is.
 
 **3. To watch and to talk to** (built on 28 Dec 2026, only tried with a fake model): the panel "Fork with edits" beside the chat (`RewriteView.tsx`). It shows what the model writes, takes what the user says in between, and has the changes by message, words replaced everywhere, search, filter, keys, accept at every level, "Differently…" and further edits. What is left out is kept.
 What is not there yet:

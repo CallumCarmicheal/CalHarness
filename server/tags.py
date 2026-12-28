@@ -67,12 +67,46 @@ def _next(c: sqlite3.Connection, chat_id: str, name: str, there: int, many: int 
     return first
 
 
-def new(c: sqlite3.Connection, chat_id: str, extra: dict[str, Any]) -> str:
-    """The next id for the name of its prompt. A number is never given again, whatever was deleted."""
+def many_of(extra: dict[str, Any]) -> int:
+    """How many pictures it is going to be, as far as its plugin says."""
+    return (extra.get("again") or {}).get("many") or 1
+
+
+def _more(c: sqlite3.Connection, chat_id: str, run: str, many: int) -> int:
+    """The first of `many` new numbers for pictures behind the name of a card: 2 for forge:fox-1.2."""
+    there = (picture.rpartition(".") for _, e in _all(c, chat_id) if e.get("tag") for picture in (e["tag"], *of_images(e)))
+    named = re.compile(rf"#{re.escape(run)}\.(\d{{1,3}})(?!\w)")
+    counted = c.execute("SELECT 1 FROM picture_numbers WHERE chat_id = ? AND name = ?", (chat_id, f"{run}.")).fetchone()
+    # A copy of a chat has no count, and can still name what was deleted. Elsewhere a name in a text says nothing: a model can make one up.
+    texts = [] if counted else c.execute("SELECT parts FROM messages WHERE chat_id = ? AND instr(parts, ?)", (chat_id, f"#{run}."))
+    return _next(c, chat_id, f"{run}.", max([1, *(int(n) for whole, _, n in there if whole == run), *(int(n) for r in texts for n in named.findall(r["parts"]))]), many)
+
+
+def new(c: sqlite3.Connection, chat_id: str, extra: dict[str, Any], beside: list[dict[str, Any]] | None = None) -> str:
+    """The next id for the name of its prompt. A number is never given again, whatever was deleted.
+    `beside` is what else its message has: one more start at the same card goes on with the pictures of that card, so after forge:fox-1.1 comes forge:fox-1.2, which is then its id."""
     base = f"{extra['plugin']}:{_slug(str(extra.get('named') or extra.get('label') or ''))}"
+    same = (e["tag"].partition(".")[0] for e in beside or [] if extra.get("source") and e.get("source") == extra["source"] and e.get("tag"))
+    if run := next((t for t in same if re.fullmatch(rf"{re.escape(base)}-\d{{1,6}}", t)), None):
+        first = _more(c, chat_id, run, many_of(extra))
+        if first + many_of(extra) <= 1000:  # More digits are no id, see TAG.
+            return f"{run}.{first}"
     own = re.compile(rf"{re.escape(base)}-(\d{{1,6}})(?![\w-])")
     texts = [str(e.get("tag")) for _, e in _all(c, chat_id)] + [r["parts"] for r in c.execute("SELECT parts FROM messages WHERE chat_id = ? AND instr(parts, ?)", (chat_id, f"#{base}-"))]
-    return f"{base}-{_next(c, chat_id, base, max((int(n) for t in texts for n in own.findall(t)), default=0))}"
+    run = f"{base}-{_next(c, chat_id, base, max((int(n) for t in texts for n in own.findall(t)), default=0))}"
+    _next(c, chat_id, f"{run}.", 0, many_of(extra))
+    return run
+
+
+def fitted(c: sqlite3.Connection, chat_id: str, extra: dict[str, Any], kept: int) -> dict[str, Any]:
+    """The finished one. When it became more pictures than numbers were `kept` for it, the others get theirs now."""
+    over = len(extra["images"]) - kept
+    if over <= 0 or extra.get("numbers"):
+        return extra
+    run, _, first = extra["tag"].partition(".")
+    more = _more(c, chat_id, run, over)
+    numbers = [*range(int(first or 1), int(first or 1) + kept), *range(more, more + over)]
+    return extra if numbers == list(range(numbers[0], numbers[0] + len(numbers))) else {**extra, "numbers": numbers}
 
 
 def _nameless(part: dict[str, Any]) -> bool:
@@ -115,12 +149,19 @@ def give(c: sqlite3.Connection, chat_id: str, messages: list[dict[str, Any]]) ->
                     c.execute("UPDATE messages SET extras = ? WHERE id = ?", (json.dumps(message["extras"], ensure_ascii=False), message["id"]))
 
 
+def numbers_of(extra: dict[str, Any]) -> list[int]:
+    """The number of each picture. A result that is itself forge:fox-1.2 begins with 2."""
+    first = int(str(extra.get("tag") or "").partition(".")[2] or 1)
+    return extra.get("numbers") or list(range(first, first + len(extra["images"])))
+
+
 def of_images(extra: dict[str, Any]) -> list[str]:
-    """The id of each picture: forge:fox-2.1 is the first one of the second run. They keep their number when others are deleted. Without the last number it is the whole run."""
+    """The id of each picture: forge:fox-2.1 is the first one of the second card of that name, and forge:fox-2.2 the next one made with it, by the same start or a later one. They keep their number when others are deleted.
+    Without the last number it is what the first start made."""
     tag, images = extra.get("tag"), extra["images"]
-    if numbers := extra.get("numbers"):
-        return [f"{tag}.{n}" if tag else "" for n in numbers]
-    return [""] * len(images) if not tag else [tag] * len(images) if tag.split(":")[0] in TAKEN else [f"{tag}.{i}" for i in range(1, len(images) + 1)]
+    if not tag or tag.split(":")[0] in TAKEN:
+        return [tag or ""] * len(images)
+    return [f"{tag.partition('.')[0]}.{n}" for n in numbers_of(extra)]
 
 
 def meant(c: sqlite3.Connection, chat_id: str, text: str) -> list[dict[str, Any]]:
@@ -130,14 +171,15 @@ def meant(c: sqlite3.Connection, chat_id: str, text: str) -> list[dict[str, Any]
         found.setdefault(m[0][1:].lower(), (f"{m[1]}:{m[2]}".lower(), m[3]))
     if not found:
         return []
-    known = {e["tag"]: (id, e) for id, e in _all(c, chat_id) if e.get("tag")}
+    made = [(id, e) for id, e in _all(c, chat_id) if e.get("tag")]
+    known = {e["tag"]: (id, e) for id, e in made} | {tag: (id, e) for id, e in made for tag in of_images(e)}
     if any(whole.startswith(f"{IMAGE}:") for whole, _ in found.values()):
         known |= {tag: (e["message"], e) for tag, e in _attached(c, chat_id).items() if tag.startswith(f"{IMAGE}:")}
     out = []
     for tag, (whole, number) in found.items():
-        if whole not in known:
+        if not (one := known.get(tag) or known.get(whole)):
             continue
-        message_id, extra = known[whole]
+        message_id, extra = one
         images = list(zip(of_images(extra), extra["images"], strict=True))
         if number and images:
             images = [i for i in images if i[0] == tag]
