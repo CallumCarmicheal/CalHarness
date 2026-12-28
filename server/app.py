@@ -170,7 +170,7 @@ class Api:
         self.sources.builtin["library"].forget = self.library.forget
         self.workspaces = workspaces.WorkspacesApi(self.db, body_of, self._delete_chat, config.library_dir, self.tidy)
         self.models = models.Models(self.agent, body_of)
-        self.users = users.Users(self.db, body_of, config.port, {"media": config.media_dir, "library": config.library_dir}, config.auto_login, config.auto_login_id)
+        self.users = users.Users(self.db, body_of, config.port, {"media": config.media_dir, "library": config.library_dir}, config.auto_login)
         self.outbox.who = lambda id: self.users.who(id or users.FIRST)
         self.sources.visible = self.pictures_for
         self.secured: certificate.Used | None = None  # With HTTPS. Set at the start.
@@ -2106,7 +2106,7 @@ def secured(config: Config) -> certificate.Used:
     if config.https_files:
         return certificate.Used(*config.https_files, None)
     # One for both ports. The name of the proxy is not in it: that is a public one, and each device would have to trust CalHarness again.
-    hosts = [h for h in ([config.https_host] if config.https else []) + ([config.share_host] if config.share_port and config.share_use_https else []) if h != "127.0.0.1"]
+    hosts = [h for h in ([config.https_host] if config.https else []) + ([config.share_host] if config.share_port and config.share_proxy_https else []) if h != "127.0.0.1"]
     addresses = list(dict.fromkeys(a for h in hosts for a in in_network(h)))
     return certificate.ready(config.https_dir, certificate.names("127.0.0.1", addresses, config.https_names))
 
@@ -2161,7 +2161,7 @@ class Server(uvicorn.Server):
             elif not row and (named := self.users.auto_named()) and not named["auto_login"]:
                 print(f"{named['name']} does not allow the auto-login (Settings, Your account), so the page asks for the password.", flush=True)
             elif not row:
-                print(f"CALHARNESS_AUTO_LOGIN_USER{'_ID' if self.users.auto_id else ''} is {self.users.auto_id or self.users.auto!r}, and there is nobody like that who can sign in, so the page asks.", flush=True)
+                print(f"CALHARNESS_AUTO_LOGIN_USER is {self.users.auto!r}, and there is nobody like that who can sign in, so the page asks.", flush=True)
         if self.open_url:
             webbrowser.open(self.open_url)
 
@@ -2230,8 +2230,8 @@ def main() -> None:
             print(f"In your network: http://{address}:{config.port}", flush=True)
         print("That is plain HTTP: whoever can listen in on this network can read passwords and chats. Use it only where you trust everyone, or through a VPN, or set CALHARNESS_HTTPS=1.", flush=True)
     if config.share_address:
-        print(f"Shared links alone, for your reverse proxy at {config.share_address}: http{'s' * config.share_use_https}://{config.share_host}:{config.share_port}", flush=True)
-        if config.share_use_https and not config.https_files:
+        print(f"Shared links alone, for your reverse proxy at {config.share_address}: http{'s' * config.share_proxy_https}://{config.share_host}:{config.share_port}", flush=True)
+        if config.share_proxy_https and not config.https_files:
             print(f"The proxy has to trust {config.https_dir / 'authority.crt'}, or not check the certificate.", flush=True)
     server.open_url = url if open_browser else None
     if "--child" in sys.argv:

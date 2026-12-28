@@ -13,7 +13,7 @@ import pytest
 from PIL import Image
 
 from server.asking import BadAnswer, checked
-from server.config import Config, about_start, read_env
+from server.config import RENAMED, Config, about_start, read_env
 
 from .conftest import path_of, text_of
 from .test_context import on
@@ -211,14 +211,14 @@ def test_the_example_has_every_setting_once():
     root = Path(__file__).parent.parent
     lines = [line.partition("=")[0].lstrip("#") for line in (root / ".env.example").read_text("utf-8").splitlines() if re.match("#?CALHARNESS_", line)]
     read = set(re.findall(r'"(CALHARNESS_[A-Z_]+)"', (root / "server" / "config.py").read_text("utf-8")))
-    assert len(lines) == len(set(lines)) and set(lines) == read - {"CALHARNESS_ENV", "CALHARNESS_HOST"}  # The first is not for the file, the second an older one.
+    assert len(lines) == len(set(lines)) and set(lines) == read - {"CALHARNESS_ENV", *RENAMED}
 
 
 def test_the_start_says_where_everything_comes_from(tmp_path, monkeypatch):
     for key in [k for k in os.environ if k.startswith("CALHARNESS_")]:
         monkeypatch.delenv(key)
     file = tmp_path / ".env"
-    file.write_text("CALHARNESS_PORT=9001\nCALHARNESS_DATA=data\nCALHARNESS_AUTO_LOGIN_USER=someone@example.com\n")
+    file.write_text("CALHARNESS_PORT=9001\nCALHARNESS_DATA=data\nCALHARNESS_HOST=127.0.0.1\nCALHARNESS_AUTO_LOGIN_USER=someone@example.com\n")
     monkeypatch.setenv("CALHARNESS_ENV", str(file))
     monkeypatch.setenv("CALHARNESS_PORT", "9002")
     (tmp_path / "data.old").mkdir()
@@ -227,6 +227,7 @@ def test_the_start_says_where_everything_comes_from(tmp_path, monkeypatch):
     assert f"{file} (CALHARNESS_ENV)" in told and f"{tmp_path / 'data'} (from the .env file)" in told
     assert "9002 (set before the start, which counts more than 9001 in the .env file)" in told
     assert "new and empty" in told and f"There is one in {tmp_path / 'data.old'}" in told
+    assert "CALHARNESS_HOST" in told and "now CALHARNESS_HTTP_HOST and CALHARNESS_HTTPS_HOST" in told
     assert "someone@example.com" not in told and not (tmp_path / "data").exists()
     (tmp_path / "data.old").rename(tmp_path / "data")
     told = "\n".join(about_start(Config()))

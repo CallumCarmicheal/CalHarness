@@ -372,7 +372,7 @@ class Proxied:
         """`secured` gives the certificate, for when the way from the proxy to here is HTTPS too."""
         if not self.config.share_address:
             return
-        used = await asyncio.to_thread(secured, self.config) if self.config.share_use_https else None
+        used = await asyncio.to_thread(secured, self.config) if self.config.share_proxy_https else None
         try:
             self.door = Door(self.app, self.config.share_port, self.config.share_host, used)
         except OSError as error:  # The rest works without it.

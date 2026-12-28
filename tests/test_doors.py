@@ -90,9 +90,9 @@ def test_who_is_signed_in_at_the_start(door):
     sam = owner.call("POST", "/api/users", {"name": "Sam", "email": "sam@example.com", "password": PASSWORD})["id"]
     accounts = seen["app"].state.api.users
     owner.call("PATCH", "/api/users/first", {"name": "Someone new", "email": "new@example.com"})
-    for name, id, who in (("", "", "first"), ("sam", "", sam), ("SAM@example.com", "", sam), (MAIL, "", None), (MAIL, "1", "first"), ("sam", "0", "first"), ("", "2", sam), ("", sam, sam), ("", "first", "first"), ("sam", "3", None), ("sam", "x", None)):
-        accounts.auto, accounts.auto_id = name, id
-        assert (accounts.auto_user() or {}).get("id") == who, (name, id)
+    for named, who in (("", "first"), ("sam", sam), ("SAM@example.com", sam), (MAIL, None), ("1", "first"), ("0", "first"), ("2", sam), (sam, sam), ("first", "first"), ("3", None), ("x", None)):
+        accounts.auto = named
+        assert (accounts.auto_user() or {}).get("id") == who, named
     accounts.auto = None
     assert accounts.auto_user() is None
 
@@ -107,14 +107,14 @@ def test_without_a_ticket_nobody_gets_in(door):
 
 def test_the_env_file(monkeypatch, tmp_path):
     def config(**given):
-        for key in ("HOST", "AUTO_LOGIN", "AUTO_LOGIN_USER", "AUTO_LOGIN_USER_ID"):
+        for key in ("HOST", "HTTP_HOST", "HTTPS_HOST", "AUTO_LOGIN", "AUTO_LOGIN_USER", "AUTO_LOGIN_USER_ID"):
             monkeypatch.setenv(f"CALHARNESS_{key}", given.get(key, ""))
         return Config(data_dir=tmp_path)
 
     assert (config().host, listening(config().host), config().auto_login) == (HERE, HERE, None)
     assert listening(config(HOST="0.0.0.0").host) == "0.0.0.0" and config(HOST="localhost").host == HERE and listening(config(HOST=DESK).host) == [HERE, DESK]
     assert config(AUTO_LOGIN="1").auto_login == "" and config(AUTO_LOGIN="1", AUTO_LOGIN_USER="sam").auto_login == "sam" and config(AUTO_LOGIN_USER="sam").auto_login is None
-    assert config().auto_login_id == "" and config(AUTO_LOGIN="1", AUTO_LOGIN_USER_ID="1").auto_login_id == "1"
+    assert config(AUTO_LOGIN="1", AUTO_LOGIN_USER="sam", AUTO_LOGIN_USER_ID="1").auto_login == "1"  # Two older names, which still count: this one and HOST.
     for wrong in ({"HOST": "my-pc"}, {"AUTO_LOGIN": "sam"}):
         with pytest.raises(SystemExit):
             config(**wrong)

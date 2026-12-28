@@ -223,10 +223,11 @@
 - [x] `CALHARNESS_ENV` names another `.env` file, so CalHarness can run a second time from another folder with data of its own (27 Dec 2026).
 - [x] "Allow auto-login" in each user's own account: when it is off, `CALHARNESS_AUTO_LOGIN` does not sign them in (28 Dec 2026).
 - [x] The start says which program folder, `.env`, data folder and database it uses, and where each setting comes from (28 Dec 2026).
+- [x] The settings in `.env` have clearer names and are there once: `CALHARNESS_SHARE_URL` is domain and HTTPS in one, `CALHARNESS_AUTO_LOGIN_USER` takes a number too, `CALHARNESS_HOST` is gone. Older names still count (28 Dec 2026).
 - [x] Several edits in one call or one card: one picture changed in several ways, or several pictures in the same way, each from its original (27 Dec 2026). Only tried with a fake Forge and a fake model.
 - [x] The commands open with Ctrl+Space, or F1 as before. Browsers take Ctrl+Shift+P for a private window (27 Dec 2026).
 - [x] Plain HTTP and HTTPS can listen at different addresses: `CALHARNESS_HTTP_HOST`, `CALHARNESS_HTTPS_HOST` (27 Dec 2026).
-- [x] The port for shared links can be HTTPS itself, for a reverse proxy on another computer: `CALHARNESS_SHARE_USE_HTTPS` (27 Dec 2026).
+- [x] The port for shared links can be HTTPS itself, for a reverse proxy on another computer: `CALHARNESS_SHARE_PROXY_HTTPS` (27 Dec 2026).
 - [x] The command palette puts what acts on the open chat first, and says which plugin a fold command is from (27 Dec 2026).
 - [x] Sets in a Forge card: take one out by right click, Delete or its bin, and bring it back. "Smart" writes a new one from what should be different in the open one (27 Dec 2026).
 - [x] Two pictures large, side by side, zoomed and moved together, with what they were not made with alike (27 Dec 2026).

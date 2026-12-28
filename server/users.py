@@ -550,7 +550,7 @@ def _key(token: str) -> str:
 class Users:
     """Knows who is there, and checks each request."""
 
-    def __init__(self, db, body_of, port: int, folders: dict[str, Path] | None = None, auto: str | None = None, auto_id: str = ""):
+    def __init__(self, db, body_of, port: int, folders: dict[str, Path] | None = None, auto: str | None = None):
         self.db, self.body_of, self.folders = db, body_of, folders or {}  # Where the pictures and the Library are, to say how large they are.
         self.cookie = f"calharness_{port}"  # Cookies do not tell ports apart.
         self.rows: dict[str, dict[str, Any]] = {}
@@ -561,8 +561,7 @@ class Users:
         self.presence: dict[str, Presence] = {}
         self.tries = Tries()
         self.fresh = True  # See new_here.
-        self.auto = auto  # Whom the page that opens at the start is signed in as. None: nobody. Empty: the first user.
-        self.auto_id = auto_id  # Counts more than that. 1 is the first user, 2 the second, or an id as it is in the database.
+        self.auto = auto  # Whom the page that opens at the start is signed in as: 1 is the first user, 2 the second, or an id, email or name. None: nobody. Empty: the first user.
         self.ticket = ("", 0.0)  # Its hash, and until when it counts.
         self.code = "-".join("".join(secrets.choice(LETTERS) for _ in range(4)) for _ in range(3))  # For the first account. Only shown in the window of CalHarness.
 
@@ -593,11 +592,9 @@ class Users:
     def auto_named(self) -> dict[str, Any] | None:
         if self.auto is None:
             return None
-        if self.auto_id.isdecimal() and len(self.auto_id) < 6:
-            return next(iter([*self.rows.values()][max(int(self.auto_id), 1) - 1:]), None)  # They are in the order they were added. 0 is the first one too.
-        if self.auto_id:
-            return self.rows.get(self.auto_id)
-        return self._called(self.auto) if self.auto else self.rows[FIRST]
+        if self.auto.isdecimal() and len(self.auto) < 6:
+            return next(iter([*self.rows.values()][max(int(self.auto), 1) - 1:]), None)  # They are in the order they were added. 0 is the first one too.
+        return self.rows.get(self.auto) or self._called(self.auto) if self.auto else self.rows[FIRST]
 
     def _called(self, login: str) -> dict[str, Any] | None:
         """By the email, or else the name."""

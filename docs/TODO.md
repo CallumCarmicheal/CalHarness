@@ -533,6 +533,20 @@ Four suggestions of what to do next, made from the user's recent chats while not
 - [ ] The look from DESIGN.md: calm, one thing stands out, colours from the user's theme.
 - [ ] One question without the whole screen, for scripts: `calharness ask "…"`, also with text from a pipe, and the answer as text or JSON.
 
+### 8zs. Live status in the window of the server (asked for on 28 Dec 2026)
+Three or four lines at the bottom of the window that CalHarness runs in, which change in place:
+```
+Users logged in: 2
+Active chats:       2 (5 queued)
+Active image gens:  1 (4 queued)
+Running tasks:      0 (91 queued)
+```
+- [ ] Users count when they were active in the past minute, so that it is accurate, each once however many browsers they have. The time a session was last used is written down too seldom for that, so it needs one in memory.
+- [ ] The numbers come from what the monitor and Tasks know already. No names and no titles, as the window can be in a screenshot.
+- [ ] What the server prints and logs goes on scrolling above them. Ctrl+R, Ctrl+C and the text of the start stay as they are, and also a narrow window works.
+- [ ] **Never in a log** (the user, 28 Dec 2026): the live lines are only drawn in a real terminal. Output into a file, a pipe or a service gets only what is important: the text of the start, warnings and errors. No numbers from time to time either, and no signs that move the cursor. A setting in `.env` turns the lines off in a terminal too.
+- [ ] Drawn at most once a second and only when something changed. `starter.py` owns the window and must stay without the rest of CalHarness, so the server draws.
+
 ### 8x. A plan the user can change, and goals (asked for on 27 Dec 2026, the next thing after Strata)
 Today the model alone writes the plan (`server/plan.py`), the user only sees it (`PlanBar.tsx`), and work ends with the turn.
 

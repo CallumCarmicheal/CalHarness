@@ -50,6 +50,16 @@ def env(key: str, default: str) -> str:
     return os.environ.get(key) or read_env(env_file()).get(key) or default
 
 
+# Names from before, and what they are called now. They still count in a .env file that has them, and the start says which line to change.
+RENAMED = {
+    "CALHARNESS_HOST": "CALHARNESS_HTTP_HOST and CALHARNESS_HTTPS_HOST",
+    "CALHARNESS_AUTO_LOGIN_USER_ID": "CALHARNESS_AUTO_LOGIN_USER",
+    "CALHARNESS_SHARE_DOMAIN": "CALHARNESS_SHARE_URL, such as https://share.example.com",
+    "CALHARNESS_SHARE_HTTPS": "the start of CALHARNESS_SHARE_URL, https:// or http://",
+    "CALHARNESS_SHARE_USE_HTTPS": "CALHARNESS_SHARE_PROXY_HTTPS",
+}
+
+
 def origin(key: str) -> str:
     """Where a setting comes from, for the start."""
     here, there = os.environ.get(key), read_env(env_file()).get(key)
@@ -75,7 +85,7 @@ def about_start(config: Config) -> list[str]:
             rows += [("", f"There is one in {p.parent}") for p in sorted(config.data_dir.resolve().parent.glob(f"*/{db.name}"))[:5]]
     # Whom it signs in is nobody's business who sees this text.
     given = {k: v for k, v in {**read_env(file), **{k: v for k, v in os.environ.items() if v}}.items() if k.startswith("CALHARNESS_") and v and k not in ("CALHARNESS_ENV", "CALHARNESS_DATA")}
-    rows += [(k, f"{'(not shown)' if k.startswith('CALHARNESS_AUTO_LOGIN_USER') else v} ({'set before the start' if k.startswith('CALHARNESS_AUTO_LOGIN_USER') and os.environ.get(k) else origin(k)})") for k, v in sorted(given.items())]
+    rows += [(k, f"{'(not shown)' if k.startswith('CALHARNESS_AUTO_LOGIN_USER') else v} ({'set before the start' if k.startswith('CALHARNESS_AUTO_LOGIN_USER') and os.environ.get(k) else origin(k)}){f'. This is now {RENAMED[k]}: please change the line' if k in RENAMED else ''}") for k, v in sorted(given.items())]
     wide = max(len(name) for name, _ in rows)
     return [f"  {name:<{wide}}  {text}" for name, text in rows]
 
@@ -101,7 +111,7 @@ def host() -> str:
 
 
 def https_host() -> str:
-    """The same for HTTPS. CALHARNESS_HOST is for both that say nothing of their own."""
+    """The same for HTTPS."""
     given = address("CALHARNESS_HTTPS_HOST", address("CALHARNESS_HOST"))
     if switch("CALHARNESS_HTTPS") and given == "127.0.0.1" and host() != given:
         raise SystemExit("CALHARNESS_HTTPS_HOST is only this computer, and plain HTTP is open to the network, which is sent to HTTPS and would find nothing there. Set CALHARNESS_HTTPS_HOST to 0.0.0.0, or CALHARNESS_HTTP_HOST to 127.0.0.1. See the .env file.")
@@ -126,8 +136,8 @@ def share_port() -> int | None:
         return None
     if not given.isdigit() or not 0 < int(given) < 65536 or int(given) == port() or switch("CALHARNESS_HTTPS") and int(given) == https_port():
         raise SystemExit(f"CALHARNESS_SHARE_PORT must be a number from 1 to 65535 and another one than the other ports, and it is {given!r}. See the .env file.")
-    if not env("CALHARNESS_SHARE_DOMAIN", ""):
-        raise SystemExit("CALHARNESS_SHARE_PORT needs CALHARNESS_SHARE_DOMAIN, the name that your reverse proxy is reached by. See the .env file.")
+    if not share_url():
+        raise SystemExit("CALHARNESS_SHARE_PORT needs CALHARNESS_SHARE_URL, the address that your reverse proxy is reached by. See the .env file.")
     return int(given)
 
 
@@ -135,19 +145,30 @@ def share_host() -> str:
     return address("CALHARNESS_SHARE_HOST")
 
 
+def share_url() -> str:
+    given = env("CALHARNESS_SHARE_URL", "").lower()
+    if not given and (old := env("CALHARNESS_SHARE_DOMAIN", "").lower()):
+        given = f"http{'s' * switch('CALHARNESS_SHARE_HTTPS', '1')}://{old.removeprefix('https://').removeprefix('http://')}"
+    return given
+
+
+def share_https() -> bool:
+    return not share_url().startswith("http://")
+
+
 def share_domain() -> str:
     """As a browser says it in Host: small letters, and no port where it is the usual one."""
-    given = env("CALHARNESS_SHARE_DOMAIN", "")
+    given = share_url()
     if not given:
         return ""
-    name, _, at = given.lower().removeprefix("https://").removeprefix("http://").rstrip("/").partition(":")
+    name, _, at = given.removeprefix("https://").removeprefix("http://").rstrip("/").partition(":")
     try:
         name = name.encode("idna").decode()
     except UnicodeError:
         name = ""
     if not re.fullmatch(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?", name) or at and not (at.isdigit() and 0 < int(at) < 65536):
-        raise SystemExit(f"CALHARNESS_SHARE_DOMAIN must be a name such as share.example.com, and it is {given!r}. See the .env file.")
-    return name if at in ("", "443" if switch("CALHARNESS_SHARE_HTTPS", "1") else "80") else f"{name}:{at}"
+        raise SystemExit(f"CALHARNESS_SHARE_URL must be an address such as https://share.example.com, and it is {given!r}. See the .env file.")
+    return name if at in ("", "443" if share_https() else "80") else f"{name}:{at}"
 
 
 def own_certificate() -> tuple[Path, Path] | None:
@@ -175,8 +196,7 @@ class Config:
     # Everyone has to sign in, wherever they come from. See users.py.
     host: str = field(default_factory=host)
     # As whom the page is signed in that opens at the start. None: it asks. Empty: the first user.
-    auto_login: str | None = field(default_factory=lambda: env("CALHARNESS_AUTO_LOGIN_USER", "") if switch("CALHARNESS_AUTO_LOGIN") else None)
-    auto_login_id: str = field(default_factory=lambda: env("CALHARNESS_AUTO_LOGIN_USER_ID", ""))  # Counts more than the email or name above, which can change.
+    auto_login: str | None = field(default_factory=lambda: env("CALHARNESS_AUTO_LOGIN_USER_ID", "") or env("CALHARNESS_AUTO_LOGIN_USER", "") if switch("CALHARNESS_AUTO_LOGIN") else None)
 
     # HTTPS on a port of its own, see certificate.py. Plain HTTP is then only there for this computer.
     https: bool = field(default_factory=lambda: switch("CALHARNESS_HTTPS"))
@@ -189,8 +209,8 @@ class Config:
     share_port: int | None = field(default_factory=share_port)
     share_host: str = field(default_factory=share_host)
     share_domain: str = field(default_factory=share_domain)
-    share_use_https: bool = field(default_factory=lambda: switch("CALHARNESS_SHARE_USE_HTTPS"))  # From the proxy to this port, for one on another computer.
-    share_https: bool = field(default_factory=lambda: switch("CALHARNESS_SHARE_HTTPS", "1"))  # As the proxy is reached from outside.
+    share_proxy_https: bool = field(default_factory=lambda: switch("CALHARNESS_SHARE_PROXY_HTTPS", env("CALHARNESS_SHARE_USE_HTTPS", "0")))  # From the proxy to this port, for one on another computer.
+    share_https: bool = field(default_factory=share_https)  # As the proxy is reached from outside.
 
     # LM Studio's folder, for its log and its command. None turns both off.
     lm_home: Path | None = field(default_factory=lm_studio_home)

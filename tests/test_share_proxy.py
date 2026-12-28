@@ -115,7 +115,7 @@ def test_a_password_with_and_without_https(proxied, https):
 @pytest.mark.parametrize("both", [False, True])
 def test_https_from_the_proxy_to_here(proxied, tmp_path, both):
     """For a proxy on another computer. With HTTPS for the network too, both use one certificate."""
-    client = proxied(share_use_https=True, https=both)
+    client = proxied(share_proxy_https=True, https=both)
     token = link(client, chat_in(client), password="open sesame")
     put(client, token)
     folder, port = tmp_path / "https", client.served.app.state.api.proxied.door.port
@@ -143,11 +143,16 @@ def test_without_one_and_with_a_port_in_use(client, proxied):
 
 def test_how_it_is_written(monkeypatch):
     def read(**given):
-        for key in ("PORT", "DOMAIN", "HTTPS", "USE_HTTPS", "HOST"):
+        for key in ("PORT", "URL", "PROXY_HTTPS", "DOMAIN", "HTTPS", "USE_HTTPS", "HOST"):
             monkeypatch.setenv(f"CALHARNESS_SHARE_{key}", given.get(key, ""))
         return Config()
 
-    assert read().share_address is None and not read().share_use_https and read(PORT="8770", DOMAIN=NAME, USE_HTTPS="true").share_use_https
+    assert read().share_address is None and not read().share_proxy_https and read(PORT="8770", DOMAIN=NAME, USE_HTTPS="true").share_proxy_https
+    assert read(PORT="8770", URL=NAME, PROXY_HTTPS="1").share_proxy_https and read(PORT="8770", URL=NAME).share_address == f"https://{NAME}"
+    assert read(PORT="8770", URL="http://share.example.com:80/").share_address == "http://share.example.com" and read(PORT="8770", URL="https://share.example.com:8443").share_domain == "share.example.com:8443"
+    with pytest.raises(SystemExit, match="SHARE_URL"):
+        read(PORT="8770", URL="https://share.example.com/path")
+    # Names from before still count.
     assert read(PORT="8770", DOMAIN="https://Share.Example.com/").share_address == "https://share.example.com"
     assert read(PORT="8770", DOMAIN="share.example.com:443").share_domain == "share.example.com"
     assert read(PORT="8770", DOMAIN="share.example.com:8080", HTTPS="0").share_address == "http://share.example.com:8080"
