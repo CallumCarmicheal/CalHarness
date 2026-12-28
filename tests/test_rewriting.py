@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import json
 import time
 
@@ -213,20 +214,113 @@ def test_fork_with_edits_in_the_page(page, client):  # noqa: F811
     page.screenshot(path=SHOTS / "rewrite-ask.png")
     dialog.get_by_role("button", name="Fork and look through it").click()
     bar = page.get_by_role("region", name="Fork with edits")
-    bar.get_by_role("button", name="Look and start").click()
-    dialog = page.get_by_role("dialog", name="What will be rewritten")
-    expect(dialog.get_by_label("Rules for what needs more")).to_have_value("- lamp becomes lantern")
+    panel = page.get_by_role("complementary", name="Fork with edits")  # It opens by itself.
+    expect(panel.get_by_label("Rules for the model")).to_have_value("- lamp becomes lantern")
     page.screenshot(path=SHOTS / "rewrite-ready.png")
-    dialog.get_by_role("button", name="Rewrite 3 texts").click()
-    bar.get_by_role("button", name="Look at them").click()
-    dialog = page.get_by_role("dialog", name="What was rewritten")
-    expect(dialog.locator(".diff .added").nth(1)).to_contain_text("a lantern for the hall")
+    panel.get_by_role("button", name="Close sidebar").click()
+    bar.get_by_role("button", name="Look and start").click()
+    panel.get_by_role("button", name="Rewrite 3 texts").click()
+    expect(panel.locator(".rewrite-sum")).to_have_text("3 texts changed in 2 messages")
+    expect(panel.locator(".diff .added mark").first).to_have_text("lantern")
     page.screenshot(path=SHOTS / "rewrite-review.png")
-    dialog.get_by_role("checkbox").first.uncheck()
-    dialog.get_by_role("button", name="Change 2 texts").click()
+    # By keyboard: the first one is left out, and that is still so after closing it.
+    first = panel.locator(".rewrite-change").first
+    first.focus()
+    with page.expect_response(lambda r: r.url.endswith("/rewrite") and r.request.method == "PATCH"):
+        page.keyboard.press("x")
+    expect(panel.get_by_role("button", name="Accept 2 of 3")).to_be_visible()
+    expect(panel.locator(".rewrite-change").nth(1)).to_be_focused()
+    page.reload()
+    if not panel.count():
+        bar.get_by_role("button", name="Look at them").click()
+    expect(panel.get_by_role("button", name="Accept 2 of 3")).to_be_visible()
+    panel.get_by_role("button", name="Filter").click()
+    page.get_by_role("menuitemradio", name="Left out").or_(page.get_by_role("menuitemcheckbox", name="Left out")).or_(page.get_by_role("menuitem", name="Left out")).click()
+    expect(panel.locator(".rewrite-change")).to_have_count(1)
+    panel.get_by_role("button", name="Accept 2 of 3").click()
     expect(page.locator(".message.user")).to_contain_text("a lantern for the hall")
     bar.get_by_role("button", name="The original").click()
     expect(page.locator(".message.user")).to_contain_text("a lamp for the hall")
+
+
+def test_watching_it_and_words_taken_back(page, client):  # noqa: F811
+    chat = client.new_chat()
+    for n in range(2):
+        client.send(chat, f"the hall {n} is long, slow and has a lamp")
+    client.send(chat, "only the hall")
+    fork = begin(client, chat, instruction="Every lamp becomes a lantern, and the hall is a corridor", what=["mine"])
+    until(client, fork, "ready")
+    rewriter = client.served.app.state.api.rewriter
+    asked = rewriter._ask
+
+    async def slowly(settings, model, info, messages, size, chat_id):
+        import asyncio
+        for text in ('<edit n="1"><old>a lamp', '<edit n="1"><old>a lamp</old><new>a lantern'):
+            rewriter.agent.publish(chat_id, {"type": "rewriting", "step": "writing", "text": text, "texts": rewriter.texts[chat_id]})
+            await asyncio.sleep(1.5)
+        return await asked(settings, model, info, messages, size, chat_id)
+
+    page.set_viewport_size({"width": 1500, "height": 950})
+    page.goto(f"{client.base}/#/chat/{fork}")
+    page.get_by_role("region", name="Fork with edits").get_by_role("button", name="Look and start").click()
+    panel = page.get_by_role("complementary", name="Fork with edits")
+    rewriter._ask = slowly
+    panel.get_by_role("button", name="Rewrite 3 texts").click()
+    live = panel.get_by_role("region", name="What it does now")
+    expect(live).to_contain_text("Writes")
+    expect(live.locator(".added")).to_have_text("a lantern")
+    panel.get_by_label("Say something to it").fill("leave the numbers alone")
+    page.keyboard.press("Enter")
+    expect(panel.get_by_role("list", name="What you said to it")).to_contain_text("leave the numbers alone")
+    page.screenshot(path=SHOTS / "rewrite-live.png")
+    rewriter._ask = asked
+    same = panel.get_by_role("region", name="Replaced everywhere")
+    expect(same).to_contain_text("hall → corridor")
+    expect(panel.get_by_role("button", name="Accept all 3")).to_be_visible()
+    fold = panel.get_by_role("button", name="1 text where only words were replaced")
+    fold.click()
+    expect(panel.locator(".rewrite-change")).to_have_count(3)
+    page.screenshot(path=SHOTS / "rewrite-words.png")
+    same.get_by_role("checkbox").uncheck()
+    expect(panel.get_by_role("button", name="Accept all 2")).to_be_visible()
+    same.get_by_role("checkbox").check()
+    expect(panel.get_by_role("button", name="Accept all 3")).to_be_visible()
+    page.emulate_media(color_scheme="dark")
+    page.set_viewport_size({"width": 390, "height": 844})
+    if not panel.count():
+        page.get_by_role("region", name="Fork with edits").get_by_role("button", name="Look at them").click()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "rewrite-phone.png")
+    assert panel.evaluate("d => d.scrollWidth - d.clientWidth") <= 0
+    panel.get_by_label("Ask for more changes").fill("Every lamp becomes a candle")
+    page.keyboard.press("Enter")
+    until(client, fork, "ready")
+
+
+def test_what_is_left_out_and_words(client, fake):
+    chat = client.new_chat()
+    for text in ("the hall is long", "a lamp for the hall"):
+        client.send(chat, text)
+    fork = begin(client, chat, instruction="Every lamp becomes a lantern, and the hall is a corridor", what=["mine"])
+    until(client, fork, "ready")
+    path = f"/api/chats/{fork}/rewrite"
+    assert client.http.patch(path, json={"action": "leave", "off": [1]}).status_code == 400
+    client.call("PATCH", path, {"action": "write", "rules": "lamp becomes lantern", "chosen": [1, 2], "words": [["hall", "corridor"]]})
+    review = until(client, fork, "review")
+    one, two = review["items"]
+    assert (one["plain"], one["words"], one["kind"], two["plain"], two["words"]) == (True, {"hall": 1}, "mine", False, {}) and review["words"] == [["hall", "corridor", 1]]
+    client.call("PATCH", path, {"action": "word", "word": "hall", "on": False})
+    state = client.call("GET", path)
+    assert state["words_off"] == ["hall"] and not state["items"][0]["changes"] and state["items"][1]["changes"] == two["changes"] and state["words"] == [["hall", "corridor", 1]]
+    client.call("PATCH", path, {"action": "word", "word": "hall", "on": True})
+    assert client.call("GET", path)["items"][0]["changes"] == one["changes"]
+    assert client.http.patch(path, json={"action": "word", "word": "lamp", "on": False}).status_code == 400
+    # More starts from what is taken.
+    client.call("PATCH", path, {"action": "leave", "off": [2, "x"]})
+    assert client.call("GET", path)["off"] == [2]
+    client.call("PATCH", path, {"action": "further", "instruction": "Every lamp becomes a lantern"})
+    ready = until(client, fork, "ready")
+    assert ready["off"] == [] and "corridor" in ready["items"][0]["changes"] and not ready["items"][1]["changes"]
 
 
 def test_long_lines_stay_in_the_window(page, client):  # noqa: F811
@@ -236,14 +330,17 @@ def test_long_lines_stay_in_the_window(page, client):  # noqa: F811
     fork = begin(client, chat, find={"find": "lamp", "with": "lantern"})
     page.goto(f"{client.base}/#/chat/{fork}")
     page.get_by_role("region", name="Fork with edits").get_by_role("button", name="Look at them").click()
-    dialog = page.get_by_role("dialog", name="What was rewritten")
+    dialog = page.locator(".rewrite-view")
     expect(dialog.locator(".diff").first).to_be_visible()
     for name, size in (("", (1500, 900)), ("-phone", (390, 844))):
         page.set_viewport_size({"width": size[0], "height": size[1]})
         page.wait_for_timeout(300)
+        if not dialog.count():  # The sidebar goes when the window gets narrow.
+            page.get_by_role("region", name="Fork with edits").get_by_role("button", name="Look at them").click()
+        expect(dialog.locator(".diff").first).to_be_visible()
         page.screenshot(path=SHOTS / f"rewrite-long{name}.png")
         assert dialog.evaluate("d => d.scrollWidth - d.clientWidth") <= 0
         # The buttons are there without scrolling to the end.
         assert dialog.evaluate("d => d.scrollHeight - d.clientHeight") > 100
-        button, window = dialog.get_by_role("button", name="Later").bounding_box(), dialog.bounding_box()
+        button, window = dialog.get_by_role("button", name=re.compile("^Accept all")).bounding_box(), dialog.bounding_box()
         assert button["y"] + button["height"] <= window["y"] + window["height"]

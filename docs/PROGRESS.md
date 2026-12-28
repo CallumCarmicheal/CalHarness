@@ -222,6 +222,8 @@
 - [x] Commands in the palette that fold or unfold all Forge blocks of the open chat, or only their pictures (27 Dec 2026). A passing thing: nothing is saved, and a press on a single block counts from then on.
 - [x] `CALHARNESS_ENV` names another `.env` file, so CalHarness can run a second time from another folder with data of its own (27 Dec 2026).
 - [x] "Allow auto-login" in each user's own account: when it is off, `CALHARNESS_AUTO_LOGIN` does not sign them in (28 Dec 2026).
+- [x] Fork with edits has a panel beside the chat: watch it write, say something in between, and accept the changes by message, by text or by word (28 Dec 2026). Only tried with a fake model.
+- [x] Escape chooses nothing in the Library. The start lists every address CalHarness can be opened at (28 Dec 2026).
 - [x] The start says which program folder, `.env`, data folder and database it uses, and where each setting comes from (28 Dec 2026).
 - [x] The settings in `.env` have clearer names and are there once: `CALHARNESS_SHARE_URL` is domain and HTTPS in one, `CALHARNESS_AUTO_LOGIN_USER` takes a number too, `CALHARNESS_HOST` is gone. Older names still count (28 Dec 2026).
 - [x] Several edits in one call or one card: one picture changed in several ways, or several pictures in the same way, each from its original (27 Dec 2026). Only tried with a fake Forge and a fake model.

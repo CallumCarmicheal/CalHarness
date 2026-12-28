@@ -85,6 +85,13 @@ def places(chat: dict[str, Any], path: list[dict[str, Any]], what: list[str]) ->
     return out
 
 
+def kind_of(row: dict[str, Any]) -> str:
+    """Which of KINDS a text is, for the page to sort by."""
+    if row["part"] in ("title", "compact"):
+        return "title" if row["part"] == "title" else "notes"
+    return "thoughts" if ":" in row["part"] else {"You": "mine", "Reply": "replies", "Thought": "thoughts"}.get(row["who"].rpartition(", message ")[0], "files")
+
+
 def text_at(chat: dict[str, Any], message: dict[str, Any] | None, part: str) -> str | None:
     if part == "title":
         return chat["title"]
@@ -210,6 +217,16 @@ def now(row: dict[str, Any]) -> str:
     return row["old"] if row["new"] is None else row["new"]
 
 
+def active(state: dict[str, Any]) -> list[list[str]]:
+    """The words that count: those the user did not take back."""
+    return [p for p in state.get("words", []) if p[0] not in state.get("words_off", [])]
+
+
+def only_words(row: dict[str, Any], state: dict[str, Any]) -> bool:
+    """Whether the app only replaced words in it, so that one of them can be taken back."""
+    return row["state"] in ("changed", "words") and not state["find"] and with_words(row["old"], active(state))[0] == now(row)
+
+
 def _json(text: str) -> dict[str, Any]:
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
     try:
@@ -277,6 +294,7 @@ class Rewriter:
     def __init__(self, agent) -> None:
         self.agent, self.db = agent, agent.db
         self.tasks: dict[str, asyncio.Task] = {}
+        self.texts: dict[str, list[dict[str, Any]]] = {}  # Which ones the model has in front of it, by chat.
 
     # --- begin ---
 
@@ -327,11 +345,14 @@ class Rewriter:
     async def shown(self, chat_id: str) -> dict[str, Any]:
         def look(state, rows):
             count: dict[str, int] = {}
-            for r in rows if state.get("words") else ():
-                for word, n in with_words(r["old"], state["words"])[1].items():
+            looked = state["phase"] not in ("scan", "ready")  # Later only the texts count in which nothing else was done.
+            plain = {r["n"] for r in rows if looked and state.get("words") and only_words(r, state)}
+            each = {r["n"]: with_words(r["old"], state["words"])[1] if state.get("words") and (not looked or r["n"] in plain) else {} for r in rows}
+            for found in each.values():
+                for word, n in found.items():
                     count[word] = count.get(word, 0) + n
-            return {**state, "words": [[a, b, count.get(a, 0)] for a, b in state.get("words", [])], "items": [{
-                **{k: r[k] for k in ("n", "message_id", "who", "state", "note")}, "start": " ".join(r["old"][:240].split()), "size": len(r["old"]),
+            return {"off": [], "words_off": [], **state, "words": [[a, b, count.get(a, 0)] for a, b in state.get("words", [])], "items": [{
+                **{k: r[k] for k in ("n", "message_id", "who", "state", "note")}, "kind": kind_of(r), "plain": r["n"] in plain, "words": each[r["n"]] if looked else {}, "start": " ".join(r["old"][:240].split()), "size": len(r["old"]),
                 "changes": difference(r["old"], r["new"], "") if r["new"] is not None and r["new"] != r["old"] else "",
             } for r in rows]}
 
@@ -356,7 +377,7 @@ class Rewriter:
                 c.execute("UPDATE rewrite_items SET state = ?, new = ?, hint = '', note = '' WHERE chat_id = ? AND n = ?", (how, text if text != r["old"] else None, chat_id, r["n"]))
             if not total and not some:
                 raise store.Invalid("Choose at least one text")
-            put(c, chat_id, {**state, "phase": "work" if total else "review", "rules": str(rules or "")[:RULES], "words": pairs, "left": 0, "done": 0, "total": total, "paused": ""})
+            put(c, chat_id, {**state, "phase": "work" if total else "review", "rules": str(rules or "")[:RULES], "words": pairs, "off": [], "words_off": [], "left": 0, "done": 0, "total": total, "paused": ""})
             return total
 
         await self._ended(chat_id)
@@ -383,13 +404,44 @@ class Rewriter:
             state = get(c, chat_id)
             if state["phase"] != "review" or state["find"] or not text:
                 raise store.Invalid("This is not the time for it")
+            # What the user left out is not a start for more.
+            c.executemany("UPDATE rewrite_items SET new = NULL WHERE chat_id = ? AND n = ?", [(chat_id, n) for n in state.get("off", [])])
             c.execute("UPDATE rewrite_items SET state = '', hint = '', note = '' WHERE chat_id = ?", (chat_id,))
             total = c.execute("SELECT count(*) FROM rewrite_items WHERE chat_id = ?", (chat_id,)).fetchone()[0]
-            put(c, chat_id, {**state, "phase": "scan", "instruction": text, "words": [], "rules": "", "said": [], "left": 0, "done": 0, "total": total, "paused": ""})
+            put(c, chat_id, {**state, "phase": "scan", "instruction": text, "words": [], "off": [], "words_off": [], "rules": "", "said": [], "left": 0, "done": 0, "total": total, "paused": ""})
 
         await self._ended(chat_id)
         await self.db.run(work)
         await self.go(chat_id)
+
+    async def leave(self, chat_id: str, off: Any) -> None:
+        """What the user leaves out, so that it is still so when they come back."""
+        numbers = sorted({n for n in off if type(n) is int}) if isinstance(off, list) else []
+
+        def work(c):
+            state = get(c, chat_id)
+            if state["phase"] != "review":
+                raise store.Invalid("This is not the time for it")
+            put(c, chat_id, {**state, "off": numbers})
+
+        await self.db.run(work)
+
+    async def word(self, chat_id: str, word: Any, on: bool) -> None:
+        """A word stays as it was after all, or is replaced again, in every text where nothing else was done."""
+        def work(c):
+            state = get(c, chat_id)
+            if state["phase"] != "review" or word not in [p[0] for p in state.get("words", [])]:
+                raise store.Invalid("This is not the time for it")
+            next = {**state, "words_off": sorted({*state.get("words_off", [])} - {word} if on else {*state.get("words_off", []), word})}
+            for r in items(c, chat_id):
+                if only_words(r, state):
+                    text = with_words(r["old"], active(next))[0]
+                    same = text == r["old"]
+                    c.execute("UPDATE rewrite_items SET new = ?, state = ? WHERE chat_id = ? AND n = ?", (None if same else text, "words" if same else "changed", chat_id, r["n"]))
+            put(c, chat_id, next)
+
+        await self.db.run(work)
+        await self.agent.publish_state(chat_id)
 
     async def _ended(self, chat_id: str) -> None:
         """The page hears of the next step a moment before the task of the last one is over."""
@@ -432,7 +484,7 @@ class Rewriter:
                 raise store.Invalid("This is not the time for it")
             if not c.execute("UPDATE rewrite_items SET state = 'touched', hint = ?, note = '' WHERE chat_id = ? AND n = ?", (str(hint or "").strip()[:INSTRUCTION], chat_id, n)).rowcount:
                 raise store.NotFound("There is no such text")
-            put(c, chat_id, {**state, "phase": "work", "left": 0, "done": 0, "total": 1, "paused": ""})
+            put(c, chat_id, {**state, "phase": "work", "off": [o for o in state.get("off", []) if o != n], "left": 0, "done": 0, "total": 1, "paused": ""})
 
         await self._ended(chat_id)
         await self.db.run(work)
@@ -488,7 +540,7 @@ class Rewriter:
             model = await self.agent.right_model(settings, [], model)
             info = await self.agent.model(settings, model)
             room = min(MOST, max(LEAST, round((info.get("context_length") or 8192) * 0.8)))  # Of about three characters a token, a quarter for the text and as much for the answer.
-            ask = lambda messages, size: self._ask(settings, model, info, messages, size)  # noqa: E731
+            ask = lambda messages, size: self._ask(settings, model, info, messages, size, chat_id)  # noqa: E731
             most = min(TALK, round((info.get("context_length") or 8192) * 2.2))
             await (self._scan if state["phase"] == "scan" else self._write)(chat_id, ask, room, most)
         except asyncio.CancelledError:
@@ -500,6 +552,8 @@ class Rewriter:
         except Exception:
             log.exception("Rewriting a chat failed")
             await self._halt(chat_id, "Something went wrong in CalHarness. See the server window.")
+        finally:
+            self.texts.pop(chat_id, None)
 
     @staticmethod
     def _read(c: Conn, chat_id: str) -> tuple[dict[str, Any], dict[str, Any], str]:
@@ -514,20 +568,37 @@ class Rewriter:
         except store.NotFound:
             pass
 
-    async def _ask(self, settings: dict[str, Any], model: str, info: dict[str, Any], messages: list[dict[str, Any]], size: int) -> str:
+    async def _ask(self, settings: dict[str, Any], model: str, info: dict[str, Any], messages: list[dict[str, Any]], size: int, chat_id: str) -> str:
+        told, shown = 0.0, ("reading", "")
+
+        def tell(step: str, text: str = "") -> None:
+            """The page shows it as it is written. All of it each time, so that one who comes later sees the same."""
+            nonlocal told, shown
+            shown = (step, text)
+            if time.monotonic() - told > 0.4:
+                told = time.monotonic()
+                self.agent.publish(chat_id, {"type": "rewriting", "step": step, "text": text, "texts": self.texts.get(chat_id, [])})
+
+        tell("reading")
         while self.agent.runs:  # A reply goes first, wherever it is written.
             await asyncio.sleep(0.5)
         quick = {"reasoning_effort": "none"} if info.get("can_skip_thinking") else {}
         body = {"model": model, "temperature": 0.2, "max_tokens": size // 2 + (1500 if quick else 6000), **quick, "messages": messages}
-        out, finish = "", None
+        out, thought, finish = "", "", None
         async with asyncio.timeout(SECONDS):
             async for kind, value in self.agent.llm.stream(settings["lmstudio_url"], body, "Fork with edits"):
                 if kind == "text":
                     out += value
+                    tell("writing", out)
+                elif kind == "reasoning":
+                    thought += value
+                    tell("thinking", thought)
                 elif kind == "retag":
-                    out = ""  # That was thinking.
+                    thought, out = out, ""  # That was thinking.
                 elif kind == "finish":
                     finish = value
+        told = 0.0
+        tell(*shown)
         if finish == "length":
             raise Failed("The answer was longer than there was room for.")
         return out
@@ -539,6 +610,9 @@ class Rewriter:
 
         await self.db.run(work)
         await self.agent.publish_state(chat_id)
+
+    def _before(self, chat_id: str, batch: list[dict[str, Any]]) -> None:
+        self.texts[chat_id] = [{k: r[k] for k in ("n", "who", "message_id")} for r in batch]
 
     @staticmethod
     def _batch(rows: list[dict[str, Any]], room: int) -> list[dict[str, Any]]:
@@ -568,6 +642,7 @@ class Rewriter:
             batch = self._batch(left, room)
             # One that is longer than a batch goes through it in pieces.
             touched, rules, words = set(), state["rules"], state.get("words", [])
+            self._before(chat_id, batch)
             for piece in pieces(now(batch[0]), room) if len(batch) == 1 else [None]:
                 texts = "The texts:\n\n" + "\n\n".join(f"[{r['n']}] {r['who']}:\n{piece or now(r)}" for r in batch)
                 known, new = self._asked({**state, "rules": rules, "words": words}, heard)
@@ -598,6 +673,7 @@ class Rewriter:
             batch = self._batch(left, min(room, BATCH))
             rules, whole, notes = state["rules"], {r["n"]: "" for r in batch}, {}
             who = {r["n"]: r["who"] for r in batch}
+            self._before(chat_id, batch)
             one = batch[0]
             differently = f"\n\nBefore it was rewritten, text {one['n']} was:\n<before>\n{one['old'][:room]}\n</before>\nThe user wants this differently in text {one['n']}: {one['hint']}" if one["hint"] else ""
             for texts in [{one["n"]: p} for p in pieces(now(one), room)] if len(batch) == 1 else [{r["n"]: now(r) for r in batch}]:

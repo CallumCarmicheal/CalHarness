@@ -97,6 +97,19 @@ def test_who_is_signed_in_at_the_start(door):
     assert accounts.auto_user() is None
 
 
+def test_the_start_lists_every_address(monkeypatch, tmp_path):
+    from server import app as main
+
+    monkeypatch.setattr(main, "in_network", lambda host: [DESK, "10.0.0.2"] if host == "0.0.0.0" else [host])
+    monkeypatch.setattr(main.socket, "gethostname", lambda: "Desk")
+    at = lambda **config: [a for a, _ in main.addresses(Config(data_dir=tmp_path, port=80, https_port=443, **config))]  # noqa: E731
+    here = ["http://127.0.0.1:80", "http://localhost:80"]
+    assert at(host=HERE) == here
+    assert at(host="0.0.0.0") == [*here, f"http://{DESK}:80", "http://10.0.0.2:80", "http://desk:80"] and at(host=DESK) == [*here, f"http://{DESK}:80"]
+    assert at(host="0.0.0.0", https=True, https_host="0.0.0.0", https_names=["chat.lan"]) == [*here, "https://localhost:443", f"https://{DESK}:443", "https://10.0.0.2:443", "https://desk:443", "https://chat.lan:443"]
+    assert at(host=HERE, share_port=8770, share_domain="share.example.com", share_https=True) == [*here, "https://share.example.com"]
+
+
 def test_without_a_ticket_nobody_gets_in(door):
     """Wherever the request comes from, and whatever it says about that."""
     start, _ = door

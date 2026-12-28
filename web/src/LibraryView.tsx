@@ -82,6 +82,16 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, on
   const words = query.trim();
   const order = useRef<string[]>([]);
   const { chosen, pick, set } = useChosen(order);
+  // Escape chooses nothing. Before anything else that Escape does on the page, such as stopping a reply, but a menu, a window or a field has it first.
+  useEffect(() => {
+    if (!chosen.size) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || document.querySelector("dialog[open], [role=menu]") || (e.target as Element).matches?.("textarea, select, input:not([type=checkbox]), [contenteditable]")) return;
+      e.preventDefault(); e.stopImmediatePropagation(); set([]);
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [chosen, set]);
   const [describing, setDescribing] = useState<Describing | null>(null);
   const [held, setHeld] = useState<{ path: string; folder: boolean } | null>(null);
   const [aim, setAim] = useState<{ path: string; where: "before" | "after" | "in" } | null>(null);
@@ -325,7 +335,7 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, on
           <IconButton icon="clip" size={15} label="Attach to the message" onClick={() => { picked.forEach((i) => attach(i.id)); set([]); }} />
           <Menu icon="folder" size={15} label="Move to a folder" items={["", ...all.folders].map((f): MenuItem => ({ label: f || "Library", icon: f === ROOT ? "globe" : "folder", disabled: picked.every((i) => folderOf(i.path) === f), onSelect: () => moveAll(picked, f) }))} />
           <IconButton icon="trash" size={15} label="Delete" onClick={() => removeAll(picked)} />
-          <IconButton icon="close" size={15} label="Choose nothing" onClick={() => set([])} />
+          <IconButton icon="close" size={15} label="Choose nothing (Esc)" onClick={() => set([])} />
         </div>
       )}
       {asking && (

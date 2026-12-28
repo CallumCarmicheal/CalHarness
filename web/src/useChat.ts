@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { applyDelta } from "./tree";
 import type { Memory, Chat, FileChange, LiveNotes, Message, Queued, ServerEvent, Working } from "./types";
+import { WRITING } from "./RewriteView";
 
 export type ChatState = { chat: Chat; messages: Message[]; running: string | null; queue: Queued[]; compacting: LiveNotes | null; working: Working | null; changes: FileChange[]; memories: Memory[] };
 
@@ -79,7 +80,8 @@ export function useChat(chatId: string | null, handlers: Handlers) {
         } else if (event.type === "working") {
           if (current) current = { ...current, working: event.working };
           draw();
-        } else if (event.type === "notice") latest.current.onNotice(event.text);
+        } else if (event.type === "rewriting") window.dispatchEvent(new CustomEvent(WRITING, { detail: event }));
+        else if (event.type === "notice") latest.current.onNotice(event.text);
         else if (event.type === "deleted") latest.current.onGone();
       };
       source.onerror = async () => {

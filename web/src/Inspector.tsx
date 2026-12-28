@@ -14,6 +14,8 @@ export const VIEWS = {
   appearance: { title: "Appearance", icon: "palette" },
   queue: { title: "Queue", icon: "queue" },
   aside: { title: "On the side", icon: "aside" },
+  /** Only in a fork that is being rewritten. */
+  rewrite: { title: "Fork with edits", icon: "edit" },
   /** The settings window, moved here. The gear opens and closes it. */
   settings: { title: "Settings", icon: "gear" },
 } satisfies Record<string, { title: string; icon: IconName }>;
@@ -24,8 +26,8 @@ const [MIN, MAX] = [280, 900];
 /** The right sidebar: one view at a time, chosen on the strip beside it. */
 export function Inspector({ view, motion, onClose, onPopOut, children }: { view: View; motion: boolean; onClose: () => void; /** Back to a window of its own. */ onPopOut?: () => void; children: ReactNode }) {
   // The settings need more room than the others, so they remember their own width.
-  const key = view === "settings" || view === "library" || view === "made" ? `inspector-${view}` : "inspector";
-  const [width, setWidth] = useState(() => Number(localStorage.getItem(key)) || ({ settings: 460, library: 480, made: 480 } as Partial<Record<View, number>>)[view] || 350);
+  const key = view === "settings" || view === "library" || view === "made" || view === "rewrite" ? `inspector-${view}` : "inspector";
+  const [width, setWidth] = useState(() => Number(localStorage.getItem(key)) || ({ settings: 460, library: 480, made: 480, rewrite: 480 } as Partial<Record<View, number>>)[view] || 350);
   const resize = (to: number) => {
     const next = Math.round(Math.min(MAX, Math.max(MIN, to)));
     setWidth(next);
@@ -49,18 +51,19 @@ export function Inspector({ view, motion, onClose, onPopOut, children }: { view:
   );
 }
 
-export function Rail({ agents, view, visual, monitor, queued, aside, notes, made, work, onView, onVisual, onSettings, onMonitor, onPalette }: {
+export function Rail({ agents, rewriting, view, visual, monitor, queued, aside, notes, made, work, onView, onVisual, onSettings, onMonitor, onPalette }: {
   view: View | "visual" | null; visual: boolean; onView: (view: View | null) => void; onVisual: () => void; onSettings: () => void;
   /** The sub-agents of this chat, if it has any. Their list drops down beside the button. */ agents: { count: number; busy: boolean; open: boolean; onToggle: () => void } | null;
   /** There are notes, or they are being written. */ notes: "none" | "there" | "writing";
   /** A plugin makes things, and is at it in this chat. */ made: "none" | "there" | "working";
   /** What goes on in the background. */ work: { working: number; failed: number };
   /** How many messages wait. Without any, the queue has no button. */ queued: number;
+  /** This chat is a fork that is being rewritten. */ rewriting: boolean;
   /** A question on the side is open. */ aside: boolean;
   /** The monitor page is open. */ monitor: boolean; onMonitor: () => void; onPalette: () => void;
 }) {
   const { admin } = useMe();
-  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue") && (id !== "aside" || aside) && (id !== "made" || made !== "none" || view === "made"));
+  const views = (Object.keys(VIEWS) as View[]).filter((id) => id !== "settings" && (id !== "notes" || notes !== "none" || view === "notes") && (id !== "queue" || queued > 0 || view === "queue") && (id !== "aside" || aside) && (id !== "rewrite" || rewriting) && (id !== "made" || made !== "none" || view === "made"));
   // On a phone the strip would take width from the chat, so it is one button in the top bar.
   if (useMedia("(max-width: 720px)")) {
     return (

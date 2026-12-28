@@ -70,7 +70,8 @@ import { ChatsContext } from "./ChatLinks";
 import { LibraryContext, LibraryView, showFolder } from "./LibraryView";
 import { loadNames, namesNow, rememberTitles } from "./named";
 import { GoalBar } from "./GoalBar";
-import { RewriteBar, RewriteDialog, RewriteReview } from "./Rewrite";
+import { RewriteBar, RewriteDialog } from "./Rewrite";
+import { RewriteView } from "./RewriteView";
 import { PlanBar, planOf } from "./PlanBar";
 import { MadeView } from "./MadeView";
 import { DeleteChat } from "./Files";
@@ -396,7 +397,6 @@ export function App() {
   const goal = state?.chat.goal ?? null;
   /** "Fork with edits": the chat it is asked for with what was typed after the command, and the fork whose changes are looked at. */
   const [rewriting, setRewriting] = useState<{ chat: string; text: string } | null>(null);
-  const [reviewing, setReviewing] = useState<string | null>(null);
   useEffect(() => { if (visible && chatId && goal && !goal.seen && ["done", "blocked", "limit"].includes(goal.state)) void api("PATCH", `/chats/${chatId}/goal`, { seen: true }).then(loadChats, () => {}); }, [visible, chatId, goal?.id, goal?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const versions = useMemo(() => versionsOf(messages ?? []), [shape]);
   const running = !!state?.running;
@@ -605,7 +605,7 @@ export function App() {
   const anyBlock = panel && findBlock(panelMessage, panel.id) ? panel : null;
 
   const panelBlock = view === "visual" ? anyBlock : null;
-  const shownView = view === "visual" ? null : view;
+  const shownView = view === "visual" || (view === "rewrite" && !state?.chat.rewrite) ? null : view;
 
   /** Where the settings are open, for the way between window and sidebar. */
   const place = useRef<Place>({ start: null, scope: "general" });
@@ -1044,7 +1044,7 @@ export function App() {
             {!following && path.length > 0 && (
               <IconButton icon="toEnd" size={18} label="Jump to latest" className="to-end" onClick={() => setFollowing(true)} />
             )}
-            {state?.chat.rewrite && <RewriteBar rewrite={state.chat.rewrite} may={mayWrite} onOpen={() => setReviewing(state.chat.id)} onSource={() => open(state.chat.rewrite!.from.id)}
+            {state?.chat.rewrite && <RewriteBar rewrite={state.chat.rewrite} may={mayWrite} onOpen={() => setView("rewrite")} onSource={() => open(state.chat.rewrite!.from.id)}
               onDo={(method, body) => void attempt(api(method, `/chats/${state.chat.id}/rewrite`, body))} />}
             {state && goal && <GoalBar key={goal.id} goal={goal} running={running} may={mayWrite} editing={aiming === state.chat.id} onEditing={(on) => setAiming(on ? state.chat.id : null)} onSet={setGoal}
               onPause={(paused) => void attempt(api("PATCH", `/chats/${state.chat.id}/goal`, { paused }))} onClear={() => void attempt(api("DELETE", `/chats/${state.chat.id}/goal`))} />}
@@ -1074,7 +1074,7 @@ export function App() {
 
         {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={() => setView(null)} />}
         {shownView && (
-          <Inspector motion={look.motion} key={shownView === "settings" || shownView === "library" || shownView === "made" ? shownView : "other"} view={shownView} onClose={() => setView(null)}
+          <Inspector motion={look.motion} key={shownView === "settings" || shownView === "library" || shownView === "made" || shownView === "rewrite" ? shownView : "other"} view={shownView} onClose={() => setView(null)}
             onPopOut={shownView === "settings" ? () => { setAllSettings(place.current); setView(null); } : undefined}>
             {shownView === "session" && (
               <SessionView chat={state?.chat ?? null} memories={state?.memories ?? []} path={path} model={activeModel} size={sizeNow} onDetails={() => setDialog("context")} onCompact={compact} onTools={() => openSettings("Tools")} onGoTo={goTo} onUnpin={actions.pin}
@@ -1095,6 +1095,7 @@ export function App() {
                 onSend={(text, context, about) => attempt(api("POST", `/chats/${aside}/send`, { text, context, about }))} onStop={() => void attempt(api("POST", `/chats/${aside}/stop`))} onKeep={() => endAside(true)} onEnd={() => endAside(false)} />
             ) : <p className="page hint">Type /aside and a question to ask something without adding it to the chat.</p>)}
             {shownView === "settings" && allProps && <SettingsDialog onAdmin={openAdmin} docked start={place.current.start} scope={place.current.scope} onClose={() => setView(null)} {...allProps} />}
+            {shownView === "rewrite" && state?.chat.rewrite && <RewriteView key={state.chat.id} chat={state.chat} may={mayWrite} onGo={(id) => void goTo(id)} onNotice={setNotice} />}
             {shownView === "appearance" && <AppearancePage look={look} onChange={changeLook} onAll={() => openSettings("Colours and theme")} />}
           </Inspector>
         )}
@@ -1103,7 +1104,7 @@ export function App() {
       <Alerts chats={chats} texts={newTexts} links={linkNews} onLink={showVisits} onTexts={(source) => showTexts({ source })} onOpen={(id) => { if (id !== chatId || cover) open(id); if (narrow()) setView(null); setFollowing(true); }} />
       {agentsOpen && family && !cover && <AgentsDrop onClose={() => setAgentsOpen(false)}><AgentsView key={family.id} chat={family} current={chatId} stamp={agents.map((a) => `${a.id}${a.running}${a.needs_answer}${a.updated_at}`).join()} may={levelHere === "full" || levelHere === "own"} onOpen={(id) => { setAgentsOpen(false); open(id); }} onError={setNotice}
               onStarted={(id) => { const at = state?.chat.id === family.id && state.messages.find((m) => m.parts.some((p) => p.type === "tool" && p.data?.chat?.id === id)); return at ? () => { setAgentsOpen(false); void goTo(at.id); } : null; }} /></AgentsDrop>}
-      <Rail agents={family && agents.length && !cover ? { count: agents.length, busy: agents.some((a) => a.running), open: agentsOpen, onToggle: () => setAgentsOpen(!agentsOpen) } : null} work={work} made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
+      <Rail rewriting={!!state?.chat.rewrite} agents={family && agents.length && !cover ? { count: agents.length, busy: agents.some((a) => a.running), open: agentsOpen, onToggle: () => setAgentsOpen(!agentsOpen) } : null} work={work} made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
       <PictureToolsContext.Provider value={pictureTools}><PictureViewer made={madeAll} onEdit={edits?.edit} onUse={chatId && mayWrite ? usePicture : undefined} blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} /></PictureToolsContext.Provider>
       {soon && !notice && <div className="toast" role="status">{workspace.locks_by === "away" ? <>“{workspace.name}” locks in a minute, as nobody seems to be here. <button type="button" className="link" onClick={stay}>Stay</button></> : `“${workspace.name}” asks for its password again in a minute. What you typed is kept.`}</div>}
@@ -1125,8 +1126,7 @@ export function App() {
       )}
       {managing && settings && <ModelsDialog models={models} settings={settings} loading={status?.loading ?? null} onClose={() => setManaging(false)}
         onChanged={() => { loadStatus(); api<Settings>("GET", "/settings").then(setSettings, () => {}); }} />}
-      {state && rewriting?.chat === state.chat.id && <RewriteDialog chat={state.chat} start={rewriting.text} onClose={() => setRewriting(null)} onMade={(fork) => { setRewriting(null); loadChats(); open(fork); }} />}
-      {state?.chat.rewrite && reviewing === state.chat.id && <RewriteReview chat={state.chat} onClose={() => setReviewing(null)} onGo={(id) => { setReviewing(null); goTo(id); }} onNotice={setNotice} />}
+      {state && rewriting?.chat === state.chat.id && <RewriteDialog chat={state.chat} start={rewriting.text} onClose={() => setRewriting(null)} onMade={(fork) => { setRewriting(null); loadChats(); open(fork); setView("rewrite"); }} />}
       {retitling && <TitleDialog chat={retitling} onRename={(title) => rename(retitling, title)} onClose={() => setRetitling(null)} />}
       {!!importing.length && <ImportDialog files={importing} onImport={runImport} onClose={() => setImporting([])} />}
       {exporting && <ExportDialog key={exporting.id} id={exporting.id} name={exporting.name} onClose={() => setExporting(null)} />}

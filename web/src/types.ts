@@ -323,6 +323,7 @@ export type ServerEvent =
   | { type: "size"; message_id: string; size: LiveSize }
   | { type: "notes"; kind: "text" | "reasoning" | "retag" | "reading"; text: string; reading?: Reading }
   | { type: "notice"; message_id: string; text: string }
+  | { type: "rewriting"; step: "reading" | "thinking" | "writing"; texts: { n: number; who: string; message_id: string }[]; /** All of it so far. */ text: string }
   | { type: "deleted" };
 
 // --- the monitor ---

@@ -128,6 +128,58 @@ There is **no new event**. The `state` event comes already when extras or the me
 
 What is there already and stays: progress (`GET /messages/{id}/progress`, with `share`, `note` and `picture`), stop, run again, show to the model, delete, the buttons at a finished picture (`ui.pictures`), `/api/media/{name}` for the pictures, and the forms for settings.
 
+## Pages of plugins
+Added on 28 Dec 2026, after the terminal got pages in the place of the chat, with the path to them in the first line: "Chat name › Library › Notes". A plugin can have such a page too, "Chat name › Forge › Saved sets". It is for what belongs to no single message. **It comes after panels on messages, and uses the same elements.**
+
+```json
+"pages": [{ "id": "sets", "label": "Saved sets", "of": "chat" }]
+```
+
+`of` is `"chat"` or `"workspace"`: what the page is about. The label is a command in the client and the first step of the path. `describe()` passes `pages` on.
+
+```python
+def page(view: PageView) -> Page: ...                    # pure, as `panel`
+def press_page(view: PageView, action: str) -> Pressed: ...  # may be async
+
+@dataclass
+class PageView:
+    id: str                         # Of plugin.json.
+    path: list[str]                 # The steps below it, [] for the page itself: ["fox"].
+    state: dict[str, Any]           # What the user changed on this page.
+    settings: dict[str, Any]
+    pictures: list[dict[str, Any]]  # Of the chat, or [] for a workspace.
+    choices: dict[str, list[str]]
+    row: str = ""                   # For `press_page`: the row it was pressed on.
+    said: str = ""
+    ask: Callable[[str, str], Awaitable[str]] | None = None
+
+@dataclass
+class Page(Panel):
+    path: list[str] = field(default_factory=list)  # The names to show for `PageView.path`, one for each step.
+```
+
+One more element, also allowed in a panel:
+
+| `Element` | Fields | For |
+|---|---|---|
+| `rows` | `rows: [{id, title, about, facts, picture, open, actions}]`, `empty` | A list. `open: true`: choosing the row goes one step further, to `path + [id]`. `actions` are `Action`s for this row, which a client puts into the menu of the right button and gives keys. `picture` is `{tag, label, url}`. `empty` is what stands there without rows |
+
+| Route | |
+|---|---|
+| `GET /api/chats/{id}/pages/{plugin}/{page}?path=a&path=b`, the same under `/api/workspaces/{id}` | `{"page": Page}`, 404 when there is no such step any more. The client then goes one step back |
+| `PATCH` on the same address `{"state": {…}}` | Saves and gives the new page |
+| `POST …/press` `{"path", "action", "row"?, "said"?}` | As for a panel. `start` works only on a page of a chat, below its last reply, and is 409 without one |
+
+- `state` of a page needs a place of its own on the server: for each chat or workspace, plugin and page, with the limit of `MAX_FORM_STATE`. It goes with the chat or workspace.
+- The path is made of ids of the plugin and comes from outside: at most 8 steps of 200 characters, and the plugin checks that they exist. It is never a path of files.
+- `Pressed` gets `go: list[str] | None = None`: the step to show next, such as a set that was just made. `None` stays.
+- The rights are those of the chat or the workspace, a locked one gives nothing, and a page is never in a shared link. `RULES` needs the routes.
+- The client asks again when it comes back to the page, after a press, and every 10 seconds while it is shown.
+
+Keys, menus and clicks are the client's business. A plugin names actions and never keys, so that everything works by keyboard alone and by mouse without the plugin knowing.
+
+For Forge the first page would be **Saved sets**: `rows` with the sets, one step further what is in a set, and rename, delete and "use in a new card" as actions.
+
 ## Forge as the first one
 1. **`ImagePrompt` without sets** (`forgeui`, `imagegen`): prompt, negative prompt and its type, preset, size, quality, hires, seed, batches, variation. Buttons: `generate` (main), `review`, `attach`, `refer`. Names of the state as in `ui.js`: `{title}: prompt`, `: negative`, `: type`, `: preset`, `: size`, `: quality`, `: own size`, `: hires`, `: own hires`, `: seed`, `: batches`, `: batch size`, `: variation`.
 2. **`ImageEdit`** (`forgeedit`): instruction, pictures, preset, quality, size, seed, batches.

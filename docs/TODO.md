@@ -298,6 +298,26 @@ C. Tags in the message box
 - [ ] The prefix `forge` comes from the plugin (a key in its plugin.json), so other plugins that make something can bring their own. A plugin cannot take a prefix that is in use.
 - [ ] Text such as `#include`, `# Heading` or `#123` stays text. Only a known prefix with something chosen becomes a tag. Several tags in a message, also in queued and edited messages and in "Review and Attach".
 
+### 8zv. "Key bindings & Controls" in the settings (asked for on 28 Dec 2026)
+There is no such page yet. The keys are written into the code: the commands open with Ctrl+Space, F1 or Ctrl+P, Alt+N, Alt+R, Alt+↑ and Esc in `App.tsx`, and more in the message box, the picture viewer, the Library, tool cards and editors.
+- [ ] One list of all actions that can have a key, with the usual one, and one place that hears the keys and looks there. The command palette, tips and menus show the key from this list, so that nothing says an old one.
+- [ ] The page: a list by area with a search, and for each action its keys. **Add** a key, also a second one, **change** it by pressing the new one, **remove** it, and a **checkbox** that switches it off for a while without losing it. Back to the usual for one and for all.
+- [ ] An action of the command palette that has no key yet can get one, also those of plugins.
+- [ ] The same key twice: say which action has it, and offer to take it away there. The same key in two areas that are never open together is fine.
+- [ ] Keys the browser or Windows keeps for itself (Ctrl+T, Ctrl+W, Ctrl+N) are named as not possible. Esc and the keys of fields and menus stay fixed, and the page always opens without a key.
+- [ ] Controls of the mouse and of a phone on the same page, at first only as a list: Ctrl and Shift click, right button, press and hold (8zn).
+- [ ] For each user, in their settings, so that every browser has them. The terminal app (8zm) can read the same list.
+
+### 8zu. "Redescribe" for several files and folders of the Library (asked for on 28 Dec 2026)
+One file has it already ("Write its summary again" in its menu, `POST /api/library/{id}/describe`). Missing:
+- [ ] **A menu of the right button for several chosen items** (asked for on 28 Dec 2026, first, as the next one needs it). A right click on one of the chosen shows what can be done with all of them: move, tags, use in the chat, download, redescribe, delete, whatever the bar and the menu of a single file have that makes sense for several. A right click on another item chooses only that one, as in Windows. Folders among them too, the menu key and Shift+F10 as well, and press and hold on a phone (8zn). Then the same in the lists of "Clean up".
+- [ ] Several chosen files (Ctrl, Shift): "Redescribe 12 files" in the menu of the right button and in the bar of what is chosen.
+- [ ] A folder: a button on it and an entry in its menu, for all files in it and in its folders. It asks first, with how many files that are, and offers "only those without a summary".
+- [ ] One name everywhere: "Redescribe", or "Describe" where there is no summary yet, also for a single file.
+- [ ] One request for all of them. They wait in line as new files do, only while the model has nothing else to do, with how far it is and a way to stop. The old summary stays until the new one is there, and one the user wrote is only replaced when they say so.
+- [ ] Files that the model cannot describe are left out, and it says how many.
+- [ ] The description of the folder itself, if it has one, after its files.
+
 ### 8l. A better editor for texts in the Library (asked for on 26 Dec 2026)
 
 Today a text opens in a plain box in the narrow side panel, also one of 270,000 characters, with the name cut off and the raw markdown running to the edge.
@@ -426,29 +446,22 @@ every text is read once to look for what is touched and again to be rewritten; e
 - [x] Changed places rather than the whole text wherever that is shorter.
 - [ ] Summaries of thoughts last, and only what the replaced words did not settle. Thoughts themselves can be left out with one press, with how long they would take.
 - [x] How long is left, from the speed so far.
-- [ ] Measure it again with the real model (28 Dec 2026: only tried with a fake one). `tell` and `further` are in the server, and get their place in the page with part 3.
+- [ ] Measure it again with the real model (28 Dec 2026: only tried with a fake one).
 
-**3. To watch and to talk to.** The same conversation, shown:
-- [ ] A panel beside the chat, not a window: what the model reads, its thinking and each change as it is written, with its place in the chat. Changed messages show it there at once. Pause and say something in between, such as "leave the class names alone", which counts from then on.
-- [ ] The tools of the page for the own words of plugins (replace, edit, undo) and its chat, where they fit.
-- [ ] At the end a diff of everything: accept or reject, one by one, by message or all, or ask for further edits in the panel. Those start from the state that is there and end in a new diff. Nothing counts before it is accepted, as now.
-- [ ] A rewrite that is half done from before still opens and goes on.
-
-**What the diff looks like** (the user, 27 Dec 2026: "user friendly and not too complex but it needs its utility options, because there is a ton of tool calls, and other stuff that the diff would need to show"). Today it is one flat list of every text. Simple at first sight, the rest one press away:
-- [ ] At first only three things: a line that says what happened ("77 texts changed in 24 messages, 3 failed"), the changes by message, and one main button, "Accept all" (or "Accept 71" once some are left out).
-- [ ] One entry for each message, in the order of the chat, with how many changes it has. In it the messages and replies stand open. **Tool calls, their results, thoughts and summaries are folded** to one line each, such as "14 tool calls, 31 changes", and open to a list, one by one.
-- [ ] The same change in many places is one entry: "Forge -> Comfy, 212 places", accepted or left out at once, with its places when it is opened.
-- [ ] Only the changed lines with a little around them, and "Show all of it". In JSON of tool calls the changed values with their names, not the whole object.
-- [ ] A slim bar above it for what is needed at times: search, a filter by kind (messages, thoughts, tool calls, titles) and by state (failed, left out, not looked at), next and previous change, side by side or in one, everything folded or open. What is used less is behind three dots.
-- [ ] Accept, leave out and "Differently…" at every level: all, a message, a kind, one text. Failed ones are at the top with "Try again".
-- [ ] By keyboard: next, previous, accept, leave out. What was decided is kept when the panel is closed.
-- [ ] Fast with 300,000 characters and hundreds of tool calls: what is folded is not drawn. On a phone the bar becomes one button.
+**3. To watch and to talk to** (built on 28 Dec 2026, only tried with a fake model): the panel "Fork with edits" beside the chat (`RewriteView.tsx`). It shows what the model writes, takes what the user says in between, and has the changes by message, words replaced everywhere, search, filter, keys, accept at every level, "Differently…" and further edits. What is left out is kept.
+What is not there yet:
+- [ ] Changed messages show the change in the chat itself too.
+- [ ] Side by side as well as in one column, in the large window ("pop out").
+- [ ] "Differently…" for a whole message or a kind, not only for one text.
+- [ ] The tools of the page for own words of plugins (replace, edit, undo), where they fit.
+- [ ] Try it with a chat of 300,000 characters and hundreds of texts: how long the list takes to load and to scroll.
 
 ### 8zq. Panels: cards of plugins outside the browser (asked for on 28 Dec 2026 through the chat that builds the terminal, **after 8zj**)
 The proposal is TUI-PLUGINS.md. Here: `server/`, `plugins/forge`, their tests and PLUGINS.md. The other chat does `tui/` and `tests/test_tui*.py`. The branches stay apart: `tui` is not merged. When a piece is on `main`, the other chat gets its commit.
 - [ ] The routes, `panels` in plugin.json, and a small plugin in the tests with one of each element and field. With it `ImagePrompt` of Forge without sets. That much is enough for the terminal to begin.
 - [ ] `ImageEdit`.
 - [ ] Sets. What only `ui.js` knows moves to Python, with a test that both give the same `data`.
+- [ ] After panels: **pages of plugins** ("Chat name > Forge > Saved sets", asked for through the same chat on 28 Dec 2026). `pages` in plugin.json, `page` and `press_page`, the element `rows`, `go` in `Pressed`, routes for a chat and a workspace with their `RULES`, and a place for the state of a page, which is a migration. "Saved sets" of Forge is the first one.
 
 ### 8zn. Press and hold on a phone (asked for on 28 Dec 2026, **after 8zj**, before 8zk)
 What a right click opens cannot be reached on a phone yet.
@@ -532,6 +545,11 @@ Four suggestions of what to do next, made from the user's recent chats while not
 - [ ] The same `/commands`, `#` and `@` with completion, the command palette, chats and folders, workspaces, the settings, how full the context is, sub-agents and alerts.
 - [ ] The look from DESIGN.md: calm, one thing stands out, colours from the user's theme.
 - [ ] One question without the whole screen, for scripts: `calharness ask "…"`, also with text from a pipe, and the answer as text or JSON.
+
+### 8zt. A restart reloads the .env file (asked for on 28 Dec 2026)
+- [ ] Ctrl+R in the window and "Restart CalHarness" in the settings go by the `.env` file as it is then. The server is a new program each time and reads the file itself, so this should work already: make sure with a test that changes the file in between.
+- [ ] What the `.bat` sets stays as it was when the window was opened, and counts more than the file. The start says so for each setting; say it at a restart too when the file has another value.
+- [ ] With another port the open page has to find the new address, or say where it is.
 
 ### 8zs. Live status in the window of the server (asked for on 28 Dec 2026)
 Three or four lines at the bottom of the window that CalHarness runs in, which change in place:
@@ -672,6 +690,7 @@ What programs of this kind usually have, and how far this one is. **Bold** is wh
 | Use from other devices | With `CALHARNESS_HOST` in the network, or a tunnel of one's own. Everyone signs in. HTTPS in the network is still open (7D) |
 
 ## Not tried yet
+- [ ] `test_a_link_for_the_whole_internet` failed at its end in the terminal chat's worktree (28 Dec 2026): the browser reported a 404 for the made-up trycloudflare address, as if a request got past `page.route`. Not seen in the runs here. No test may reach the internet, so close every way out in the `page` fixture, for example with a proxy for all other hosts that refuses.
 
 Work that is finished but was only tested against stand-ins:
 - **The user tests the Forge plugin by hand and asked that its automatic tests are not run (26 Dec 2026).** They were last run before the Forge folder

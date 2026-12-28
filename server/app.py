@@ -1030,12 +1030,16 @@ class Api:
                 await self.rewriter.tell(chat_id, body.get("text"))
             case "further":
                 await self.rewriter.further(chat_id, body.get("instruction"))
+            case "leave":
+                await self.rewriter.leave(chat_id, body.get("off"))
+            case "word":
+                await self.rewriter.word(chat_id, body.get("word"), body.get("on") is True)
             case "go":
                 await self.rewriter.go(chat_id)
             case "pause":
                 await self.rewriter.stop(chat_id)
             case _:
-                raise store.Invalid("action is one of write, again, further, tell, go, pause")
+                raise store.Invalid("action is one of write, again, further, leave, word, tell, go, pause")
         return JSONResponse({"ok": True})
 
     async def apply_rewrite(self, request: Request) -> Response:
@@ -2102,6 +2106,20 @@ def in_network(host: str) -> list[str]:
     return [a for a in found if not a.startswith(("127.", "169.254."))] or [socket.gethostname()]
 
 
+def addresses(config: Config) -> list[tuple[str, str]]:
+    """Every address the page can be opened at, and from where."""
+    def of(scheme: str, host: str, port: int, more: list[str]) -> list[tuple[str, str]]:
+        names = [] if host == "127.0.0.1" else in_network(host) + ([socket.gethostname().lower()] if host == "0.0.0.0" else []) + more
+        return [(f"{scheme}://{name}:{port}", "your network") for name in dict.fromkeys(names)]
+
+    here = [(f"http://127.0.0.1:{config.port}", "this computer"), (f"http://localhost:{config.port}", "this computer")]
+    if config.https:  # Plain HTTP from the network is only sent there.
+        here += [(f"https://localhost:{config.https_port}", "this computer"), *of("https", config.https_host, config.https_port, config.https_names)]
+    else:
+        here += of("http", config.host, config.port, [])
+    return here + ([(config.share_address, "shared links only, through your reverse proxy")] if config.share_address else [])
+
+
 def secured(config: Config) -> certificate.Used:
     if config.https_files:
         return certificate.Used(*config.https_files, None)
@@ -2207,7 +2225,12 @@ def main() -> None:
         sys.stdout.reconfigure(errors="replace")  # A folder can have letters that this terminal does not know.
     print(f"CalHarness {known['version']} {known['commit']}".rstrip())
     print("\n".join(about_start(config)))
-    print(f"CalHarness: {url}   (close this window or press Ctrl+C to stop{", Ctrl+R to restart" if "--keys" in sys.argv else ""})", flush=True)
+    open_at = addresses(config)
+    wide = max(len(address) for address, _ in open_at)
+    print("\nOpen CalHarness at\n" + "\n".join(f"  {address:<{wide}}  {where}" for address, where in open_at))
+    if config.reached == "127.0.0.1":
+        print(f"  Only this computer can open it. {'CALHARNESS_HTTPS_HOST=0.0.0.0' if config.https else 'CALHARNESS_HTTPS=1 with CALHARNESS_HTTPS_HOST=0.0.0.0'} in the .env file opens it to your network.")
+    print(f"\nClose this window or press Ctrl+C to stop{', Ctrl+R to restart' if '--keys' in sys.argv else ''}.", flush=True)
     app = create_app(config)
     server = Server(uvicorn.Config(
         ToHttps(app, config.https_port) if config.https else app, host=listening(config.host), port=config.port, proxy_headers=False,
@@ -2220,17 +2243,13 @@ def main() -> None:
             app, host=listening(config.https_host), port=config.https_port, proxy_headers=False, ssl_certfile=used.cert, ssl_keyfile=used.key,
             log_level="warning", timeout_graceful_shutdown=2, server_header=False, lifespan="off",
         ))
-        for address in in_network(config.https_host) if config.https_host != "127.0.0.1" else ["localhost"]:
-            print(f"With HTTPS: https://{address}:{config.https_port}", flush=True)
         if used.authority:
             from_ = f"http://{in_network(config.host)[0]}:{config.port}" if config.host != "127.0.0.1" or config.https_host == "127.0.0.1" else f"https://{in_network(config.https_host)[0]}:{config.https_port}"
             print(f"{'This is new. ' if used.new else ''}Each device has to trust it once: open {from_}{CERTIFICATE} there{' and go past the warning' if from_.startswith('https') else ''}, or Settings, HTTPS. Its SHA-256 fingerprint is\n{used.fingerprint}", flush=True)
     elif config.host != "127.0.0.1":
-        for address in in_network(config.host):
-            print(f"In your network: http://{address}:{config.port}", flush=True)
-        print("That is plain HTTP: whoever can listen in on this network can read passwords and chats. Use it only where you trust everyone, or through a VPN, or set CALHARNESS_HTTPS=1.", flush=True)
+        print("Your network gets plain HTTP: whoever can listen in on this network can read passwords and chats. Use it only where you trust everyone, or through a VPN, or set CALHARNESS_HTTPS=1.", flush=True)
     if config.share_address:
-        print(f"Shared links alone, for your reverse proxy at {config.share_address}: http{'s' * config.share_proxy_https}://{config.share_host}:{config.share_port}", flush=True)
+        print(f"Your reverse proxy for shared links leads to http{'s' * config.share_proxy_https}://{config.share_host}:{config.share_port}", flush=True)
         if config.share_proxy_https and not config.https_files:
             print(f"The proxy has to trust {config.https_dir / 'authority.crt'}, or not check the certificate.", flush=True)
     server.open_url = url if open_browser else None
