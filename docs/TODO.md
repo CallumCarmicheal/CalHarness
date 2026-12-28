@@ -671,6 +671,20 @@ Work that is finished but was only tested against stand-ins:
 - Summaries of the Library's files on the real model: how good they are, whether it goes on well after a stop, and how soon LM Studio stops. The text for a Knowledge Base too.
 - The user's own MCP servers, an SSE server, `npx`, `start.sh`.
 
+## Stretch goals (not soon)
+
+### 8zr. Encrypted workspaces (asked for on 28 Dec 2026, a stretch goal)
+"Enable encryption" for a workspace, as encrypted shared chats have it (8zg, `server/seal.py`): its data lies encrypted in the database and on the disk, and the browser decrypts it with the password. It costs a lot of speed and work, so first find out whether it is worth it.
+- [ ] **What it can protect from, to decide first.** The server puts together what the model reads, runs the tools and writes the reply, so it has to see the plain text while a chat is worked in. Two ways:
+  - Encrypted where it lies, and the server has the key in memory only while the workspace is open. Protects a copied database, backups and a stolen disk. Nearly everything keeps working.
+  - Only the browser has the key. The server sees a text only for the one request that needs it, or never. Much would have to move into the page.
+- [ ] What needs the plain text without a browser: search, titles, summaries, recaps, compaction, memories, the Library and its index, tasks, sub-agents, the queue, plugins and pictures from Forge. For each: works while it is open, moves into the page, or is off there.
+- [ ] What stays readable: sizes, times, how many chats there are, file names. And what the model server, Forge, logs and backups keep outside of it.
+- [ ] A lost password means lost data. A recovery key to write down, and changing the password without encrypting everything again (the password only locks the key).
+- [ ] Switching it on and off for a workspace that is already full, also when that is cut off half way, and what old backups still have.
+- [ ] Sharing such a workspace with other users, each with a key of their own.
+- [ ] Measure it on a large made-up workspace: opening, search, and pictures.
+
 ## Last of all: an audit of who can see what (asked for on 27 Dec 2026)
 Important, but only after everything else, when the routes no longer change. Every route has a rule in `users.py` today. The audit checks that the rules are right and that nothing leaks around them.
 **What it is measured by** (the user, 27 Dec 2026): no request is trusted for where it comes from or what it says about itself, also not one from this computer. Every one needs the cookie of a session that belongs to a user who can sign in. CalHarness must be as safe
