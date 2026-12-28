@@ -25,8 +25,12 @@ Side > Buttons, Right > Buttons { height: 1; width: 100%; text-wrap: nowrap; }
 #right-list > .option-list--option-highlighted { background: transparent; text-style: none; }
 #list > .option-list--option-disabled, #right-list > .option-list--option-disabled { color: $muted; }
 
+/* What can follow Ctrl+X */
+#chords { display: none; layer: over; dock: bottom; height: auto; max-height: 80%; margin: 0 0 1 0; padding: 0 1; background: $side; border: round $line; scrollbar-size-vertical: 1; }
+#chords > Static { height: auto; width: 100%; text-wrap: nowrap; link-color: $ink; link-style: none; link-background: transparent; link-color-hover: $ink; link-background-hover: $hover; link-style-hover: none; }
+
 /* Pages in the place of the chat, and the path to them */
-#title, .page-hint, #made-of { link-color: $muted; link-style: none; link-background: transparent; link-color-hover: $accent; link-background-hover: $hover; link-style-hover: none; }
+#title, #status, .page-hint, #made-of { link-color: $muted; link-style: none; link-background: transparent; link-color-hover: $accent; link-background-hover: $hover; link-style-hover: none; }
 #talk { height: 1fr; }
 #pages { height: 1fr; display: none; }
 .page { height: 1fr; padding: 1 1 0 1; }

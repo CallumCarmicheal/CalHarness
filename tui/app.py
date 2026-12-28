@@ -21,12 +21,14 @@ from textual import events, on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.content import Content
+from textual.style import Style
 from textual.widgets import Markdown, Static
 
 from .acting import AGAIN, Suggest, counted
 from .asking import AskCard
 from .box import Box, Offers
 from .chat import Chat, clean, duration, one_line, plan_of, text_of, tokens, versions_of
+from .chords import Chords, as_shown, as_written
 from .client import ROOT, Client, Failed, remember_address, tidy_address
 from .commands import Command
 from .live import Lives
@@ -208,6 +210,7 @@ class Terminal(Siding):
                     yield Box()
                 yield Static(id="status")
             yield Right(id="right")
+        yield Chords()
 
     def on_mount(self) -> None:
         self.main.query_one(Log).display = False
@@ -695,10 +698,15 @@ class Terminal(Siding):
             said["workspace"] = one_line(self.workspace["name"], 30)
         if (chat or self.new).get("temporary"):
             said["model"] += f"{sep}Temporary"
-        said["hints"] = sep.join(
-            f"{self.options.key(k)} {what}"
-            for k, what in (("palette", "find"), ("commands", "commands"))
-            if self.options.key(k)
+        first = self.first_of_pairs
+        hints = Content(sep).join(
+            Content(f"{key} {what}").stylize(Style.from_meta({"@click": f"app.{does}"}))
+            for key, what, does in (
+                (o.key("palette"), "find", "key_name('palette')"),
+                (o.key("commands"), "commands", "key_name('commands')"),
+                (as_shown(first), "more keys", "pairs"),
+            )
+            if key
         )
         text: Any = (
             Content.styled(
@@ -706,7 +714,9 @@ class Terminal(Siding):
                 "$danger",
             )
             if self.trouble
-            else Content(sep.join(clean(said[k]) for k in o["status"] if said.get(k)))
+            else Content(sep).join(
+                hints if k == "hints" else Content(clean(said[k])) for k in o["status"] if said.get(k) or k == "hints"
+            )
         )
         if self.chosen:
             text = Content.styled(
@@ -719,14 +729,7 @@ class Terminal(Siding):
             text = Content.styled(self.inside_hint(), "$accent")
         if self.chord:
             text = Content.styled(
-                f"{self.chord} …  "
-                + "  ".join(
-                    f"{k.split()[1].upper()} {KEYS[name][1].lower()}"
-                    for name, keys in o.keys.items()
-                    for k in keys
-                    if " " in k
-                ),
-                "$accent",
+                f"{self.chord}, then one of these keys   ↑ ↓ ← → choose   Enter does it   Esc back", "$accent"
             )
         self.main.query_one("#status", Static).update(text)
         self._say_queue()
@@ -824,18 +827,25 @@ class Terminal(Siding):
                 return
         elif isinstance(event, (events.Paste, events.MouseDown)) and self._live_event(event):
             return
+        elif (
+            isinstance(event, events.MouseDown)
+            and self.chord
+            and not self.main.query_one(Chords).region.contains(event.screen_x, event.screen_y)
+        ):
+            self.end_pairs()
         await super().on_event(event)
 
     def _take_key(self, key: str) -> bool:
         keys = {k: name for name, given in self.options.keys.items() for k in given}
         if self.chord:
-            pressed, self.chord = (
-                f"{self.chord_key} { {'left_square_bracket': '[', 'right_square_bracket': ']'}.get(key, key) }",
-                "",
-            )
-            self.say()
-            if pressed in keys:
-                self.press(keys[pressed])
+            shown = self.main.query_one(Chords)
+            second = shown.at if key == "enter" and shown.at else as_written(key)
+            does = keys.get(f"{self.chord_key} {second}")
+            if not does and shown.key(key):
+                return True
+            self.end_pairs()
+            if does:
+                self.press(does)
             return True  # A key that means nothing here does not end up in the text.
         if len(self.screen_stack) > 1:
             if keys.get(key) == "quit":
@@ -869,9 +879,7 @@ class Terminal(Siding):
             return True
         box = self.main.query_one(Box)
         if any(k.startswith(f"{key} ") for k in keys) and not (key == "ctrl+x" and box.has_focus and box.selected_text):
-            self.chord_key = key
-            self.chord = " ".join(p.capitalize() for p in key.split("+")).replace(" ", "+")
-            self.say()
+            self.begin_pairs(key)
             return True
         if key not in keys:
             return False
@@ -880,6 +888,31 @@ class Terminal(Siding):
         return self.press(keys[key])
 
     chord_key = typed = ""
+
+    @property
+    def first_of_pairs(self) -> str:
+        """The key that most of the others follow, usually Ctrl+X."""
+        firsts = [k.split()[0] for given in self.options.keys.values() for k in given if " " in k]
+        return max(firsts, key=firsts.count, default="")
+
+    def begin_pairs(self, first: str) -> None:
+        self.chord_key, self.chord = first, as_shown(first)
+        self.main.query_one(Chords).open(first)
+        self.say()
+
+    def end_pairs(self) -> None:
+        self.chord = ""
+        self.main.query_one(Chords).close()
+        self.say()
+
+    def action_pairs(self) -> None:
+        self.end_pairs() if self.chord else self.begin_pairs(self.first_of_pairs)
+
+    def action_key_name(self, name: str) -> None:
+        """A click on what a key does."""
+        if self.chord:
+            self.end_pairs()
+        self.press(name)
 
     def _escape(self) -> bool:
         """What is open closes first, and only then a reply is stopped."""

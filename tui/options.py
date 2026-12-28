@@ -121,7 +121,7 @@ KEYS: dict[str, tuple[list[str], str]] = {
     "message": (["ctrl+x g"], "Choose a message"),
     "files": (["ctrl+x a"], "Files of your message"),
     "paste_picture": (["alt+v"], "Attach the picture in the clipboard"),
-    "plan": (["ctrl+x p"], "Fold or unfold the plan and the goal"),
+    "plan": (["ctrl+x p"], "Fold the plan and the goal"),
     "changes": (["ctrl+x d"], "Changed files"),
     "library": (["ctrl+x k"], "Library"),
     "made": (["ctrl+x v"], "Generated images"),
