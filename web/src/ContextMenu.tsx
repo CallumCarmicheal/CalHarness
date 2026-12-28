@@ -1,17 +1,22 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { isHeld, listenForHolds, mark, textAt } from "./hold";
 import { Icon, type IconName } from "./icons";
 
 export type MenuItem = { label: string; icon?: IconName; danger?: boolean; disabled?: boolean; /** One of several choices. */ checked?: boolean; /** In place of the icon. */ mark?: ReactNode; /** A second line. */ detail?: string; /** At the right. */ end?: ReactNode; onSelect: () => void } | { heading: string } | "line";
 /** With a label it is the menu of the button that was clicked, and opens beside that. */
 type Open = (event: MouseEvent, items: MenuItem[], label?: string) => void;
 
-/** Opens our menu at the pointer. The browser's own one stays for links, pictures, fields and selected text, and with Shift. */
+/** Above the finger, or else below it. */
+const besideFinger = (y: number, height: number) => (y - height - 16 >= 6 || y > innerHeight / 2 ? y - height - 16 : y + 28);
+
+/** Opens our menu at the pointer, or where a finger is held. The browser's own one stays for links, pictures, fields and selected text, and with Shift. */
 export const MenuContext = createContext<Open>(() => {});
 
 export function ContextMenus({ children }: { children: ReactNode }) {
-  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[]; button?: Element; label?: string } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[]; button?: Element; label?: string; /** By a finger, which hides what is below it. */ held?: boolean } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const before = useRef<Element | null>(null);
+  const opened = useRef(false); // By the last right click.
 
   const open = useCallback<Open>((e, items, label) => {
     if (label !== undefined) {
@@ -26,8 +31,16 @@ export function ContextMenus({ children }: { children: ReactNode }) {
     e.preventDefault();
     e.stopPropagation();
     before.current = document.activeElement;
-    setMenu({ x: e.clientX, y: e.clientY, items });
+    opened.current = true;
+    const held = isHeld(), text = held && textAt(target);
+    // With a mouse one just marks it.
+    setMenu({ x: e.clientX, y: e.clientY, held, items: text ? [{ label: "Mark this text", icon: "text", onSelect: () => mark(text) }, "line", ...items] : items });
   }, []);
+  useEffect(() => listenForHolds(() => {
+    const was = opened.current;
+    opened.current = false;
+    return was;
+  }), []);
   const close = useCallback((refocus: boolean) => {
     setMenu(null);
     if (refocus && before.current instanceof HTMLElement) before.current.focus();
@@ -39,7 +52,7 @@ export function ContextMenus({ children }: { children: ReactNode }) {
     const { width, height } = el.getBoundingClientRect();
     el.style.left = `${Math.max(6, Math.min(menu.x, innerWidth - width - 6))}px`;
     const above = menu.button && menu.y + height > innerHeight - 6;
-    el.style.top = `${Math.max(6, above ? menu.button!.getBoundingClientRect().top - height - 4 : Math.min(menu.y, innerHeight - height - 6))}px`;
+    el.style.top = `${Math.max(6, above ? menu.button!.getBoundingClientRect().top - height - 4 : Math.min(menu.held ? besideFinger(menu.y, height) : menu.y, innerHeight - height - 6))}px`;
     el.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
   }, [menu]);
   useEffect(() => {
@@ -62,7 +75,7 @@ export function ContextMenus({ children }: { children: ReactNode }) {
     <MenuContext.Provider value={open}>
       {children}
       {menu && (
-        <div ref={ref} role="menu" aria-label={menu.label} className="context-menu" onContextMenu={(e) => e.preventDefault()} onKeyDown={(e) => {
+        <div ref={ref} role="menu" aria-label={menu.label} className={menu.held ? "context-menu touched" : "context-menu"} onContextMenu={(e) => e.preventDefault()} onKeyDown={(e) => {
           const options = [...ref.current!.querySelectorAll<HTMLElement>("button:not(:disabled)")];
           const at = options.indexOf(document.activeElement as HTMLElement);
           const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[e.key];

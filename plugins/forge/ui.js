@@ -921,7 +921,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         h("h4", { className: "forge-fold", onClick: () => setFolded(!folded) }, title, edit ? title !== "Edit" && h("small", null, "Edit") : id && h("small", { title: "Under this name the model finds this prompt again, also much later in the chat" }, id)),
         h(CopyButton, { label: `Copy the main ${edit ? "instruction" : "prompt"}`, text: () => main.positive })),
       !folded && h("div", { ref: tabs, className: "forge-tabs", role: "group", "aria-label": `Sets of ${title}` },
-        runs.map((r) => h("span", { key: r.title, className: `forge-tab ${last(r) ?? ""}${r === at ? " open" : ""}`, title: block.live ? undefined : "Right-click for more", onContextMenu: block.live ? undefined : (e) => menu(e, onTab(r)) },
+        runs.map((r) => h("span", { key: r.title, className: `forge-tab ${last(r) ?? ""}${r === at ? " open" : ""}`, title: block.live ? undefined : matchMedia("(pointer: coarse)").matches ? "Hold for more" : "Right-click for more", onContextMenu: block.live ? undefined : (e) => menu(e, onTab(r)) },
           h("input", { type: "checkbox", "aria-label": `Make ${r.title} too`, title: "Whether it is made with the others", checked: !off.includes(r.title), disabled: block.live, onChange: () => setOff(off.includes(r.title) ? off.filter((t) => t !== r.title) : [...off, r.title]) }),
           h("button", { type: "button", "aria-pressed": r === at, onClick: () => setOpen(r.title), onKeyDown: (e) => {
             if (e.key !== "Delete" || block.live || runs.length < 2) return;

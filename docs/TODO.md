@@ -5,8 +5,8 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 ## Next
 
-1. **8zq**: cards of plugins as data, for the terminal. The cards of Forge are there, pages of plugins are left.
-2. **8zn**: press and hold on a phone.
+1. **8zq**: cards and pages of plugins as data, for the terminal, are there. Visual replies (`components`) are left, for later.
+2. **8zn**: press and hold is there. To be tried on a real iPhone and Android phone.
 3. What is left of **8zi** (sets) and **8zj** (`/fork-with-edits`) is small, and goes with the rest.
 4. **8zk**: attachments the model knows of, also after a compaction, and large files worked through part by part.
 5. **8zp**: pictures as JPG with their generation info, and **8zo**: the Library tools for administrators. The user gave no order for these two.
@@ -483,10 +483,11 @@ The proposal is TUI-PLUGINS.md. Here: `server/`, `plugins/forge`, their tests an
 
 ### 8zn. Press and hold on a phone (asked for on 28 Dec 2026, **after 8zj**, before 8zk)
 What a right click opens cannot be reached on a phone yet.
-- [ ] Press and hold opens the same menu, everywhere there is one: chats and folders in the sidebar, messages, code, tables, pictures, suggestions, the tabs of sets in a Forge card. In one place, `ContextMenu.tsx`, not in each component. iPhones send no `contextmenu` event at all, Android does.
-- [ ] Scrolling, marking text and dragging still work. The press does not also count as a click, and the menu stays open when the finger is lifted.
-- [ ] The menu fits a finger: larger lines, and never under the finger or outside the screen.
-- [ ] What says "Right-click for more" says "Hold for more" there.
+- [x] (28 Dec 2026, `web/src/hold.ts`) Press and hold opens the same menu, everywhere there is one: chats and folders in the sidebar, messages, code, tables, pictures, suggestions, the tabs of sets in a Forge card. In one place, `ContextMenu.tsx`, not in each component. iPhones send no `contextmenu` event at all, Android does.
+- [x] Scrolling, marking text ("Mark this text" in the menu, as holding opens that now) and dragging still work. The press does not also count as a click, and the menu stays open when the finger is lifted.
+- [x] The menu fits a finger: larger lines, and never under the finger or outside the screen.
+- [x] What says "Right-click for more" says "Hold for more" there.
+- [ ] Tried on a real iPhone and a real Android phone. The tests only have a Chromium with touch. Links, pictures and text fields keep the menu of the phone.
 
 ### 8zo. What is left over and what uses what, for administrators (asked for on 28 Dec 2026, later)
 The Library has it since 28 Dec 2026: "Clean up unused files", "Clean up removed files", "Used in" at each file, and the files of a chat when it is deleted (`server/usage.py`, `web/src/Files.tsx`). The admin part should have it too.
