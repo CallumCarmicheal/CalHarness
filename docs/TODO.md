@@ -70,7 +70,7 @@ Still open:
 - [ ] **Notifications from administrators**: from the admin center, a message to one user or to everyone, such as "CalHarness restarts at six". It shows in the page at once for whoever is here, and for the others at their next visit, until they close it.
   The administrator sees who has read it and can take it back. Plain text, with an optional time after which it is no longer shown; a browser notification only where the user allowed them.
 - [ ] A storage limit for each user, with a note before it is reached. The admin center only shows how much there is.
-- [x] Links for others (27 Dec 2026): a temporary address from Cloudflare for single links, on a listener that gives out nothing else. All of CalHarness through the user's own tunnel, at the ordinary port.
+- [x] Links for others (27 Dec 2026): a temporary address from Cloudflare for single links, on a listener that gives out nothing else. All of CalHarness through the user's own tunnel, at the ordinary port. The user uses the Cloudflare links for real and says they work, so no test with a real one is needed (28 Dec 2026).
 - [x] CalHarness in the home network (27 Dec 2026): `CALHARNESS_HOST`, off by default, with a warning at the start. Everyone signs in everywhere since then.
 - [ ] HTTPS for the network: a certificate of the user's own, or one made here.
 - [ ] Left for later: the name of the writer beside a message in a shared chat.
