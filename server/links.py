@@ -56,7 +56,7 @@ class Links:
         who = users.current()
         chat, messages, path = await self.db.run(transfer.load, chat_id)
         # They belong to the chat, so whoever may read it may read them.
-        agents = [await self.db.run(transfer.load, id) for id in await self.db.run(chat_tools.children, chat_id)] if options["agents"] else []
+        agents = [await self.db.run(transfer.load, agent) for agent in await self.db.run(chat_tools.children, chat_id)] if options["agents"] else []
         if options["raw"]:
             for of, all_, its in [(chat, messages, path), *agents]:
                 await self.db.run(library.whole, self.config.library_dir, [p for m in [*all_, *its] for p in m["parts"]], of["id"])
