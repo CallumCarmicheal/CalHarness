@@ -1,0 +1,13 @@
+# Built, or written by a program.
+node_modules/
+web/dist/
+test-output/
+release/
+data/
+pnpm-lock.yaml
+# Tables and lists here are laid out by hand.
+*.md
+# Styles stay one rule per line, and the plugins' manifests hold long texts.
+*.css
+*.html
+plugins/**/*.json

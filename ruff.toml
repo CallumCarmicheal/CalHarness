@@ -1,0 +1,28 @@
+# The code style of everything in Python. Run it with `python scripts/lint/run.py`, see docs/WORKING.md.
+line-length = 120
+indent-width = 4
+target-version = "py311"
+extend-exclude = ["*.md"]
+
+[format]
+quote-style = "double"
+line-ending = "lf"
+
+[lint]
+select = [
+    "E", "W", # The common style of Python (PEP 8).
+    "F",      # Names that do not exist, imports and variables that nothing uses.
+    "I",      # The order of imports.
+    "B",      # Traps, such as a list as a default value.
+    "UP",     # Older ways to write what Python has a better one for now.
+    "C4",     # Lists and dictionaries written in a roundabout way.
+    "RET",    # An `else` after a `return`.
+    "PIE",    # Code without effect.
+]
+ignore = [
+    "E501", # The formatter breaks lines. What is left are long texts.
+]
+
+[lint.per-file-ignores]
+# pytest hands in fixtures by the names of parameters, which looks like an import that is not used or defined twice.
+"tests/*" = ["F401", "F811"]
