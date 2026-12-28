@@ -14,6 +14,9 @@ LoadImage = Callable[[str, int], str | None]
 ATTACHED_SIDE, TOOL_SIDE = 2048, 1024
 
 
+GIVEN = "A picture was finished while you worked on this reply, and the user wants you to see it. This is not a new message of the user: go on with your reply."
+
+
 def no_images(url: str, side: int) -> None:
     return None
 
@@ -52,7 +55,15 @@ def assistant_messages(
         text, thought, calls, results = "", "", [], []
 
     for part in parts:
-        if part["type"] == "reasoning" and thoughts:
+        if part.get("given") and part["type"] == "image":  # Only a user can bring pictures.
+            flush()
+            told = {"type": "text", "text": f"<context>\n{GIVEN}\n</context>"}
+            if not out or out[-1]["role"] != "user":
+                out.append({"role": "user", "content": [told]})
+            elif isinstance(out[-1]["content"], str):  # The notes on what came before.
+                out[-1]["content"] = [*_as_list(out[-1]["content"]), told]
+            out[-1]["content"] += _user_part(part, load_image, [])
+        elif part["type"] == "reasoning" and thoughts:
             if calls:
                 flush()
             thought += ("\n\n" if thought else "") + part["text"]
@@ -212,7 +223,7 @@ def build_messages(
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] if system_prompt.strip() else []
     attached = {
-        p["url"] for m in path if m["role"] == "user" for p in m["parts"] if p["type"] == "image"
+        p["url"] for m in path for p in m["parts"] if p["type"] == "image"
     }  # The model gets those with that message.
     made: list[dict] = []  # Images from plugins. A reply cannot hold images, so the next question brings them.
     # A picture that a message names is sent with it again when nothing else in this request brings it, such as after compaction.

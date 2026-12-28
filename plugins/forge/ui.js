@@ -593,12 +593,20 @@ const called = (name) =>
 
 const EXACT = /^(\d{2,5})\s*(?:x|×|\*|by)\s*(\d{2,5})(?: ?(?:px|pixels))?$/;
 
+const HR = /^([\s\S]*?)[\s,+]*(?<![a-z])(?:hr|hi[ -]?res(?: fix)?)$/i;
+const unquoted = (said) => String(said ?? "").replace(/^["'\s]+|["'\s]+$/g, "");
+
+/** Whether a size wants the hires fix as well, such as "544x868 HR". "HR" alone is the size of the preset with it. plugin.py does the same. */
+export const asksHr = (size) => HR.test(unquoted(size));
+
+const withoutHr = (size) => unquoted(size).match(HR)?.[1].trim() ?? String(size ?? "");
+
 /** The quality the model asked for. The usual one and one next to an exact size are null, one that is not there undefined. `in_quality` in plugin.py does the same. */
 export function qualityAsked(said, list, size) {
     const text = plainly(said);
     const found = (list?.qualities ?? []).find((q) => q.label && q.megapixels && plainly(q.label) === text);
 
-    return !text ? null : !found ? undefined : found.base || EXACT.test(plainly(size)) ? null : found;
+    return !text ? null : !found ? undefined : found.base || EXACT.test(plainly(withoutHr(size))) ? null : found;
 }
 
 const SOURCE = "source";
@@ -652,10 +660,11 @@ const SHAPES = {
 };
 
 /** The size the model asked for: "1280x1280", a name in the list, "3:2" or a shape. Null is that of the preset, undefined is not possible. `wished` in plugin.py does the same. */
-export function wished(said, [w, h], list, most = 4.2) {
+export function wished(asked, [w, h], list, most = 4.2) {
+    const said = withoutHr(asked);
     const text = plainly(said);
 
-    if (!text) {
+    if (!text || text === "preset") {
         return null;
     }
 
@@ -766,8 +775,8 @@ export function ownHires(typed) {
 
 /** What a quick hires fix changes in a preset. plugin.py does the same. */
 export function hiresOver(pick, list, typed) {
-    if (pick === "off") {
-        return { hires: false };
+    if (pick === "on" || pick === "off") {
+        return { hires: pick === "on" };
     }
 
     if (pick === "own") {
@@ -1543,7 +1552,7 @@ export default function components({
         const other = size_ === "asked" ? wish : listed ? [listed.width, listed.height] : null;
         const inList = other && sizes.some((s) => s.width === other[0] && s.height === other[1]);
 
-        const exact = size_ === "asked" && picked === "asked" && EXACT.test(plainly(props.size));
+        const exact = size_ === "asked" && picked === "asked" && EXACT.test(plainly(withoutHr(props.size)));
 
         const reshaped = (q) =>
             sized(other, q?.megapixels === SOURCE || exact ? undefined : q, list, inList).map((n) =>
@@ -2101,7 +2110,9 @@ export default function components({
         const [quality, setQuality] = useOwn("quality", "asked");
 
         const [ownSize, setOwnSize] = useOwn("own size", "");
-        const [hires, setHires] = useOwn("hires", "");
+        const [pickedHires, setHires] = useOwn("hires", "asked");
+        const hr = asksHr(asked);
+        const hires = pickedHires !== "asked" ? pickedHires : hr ? "on" : "";
 
         const [typedHires, setTypedHires] = useOwn("own hires", {});
         const upscalers = useUpscalers(block, hires === "own");
@@ -2331,11 +2342,13 @@ export default function components({
                     ),
                 choose(
                     "Hires",
-                    "hires" in over ? hires : "",
+                    pickedHires === "asked" && hr ? "asked" : "hires" in over ? hires : "",
                     setHires,
                     "Makes the picture larger in a second pass. In place of what the preset says.",
                     [
+                        hr && h("option", { key: "asked", value: "asked" }, "As the model chose, on"),
                         h("option", { key: "", value: "" }, `As the preset, ${preset?.hires ? "on" : "off"}`),
+                        !preset?.hires && h("option", { key: "on", value: "on" }, "On"),
                         h("option", { key: "off", value: "off" }, "Off"),
                         (block.settings.quick_hires ?? []).map((q) => h("option", { key: q.id, value: q.id }, q.name)),
                         h("option", { key: "own", value: "own" }, "Custom…")
@@ -2981,7 +2994,7 @@ export default function components({
         size: "asked",
         quality: "asked",
         "own size": "",
-        hires: "",
+        hires: "asked",
         "own hires": {},
         seed: "",
         batches: "",
@@ -3011,7 +3024,8 @@ export default function components({
 
             const asks = {
                 size: values.size === "asked" ? (p.size ?? "") : null,
-                quality: values.quality === "asked" ? (p.quality ?? "") : null
+                quality: values.quality === "asked" ? (p.quality ?? "") : null,
+                hires: values.hires === "asked" ? asksHr(p.size) : null
             };
 
             return { p, set, values, sign: JSON.stringify([values, asks]) };
@@ -3047,6 +3061,10 @@ export default function components({
 
                 if (to.quality === "asked" && (e.p.quality ?? "") !== (base.p.quality ?? "")) {
                     to.quality = quality;
+                }
+
+                if (to.hires === "asked" && asksHr(e.p.size) !== asksHr(base.p.size)) {
+                    to.hires = asksHr(base.p.size) ? "on" : "";
                 }
 
                 for (const name of Object.keys(KEPT)) {

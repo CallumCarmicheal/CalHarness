@@ -14,7 +14,7 @@ from typing import Any
 
 from . import project, store, temporary, users, workspaces
 from .agent import Agent
-from .asking import Call
+from .asking import Ask, Call
 from .db import unsaved
 from .outbox import Outbox
 from .search import search
@@ -153,6 +153,24 @@ class ChatTools:
 
     def notes(self) -> str:
         return ""
+
+    async def ask(self, call: Call) -> Ask | None:
+        """Which chat it is about. The model names it by an id, which tells the user nothing."""
+        if call.tool not in ("ask", "send"):
+            return None
+        who, level = users.current(), users.INTERACT if call.tool == "send" else users.READ
+        with unsaved(False):  # Other chats are always saved ones, also for a chat that is not.
+            other = await self.db.run(
+                lambda c: _find(c, store.get_chat(c, call.chat_id), call.args.get("chat"), who, level)
+            )
+        return Ask(
+            "Send this message to another chat? It starts a reply there."
+            if call.tool == "send"
+            else "Ask another chat this question? Nothing is added there.",
+            needed=False,
+            auto=True,
+            about={"id": other["id"], "title": other["title"]},
+        )
 
     async def run(self, call: Call) -> ToolResult:
         run = self.agent.runs[call.chat_id]

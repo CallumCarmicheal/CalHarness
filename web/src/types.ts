@@ -55,6 +55,8 @@ export type ToolPart = {
         /** Never offers to stop asking. */
         always?: boolean;
     };
+    /** The chat the call is about, which its arguments only name by an id. */
+    about?: { id: string; title: string };
     answers?: Record<string, string | string[] | boolean>;
     /** When the time to answer is over, and how many seconds there were. */
     until?: number;
@@ -105,6 +107,8 @@ export type ToolPart = {
 
 export interface ImagePart {
     type: "image";
+    /** It was finished while this reply was written, and the model got it there. */
+    given?: boolean;
     url: string;
     name?: string;
     /** Its id in this chat, such as `img:3`. */
@@ -269,7 +273,9 @@ export interface Extra {
     preview?: string;
     /** The model gets it too. */
     shared?: boolean;
-    /** It went into a message of the user. */
+    /** The user chose whether the model gets it, also before it was finished. */
+    wanted?: boolean;
+    /** It went into a message of the user, or into a reply that was being written. */
     attached?: boolean;
     /** Kept until it is finished, to run it again as it was. */
     again?: {
@@ -283,6 +289,9 @@ export interface PluginSetting {
     limit?: number;
     /** Of a field that `read` can offer something for: what the button below it says. */
     load?: string;
+    /** Of names without `from`, which are typed: what each has to look like, and what is said when it does not. */
+    pattern?: string;
+    wrong?: string;
     /** How tall the box of a long text is. */
     rows?: number;
     /** Of a list: for a choice, what is usual for each of its options. */

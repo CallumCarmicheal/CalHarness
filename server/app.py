@@ -262,6 +262,7 @@ class Api:
         self.compressor = compress.Compressor(
             self.db, config.media_dir, lambda: time.monotonic() - self.describer.last, lambda: bool(self.agent.runs)
         )
+        self.deleting: set[asyncio.Task] = set()  # What waits for the end of a reply.
         self.tasks = tasks.Tasks(self.db, self.agent, self.describer, self.plugins, body_of)
         self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
         self.library.changed = self._tell_chats
@@ -2203,14 +2204,27 @@ class Api:
                 c, chat_id, gone, who.id if who else ""
             )
 
-        async with self.agent.locks[chat_id]:
-            self.agent.ensure_idle(chat_id)
-            gone, versions = await self.db.run(work)
-            await asyncio.to_thread(library.clean_up, self.config.library_dir, versions)
-            async with self.tidy(names={u.removeprefix("/api/media/") for u in gone}, leaves_nothing=True):
-                pass
+        gone, versions = await self.db.run(work)
+        await asyncio.to_thread(library.clean_up, self.config.library_dir, versions)
+        rest = asyncio.create_task(self._delete_files(chat_id, gone))
+        self.deleting.add(rest)
+        rest.add_done_callback(self.deleting.discard)
+        if chat_id not in self.agent.runs:
+            await rest
         await self.agent.publish_state(chat_id)
         return JSONResponse({"ok": True})
+
+    async def _delete_files(self, chat_id: str, gone: set[str]) -> None:
+        """The files of deleted pictures. A reply that is being written may still read them, and saves its own text at its end, so it is waited for."""
+        while True:
+            if (run := self.agent.runs.get(chat_id)) and run.task:
+                await asyncio.wait([run.task])
+            async with self.agent.locks[chat_id]:  # No reply begins meanwhile.
+                if chat_id in self.agent.runs:
+                    continue
+                await self.db.run(store.without_pictures, chat_id, gone)
+                async with self.tidy(names={u.removeprefix("/api/media/") for u in gone}, leaves_nothing=True):
+                    return
 
     async def stop_extra(self, request: Request) -> Response:
         self.plugins.stop(request.path_params["id"], request.path_params["extra"])
@@ -2875,6 +2889,7 @@ def create_app(config: Config) -> Starlette:
             await api.goals.close()
             await api.rewriter.close()
             await api.agent.shutdown()
+            await asyncio.gather(*api.deleting, return_exceptions=True)
             with unsaved():  # The rest goes with the memory. This takes their images away.
                 for chat_id in await api.db.run(temporary.all_ids):
                     await api._end_chat(chat_id)

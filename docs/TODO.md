@@ -6,7 +6,7 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 ## Next
 Looked through against the code on 28 Dec 2026.
 
-**Handed over on 28 Dec 2026.** Web search, the title of the server, submenus in the command palette and the prompt of an imported picture are finished and in `main` (branches `accounts` and `main` are level). Nothing is half built. Go on with number 2. The rules are in [AGENTS.md](../AGENTS.md) and [WORKING.md](WORKING.md).
+**Handed over on 28 Dec 2026.** Web search, the title of the server, submenus in the command palette, the prompt of an imported picture, recommended sizes for Forge presets, ticking a picture for the model while it is made, and deleting one during a reply are finished and in `main` (branches `accounts` and `main` are level). Nothing is half built. Go on with number 2. The rules are in [AGENTS.md](../AGENTS.md) and [WORKING.md](WORKING.md).
 
 The user chose this order on 28 Dec 2026, by what makes chatting better:
 
@@ -578,7 +578,7 @@ Files, commands, MCP servers, approvals, folders, plans, questions, sub-agents, 
 - [ ] `test_a_link_for_the_whole_internet` failed at its end in the terminal chat's worktree (28 Dec 2026): the browser reported a 404 for the made-up trycloudflare address, as if a request got past `page.route`. Not seen in the runs here. No test may reach the internet, so close every way out in the `page` fixture, for example with a proxy for all other hosts that refuses.
 
 Work that is finished but was only tested against stand-ins:
-- A real Forge: "Review and Attach", and an own hires fix in a card. New pictures, edits, sets of edits, sizes and "Finish this one" were tried (28 Dec 2026).
+- A real Forge: recommended sizes with HR, "Review and Attach", and an own hires fix in a card. New pictures, edits, sets of edits, sizes and "Finish this one" were tried (28 Dec 2026).
 - Commands of the Forge plugin in the command palette, and the cost of electricity against a real meter.
 - Automatic compaction at 80% on the real model. Only the "Compact" button was tried there.
 - The message queue, long pastes and the minimum length for summaries on the real model.

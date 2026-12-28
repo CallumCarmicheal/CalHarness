@@ -31,11 +31,12 @@ turn the plugin on, and the app never downloads plugins.
 - A block without `actions` only gets its title. The Forge plugin uses that for `forgeui.negative`.
 - `review` in an action is a text for the model. When the job is done, the model gets the result with that text and replies. If the chat
   has moved on, it gets the result with the next message instead. Without `review` only the user sees the result, until they press
-  "Show to the model". `reviews` is the text for several that were started together, which the model gets once, when the last of them is done.
+  "Show to the model", or tick "The model can see this image" while it is made. `reviews` is the text for several that were started together, which the model gets once, when the last of them is done.
 - `"attach": true` in an action puts what is being made in the message box, `"attach": "reference"` only its id in the text (`#yourplugin:name-1`). A message sent meanwhile waits in the queue until it is finished. The name comes from `id` in the `data` of `block.run`, or the title.
 - A plugin that is on has its own section in the settings. `"group": "Prompts"` on a setting puts it under that heading.
 - A chat can turn a plugin on or off and change its settings for itself. `run` gets the values that count in that chat.
 - Setting types: `text`, `long`, `url`, `number`, `switch`, `choice` with `options`, `names` (several names) and `list`. The Plugins view builds the form.
+- `names` without `from` are typed. `pattern` is a regular expression that each must match in full, in any case, and `wrong` is what the form says when one does not.
 - A `number` can have `min`, `max`, `step` and `"whole": true`. With `min`, `max` and `"bar": true` it also gets a bar to drag. Values outside
   the range are refused, so `run` never sees one.
 

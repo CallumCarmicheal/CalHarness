@@ -290,6 +290,20 @@ MEGAPIXELS = 4.2
 
 
 EXACT = re.compile(r"(\d{2,5})\s*(?:x|×|\*|by)\s*(\d{2,5})(?: ?(?:px|pixels))?")
+HR = re.compile(r"(.*?)[\s,+]*(?<![a-z])(?:hr|hi[ -]?res(?: fix)?)", re.I | re.S)
+
+
+def asks_hr(size: str) -> bool:
+    """Whether a size wants the hires fix as well, such as "544x868 HR". "HR" alone is the size of the preset with it. ui.js does the same."""
+    return bool(HR.fullmatch(str(size or "").strip(" \"'")))
+
+
+def without_hr(size: str) -> str:
+    return m[1].strip() if (m := HR.fullmatch(str(size or "").strip(" \"'"))) else str(size or "")
+
+
+def _is_exact(size: str) -> bool:
+    return bool(EXACT.fullmatch(_plain(without_hr(size))))
 
 
 def sizes_for(kind: str, lists: list[dict]) -> dict:
@@ -371,8 +385,9 @@ def wished(
     """The size that is meant: "1280x1280", a name in the user's list, a ratio such as "3:2", or a shape. None is that of the preset. ui.js does the same, because it shows it.
 
     A shape or ratio takes the size from the user's list for this type of model, and one that is not in it gets the area of the preset."""
+    said = without_hr(said)
     text = _plain(said)
-    if not text:
+    if text in ("", "preset"):
         return None
     if exact := EXACT.fullmatch(text):
         size = tuple(math.floor(int(n) / 8 + 0.5) * 8 for n in exact.groups())
@@ -430,9 +445,9 @@ HIRES = {"hires_scale": (1, 4), "denoising": (0, 1), "hires_steps": (0, 150), "h
 
 
 def picked_hires(job: Job) -> dict:
-    """ "off", one of the user's own by its id, or what was typed at the block. A scale goes before a fixed size of the preset."""
-    if (asked := job.data.get("hires")) == "off":
-        return {"hires": False}
+    """ "off", "on" with what the preset has for it, one of the user's own by its id, or what was typed at the block. A scale goes before a fixed size of the preset."""
+    if (asked := job.data.get("hires")) in ("on", "off"):
+        return {"hires": asked == "on"}
     if isinstance(asked, dict):
         typed = {
             k: min(most, max(least, round(v) if k == "hires_steps" else v))
@@ -548,10 +563,7 @@ def edit_wish(size: str, quality: str, real: tuple[int, int], settings: dict, pr
     kind, lists, most = preset.get("kind") or "", settings.get("sizes") or [], settings.get("megapixels") or MEGAPIXELS
     usual, source = edit_size(*real), _plain(quality) == "source"
     if other := wished(size, usual, lists, kind, most):
-        return (
-            in_quality("" if source else quality, other, bool(EXACT.fullmatch(_plain(size))), usual, lists, kind, most)
-            or other
-        )
+        return in_quality("" if source else quality, other, _is_exact(size), usual, lists, kind, most) or other
     if source:
         return edit_size(*real, "source")
     in_quality(quality, None, False, usual, lists, kind, most)  # Says so when there is no such quality.
@@ -686,7 +698,7 @@ def prepare(job: Job) -> dict:
 
 
 def finish(job: Job) -> None:
-    """The same picture once more, now with a hires fix: that of its preset, or else the first quick one, or else the usual. Of several made at once, only the one that is meant."""
+    """The same picture once more, now with a hires fix: that of its preset, also when it is off there, or else the first quick one, or else the usual. Of several made at once, only the one that is meant."""
     facts_, number, presets = job.of["data"], job.of["number"], job.settings["presets"]
     if {"Hires fix", "Instruction", "Frames"} & facts_.keys():
         raise PluginError("This one has a hires fix already, or cannot have one.")
@@ -716,7 +728,10 @@ def finish(job: Job) -> None:
     if size := re.fullmatch(r"(\d+) × (\d+)", str(facts_.get("Size"))):
         data |= {"width": int(size[1]), "height": int(size[2])}
     if not preset.get("hires"):
-        data["hires"] = next((h["id"] for h in job.settings.get("quick_hires") or []), {})
+        has_own = any(
+            f["key"] in preset for f in PRESETS["fields"] if f.get("group") == "Hires fix" and f["key"] != "hires"
+        )
+        data["hires"] = "on" if has_own else next((h["id"] for h in job.settings.get("quick_hires") or []), {})
     job.data = data
 
 
@@ -1321,9 +1336,18 @@ SIZES = """
 
 Without a size, an image gets that of the preset{sizes}. Without a quality it is made in {usual}. So leave both out, unless you want something specific:
 - A size when the user asks for one, or when the picture clearly needs another shape than the preset has. Best by a name from the user's list, as a ratio such as 16:9 or as a shape such as portrait. Each takes the right size for the model.{names} An exact one such as 1280x720 is taken as it is.
+- HR behind a size, such as `3:2 HR`, or alone, when the user asks for the hires fix: a second pass that makes the picture larger.
 - A quality when the user wants a quick try, or more detail: {qualities}. It makes the size smaller or larger and keeps its shape.
 
 In a block they are lines of their own after the title, `<size>16:9</size>` and `<quality>{example}</quality>`. Keep them in later versions of that scene."""
+RECOMMENDED = """
+
+## Recommended sizes
+
+The user recommends these sizes, by preset:
+{presets}
+
+For a prompt with one of these presets, choose the size from its list whose shape suits the picture best, also when nobody asked for a size. Give it exactly as it stands there, such as `<size>{example}</size>`. HR belongs to it: it turns on the hires fix, a second pass that makes the picture larger. A size or shape the user asks for goes first."""
 EDIT_SIZES = "\nAn edit keeps the shape of its picture and makes about 1 megapixel. A forgeedit block takes both lines too, and the quality Source keeps the picture as large as it is. Give an edit a size only when the picture itself should get another shape."
 
 CHOOSING = """
@@ -1484,6 +1508,11 @@ def _size_in(preset: dict, settings: dict) -> str:
     return f"{w} × {h}, {ratio_of(w, h)}"
 
 
+def _recommended(preset: dict) -> str:
+    """The sizes the user wrote down for the model, as they are given in `size`."""
+    return ", ".join(preset.get("recommended") or [])
+
+
 def _qualities(presets: list[dict], settings: dict) -> list[str]:
     """Their names, over all types of models these presets are for."""
     return list(
@@ -1548,6 +1577,10 @@ def told(prompt: str, settings: dict) -> str:
             qualities=", ".join(labels),
             example=labels[-1],
         ) + (EDIT_SIZES if able else "")
+    if having := [p for p in named if _recommended(p)]:
+        prompt += RECOMMENDED.format(
+            presets="\n".join(f"- {p['name']}: {_recommended(p)}" for p in having), example=having[0]["recommended"][0]
+        )
     if any(p.get("kind") in STYLE for p in presets):
         prompt += WORDING.format(
             models=_listed(presets, dict.fromkeys(STYLE, "see its chapter below.") if full else STYLE, OTHERS),
@@ -1633,6 +1666,12 @@ def tools(given: list[dict], settings: dict) -> list[dict]:
                     if usual is not None
                     else " Without it, that of the preset."
                 )
+                if any(map(_recommended, mine)):
+                    given_["size"]["description"] += (
+                        " The user recommends sizes for "
+                        + "; ".join(f"“{p['name']}”: {_recommended(p)}" for p in mine if _recommended(p))
+                        + ". Choose from those the one that suits the picture, also when nobody asked."
+                    )
         out.append(t)
     return out
 
@@ -1651,7 +1690,7 @@ def _wished(wish: Wish, preset: str, size: str | None = None, quality: str | Non
     return in_quality(
         _said(wish, "quality") if quality is None else quality,
         wished(said, usual, lists, kind, most),
-        bool(EXACT.fullmatch(_plain(said))),
+        _is_exact(said),
         usual,
         lists,
         kind,
@@ -1686,6 +1725,7 @@ def _presets(wish: Wish) -> Reply:
             f"- {p['name']}"
             + (f" ({p['kind']})" if p.get("kind") else "")
             + f", {_size_in(p, wish.settings)}"
+            + (f", recommended sizes: {sizes}" if (sizes := _recommended(p)) else "")
             + (f": {p['about'].strip()}" if p.get("about", "").strip() else "")
             + (f" [{', '.join(notes)}]" if notes else "")
         )
@@ -2351,9 +2391,15 @@ def ask(wish: Wish) -> Ask | None:
         [
             *_ways("prompt", presets, _named_preset(wish, presets) or _last_preset(wish)),
         ],
-        details=[_said(wish, "positive"), *([f"Size: {size[0]} × {size[1]}"] if size else [])],
+        details=[_said(wish, "positive"), *_size_line(size, _said(wish, "size"))],
         always=False,
     )
+
+
+def _size_line(size: tuple[int, int] | None, said: str) -> list[str]:
+    """What the user reads about the size before they agree."""
+    parts = [*([_times(size)] if size else []), *(["with the hires fix"] if asks_hr(said) else [])]
+    return [f"Size: {', '.join(parts)}"] if parts else []
 
 
 NO_PROMPT = "positive must be the whole prompt. Or give in from the id of a picture whose prompt to take."
@@ -2517,6 +2563,7 @@ def _source(wish: Wish) -> dict | None:
         "type": kind,
         "preset": preset,
         "size": (int(size[1]), int(size[2])) if size else None,
+        "hires": "Hires fix" in facts_,
         "seed": int(seed) if re.fullmatch(r"\d{1,10}", str(seed)) else None,
     }
 
@@ -2527,6 +2574,25 @@ def _preset_in(wish: Wish, id: str) -> dict:
 
 def _size_as(wish: Wish, source: dict, preset: str, quality: str) -> str:
     """The size of the picture it starts from, in words for this preset. Empty when it is just that of the preset."""
+    size = _shape_as(wish, source, preset, quality)
+    # Only a recommended one takes its hires fix along. A picture that was finished by hand started as a draft.
+    if not source["hires"] or not source["size"] or _preset_in(wish, preset).get("hires"):
+        return size
+    for said in filter(asks_hr, _preset_in(wish, preset).get("recommended") or []):
+        with suppress(PluginError):
+            if (
+                _wished(wish, preset, said, "") or _wished(wish, preset, "{}x{}".format(*_usual_size(wish, preset)), "")
+            ) == source["size"]:
+                return f"{size} HR".strip()
+    return size
+
+
+def _usual_size(wish: Wish, preset: str) -> tuple[int, int]:
+    own = _preset_in(wish, preset)
+    return int(own.get("width") or wish.settings["width"]), int(own.get("height") or wish.settings["height"])
+
+
+def _shape_as(wish: Wish, source: dict, preset: str, quality: str) -> str:
     old, new = _preset_in(wish, source["preset"] or preset), _preset_in(wish, preset)
     if not source["size"] or source["size"] == (
         old.get("width") or wish.settings["width"],
@@ -2631,7 +2697,8 @@ def _planned(wish: Wish) -> dict:
         if not run["positive"].strip():
             raise PluginError(NO_PROMPT)
         run["pixels"] = _wished(wish, run["preset"], run.get("size", ""), run.get("quality", ""))
-        me = (run["positive"], run.get("negative"), run["preset"], run["pixels"], run.get("seed"))
+        run["hr"] = asks_hr(run.get("size", ""))
+        me = (run["positive"], run.get("negative"), run["preset"], run["pixels"], run["hr"], run.get("seed"))
         if me in seen:
             raise _Twice(
                 'Two of these images would be exactly the same. {} means just as at the top, so take out of the top what differs between the images, or use "size": "preset". For several tries of one, use count.'
@@ -2664,11 +2731,12 @@ def _planned(wish: Wish) -> dict:
         again = (
             source
             and "seed" not in top
-            and (run["positive"], run.get("negative", ""), run["preset"], run["pixels"] or None)
+            and (run["positive"], run.get("negative", ""), run["preset"], run["hr"], run["pixels"] or None)
             == (
                 source["positive"],
                 source["negative"],
                 source["preset"],
+                asks_hr(_size_as(wish, source, run["preset"], "")),
                 _wished(wish, run["preset"], _size_as(wish, source, run["preset"], ""), ""),
             )
         )
@@ -2720,7 +2788,7 @@ def _ask_sets(wish: Wish) -> Ask | None:
         for s, r in zip(plan["asked"], runs, strict=True)
     ]
     if len(runs) == 1:
-        details = [runs[0]["positive"], *([f"Size: {size[0]} × {size[1]}"] if (size := runs[0]["pixels"]) else [])]
+        details = [runs[0]["positive"], *_size_line(runs[0]["pixels"], runs[0].get("size", ""))]
     else:
         details = [
             plan["main"].get("positive") or runs[0]["positive"],
@@ -2764,7 +2832,7 @@ def _start_sets(wish: Wish) -> Reply:
             if run["pixels"]
             else _preset_in(wish, run["preset"]),
             wish.settings,
-        )
+        ) + (", before the hires fix" if run["hr"] else "")
 
     source, tries = (
         f" The prompt is that of #{plan['from']}." if plan["from"] else "",
@@ -2793,6 +2861,7 @@ def _start_sets(wish: Wish) -> Reply:
             **({"id": name} if name else {}),
             **({"seed": run["seed"]} if run.get("seed") is not None else {}),
             **({"width": run["pixels"][0], "height": run["pixels"][1]} if run["pixels"] else {}),
+            **({"hires": "on"} if run["hr"] else {}),
             **({"count": run["count"], "batch": 1} if "count" in run else {}),
             **({} if alone else {"press": press}),
         }
@@ -3022,7 +3091,7 @@ def _answer(wish: Wish) -> Reply:
         or _named_preset(wish, wish.settings["presets"])
         or _last_preset(wish)
     )
-    size = _wished(wish, preset)
+    size, hr = _wished(wish, preset), asks_hr(_said(wish, "size"))
     seed = (
         next(
             (e["data"]["Seed"] for e in reversed(wish.made) if isinstance((e.get("data") or {}).get("Seed"), int)), None
@@ -3037,12 +3106,12 @@ def _answer(wish: Wish) -> Reply:
             f"<positive>\n{positive}\n</positive>",
             *([f"<negative>{negative}</negative>"] if negative else []),
             *([f"<preset>{preset}</preset>"] if preset else []),
-            *(f"<{k}>{said}</{k}>" for k in ("size", "quality") if size and (said := _said(wish, k))),
+            *(f"<{k}>{said}</{k}>" for k in ("size", "quality") if (size or hr) and (said := _said(wish, k))),
             *([f"<seed>{seed}</seed>"] if seed is not None else []),
         ]
     )
     own = settled(next((p for p in wish.settings["presets"] if p["id"] == preset), {}))
-    made = f" Its size is {_size_in(dict(zip(('width', 'height'), size, strict=True)) if size else own, wish.settings)}{'' if size else ', from the preset'}{', before the hires fix' if own.get('hires') else ''}."
+    made = f" Its size is {_size_in(dict(zip(('width', 'height'), size, strict=True)) if size else own, wish.settings)}{'' if size else ', from the preset'}{', before the hires fix' if hr or own.get('hires') else ''}."
     if way == "show":
         return Reply(
             "The user sees the prompt with buttons to change it and to start the image. Nothing is generated yet. Do not write the prompt again."
@@ -3056,6 +3125,7 @@ def _answer(wish: Wish) -> Reply:
         **({"id": name} if name else {}),
         **({"seed": seed} if seed is not None else {}),
         **({"width": size[0], "height": size[1]} if size else {}),
+        **({"hires": "on"} if hr else {}),
     }
     return Reply(
         "It is queued as {id}."
@@ -3309,11 +3379,7 @@ def _card(view: View, card: dict) -> dict:
     asked = (
         next((q for q in qualities if _plain(q["label"]) == _plain(card["quality"])), None) if card["quality"] else None
     )
-    asks = (
-        asked
-        if asked and not asked.get("base") and not (size == "asked" and EXACT.fullmatch(_plain(card["size"])))
-        else None
-    )
+    asks = asked if asked and not asked.get("base") and not (size == "asked" and _is_exact(card["size"])) else None
     large = _by_quality(start, asks, of, in_list)
     if not_so := bool(card["quality"].strip()) and not asked or bool(asks) and large[0] * large[1] > most * 1e6:
         if text_of("quality", "asked") == "asked":
@@ -3326,7 +3392,8 @@ def _card(view: View, card: dict) -> dict:
     ) or (next((q for q in qualities if q.get("base")), None) if in_list else None)
     final = _by_quality(start, better, of, in_list)
 
-    hires, typed = text_of("hires", ""), kept("own hires") if isinstance(kept("own hires"), dict) else {}
+    hr = asks_hr(card["size"])
+    hires, typed = text_of("hires", "asked"), kept("own hires") if isinstance(kept("own hires"), dict) else {}
     own_hires = {
         k: min(high, max(low, _half_up(n) if k == "hires_steps" else n))
         for k, (low, high) in HIRES.items()
@@ -3335,7 +3402,13 @@ def _card(view: View, card: dict) -> dict:
     if isinstance(typed.get("upscaler"), str) and typed["upscaler"]:
         own_hires["upscaler"] = typed["upscaler"]
     quick = [q for q in s.get("quick_hires") or [] if q.get("name")]
-    hires = hires if hires in ("off", OWN) or any(q["id"] == hires for q in quick) else ""
+    hires = (
+        "asked"
+        if hires == "asked" and hr
+        else hires
+        if hires in ("on", "off", OWN) or any(q["id"] == hires for q in quick)
+        else ""
+    )
 
     seed, vary = text_of("seed", card["seed"]), _typed(text_of("variation", ""))
     count, batch = (
@@ -3354,7 +3427,7 @@ def _card(view: View, card: dict) -> dict:
         **{key: int(value) for key, value in (("seed", seed), ("count", count), ("batch", batch)) if value.isdecimal()},
         **({} if vary is None else {"variation": min(1, vary)}),
         **({"width": final[0], "height": final[1]} if final != usual else {}),
-        **({"hires": own_hires if hires == OWN else hires} if hires else {}),
+        **({"hires": own_hires if hires == OWN else "on" if hires == "asked" else hires} if hires else {}),
     }
     return {
         "title": title,
@@ -3379,6 +3452,7 @@ def _card(view: View, card: dict) -> dict:
         "own_size": own_size,
         "size_problem": size == OWN and bool(own_size.strip()) and not own,
         "hires": hires,
+        "hr": hr,
         "quick": quick,
         "typed": typed,
         "seed": seed,
@@ -3472,7 +3546,7 @@ def _edit_card(view: View, card: dict) -> dict:
     other = wish if size == "asked" else (listed["width"], listed["height"]) if listed else None
     in_list, exact = (
         bool(other) and any((x["width"], x["height"]) == tuple(other) for x in sizes),
-        size == picked == "asked" and bool(EXACT.fullmatch(_plain(card["size"]))),
+        size == picked == "asked" and _is_exact(card["size"]),
     )
 
     def sized(q: dict | None) -> tuple[int, int] | None:
@@ -3692,7 +3766,9 @@ def _image_fields(view: View, now: dict) -> tuple[list, dict[str, str], str]:
             now["hires"],
             hint="Makes the picture larger in a second pass",
             options=[
+                *([option("asked", "As the model chose", "on")] if now["hr"] else []),
                 option("", "As the preset", "on" if preset.get("hires") else "off"),
+                *([] if preset.get("hires") else [option("on", "On")]),
                 option("off", "Off"),
                 *(option(q["id"], q["name"]) for q in now["quick"]),
                 option(OWN, "Custom"),

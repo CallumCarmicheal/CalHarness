@@ -89,13 +89,18 @@ export function useTellDone(extras: Extra[]) {
     }, [stamp]);
 }
 
-export function Running({ message, extra }: { message: string; extra: Extra }) {
+export function Running({ message, extra, onShare }: { message: string; extra: Extra; onShare?: Share }) {
     const now = useProgress(message, extra.id);
 
     const [stopping, setStopping] = useState(false);
     const [problem, setProblem] = useState("");
 
     const write = useContext(WriteContext);
+
+    /** What was ticked last shows at once, before the server has told the page. */
+    const [sees, setSees] = useState(!!extra.wanted);
+
+    useEffect(() => setSees(!!extra.wanted), [extra.wanted]);
 
     const stop = () => {
         setStopping(true);
@@ -140,6 +145,19 @@ export function Running({ message, extra }: { message: string; extra: Extra }) {
                     </>
                 )}
             </p>
+            {onShare && (extra.wanted !== undefined || !extra.shared) && (
+                <label className="may-see" title="It gets the picture at its next step once this is finished">
+                    <input
+                        type="checkbox"
+                        checked={sees}
+                        onChange={(e) => {
+                            setSees(e.target.checked);
+                            onShare(extra.id, e.target.checked);
+                        }}
+                    />
+                    The model can see this image
+                </label>
+            )}
             {problem && (
                 <p className="failed" role="alert">
                     {problem}
@@ -272,7 +290,7 @@ export function Extras({
                                 aria-label={e.title}
                             >
                                 {e.status === "running" ? (
-                                    <Running message={message} extra={e} />
+                                    <Running message={message} extra={e} onShare={onShare} />
                                 ) : (
                                     e.preview && (
                                         <span className="unfinished">
@@ -415,7 +433,7 @@ export function Extras({
                                             (e.attached ? (
                                                 <span
                                                     className="hint"
-                                                    title="It went with a message of yours, or with the question to review it."
+                                                    title="It went with a message of yours, with the question to review it, or into a reply that was being written."
                                                 >
                                                     The model has it
                                                 </span>

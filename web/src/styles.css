@@ -666,6 +666,8 @@ dl { display: grid; gap: 7px; margin: 0; }
 .unfinished img { opacity: 0.6; filter: saturate(0.6); }
 .making { display: grid; justify-items: start; gap: 6px; }
 .making p { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 0; }
+.may-see, .given { display: flex; align-items: center; gap: 6px; font-size: var(--small); }
+.may-see { cursor: pointer; }
 .making small { color: var(--muted); font-variant-numeric: tabular-nums; }
 .making img, .made-preview img[data-live] { cursor: zoom-in; }
 .making img { width: min(100%, 240px); max-height: 360px; object-fit: contain; object-position: left; border-radius: var(--radius); }
@@ -1545,6 +1547,7 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
 .ask-tool > p { margin: 0; font-weight: 500; white-space: pre-wrap; }
 .ask-tool.question > p { font-size: 1.05em; }
 .ask-tool ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.to-chat { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; color: var(--accent); overflow-wrap: anywhere; }
 .ask-tool li code { overflow-wrap: anywhere; }
 .choices { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
 .choices legend { padding: 0 0 6px; color: var(--muted); font-size: var(--small); }

@@ -263,3 +263,7 @@
 - [x] The server has a title and a public title (28 Dec 2026), linked at first. Whoever is signed in sees the first in the tab of the browser, everybody else the second, there and above the sign-in.
 - [x] Submenus in the command palette (28 Dec 2026): the way back stands above the box, an arrow marks what leads further, and switches can be set together before "Apply". The five commands for folding Forge blocks are one now, "Forge blocks: Change visibility".
 - [x] A Forge preset from a picture can take over its prompt too (28 Dec 2026): a button below "Positive", as long as the settings are open.
+- [x] "The model can see this image" can be ticked while a picture is still being made (28 Dec 2026). The model gets it at its next step once it is finished: after a tool call in the same reply, or else with the next message. The eye at a finished picture does the same.
+- [x] A picture can be deleted while a reply is being written (28 Dec 2026). It is gone at once, and its file goes when the reply is over.
+- [x] Recommended sizes in a Forge preset, such as `544x868 HR`, `3:2` or `portrait` (28 Dec 2026). The model is told them. HR turns on the hires fix with what the preset has for it, which can now be set while it is off there. "Finish this one" uses that too. **Only tried with a fake Forge and the fake model.**
+- [x] When the model wants to ask or write to another chat, the question shows the title of that chat as a link, not its id (28 Dec 2026).

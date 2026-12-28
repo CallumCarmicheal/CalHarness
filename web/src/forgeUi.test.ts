@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 import {
     aboutRuns,
+    asksHr,
     byScale,
     combined,
     says,
@@ -317,6 +318,17 @@ test("sizes and their qualities", () => {
         hiresOver("off", []),
         hiresOver("a", [{ id: "a", name: "A", hires_scale: 1.5 }])
     ]).toEqual([{}, { hires: false }, { hires: true, hires_scale: 1.5, hires_width: 0, hires_height: 0 }]);
+});
+
+test("HR behind a size turns on the hires fix", () => {
+    expect(["544x868 HR", "3:2 hr", "HR", "portrait, hires fix", "832x1216HR"].map(asksHr)).toEqual(
+        Array(5).fill(true)
+    );
+
+    expect(["544x868", "", "preset", undefined, "chr"].map(asksHr)).toEqual(Array(5).fill(false));
+    expect(wished("544x868 HR", [1024, 1024], null)).toEqual([544, 872]);
+    expect([wished("HR", [1024, 1024], null), wished("preset HR", [1024, 1024], null)]).toEqual([null, null]);
+    expect([hiresOver("on", []), wished("nothing HR", [1024, 1024], null)]).toEqual([{ hires: true }, undefined]);
 });
 
 test("a hires fix typed at the prompt", () => {

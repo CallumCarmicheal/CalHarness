@@ -101,7 +101,7 @@ function Json({ text }: { text: string }) {
 }
 
 /** Each argument by name, with text as it is instead of in quotes. */
-function Arguments({ input }: { input: Record<string, unknown> }) {
+function Arguments({ input, about }: { input: Record<string, unknown>; about?: ToolPart["about"] }) {
     const entries = Object.entries(input);
 
     if (!entries.length) {
@@ -114,7 +114,12 @@ function Arguments({ input }: { input: Record<string, unknown> }) {
                 <div key={key}>
                     <dt>{key}</dt>
                     <dd>
-                        {typeof value === "string" ? (
+                        {about && key === "chat" ? (
+                            <a className="to-chat" href={`#/chat/${about.id}`} title="Open this chat">
+                                <Icon name="chats" size={14} />
+                                {about.title}
+                            </a>
+                        ) : typeof value === "string" ? (
                             <pre tabIndex={0}>{value}</pre>
                         ) : (
                             <Json text={JSON.stringify(value, null, 2)} />
@@ -350,7 +355,7 @@ function Ask({
                             </button>
                         </div>
                         {edited === null ? (
-                            !plain && <Arguments input={input} />
+                            !plain && <Arguments input={input} about={part.about} />
                         ) : (
                             <textarea
                                 className="code"
@@ -515,7 +520,9 @@ export function ToolCard({
                     ) : (
                         <>
                             <code className={running ? "shimmer" : ""}>{name}</code>
-                            <span className="brief">{part.data?.path ?? brief(input)}</span>
+                            <span className="brief">
+                                {part.data?.path ?? brief(part.about ? { ...input, chat: part.about.title } : input)}
+                            </span>
                         </>
                     )}
                     {part.data?.diff !== undefined && <Changed diff={part.data.diff} />}
@@ -550,7 +557,11 @@ export function ToolCard({
                                 )
                             }
                         >
-                            {part.raw ? <pre tabIndex={0}>{part.raw}</pre> : <Arguments input={input} />}
+                            {part.raw ? (
+                                <pre tabIndex={0}>{part.raw}</pre>
+                            ) : (
+                                <Arguments input={input} about={part.about} />
+                            )}
                         </Detail>
                         {part.result !== undefined && (
                             <Detail

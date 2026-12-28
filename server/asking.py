@@ -42,6 +42,9 @@ class Ask:
     needed: bool = True  # False: only shown when the user is asked about this tool anyway.
     auto: bool = False  # A judge may answer it in place of the user, see judge.py. Only for what has no controls.
     always: bool = True  # Offers to allow the tool from now on.
+    about: dict[str, str] | None = (
+        None  # The chat it is about, by id and title. The page shows it in place of the id, also once the call has run.
+    )
 
     def shown(self) -> dict[str, Any]:
         return asdict(self)

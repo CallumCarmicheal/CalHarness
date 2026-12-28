@@ -14,6 +14,69 @@ type Entry = { id: string; name?: string } & Record<string, unknown>;
 export type Choices = Record<string, string[]>;
 
 /** Several names. */
+/** Names that are typed. Several at once with commas. What does not fit stays in the box, to be put right. */
+function TypeNames({
+    label,
+    empty,
+    value,
+    pattern,
+    wrong,
+    onAdd
+}: {
+    label: string;
+    empty: string;
+    value: string[];
+    pattern?: string;
+    wrong?: string;
+    onAdd: (names: string[]) => void;
+}) {
+    const [text, setText] = useState("");
+    const [bad, setBad] = useState(false);
+
+    const add = () => {
+        const all = text
+            .split(",")
+            .map((n) => n.trim().replace(/\s+/g, " "))
+            .filter(Boolean);
+
+        const fits = new RegExp(`^(?:${pattern ?? ".*"})$`, "i");
+        const left = all.filter((n) => !fits.test(n));
+        const good = [...new Set(all)].filter((n) => fits.test(n) && !value.includes(n));
+
+        if (good.length) {
+            onAdd(good);
+        }
+
+        setText(left.join(", "));
+        setBad(left.length > 0);
+    };
+
+    return (
+        <>
+            <input
+                type="text"
+                aria-label={label}
+                aria-invalid={bad}
+                placeholder={empty}
+                spellCheck={false}
+                value={text}
+                onChange={(e) => {
+                    setText(e.target.value);
+                    setBad(false);
+                }}
+                onBlur={add}
+                onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === ",") {
+                        e.preventDefault();
+                        add();
+                    }
+                }}
+            />
+            {bad && <small role="alert">{wrong ?? "This does not fit here."}</small>}
+        </>
+    );
+}
+
 function Names({
     label,
     value,
@@ -21,6 +84,8 @@ function Names({
     from,
     hint,
     empty,
+    pattern,
+    wrong,
     onSave
 }: {
     label: string;
@@ -30,6 +95,8 @@ function Names({
     hint?: string;
     /** What counts without any. */
     empty?: string;
+    pattern?: string;
+    wrong?: string;
     onSave: (value: string[]) => void;
 }) {
     return (
@@ -47,15 +114,26 @@ function Names({
                         />
                     </span>
                 ))}
-                <NamePicker
-                    label={`Add to ${label}`}
-                    value=""
-                    text={value.length ? "Add another" : empty || "Add one"}
-                    names={names}
-                    from={from}
-                    without={value}
-                    onSave={(n) => n && onSave([...value, n])}
-                />
+                {from ? (
+                    <NamePicker
+                        label={`Add to ${label}`}
+                        value=""
+                        text={value.length ? "Add another" : empty || "Add one"}
+                        names={names}
+                        from={from}
+                        without={value}
+                        onSave={(n) => n && onSave([...value, n])}
+                    />
+                ) : (
+                    <TypeNames
+                        label={`Add to ${label}`}
+                        empty={value.length ? "Add another" : empty || "Add one"}
+                        value={value}
+                        pattern={pattern}
+                        wrong={wrong}
+                        onAdd={(added) => onSave([...value, ...added])}
+                    />
+                )}
             </div>
             {hint && <small>{hint}</small>}
         </div>
@@ -221,6 +299,8 @@ function Fields({
                         value={(entry[f.key] as string[]) ?? []}
                         names={offered}
                         from={f.from}
+                        pattern={f.pattern}
+                        wrong={f.wrong}
                         onSave={(v) => save(v.length ? v : undefined)}
                     />
                 ) : (

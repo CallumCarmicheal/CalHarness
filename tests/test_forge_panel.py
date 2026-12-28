@@ -60,6 +60,11 @@ CASES = [
         '<negative>fog</negative><seed>4</seed><set>{"replace": {"red fox": "white cat"}, "count": 3, "size": "square", "quality": "Fast"}</set>',
         {},
     ),
+    ("<size>544x868 HR</size>", {}),
+    ("<size>3:2 HR</size><quality>High</quality>", {"hires": ""}),
+    ("<preset>f</preset><size>landscape hr</size>", {}),
+    ("<size>HR</size>", {}),
+    ("", {"hires": "on"}),
 ]
 
 

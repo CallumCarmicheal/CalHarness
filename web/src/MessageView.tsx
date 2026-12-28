@@ -369,6 +369,14 @@ export const MessageView = memo(function MessageView({
             );
         }
 
+        if (part.type === "image" && part.given) {
+            return (
+                <p key={i} className="hint given">
+                    <Icon name="eye" size={14} /> The model got {part.tag ? `#${part.tag}` : "a picture"} here
+                </p>
+            );
+        }
+
         if (part.type !== "text") {
             return null;
         }
@@ -531,7 +539,7 @@ export const MessageView = memo(function MessageView({
                     <Attachments
                         files={message.parts.filter(
                             (p): p is Attachment =>
-                                (p.type === "image" || p.type === "file") &&
+                                ((p.type === "image" && !p.given) || p.type === "file") &&
                                 (!p.named || (p.type === "file" && !!(p.whole || p.size)))
                         )}
                         onFlag={!copy && setWhole ? (file, flags) => setWhole(message.id, file.id!, flags) : undefined}

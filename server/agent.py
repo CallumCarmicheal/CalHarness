@@ -109,6 +109,7 @@ class Run:
         self.thinking_since: float | None = None
         self.apart = False  # What comes next starts a new block, also when it is of the same kind.
         self.left_out = 0  # Old messages that no longer fit.
+        self.has: set[str] = set()  # What plugins made that came with the question, by id.
         self.no_notes = (
             False  # It did not work in this reply, so it is not tried at every step. See `Compactor.inside`.
         )
@@ -729,6 +730,12 @@ class Agent:
             )
 
         settings, chat, path = await self.db.run(read)
+        given = {p["made"]["extra"] for p in run.parts if p.get("given")}
+        for extra in (e for m in path for e in m["extras"] or []):
+            if extra["id"] in given:  # It stands in this reply already.
+                extra["shared"] = False
+            elif extra.get("shared", True) and tags.usable(extra):
+                run.has.add(extra["id"])
         if (chosen := message["model"] or chat["model"]) and self.llm.is_off(chosen):
             raise self.llm.refused(chosen)  # The user picks another one. For a chat that names none, one is found.
         model = await self.right_model(settings, path, message["model"] or chat["model"] or settings["default_model"])
@@ -791,8 +798,16 @@ class Agent:
         run.usage["finish_reason"] = "max_steps"
         return {"status": "done", "error": None}
 
+    async def _give_pictures(self, run: Run) -> None:
+        """What was finished since the last step and the user wants the model to see. At the first step the question brings it."""
+        if run.parts and (new := await self.db.run(store.give_wanted, run.message, run.has)):
+            run.parts += new
+            await self._save_now(run)
+            await self.publish_state(run.chat_id)
+
     async def _turn(self, run: Run, request: Request) -> list[dict[str, str]]:
         await self._set_phase(run, "waiting")
+        await self._give_pictures(run)
         # Tool results can fill the context in the middle of a reply.
         before, run.left_out = run.left_out, await self.fit(request, run.parts)
         if run.left_out > before and request.settings["compact"]:
@@ -965,6 +980,8 @@ class Agent:
         except Exception:
             log.exception("A tool could not say what it wants to ask")
             return None
+        if ask and ask.about:
+            part["about"] = ask.about
         return ask.shown() if ask else None
 
     async def _judged(self, run: Run, request: Request, part: dict[str, Any]) -> bool:

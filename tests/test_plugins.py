@@ -20,7 +20,7 @@ from server.prompt import build_messages
 from .conftest import Served, free_port, path_of
 from .fake_forge import create_forge
 from .fake_mcp import png
-from .tool_helpers import tool_parts, wait_part
+from .tool_helpers import fake_server, tool_parts, wait_part
 
 PROMPT = "```imagegen.positive\na lighthouse at dusk\n```\n\n```imagegen.negative\nfog\n```"
 
@@ -1011,6 +1011,79 @@ def test_pictures_are_in_the_library_and_can_be_deleted(forged, requests):
 
     # Its id is not given to another picture, as the text still says it.
     assert start(forged, message, "a tower", "generate")["tag"] != begun["tag"]
+
+
+def test_a_picture_is_deleted_while_a_reply_is_written(forged, tmp_path):
+    """It is gone at once. Only its file waits, since the reply may still read it."""
+    chat, message = reply_with(forged, "Here")
+    begun = start(forged, message, "a tower")
+    extra = wait_for(forged, chat, message)
+    url = extra["images"][0]
+    forged.call(
+        "POST",
+        f"/api/chats/{chat}/send",
+        {"text": "slow " + "counting " * 40, "attachments": about(message, begun["extra"])},
+    )
+    assert path_of(forged.state(chat))[-1]["status"] == "streaming"
+    forged.call("DELETE", f"/api/messages/{message}/extras/{begun['extra']}/pictures/all")
+    state = forged.state(chat)
+    assert path_of(state)[-1]["status"] == "streaming" and url not in str(path_of(state))
+    assert forged.call("GET", "/api/library")["items"] == []
+    file = tmp_path / "media" / url.removeprefix("/api/media/")
+    assert file.exists() and forged.http.get(url).status_code == 404  # Nobody can open it any more.
+    assert path_of(forged.wait(chat))[-1]["status"] == "done"
+    until(lambda: not file.exists())
+    assert url not in str(path_of(forged.state(chat)))
+
+
+def test_a_picture_that_was_ticked_goes_to_the_model_at_its_next_step(forged, fake_server, requests):
+    chat, message = reply_with(forged, "Here")
+    begun = start(forged, message, "slow tower", "generate")
+    address = f"/api/messages/{message}/extras/{begun['extra']}"
+    forged.call("PATCH", address, {"shared": True})
+
+    # While it is being made, a message goes without it.
+    reply = forged.send(chat, 'call fake__echo {"text": "a"}', wait=False)
+    first = wait_part(forged, chat, reply, "approval")
+    assert "image_url" not in str(requests[-1]["messages"])
+    until(lambda: forged.message(chat, message)["extras"][0]["status"] == "done")
+    extra = forged.message(chat, message)["extras"][0]
+    assert extra["shared"] and extra["wanted"] and not extra.get("attached")
+
+    # The same reply has it once its call is over, behind the result, and only once.
+    forged.call("POST", f"/api/chats/{chat}/approve", {"call_id": first["call_id"], "decision": "always"})
+    reply_parts = path_of(forged.wait(chat))[-1]["parts"]
+    assert [p["type"] for p in reply_parts] == ["tool", "image", "text"]
+    sent = requests[-1]["messages"]
+    assert [m["role"] for m in sent][-3:] == ["assistant", "tool", "user"] and "image_url" in str(sent[-1])
+    assert "not a new message" in str(sent[-1]) and f"#{begun['tag']}" in str(sent[-1])
+    assert forged.message(chat, message)["extras"][0]["attached"]
+    for _ in range(2):
+        assert str(requests[-1]["messages"]).count("'image_url': {") == 1
+        forged.send(chat, "and now?")
+
+    # Deleted, it is gone from that reply as well.
+    forged.call("DELETE", f"{address}/pictures/all")
+    assert extra["images"][0] not in str(path_of(forged.state(chat)))
+    forged.send(chat, "and now?")
+    assert "image_url" not in str(requests[-1]["messages"])
+
+
+def test_a_picture_that_was_ticked_goes_with_the_next_message(forged, requests):
+    """When no reply is being written. One that was stopped is not what was asked for."""
+    chat, message = reply_with(forged, "Here")
+    begun = start(forged, message, "slow tower", "generate")
+    forged.call("PATCH", f"/api/messages/{message}/extras/{begun['extra']}", {"shared": True})
+    until(lambda: forged.message(chat, message)["extras"][0]["status"] == "done")
+    forged.send(chat, "nice?")
+    assert str(requests[-1]["messages"]).count("'image_url': {") == 1
+
+    begun = start(forged, message, "slow tower again", "generate")
+    address = f"/api/messages/{message}/extras/{begun['extra']}"
+    forged.call("PATCH", address, {"shared": True})
+    forged.call("PATCH", address, {"shared": False})
+    until(lambda: forged.message(chat, message)["extras"][1]["status"] == "done")
+    assert not forged.message(chat, message)["extras"][1]["shared"]
 
 
 def test_one_picture_of_a_batch_can_be_deleted(forged):
@@ -2376,3 +2449,63 @@ def test_a_picture_in_the_size_the_model_chose(forged, forge):
     assert part["status"] == "error" and "There are: Draft, Fast, Recommended, High, Ultra" in part["result"]
     part = tool_parts(forged.message(chat, forged.send(chat, call(size="9000x9000"))))[0]
     assert part["status"] == "error" and "not possible" in part["result"] and len(forge.app.state.requests) == n
+
+
+def test_recommended_sizes(forged, forge):
+    """The model is told the sizes of each preset. HR turns on the hires fix with what the preset has for it, also while it is off there."""
+    preset = {
+        "id": "a",
+        "name": "A",
+        "kind": "SDXL",
+        "width": 832,
+        "height": 1216,
+        "hires": False,
+        "hires_scale": 1.5,
+        "denoising": 0.35,
+        "upscaler": "Sharp",
+        "recommended": ["544x868 HR", "3:2", "1288x766"],
+    }
+
+    def save(**more):
+        forged.call(
+            "PATCH", "/api/plugins/forge", {"settings": {"direct": "Generate", "presets": [{**preset, **more}]}}
+        )
+        values = next(p for p in forged.call("GET", "/api/plugins")["plugins"] if p["id"] == "forge")["values"]
+        return values["presets"][0]
+
+    bad = {"settings": {"presets": [{**preset, "recommended": ["as large as it goes"]}]}}
+    forged.call("PATCH", "/api/plugins/forge", bad, expect=400)  # Not a size.
+    assert save()["recommended"] == preset["recommended"]
+    chat = forged.new_chat()
+
+    def make(**args):
+        n = len(forge.app.state.requests)
+        said = json.dumps({"id": "tower", "title": "Tower", **args})
+        part = tool_parts(forged.message(chat, forged.send(chat, f"call plugin_forge__generate_image {said}")))[0]
+        deadline = time.time() + 5
+        while len(forge.app.state.requests) == n and time.time() < deadline:
+            time.sleep(0.03)
+        return part, forge.app.state.requests[-1]
+
+    part, sent = make(positive="a tower", size="544x868 HR")
+    assert (sent["width"], sent["height"], sent["enable_hr"], sent["hr_scale"]) == (544, 872, True, 1.5)
+    assert (sent["denoising_strength"], sent["hr_upscaler"]) == (0.35, "Sharp")
+    assert (
+        "Its size is 544 × 872" in part["result"]
+        and "before the hires fix" in part["result"]
+        and "<size>544x868 HR</size>" in part["data"]["show"]["text"]
+    )
+    # The same picture with a change keeps it, since it is one of the recommended sizes.
+    deadline = time.time() + 5
+    while time.time() < deadline and forged.call("GET", f"/api/chats/{chat}/made")["items"][0]["status"] != "done":
+        time.sleep(0.05)
+    part, sent = make(**{"from": "latest"}, add="at night")
+    assert (sent["width"], sent["height"], sent.get("enable_hr")) == (544, 872, True), part["result"]
+    part, sent = make(positive="a mill", size="3:2")
+    assert (sent["width"], sent["height"], "enable_hr" in sent) == (1216, 832, False)
+    part, sent = make(positive="a mill", size="HR")
+    assert (sent["width"], sent["height"], sent["enable_hr"]) == (832, 1216, True)
+    part, sent = make(positive="a barn", sets=[{"size": "portrait"}, {"size": "544x868 HR"}])
+    assert part["result"].count("before the hires fix") == 1
+    told = json.dumps(forged.call("GET", f"/api/chats/{chat}/context"), ensure_ascii=False)
+    assert "- A: 544x868 HR, 3:2, 1288x766" in told
