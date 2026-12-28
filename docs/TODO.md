@@ -309,9 +309,14 @@ For Forge: the title, the prompt, what is kept out, and the ideas as a list. For
 
 ### 8r. Previews of shared links in other programs (asked for on 27 Dec 2026)
 Discord and others show a card for a link: title, a line of text and a picture. They read it from the page itself (`og:title`, `og:description`, `og:image`), with a server of theirs. That works since links can be opened to the internet for a while (27 Dec 2026).
-- [ ] On that listener `/s/{token}` gets these lines from the server, for the page itself is filled in by its script. The title, the first words, and a picture if there is one.
-- [ ] A link with a password or for signed-in users says only "A shared chat". One that is over says nothing about what it was.
-- [ ] A switch at the link, since the program that shows the card keeps a copy of it.
+- [ ] `/s/{token}` gets these lines from the server, for the page itself is filled in by its script: the title, a **preview text** (the first words of what is shared), and a picture if there is one. Only from what the link shows: hidden thoughts, tool calls and messages stay out.
+- [ ] **Only for a link that anyone can open** (the user, 28 Dec 2026). With a password, for signed-in users only, or encrypted, the preview would get around that. Then there is no title, text or picture of it, only "A shared chat" or "A shared file", the same for all of them. The server decides this each time it is asked, so a password that is set later counts at once.
+- [ ] A link that is over, taken back or made up gives the same answer as any other that is not there, and says nothing about what it was.
+- [ ] **A switch for each link** in the share dialog, "Show a preview in other programs" (the user, 28 Dec 2026): not everyone wants other sites to read the details and keep a copy in an embed. When it is off, the page says only "A shared chat", as with a password. It is greyed out, with the reason, where the link has a password or needs signing in.
+- [ ] The dialog shows what the preview will look like, and says that other programs keep a copy: switching it off, or taking the link back, does not remove what they have already.
+- [ ] To decide with the user: whether the switch is on or off for a new link.
+- [ ] Fetching a preview is no visit: it does not count in the numbers of the link and rings no bell, where the program says what it is.
+- [ ] Tests, each as a stranger without a cookie: a public link, one with a password, one for signed-in users, an encrypted one, one that is over, and one with the switch off. In all but the first, nothing of the chat is anywhere in the answer, also not in the address of a picture.
 
 ### 8v. The marks at the side, in shared chats too (asked for on 27 Dec 2026 as "the sidebar chips")
 - [ ] The strip of small marks at the edge of a chat (`JumpMarks.tsx`), with its list to jump to a message, on the page of a shared link and in the HTML file. Also for each sub-agent that is shared along.
