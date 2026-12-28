@@ -255,7 +255,7 @@ def test_a_forge_prompt_without_the_model(page, client, forged, requests):  # no
     before = len(requests)
     box = page.get_by_label("Message", exact=True)
     box.fill("/forge")
-    expect(page.locator("#slash-list [role=option]")).to_have_count(3)  # Also the one that starts at once.
+    expect(page.locator("#slash-list [role=option]")).to_have_count(4)  # Also the one that starts at once.
     page.screenshot(path=SHOTS / "forge-commands.png")
     box.fill("/forge:gen a lighthouse at dusk, waves")
     page.keyboard.press("Enter")  # In a new chat.
