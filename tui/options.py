@@ -76,6 +76,7 @@ KEYS: dict[str, tuple[list[str], str]] = {
     "changes": (["ctrl+x d"], "Changed files"),
     "library": (["ctrl+x k"], "Library"),
     "made": (["ctrl+x v"], "Generated images"),
+    "cards": (["ctrl+x f"], "Cards of plugins, such as Forge's"),
     "menu": (["shift+f10", "ctrl+x x"], "Menu of what is chosen, as with the right button"),
     "pictures": (["ctrl+x i"], "Pictures of this chat, large"),
     "context": (["ctrl+x c"], "What the model sees"),

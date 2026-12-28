@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import time
 
 import pytest
 from textual import events
@@ -544,3 +545,20 @@ def test_keys_of_the_user_win(home):  # noqa: F811
     (home / "tui.toml").write_text('[keys]\npalette = ["ctrl+x p"]\n', "utf-8")
     o = Options()
     assert o.keys["palette"] == ["ctrl+x p"] and o.keys["plan"] == [] and o.keys["files"] == ["ctrl+x a"]
+
+
+def test_files_are_looked_up_once_however_fast_one_types(client, monkeypatch, tmp_path):
+    """A second letter while the first was looked up once began the search again without end."""
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work" / "notes.txt").write_text("x")
+    monkeypatch.chdir(tmp_path / "work")
+    asked = []
+
+    async def story(s: Screen):
+        look = s.app.finder._below
+        s.app.finder._below = lambda place: (asked.append(place), time.sleep(0.4), look(place))[-1]
+        await s.press("@", "n", "o", "t")
+        await s.shows("notes.txt")
+        assert asked == [""]
+
+    play(client, story)

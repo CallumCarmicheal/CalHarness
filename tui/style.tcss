@@ -29,6 +29,13 @@ VerticalScroll.page-body { padding: 0 1; }
 .page-hint { height: auto; max-height: 4; padding: 0 1; color: $muted; margin: 1 0 0 0; }
 .page-search { margin: 0 1 1 1; border: none; background: $raised; padding: 0 1; height: 1; }
 
+/* Cards of plugins */
+.card-row { height: auto; padding: 0 1; margin: 0; }
+.card-row.chosen { background: $hover; }
+.card-now { height: auto; padding: 0 1; margin: 1 0; }
+.card-row.leads { margin: 1 0 0 0; }
+Card .page-body .gallery { margin: 1 0; }
+
 /* The menu of the right button */
 Menu { align: left top; background: transparent; }
 #menu { min-width: 0; max-width: 100%; max-height: 100%; background: $side; border: round $line; padding: 0 1; }

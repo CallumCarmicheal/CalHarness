@@ -251,9 +251,9 @@ class Menu(Window):
 class Line(Window):
     """Asks for one line."""
 
-    def __init__(self, title: str, text: str = "", placeholder: str = "", secret: bool = False, note: str = ""):
+    def __init__(self, title: str, text: str = "", placeholder: str = "", secret: bool = False, note: str = "", check: Callable[[str], str] | None = None, empty: bool = False):
         super().__init__()
-        self.heading, self.text, self.placeholder, self.secret, self.note = title, text, placeholder, secret, note
+        self.heading, self.text, self.placeholder, self.secret, self.note, self.check, self.empty = title, text, placeholder, secret, note, check, empty
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="window"):
@@ -261,13 +261,18 @@ class Line(Window):
             if self.note:
                 yield Label(Content(clean(self.note)), classes="problem")
             yield Input(self.text, placeholder=self.placeholder, password=self.secret)
+            yield Label("", classes="problem", id="line-problem")
             yield Label("Enter to go on, Esc to leave", classes="hint")
 
     def on_mount(self) -> None:
+        self.query_one("#line-problem").display = False
         self.query_one(Input).focus()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        if event.value.strip():
+        if problem := self.check(event.value) if self.check else "":
+            self.query_one("#line-problem", Label).update(Content(problem))
+            self.query_one("#line-problem").display = True
+        elif event.value.strip() or self.empty:
             self.dismiss(event.value if self.secret else event.value.strip())
 
 

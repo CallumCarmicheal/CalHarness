@@ -1233,7 +1233,7 @@ class Paging(Acting):
     @on(Picture.Opened)
     def _picture(self: Any, event: Picture.Opened) -> None:
         event.stop()
-        if isinstance(self.page, Made):
+        if self.page and hasattr(self.page, "pick"):
             self.page.pick(event.shown)
         self.show_pictures(event.shown)
 
@@ -1241,7 +1241,7 @@ class Paging(Acting):
     def _picture_menu(self: Any, event: Picture.Menu) -> None:
         event.stop()
         shown = event.shown
-        if isinstance(self.page, Made):
+        if self.page and hasattr(self.page, "pick"):
             self.page.pick(shown)
             return self.page_menu(event.at)
         if self.page or not shown.message:

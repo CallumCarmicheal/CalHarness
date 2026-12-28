@@ -141,14 +141,16 @@ class Finder:
         found = self.kept.get(self.place(word))
         return bool(found) and time.monotonic() - found[0] < 10
 
-    async def load(self, word: str) -> None:
+    async def load(self, word: str) -> bool:
+        """False when it is being looked up already. Who asked first shows what comes."""
         place = self.place(word)
         if place in self.loading:
-            return
+            return False
         self.loading.add(place)
         try:
             files = await asyncio.to_thread(self._folder if place else self._below, place)
             self.kept[place] = (time.monotonic(), files)
+            return True
         finally:
             self.loading.discard(place)
 

@@ -90,6 +90,8 @@ def play(client, story, size=(120, 36), signed_in=True, **given) -> None:
     client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
 
     async def go() -> None:
+        if hasattr(asyncio, "eager_task_factory"):  # As Textual does it in a real terminal, but not in a test.
+            asyncio.get_running_loop().set_task_factory(asyncio.eager_task_factory)
         connection = Connection(client.base)
         if signed_in:
             await connection.sign_in(MAIL, PASSWORD)

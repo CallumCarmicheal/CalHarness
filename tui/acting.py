@@ -213,6 +213,7 @@ class Acting(App[int]):
             *([Command("redo-files", "", f"Do the changes to {counted(len(undone), 'file')} again…", lambda: self.undo_files(m, True), keys="Y", off=busy)] if undone else []),
             *([Command("diff", "", "What changed in the files", lambda: self.show_diffs([m]), keys="D")] if any((p.get("data") or {}).get("diff") for p in m["parts"]) else []),
             *([Command("pictures", "", "Pictures, large", lambda: self.show_pictures(message=m["id"]), keys="I")] if of_message(m) else []),
+            *([Command("card", "", "Card of a plugin…" if len(cards) > 1 else f"Card: {cards[0].title}", None if len(cards) > 1 else cards[0].run, keys="K", list=(lambda: cards) if len(cards) > 1 else None)] if (cards := self.card_commands(m["id"])) else []),
             *([Command("files", "", "Attached files…", list=lambda: self.sent_files(m), keys="A")] if any(p.get("type") == "file" for p in m["parts"]) else []),
             *([Command("notes", "", "Read the notes made here", lambda: self.read_notes(m), keys="N"), Command("edit-notes", "", "Edit the notes made here", lambda: self.edit_notes(m), off=busy or ("Newer notes are used in place of these" if m.get("old_notes") else "")),
                Command("drop-notes", "", "Remove these notes" if m.get("old_notes") else "Send the messages again in place of the notes", lambda: self.run_worker(self.drop_notes(m)), off=busy)] if m.get("compact") else []),
@@ -396,8 +397,8 @@ class Acting(App[int]):
 
     @work(group="finder")
     async def _find(self: Any, word: str) -> None:
-        await self.finder.load(word)
-        self.main.query_one(Box).refresh_items()
+        if await self.finder.load(word):
+            self.main.query_one(Box).refresh_items()
 
     def completions(self: Any, line: str, after: str) -> tuple[int, list[Command]]:
         """What fits to a # or an @ before the cursor, and where it begins. The text of a command is what is put there."""
@@ -809,6 +810,9 @@ class Acting(App[int]):
                 box.insert(f"#{what[1].tag} ")
 
         self.push_screen(Viewer(all, at), end)
+
+    def viewer_of(self: Any, all: list[Shown]) -> Viewer:
+        return Viewer(all, 0)
 
     def with_picture(self: Any, what: str, shown: Shown) -> None:
         if what == "o":

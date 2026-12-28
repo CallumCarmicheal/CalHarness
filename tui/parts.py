@@ -13,11 +13,13 @@ from textual.content import Content
 from textual.highlight import HighlightTheme, highlight
 from textual.geometry import Offset
 from textual.message import Message as Event
+from textual.style import Style
 from textual.widget import Widget
 from textual.widgets import Markdown, Static
 from textual.widgets.markdown import MarkdownFence
 
 from .chat import Message, brief, clean, duration, one_line, tokens
+from .fences import with_cards
 from .pictures import Gallery, Shown, of_extras, of_part
 
 UNICODE = {"run": "●", "done": "✓", "bad": "✗", "ask": "?", "wait": "○", "think": "✻", "file": "▤", "picture": "▣", "folder": "▸", "made": "✦", "block": "▦", "note": "↳", "next": "↪", "me": "›", "sep": "·", "busy": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"}
@@ -208,10 +210,16 @@ class MessageView(Vertical):
                 out.append(("step" if kind in ("reasoning", "tool") else "line", part))
         return out
 
+    def prose(self, part: dict[str, Any]) -> str:
+        text = self.app.named(part["text"])  # type: ignore[attr-defined]
+        if not (cards := self.app.cards_of(self.message)):  # type: ignore[attr-defined]
+            return text
+        return with_cards(text, next(n for n, p in enumerate(self.message["parts"]) if p is part), cards, self.app.signs["block"])  # type: ignore[attr-defined]
+
     def _make(self, kind: str, part: dict[str, Any], live: bool) -> Widget:
         options = self.app.options  # type: ignore[attr-defined]
         if kind == "prose":
-            return Prose(self.app.named(part["text"]))  # type: ignore[attr-defined]
+            return Prose(self.prose(part))
         if kind == "step":
             usual = options["thoughts" if part["type"] == "reasoning" else "tools"] == "open"
             return Step(part, live, usual if self.open is None else self.open)
@@ -246,7 +254,7 @@ class MessageView(Vertical):
             if at < len(self.pieces) and self.pieces[at][0] == kind:
                 widget = self.pieces[at][1]
                 if isinstance(widget, Prose):
-                    await widget.show(self.app.named(part["text"]))  # type: ignore[attr-defined]
+                    await widget.show(self.prose(part))
                 elif isinstance(widget, Step):
                     widget.show(part, live)
                 elif kind != "none":
@@ -301,6 +309,10 @@ class MessageView(Vertical):
 
     def draw_foot(self) -> None:
         signs, m, out = self.app.signs, self.message, []  # type: ignore[attr-defined]
+        for n, card in enumerate(self.app.cards_of(m)):  # type: ignore[attr-defined]
+            if m["parts"][card["part"]].get("type") == "tool":  # Those of a text stand in it.
+                panel = card["panel"] or {"title": "This card", "about": card.get("error", "")}
+                out.append(Content.assemble((f"{signs['block']} {one_line(panel['title'], 80)}", "$accent underline"), (f"  {one_line(panel.get('problem') or panel.get('about') or '', 160)}", "$muted")).stylize(Style.from_meta({"@click": f"app.open_card('{m['id']}', {n})"})))
         for extra in m.get("extras") or []:
             if self.app.pictures.on and extra["images"] and extra["status"] != "running" and not extra.get("note"):  # type: ignore[attr-defined]
                 continue  # They are there themselves, with their names.

@@ -29,12 +29,12 @@ from .asking import AskCard
 from .box import Box, Offers
 from .chat import Chat, clean, duration, one_line, plan_of, text_of, tokens, versions_of
 from .acting import counted
+from .cards import Carding
 from .client import ROOT, Client, Failed
 from .commands import Command
 from .named import hide
 from .options import KEYS, Options, folder
-from .parts import ASCII, UNICODE, Log
-from .pages import Paging
+from .parts import ASCII, Log, MessageView, UNICODE
 from .pictures import Pictures
 from .themes import colours, from_account, theme_for
 from .windows import Choices, Choose, Line, Look, Palette, SignIn, Write
@@ -45,7 +45,7 @@ PHASES = {"waiting": "Waiting for the model", "thinking": "Thinking", "writing":
 STOPPED = {"user": "you paused it", "stopped": "a reply was stopped", "error": "a reply failed", "restart": "CalHarness was restarted", "made": "pictures are being made"}
 
 
-class Terminal(Paging):
+class Terminal(Carding):
     CSS_PATH = "style.tcss"
     TITLE = "CalHarness"
     ENABLE_COMMAND_PALETTE = False
@@ -86,6 +86,7 @@ class Terminal(Paging):
         self.pictures = Pictures(self)
         self._begin_work()
         self._begin_pages()
+        self._begin_cards()
         self.register_theme(theme_for(self.look))  # The stylesheet needs its names from the start.
         self.theme = "calharness"
 
@@ -248,6 +249,8 @@ class Terminal(Paging):
         self.trouble, self.live = "", True
         with contextlib.suppress(Failed):
             self.plugins = (await self.client.call("GET", "/plugins"))["plugins"]
+            self.dirty |= {m["id"] for m in self.chat.path}  # Their cards are known only now.
+            self.redraw.set()
         self.workspace_id = self.workspace_id if any(w["id"] == self.workspace_id for w in self.workspaces) else next((w["id"] for w in self.workspaces if not w["locked"]), "")
         self.dress()
         if self.last and (newest := max((c for c in self.chats if not c.get("parent_id")), key=lambda c: c["updated_at"], default=None)):
@@ -713,7 +716,7 @@ class Terminal(Paging):
         done: dict[str, Callable[[], Any]] = {
             "palette": lambda: self.palette(), "commands": lambda: self.palette(">"), "find_chat": lambda: self.palette("@"), "quit": lambda: self.exit(0), "new": lambda: self.open_new(),
             "chats": self.toggle_side, "next_chat": lambda: self.beside(1), "previous_chat": lambda: self.beside(-1), "retry": lambda: self.run_command("regenerate"), "model": lambda: self.run_command("model"),
-            "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look, "message": self.choose, "files": self.change_files, "pictures": self.show_pictures, "library": self.open_library, "made": self.open_made, "menu": self.open_menu,
+            "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look, "message": self.choose, "files": self.change_files, "pictures": self.show_pictures, "library": self.open_library, "made": self.open_made, "cards": self.open_cards, "menu": self.open_menu,
             "paste_picture": self.paste_picture, "plan": self.fold_around, "changes": self.changed_files, "context": lambda: self.run_command("context"),
             "page_up": lambda: log.page(-1), "page_down": lambda: log.page(1), "top": lambda: (log.release_anchor(), log.scroll_home(animate=False)), "bottom": lambda: (log.scroll_end(animate=False), log.anchor()),
             "stop": self.stop,
@@ -772,6 +775,9 @@ class Terminal(Paging):
         """Nothing from a reply opens before the user saw where it leads."""
         event.stop()
         href = clean(event.href)
+        if href.startswith("card:"):
+            view = next((a for a in event.markdown.ancestors if isinstance(a, MessageView)), None)
+            return self.card_link(view.message["id"], href) if view else None
         if href.startswith("/"):
             href = self.client.address + href
         if not href.startswith(("http://", "https://", "mailto:")):
@@ -845,13 +851,13 @@ class Terminal(Paging):
             self.send(event.text)
 
     @work
-    async def send(self, text: str, command: dict[str, str] | None = None, files: bool = True) -> None:
+    async def send(self, text: str, command: dict[str, str] | None = None, files: bool = True, context: str = "") -> None:
         """The text and its files leave the box only when the server has them."""
         try:
             box, given, was = self.main.query_one(Box), list(self.files), self.chat_id
             along = await self.gather(text) if files else []
             id = (was or await self.begin()) if along is not None else None
-            answer = id and await self.ask("POST", f"/chats/{id}/send", {"text": hide(text, self.library), "attachments": along, "queue": True, **({"command": command} if command else {})})
+            answer = id and await self.ask("POST", f"/chats/{id}/send", {"text": hide(text, self.library), "attachments": along, "queue": True, **({"command": command} if command else {}), **({"context": context} if context else {})})
             if not answer:
                 if command and not box.text:
                     box.put(text)
@@ -987,6 +993,7 @@ class Terminal(Paging):
             Command("chat-list", group, "Show or hide the list of chats", self.toggle_side, keys=o.key("chats"), words="sidebar", quiet=True, slash=["chats"]),
             Command("editor", group, "Write in your own editor", self.edit_outside, keys=o.key("editor"), words="vim nano code", quiet=True, slash=["editor"]),
             *([Command("library", group, "Library", self.open_library, keys=o.key("library"), words="files folders texts knowledge base documents deleted", slash=["library"]), Command("made", group, "Generated images", self.open_made, keys=o.key("made"), words="pictures made plugins forge photos", slash=["generated", "made"])] if self.workspace_id else []),
+            *([Command("cards", group, "Cards of plugins", self.open_cards, keys=o.key("cards"), words="forge image generate prompt form panel", slash=["card", "cards"])] if self.card_labels and self.chat_id else []),
             Command("browser", group, "Open in the browser", self.browse, keys=o.key("browser"), words="web page pictures", slash=["browser", "web"]),
             Command("help", group, "All commands", lambda: self.palette(">"), keys=o.key("commands"), quiet=True, slash=["help", "commands"]),
             Command("sign-out", group, "Sign out", self.sign_out, hint=one_line(self.me.get("name") or "", 40), words="log out", quiet=True, slash=["logout"]),
@@ -1199,6 +1206,11 @@ class Terminal(Paging):
             return self.tell(error, bad=True)
         self.pictures.forget()
         self.exit(0)
+
+    async def _shutdown(self) -> None:
+        """What still runs beside is stopped first. It would ask a closed connection or draw on a screen that is gone, and leave its error in the terminal."""
+        self.workers.cancel_all()
+        await super()._shutdown()
 
     async def on_unmount(self) -> None:
         self.pictures.forget()
