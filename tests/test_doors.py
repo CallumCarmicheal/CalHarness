@@ -156,6 +156,27 @@ def test_the_pages_that_open_at_the_start(door, browser, tmp_path):  # noqa: F81
         context.close()
 
 
+def test_only_the_user_allows_the_auto_login(door, capsys):
+    start, seen = door
+    port, owner = start(auto_login="sam@example.com")
+    accounts = seen["app"].state.api.users
+    sam = owner.call("POST", "/api/users", {"name": "Sam", "email": "sam@example.com", "password": PASSWORD})["id"]
+    cookie = ask(port, "POST", "/api/session/ticket", body={"ticket": accounts.new_ticket()}).headers["set-cookie"].split(";")[0]
+    assert ask(port, Cookie=cookie).json()["user"]["auto_login"] is True
+    before = accounts.new_ticket()
+    assert ask(port, "PATCH", f"/api/users/{sam}", body={"auto_login": False}, Cookie=cookie).status_code == 200
+    assert ask(port, Cookie=cookie).json()["user"]["auto_login"] is False
+    # Also not with a ticket from before, and whoever wrote the .env file cannot switch it on again.
+    assert ask(port, "POST", "/api/session/ticket", body={"ticket": before}).status_code == 403
+    assert ask(port, "POST", "/api/session/ticket", body={"ticket": accounts.new_ticket()}).status_code == 403
+    with pytest.raises(Exception, match="403|Only this user"):
+        owner.call("PATCH", f"/api/users/{sam}", {"auto_login": True})
+    owner.call("PATCH", f"/api/users/{sam}", {"name": "Samuel"})
+    assert accounts.auto_user() is None and accounts.auto_named()["id"] == sam
+    assert "auto_login" not in next(u for u in owner.call("GET", "/api/users")["users"] if u["id"] == sam)
+    assert ask(port, "POST", "/api/session", body={"login": "sam@example.com", "password": PASSWORD}).status_code == 200
+
+
 def test_copying_without_https(browser, client):  # noqa: F811
     """At an address of the network browsers give no clipboard. The page falls back to the old way."""
     context = browser.new_context()

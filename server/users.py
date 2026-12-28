@@ -586,15 +586,18 @@ class Users:
         return len(self.rows) == 1 and not self.rows[FIRST]["password"]
 
     def auto_user(self) -> dict[str, Any] | None:
+        """Whom the start may sign in: not without a password, not when switched off, and not when they do not allow it."""
+        row = self.auto_named()
+        return row if row and row["password"] and not row["off"] and row["auto_login"] else None
+
+    def auto_named(self) -> dict[str, Any] | None:
         if self.auto is None:
             return None
         if self.auto_id.isdecimal() and len(self.auto_id) < 6:
-            row = next(iter([*self.rows.values()][max(int(self.auto_id), 1) - 1:]), None)  # They are in the order they were added. 0 is the first one too.
-        elif self.auto_id:
-            row = self.rows.get(self.auto_id)
-        else:
-            row = self._called(self.auto) if self.auto else self.rows[FIRST]
-        return row if row and row["password"] and not row["off"] else None
+            return next(iter([*self.rows.values()][max(int(self.auto_id), 1) - 1:]), None)  # They are in the order they were added. 0 is the first one too.
+        if self.auto_id:
+            return self.rows.get(self.auto_id)
+        return self._called(self.auto) if self.auto else self.rows[FIRST]
 
     def _called(self, login: str) -> dict[str, Any] | None:
         """By the email, or else the name."""
@@ -706,7 +709,7 @@ class Users:
     async def me(self, request: Request) -> Response:
         who = current()
         # Who uses this computer is nobody's business before they signed in.
-        return JSONResponse({"user": self._whole(self.rows[who.id]) if who else None, "looking": {"by": who.looking, "until": self.looks[who.key]["until"]} if who and who.looking else None, "setup": self.unclaimed, "new": await self.new_here(), "register": not self.unclaimed and await self.db.run(lambda c: store.get_settings(c)["registration"] is True), "waiting": self._waiting(request)})
+        return JSONResponse({"user": {**self._whole(self.rows[who.id]), "auto_login": bool(self.rows[who.id]["auto_login"])} if who else None, "looking": {"by": who.looking, "until": self.looks[who.key]["until"]} if who and who.looking else None, "setup": self.unclaimed, "new": await self.new_here(), "register": not self.unclaimed and await self.db.run(lambda c: store.get_settings(c)["registration"] is True), "waiting": self._waiting(request)})
 
     async def setup(self, request: Request) -> Response:
         """The first account. The code shows that it is made by whoever runs CalHarness."""
@@ -861,6 +864,8 @@ class Users:
             raise Forbidden("Only the person who runs CalHarness can allow this.")
         if body.keys() & {"admin", "off"} and not who.admin:
             raise Forbidden("Only an administrator can do this.")
+        if "auto_login" in body and id != who.id:
+            raise Forbidden("Only this user can change that, signed in as themself.")
         if body.get("off") is True and id == who.id:
             raise Invalid("You cannot switch off yourself")
         fields: dict[str, Any] = {}
@@ -868,7 +873,7 @@ class Users:
             if id == who.id:
                 await self._verify(f"user {id}", body.get("current"), row["password"])
             fields["password"] = await asyncio.to_thread(hashed, body["password"], ACCOUNT)
-        for key in ("computer", "admin", "off"):
+        for key in ("computer", "admin", "off", "auto_login"):
             if key in body:
                 fields[key] = int(body[key] is True)
 

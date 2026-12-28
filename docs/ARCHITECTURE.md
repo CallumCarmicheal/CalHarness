@@ -551,6 +551,7 @@ the whole window, below a bar with the chat's name, a way back and a button that
   also in a CalHarness from before, whose user had no password. No account can be without a password.
 - **Signed in at the start** (`CALHARNESS_AUTO_LOGIN`, off by default, and `CALHARNESS_AUTO_LOGIN_USER_ID`, or else `CALHARNESS_AUTO_LOGIN_USER`): the browser that CalHarness opens gets `#ticket=…`, a random secret of 256 bits. The page takes it out of the address and trades it for an ordinary session
   (`POST /api/session/ticket`). It works once and for 30 seconds, only its hash is kept, and only in memory. Ctrl+R opens no browser, so it makes none.
+  Each user can forbid it for themself (`users.auto_login`, migration 053, "Allow auto-login" under "Your account"). Nobody else can change that, also no administrator, and the `.env` file cannot get around it.
 - **The welcome** (`Setup.tsx`): shown when nothing was set and no chat exists (`Users.new_here`), so never to someone who used CalHarness before. It makes the
   first user, checks LM Studio, and lets one pick a look. `POST /api/setup` works only once.
 - **Administrators**: any user can be one (`users.admin`), and at least one that is not switched off is always left. The first user (`FIRST`) is only special in that they cannot be removed. The page is `web/src/AdminPage.tsx`, with `GET /api/admin` for all of it.
@@ -728,7 +729,7 @@ again only when the chat is compacted, moves to another place, or the user asks 
   the same for as long as the chat lives. A copy of a chat keeps `created_at` for that reason. Unknown names stay as they were written.
 
 ## Settings before the start, and releases
-- `.env` in the main folder: `CALHARNESS_PORT` and `CALHARNESS_DATA`. What the start itself sets counts more. `CALHARNESS_ENV` names another file, which then counts in place of this one, and paths in it start in its folder (`place`), also `data`. `.env.example` is the version for others. The start prints which file, data folder and database it goes by and where each setting comes from (`about_start`), and names other databases beside a data folder that has none.
+- `.env` in the main folder: `CALHARNESS_PORT` and `CALHARNESS_DATA`. What the start itself sets counts more. `CALHARNESS_ENV` names another file, which then counts in place of this one, and paths in it start in its folder (`place`), also `data`. `.env.example` is the version for others, with each setting once. `CALHARNESS_HOST`, which sets both `CALHARNESS_HTTP_HOST` and `CALHARNESS_HTTPS_HOST`, still counts but is not in it any more. The start prints which file, data folder and database it goes by and where each setting comes from (`about_start`), and names other databases beside a data folder that has none.
 - `publish.bat` builds the page and runs `scripts/publish.py`, which packs a fixed list of files into `release/CalHarness-<version>-<commit>.zip`, with its files at
   the top and no folder around them. The version is in `web/package.json`. `-changed` at the end means that files were not committed. The release carries
   `server/release.json`, which the About section shows. Without it `server/version.py` asks git, once at the start. It stops if it finds the builder's name in a path, their mail address, or data. **A new folder that the app needs must be added to its list.**

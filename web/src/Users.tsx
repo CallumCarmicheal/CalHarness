@@ -11,7 +11,7 @@ import type { Level, Person, Workspace } from "./types";
 import { Dialog, Field, Group, IconButton, Switch } from "./ui";
 
 /** Whose page this is. */
-export type Me = Person & { waiting: Waiting[]; /** An administrator looks at CalHarness as this user, until then. */ looking: { by: string; until: number } | null };
+export type Me = Person & { /** CALHARNESS_AUTO_LOGIN may sign this user in. */ auto_login?: boolean; waiting: Waiting[]; /** An administrator looks at CalHarness as this user, until then. */ looking: { by: string; until: number } | null };
 export type Look = { by: string; started_at: number; ended_at: number | null };
 /** Someone else who stays signed in with this browser, by their own wish. */
 export type Waiting = { id: string; name: string; login: string };
@@ -367,6 +367,7 @@ export function AccountGroup({ onAdmin }: { onAdmin: () => void }) {
         <button type="button" onClick={() => setPassword(true)}>Change password</button>
       </div>
       <SignedIn onError={setError} />
+      <Switch label="Allow auto-login" hint="CALHARNESS_AUTO_LOGIN in the .env file can sign you in when CalHarness starts. Without this it always asks for your password. Only you can change it." checked={me.auto_login !== false} disabled={!!me.looking} onChange={(auto_login) => now({ auto_login })} />
       {me.admin && <section className="to-admin"><p><b>Other users</b><small>Who uses CalHarness, what they may do and how much they store.</small></p><button type="button" onClick={onAdmin}><Icon name="shield" size={14} />Open the admin center</button></section>}
       <p className="hint">Users keep the chats of several people on this computer apart. It is no protection against someone who can open the files of this Windows account.</p>
       {password && <PasswordDialog title="Your password" has={me.has_password} keep about="You are asked for it when you sign in." save={(current, word) => save({ current, password: word || null })} onClose={() => setPassword(false)} />}

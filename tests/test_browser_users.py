@@ -279,6 +279,11 @@ def test_switching_without_a_password(page, client):
     here = page.get_by_role("region", name="Where you are signed in")
     expect(here.get_by_role("listitem").filter(has_text="this one")).to_have_count(1)
     here.get_by_text("Stay signed in when I switch user").click()
+    allow = page.get_by_role("switch", name="Allow auto-login")
+    expect(allow).to_be_checked()
+    with page.expect_response(lambda r: "/api/users/" in r.url and r.request.method == "PATCH"):
+        page.get_by_text("Allow auto-login", exact=True).click()
+    expect(allow).not_to_be_checked()
     here.scroll_into_view_if_needed()
     page.wait_for_timeout(200)
     page.screenshot(path=SHOTS / "users-sessions.png")

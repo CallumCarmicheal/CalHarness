@@ -2158,6 +2158,8 @@ class Server(uvicorn.Server):
             if row and self.open_url:
                 self.open_url = f"{self.url}/#ticket={self.users.new_ticket()}"
                 print(f"The page that opens now is signed in as {row['name']} (CALHARNESS_AUTO_LOGIN).", flush=True)
+            elif not row and (named := self.users.auto_named()) and not named["auto_login"]:
+                print(f"{named['name']} does not allow the auto-login (Settings, Your account), so the page asks for the password.", flush=True)
             elif not row:
                 print(f"CALHARNESS_AUTO_LOGIN_USER{'_ID' if self.users.auto_id else ''} is {self.users.auto_id or self.users.auto!r}, and there is nobody like that who can sign in, so the page asks.", flush=True)
         if self.open_url:
