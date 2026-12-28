@@ -1,4 +1,7 @@
-"""Images that tools return, kept as files named after their content so messages stay small."""
+"""Images that tools return, kept as files named after their content so messages stay small.
+
+`<hash>.png` can have been made smaller: then there is `<hash>.png.jpg` in its place, see compress.py. Its name and address stay the same everywhere, so
+nobody but this file may look for a picture by its name in the folder: `find` does."""
 
 from __future__ import annotations
 
@@ -28,6 +31,25 @@ def sniff(data: bytes) -> str | None:
     return next((kind for start, kind in starts.items() if data.startswith(start)), None)
 
 
+def smaller(path: Path) -> Path:
+    return path.with_name(path.name + ".jpg")
+
+
+def is_smaller(path: Path) -> bool:
+    """Whether this is a PNG that was made a JPG."""
+    return path.name.endswith(".png.jpg")
+
+
+def name_in(path: Path) -> str:
+    """The name under which the app knows this file."""
+    return path.name.removesuffix(".jpg") if is_smaller(path) else path.name
+
+
+def saved_as(name: str, path: Path) -> str:
+    """A name for a download that fits what is in the file."""
+    return f"{name[:-4]}.jpg" if is_smaller(path) and name.lower().endswith(".png") else name
+
+
 def name_of(data: bytes, kind: str) -> str:
     return f"{hashlib.sha256(data).hexdigest()[:32]}{EXTENSIONS[kind]}"
 
@@ -39,8 +61,8 @@ def save(folder: Path, data: bytes, kind: str) -> str | None:
         return None
     path = folder / name_of(data, kind.split(";")[0].strip().lower())
     with LOCK:
-        if path.exists():
-            os.utime(path)  # In use again, so it is not the moment to delete it.
+        if there := next((p for p in (smaller(path), path) if p.exists()), None):
+            os.utime(there)  # In use again, so it is not the moment to delete it.
         else:
             folder.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
@@ -49,7 +71,31 @@ def save(folder: Path, data: bytes, kind: str) -> str | None:
 
 def find(folder: Path, name: str) -> tuple[Path, str] | None:
     path = folder / name
-    return (path, TYPES[path.suffix]) if NAME.fullmatch(name) and path.suffix in TYPES and path.is_file() else None
+    if not NAME.fullmatch(name) or path.suffix not in TYPES:
+        return None
+    return next(((p, TYPES[p.suffix]) for p in ([smaller(path), path] if path.suffix == ".png" else [path]) if p.is_file()), None)
+
+
+def compressed(folder: Path) -> set[str]:
+    return {name_in(p) for p in folder.glob("*.png.jpg")}
+
+
+def drop_png(folder: Path, name: str) -> None:
+    """Of a picture that has its JPG. One that is just being read stays until the next time."""
+    with LOCK:
+        if smaller(folder / name).is_file():
+            try:
+                (folder / name).unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def settle(folder: Path) -> None:
+    """What was left when the app closed in the middle of it."""
+    for path in folder.glob("*.png.jpg") if folder.is_dir() else []:
+        drop_png(folder, name_in(path))
+    for path in folder.glob("*.half") if folder.is_dir() else []:
+        path.unlink(missing_ok=True)
 
 
 def names_in_use(c: sqlite3.Connection) -> set[str]:
@@ -82,14 +128,15 @@ def names_of_chat(c: sqlite3.Connection, chat_id: str) -> set[str]:
 def remove(folder: Path, names: set[str], before: float) -> None:
     """Files that nothing uses any more. One that was saved again after `before` is left alone."""
     for name in names:
-        path = folder / name
         with LOCK:
-            if NAME.fullmatch(name) and path.is_file() and path.stat().st_mtime < before:
-                path.unlink(missing_ok=True)
+            there = [p for p in (folder / name, smaller(folder / name)) if NAME.fullmatch(name) and p.is_file()]
+            if all(p.stat().st_mtime < before for p in there):
+                for path in there:
+                    path.unlink(missing_ok=True)
 
 
 def remove_unused(folder: Path, used: set[str]) -> None:
     """Images of deleted chats. New ones are left alone, since a message being written may hold them."""
     for path in folder.glob("*") if folder.is_dir() else []:
-        if NAME.fullmatch(path.name) and path.name not in used and path.stat().st_mtime < time.time() - 86400:
+        if NAME.fullmatch(name_in(path)) and name_in(path) not in used and path.stat().st_mtime < time.time() - 86400:
             path.unlink(missing_ok=True)

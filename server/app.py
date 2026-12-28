@@ -33,7 +33,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, certificate, chat_tools, context, goals, invites, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, usage, users, variables, visits, whole, workspaces
+from . import attachments, certificate, chat_tools, compress, context, goals, invites, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, usage, users, variables, visits, whole, workspaces
 from .agent import Agent, Busy
 from .cards import Cards, TooMuch
 from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config, about_start, listening
@@ -79,7 +79,7 @@ SAMPLING_RANGES = {
 }
 WHOLE = {"top_k", "max_tokens", "seed"}
 SAMPLING_TYPES = {"stop": (str, list)}  # The others are numbers.
-RANGES = {"max_steps": (1, 200), "goal_turns": (0, 1000), "goal_minutes": (0, 10_080), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "attach_limit": (attachments.START, attachments.TEXT_LIMIT), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95), "answer_limit": (0, 86_400), "undo_mb": (1, 1000), "library_idle": (1, 1440)}
+RANGES = {"max_steps": (1, 200), "goal_turns": (0, 1000), "goal_minutes": (0, 10_080), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "attach_limit": (attachments.START, attachments.TEXT_LIMIT), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95), "answer_limit": (0, 86_400), "undo_mb": (1, 1000), "library_idle": (1, 1440), "compress_after": (1, 8760), "compress_quality": (60, 100)}
 
 
 def may_open(who: users.Who, access: Any, body: dict[str, Any]) -> None:
@@ -175,6 +175,7 @@ class Api:
         self.plugins.sources = self.sources.builtin
         self.plugins.review, self.plugins.finished = self._review, self.outbox.go_on
         self.prompts = PicturePrompts(self.db, config.media_dir)
+        self.compressor = compress.Compressor(self.db, config.media_dir, lambda: time.monotonic() - self.describer.last, lambda: bool(self.agent.runs))
         self.tasks = tasks.Tasks(self.db, self.agent, self.describer, self.plugins, body_of)
         self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
         self.library.changed = self._tell_chats
@@ -1827,6 +1828,34 @@ class Api:
         keep = {"Cache-Control": "no-store"} if behind[name] else {"Cache-Control": "private, max-age=31536000, immutable", "Vary": "Cookie"}
         return FileResponse(found[0], media_type=found[1], headers=keep)
 
+    async def media_about(self, request: Request) -> Response:
+        """How large the file is, and whether it was compressed. `may`: whether this user can do that."""
+        name = request.path_params["name"]
+        if name not in await self.pictures_for({name}) or not (told := await asyncio.to_thread(compress.about, self.config.media_dir, name)):
+            raise HTTPException(404, "Not found")
+        return JSONResponse({**told, "may": name.endswith(".png") and not told["compressed"] and await compress.is_theirs(self.db, name)}, headers={"Cache-Control": "no-store"})
+
+    async def compress_picture(self, request: Request) -> Response:
+        name = request.path_params["name"]
+        if name not in await self.pictures_for({name}):
+            raise HTTPException(404, "Not found")
+        if not await compress.is_theirs(self.db, name):
+            raise HTTPException(403, "You cannot compress this picture.")  # Not why, or they would learn that someone else has it.
+        try:
+            before, after = await self.compressor.compress(name)
+        except compress.Kept as why:
+            raise HTTPException(409, f"It stays a PNG. {why}") from None
+        return JSONResponse({"before": before, "size": after, "compressed": True, "may": False})
+
+    async def compress_all(self, request: Request) -> Response:
+        """How much could be saved, for administrators. POST does it now, DELETE stops that."""
+        if request.method == "POST":
+            self.compressor.start_all()
+        elif request.method == "DELETE":
+            self.compressor.stop_all()
+            await asyncio.sleep(0)
+        return JSONResponse(await self.compressor.state())
+
     async def pictures_for(self, names: set[str]) -> set[str]:
         """Those that the user at hand may see: from their own Libraries, from chats they can read, and what they just brought.
         The address alone is not enough."""
@@ -2022,6 +2051,9 @@ class Api:
             Route("/api/messages/{id}/extras/{extra}", self.drop_extra, methods=["DELETE"]),
             Route("/api/messages/{id}/extras/{extra}/pictures/{name}", self.drop_pictures, methods=["DELETE"]),
             Route("/api/media/{name}", self.media_file),
+            Route("/api/compress", self.compress_all, methods=["GET", "POST", "DELETE"]),
+            Route("/api/media/{name}/file", self.media_about),
+            Route("/api/media/{name}/compress", self.compress_picture, methods=["POST"]),
             Route("/api/messages/{id}", self.edit, methods=["PATCH"]),
             Route("/api/messages/{id}", self.delete_message, methods=["DELETE"]),
             Route("/api/messages/{id}/summarise", self.summarise, methods=["POST"]),
@@ -2103,7 +2135,9 @@ def create_app(config: Config) -> Starlette:
         await api.sources.host.sync()
         await api.plugins.sync()
         await api.proxied.open(secured)
+        await asyncio.to_thread(media.settle, config.media_dir)
         api.describer.start()
+        api.compressor.start()
         api.prompts.start()
         api.agent.background.begin()
         try:
@@ -2112,6 +2146,7 @@ def create_app(config: Config) -> Starlette:
             await api.public.close()
             await api.proxied.close()
             await api.links.visits.close()
+            await api.compressor.close()
             await api.describer.close()
             await api.prompts.close()
             await api.outbox.close()

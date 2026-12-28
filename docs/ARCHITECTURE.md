@@ -180,7 +180,7 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | --- | --- |
 | Server: model server | `lmstudio_url` `lmstudio_token` `load_options` `model_rules` `load_by` |
 | Server: judge of tool calls | `judge_url` `judge_key` `judge_model` `judge_threshold` `judge_llm` `judge_rules` |
-| Server: files and the computer | `image_folders` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` |
+| Server: files and the computer | `image_folders` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
 | Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
 | User, and each chat | `default_model` `system_prompt` `sampling` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
 | User only | `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `attention_sound` |
@@ -879,6 +879,17 @@ in context.py, when visual replies are on Auto and "Live HTML and SVG" is on.
   Those that would rename the label of a block or a tag are left out in code, as models propose that whatever they are told.
   This chat has no other tools, visual replies or plugin prompts, so that the model does not follow the texts it works on. Find and replace keeps to whole words and the same letters unless told otherwise, and says what it left:
   labels such as `forgeui` are read by the plugin.
+
+## Compressed pictures
+- `server/compress.py` makes a JPG of a PNG. **The address and the name never change**: `/api/media/<hash>.png` stands in messages, versions, links and texts, and nothing is rewritten. Behind it is
+  `<hash>.png.jpg` then. `media.find` says which file there is and of what type, `media.name_in` which name a file on the disk has. Nobody else may look for a picture by its name in the folder.
+- By hand for one ("Compress" in the viewer and the Library), for all made pictures from the settings, or by itself (`compress_pictures`, off by default) once a picture is `compress_after` hours old, no reply runs and
+  nobody did anything for two minutes. By itself and "all" only take what a plugin made. A user can only compress what is nowhere but in their own chats and Library.
+- What was written in the PNG goes along twice: `parameters` in EXIF `UserComment`, where Forge writes it in a JPG and other programs look for it, and all texts of the PNG in a comment of the JPG, which
+  `picture_info.read` reads as if it were the PNG. Text hidden in the pixels is read first and kept the same way. If the result does not read the same as before, the PNG stays.
+- It also stays a PNG with transparent parts, below 60 KB, or if the JPG is not below three quarters of it. Those are remembered in `pictures_kept`, so that they are not tried again.
+- The JPG is written beside the PNG and put in place in one step. The PNG goes 10 seconds later, or at the next start (`media.settle`), so stopping in the middle loses nothing.
+- A download is called `.jpg`. An exported chat names a compressed picture by the hash of its JPG, as whoever reads that file goes by what is in it.
 
 ## The prompt of a picture
 

@@ -60,7 +60,9 @@ class LibraryApi:
                 folders.insert(0, library.ROOT)
             return {"items": self._titles(c, items), "folders": folders, "knowledge": knowledge.bases(c), "shared": bool(c.shared)}
 
-        return JSONResponse(await self._on(request, read))
+        told = await self._on(request, read)
+        smaller = await asyncio.to_thread(media.compressed, self.media_dir)
+        return JSONResponse({**told, "items": [{**i, "compressed": True} if i["url"] and i["url"].removeprefix("/api/media/") in smaller else i for i in told["items"]]})
 
     async def names(self, request: Request) -> Response:
         """What can be named in a message, with the id it is kept by."""
@@ -83,6 +85,8 @@ class LibraryApi:
         wanted = version or item["version"]
         if wanted not in [v["id"] for v in item["history"]]:
             raise store.NotFound("There is no such version")
+        if item["url"] and media.is_smaller((media.find(self.media_dir, item["url"].removeprefix("/api/media/")) or (self.media_dir,))[0]):
+            item["compressed"] = True
         return {**item, "text": await asyncio.to_thread(library.read, self.folder, wanted) if item["kind"] == "text" else None}
 
     async def one(self, request: Request) -> Response:
@@ -91,6 +95,8 @@ class LibraryApi:
     async def download(self, request: Request) -> Response:
         item = await self._shown(request, request.path_params["id"], request.query_params.get("version", ""))
         name = PurePosixPath(item["path"]).name
+        if item["kind"] == "image" and (found := media.find(self.media_dir, item["url"].removeprefix("/api/media/"))):
+            name = media.saved_as(name, found[0])
         # Never shown as a page of this app, whatever is in it.
         headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
         if item["kind"] == "text":
@@ -111,8 +117,8 @@ class LibraryApi:
         if part["type"] == "file":
             item = await self._on(request, library.add, self.folder, path, text=part["text"])
         else:
-            file = self.media_dir / part["url"].removeprefix("/api/media/")
-            item = await self._on(request, library.add, self.folder, path, media=file.name, size=file.stat().st_size)
+            file = media.find(self.media_dir, own := part["url"].removeprefix("/api/media/"))[0]
+            item = await self._on(request, library.add, self.folder, path, media=own, size=file.stat().st_size)
         return JSONResponse(item, status_code=201)
 
     async def change(self, request: Request) -> Response:

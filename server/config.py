@@ -265,6 +265,9 @@ DEFAULT_SETTINGS = {
     "continue_mode": "auto",
     "load_remote_images": True,
     "delete_unused_files": True,  # Images that no message, queue or draft uses any more.
+    "compress_pictures": False,  # Made pictures become JPGs by themselves, see compress.py. One can always be done by hand.
+    "compress_after": 24,  # Hours that they stay as they were made.
+    "compress_quality": 92,
     "library_summaries": True,  # Describe the files of the Library while nothing else is to do. See describing.py.
     "library_shared": "ask",  # Whether the model may change what is in "All workspaces": "ask", "allow" or "never".
     "library_idle": 5,  # Minutes without anything before that starts.
@@ -317,7 +320,7 @@ DEFAULT_SETTINGS = {
 # what is in the table `settings` is then only the default, see store.get_settings.
 SERVER_LEVEL = {
     "lmstudio_url", "lmstudio_token", "load_options", "model_rules", "load_by", "setting_access",
-    "delete_unused_files", "library_summaries", "library_idle", "image_folders", "undo_mb", "answer_limits",
+    "delete_unused_files", "library_summaries", "library_idle", "compress_pictures", "compress_after", "compress_quality", "image_folders", "undo_mb", "answer_limits",
     "judge_url", "judge_key", "judge_model", "judge_threshold", "judge_llm", "judge_rules",
     "registration", "show_looks", "monitor_log", "monitor_seconds", "energy_price", "energy_currency",
 }

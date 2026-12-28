@@ -202,6 +202,9 @@ export type Settings = {
   load_remote_images: boolean;
   live_html: boolean;
   delete_unused_files: boolean;
+  /** Made pictures become JPGs by themselves. */ compress_pictures: boolean;
+  /** After this many hours. */ compress_after: number;
+  compress_quality: number;
   /** Describe the files of the Library while nothing else is to do. */ library_summaries: boolean;
   library_idle: number;
   /** Whether the model may change what is in "All workspaces". */ library_shared: "ask" | "allow" | "never";

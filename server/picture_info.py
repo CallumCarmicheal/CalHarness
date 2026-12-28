@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
 log = logging.getLogger("calharness")
 
@@ -158,17 +159,66 @@ def _parts(found: Any) -> dict[str, Any] | None:
     return {"program": found.software or str(found.generator), "prompt": prompt, "negative": negative, "settings": settings, "raw": raw.replace("\0", "")[:KEPT], **({"graph": True} if graph else {})}
 
 
+OURS = b"CalHarness PNG texts\0"
+
+
+def packed(texts: dict[str, str]) -> bytes:
+    """All texts of a PNG for the comment of a JPG."""
+    return OURS + zlib.compress(json.dumps(texts, ensure_ascii=False).encode(), 9)
+
+
+def as_texts(secret: str) -> dict[str, str]:
+    """Hidden text as the ordinary texts of a PNG, which survive when the pixels change."""
+    try:
+        given = json.loads(secret)
+    except ValueError:
+        return {"parameters": secret}
+    return {k: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) for k, v in given.items()} if isinstance(given, dict) else {"parameters": secret}
+
+
+def _as_png(image: Image.Image) -> bytes | None:
+    """An empty PNG with the size and the texts that a picture had before it was made a JPG, so that it is read in the very same way."""
+    comment = image.info.get("comment")
+    if image.format != "JPEG" or not isinstance(comment, bytes) or not comment.startswith(OURS):
+        return None
+    texts, info, out = json.loads(zlib.decompressobj().decompress(comment[len(OURS):], LONGEST)), PngInfo(), io.BytesIO()
+    for key, text in texts.items():
+        info.add_itxt(key, text)
+    Image.new("1", image.size).save(out, "PNG", pnginfo=info)
+    return out.getvalue()
+
+
+def read_bytes(data: bytes) -> dict[str, Any] | None:
+    """The same for a JPG that is not in a file yet."""
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            png = _as_png(image)
+        return _read(png) if png else None
+    except Exception:  # noqa: BLE001 - as below
+        return None
+
+
 def read(path: Path) -> dict[str, Any] | None:
     """{"program", "prompt", "negative", "settings": {name: text}, "raw"}, and "graph" where the parts were worked out from one of ComfyUI. None if it says nothing."""
-    from sd_parse import ParserManager
-
     try:
         if path.stat().st_size > FILE or _packed_too_much(path):
             return None
-        found = ParserManager().parse(str(path))
+        with Image.open(path) as image:
+            png = _as_png(image)
+        return _read(png or path)
+    except Exception as error:  # noqa: BLE001 - a damaged or strange file only has no prompt
+        log.debug("No prompt could be read from a picture: %r", error)
+        return None
+
+
+def _read(source: Path | bytes) -> dict[str, Any] | None:
+    from sd_parse import ParserManager
+
+    try:
+        found = ParserManager().parse(source if isinstance(source, bytes) else str(source))
         if found and (parts := _parts(found)):
             return parts
-        with Image.open(path) as image:
+        with Image.open(io.BytesIO(source) if isinstance(source, bytes) else source) as image:
             if image.format not in ("PNG", "WEBP") or image.width * image.height > PIXELS:  # Others change the lowest bits.
                 return None
             graph = image.info.get("prompt")

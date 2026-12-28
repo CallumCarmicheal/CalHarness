@@ -15,6 +15,7 @@ import { NOT_IN_CHATS, sectionOf, type AppKey, type ChatKey } from "./settingKey
 import { useNames } from "./modelNames";
 import { useMe } from "./Users";
 import { Icon } from "./icons";
+import { weight } from "./compress";
 import { Field, Group, Switch } from "./ui";
 
 const UI_MODES: Record<string, string> = { auto: "Auto", always: "Always", off: "Off" };
@@ -160,6 +161,27 @@ const samplingText = (s: Sampling) => SAMPLING.filter(({ key }) => s[key] !== un
 const Options = ({ of }: { of: Record<string, string> }) => Object.entries(of).map(([id, name]) => <option key={id} value={id}>{name}</option>);
 
 /** How much is kept to undo changes of files. */
+function Compressing({ settings, onSave }: { settings: Settings; onSave: (changes: Partial<Settings>) => void }) {
+  type State = { count: number; size: number; running: boolean; done: number; saved: number };
+  const [now, setNow] = useState<State | null>(null), running = now?.running;
+  const ask = (method: "GET" | "POST" | "DELETE") => void api<State>(method, "/compress").then(setNow, () => {});
+  useEffect(() => ask("GET"), []);
+  useEffect(() => { if (!running) return; const timer = setInterval(() => ask("GET"), 1000); return () => clearInterval(timer); }, [running]);
+  const pictures = (n: number) => `${n.toLocaleString()} ${n === 1 ? "picture" : "pictures"}`;
+  return (
+    <>
+      <Switch label="Compress made pictures" hint="A picture that a plugin made becomes a JPG after a while, often a fifth as large or less. Its prompt and seed stay in it, and it stays where it is in every chat. One with transparent parts, or that would not be much smaller, stays a PNG. When off, you can still compress a single one where you look at it."
+        checked={settings.compress_pictures} onChange={(v) => onSave({ compress_pictures: v })} />
+      {settings.compress_pictures && <Field label="Hours until then" hint="So long it stays exactly as it was made."><NumberBox min={1} max={8760} whole value={settings.compress_after} onSave={(v) => onSave({ compress_after: v! })} /></Field>}
+      <Field label="Quality of compressed pictures" hint="From 60 to 100. Above 95 they get much larger, without a difference you can see."><NumberBox min={60} max={100} whole value={settings.compress_quality} onSave={(v) => onSave({ compress_quality: v! })} /></Field>
+      {now && (running || now.done > 0 || now.count > 0) && <p className="level" role="status"><span>
+        {now.done > 0 && <><b>{pictures(now.done)}</b> compressed, {weight(now.saved)} saved. </>}
+        {now.count > 0 && <>{pictures(now.count)} still {now.count === 1 ? "is a PNG" : "are PNGs"}, {weight(now.size)}.</>}</span>
+        {running ? <button type="button" className="link" onClick={() => ask("DELETE")}>Stop</button> : now.count > 0 && <button type="button" className="link" onClick={() => ask("POST")}>Compress them now</button>}</p>}
+    </>
+  );
+}
+
 function UndoSpace({ settings, onSave }: { settings: Settings; onSave: (changes: Partial<Settings>) => void }) {
   const [used, setUsed] = useState<{ changes: number; bytes: number } | null>(null);
   useEffect(() => { api<typeof used>("GET", "/file-changes").then(setUsed, () => {}); }, [settings.undo_mb]);
@@ -371,6 +393,7 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
           <Switch label="Delete files that nothing uses any more" hint="When you take away an image, a message or a chat, its files are deleted too, also from the Library, unless something else still uses them. A file you moved out of the folder Attachments, described or changed always stays. When off, everything stays."
             checked={settings.delete_unused_files} onChange={(v) => onSave({ delete_unused_files: v })} />
         )}
+        {app && admin && <Compressing settings={settings} onSave={onSave} />}
         {app && admin && (
           <Switch label="Describe the files of the Library" hint="While nothing else is to do, the model writes a short summary and tags for each text and image, so that you and it find them again. It stops the moment you need the model, and goes on later from where it was. Only a model that is loaded already is used, and images need one that can see."
             checked={settings.library_summaries} onChange={(v) => onSave({ library_summaries: v })} />

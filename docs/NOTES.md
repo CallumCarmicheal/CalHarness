@@ -159,3 +159,14 @@ words of an old message, the model used `search_earlier_messages` and quoted the
 - A short chat with its first message pinned was compacted in 37 s: 1 s reading, 25 s thinking, 11 s writing. A reply was pinned afterwards.
 - The model then repeated the pinned poem exactly, without searching the old messages. It wrote in its notes that the poem is pinned and did not copy it.
 - Pinned messages, the notes and the next question go into one user message, so the chat template never sees two of the same role in a row.
+
+## Compressed pictures (28 Dec 2026)
+Drawn pictures of 832 × 1216, PNG against JPG without colour subsampling. Not from Forge.
+
+| Picture | PNG | 85 | 90 | 92 | 95 | 98 |
+|---|---|---|---|---|---|---|
+| Smooth | 626 KB | 24 %, 40.4 dB | 30 %, 42.0 dB | 33 %, 42.8 dB | 43 %, 44.8 dB | 66 %, 48.6 dB |
+| A little grain | 1650 KB | 10 %, 38.0 dB | 14 %, 38.9 dB | 16 %, 39.3 dB | 23 %, 40.3 dB | 50 %, 43.2 dB |
+| Grain of a photo | 1979 KB | 13 %, 32.7 dB | 19 %, 33.2 dB | 25 %, 33.6 dB | 39 %, 36.0 dB | 62 %, 42.9 dB |
+
+92 is the default: above it the files grow much faster than the quality.

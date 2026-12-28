@@ -1,3 +1,4 @@
+import { compress, fileBehind, weight, type FileBehind } from "./compress";
 import { copyPicture, copyText } from "./clipboard";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DONE, useProgress, type Done } from "./Extras";
@@ -38,7 +39,7 @@ function pictureAt(target: EventTarget | null): HTMLImageElement | null {
 const nameOf = ({ src, alt }: Shown) => (localPath(src) ?? "").split(/[\\/]/).pop() || (/\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(alt) ? alt : `${alt.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "Picture"}.png`);
 
 /** Opens any picture of a chat over the whole window, with the others of the same message beside it. */
-export function PictureViewer({ onAsk, onEdit, onUse, made = [], blind, onError }: { /** Into the message box: the picture, or only its id. */ onUse?: (use: Use) => void; /** What was made in this chat, to compare a changed picture with the one before. */ made?: Made[]; /** Opens it to change it, by its id. */ onEdit?: (tag: string) => void; /** Missing where the user may not write. */ onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>; blind: boolean; onError: (text: string) => void }) {
+export function PictureViewer({ own, onAsk, onEdit, onUse, made = [], blind, onError }: { /** Not on a shared page: it can be compressed. */ own?: boolean; /** Into the message box: the picture, or only its id. */ onUse?: (use: Use) => void; /** What was made in this chat, to compare a changed picture with the one before. */ made?: Made[]; /** Opens it to change it, by its id. */ onEdit?: (tag: string) => void; /** Missing where the user may not write. */ onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>; blind: boolean; onError: (text: string) => void }) {
   const [open, setOpen] = useState<{ all: Shown[]; at: number; mine: boolean } | null>(null);
   useEffect(() => {
     const show = (e: MouseEvent | KeyboardEvent) => {
@@ -78,10 +79,10 @@ export function PictureViewer({ onAsk, onEdit, onUse, made = [], blind, onError 
     window.addEventListener(DONE, done);
     return () => window.removeEventListener(DONE, done);
   }, []);
-  return open && <Spotlight {...open} made={made} onEdit={open.mine ? undefined : onEdit} onUse={open.mine ? undefined : onUse} progress={progress} onAsk={open.mine ? undefined : onAsk} blind={blind} onError={onError} onAt={(at) => setOpen({ ...open, at })} onClose={() => setOpen(null)} />;
+  return open && <Spotlight {...open} own={own} made={made} onEdit={open.mine ? undefined : onEdit} onUse={open.mine ? undefined : onUse} progress={progress} onAsk={open.mine ? undefined : onAsk} blind={blind} onError={onError} onAt={(at) => setOpen({ ...open, at })} onClose={() => setOpen(null)} />;
 }
 
-function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt, onClose, onError }: { made: Made[]; onEdit?: (tag: string) => void; onUse?: (use: Use) => void; all: Shown[]; at: number; progress: ReturnType<typeof useProgress>; blind: boolean; onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>; onAt: (at: number) => void; onClose: () => void; onError: (text: string) => void }) {
+function Spotlight({ own, all, at, progress, made, blind, onAsk, onEdit, onUse, onAt, onClose, onError }: { own?: boolean; made: Made[]; onEdit?: (tag: string) => void; onUse?: (use: Use) => void; all: Shown[]; at: number; progress: ReturnType<typeof useProgress>; blind: boolean; onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>; onAt: (at: number) => void; onClose: () => void; onError: (text: string) => void }) {
   const tools = useContext(PictureToolsContext);
   const now = all[at];
   const dialog = useRef<HTMLDialogElement>(null), stage = useRef<HTMLDivElement>(null), field = useRef<HTMLTextAreaElement>(null);
@@ -98,6 +99,8 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
+  const [file_, setFile] = useState<(FileBehind & { src: string }) | null>(null), behind = file_?.src === now.src ? file_ : null;
+  const [pressing, setPressing] = useState(false);
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const moved = useRef(false);
 
@@ -111,6 +114,11 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
     return () => watch.disconnect();
   }, []);
   useEffect(() => { if (!beside) setView(null); setSaid(""); setOld(false); }, [at]);
+  useEffect(() => {
+    let late = false;
+    if (own && !now.live) void fileBehind(now.src).then((f) => { if (!late) setFile(f && { ...f, src: now.src }); }, () => {});
+    return () => { late = true; };
+  }, [now.src, now.live, own]);
   useEffect(() => { if (asking) field.current?.focus(); }, [asking]);
   useEffect(() => { if (!said) return; const timer = setTimeout(() => setSaid(""), 2500); return () => clearTimeout(timer); }, [said]);
 
@@ -219,6 +227,17 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
       setSaid((error as Error).message);
     }
   };
+  const press = async () => {
+    const src = now.src;
+    setPressing(true);
+    try {
+      const { before, ...after } = await compress(src);
+      setFile({ ...after, src });
+      setSaid(`${weight(before)} is now ${weight(after.size)}`);
+    } catch (error) { setSaid((error as Error).message); }
+    setPressing(false);
+  };
+  const saveAs = behind?.compressed ? nameOf(now).replace(/\.png$/i, ".jpg") : nameOf(now);
   const copy = async () => {
     try {
       // The clipboard takes PNG only.
@@ -244,7 +263,7 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
       }} onKeyUp={(e) => { if (e.key === "c") setOld(false); }}>
       <header>
         <div><b>{now.alt || nameOf(now)}</b>
-          <small title={path ?? undefined}>{[all.length > 1 && `${at + 1} of ${all.length}`, known && `${known.w} × ${known.h}`, path && nameOf(now), now.live && (progress?.note || "Being made"), now.note].filter(Boolean).join(" · ")}</small></div>
+          <small title={path ?? undefined}>{[all.length > 1 && `${at + 1} of ${all.length}`, known && `${known.w} × ${known.h}`, behind && `${weight(behind.size)}${behind.compressed ? ", compressed" : ""}`, path && nameOf(now), now.live && (progress?.note || "Being made"), now.note].filter(Boolean).join(" · ")}</small></div>
         <span role="status">{said}</span>
         {(was || all.length > 1) && <IconButton icon="beside" aria-pressed={!!beside} label={beside ? "Only one picture (B)" : was ? "Side by side with the picture it was made from (B)" : "Side by side with another (B)"} aria-label="Side by side" onClick={compare} />}
         {was && !beside && <button type="button" className="compare" title="Hold it, or the key C, to see the picture it was made from" aria-pressed={old} onPointerDown={() => setOld(true)} onPointerUp={() => setOld(false)} onPointerLeave={() => setOld(false)} onPointerCancel={() => setOld(false)}
@@ -257,8 +276,9 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
         {known && most > 1 && <IconButton icon="expand" aria-pressed={fills} label={fills ? "Show at its real size (S)" : "Scale to the screen (S)"} onClick={scale} />}
         <button type="button" className="zoom" title={view ? "Fit into the window (0)" : "Show at its real size (1)"} disabled={!known || (!view && fit === 1)} onClick={() => (view ? setView(null) : real())}>{Math.round(k * 100)}%</button>
         {path && <IconButton icon="link" label="Copy the path" onClick={() => void copyText(path).then(() => setSaid("Path copied"))} />}
+        {behind?.may && <IconButton icon="shrink" label="Compress as a JPG, with its prompt kept" aria-label="Compress" disabled={pressing} onClick={() => void press()} />}
         {!now.live && <><IconButton icon="copy" label="Copy the picture" onClick={() => void copy()} />
-        <a className="icon-button" href={now.src} download={nameOf(now)} aria-label="Save the picture" title="Save the picture"><Icon name="save" /></a></>}
+        <a className="icon-button" href={now.src} download={saveAs} aria-label="Save the picture" title="Save the picture"><Icon name="save" /></a></>}
         <IconButton icon="close" label="Close (Esc)" autoFocus onClick={onClose} />
       </header>
       {now.live && <progress className="so-far" {...(typeof progress?.share === "number" ? { value: progress.share } : {})} aria-label="How far the picture is" />}

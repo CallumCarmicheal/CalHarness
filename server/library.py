@@ -27,7 +27,7 @@ from typing import Any
 
 import regex
 
-from . import store, tags
+from . import media, store, tags
 from .attachments import TEXT_LIMIT, shorten
 from .store import Invalid, NotFound, now
 
@@ -597,10 +597,10 @@ def file_made(c: Conn, folder: Path, media_dir: Path, chat_id: str, extra: dict[
         return
     with on(c, place_of(c, chat_id)):
         for url in extra["images"]:
-            path = media_dir / url.removeprefix("/api/media/")
-            if path.is_file() and not _with_picture(c, path.name):
+            name_, there = url.removeprefix("/api/media/"), media.find(media_dir, url.removeprefix("/api/media/"))
+            if there and not _with_picture(c, name_):
                 name = (plain(extra.get("label")) or "Picture") + (" (not finished)" if extra.get("partial") else "")
-                item = add(c, folder, f"{(extra.get('plugin') or 'generated').capitalize()}/{name}{path.suffix}", media=path.name, size=path.stat().st_size, chat_id=chat_id)
+                item = add(c, folder, f"{(extra.get('plugin') or 'generated').capitalize()}/{name}{PurePosixPath(name_).suffix}", media=name_, size=there[0].stat().st_size, chat_id=chat_id)
                 # One that was stopped halfway is not worth describing.
                 c.execute("UPDATE library_items SET made = ?, summary_of = ? WHERE id = ?", (_facts(extra, prompt), item["version"] if extra.get("partial") else None, item["id"]))
 
@@ -657,8 +657,8 @@ def _adopt(c: Conn, folder: Path, media_dir: Path, parts: list[dict[str, Any]], 
         name = plain(part.get("name"))
         if part["type"] == "file":
             add(c, folder, f"{ATTACHED}/{name or 'Text.txt'}", text=part["text"][:TEXT_LIMIT], origin="attached", chat_id=chat_id, id=part["id"])
-        elif isinstance(part.get("url"), str) and (path := media_dir / part["url"].removeprefix("/api/media/")).is_file():
-            add(c, folder, f"{ATTACHED}/{name or 'Image' + path.suffix}", media=path.name, size=path.stat().st_size, origin="attached", chat_id=chat_id, id=part["id"])
+        elif isinstance(part.get("url"), str) and (there := media.find(media_dir, own := part["url"].removeprefix("/api/media/"))):
+            add(c, folder, f"{ATTACHED}/{name or 'Image' + PurePosixPath(own).suffix}", media=own, size=there[0].stat().st_size, origin="attached", chat_id=chat_id, id=part["id"])
 
 
 def set_always(c: Conn, id: str, on: Any) -> None:

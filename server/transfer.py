@@ -118,13 +118,26 @@ def pictures(data: dict[str, Any], folder: Path) -> dict[str, Path]:
     return {n: found[0] for n in sorted(names) if (found := media.find(folder, n))}
 
 
+def _own_names(data: dict[str, Any], files: dict[str, Path]) -> tuple[dict[str, Any], dict[str, Path]]:
+    """In a file, a picture that was made a JPG has the name of that, since whoever reads the file goes by what is in it."""
+    new = {n: media.name_of(p.read_bytes(), "image/jpeg") for n, p in files.items() if media.is_smaller(p)}
+    if not new:
+        return data, files
+    text = json.dumps(data, ensure_ascii=False)
+    for old, name in new.items():
+        text = text.replace(f"/api/media/{old}", f"/api/media/{name}")
+    return json.loads(text), {new.get(n, n): p for n, p in files.items()}
+
+
 def to_json(data: dict[str, Any], files: dict[str, Path]) -> str:
     """One file of text, with the pictures as Base64."""
+    data, files = _own_names(data, files)
     return json.dumps({**data, "media": {n: base64.b64encode(p.read_bytes()).decode() for n, p in files.items()}}, ensure_ascii=False, indent=1)
 
 
 def to_zip(data: dict[str, Any], files: dict[str, Path], out: IO[bytes]) -> None:
     """`chat.json`, and the pictures as they are in `media/`. Those are compressed already, all but bitmaps."""
+    data, files = _own_names(data, files)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("chat.json", json.dumps(data, ensure_ascii=False, indent=1))
         for name, path in files.items():

@@ -484,10 +484,12 @@ class Links:
         item = link["item"]
         if request.headers.get("sec-fetch-dest") != "image":  # The page shows a picture with the same address.
             self.visits.note(request, link["token"], link["user_id"], "download")
-        name = {"Content-Disposition": f"{'inline' if item['kind'] == 'image' else 'attachment'}; filename*=UTF-8''{quote(item['path'].rsplit('/', 1)[-1])}", "Cache-Control": "private, no-cache"}
+        named = lambda name: {"Content-Disposition": f"{'inline' if item['kind'] == 'image' else 'attachment'}; filename*=UTF-8''{quote(name)}", "Cache-Control": "private, no-cache"}  # noqa: E731
+        name = named(own := item["path"].rsplit("/", 1)[-1])
         if item["kind"] == "image":
             if not (found := media.find(self.config.media_dir, item["url"].removeprefix("/api/media/"))):
                 raise NotFound("Not found")
+            name = named(media.saved_as(own, found[0]))
             return FileResponse(found[0], media_type=found[1], headers=name)
         return Response(await asyncio.to_thread(library.read, self.config.library_dir, item["version"]), media_type="text/plain", headers=name)
 

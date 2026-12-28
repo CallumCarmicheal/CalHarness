@@ -1,4 +1,5 @@
 /** Lists of files to choose from: what no chat uses, what is left on the disk, and what goes with a chat. */
+import { weight } from "./compress";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { ago } from "./unread";
@@ -15,7 +16,6 @@ type File = { id: string; name: string; kind: "text" | "image"; url: string | nu
 
 const nameOf = (path: string) => path.split("/").pop()!;
 const many = (n: number, what: string) => `${n.toLocaleString()} ${what}${n === 1 ? "" : "s"}`;
-export const weight = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024).toLocaleString()} KB` : bytes < 1024 ** 3 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${(bytes / 1024 ** 3).toFixed(2)} GB`);
 /** "14 images, 12 text files" */
 export const kinds = (files: { kind: string }[]) => {
   const images = files.filter((f) => f.kind === "image").length, texts = files.length - images;

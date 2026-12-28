@@ -402,6 +402,8 @@ RULES: dict[tuple[str, str], Any] = {
     ("POST", f"{_M}/activate"): ("message", INTERACT), ("POST", f"{_M}/branch"): ("message", FULL),
     ("GET", "/api/search"): "user", ("POST", "/api/attachments"): "user", ("DELETE", "/api/attachments/{name}"): "user",
     ("GET", "/api/library/disk/{name}"): "admin", ("GET", f"{_C}/files"): ("chat", FULL),
+    ("GET", "/api/compress"): "admin", ("POST", "/api/compress"): "admin", ("DELETE", "/api/compress"): "admin",
+    ("GET", "/api/media/{name}/file"): "user", ("POST", "/api/media/{name}/compress"): "user",  # The second only for what is all their own, see compress.is_theirs.
     ("GET", "/api/media/{name}"): "user",  # And only what they may see, see pictures_for.
     ("GET", "/api/local-image"): "computer",
     ("GET", "/api/servers"): "user", ("POST", "/api/servers"): "admin", ("GET", "/api/servers/import"): "admin", ("POST", "/api/servers/import"): "admin",
@@ -517,7 +519,7 @@ def usage(c: Conn) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]
 def _sizes(folder: Path) -> tuple[int, dict[str, int]]:
     try:
         with os.scandir(folder) as files:
-            each = {f.name: f.stat().st_size for f in files if f.is_file()}
+            each = {media.name_in(Path(f.name)): f.stat().st_size for f in files if f.is_file()}
     except OSError:
         each = {}
     return sum(each.values()), each

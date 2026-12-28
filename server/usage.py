@@ -137,8 +137,9 @@ def strays(library_dir: Path, media_dir: Path, known: set[str], used: set[str], 
             out.append({"name": name, "kind": kind, "size": stat.st_size, "changed": int(stat.st_mtime * 1000)})
 
     for path in media_dir.glob("*") if media_dir.is_dir() else []:
-        if media.NAME.fullmatch(path.name) and path.name not in used:
-            add(path, "image", path.name)
+        name = media.name_in(path)
+        if media.NAME.fullmatch(name) and name not in used:
+            add(path, "image", name)
     for path in library_dir.glob("??/*.gz") if library_dir.is_dir() else []:
         if library.NAME.fullmatch(path.stem) and path.stem not in known:
             add(path, "text", path.stem)
@@ -148,7 +149,7 @@ def strays(library_dir: Path, media_dir: Path, known: set[str], used: set[str], 
 def missing(library_dir: Path, media_dir: Path, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Items whose file is not on the disk any more."""
     def there(item: dict[str, Any]) -> bool:
-        return (media_dir / item["url"].removeprefix("/api/media/")).is_file() if item["url"] else library.has(library_dir, item["version"])
+        return media.find(media_dir, item["url"].removeprefix("/api/media/")) is not None if item["url"] else library.has(library_dir, item["version"])
 
     return [i for i in items if not there(i)]
 

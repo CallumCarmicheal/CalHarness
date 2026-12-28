@@ -11,13 +11,14 @@ import { chatsOf, DiskFiles, UnusedFiles, UsedIn, useChosen, type Uses } from ".
 import { ShareDialog } from "./Sharing";
 import type { Attachment, Chat, Workspace } from "./types";
 import { IconButton, Menu, Picture, Switch, type ConfirmRequest } from "./ui";
+import { compress, mayCompress } from "./compress";
 import type { MenuItem } from "./ContextMenu";
 import { ago } from "./unread";
 import { fileData } from "./upload";
 
 export type LibraryItem = {
   id: string; workspace_id: string; path: string; kind: "text" | "image"; about: string; /** Written by the model while nothing else was to do, of the version `summary_of`. */ summary: string; tags: string; summary_of: string | null; origin: "attached" | "user" | "model"; chat_id: string | null; chat_title: string | null;
-  created_at: number; updated_at: number; version: string; size: number; start: string; by: "user" | "model"; versions: number; url: string | null; /** In full in every chat that uses its Knowledge Base. */ always: number; /** Of a picture a plugin made. In the list only `partial`. */ made: { title?: string; label?: string; prompt?: string; from?: { tag: string }[]; data?: Record<string, string | number>; seconds?: number; tag?: string; partial?: boolean; note?: string; /** Found in the file, not made here. */ read?: boolean; /** Worked out from the nodes of ComfyUI. */ graph?: boolean } | null;
+  created_at: number; updated_at: number; version: string; size: number; start: string; by: "user" | "model"; versions: number; url: string | null; /** A PNG that was made a JPG. */ compressed?: boolean; /** In full in every chat that uses its Knowledge Base. */ always: number; /** Of a picture a plugin made. In the list only `partial`. */ made: { title?: string; label?: string; prompt?: string; from?: { tag: string }[]; data?: Record<string, string | number>; seconds?: number; tag?: string; partial?: boolean; note?: string; /** Found in the file, not made here. */ read?: boolean; /** Worked out from the nodes of ComfyUI. */ graph?: boolean } | null;
 };
 type Shown = LibraryItem & { text: string | null; history: { id: string; size: number; by: "user" | "model"; created_at: number }[] };
 type Base = { path: string; about: string; listed: boolean };
@@ -269,6 +270,7 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, on
     ...(i.kind === "text" ? [{ label: "Put all of it in the message", icon: "text" as const, onSelect: () => nameWhole(i.id) }] : []),
     { label: "Attach to the message", icon: "clip", onSelect: () => attach(i.id) },
     { label: "Download", icon: "save", onSelect: () => download(i.id) },
+    ...(mayCompress(i) ? [{ label: "Compress", icon: "shrink" as const, onSelect: () => void act(compress(i.url!)) }] : []),
     ...(i.chat_title !== null ? [{ label: `Go to its chat`, icon: "chats" as const, onSelect: () => onChat(i.chat_id!) }] : []),
     { label: i.summary ? "Write its summary again" : "Write a summary", icon: "retry", onSelect: () => void act(api("POST", `/library/${i.id}/describe`)) },
     ...toShared(i.path, false),
@@ -423,7 +425,7 @@ function Row({ item, length, note, onOpen, children }: { item: LibraryItem; leng
         <b>{nameOf(item.path)}</b>
         {children || (text && <small className="library-about">{text}</small>)}
         {!children && !!item.tags && <small className="library-tags">{item.tags.split(", ").map((t) => <i key={t}>{t}</i>)}</small>}
-        <small><Tokens tokens={tokensOf(item)} length={length} /> · {[note, item.made?.partial && "Not finished", !!item.always && "Always whole", sizeOf(item), item.origin === "attached" && item.versions === 1 ? "Attached" : `${item.by === "model" ? "Model" : "You"}`, ago(item.updated_at)].filter(Boolean).join(" · ")}</small>
+        <small><Tokens tokens={tokensOf(item)} length={length} /> · {[note, item.made?.partial && "Not finished", !!item.always && "Always whole", `${sizeOf(item)}${item.compressed ? ", compressed" : ""}`, item.origin === "attached" && item.versions === 1 ? "Attached" : `${item.by === "model" ? "Model" : "You"}`, ago(item.updated_at)].filter(Boolean).join(" · ")}</small>
       </span>
     </>
   );
@@ -464,6 +466,7 @@ function ItemPage({ used, bases, length, id, stamp, onBack, onError, onChange, o
           {onEdit && item.url && !item.made?.partial && <IconButton icon="edit" size={15} label="Edit this picture" onClick={() => onEdit(item)} />}
           {<IconButton icon="share" size={15} label="Share" onClick={() => setSharing(true)} />}
           <IconButton icon="save" size={15} label="Download" onClick={() => download(id, version)} />
+          {mayCompress(item) && <IconButton icon="shrink" size={15} label="Compress as a JPG, with its prompt kept" aria-label="Compress" onClick={() => void compress(item.url!).then((c) => { setItem({ ...item, size: c.size, compressed: true }); onChange(); }, (e: Error) => onError(e.message))} />}
           {item.chat_title !== null && <IconButton icon="chats" size={15} label={`Go to its chat: ${item.chat_title}`} onClick={() => onChat(item.chat_id!)} />}
           {<IconButton icon="trash" size={15} label="Delete" onClick={() => onDelete(item)} />}
         </span>
@@ -481,7 +484,7 @@ function ItemPage({ used, bases, length, id, stamp, onBack, onError, onChange, o
         </section>
       )}
       <p className="hint library-facts">
-        {sizeOf(shown)} · <Tokens tokens={tokensOf(shown)} length={length} />{!!length && `, ${shareOf(tokensOf(shown), length)}`}
+        {sizeOf(shown)}{item.compressed && ", compressed"} · <Tokens tokens={tokensOf(shown)} length={length} />{!!length && `, ${shareOf(tokensOf(shown), length)}`}
         {item.history.length > 1 ? (
           <select aria-label="Version" value={version || item.version} disabled={draft !== null} onChange={(e) => setVersion(e.target.value === item.version ? "" : e.target.value)}>
             {item.history.map((v, n) => <option key={v.id} value={v.id}>{n ? `Version ${item.history.length - n}` : "Newest version"}, {v.by === "model" ? "by the model" : "by you"}, {ago(v.created_at)}</option>)}
