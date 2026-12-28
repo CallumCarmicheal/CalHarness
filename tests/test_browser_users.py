@@ -462,11 +462,15 @@ def test_a_workspace_locks_by_itself(page, client, monkeypatch):
     page.get_by_role("switch", name="Lock when CalHarness is closed").check()
     page.get_by_role("switch", name="Lock when you leave it").check()
     expect(page.get_by_role("switch", name="Lock when CalHarness is closed")).to_have_count(0)  # Closing is leaving.
+    page.route("**/autolock", lambda route: (page.wait_for_timeout(400), route.continue_()))  # Saved only after the next thing was typed.
     page.get_by_role("switch", name="Lock when you are away").check()
     minutes = page.get_by_label("Minutes away")
     minutes.fill("3")
     minutes.press("Enter")
     expect(page.get_by_text("from 5 to 1440")).to_be_visible()
+    page.wait_for_timeout(900)
+    expect(page.get_by_text("from 5 to 1440")).to_be_visible()
+    page.unroute("**/autolock")
     minutes.fill("20")
     minutes.press("Enter")
     expect(page.get_by_text("from 5 to 1440")).to_have_count(0)

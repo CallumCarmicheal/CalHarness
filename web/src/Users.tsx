@@ -285,14 +285,16 @@ export function WorkspacePassword({ workspace, onSaved }: { workspace: Workspace
     const n = Number(many), hours = unit ? n * (unit === "days" ? 24 : 1) : null;
     if (hours !== null && (!Number.isInteger(n) || n < 1 || hours > 8760)) return setError("A whole number, for up to 365 days.");
     if (hours !== null && unit === "hours" && n % 24 === 0) setMany(String(n / 24));
-    void api("PUT", `/workspaces/${workspace.id}/relock`, { hours }).then(() => { setError(""); onSaved(); }, (e: Error) => setError(e.message));
+    setError(""); // Not once it is saved: by then it can be about something newer.
+    void api("PUT", `/workspaces/${workspace.id}/relock`, { hours }).then(onSaved, (e: Error) => setError(e.message));
   };
   const [away, setAway] = useState(String(workspace.lock_away ?? 30));
   const [auto, setAuto] = useState({ away: workspace.lock_away, left: workspace.lock_left, closed: workspace.lock_closed });
   const lock = (to: Partial<typeof auto>) => {
     const next = { ...auto, ...to };
     setAuto(next); // At once, so that a second change right after it knows of the first.
-    void api("PUT", `/workspaces/${workspace.id}/autolock`, next).then(() => { setError(""); onSaved(); }, (e: Error) => { setAuto(auto); setError(e.message); });
+    setError("");
+    void api("PUT", `/workspaces/${workspace.id}/autolock`, next).then(onSaved, (e: Error) => { setAuto(auto); setError(e.message); });
   };
   const awayFor = (text: string) => {
     const n = Number(text);
