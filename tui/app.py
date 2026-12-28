@@ -2119,7 +2119,17 @@ class Terminal(Siding):
     async def _shutdown(self) -> None:
         """What still runs beside is stopped first. It would ask a closed connection or draw on a screen that is gone, and leave its error in the terminal."""
         self.workers.cancel_all()
-        await super()._shutdown()
+
+        for _ in range(3):
+            try:
+                return await super()._shutdown()
+            except asyncio.CancelledError:
+                # One of them was just taking something off the screen, and Textual hands that on to its own closing.
+                # The rest is closed with another go, unless it is this that somebody wants to stop.
+                if (task := asyncio.current_task()) and task.cancelling():
+                    raise
+
+        return None
 
     async def on_unmount(self) -> None:
         await self.lives.forget()

@@ -350,6 +350,7 @@ class Visual(Vertical):
         self.foot = Static(classes="visual-foot")
         self.at = ""  # The control that is chosen.
         self.read_: str | None = None
+        self.plugged = False  # Whether the parts of a plugin can be used.
 
     def compose(self) -> Any:
         yield self.foot
@@ -377,11 +378,19 @@ class Visual(Vertical):
     # --- what is there ---
 
     async def show(self, message: Message, code: str, live: bool) -> None:
+        from .partcard import plugin_of
+
         there = (message.get("form_state") or {}).get(self.block) or {}
         if there != self.saved:  # Filled in elsewhere meanwhile.
             self.saved, self.state = there, dict(there)
             self.refresh_all()
         self.message = message
+        for card in self.query(".in-chat"):
+            await card.renewed(message)  # type: ignore[attr-defined]
+        plugged, self.plugged = self.plugged, bool(plugin_of(self.app))
+        if self.is_attached and code == self.read_ and live == self.live and plugged != self.plugged:
+            await self.lay()
+            return
         if (code, live) == (self.read_, self.live) or not self.is_attached:
             self.code, self.live = code, live
             return
@@ -401,6 +410,7 @@ class Visual(Vertical):
                 for n, node in enumerate(wanted):
                     mark = (
                         self.live,
+                        self.plugged,
                         mark_of(node),
                         tuple((k, repr(v)) for k, v in self.ui.items() if k.split(".")[0] == str(n)),
                     )
@@ -661,6 +671,26 @@ class Visual(Vertical):
     def lines(self, *said: tuple[Any, str]) -> Widget | None:
         out = [Content.styled(clean(string(text)).strip(), style) for text, style in said if string(text).strip()]
         return Static(Content("\n").join(out)) if out else None
+
+    def _PromptSet(self, node: Node, path: str, form: str) -> list[Any]:
+        from .partcard import PartCard
+
+        mine = [p for p in nodes(node.get("prompts")) if p.name == "ImagePrompt"]
+        if self.live or not self.plugged:
+            return self.make(mine, path, form)
+        many = len({p.get("title") for p in mine}) > 1
+        return [*([PartCard(self, mine)] if many else []), *(PartCard(self, [p], many) for p in mine)]
+
+    def _ImagePrompt(self, node: Node, path: str, form: str) -> list[Any]:
+        from .partcard import PartCard
+
+        if not self.live and self.plugged:
+            return [PartCard(self, [node])]
+        # Still being written, or without the plugin: what can be read of it.
+        said = (("title", "bold"), ("positive", ""), ("template", ""), ("negative", "$muted"))
+        return [self.lines(*((node.get(name), style) for name, style in said))]
+
+    _PromptMixer = _ImagePrompt
 
     def _Card(self, node: Node, path: str, form: str) -> list[Any]:
         return self.make(node.get("children"), path, form)

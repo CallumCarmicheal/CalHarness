@@ -183,6 +183,15 @@ def _kinds(text: str) -> dict[str, tuple[Param, ...]]:
 
 
 PARTS = _kinds(TABLE)
+
+# Components of plugins that can be drawn here (mixing.py), as they are in the ui.js of the plugin.
+OF_PLUGINS = _kinds("""
+ImagePrompt(title*: string, positive*: string, negative: string, ideas: [string], type: string, id: string, preset: string, seed: string, size: string, quality: string, sets: [string])
+ImageEdit(title*: string, text*: string, pictures*: [string], preset: string, size: string, quality: string, seed: string, sets: [string])
+PromptSet(prompts*: [component])
+PromptMixer(title*: string, template*: string, options*: [component], negative: string)
+PromptOption(name*: string, values*: [string])
+""")
 _SAID = {line.split("(")[0]: line for line in TABLE.split("\n") if line}
 
 
@@ -619,10 +628,10 @@ class _Builder:
                 f'Unknown function "@{name}": not a built-in or action step. The call evaluates to null',
             )
             return None
-        if name not in PARTS:
+        if name not in PARTS and name not in OF_PLUGINS:
             self.bad("unknown-component", name, "", f'Unknown component "{name}" — not found in catalog or builtins')
             return None
-        params, props, dropped = PARTS[name], {}, False
+        params, props, dropped = PARTS.get(name) or OF_PLUGINS[name], {}, False
         for param, arg in zip(params, args):
             value = self.value(arg)
             value = self.check(value, param.kind, name, f"/{param.name}")

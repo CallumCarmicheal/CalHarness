@@ -574,7 +574,7 @@ Worked on in `.claude/worktrees/tui`, branch `tui`. What is there, the choices a
 - [ ] Step 4, "To see": monitor, admin center.
 - [ ] A waiting message that goes with a picture still being made shows how far that is, as on the page (`MadePreview`). In the chat, on its card and in "Generated images" it does already.
 - [ ] Drafts of the page in every workspace, not only in those with a password (`guard` in `Composer.tsx`), so that they are the same in both.
-- [ ] Visual replies: `ImagePrompt`, `ImageEdit`, `PromptSet` with "Generate all" and `PromptMixer` of Forge inside a block. Today the terminal says that it does not know them. The server has to describe them as it does the cards of code blocks (TUI-PLUGINS.md, "Later"), asked of the chat on `main` on 28 Dec 2026. Test with 18 options and with five long prompts.
+- [ ] Forge's prompts in visual replies: sizes, qualities, the hires fix, sets and `ImageEdit`, which the terminal does not have there (TUI-OPENUI.md, "Not there"). Best when the server describes them as it does the cards of code blocks, asked of the chat on `main` on 28 Dec 2026. Then `mixing.py` can go.
 - [ ] A test that compares the commands of the page with those of the terminal, so that a new one is not forgotten here.
 - [ ] Tries by hand: pictures in kitty or Ghostty, SSH, a real model.
 - [ ] Much later: the same terminal app in a tab of the browser, see the end of TUI.md.

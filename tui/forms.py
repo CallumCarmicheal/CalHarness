@@ -24,6 +24,7 @@ from .client import Failed
 from .commands import Command
 from .pages import Hint, Page
 from .pictures import Shown, of_message
+from .themes import band
 from .windows import Line, Palette, Write
 
 TONES = {"": "$ink", "muted": "$muted", "bad": "$danger", "good": "$good"}
@@ -122,9 +123,19 @@ class Row(Static):
     def on_resize(self) -> None:
         self.page.paint(self)
 
+    def on_enter(self) -> None:
+        if name := self.item[1].get("part") if "band" in self.item[1] else "":
+            self.page.light(name)
+
+    def on_leave(self) -> None:
+        if "band" in self.item[1]:
+            self.page.light("")
+
     def on_click(self, event: events.Click) -> None:
         page = self.page
         event.stop()
+        if event.button == 1 and (name := event.style.meta.get("band")) and not self.screen.get_selected_text():
+            return page.to_band(name)
         if not self.usable or self.screen.get_selected_text():
             return page.menu(event.screen_offset) if event.button == 3 else None
         page.choose(self)
@@ -299,6 +310,32 @@ class Form(Page):
     def chosen_picture(self) -> Shown | None:
         return next((s for s in self.all if ("picture", s.url or s.extra) == self.at), None)
 
+    # --- the bands: options whose values stand in a text, each in a colour of its own ---
+
+    under = ""  # The band that the mouse is at.
+
+    @property
+    def lit(self) -> str:
+        """The band whose words have a background: that below the mouse, or else that of the chosen row."""
+        row = self.chosen_row() if self.active and not self.under else None
+        return self.under or (row.item[1].get("part", "") if row and "band" in row.item[1] else "")
+
+    def light(self, name: str) -> None:
+        if name != self.under:
+            self.under = name
+            self.paint_bands()
+
+    def paint_bands(self) -> None:
+        for row in self.query(Row):
+            if row.item[1].get("bands"):
+                self.paint(row)
+
+    def to_band(self, name: str) -> None:
+        """From a word in the text to the option it came from."""
+        if row := next((r for r in self.rows() if "band" in r.item[1] and r.item[1].get("part") == name), None):
+            self.choose(row)
+            self.call_after_refresh(row.scroll_visible, animate=False)
+
     def paint(self, row: Row) -> None:
         kind, what = row.item
         width = max(12, row.content_size.width or self.size.width - 6)
@@ -402,10 +439,15 @@ class Form(Page):
             )
         text = Content(e.get("text", ""))  # Marks count the letters as they came, so it is cleaned piece by piece.
         out, last, tone = Content(""), 0, TONES.get(e.get("tone", ""), "$ink")
+        look, lit = self.app.look, self.lit if e.get("bands") else ""  # type: ignore[attr-defined]
+        styles = {
+            f"band {name}": Style.parse(band(n, look)[name == lit]) + Style.from_meta({"band": name})
+            for name, n in (e.get("bands") or {}).items()
+        }
         for start, end, mark in sorted(e.get("marks") or []):
             if start >= last:
                 out += Content.styled(clean(text.plain[last:start]), tone) + Content.styled(
-                    clean(text.plain[start:end]), MARKS.get(mark, tone)
+                    clean(text.plain[start:end]), styles.get(mark) or MARKS.get(mark, tone)
                 )
                 last = end
         out += Content.styled(clean(text.plain[last:]), tone)
@@ -415,6 +457,7 @@ class Form(Page):
         value, kind, usual = f["value"], f["kind"], f.get("usual")
         labels = {o["value"]: o["label"] for o in f.get("options") or []}
         grey = "$muted" if f.get("off") else "$ink"
+        colour = band(f["band"], self.app.look)[0] if "band" in f else ""  # type: ignore[attr-defined]
         nothing = one_line(
             str(shown_number(usual) if usual not in (None, "") else f.get("placeholder") or "Empty"), 200
         )
@@ -431,7 +474,7 @@ class Form(Page):
                 if value in (None, "")
                 else shown_number(value)
             )
-            said = Content.styled(text or nothing, grey if text else "$muted") + Content.styled(
+            said = Content.styled(text or nothing, (colour or grey) if text else "$muted") + Content.styled(
                 f"  {one_line(option.get('hint', ''), 60)}"
                 if option.get("hint") and option["hint"] != f.get("hint")
                 else "",
@@ -460,7 +503,7 @@ class Form(Page):
                 text = "\n".join([*text.split("\n")[:5], f"… {text.count(chr(10)) - 4} more lines"])
             said = Content.styled(text or nothing, grey if text else "$muted")
         label, wide = one_line(f["label"], 80), min(self.wide, max(24, width // 2))
-        name = Content.styled(label, "$accent" if f.get("changed") else "$muted")
+        name = Content.styled(label, colour or ("$accent" if f.get("changed") else "$muted"))
         if kind == "long" or width < 44 or self.LABELS > 24 and name.cell_length > wide:
             out = (
                 name
@@ -470,7 +513,9 @@ class Form(Page):
                 )
             )
         else:
-            out = name.truncate(wide, ellipsis=True, pad=True) + Content("  ") + said
+            lines = said.wrap(max(8, width - wide - 2)) or [said]
+            out = name.truncate(wide, ellipsis=True, pad=True) + Content("  ")
+            out += Content("\n" + " " * (wide + 2)).join(lines)  # A long value goes on below where it began.
         if f.get("note"):
             out += Content.styled(f"\n  {one_line(f['note'], 300)}", "$muted")
         if f.get("problem"):
@@ -548,6 +593,7 @@ class Form(Page):
         before, self.at = self.chosen_row(), self.name_of(row.item)
         for one in {before, row} - {None}:
             self.paint(one)  # type: ignore[arg-type]
+        self.paint_bands()
         self.say_hint()
 
     def tiles(self) -> list[Widget]:
@@ -556,6 +602,7 @@ class Form(Page):
 
     def step(self, by: int) -> None:
         all: list[Widget] = [*self.rows(), *self.tiles()]
+        self.under = ""  # The keys count now, wherever the mouse was left.
         if not all:
             return
         here = self.chosen_row() or next((t for t in self.tiles() if t.shown == self.chosen_picture()), None)  # type: ignore[attr-defined]

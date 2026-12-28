@@ -52,5 +52,5 @@ The colours are those of the theme, for charts the ones the page uses (`chartCol
 
 ## Not there
 - `pattern` rules of a field: a bad one could stop the app, so they are left to the page.
-- Forge's `ImagePrompt`, `ImageEdit`, `PromptSet` and `PromptMixer` inside a block. As panels: TUI-PLUGINS.md, "Visual replies".
+- Of Forge's `ImagePrompt`, `PromptSet` and `PromptMixer` inside a block: the lists of sizes and qualities, the hires fix, variation, and prompts with sets. A size the model gives exactly is used, a shape such as "portrait" is not, and the card says so. `ImageEdit` inside a block is named only. The server can describe all of it once it takes the parts of a block, see TUI-PLUGINS.md, "Visual replies".
 - Pies, rings and radar are bars with their shares, as a round shape is hard to read in cells.

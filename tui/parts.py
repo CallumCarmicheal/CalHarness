@@ -439,11 +439,15 @@ class MessageView(Vertical):
     @property
     def loose(self) -> Message:
         """The message without the pictures of its cards, which stand on those."""
+        from .partcard import PartCard
+
         scopes = tuple(c["scope"] for c in self.app.cards_of(self.message))  # type: ignore[attr-defined]
-        if not scopes:
+        titles = {card.title for card in self.query(PartCard) if not card.together}
+        if not scopes and not titles:
             return self.message
         extras = self.message.get("extras") or []
-        return {**self.message, "extras": [e for e in extras if not str(e.get("source") or "").startswith(scopes)]}
+        left = [e for e in extras if not (scopes and str(e.get("source") or "").startswith(scopes))]
+        return {**self.message, "extras": [e for e in left if e.get("source") not in titles]}
 
     async def _show_cards(self) -> None:
         """Those that a tool made, below its call. The others stand in their texts."""

@@ -48,6 +48,7 @@ class InCard(Card):
     """The card itself."""
 
     arrows = True
+    pages = True  # Whether it can be opened as a page of its own.
     chosen, live, controls = None, False, ()  # Like a visual reply (visual.py), whose parts are not those of a card.
 
     def __init__(self, place: str, message: Message, one: dict[str, Any]):
@@ -86,6 +87,14 @@ class InCard(Card):
     @property
     def place_of(self) -> str:
         return f"card {self.message} {self.one['id']}"
+
+    async def renewed(self, message: Message) -> None:
+        """The message changed, maybe with a new picture."""
+        now = self.states()
+
+        if now != self.said:
+            self.said = now
+            await self.draw()
 
     def states(self) -> list[tuple[Any, ...]]:
         """How far each picture of it is."""
@@ -139,7 +148,7 @@ class InCard(Card):
             (f"  {about}" if about else "", "$danger" if panel.get("problem") or not self.panel else "$muted"),
         )
 
-        if width >= 40:
+        if width >= 40 and self.pages:
             name = name.truncate(width - large.cell_length - 2, ellipsis=True, pad=True) + Content("  ") + large
         else:
             name = name.truncate(width, ellipsis=True)
@@ -222,6 +231,7 @@ class InCard(Card):
 
     def step(self, by: int) -> None:
         stops = self.stops()
+        self.under = ""  # The keys count now, wherever the mouse was left.
         to = stops[max(0, min(len(stops) - 1, self.here() + by))]
 
         if isinstance(to, Row):
@@ -284,11 +294,16 @@ class InCard(Card):
         if self.active and (got["write"] or got["send"]):
             self.app.leave_inside()  # type: ignore[attr-defined]  It goes on in the message.
 
+    def to_band(self, name: str) -> None:
+        super().to_band(name)
+        self.app.to_control(self, None)  # type: ignore[attr-defined]
+
     # --- what can be done ---
 
     def commands(self) -> list[Command]:
         fold = Command("fold", "Card", "Fold it" if self.open else "Unfold it", self.fold)
-        return [*super().commands(), fold, Command("large", "Card", "As a page of its own", self.large)]
+        large = [Command("large", "Card", "As a page of its own", self.large)] if self.pages else []
+        return [*super().commands(), fold, *large]
 
     def menu(self, at: Any = None) -> None:
         app: Any = self.app

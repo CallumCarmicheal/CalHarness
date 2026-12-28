@@ -87,6 +87,16 @@ class OfPlugin(Form):
                 out[letter] = a
         return out
 
+    async def ask_press(self, a: dict[str, Any], said: str | None) -> dict[str, Any] | None:
+        """Gives the button to the server. None when that went wrong, which is said by then."""
+        body = {
+            **self.along(),
+            "action": a["id"],
+            **({"row": a["row"]} if a.get("row") else {}),
+            **({"said": said} if said is not None else {}),
+        }
+        return await self.app.ask("POST", f"{self.path_}/press", body, wait=900)  # type: ignore[attr-defined]
+
     def press(self, a: dict[str, Any], said: str | None = None, sure: bool = False) -> None:
         app: Any = self.app
         if a.get("off"):
@@ -112,17 +122,7 @@ class OfPlugin(Form):
                     pass
                 if said:  # A model can be asked for it, which takes a while. The card can be used meanwhile.
                     app.tell(f"{one_line(a['label'], 60)}: at work")
-                got = await app.ask(
-                    "POST",
-                    f"{self.path_}/press",
-                    {
-                        **self.along(),
-                        "action": a["id"],
-                        **({"row": a["row"]} if a.get("row") else {}),
-                        **({"said": said} if said is not None else {}),
-                    },
-                    wait=900,
-                )
+                got = await self.ask_press(a, said)
             finally:
                 self.pressing = False
             if not got:

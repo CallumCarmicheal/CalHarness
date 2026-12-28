@@ -264,6 +264,18 @@ def tone(group: str, c: dict[str, str]) -> str:
     return mix(c["bg"], c[("accent", "f", "n", "t", "s", "k")[at % 6]], (1, 0.55, 0.3)[at // 6])
 
 
+# The options of a prompt mixer, in the order of ui.css of Forge.
+BANDS = ("#3b82f6", "#f59e0b", "#a855f7", "#22c55e", "#ec4899", "#06b6d4", "#f97316", "#84cc16")
+
+
+def band(n: int, c: dict[str, str]) -> tuple[str, str]:
+    """The colours of an option: as it always is, and with a background while one is at it."""
+    fill = BANDS[n % len(BANDS)]
+    worst = sorted((c["hover"], c["side"]), key=luminance)[1 if c["dark"] else 0]
+    back = mix(c["bg"], fill, 0.45)
+    return readable(fill, worst, 4.5), f"{readable(c['text'], back, 4.5)} on {back}"
+
+
 def from_account(look: object) -> dict:
     """What the page saved, as far as a terminal can show it. It can be from another version, so everything is checked."""
     s = look if isinstance(look, dict) else {}
