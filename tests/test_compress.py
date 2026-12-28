@@ -117,12 +117,14 @@ def test_every_place_goes_on_with_the_jpg(lib, tmp_path, requests):
     url, png = part["url"], tmp_path / "media" / name_of(part["url"])
     link = lib.call("POST", "/api/links", {"kind": "chat", "target": chat, "access": "open", "options": {}})["token"]
     before = lib.state(chat)["messages"][0]["parts"]
-    assert lib.call("GET", f"{url}/file") == {"size": len(data), "compressed": False, "may": True}
+    whole = lib.call("GET", f"{url}/file")
+    made = whole.pop("made")
+    assert whole == {"size": len(data), "compressed": False, "may": True} and made["prompt"]
     done = lib.call("POST", f"{url}/compress")
     gone(png)
     jpg = media.smaller(png)
     small = jpg.read_bytes()
-    assert done == {"before": len(data), "size": len(small), "compressed": True, "may": False} and lib.call("GET", f"{url}/file") == {"size": len(small), "compressed": True, "may": False}
+    assert done == {"before": len(data), "size": len(small), "compressed": True, "may": False} and lib.call("GET", f"{url}/file") == {"size": len(small), "compressed": True, "may": False, "made": made}
     assert "compressed already" in lib.call("POST", f"{url}/compress", expect=409)["error"]
     # No message changed, and the same address gives the new file.
     assert lib.state(chat)["messages"][0]["parts"] == before

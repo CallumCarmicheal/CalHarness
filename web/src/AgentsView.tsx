@@ -61,7 +61,7 @@ export function AgentsView({ onAll, chat, current, stamp, may, onOpen, onStarted
                 {a.needs_answer ? <span className="running-dot asks" /> : a.running ? <span className="spinner" /> : <Icon name="robot" size={16} />}
                 <span><b>{a.title}</b>
                   <small>{[state, a.running ? "" : ago(a.updated_at), a.tools ? `${a.tools} tool call${a.tools > 1 ? "s" : ""}` : "", a.model && called(a.model)].filter(Boolean).join(" · ")}</small>
-                  {a.result && !a.running && <span className="agent-reply"><i>Its reply</i><span>{a.result}</span></span>}</span>
+                  {a.result && !a.running && <span className="agent-reply"><span>{a.result}</span></span>}</span>
               </button>
               <span className="task-tools">
                 {started && <IconButton icon="right" size={14} label={`Go to where ${a.title} was started`} onClick={started} />}

@@ -107,7 +107,7 @@ def test_many_agents(chats, client):
     expect(view).to_contain_text("Done")
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "agents-list.png")
-    expect(view.locator(".agent-reply").first).to_contain_text("Its reply")
+    expect(view.locator(".agent-reply").first).to_contain_text("You said: part 5")
     view.get_by_role("button", name="part 1").first.click()
     expect(page.get_by_role("heading", level=1)).to_have_text("part 1")
     expect(side.locator("li.agent.current")).to_contain_text("part 1")  # The open one is always there.

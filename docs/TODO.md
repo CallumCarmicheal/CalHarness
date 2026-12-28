@@ -306,6 +306,20 @@ C. Tags in the message box
 "Workspace" (`Workspaces.tsx`) is one long dialog: name, folders, system prompt, usual settings, Library and Knowledge Bases, and deleting.
 - [ ] A list of its sections at the left, as `SettingsDialog.tsx` has it, with the same look and the same parts where they fit. On a phone as the settings do it.
 
+### 8zy. The settings as JSON, for each section and for all of them (asked for on 28 Dec 2026, after 8zw)
+To take settings from one place to another, and to change many at once. It takes the place of an import and export of its own.
+- [ ] A small code button at the right of the head of **each section**: its settings as JSON in place of the fields, to be edited and saved, and back again.
+- [ ] A JSON button at the **top left** of the settings: all of them in one text, by section.
+- [ ] It follows the switch: General, Defaults for chats, or this chat. In a chat only what the chat sets for itself is there; taking a key out goes back to the default.
+- [ ] Copy, paste, save as a file and open one. Before saving, what would change is shown. A text with only some of the keys changes only those.
+- [ ] A mistake is shown at its line, or with the name of its key, and nothing is saved until all of it is right.
+- [ ] Keys, passwords and tokens are `••••••` in the JSON (the user, 28 Dec 2026). The server compares when it is saved: exactly `••••••` keeps what is saved, any other text is the new one, and an empty text takes it away. The real one never goes to the page. `_checked` in `app.py` and `mcp_config.py` do this today, so it is the same rule everywhere.
+  - Dots with something added or taken out are refused with the name of the key, or a broken password would be saved.
+  - `••••••` where nothing is saved, as in another install: the rest is saved, that one stays empty, and the page names what has to be typed in.
+- [ ] Not in it: accounts, certificates, shared links and what is only shown. Adding or changing an MCP server through the JSON starts a program, so it asks first, as adding one does now.
+- [ ] Fixed settings and those of administrators keep their rules, which the server checks as it does now.
+What is there: `GET`/`PATCH /api/settings` is JSON and is checked by the server, "Share your look" does this for the appearance, and each MCP server has its JSON (`ConfigEditor` in `ServersView.tsx`). What is missing: which keys belong to which section (`sections.ts` only knows titles), the plugins and servers in the same text (they are saved at addresses of their own, so saving all needs one step that checks everything first), and the editor.
+
 ### 8zv. "Key bindings & Controls" in the settings (asked for on 28 Dec 2026)
 There is no such page yet. The keys are written into the code: the commands open with Ctrl+Space, F1 or Ctrl+P, Alt+N, Alt+R, Alt+↑ and Esc in `App.tsx`, and more in the message box, the picture viewer, the Library, tool cards and editors.
 - [ ] One list of all actions that can have a key, with the usual one, and one place that hears the keys and looks there. The command palette, tips and menus show the key from this list, so that nothing says an old one.
@@ -738,6 +752,22 @@ Work that is finished but was only tested against stand-ins:
 - [ ] Switching it on and off for a workspace that is already full, also when that is cut off half way, and what old backups still have.
 - [ ] Sharing such a workspace with other users, each with a key of their own.
 - [ ] Measure it on a large made-up workspace: opening, search, and pictures.
+
+## An audit of the settings and the code, and cleaning up (asked for on 28 Dec 2026)
+So that people can read and maintain it, not only an LLM. After the features above and **before** the audit of who can see what, which then reads the tidy code. Section 8zy (settings as JSON) needs the list of settings from the first part, so that part can come earlier.
+**The settings**
+- [ ] One list of all settings with name, type, default, section, who may change it and whether a chat, a workspace or a user can have its own. Today that is spread over `config.py`, `app.py`, `users.py`, `sections.ts` and `SettingsViews.tsx`.
+- [ ] For each: is it used, is its name and its text clear, is the default right, does it stand where one looks for it, are two of them the same? Taking one out or renaming it is put to the user first, and what is saved must keep working.
+**The code**
+- [ ] A look at all of it first, with a list of what is found, by weight. The user sees that before anything large is changed.
+- [ ] Tools that check it by themselves, of which there are none today: a formatter and a linter for Python and for TypeScript, and types for Python. In one step of their own, so that the change of layout does not hide other changes.
+- [ ] Shorter lines. Hundreds are longer than 160 characters, most in `plugins/forge/plugin.py`, `plugins/forge/ui.js` and `App.tsx`: several statements in one line, long conditions, whole components in one expression.
+- [ ] Large files by topic: `server/app.py` (2,400 lines, all routes), `App.tsx` (1,200, nearly all state of the page), `styles.css` (2,600), `plugins/forge/ui.js` (1,100), `server/agent.py` (1,000).
+- [ ] Names that say what a thing is. No single letters beyond a line or two, and the same word for the same thing in server, page and docs.
+- [ ] What is there twice, what nothing uses, errors that are swallowed, packages that are old or have known holes.
+- [ ] A short way in for developers: how it is built, where things are, how to run and test it. `docs/WORKING.md` is written for whoever builds with an LLM.
+**How**
+- [ ] In small steps that change nothing one can see, each with the whole suite, never mixed with a feature. Released migrations stay as they are. The worktree `tui` is merged or told first, or it has to take in every moved file.
 
 ## Last of all: an audit of who can see what (asked for on 27 Dec 2026)
 Important, but only after everything else, when the routes no longer change. Every route has a rule in `users.py` today. The audit checks that the rules are right and that nothing leaks around them.
