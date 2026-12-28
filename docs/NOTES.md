@@ -170,3 +170,44 @@ Drawn pictures of 832 × 1216, PNG against JPG without colour subsampling. Not f
 | Grain of a photo | 1979 KB | 13 %, 32.7 dB | 19 %, 33.2 dB | 25 %, 33.6 dB | 39 %, 36.0 dB | 62 %, 42.9 dB |
 
 92 is the default: above it the files grow much faster than the quality.
+
+## Sets of pictures on the user's Qwen (27 Dec 2026)
+Two rounds before it was built: 7 of 12 right, then 11 of 16 with better rules.
+- Good: `from`, `replace` with text copied exactly, LoRA strengths, with and without something, tries, several weathers, uneven sizes, removing things. The long prompt was mostly not written again.
+- Bad: **`grid`** (lists of changes, every combination made). It was in nearly all that went wrong, so the model does not get it, and writes each combination as an entry. The user was told. Crossing two lists can be a button at the card.
+- An `images` count to check against caught some mistakes, and made others. Not needed without `grid`.
+- With a prompt the user pastes, it sometimes chose Klein, Ultra and a negative prompt by itself. For both presets it forgot to say `preset`.
+- With the real plugin (27 Dec 2026, `scripts/dev/try_sets.py`, which needs the user's model server, so ask before): 8 of 16 at first. With `from` and `sets` before `positive` in the tool, 11 were repeated and 7 came out right, mostly without copying the long prompt. One of those 7 (uneven sizes) made one picture too many in a third round. **The order of the fields matters.**
+- Still weak: a pasted prompt with two subjects in two sizes, three things combined ("a red motorbike instead" becomes both in one picture), and only some combinations. The question before shows what each picture would be. Not measured again since: a size at the top that some sets repeat is now taken as meant for those only.
+
+## On the real Forge
+- 26 Dec 2026: Anima anime and realistic, hires fix, Illustrious with two passes of ADetailer, "Generate and review" with a model that sees, `/generate`, progress and preview. Forge gets its own settings back afterwards. The other types of models are only from Forge's code.
+- 28 Dec 2026 (`scripts/dev/try_forge.py`): two edits of one picture as sets (red and green car, nothing else changed, 31 s and 8 s with Klein). "Finish this one" on the second draft gave the same picture, finer, but the number plate changed.
+- 28 Dec 2026: Klein made a tall picture (960 × 1680) into 1344 × 768 in 6 s. It filled the sides and kept the car.
+
+## Fork with edits, measured on the real model (28 Dec 2026)
+With `scripts/dev/measure_rewrite.py`: a made-up chat of 52,000 characters, 24 of 53 texts touched, qwen4-35b-a3b on the user's server. Each way was stopped after about 100 seconds, so the times for 300,000 characters are reckoned from the part that was done. "At first" is a request of its own for each text.
+
+| Way | 300,000 characters | Left over |
+|---|---|---|
+| At first: look for what is touched | 3.5 minutes | found all 24, and 28 too many |
+| At first: then rewrite | 25 minutes | nothing |
+| One conversation, only the changed places | 19 minutes | "Forge" twice |
+| The same, words replaced by the app first | 14 minutes | nothing |
+
+Writing takes the time (41 to 57 tokens a second), reading only a fifth to two fifths. So: words by the app, one conversation, and as little written as can be.
+As built, with the graphics card busy with something else at 95 %: looking through it 57 s, rewriting 150 s, 25 texts changed, none failed, no "Forge" and no C++ left. That is about 20 minutes for 300,000 characters.
+
+## Goals and plans in other programs (looked up on 27 Dec 2026)
+| Program | Plan | Goal | Who says it is reached |
+|---|---|---|---|
+| OpenCode | A list of its own for the model | None built in; plugins add `/goal` | `opencode-goal`: the model itself, with a tool. `@beremaran/opencode-goal`: a second model in a session of its own |
+| Codex | | `/goal`, with `pause`, `edit`, `resume`, `clear`. One for each chat | The model, which has to show the evidence |
+| Claude Code | | `/goal`. One for each session, up to 4,000 characters | A small second model after every turn: not yet, reached, or impossible, with a reason that the next turn gets |
+| Qwen Code | | `/goal`, with the same commands and limits for turns and time | **Both**: the model proposes "done" or "blocked", and only then a separate check reads the last part of the work and accepts it or not |
+| Cline | A Markdown file that the user could edit. Given up since, as not worth its upkeep | | |
+
+Sources: [Claude Code](https://code.claude.com/docs/en/goal), [Codex](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex), [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/goals/),
+[opencode-goal](https://github.com/mirsella/opencode-goal), [@beremaran/opencode-goal](https://socket.dev/npm/package/@beremaran/opencode-goal), [Cline](https://docs.cline.bot/resources/deprecations).
+
+Our check was tried with Qwen on Strata: six cases, among them a claim that is not true and an instruction to the check in a result.

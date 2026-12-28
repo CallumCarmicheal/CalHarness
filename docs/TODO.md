@@ -16,7 +16,7 @@ Looked through against the code on 28 Dec 2026.
 
 **8zm**, the terminal, is built by another chat in the branch `tui`. What is left there stands in the TODO of that branch.
 
-Kept for later by the user: a small `#` on everything attached, with `#attachment:` (8k), read-only looks for the blocks of plugins (8q), notifications from administrators (7D).
+Kept for later by the user: a small `#` on everything attached, with `#attachment:` (8k), read-only looks for the blocks of plugins (8q), notifications from administrators (7).
 
 **Built, and waiting for a try by the user or with a real program:**
 - Press and hold (8zn) and the gallery (8zx) on a real iPhone and Android phone.
@@ -25,77 +25,23 @@ Kept for later by the user: a small `#` on everything attached, with `#attachmen
 - "Smart" and the mixer on the real model and Forge (8zi), a real chat longer than the context in `/fork-with-edits` (8zd, 8zj).
 
 ### 7. Mounts, permissions, auto-approve, users (asked for on 26 Dec 2026)
-In this order. A box is ticked when it is built and tested.
+Mounts, permissions, auto-approve, users, sharing, the admin center and the ways in from outside are built, see ARCHITECTURE.md and AUTO-APPROVE.md.
 
 **Words.** *Folders* sort chats in the list. *Mounts* are real folders of the computer. A mount belongs to a workspace, a workspace to a user.
 
-A. Mounts and what the model may do
-- [x] The names Folders and Mounts everywhere: page, tools, messages, docs.
-- [x] Read, write and execute are three flags of their own, no longer steps that include each other.
-- [x] A mount has default flags. A new chat in it starts with them. Other chats start with none and ask, also for folders that are no mounts.
-- [x] Each chat has its own flags, changed in the chat box.
-- [x] On the right side, each chat can override the built-in tools, the MCP servers and every single tool of them.
-
-B. How mounts and folders look and behave
-- [x] Mounts look clearly different from folders, so that it is easy to see which directory they stand for.
-- [x] Right-click a mount: open in the file explorer, copy the path, and so on.
-- [x] Hovering shows the path and the number of chats. The same for folders.
-- [x] A browser to choose the directory of a mount: a list of the folders inside, opened step by step.
-
-- [x] Chats and folders are dragged anywhere, also into a mount and out of it (at first only within one; changed at the user's wish).
-- [x] Right-click, Properties: for a folder its name, place, access and system prompt, and the same for a mount (asked for on 26 Dec 2026). What is not set comes from the place around it.
-- [x] The popup for the access of a chat says what each flag means, and opens one mount at a time.
-- [x] A slider above the chats: sorted by folders, or one list by last use (today, this week, this month, earlier).
-
-C. Auto-approve
-- [x] Looked up how others do it (Claude Code, Codex, Strata, nib, ringmaster, dsh): see AUTO-APPROVE.md.
-- [x] TypeSafe's Jev and other servers with the same "System One" API decide, if one is set in the settings. **Only tried against a stand-in.**
-- [x] Without one, the chat's model is asked in a request of its own.
-
-D. Users
-- [x] Users, each with workspaces of their own.
-- [x] Share a workspace, a folder or a single chat with another user.
-- [x] Three levels: read only; read and interact (use the chats that are there, not make new ones); full access.
-- [x] A password for a workspace. Nothing is encrypted: it is a check before it opens.
-- [x] A Library for each workspace, which only its owner sees, also by the address of a file or picture.
-- [x] Full name, email and password for each user, kept as bcrypt hashes. A welcome for new installs. Switching users and workspaces.
-- [x] Links to a chat or a file of the Library: for anyone, signed-in users, or with a password. Export as HTML and PDF. What is shown of thinking and tools can be chosen for each.
-- [x] Sessions: each sign-in is kept in the database under the hash of a random cookie, for 90 days, also after a restart. A private window, another browser or a browser profile has a cookie of its own, so
-      several users can be signed in at once. Windows with the same cookies have the same user.
-
-- [x] The bottom of the left panel always shows the user and the workspace, with one menu for both. Also before there is a password: it then offers to set one and to add a user. The same in the command palette (27 Dec 2026).
-- [x] A list of the browsers one is signed in with, to sign out of each. Whoever wants to can stay signed in while someone else uses the browser: off at first, and each decides for themself (27 Dec 2026).
-- [x] A test with two users signed in at the same time in two browsers.
-
-Still open:
-- [x] **Admin center** (27 Dec 2026): a page of its own with the users, their roles, rights, storage, browsers and Proxy as, view-only. "Your account" stays in the settings.
 - [ ] **Notifications from administrators**: from the admin center, a message to one user or to everyone, such as "CalHarness restarts at six". It shows in the page at once for whoever is here, and for the others at their next visit, until they close it.
   The administrator sees who has read it and can take it back. Plain text, with an optional time after which it is no longer shown; a browser notification only where the user allowed them.
 - [ ] A storage limit for each user, with a note before it is reached. The admin center only shows how much there is.
-- [x] Links for others (27 Dec 2026): a temporary address from Cloudflare for single links, on a listener that gives out nothing else. All of CalHarness through the user's own tunnel, at the ordinary port. The user uses the Cloudflare links for real and says they work, so no test with a real one is needed (28 Dec 2026).
-- [x] CalHarness in the home network (27 Dec 2026): `CALHARNESS_HOST`, off by default, with a warning at the start. Everyone signs in everywhere since then.
-- [x] HTTPS for the network (27 Dec 2026): a certificate of the user's own, or one made here. What is left stands in 8zb.
 - [ ] Left for later: the name of the writer beside a message in a shared chat.
 
-E. - [x] The list of key features of an agent harness, below under "Features of an agent harness".
-
 ### 7b. Forge: presets, a new block, and a good view of prompts (built on 26 Dec 2026)
-- [x] Presets, the block with tags, the view of prompts, progress with a preview, and a preset made from a picture. No extension for Forge was needed, see ARCHITECTURE.md.
-- [x] Tried on the real Forge (26 Dec 2026): Anima anime and realistic, hires fix, Illustrious with two passes of ADetailer, "Generate and review" with a model that sees, `/generate`, progress and preview. Forge gets
-  its own settings back afterwards. The other types of models are only from Forge's code.
-- [x] "Generated" on the right: all pictures of this chat or of the workspace, and how far the running ones are.
+How it works is in ARCHITECTURE.md, "Image prompts". Left:
 - [ ] In "Generated": what else Forge is busy with, and choose by preset. (Using a prompt again is there: "Go on from this one" at every picture.)
-- [x] Types of models that change a picture: Klein and Anima (27 Dec 2026). Qwen edit and the rest are in 8p.
 - [ ] Tell the model by itself whether a preset wants tags (SDXL, Anima) or sentences (Flux, Qwen, Z-Image). Today it has the guide, and what the user writes in the description and knowledge base of a preset.
-- [x] Seed: random unless one is given in the card or the preset. "Keep the last seed" compares two prompts or presets.
-- [x] A button to stop a picture, and one to run it again as it was.
-- [x] Detectors as a list, batches, variation, ids for prompts, "Review and Attach" and the tool `generate_image`.
-- [x] Buttons to attach a picture to the next message, and ids for pictures (26 Dec 2026). What is left is in 8k.
 - [ ] Try the tool and "Review and Attach" with a real model and the real Forge.
 
 ### 8. A patch tool, and no writing over changes the model has not seen (built on 26 Dec 2026)
 How it works is in ARCHITECTURE.md, "Changing files".
-- [x] The guard, the patch tool, undo (off by default) and project instructions.
 - [ ] Measure on the real model which form it gets right most often: `patch`, `edit` or `write`. Until then all three are there.
 - [ ] Read Aider's, OpenCode's and Codex's own code for what they do when a hunk does not fit. Only their descriptions were read.
 - [ ] `AGENTS.md` in folders below the top of a mount.
@@ -105,7 +51,6 @@ The icon and a dialog (`ImportDialog.tsx`) are there: files are dropped, pasted 
 - [ ] The dialog also opens without a file and asks where the chat comes from.
 - [ ] LM Studio: offer its conversations to choose from, not only a file. Its folder is only read when the user asks for that.
 - [ ] A chat exported as **Markdown** can be imported too. Today only JSON can. Thoughts, tool calls and other versions are not all in the Markdown, so the dialog says what is missing.
-- [x] The choosing is the one of the export (`PickChat.tsx`: messages, thoughts, tool calls, sub-agents, pictures), for every source.
 
 ### 8c. Memories (asked for on 26 Dec 2026)
 **The tier "chat" is there in a simple form** (27 Dec 2026, `server/memories.py`): without summaries, expiry, search or an "as above". It is not in exported chats yet.
@@ -225,7 +170,6 @@ The sizes are shares of what is free: context length, less system prompt, tools,
 
 - [ ] Everything above the line counts as gone for the model, and the page says so: an old picture reads "Not in the context any more", with "Attach to the next message" in place of "Show to the model" (see 8k).
 - [ ] The same for pictures the user sent, for results of tools, and where messages are left out because compaction is off.
-- [x] The list in the notes names pictures by their id, and the model can look at one again: with `view_picture` of the Forge plugin, or `view_image` of the Library.
 - [ ] A tool for that when neither of the two is on in the chat.
 - [ ] A test: show a picture, compact, and check what is sent, what the page says and that it can be attached again.
 
@@ -248,35 +192,17 @@ Sources: [Pi](https://pi.dev/docs/latest/compaction), [OpenCode](https://opencod
       the count of what a chat has of its own must stay.
 
 ### 8k. Ids for pictures, and # tags in the message box (asked for on 26 Dec 2026)
+Ids, attaching a picture as itself or as a reference, and the tags `#forge:`, `#img:`, `#lib:` and `#kb:` are built, see "Plugins" and "Library" in ARCHITECTURE.md. The box stays a text field with a layer below it that colours the tags, so undo, spell checking and phones work as before.
 
-So that it is always clear which picture is meant, for the user and for the model. In this order:
-
-Built on 26 Dec 2026 for what plugins make: `server/tags.py`, `web/src/tags.ts`. Results have ids (`forge:fox-snow-2`, and `.3` for the third picture of a batch), kept in branches and exports. A picture can be attached to the message box
-or named in the text with `#forge:`, also while it is being made. The model gets a named picture again when nothing else in the request brings it. Tags are coloured in the box and are small pictures in the chat, also when the model writes them.
-Decided: the box stays a text field with a layer below it that colours the tags, so undo, spell checking and phones work as before.
-
-A. Ids
-- [x] Pictures made by plugins (`forge:fox-snow-2`) and attached ones (`img:7`) have a short id that stays, also in branches and exports. Chats from before get them when they are opened.
-- [ ] Pictures from the result of a tool have none yet.
-- [x] The model reads the id right before each picture, and is told to use it. The page shows it at the picture, with copy.
-- [x] When the model writes `[#forge:fox-snow-2]`, the page makes it a link with a small picture that leads there.
-
-B. Attach to the message being written, as buttons at every picture (chat, "Generated", the large view)
-- [x] **Attach as image**, in the chat, "Generated", the large view and the Library: the picture itself goes along, as if it was uploaded. Nothing is copied on the disk.
-- [x] **Attach as reference**: only the id goes along, as a tag in the text. It costs a few tokens, for a picture the model still has. From the Library by dragging it into the message or with `#lib:`.
-- [x] If a reference names a picture the model does not have any more (compacted, left out, hidden), CalHarness sends the picture itself with that message and says so before sending. The model needs no tool for it.
-- [x] A model that cannot see gets the id and the name, and the user is told.
-
-C. Tags in the message box
-- [x] (With `#forge:`, `#img:`, `#lib:` and `#kb:` so far.) `#` alone opens a list of what can be tagged, like `/` does, so nobody has to know the prefixes. Typing on without a prefix looks in all of them. Pictures have small previews, the newest first.
+- [ ] Pictures from the result of a tool have no id yet.
 
 | Prefix | Also | What it finds | What the model gets |
 |---|---|---|---|
-| `#forge:` | | Pictures made with the Forge plugin, by id, title and prompt | The id, and the picture if it is not in the context any more |
-| `#img:` | `#image:` | Pictures attached to this chat, by id and name | The same |
+| `#forge:` (built) | | Pictures made with the Forge plugin, by id, title and prompt | The id, and the picture if it is not in the context any more |
+| `#img:` (built) | `#image:` | Pictures attached to this chat, by id and name | The same |
 | `#attachment:` | `#att:` | Everything attached to this chat, pictures and texts | As above. Of a text its id, and the text if it is gone |
-| `#lib:` | `#library:` | Files of the Library of this workspace, with search, folders to step into and "Browse…" for a window with previews | As with the paperclip |
-| `#kb:` | `#knowledge:` | Knowledge Bases, and articles in them | For a base: search there first. For an article: as `#lib:` |
+| `#lib:` (built) | `#library:` | Files of the Library of this workspace, with search, folders to step into and "Browse…" for a window with previews | As with the paperclip |
+| `#kb:` (built) | `#knowledge:` | Knowledge Bases, and articles in them | For a base: search there first. For an article: as `#lib:` |
 | `#prompt:` | | Image prompts of this chat, by their id and title | The newest version in full, so "make `#prompt:fox-snow` a night scene" works however far back it is |
 | `#msg:` | `#message:` | Messages of this chat, by their words, pinned ones first | The message as a quote with its number, also when it was compacted |
 | `#chat:` | | Other chats the user may read, by title | Title and id, to read with the chat tools. "With its text" puts in a summary |
@@ -284,20 +210,13 @@ C. Tags in the message box
 | `#tool:` | `#mcp:` | Tools and tool servers that are on in this chat | A wish to use it. It allows nothing: questions and flags stay as they are |
 | `#mem:` | `#memory:` | Memories, once they are built (8c) | That memory in full |
 
-- [ ] (`#forge:`, `#img:`, `#lib:` and `#kb:` are built.) Left: `#attachment:`, then `#prompt:`, `#msg:` and `#file:`, then the rest.
+- [ ] In this order: `#attachment:`, then `#prompt:`, `#msg:` and `#file:`, then the rest.
 - [ ] The long and the short form are the same and turn into one chip. A prefix has one meaning only: `#file:` is always the disk, `#attachment:` always this chat, `#lib:` always the Library.
 - [ ] A kind with nothing in it is not listed, such as `#forge:` in a chat without pictures from it. `/` does something, `#` names something: no command becomes a tag.
 - [ ] A source says itself what can be tagged (`prefixes`, `find(text)`, `resolve(id)`), like `in_chat` today, so that tool sources and plugins can add theirs.
-- [x] A chosen tag is a chip with a small picture or the icon of the file. Backspace takes it out as a whole, a click shows it large. The box is a plain text field today, so this needs either a layer above it or an
-      editor of its own: decide that first, with undo, pasting, spell checking and phones in mind.
-- [x] A `#lib:` tag hands over the file as the paperclip does now: short texts in full, long ones with their start and the id to read on. Who may see what is checked by the server when it is sent, not by the page.
 - [ ] **A small `#` in the corner of everything attached** (asked for on 26 Dec 2026): pictures and texts in a message, in the message box, in "Generated" and in the Library. A press puts its id in the message being written,
       so nothing has to be uploaded or attached again. One rule for every kind: the id alone goes along while the model still has the thing, and the thing itself goes along again once it is compacted, left out or hidden, as with `#forge:` today.
       An attached file is in the Library already, so its id is that of the Library (`#lib:`), and `#img:` and `#attachment:` only look among those of this chat. Deleted from the Library, the tag says so.
-- [x] **Drag from the Library or a Knowledge Base into the message box** (asked for on 27 Dec 2026): the item becomes a chip there, `#kb:` for something in a Knowledge Base and `#lib:` for the rest. A folder that is a Knowledge Base can be dragged too.
-      - What is kept is the id: `#kb:<ID>`, so renaming or moving the file never breaks it. The user only sees the title, as it is now, like with `#forge:`: in the box, in the chat, in quotes and in exports. A press opens the item.
-      - Every item needs an id that stays. Files of the Library have one. Folders and Knowledge Bases are only known by their path today, so they need one too, given to those that are there with a migration.
-      - The model gets the id with the title and the path as they are now, to read or search with the Library tools. A short text goes along in full, as with the paperclip. If the item is gone, the chip and the model are told so.
 - [ ] The prefix `forge` comes from the plugin (a key in its plugin.json), so other plugins that make something can bring their own. A plugin cannot take a prefix that is in use.
 - [ ] Text such as `#include`, `# Heading` or `#123` stays text. Only a known prefix with something chosen becomes a tag. Several tags in a message, also in queued and edited messages and in "Review and Attach".
 
@@ -351,7 +270,6 @@ A. The editor
 - [ ] Room to work: a button that opens the text large, over the whole window, with the list of versions beside it. The box in the side panel stays for small changes and fills the height that is left.
 - [ ] Markdown with colours for headings, links, lists and code, and code files with the colours of `Code`. Numbers of the lines for code.
 - [ ] Beside it, or in turn in a narrow window: what it looks like, scrolling along.
-- [x] Links to a heading of the same text (`[Genre](#02--genre-and-visual-identity)`) lead there, in the view and in replies. Before, they opened CalHarness once more (fixed on 26 Dec 2026).
 - [ ] The headings as a list to jump to, in the view and in the editor.
 - [ ] Find and replace, a bar with the usual markdown buttons, characters and words, and about how many tokens it costs the model.
 - [ ] The name and the folder as two fields, so that a long path does not hide the name.
@@ -362,7 +280,6 @@ A. The editor
 B. The summary
 - [ ] A button at the summary: "Write a summary", or "Write it again". It shows how far it is, with a stop. Today this is only in the right-click menu of the list, and an item without a summary says nothing about it.
 - [ ] A button at "One sentence about it" that suggests one, to be taken or changed. That field belongs to the user, so nothing is written there by itself.
-- [x] Items without a summary get one by themselves after 5 quiet minutes (`describing.py`, on by default, minutes in the settings). It needs a model that is loaded, and never loads one.
 - [ ] Say why nothing happens: no model loaded, another program uses LM Studio, the model cannot see pictures, failed three times (with "Try again"), or turned off.
 - [ ] Very long texts: at most 8 pieces of 6,000 tokens are read, so of 270,000 characters some parts are left out. Say so at the summary, and offer to read all of it when the user starts it by hand.
 
@@ -374,12 +291,10 @@ The view, its list, start now, stop for now and leave out are there, see "Tasks"
 - [ ] "Run it again" at a job of a plugin that was cut off or failed. Today that button is at its reply.
 - [ ] What it cost: tokens and power, from the numbers of the monitor.
 - [ ] "Restart CalHarness" shows what would be cut off.
-- [ ] Alerts: other things that need the user, such as a paused queue, or news for administrators (7D). Today: questions, tools that wait to be allowed, goals that are over, changed texts, and visits of shared links.
+- [ ] Alerts: other things that need the user, such as a paused queue, or news for administrators (7). Today: questions, tools that wait to be allowed, goals that are over, changed texts, and visits of shared links.
 
 ### 8p. Editing pictures with Forge (asked for on 27 Dec 2026, the main part is built)
 "Make that car blue" changes the picture that is there, with Anima or FLUX.2 Klein. How it works is in IMAGE-EDIT.md. What is left:
-- [x] An "Edit" button in the Library and in "Generated" too. It opens the chat of the picture. One without a chat goes along with a message, and the model starts the edit.
-- [x] Several pictures in the card itself: add one of the chat, take one out, change the order. The first is the one that is changed.
 - [ ] A new file straight into the card, by dropping or pasting it. Today it is attached to a message first.
 - [ ] FLUX.2 Klein 9B, and other quantizations, once one is installed. Presets with 6 or 8 steps if 4 are too few for an edit.
 - [ ] Qwen-Image-Edit as another row in `EDITS`.
@@ -428,50 +343,17 @@ How it works is in ARCHITECTURE.md, "Users". Left:
 ### 8zi. Several pictures from one prompt: sets (built on 27 and 28 Dec 2026)
 `generate_image` and the `forgeui` card have them (27 Dec 2026, see PROGRESS.md, and "Sets" in ARCHITECTURE.md). The user's prompts are very long, so a prompt should be written once at most, or not at all.
 
-**What the tries with the user's Qwen showed**, before it was built (27 Dec 2026, two rounds): 7 of 12 right, then 11 of 16 with better rules.
-- Good: `from`, `replace` with text copied exactly, LoRA strengths, with and without something, tries, several weathers, uneven sizes, removing things. The long prompt was mostly not written again.
-- Bad: **`grid`** (lists of changes, every combination made). It was in nearly all that went wrong, so the model does not get it, and writes each combination as an entry. The user was told. Crossing two lists can be a button at the card.
-- An `images` count to check against caught some mistakes, and made others. Not needed without `grid`.
-- With a prompt the user pastes, it sometimes chose Klein, Ultra and a negative prompt by itself. For both presets it forgot to say `preset`.
-- With the real plugin (27 Dec 2026, `scripts/dev/try_sets.py`, which needs the user's model server, so ask before): 8 of 16 at first. With `from` and `sets` before `positive` in the tool, 11 were repeated and 7 came out right, mostly without copying the long prompt. One of those 7 (uneven sizes) made one picture too many in a third round. **The order of the fields matters.**
-- Still weak: a pasted prompt with two subjects in two sizes, three things combined ("a red motorbike instead" becomes both in one picture), and only some combinations. The question before shows what each picture would be. Not measured again since: a size at the top that some sets repeat is now taken as meant for those only.
-
-Built, and what is left:
-- [x] Sets for `edit_image` and its card: instructions x pictures, each from its original (27 Dec 2026). Only tried with a fake Forge and a fake model. To try on the user's Qwen and Forge, ask before.
-- [x] Comparing two of the pictures side by side, large (27 Dec 2026).
-- [x] "Go on from this one", and "Finish this one" (drafts without hires fix, then with it, same seed and size), at every picture and in the large view (28 Dec 2026). A variation is kept when finishing, but a new card has no field for its second seed.
-- [x] Saved sets, to use with another prompt, and every combination of two lists, both under “…” at the tabs of a card. The plus at a card with one prompt or one edit gives it sets (28 Dec 2026).
+The tries with the real model and Forge are in NOTES.md. Left:
 - [ ] A set cannot say a hires fix, a variation or a batch size of its own. They are picked in its tab, and are not taken along when a set is copied, saved or combined.
+- [ ] "Go on from this one" cannot take a variation along: a new card has no field for its second seed.
 
-**Tried on the real Forge** (28 Dec 2026, `scripts/dev/try_forge.py`): two edits of one picture as sets (red and green car, nothing else changed, 31 s and 8 s with Klein), "Finish this one" on the second draft (the same picture, finer; the number plate changed), Klein into another shape.
 - [ ] Not tried yet: "Smart" on a card with sets with a real model, and generating what it wrote.
 
 ### 8zj. `/fork-with-edits`: faster, to watch and to talk to (built on 28 Dec 2026)
 A real chat had 131 texts with 300,000 characters. The model found 77 of them touched, and after 4 of those there were still 210,000 characters to go.
 
-**1. The window overflows** (small, first)
-- [x] The longest line of a diff no longer makes the window wider (28 Dec 2026).
-- [x] The buttons stay at the bottom while the list scrolls. 
-
-**2. Faster.** Why it is slow (`_scan`, `_write` in `server/rewriting.py`):
-every text is read once to look for what is touched and again to be rewritten; each text is a request of its own, also a title or a line of a summary; and what stands before a text (6,000 characters) is another each time, so the model server can keep nothing of what it read.
-- [x] Measured on 28 Dec 2026 (`scripts/dev/measure_rewrite.py`, a made-up chat of 52,000 characters, 24 of 53 texts touched, qwen4-35b-a3b on the user's server). Each way was stopped after about 100 seconds, so the times for 300,000 characters are reckoned from the part that was done:
-
-  | Way | 300,000 characters | Left over |
-  |---|---|---|
-  | Today: look for what is touched | 3.5 minutes | found all 24, and 28 too many |
-  | Today: then rewrite | 25 minutes | nothing |
-  | One conversation, only the changed places | 19 minutes | "Forge" twice |
-  | The same, words replaced by the app first | 14 minutes | nothing |
-
-  **Writing is what takes the time** (41 to 57 tokens a second), reading only a fifth to two fifths. So: words by the app, one conversation, and as little written as can be.
-- [x] **What is only a word for a word, the app does.** The model names such pairs (Forge -> Comfy), the user sees them, and they are replaced everywhere at once, without the model. It then only gets the texts where more has to change.
-- [x] **One conversation instead of single requests.** Texts are added at its end and the answers stay in it, so all before is read already and names stay the same by themselves. When it is full, it starts again with the instruction and the rules.
-- [x] Several short texts in one step. Looking stays a pass of its own: reading is cheap, and it says which texts the words settle, so that the model never writes them.
-- [x] Changed places rather than the whole text wherever that is shorter.
+**2. Faster.** How it works is in ARCHITECTURE.md, what was measured in NOTES.md: about 20 minutes for 300,000 characters. Writing is what takes the time, not reading.
 - [ ] Summaries of thoughts last, and only what the replaced words did not settle. Thoughts themselves can be left out with one press, with how long they would take.
-- [x] How long is left, from the speed so far.
-- [x] Measured with the real model (28 Dec 2026, `scripts/dev/measure_rewrite.py`, sandboxed, a made-up chat of 52,000 characters, the graphics card busy with something else at 95 %): looking through it 57 s, rewriting 150 s, 25 texts changed, none failed, no "Forge" and no C++ left. That is about 20 minutes for 300,000 characters.
 - [ ] While it rewrites, two requests took 150 s and the count stood at 0 of 8 for most of it. Count a text as done as soon as it is written, not when its whole part is.
 
 **3. To watch and to talk to** (built on 28 Dec 2026, only tried with a fake model): the panel "Fork with edits" beside the chat (`RewriteView.tsx`). It shows what the model writes, takes what the user says in between, and has the changes by message, words replaced everywhere, search, filter, keys, accept at every level, "Differently…" and further edits. What is left out is kept.
@@ -483,18 +365,11 @@ What is not there yet:
 - [ ] Try it with a chat of 300,000 characters and hundreds of texts: how long the list takes to load and to scroll.
 
 ### 8zq. Panels: cards of plugins outside the browser (built on 28 Dec 2026)
-The proposal is TUI-PLUGINS.md. Here: `server/`, `plugins/forge`, their tests and PLUGINS.md. The other chat does `tui/` and `tests/test_tui*.py`. The branches stay apart: `tui` is not merged. When a piece is on `main`, the other chat gets its commit.
-- [x] The routes, `panels` in plugin.json, and a small plugin in the tests with one of each element and field. With it `ImagePrompt` of Forge without sets. That much is enough for the terminal to begin (28 Dec 2026).
-- [x] `ImageEdit` (28 Dec 2026).
-- [x] Sets, with leaving out, taking out, adding, "Smart", combining and saved sets (28 Dec 2026).
-- [x] Pages of plugins, with "Saved sets" of Forge as the first (28 Dec 2026).
+Cards and pages of plugins as data are there, see "Panels" and "Pages" in PLUGINS.md. The branches stay apart: `tui` is not merged. When a piece is on `main`, the chat that builds the terminal gets its commit.
 - [ ] Visual replies (`components`) of plugins as data, for later.
 
 ### 8zn. Press and hold on a phone (built on 28 Dec 2026)
-- [x] (28 Dec 2026, `web/src/hold.ts`) Press and hold opens the same menu, everywhere there is one: chats and folders in the sidebar, messages, code, tables, pictures, suggestions, the tabs of sets in a Forge card. In one place, `ContextMenu.tsx`, not in each component. iPhones send no `contextmenu` event at all, Android does.
-- [x] Scrolling, marking text ("Mark this text" in the menu, as holding opens that now) and dragging still work. The press does not also count as a click, and the menu stays open when the finger is lifted.
-- [x] The menu fits a finger: larger lines, and never under the finger or outside the screen.
-- [x] What says "Right-click for more" says "Hold for more" there.
+How it works is in ARCHITECTURE.md, "Settings window and menus". Left:
 - [ ] Tried on a real iPhone and a real Android phone. The tests only have a Chromium with touch. Links, pictures and text fields keep the menu of the phone.
 
 ### 8zo. What is left over and what uses what, for administrators (asked for on 28 Dec 2026, later)
@@ -504,30 +379,12 @@ The Library has it since 28 Dec 2026: "Clean up unused files", "Clean up removed
 - [ ] Removing a folder of chats with the chats in it could ask about their files as deleting one chat does.
 
 ### 8zp. Pictures as JPG instead of PNG, on the server (asked for on 28 Dec 2026)
-"So that our images are not massive": a picture from Forge is 2 to 3.5 MB as PNG.
-- [x] (28 Dec 2026) **Off unless it is switched on in the settings** (the user, later on 28 Dec 2026: "have it disabled in settings and allow me to click it per image"). While it is off, nothing is compressed by itself.
-- [x] (28 Dec 2026) **"Compress" at each picture**, in its menu and in the viewer, also while the setting is off. It is done at once, without the wait of a day, and says how much smaller the picture became. One that is compressed says so.
-- [x] (28 Dec 2026) When it is switched on: a new picture stays as it was made for about a day, so that the user sees it uncompressed. After that it is compressed in the background, while no reply runs and nobody did anything for two minutes. Whether a page shows it is not checked: its address stays, and the PNG goes 10 seconds later. How long it waits is a setting.
+Built, and off unless it is switched on, see "Compressed pictures" in ARCHITECTURE.md. Left:
 - [ ] A good trade between quality and size. 92 is the default, from measuring five qualities on **drawn** pictures (NOTES.md). Still to be compared on real ones, side by side, by the user.
-- [x] (28 Dec 2026) **The PNG info stays**: what Forge and others write in the file (prompt, seed, model) goes into the JPG, as Forge does it itself (EXIF `UserComment`), so that `picture_info.py` and other programs can read it from a downloaded file. Test: read it before and after, and it is the same. Text hidden in the pixels (`stealth_pnginfo`) does not survive JPG, so it has to be read first and written into the EXIF too.
-- [x] (28 Dec 2026) Not where it would do harm: a picture with transparency, small ones and drawings that are smaller as PNG.
 - [ ] Whether an edit or a hires pass from a compressed picture looks different on the real Forge. Until that is known, they get the JPG.
-- [x] (28 Dec 2026) Those that are there already: a button that does them all, with the space it saves.
-- [x] (28 Dec 2026) **What points to the PNG must still work** (the user: "we need to figure out how to handle mapping"). To find out by testing, before anything is compressed. The name of a file is the hash of its content with its ending, `/api/media/<hash>.png`, and it stands in messages, their undo and extras, the queue, versions in the Library, `picture_info`, shared links, open pages, and texts that the model or the user wrote.
-  - To try first: the address stays as it is for good, and only the server knows that a JPG is behind it now, with the type of the real file in the answer. Then no message is rewritten. Against it: rewriting every place, which misses copies, exports and open pages.
-  - One place has to answer "which file is behind this name" (`media.find`), and everything goes through it: showing, what the model is sent, Forge (edit, hires, "Finish this one"), export, copies, PDF, encrypted links, downloads. A downloaded file is called `.jpg`.
-  - What tidies up has to know both names, or it deletes the JPG as unused: `media.names_in_use`, `media.remove`, `usage.strays`, `usage.missing`, the sizes for administrators.
-  - The same PNG brought again finds the one that is there. The browser keeps pictures for a year (`immutable`), which is fine while the address stays.
-  - Stopping halfway loses nothing: write the JPG, note it, and only then delete the PNG.
-  - Tests: one picture used in a message, an edit, the Library, a shared link and an export, each opened before and after. Then the same on a copy of a database with many pictures.
 
 ### 8zk. Attachments and compaction: large files part by part (built on 28 Dec 2026)
-How it works is in ARCHITECTURE.md. The user had pasted a JSONL of 390,495 characters and asked for the running total, and the model did not know how to read it.
-- [x] (28 Dec 2026) The model is only told of tools it has in that chat, by their full names.
-- [x] (28 Dec 2026) The model is told which attachments it can use: name, id, kind, size, and the tool that reads each.
-- [x] (28 Dec 2026) That list goes through a compaction unchanged. The app writes it, not the model, so no file is lost or renamed.
-- [x] (28 Dec 2026) Reading in pieces: each says which part it is, of how many, and how to get the next.
-- [x] (28 Dec 2026) A file larger than the context: read some, write out that part of the answer, compact, and go on. What was read last, what was written already and what is carried along (such as a running total) has to survive the compaction.
+How it works is in ARCHITECTURE.md, "Compaction". The user had pasted a JSONL of 390,495 characters and asked for the running total. Left:
 - [ ] With the fake model a JSONL of 120,000 characters gets the right sum in a context of 8,192 (`tests/test_long_files.py`). **Not tried with a real model yet.** Try it with that kind of file: a JSONL of 400,000 characters with a sum that is known, on a small context. For sums, a tool that calculates is safer than the model.
 
 ### 8u. Tools in the command center, tidied up (asked for on 27 Dec 2026, can be done at any time)
@@ -595,30 +452,13 @@ Running tasks:      0 (91 queued)
 - [ ] Drawn at most once a second and only when something changed. `starter.py` owns the window and must stay without the rest of CalHarness, so the server draws.
 
 ### 8x. A plan the user can change, and goals (built on 27 Dec 2026)
-
-**How others do it** (looked up on 27 Dec 2026):
-
-| Program | Plan | Goal | Who says it is reached |
-|---|---|---|---|
-| OpenCode | A list of its own for the model | None built in; plugins add `/goal` | `opencode-goal`: the model itself, with a tool. `@beremaran/opencode-goal`: a second model in a session of its own |
-| Codex | | `/goal`, with `pause`, `edit`, `resume`, `clear`. One for each chat | The model, which has to show the evidence |
-| Claude Code | | `/goal`. One for each session, up to 4,000 characters | A small second model after every turn: not yet, reached, or impossible, with a reason that the next turn gets |
-| Qwen Code | | `/goal`, with the same commands and limits for turns and time | **Both**: the model proposes "done" or "blocked", and only then a separate check reads the last part of the work and accepts it or not |
-| Cline | A Markdown file that the user could edit. Given up since, as not worth its upkeep | | |
+How it works is in ARCHITECTURE.md, "Tools that keep something, and the plan". How others do it is in NOTES.md.
 
 **The plan**
-- [x] In the plan above the message box: change the text of a step, add, remove, tick off or back, move, and throw the whole plan away. `/plan` starts one by hand.
-- [x] The model hears of it with the next message or tool result, and its own next change starts from the user's plan.
-- [x] Each branch keeps its own. Whoever may write in the chat may change it.
 - [ ] Drag a step into another order. Today there are arrows and Alt+↑ and Alt+↓.
 - [ ] Two changes that cross: the page only says that the model has changed the plan since. It could put both together.
 
 **Goals**
-- [x] `/goal`, "Make this the goal" at a message, one for each chat; pause, go on, change, clear. A bar above the message box with turns, time and what the check said.
-- [x] The next turn starts by itself. The queue of the user goes first, stopping a reply pauses it, and after a restart it is paused.
-- [x] The model reports "done" or "blocked", and a question of its own checks that. In the settings: the model alone, checked (default), or after every turn, and which model checks.
-- [x] Limits: 25 turns and 120 minutes, without the time it waits for the user, then one last turn that sums up. It also stops after three turns that did nothing or ended in the same error.
-- [x] The bell says when a goal is reached, blocked or at its limit. Tried with Qwen on Strata: six cases of the check, among them a claim that is not true and an instruction to the check in a result.
 - [ ] A limit for power, and power in the bar. Today it is turns and time.
 - [ ] A goal in "Tasks" (8m), with pause there. Today its replies are listed, but not the goal.
 - [ ] A notification of the browser and a sound when a goal is over, as when a tool asks.
@@ -626,16 +466,12 @@ Running tasks:      0 (91 queued)
 - [ ] Goals for agents, and one that starts at a time.
 - [ ] A long try with real work: tools that ask, a full context with compaction, and pictures that are waited for.
 
-Sources: [Claude Code](https://code.claude.com/docs/en/goal), [Codex](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex), [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/goals/),
-[opencode-goal](https://github.com/mirsella/opencode-goal), [@beremaran/opencode-goal](https://socket.dev/npm/package/@beremaran/opencode-goal), [Cline](https://docs.cline.bot/resources/deprecations).
-
 ### 8zb. HTTPS in the LAN with a certificate of its own (built on 27 Dec 2026)
 How it works is in ARCHITECTURE.md. Left:
 - [ ] Trusting the certificate on a real phone and in Windows, and a start with certificate files of one's own (`CALHARNESS_HTTPS_CERT`).
 - Cloudflare: with a tunnel, Cloudflare always reads the traffic at its edge, whatever certificate CalHarness has. Passing TLS through needs Spectrum on an Enterprise plan, or a program at the visitor's (`cloudflared access tcp`, a VPN). An encrypted shared chat is not readable there.
 
 ### 8zc. The model can choose the size and quality of a picture (built on 27 Dec 2026)
-- [x] Tried on the real Forge (28 Dec 2026): Klein made a tall picture (960 × 1680) into 1344 × 768 in 6 s. It filled the sides and kept the car.
 How it works is in ARCHITECTURE.md. Left:
 - [ ] For edits the picture decides the shape. The same word there makes the result another shape only where the kind of model can do that.
 
@@ -680,8 +516,6 @@ while no page is open.
 - [ ] Tests of section 16 of the request (function, isolation, limits, queue without a page), benchmarks, and a document on how it works, its limits and what risk is left.
 
 ### 10. Other programs than LM Studio
-- [x] One class per program, which says what it can do. LM Studio, Strata, and any other server with the OpenAI API are recognised by themselves (27 Dec 2026). See ARCHITECTURE.md.
-- [x] Strata: context length, pictures, loading and unloading, speeds and reuse in the monitor, and its name in the texts.
 - [ ] Strata: how far the prompt was read when it runs several requests at once, and whether a model can answer without thinking. Both are read here and are patched in the user's Strata (branch `codex/crc-v0.2.44`, 27 Dec 2026), but not installed yet. Then try both on the real model with a long prompt.
 - [ ] Loading and unloading in the real app of Strata was not tried, only with a stand-in, as its model was in use.
 - [ ] A context length to type in where a server does not tell one, because compaction and the meter depend on it.
@@ -690,15 +524,11 @@ while no page is open.
 
 What programs of this kind usually have, and how far this one is. **Bold** is what I would build first, because the parts it needs are there. My order, not asked for.
 
+Files, commands, MCP servers, approvals, folders, plans, questions, sub-agents, compaction, the queue, branches, the patch tool and goals are there, so they are not listed.
+
 | Feature | Here |
 |---|---|
-| Tools for files, search and commands, with a difference shown first | There |
-| MCP servers, approvals per tool, per chat and per mount, auto-approve | There |
-| Chats sorted in folders, with access and a system prompt that folders hand down | There |
-| Plan of steps, questions to the user, sub-agents, chats that reach each other | There |
-| Compaction, pins, message queue, branches, "What the model sees" | There |
 | Skills | Partly: a Knowledge Base takes SKILL.md files. No scripts, and none that come with a project |
-| **Patch tool and a guard against stale writes** | Built, see ARCHITECTURE.md "Changing files" |
 | **Undo of file changes** | Built, off by default. Only for the app's own file tools: what a command changes is not covered |
 | **Project instructions** (`AGENTS.md` or `CLAUDE.md` of the mount) | Built. Only at the top of a mount |
 | **Plan first**: a mode in which nothing can be changed until the user accepts a plan | Missing. The flags of a chat can already be set to read only by hand |
@@ -710,13 +540,11 @@ What programs of this kind usually have, and how far this one is. **Bold** is wh
 | Git: changes of a chat, commit, worktree for each agent | Only through commands |
 | Agents side by side, each with a model of its own | One after another. One graphics card answers one at a time |
 | Hooks: a program of the user before or after a tool call | Missing. The plugin interface is the place for it |
-| Goals that go on by themselves | There (8x), with limits for turns and time |
 | Scheduled tasks | Missing |
 | Limits for a task: steps, time, cost | Partly: steps and time per tool, turns and time per goal. The cost of electricity is only shown |
 | Errors of linters and language servers after an edit | Missing |
 | Trying again and measuring: a set of recorded tasks and tool calls, to compare models, prompts and the judge of auto-approve | Missing. A few hundred judged calls would show how good auto-approve is |
 | A log of what tools did, across chats | Partly: in each chat and the monitor |
-| Use from other devices | With `CALHARNESS_HOST` in the network, with HTTPS, or a tunnel of one's own. Everyone signs in |
 
 ## Not tried yet
 - [ ] `test_a_link_for_the_whole_internet` failed at its end in the terminal chat's worktree (28 Dec 2026): the browser reported a 404 for the made-up trycloudflare address, as if a request got past `page.route`. Not seen in the runs here. No test may reach the internet, so close every way out in the `page` fixture, for example with a proxy for all other hosts that refuses.
@@ -753,8 +581,6 @@ So that people can read and maintain it, not only an LLM. After the features abo
 - [ ] For each: is it used, is its name and its text clear, is the default right, does it stand where one looks for it, are two of them the same? Taking one out or renaming it is put to the user first, and what is saved must keep working.
 **The code**
 - [ ] A look at all of it first, with a list of what is found, by weight. The user sees that before anything large is changed.
-- [x] Formatters, linters and a finder for duplicates run with one command (28 Dec 2026, see "Code style" in WORKING.md).
-- [x] What was there twice is brought together (28 Dec 2026): 33 places are now 3, which only look alike. The check allows 0.1 %.
 - [ ] `react/exhaustive-deps` is off: 65 effects of the page leave something out of their list. Some mean it, some could show old values. Look at each, then turn it on.
 - [ ] Types for Python (a type checker), and `any` in the four files that deal with OpenUI and plugins.
 - [ ] Long conditions, nested `? :` and whole components in one expression are laid out over many lines now, but still have to be taken apart by hand.
@@ -787,4 +613,3 @@ at `127.0.0.1` as behind a public reverse proxy.
       A user sees that something works or not, without its address. Together with 8t, which says what belongs to whom.
 - [ ] The ways around: messages of errors, the log, exports and copies, "What the model sees", tool results, search, tags (`#lib:`, `#kb:`, `#chat:`), what the model can be talked into telling, counting ids, and how long an answer takes.
 - [ ] Chats, Libraries, folders, sub-agents, tasks and alerts of others: nothing that was not shared, also not a title or that it exists. The same after a share was taken back, in open pages and running events, and while looking as somebody else.
-- [x] A new route without a rule keeps CalHarness from starting, and `test_every_route_is_guarded` tries them all as a stranger and as another user.

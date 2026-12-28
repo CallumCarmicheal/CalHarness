@@ -164,6 +164,8 @@ No AI attribution in commits, ever. A global hook enforces it; never bypass it.
 - The sidebar's Appearance view reuses `AppearanceGroups` and `StepsSettings`, so both places always match.
 - `ContextMenu.tsx`: call the function from `MenuContext` with the event and the items. The browser's own menu stays for
   links, pictures, fields and selected text, and with Shift held.
+- **Press and hold** on a touch screen opens the same menus. `hold.ts` sends the `contextmenu` event itself, since iPhones have none and Android sends it at its own time, so no component has to know of it. The press is no click, and
+  scrolling and dragging still work. Holding a message opens its menu, so marking text is an entry there ("Mark this text").
 - Every menu, also those of buttons, is a `ContextMenu`. `dataMenu.ts` has the ones for tables, charts and all other parts of a visual reply. Charts are matched by the order in which the library draws them, which for slices is by size. `openuiLibrary.tsx`
   wraps every OpenUI component whose name ends in "Chart", so its data comes from what the model wrote. What is under the pointer
   is found by colour: each mark has the colour of its series, in the order of the data.
@@ -450,6 +452,7 @@ among the messages that are sent. So a memory shows up there by itself once its 
   `report_goal` (`_check`, which sees the goal, the claim and the newest work, one entry for each reply), and writes the next message itself: a context part with
   `goal`, `turn` and `why`, and no text of the user. While it checks, no reply runs, and pausing cancels it. The tool stays offered until the goal is cleared, so that the
   start of the prompt does not change when it is reached. What is otherwise done after a reply (title, recap, notes) waits until the goal is over.
+  Stopping a reply pauses it, and so does a restart. The limits (`goal_turns`, `goal_minutes`, usually 25 and 120) leave out the time it waits for the user, and one last turn sums up. It also pauses after three turns in a row that did nothing or ended in the same error (`SAME`).
 - The user changes the plan in `PlanBar.tsx` (`PUT /api/chats/{id}/plan`, the whole plan, with the one they had before them as `from`). It is kept with the last message
   there is (`plan` in `messages`), with the call it comes after, so each branch has its own and a later call counts again. `plan.standing` says which one counts, here and
   in `planOf` on the page. The model hears of a change once: with the next message, or with the next result of any tool (`plan_at` marks where it was told).
@@ -909,6 +912,8 @@ in context.py, when visual replies are on Auto and "Live HTML and SVG" is on.
 - The page is the panel `web/src/RewriteView.tsx` beside the chat. While the model answers, `_ask` publishes `rewriting` events with all it has written so far, at most every 0.4 seconds, and `useChat` hands them on as an event of the window, so that the chat itself does not draw again. What the user leaves out is `off` in `chats.rewrite` (`leave`). A word can be taken back (`word`) in the texts where the app only replaced words (`only_words`). `further` begins with what is taken.
 - Phases: `scan` (the model says which texts are touched and writes rules), `ready` (the user changes both), `work` (each touched text is written anew), `review` (a diff for each), `done`. Find and replace makes its rows without a model and starts at `review`.
 - A text goes to the model in pieces of 3,000 to 14,000 characters, cut between paragraphs and code blocks (`pieces`), with the rules and up to 6,000 characters of what came before it, already rewritten. That is why the chat can be longer than the context, and names stay the same. New names come back as `<rule>`.
+- **All of a step is one conversation** (`Talk`): new texts are added at its end, so the model server keeps what it has read, and names stay the same. When it is full it begins again with the instruction and the rules. Several short texts go in one request (`BATCH`).
+  The model names pairs that are only a word for a word, and the app replaces those itself (`with_words`). Looking through all texts stays a pass of its own, as reading is cheap and it shows which texts the words settle. The numbers are in NOTES.md.
 - The answer is places to change, the whole piece, or `<same/>` (`changed`). A place that is not there exactly once is not guessed: it is asked for once more as a whole, and after that the piece stays and says why. Ids of pictures that got lost are said too (`lost`).
 - Every text is saved when it is done, so pausing, a server that is gone and a restart cost at most one text. It never goes on by itself after a restart. A reply in any chat goes first.
 - `apply` writes what the user took, in one transaction. A text that is different by then than when it was read is left alone, and counted. Tool calls and their results are never offered.

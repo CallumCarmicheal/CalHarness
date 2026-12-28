@@ -33,7 +33,7 @@
 - [x] PDF, Word, Excel and PowerPoint as attachments, and texts of up to 5 million characters (26 Dec 2026).
 - [x] Workspaces, folders for chats, folders of this computer, and tools that read, change and run things in them (26 Dec 2026).
 - [ ] More refining of the interface with the user, until they like it.
-- [x] Stage 6: users and workspaces (26 and 27 Dec 2026). What is left is in TODO.md, 7D.
+- [x] Stage 6: users and workspaces (26 and 27 Dec 2026). What is left is in TODO.md, section 7.
 - [ ] Stage 7. Already done early: `start.bat`, `start.sh`, Host/Origin/CSP checks.
 - [x] Sixth round (26 Dec 2026): monitor page, how far the model is with the prompt and the time left, "New" line where the reader stopped,
   spinner for running chats, new first page, a section of settings for each plugin, settings that can move to the sidebar, looks for
@@ -149,7 +149,7 @@
 - [x] A default preset for new images and one for edits, a description at each preset, and a tool with which the model looks up what they are for. What the model is told about writing prompts depends on the models of the presets (27 Dec 2026).
 - [x] Compaction notes are in every export (27 Dec 2026): Markdown, HTML, PDF and shared links show where the chat was compacted, with a switch to leave them out. The JSON file had them already.
 - [x] The first workspace of a new account is called "Home" (27 Dec 2026).
-- [x] A shared link can be opened to the internet for a while, with a temporary address from Cloudflare. Only that link can be reached (27 Dec 2026).
+- [x] A shared link can be opened to the internet for a while, with a temporary address from Cloudflare. Only that link can be reached (27 Dec 2026). The user uses it for real and says that it works (28 Dec 2026).
 - [x] All of CalHarness through a tunnel of your own, with signing in, when `.env` names its address (27 Dec 2026).
 - [x] "What the model sees" has kinds of their own, with their own colours, for compaction notes and for what CalHarness adds (27 Dec 2026).
 - [x] The monitor finds Forge also when it answers at another port than in the settings, and says so (27 Dec 2026).
