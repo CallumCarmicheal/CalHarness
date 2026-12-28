@@ -571,6 +571,7 @@ Worked on in `.claude/worktrees/tui`, branch `tui`. What is there, the choices a
 - [ ] Step 3, "Around it": making and changing folders, moving, settings, models to load, tools and servers, sub-agents, tasks, sharing, import and the other ways to export.
 - [ ] Step 4, "To see": visual replies and plugin cards as text, pictures in terminals that can draw them (Sixel, Kitty), Library, Forge, monitor, admin center.
 - [ ] Drafts of the page in every workspace, not only in those with a password (`guard` in `Composer.tsx`), so that they are the same in both.
+- [ ] Cards of plugins as panels: TUI-PLUGINS.md. The server side and Forge are for `main`, drawing them for `tui`.
 - [ ] A colourful bar in "What the model sees", as on the page: each group with its share of the context, and what is free (asked for on 28 Dec 2026).
 - [ ] A test that compares the commands of the page with those of the terminal, so that a new one is not forgotten here.
 - [ ] Tries by hand: Windows Terminal, SSH, a real model.
