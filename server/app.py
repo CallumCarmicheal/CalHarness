@@ -33,7 +33,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, certificate, chat_tools, compress, context, goals, invites, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, usage, users, variables, visits, whole, workspaces
+from . import attachments, certificate, chat_tools, compress, context, gallery, goals, invites, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, usage, users, variables, visits, whole, workspaces
 from .agent import Agent, Busy
 from .cards import Cards, TooMuch
 from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config, about_start, listening
@@ -1630,6 +1630,17 @@ class Api:
 
         return JSONResponse(await self.db.run(work), headers={"Cache-Control": "no-store"})
 
+    async def pictures(self, request: Request) -> Response:
+        """The same as single pictures for the page that shows them, see gallery.py."""
+        id, who, whole = request.path_params["id"], users.current(), request.url.path.startswith("/api/workspaces/")
+        words, limit = gallery.asked(request.query_params)
+
+        def work(c):
+            chats = users.Access(c, who).all([chat for chat in store.list_chats(c) if chat["workspace_id"] == id]) if whole else [store.get_chat(c, id)]
+            return gallery.of_chats(c, chats, words)
+
+        return JSONResponse(await asyncio.to_thread(gallery.page, self.config.media_dir, await self.db.run(work), limit), headers={"Cache-Control": "no-store"})
+
     async def share_extra(self, request: Request) -> Response:
         message_id, shared = request.path_params["id"], (await body_of(request)).get("shared")
         if not isinstance(shared, bool):
@@ -1818,6 +1829,7 @@ class Api:
         return FileResponse(path, media_type=kind, headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
     async def media_file(self, request: Request) -> Response:
+        """The picture, or with `/small` at the end one for a grid of them."""
         name = request.path_params["name"]
         found = media.find(self.config.media_dir, name)
         behind = await self._seen_in({name}) if found else {}
@@ -1826,14 +1838,17 @@ class Api:
         # Someone else in the same browser has another cookie, and so does not get it from what the browser kept.
         # One of a workspace with a password is not kept at all: it must be gone when that is locked again.
         keep = {"Cache-Control": "no-store"} if behind[name] else {"Cache-Control": "private, max-age=31536000, immutable", "Vary": "Cookie"}
+        if request.url.path.endswith("/small") and (less := await gallery.small(found[0])):
+            return Response(less, media_type="image/webp", headers=keep)
         return FileResponse(found[0], media_type=found[1], headers=keep)
 
     async def media_about(self, request: Request) -> Response:
-        """How large the file is, and whether it was compressed. `may`: whether this user can do that."""
+        """How large the file is, whether it was compressed, and what it says of how it was made. `may`: whether this user can compress it."""
         name = request.path_params["name"]
         if name not in await self.pictures_for({name}) or not (told := await asyncio.to_thread(compress.about, self.config.media_dir, name)):
             raise HTTPException(404, "Not found")
-        return JSONResponse({**told, "may": name.endswith(".png") and not told["compressed"] and await compress.is_theirs(self.db, name)}, headers={"Cache-Control": "no-store"})
+        return JSONResponse({**told, "may": name.endswith(".png") and not told["compressed"] and await compress.is_theirs(self.db, name),
+                             "made": await gallery.how_made(media.find(self.config.media_dir, name)[0])}, headers={"Cache-Control": "no-store"})
 
     async def compress_picture(self, request: Request) -> Response:
         name = request.path_params["name"]
@@ -2040,6 +2055,7 @@ class Api:
             *(route for of in ("chats", "workspaces") for route in (Route(f"/api/{of}/{{id}}/pages/{{plugin}}/{{page}}", self.page_of_plugin, methods=["GET"]), Route(f"/api/{of}/{{id}}/pages/{{plugin}}/{{page}}", self.change_page, methods=["PATCH"]),
                                                                 Route(f"/api/{of}/{{id}}/pages/{{plugin}}/{{page}}/press", self.press_page, methods=["POST"]))),
             Route("/api/chats/{id}/made", self.made), Route("/api/workspaces/{id}/made", self.made),
+            Route("/api/chats/{id}/pictures", self.pictures), Route("/api/workspaces/{id}/pictures", self.pictures),
             Route("/api/messages/{id}/progress", self.plugin_progress),
             Route("/api/messages/{id}/panels", self.panels, methods=["GET"]), Route("/api/messages/{id}/panels/{panel}", self.change_panel, methods=["PATCH"]), Route("/api/messages/{id}/panels/{panel}/press", self.press_panel, methods=["POST"]),
             Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]), Route("/api/messages/{id}/think", self.plugin_think, methods=["POST"]), Route("/api/messages/{id}/pictures", self.add_picture, methods=["POST"]),
@@ -2053,6 +2069,7 @@ class Api:
             Route("/api/media/{name}", self.media_file),
             Route("/api/compress", self.compress_all, methods=["GET", "POST", "DELETE"]),
             Route("/api/media/{name}/file", self.media_about),
+            Route("/api/media/{name}/small", self.media_file),
             Route("/api/media/{name}/compress", self.compress_picture, methods=["POST"]),
             Route("/api/messages/{id}", self.edit, methods=["PATCH"]),
             Route("/api/messages/{id}", self.delete_message, methods=["DELETE"]),

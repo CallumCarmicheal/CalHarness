@@ -74,8 +74,10 @@ import { RewriteBar, RewriteDialog } from "./Rewrite";
 import { RewriteView } from "./RewriteView";
 import { PlanBar, planOf } from "./PlanBar";
 import { MadeView } from "./MadeView";
+import { flushSync } from "react-dom";
+import { GalleryPage, openWith, type Of } from "./GalleryPage";
 import { DeleteChat } from "./Files";
-import { PictureViewer } from "./PictureViewer";
+import { PictureViewer, type Acts } from "./PictureViewer";
 import { DeleteContext, WriteContext } from "./Extras";
 import { EditPicture, editorOf } from "./EditPicture";
 import { byUrl, EditContext, findMade, MadeContext, madeIn, PictureToolsContext, usePicture, type OfPicture, type PictureTool } from "./tags";
@@ -87,7 +89,7 @@ import { WorkspaceHome, workspaceUsed } from "./WorkspaceHome";
 import { FIRST, MoveDialog, NameDialog, placeName, WorkspaceDialog, type Moved, type Where } from "./Workspaces";
 
 /** The pages that cover the chat. */
-const coverInUrl = () => (location.hash === "#/monitor" ? "monitor" : location.hash === "#/admin" ? "admin" : location.hash === "#/workspaces" ? "workspaces" : textsInUrl() ? "texts" : null);
+const coverInUrl = () => (location.hash === "#/monitor" ? "monitor" : location.hash === "#/admin" ? "admin" : location.hash === "#/workspaces" ? "workspaces" : location.hash === "#/pictures" ? "pictures" : textsInUrl() ? "texts" : null);
 /** The plugin or server whose texts are shown. */
 const textsInUrl = () => { const found = location.hash.match(/^#\/texts\/([^/]+)$/)?.[1]; try { return found ? decodeURIComponent(found) : null; } catch { return null; } };
 const chatInUrl = () => location.hash.match(/^#\/chat\/(\w+)$/)?.[1] ?? null;
@@ -185,7 +187,7 @@ export function App() {
   /** The picture a message is being written about. */
   const [palette, setPalette] = useState<{ start: string; marked: string } | null>(null);
   /** The monitor or the admin center covers the chat, which stays open behind it. */
-  const [cover, setCover] = useState<"monitor" | "admin" | "workspaces" | "texts" | null>(coverInUrl);
+  const [cover, setCover] = useState<"monitor" | "admin" | "workspaces" | "texts" | "pictures" | null>(coverInUrl);
   const [mark, setMark] = useState<Mark | null>(null);
   const [seenAt, setSeenAt] = useState<number | undefined>();
   const [libraryItem, setLibraryItem] = useState<string | null>(null);
@@ -367,7 +369,7 @@ export function App() {
     onOwn: (own) => { const next = own ? look : null; setPlaceLooks((all) => ({ ...all, [workspace.id]: next })); saveLook(workspace.id, next, 0); },
   } : null;
   useEffect(() => { if (!putAway.current.sidebar) localStorage.setItem("sidebar", sidebarOpen ? "open" : "closed"); }, [sidebarOpen]);
-  useEffect(() => { document.title = cover ? `${cover === "admin" ? "Admin center" : cover === "workspaces" ? "Workspaces" : cover === "texts" ? "What the model is told" : "Monitor"} · CalHarness` : state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null, cover]);
+  useEffect(() => { document.title = cover ? `${cover === "admin" ? "Admin center" : cover === "workspaces" ? "Workspaces" : cover === "texts" ? "What the model is told" : cover === "pictures" ? "Pictures" : "Monitor"} · CalHarness` : state ? `${state.chat.title} · CalHarness` : "CalHarness"; }, [state?.chat.title, state === null, cover]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 8000);
@@ -819,9 +821,16 @@ export function App() {
     if (c.id === chatId) open(null); // First, so that nothing asks for a chat that is gone.
     void attempt(api("DELETE", `/chats/${c.id}`, { files }).then(loadChats));
   };
-  const showPage = (page: "monitor" | "admin" | "workspaces") => { setAllSettings(null); location.hash = `/${page}`; setCover(page); if (narrow()) setSidebarOpen(false); };
+  const showPage = (page: "monitor" | "admin" | "workspaces" | "pictures") => { setAllSettings(null); location.hash = `/${page}`; setCover(page); if (narrow()) setSidebarOpen(false); };
   const toggleMonitor = () => { if (cover === "monitor") open(chatId); else showPage("monitor"); };
   const openAdmin = () => showPage("admin");
+  const allPictures = (of?: Of) => { if (of) openWith(of); if (narrow()) setView(null); showPage("pictures"); };
+  /** The message box is only there with its chat. */
+  const backToChat = () => { if (cover) flushSync(() => open(chatId)); };
+  const pictureActs: Acts = {
+    chat: (id, message) => void openHit(id, message), library: (id) => { if (cover) open(chatId); openInLibrary(id); }, edit: editIn,
+    remove: (i) => (i.message ? api("DELETE", `/messages/${i.message}/extras/${i.extra}/pictures/${i.url.split("/").pop()}`) : api("POST", `/library/remove?workspace=${workspace?.id}`, { ids: [i.item] })),
+  };
 
   const sizeMenu: MenuItem[] = [
     { heading: "Text box size" },
@@ -880,6 +889,7 @@ export function App() {
         put({ wrapCode: !look.wrapCode });
         setNotice(look.wrapCode ? "Long lines in code blocks scroll sideways again" : "Long lines in code blocks now wrap");
       } },
+      { id: "pictures", group, title: "All pictures", icon: "picture", words: "gallery images library generated grid", run: bare(() => allPictures()) },
       { id: "monitor", group, title: cover === "monitor" ? "Close the monitor" : "Open the monitor", icon: "pulse", words: "gpu speed power cost", run: bare(toggleMonitor) },
       { id: "approval", slash: ["auto"], group, title: "Auto-approve tool calls in this chat", icon: "shieldCheck", words: "permission ask judge", on: (chat ? chat.overrides.approval ?? settings?.approval : newApproval ?? settings?.approval) === "auto", quiet: true, run: () => {
         const next = (chat ? chat.overrides.approval ?? settings?.approval : newApproval ?? settings?.approval) === "auto" ? "ask" as const : "auto" as const;
@@ -976,7 +986,8 @@ export function App() {
       )}
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
       {cover === "texts" && me.admin && ownTexts ? <OwnTexts key={JSON.stringify(ownTexts)} wanted={ownTexts} beside={{ base: actions, look, models, model: activeModel?.id ?? "", suggest: settings?.suggestions ?? false, workspace: workspace?.id ?? null, onNotice: setNotice }} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} onClose={() => open(chatId)} onMerge={mergeInChat} onChanged={() => { lookAtTexts(); api<PluginList>("GET", "/plugins").then(setPlugins, () => {}); }} /> : cover === "admin" && me.admin ? <div className="stage"><AdminPage onChanged={() => { loadStatus(); api<Settings>("GET", "/settings").then(setSettings, () => {}); }} settings={settings} onSettings={(changes) => attempt(api<Settings>("PATCH", "/settings", changes).then(setSettings))} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "workspaces" ? <div className="stage"><WorkspaceHome workspaces={workspaces} chats={chats} current={workspace?.id} onChoose={goToWorkspace} onOpen={(id) => void openHit(id)} onNew={places.make}
-        onSettings={(id) => { goToWorkspace(id); setPlacing("settings"); }} onShare={(w) => places.share("workspace", w.id, w.name)} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "monitor" ? <div className="stage"><MonitorPage settings={settings} onPrice={() => openSettings("Monitor\nElectricity price per kWh")} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
+        onSettings={(id) => { goToWorkspace(id); setPlacing("settings"); }} onShare={(w) => places.share("workspace", w.id, w.name)} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : cover === "pictures" ? <GalleryPage chat={state?.chat ? { id: state.chat.id, title: state.chat.title } : null} workspace={workspace && !workspace.locked ? { id: workspace.id, name: workspace.name, own: workspace.owner === null } : null} stamp={path.flatMap((m) => m.extras ?? []).map((e) => `${e.id}${e.status}${e.images.length}`).join()}
+        onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} onClose={() => open(chatId)} onChat={pictureActs.chat} onLibrary={pictureActs.library} /> : cover === "monitor" ? <div className="stage"><MonitorPage settings={settings} onPrice={() => openSettings("Monitor\nElectricity price per kWh")} onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)} /></div> : <div className="stage">
           <header className="topbar">
             {!sidebarOpen && (
               <>
@@ -1086,8 +1097,8 @@ export function App() {
             ) : <p className="page hint">These belong to one chat. Send the first message, then change them here.</p>)}
             {shownView === "notes" && <NotesPanel live={state?.compacting ?? null} message={path.find((m) => m.id === shownNotes && m.compact) ?? path.findLast((m) => m.compact)} onStop={running ? undefined : stopNotes} onGoTo={goTo} />}
             {shownView === "library" && workspace?.owner && <div className="page"><p className="hint">This workspace belongs to {workspace.owner}, and only they see its Library. Yours are in your own workspaces.</p></div>}
-            {shownView === "library" && workspace?.owner === null && <LibraryView onWorkspaces={setWorkspaces} length={activeModel?.context_length} key={workspace.id} workspace={workspace} others={workspaces.filter((w) => w.owner === null && w.id !== workspace.id)} open={libraryItem} onOpen={setLibraryItem} stamp={libraryStamp} chat={state?.chat ?? null} onSaveChat={(changes) => void attempt(api("PATCH", `/chats/${chatId}`, changes))} onError={setNotice} onConfirm={setConfirm} onChat={(id) => { if (narrow()) setView(null); void openHit(id); }} onEdit={editIn} />}
-            {shownView === "made" && <MadeView chat={state?.chat.id ?? null} workspace={state?.chat.temporary ? null : workspace?.id ?? null} path={path} onGoTo={(id, message) => { if (narrow()) setView(null); void openHit(id, message); }} onEdit={editIn} onUse={chatId && mayWrite ? usePicture : undefined} />}
+            {shownView === "library" && workspace?.owner === null && <LibraryView onPictures={() => allPictures("library")} onWorkspaces={setWorkspaces} length={activeModel?.context_length} key={workspace.id} workspace={workspace} others={workspaces.filter((w) => w.owner === null && w.id !== workspace.id)} open={libraryItem} onOpen={setLibraryItem} stamp={libraryStamp} chat={state?.chat ?? null} onSaveChat={(changes) => void attempt(api("PATCH", `/chats/${chatId}`, changes))} onError={setNotice} onConfirm={setConfirm} onChat={(id) => { if (narrow()) setView(null); void openHit(id); }} onEdit={editIn} />}
+            {shownView === "made" && <MadeView onAll={() => allPictures()} chat={state?.chat.id ?? null} workspace={state?.chat.temporary ? null : workspace?.id ?? null} path={path} onGoTo={(id, message) => { if (narrow()) setView(null); void openHit(id, message); }} onEdit={editIn} onUse={chatId && mayWrite ? usePicture : undefined} />}
             {shownView === "tasks" && <TasksView workspace={workspace?.id ?? null} onOpen={(id, message) => { if (narrow()) setView(null); void openHit(id, message); }} onFile={openInLibrary} onSettings={() => openSettings("Files\nDescribe the files of the Library")} onError={setNotice} />}
             {shownView === "queue" && (state ? <QueuePanel chat={state.chat} queue={state.queue} running={running} onError={setNotice} /> : <p className="page hint">A queue belongs to one chat.</p>)}
             {shownView === "aside" && (aside ? (
@@ -1106,7 +1117,7 @@ export function App() {
               onStarted={(id) => { const at = state?.chat.id === family.id && state.messages.find((m) => m.parts.some((p) => p.type === "tool" && p.data?.chat?.id === id)); return at ? () => { setAgentsOpen(false); void goTo(at.id); } : null; }} /></AgentsDrop>}
       <Rail rewriting={!!state?.chat.rewrite} agents={family && agents.length && !cover ? { count: agents.length, busy: agents.some((a) => a.running), open: agentsOpen, onToggle: () => setAgentsOpen(!agentsOpen) } : null} work={work} made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
-      <PictureToolsContext.Provider value={pictureTools}><PictureViewer own made={madeAll} onEdit={edits?.edit} onUse={chatId && mayWrite ? usePicture : undefined} blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} /></PictureToolsContext.Provider>
+      <PictureToolsContext.Provider value={pictureTools}><PictureViewer own acts={pictureActs} attachable={mayWrite && !workspace?.locked} onLeave={backToChat} made={madeAll} onEdit={edits?.edit} onUse={chatId && mayWrite ? usePicture : undefined} blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => { backToChat(); return send(text, files, context, true); } : undefined} /></PictureToolsContext.Provider>
       {soon && !notice && <div className="toast" role="status">{workspace.locks_by === "away" ? <>“{workspace.name}” locks in a minute, as nobody seems to be here. <button type="button" className="link" onClick={stay}>Stay</button></> : `“${workspace.name}” asks for its password again in a minute. What you typed is kept.`}</div>}
       {settings && me.computer && !notice && !soon && <Unfinished stamp={workspaces.map((w) => `${w.id}${w.locked}`).join()} byItself={settings.finish_jobs} onOpen={open} onNotice={setNotice} />}
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}

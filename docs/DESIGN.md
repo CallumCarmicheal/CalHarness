@@ -85,6 +85,7 @@ Use these before making anything new. In `web/src`:
 | Where one is in a long page | `SectionNav.tsx` |
 | Differences | `Diff`, `Changed` in `Diff.tsx` |
 | Colours, code, icons | `ColourPicker.tsx`, `Editor.tsx`, `icons.tsx` |
+| Part that folds and is remembered | `Fold` in `PictureInfo.tsx`. Folded at first on a phone, with a few words of what is in it |
 | Tooltip | `data-hint`, or `title`. `data-pictures` shows pictures in it. `data-tip` is the larger one with a heading, as at the message box |
 | Looks | `button.primary`, `.danger`, `.link`, `.icon-button`, `.hint`, `.tag`, `.shimmer` in `styles.css` |
 

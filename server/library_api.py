@@ -14,7 +14,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import attachments, describing, knowledge, library, library_tags, media, store, usage, users
+from . import attachments, describing, gallery, knowledge, library, library_tags, media, store, usage, users
 from .config import Config
 from .db import Database
 
@@ -63,6 +63,12 @@ class LibraryApi:
         told = await self._on(request, read)
         smaller = await asyncio.to_thread(media.compressed, self.media_dir)
         return JSONResponse({**told, "items": [{**i, "compressed": True} if i["url"] and i["url"].removeprefix("/api/media/") in smaller else i for i in told["items"]]})
+
+    async def pictures(self, request: Request) -> Response:
+        """Only the pictures, newest first, see gallery.py."""
+        words, limit = gallery.asked(request.query_params)
+        found = await self._on(request, lambda c: gallery.of_library(c, self._titles(c, library.listed(c)), words))
+        return JSONResponse(await asyncio.to_thread(gallery.page, self.media_dir, found, limit), headers={"Cache-Control": "no-store"})
 
     async def names(self, request: Request) -> Response:
         """What can be named in a message, with the id it is kept by."""
@@ -318,6 +324,7 @@ class LibraryApi:
             Route("/api/library", self.all),
             Route("/api/library", self.add, methods=["POST"]),
             Route("/api/library/names", self.names),
+            Route("/api/library/pictures", self.pictures),
             Route("/api/library/search", self.find),
             Route("/api/library/uses", self.uses),
             Route("/api/library/unused", self.unused),

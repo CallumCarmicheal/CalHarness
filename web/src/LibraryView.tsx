@@ -7,6 +7,7 @@ import { Area, Input } from "./fields";
 import { Icon } from "./icons";
 import { CARRIED, loadNames, nameInMessage, namesNow, nameWhole, type Named } from "./named";
 import { Markdown } from "./Markdown";
+import { Fold } from "./PictureInfo";
 import { chatsOf, DiskFiles, UnusedFiles, UsedIn, useChosen, type Uses } from "./Files";
 import { ShareDialog } from "./Sharing";
 import type { Attachment, Chat, Workspace } from "./types";
@@ -49,6 +50,7 @@ function Tokens({ tokens, length }: { tokens: number; length?: number | null }) 
 const plural = (n: number, what: string) => `${n.toLocaleString()} ${what}${n === 1 ? "" : "s"}`;
 
 type Props = {
+  /** Shows only the pictures, over the whole page. */ onPictures: () => void;
   /** The context of the model in use. */ length?: number | null;
   /** Changes a picture with a plugin: in its chat, or with the message being written where there is none. */ onEdit?: (chat: string | null, url: string) => void;
   /** The item that is open. */ open: string | null; onOpen: (id: string | null) => void;
@@ -61,7 +63,7 @@ type Props = {
 /** Asks about the Library of one workspace. */
 const about = (workspace: string) => <T = unknown,>(method: string, path: string, body?: unknown) => everywhere<T>(method, `${path}${path.includes("?") ? "&" : "?"}workspace=${workspace}`, body);
 
-export function LibraryView({ length, open, onOpen, stamp, workspace, others, onWorkspaces, chat, onSaveChat, onError, onConfirm, onChat, onEdit }: Props) {
+export function LibraryView({ onPictures, length, open, onOpen, stamp, workspace, others, onWorkspaces, chat, onSaveChat, onError, onConfirm, onChat, onEdit }: Props) {
   const api = useMemo(() => about(workspace.id), [workspace.id]);
   const [all, setAll] = useState<All | null>(null);
   const [folder, setFolder] = useState("");
@@ -314,6 +316,7 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, on
             <button type="button" aria-label="Text" data-hint="Write a new text" onClick={() => setAsking("text")}><Icon name="plus" size={14} /><span>Text</span></button>
             <button type="button" aria-label="Folder" data-hint="Make a new folder" onClick={() => setAsking("folder")}><Icon name="folder" size={14} /><span>Folder</span></button>
           </div>
+          <IconButton icon="picture" size={16} label="All pictures, over the whole page" aria-label="All pictures" onClick={onPictures} />
           <IconButton icon="retry" size={16} label="Refresh the list" className={fresh ? "turning" : ""} disabled={fresh} onClick={refresh} />
           <Menu icon="trash" size={16} label="Clean up" items={[
             { label: "Clean up unused files…", icon: "chats", onSelect: () => setCleaning("unused") },
@@ -477,11 +480,11 @@ function ItemPage({ used, bases, length, id, stamp, onBack, onError, onChange, o
         <Input aria-label="What it is" placeholder="One sentence about it, for you and the model" value={item.about} maxLength={300} onSave={(about) => void change({ about })} />
       </div>
       {!!item.summary && (
-        <section className="library-summary" aria-label="Summary">
+        <Fold id="summary" title="Summary" className="library-summary" note={item.summary}>
           <p>{item.summary}</p>
           {!!item.tags && <p className="library-tags">{item.tags.split(", ").map((t) => <i key={t}>{t}</i>)}</p>}
           {item.summary_of !== item.version && <p className="hint">This is about an older version. A new one follows.</p>}
-        </section>
+        </Fold>
       )}
       <p className="hint library-facts">
         {sizeOf(shown)}{item.compressed && ", compressed"} · <Tokens tokens={tokensOf(shown)} length={length} />{!!length && `, ${shareOf(tokensOf(shown), length)}`}
@@ -496,10 +499,9 @@ function ItemPage({ used, bases, length, id, stamp, onBack, onError, onChange, o
       {old && <div className="banner" role="status">This is an older version. <button type="button" onClick={() => void change({ version })}>Use it again</button></div>}
       {item.url && <Picture src={item.url} alt={nameOf(item.path)} />}
       {item.made && <HowMade made={item.made} />}
-      {used && <section className="library-used" aria-label="Used in">
-        <h4>Used in</h4>
+      {used && <Fold id="used" title="Used in" className="library-used" note={used.chats.length + used.hidden ? plural(used.chats.length + used.hidden, "chat") : "No chat"}>
         {used.chats.length + used.hidden ? <UsedIn {...used} onChat={onChat} /> : <p className="hint">No chat uses it.</p>}
-      </section>}
+      </Fold>}
       {item.text !== null && (draft !== null ? (
         <div className="library-edit">
           <textarea aria-label="Text" className={["md", "txt", ""].includes(ending) ? "" : "code"} autoFocus value={draft} onChange={(e) => setDraft(e.target.value)}
@@ -525,14 +527,13 @@ function HowMade({ made }: { made: NonNullable<LibraryItem["made"]> }) {
   const negative = String(made.data?.["Negative prompt"] ?? "");
   const facts = [...Object.entries(made.data ?? {}).filter(([name]) => !made.read || name !== "Negative prompt"), ...(made.seconds ? [["Time", `${made.seconds} s`]] : []), ...(made.tag ? [["Id in its chat", `#${made.tag}`]] : []), ...(made.from?.length ? [["Edited from", made.from.map((p) => `#${p.tag}`).join(", ")]] : [])];
   return (
-    <section className="how-made" aria-label="How it was made">
-      <h4>How it was made</h4>
+    <Fold id="how-made" title="How it was made" className="how-made" note={made.prompt || made.label}>
       {made.partial && <p className="hint">This picture is not finished. {made.note === "Stopped." ? "You stopped it while it was being made." : made.note}</p>}
       {made.read && <p className="hint">Read from the file, which says it was made with {made.title}.{made.graph && " It has only a graph of nodes, so the prompt is worked out from that and can be incomplete."}</p>}
       {made.prompt && <Code code={made.prompt} label="prompt" />}
       {made.read && negative && <Code code={negative} label="Negative prompt" />}
       {facts.length > 0 && <dl className="made-facts">{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
-    </section>
+    </Fold>
   );
 }
 

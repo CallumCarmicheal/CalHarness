@@ -842,6 +842,8 @@ back. The server only hands out the two files named in plugin.json, and only whi
 
 ## Pictures over the whole window
 
+**All pictures** (`web/src/GalleryPage.tsx`, `gallery.ts`, `server/gallery.py`): `GET /api/chats/{id}/pictures`, `/api/workspaces/{id}/pictures` and `/api/library/pictures` give the same shape, so page and viewer do not ask where a picture is from. Width and height come from the head of the file, so nothing moves while they load. `GET /api/media/{name}/small` makes a small WebP when asked; only the browser keeps it, so there is no second file to delete. The page opens the viewer with the event `SHOW`, the viewer asks for more with `NEAR` and tells with `GONE` what was deleted. How a picture was made is `made` in `GET /api/media/{name}/file`, read from the file. `Fold` in `PictureInfo.tsx` is a part that folds and is remembered by its id, everywhere it is shown.
+
 `PictureViewer.tsx` takes clicks on pictures in replies, attachments, tool results and the Library before anyone else does, so visual components need nothing of their own. It shows the
 file as it is: `/api/local-image` never makes pictures smaller. "Follow up" uploads the picture and sends it with the text; for a file of this computer its path goes along as context.
 Pictures that are a link or part of another button, and those smaller than 48 pixels, are left alone. Live blocks are closed frames, so clicks in them stay there.

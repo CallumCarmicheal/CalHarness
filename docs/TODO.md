@@ -298,18 +298,9 @@ C. Tags in the message box
 - [ ] The prefix `forge` comes from the plugin (a key in its plugin.json), so other plugins that make something can bring their own. A plugin cannot take a prefix that is in use.
 - [ ] Text such as `#include`, `# Heading` or `#123` stays text. Only a known prefix with something chosen becomes a tag. Several tags in a message, also in queued and edited messages and in "Review and Attach".
 
-### 8zx. A better image browser over the whole page, in the Library (asked for on 28 Dec 2026)
-For the computer and the phone alike. Now the Library shows pictures as rows or cards in its own column, and `PictureViewer.tsx` opens one of them large.
-- [ ] A page of its own for pictures: a grid that fills the window, with a size of the tiles to choose, that loads more while scrolling. By day, folder or chat, with the search and the filters of the Library.
-- [ ] One picture large, with the strip of the others below it: arrow keys, wheel and a click to zoom on the computer; swiping, pinching, a double tap and dragging down to close on a phone.
-- [ ] How it was made (prompt, seed, preset, size) beside it, on a phone from below. The buttons of the picture in reach of the thumb: edit, attach, name it, show in its chat, save, delete.
-- [ ] **The same gallery for generated pictures**, of a chat and of a workspace ("Made here"), not only for the Library (the user, later on 28 Dec 2026).
-- [ ] **The viewer on a small screen** (the same request, "especially on a limited screen like mobile"). The picture gets the room:
-  - Swiping left and right goes to the picture before and after.
-  - "Follow up" is huge there. Make it a small button in line with the others, and open its text box only when it is pressed.
-  - The information (prompt, what is kept out, settings, versions and the rest) can be folded, each part on its own. On a phone it is folded at first, and it stays as the user left it.
+### 8zx. Left of the gallery of pictures (the rest is done, see PROGRESS)
 - [ ] Several can be chosen, with Ctrl and Shift or press and hold (8zn), for what 8zu brings.
-- [ ] Look at DESIGN.md first, and at pictures of it wide and on a phone, light and dark.
+- [ ] Try swiping, pinching and dragging down on a real iPhone and Android phone. The tests only have Chromium with touch.
 
 ### 8zw. The workspace window with a sidebar, like the settings (asked for on 28 Dec 2026)
 "Workspace" (`Workspaces.tsx`) is one long dialog: name, folders, system prompt, usual settings, Library and Knowledge Bases, and deleting.

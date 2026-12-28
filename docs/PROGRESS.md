@@ -254,3 +254,5 @@
 - [x] The mixer fills every place of its prompt, also when the model named it differently, such as {hero} for "Subject". Each option is a band in its colour, pointing at it marks its words, and a click on the words goes to its choices (28 Dec 2026).
 - [x] While scrolling, the head of a mixer, the titles of code and the names of OpenUI tabs stay at the top, below each other. Another tab begins at its beginning (28 Dec 2026).
 - [x] The settings say under Model server which program was found, what it adds and what is not available with it (28 Dec 2026).
+- [x] **All pictures over the page** (28 Dec 2026): of a chat, a workspace or its Library, by day, chat or folder, with a search in names, prompts and settings, and a size to choose. From the Library, from "Generated" and from the command palette.
+- [x] The large view of a picture (28 Dec 2026): how it was made beside it, or from below on a phone, in parts that fold and stay as they were left. "Follow up" is a small button like the others. On a phone: swipe to the next, drag down to close, a tap leaves only the picture, two make it large, and the buttons are at the bottom.

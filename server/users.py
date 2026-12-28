@@ -397,6 +397,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("POST", f"{_M}/files"): ("message", FULL, "computer"), ("GET", "/api/file-changes"): "admin", ("DELETE", "/api/file-changes"): "admin",
     ("GET", f"{_C}/pages/{{plugin}}/{{page}}"): ("chat", READ), ("PATCH", f"{_C}/pages/{{plugin}}/{{page}}"): ("chat", INTERACT), ("POST", f"{_C}/pages/{{plugin}}/{{page}}/press"): ("chat", INTERACT, "computer"),
     ("GET", f"{_W}/pages/{{plugin}}/{{page}}"): ("workspace", READ), ("PATCH", f"{_W}/pages/{{plugin}}/{{page}}"): ("workspace", INTERACT), ("POST", f"{_W}/pages/{{plugin}}/{{page}}/press"): ("workspace", INTERACT, "computer"),
+    ("GET", f"{_C}/pictures"): ("chat", READ), ("GET", f"{_W}/pictures"): "user",
     ("GET", f"{_C}/made"): ("chat", READ), ("GET", f"{_W}/made"): "user",  # Only of the chats they see.
     ("GET", f"{_C}/project"): ("chat", READ), ("POST", f"{_C}/project"): ("chat", FULL, "computer"),
     ("POST", f"{_M}/activate"): ("message", INTERACT), ("POST", f"{_M}/branch"): ("message", FULL),
@@ -404,6 +405,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/api/library/disk/{name}"): "admin", ("GET", f"{_C}/files"): ("chat", FULL),
     ("GET", "/api/compress"): "admin", ("POST", "/api/compress"): "admin", ("DELETE", "/api/compress"): "admin",
     ("GET", "/api/media/{name}/file"): "user", ("POST", "/api/media/{name}/compress"): "user",  # The second only for what is all their own, see compress.is_theirs.
+    ("GET", "/api/media/{name}/small"): "user",  # As the next.
     ("GET", "/api/media/{name}"): "user",  # And only what they may see, see pictures_for.
     ("GET", "/api/local-image"): "computer",
     ("GET", "/api/servers"): "user", ("POST", "/api/servers"): "admin", ("GET", "/api/servers/import"): "admin", ("POST", "/api/servers/import"): "admin",
@@ -414,7 +416,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", f"{_M}/panels"): ("message", READ), ("PATCH", f"{_M}/panels/{{panel}}"): ("message", INTERACT), ("POST", f"{_M}/panels/{{panel}}/press"): ("message", INTERACT, "computer"),
     ("GET", "/api/plugins/{id}/choices"): "admin", ("POST", "/api/plugins/{id}/read"): "admin", ("GET", f"{_M}/progress"): ("message", READ),
     **{(m, p): "library" for m, p in (
-        ("GET", "/api/library"), ("POST", "/api/library"), ("GET", "/api/library/names"), ("GET", "/api/library/search"), ("GET", "/api/library/uses"), ("GET", "/api/library/unused"), ("GET", "/api/library/disk"), ("POST", "/api/library/disk"), ("POST", "/api/library/remove"),
+        ("GET", "/api/library"), ("POST", "/api/library"), ("GET", "/api/library/names"), ("GET", "/api/library/pictures"), ("GET", "/api/library/search"), ("GET", "/api/library/uses"), ("GET", "/api/library/unused"), ("GET", "/api/library/disk"), ("POST", "/api/library/disk"), ("POST", "/api/library/remove"),
         ("POST", "/api/library/folders"), ("PATCH", "/api/library/folders"), ("DELETE", "/api/library/folders"), ("PUT", "/api/library/knowledge"), ("POST", "/api/library/knowledge/suggest"), ("PUT", "/api/library/order"), ("POST", "/api/library/move"), ("POST", "/api/library/copy"),
         ("GET", "/api/library/describing"), ("POST", "/api/library/{id}/describe"),
         ("GET", "/api/library/{id}"), ("PATCH", "/api/library/{id}"), ("DELETE", "/api/library/{id}"), ("POST", "/api/library/{id}/attach"), ("GET", "/api/library/{id}/file"))},

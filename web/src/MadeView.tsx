@@ -1,3 +1,4 @@
+import { openWith } from "./GalleryPage";
 import { nameOf } from "./tags";
 import { useEffect, useState } from "react";
 import { api } from "./api";
@@ -13,7 +14,7 @@ import { ago } from "./unread";
 type Made = Extra & { message: string; chat_id: string; chat_title: string };
 type Page = { items: Made[]; more: boolean };
 
-export function MadeView({ chat, workspace, path, onGoTo, onEdit, onUse }: { /** Opens a picture to change it, in its own chat. */ onEdit?: (chat: string, url: string, message: string) => void; /** Into the message box of the chat at hand. */ onUse?: (use: Use) => void; chat: string | null; workspace: string | null; /** Its results say when to look again. */ path: Message[]; onGoTo: (chat: string, message: string) => void }) {
+export function MadeView({ onAll, chat, workspace, path, onGoTo, onEdit, onUse }: { /** Shows them over the whole page. */ onAll: () => void; /** Opens a picture to change it, in its own chat. */ onEdit?: (chat: string, url: string, message: string) => void; /** Into the message box of the chat at hand. */ onUse?: (use: Use) => void; chat: string | null; workspace: string | null; /** Its results say when to look again. */ path: Message[]; onGoTo: (chat: string, message: string) => void }) {
   const [wanted, setWanted] = useState<"chat" | "all">(() => (localStorage.getItem("made-of") === "all" ? "all" : "chat"));
   const [limit, setLimit] = useState(60);
   const [got, setGot] = useState<(Page & { of: string }) | null>(null);
@@ -63,7 +64,7 @@ export function MadeView({ chat, workspace, path, onGoTo, onEdit, onUse }: { /**
           <Running message={e.message} extra={e} />
         </section>
       ))}
-      {pictures > 0 && <p className="hint">{pictures} {pictures === 1 ? "picture" : "pictures"}{times.length > 0 && `, about ${Math.round(times.reduce((a, b) => a + b, 0) / times.length)} s each time`}</p>}
+      {pictures > 0 && <p className="hint made-count"><button type="button" className="link" onClick={() => { openWith(here ? "chat" : "workspace"); onAll(); }}>Show them large</button>{pictures} {pictures === 1 ? "picture" : "pictures"}{times.length > 0 && `, about ${Math.round(times.reduce((a, b) => a + b, 0) / times.length)} s each time`}</p>}
       <div className="made-all">
         {done.map((e) => (
           <figure key={e.id}>
