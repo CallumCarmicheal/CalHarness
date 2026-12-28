@@ -9,20 +9,21 @@ Looked through against the code on 28 Dec 2026.
 The user chose this order on 28 Dec 2026, by what makes chatting better:
 
 1. **8f** web search and opening pages. **In work**, see "Where it stands" there.
-2. **8c** memories: first a small version, one list for each workspace that the user sees and edits and the model can add to. Tiers, expiry and summaries later.
-3. **8i** longer chats: better compaction, measured on made-up chats with the real model.
-4. **Commands in the background**, and **plan first** (both in "Features of an agent harness").
+2. **Two small wishes of 28 Dec 2026, next after the web**: a custom option in the mixer of prompts (8zi), and deleting a compaction (8i).
+3. **8c** memories: first a small version, one list for each workspace that the user sees and edits and the model can add to. Tiers, expiry and summaries later.
+4. **8i** longer chats: better compaction, measured on made-up chats with the real model.
+5. **Commands in the background**, and **plan first** (both in "Features of an agent harness").
 
 After that, in this order:
 
-5. **8zo** the Library tools for administrators.
-6. **The audit of settings and code** (below): first a list by weight for the user. Its first part, one list of all settings, is also what 8zy needs.
-7. **8zy** settings as JSON, **8zw** the workspace window with a sidebar.
-8. **8zu** "Redescribe" for several files (its menu for several chosen comes first, 8zx uses it), **8zv** key bindings, **8zt** `.env` at a restart, **8zs** live status in the window of the server.
-9. **8zl** and **8o** for the home page, **8u** tools in the command center.
-10. The small rest of 8zi and 8zj, then what is most useful of the others.
-11. Last of all, the audit of who can see what. **8zr** (encrypted workspaces) is a stretch goal.
-12. Low priority, before other people get accounts: **8zza**. Late in development: **8zzb** roles and permissions.
+6. **8zo** the Library tools for administrators.
+7. **The audit of settings and code** (below): first a list by weight for the user. Its first part, one list of all settings, is also what 8zy needs.
+8. **8zy** settings as JSON, **8zw** the workspace window with a sidebar.
+9. **8zu** "Redescribe" for several files (its menu for several chosen comes first, 8zx uses it), **8zv** key bindings, **8zt** `.env` at a restart, **8zs** live status in the window of the server.
+10. **8zl** and **8o** for the home page, **8u** tools in the command center.
+11. The small rest of 8zi and 8zj, then what is most useful of the others.
+12. Last of all, the audit of who can see what. **8zr** (encrypted workspaces) is a stretch goal.
+13. Low priority, before other people get accounts: **8zza**. Late in development: **8zzb** roles and permissions.
 
 **8zm**, the terminal, is built by another chat in the branch `tui`. What is left there stands in the TODO of that branch.
 
@@ -152,6 +153,17 @@ The light and the patterns that follow the mouse get two levels in “Colours an
 
 **Today** the newest turns stay word for word, up to a fifth of the context and a quarter of the chat, and otherwise at least the last turn. That turn stays whole however long it is, which can leave little
 room, and in a chat that is already too full it can go into the notes with the rest. So the gain is in long last messages and small contexts.
+
+**Deleting a compaction** (asked for on 28 Dec 2026)
+- [ ] The user can delete a compaction. Everything it stood for, back to the compaction before it, is in the context again. Useful after messages were deleted, which frees room.
+- [ ] If it is too full then, the next message compacts it by itself before it is answered. Today taking **automatic** notes away turns compaction off for that chat (see "Compaction" in ARCHITECTURE.md), which is the opposite, so that has to go.
+  There already: `DELETE /api/messages/{id}/compact` (`edit_compact` in `app.py`) takes the notes away. Look at what the page offers for it and what it says, and whether the older notes count again then.
+- [ ] The same for notes inside a reply (`so_far` at a call).
+
+**Compacting in the middle of a reply** (asked for on 28 Dec 2026: more tests, and what is missing)
+- [ ] The wish: the agent is paused, the chat is compacted, and it goes on with the same message in the middle of its thought. It is built in a form (`Compactor.inside`), between two steps. Test it: many tool calls, sub-agents, a goal, a call that waits for the user, stopping during it, an error of the model server.
+- [ ] What happens when the context gets full while a thought or an answer is being written, not between two steps. Then the text so far has to be kept and continued after the notes (`continue_mode`, `continuation.py`). Probably missing.
+- [ ] Try both on the real model, and look at whether it goes on with the same thought or begins again.
 
 - [ ] Try it on long chats: which facts of the last two messages are still known afterwards, how many tokens are won, and how long it takes. Each summary of its own is one more request to a local model.
 - [ ] The limit as a share of the context with 4,000 as the most, since 4,000 is half of a small context. A setting only if one value does not suit all.
@@ -359,6 +371,7 @@ How it works is in ARCHITECTURE.md, "Users". Left:
 `generate_image` and the `forgeui` card have them (27 Dec 2026, see PROGRESS.md, and "Sets" in ARCHITECTURE.md). The user's prompts are very long, so a prompt should be written once at most, or not at all.
 
 The tries with the real model and Forge are in NOTES.md. Left:
+- [ ] **An option of one's own in the mixer** (asked for on 28 Dec 2026, next): in the block with several choices (`PromptMixer`, `PromptOption` in `plugins/forge/ui.js`) the user adds an option to a group and types it in, beside those of the model. It is chosen like the others, can be changed and taken out, and is kept with the block (`form_state`).
 - [ ] A set cannot say a hires fix, a variation or a batch size of its own. They are picked in its tab, and are not taken along when a set is copied, saved or combined.
 - [ ] "Go on from this one" cannot take a variation along: a new card has no field for its second seed.
 
