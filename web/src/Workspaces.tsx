@@ -9,7 +9,7 @@ import { inShared, ROOT } from "./LibraryView";
 import { OwnLook } from "./LookPlace";
 import { ModelPicker } from "./ModelPicker";
 import type { Model, Mount, PluginList, Usual, Workspace } from "./types";
-import { Dialog, Field, Group, IconButton, Switch, type ConfirmRequest } from "./ui";
+import { Dialog, Field, Group, IconButton, Row, Slant, Switch, type ConfirmRequest } from "./ui";
 
 /** Where a chat is, or where a new one goes. The most exact one counts. */
 export type Where = { workspace_id?: string; mount_id?: string | null; folder_id?: string | null };
@@ -44,11 +44,12 @@ export function NameDialog({ title, start = "", action, onSave, onClose }: { tit
 }
 
 /** Everything about one workspace. */
-export function WorkspaceDialog({ workspace, general, models, plugins, onLook, onWorkspaces, onConfirm, onRemoved, onClose }: {
-  /** Opens the settings of the look. */ onLook: () => void; models: Model[]; plugins: PluginList | null; workspace: Workspace; /** The system prompt of all chats. */ general: string; onWorkspaces: (all: Workspace[]) => void; onConfirm: (request: ConfirmRequest) => void; onRemoved: () => void; onClose: () => void;
+export function WorkspaceDialog({ workspace, general, models, plugins, others, onLook, onWorkspaces, onConfirm, onRemoved, onClose }: {
+  /** Where its chats and files can go when it is deleted. */ others: Workspace[];
+  /** Opens the settings of the look. */ onLook: () => void; models: Model[]; plugins: PluginList | null; workspace: Workspace; /** The system prompt of all chats. */ general: string; onWorkspaces: (all: Workspace[]) => void; onConfirm: (request: ConfirmRequest) => void; onRemoved: (to: string) => void; onClose: () => void;
 }) {
   const [error, setError] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(false), [deleting, setDeleting] = useState(false);
   const { computer } = useMe(), own = workspace.level === "own";
   const attempt = (method: string, path: string, body?: unknown) =>
     api<{ workspaces: Workspace[] }>(method, path, body).then((r) => { onWorkspaces(r.workspaces); setError(""); return ""; }, (e: Error) => e.message);
@@ -109,12 +110,49 @@ export function WorkspaceDialog({ workspace, general, models, plugins, onLook, o
         <button type="button" onClick={onLook}>Change the appearance</button>
       </Group>
       {own && <WorkspacePassword workspace={workspace} onSaved={() => now("GET", "/workspaces")} />}
-      {workspace.id !== FIRST && own && <footer><button type="button" className="danger" onClick={() => onConfirm({
-        title: `Remove ${workspace.name}?`, action: "Remove", text: "Its chats and its Library are kept and move to the first workspace. Nothing in its mounts on this computer changes.",
-        check: { label: `Put its Library into ${ROOT} instead`, hint: `In a folder ${workspace.name}, there in each of your workspaces.` },
-        run: (share) => void attempt("DELETE", `/workspaces/${workspace.id}`, share ? { library: "shared" } : {}).then((problem) => (problem ? setError(problem) : onRemoved())),
-      })}>Remove this workspace</button></footer>}
+      {workspace.id !== FIRST && own && <footer><button type="button" className="danger" onClick={() => setDeleting(true)}>Delete this workspace…</button></footer>}
+      {deleting && <DeleteWorkspace workspace={workspace} others={others} onClose={() => setDeleting(false)} onDone={(all, to) => { setDeleting(false); onWorkspaces(all); onRemoved(to); }} />}
       {adding && <MountDialog workspace={workspace} onDone={onWorkspaces} onClose={() => setAdding(false)} />}
+    </Dialog>
+  );
+}
+
+type Holds = { chats: number; folders: number; files: number; knowledge: number; chat_links: number; file_links: number };
+const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+const listed = (parts: (string | false)[]) => parts.filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
+
+/** What becomes of each kind of thing in it. What goes for good is named once more before it does. */
+function DeleteWorkspace({ workspace, others, onDone, onClose }: { workspace: Workspace; /** Where things can move to. */ others: Workspace[]; onDone: (all: Workspace[], to: string) => void; onClose: () => void }) {
+  const [holds, setHolds] = useState<Holds | null>(null);
+  const [chats, setChats] = useState<"delete" | "move">("delete"), [files, setFiles] = useState<"delete" | "shared" | "move">("delete");
+  const [to, setTo] = useState(others[0]?.id ?? "");
+  const [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  useEffect(() => { void api<Holds>("GET", `/workspaces/${workspace.id}/holds`).then(setHolds, (e: Error) => setError(e.message)); }, [workspace.id]);
+  const target = others.find((w) => w.id === to)?.name ?? "";
+  const gone = holds ? listed([chats === "delete" && holds.chats > 0 && many(holds.chats, "chat"), files === "delete" && holds.files > 0 && many(holds.files, "file"), files === "delete" && holds.knowledge > 0 && many(holds.knowledge, "Knowledge Base"),
+    (chats === "delete" ? holds.chat_links : 0) + (files === "delete" ? holds.file_links : 0) > 0 && many((chats === "delete" ? holds.chat_links : 0) + (files === "delete" ? holds.file_links : 0), "shared link")]) : "";
+  const go = () => {
+    setBusy(true);
+    void api<{ workspaces: Workspace[] }>("DELETE", `/workspaces/${workspace.id}`, { chats, library: files, ...(to ? { to } : {}) }).then((r) => onDone(r.workspaces, to), (e: Error) => { setBusy(false); setSure(false); setError(e.message); });
+  };
+  if (sure) return (
+    <Dialog key="sure" title={`Delete ${workspace.name} for good?`} onClose={onClose}>
+      <p className="confirm-warning" role="alert"><Icon name="warning" size={26} /><b>{gone} {gone.includes(" and ") || !gone.startsWith("1 ") ? "are" : "is"} deleted with it. This cannot be undone.</b></p>
+      <footer className="sure"><button type="button" autoFocus disabled={busy} onClick={() => setSure(false)}>Go back</button><button type="button" className="danger" disabled={busy} onClick={go}>{busy ? "Deleting…" : "Delete for good"}</button></footer>
+    </Dialog>
+  );
+  return (
+    <Dialog key="first" title={`Delete ${workspace.name}?`} className="delete-workspace" onClose={onClose}>
+      {error && <p className="outcome error" role="alert">{error}</p>}
+      {!holds ? !error && <p className="hint">Counting what is in it…</p> : <div className="share-rows">
+        {holds.chats > 0 && <Row name="Chats" why={chats === "delete" ? `${many(holds.chats, "chat")}, with ${holds.chats === 1 ? "its" : "their"} agents, memories and pictures${holds.chat_links ? `, and ${many(holds.chat_links, "shared link")} to them` : ""}` : `${many(holds.chats, "chat")} ${holds.chats === 1 ? "moves" : "move"} to ${target}${holds.folders ? ", in their folders" : ""}. Shared links keep working.`}>
+          <Slant label="Chats" options={{ delete: "Delete", move: "Move" }} value={chats} off={others.length ? [] : ["move"]} onChange={setChats} /></Row>}
+        {holds.files + holds.knowledge > 0 && <Row name="Library" why={`${listed([many(holds.files, "file"), holds.knowledge > 0 && many(holds.knowledge, "Knowledge Base")])}${files === "shared" ? `, into a folder ${workspace.name} that each of your workspaces has` : files === "move" ? ` ${holds.files + holds.knowledge === 1 ? "moves" : "move"} to ${target}` : chats === "move" ? ". Files attached to the chats move with them." : holds.file_links ? `, and ${many(holds.file_links, "shared link")} to them` : ""}`}>
+          <Slant label="Library" options={{ delete: "Delete", move: "Move", shared: ROOT }} value={files} off={others.length ? [] : ["move"]} onChange={setFiles} /></Row>}
+        {((chats === "move" && holds.chats > 0) || (files === "move" && holds.files + holds.knowledge > 0)) && others.length > 1 && <Row name="Move to"><select aria-label="Move to" value={to} onChange={(e) => setTo(e.target.value)}>{others.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Row>}
+      </div>}
+      {holds && <p className="hint">{holds.chats + holds.files + holds.knowledge === 0 ? "It is empty. " : ""}Its settings, password and look go with it. {workspace.mounts.length > 0 && "Its mounts are only taken out: nothing in those folders on this computer changes."}</p>}
+      <footer><button type="button" autoFocus onClick={onClose}>Cancel</button><button type="button" className="danger" disabled={!holds || busy} onClick={() => (gone ? setSure(true) : go())}>{gone ? "Delete…" : "Delete"}</button></footer>
     </Dialog>
   );
 }

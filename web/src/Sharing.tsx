@@ -1,10 +1,10 @@
 import { copyText } from "./clipboard";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { api, download } from "./api";
 import { Icon } from "./icons";
 import { readAppearance } from "./appearance";
 import type { Copy, Shown } from "./SharedPage";
-import { Confirm, CopyButton, Dialog, Field, Group, IconButton, Slant, Switch, type ConfirmRequest } from "./ui";
+import { Confirm, CopyButton, Dialog, Field, Group, IconButton, Row, Slant, Switch, type ConfirmRequest } from "./ui";
 import { People, useMe } from "./Users";
 import { Visits } from "./Visits";
 import { ago } from "./unread";
@@ -69,9 +69,6 @@ function useAgents(chat: string): number {
   useEffect(() => { if (chat) api<unknown[]>("GET", `/chats/${chat}/agents`).then((a) => setCount(a.length), () => {}); }, [chat]);
   return count;
 }
-
-/** One setting on one line, and below it what the choice means. */
-const Row = ({ name, why, children }: { name: string; why?: string; children: ReactNode }) => <div className="share-row"><span aria-hidden="true">{name}</span>{children}{why && <small aria-live="polite">{why}</small>}</div>;
 
 /** When a link stops working. */
 function Ends({ value, onChange }: { value: End; onChange: (next: End) => void }) {

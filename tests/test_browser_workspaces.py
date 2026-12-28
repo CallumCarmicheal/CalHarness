@@ -271,3 +271,35 @@ def test_the_home_of_all_workspaces(page, client):
     page.screenshot(path=SHOTS / "workspace-home-phone.png")
     home.get_by_role("button", name="New workspace").click()
     expect(page.get_by_role("dialog", name="New workspace")).to_be_visible()
+
+
+def test_deleting_a_workspace(page, client):  # noqa: F811
+    """A choice for each kind, and what goes for good is named once more."""
+    from .test_workspaces import every, filled, make
+    filled(client)
+    make(client, "workspaces", {"name": "Other"})
+    page.reload()
+    page.locator(".workspace-button").click()
+    page.get_by_role("menuitemradio", name="Work").or_(page.get_by_role("menuitem", name="Work", exact=True)).first.click()
+    page.locator(".workspace-button").click()
+    page.get_by_role("menuitem", name="Mounts and settings").click()
+    page.get_by_role("button", name="Delete this workspace…").click()
+    box = page.get_by_role("dialog", name="Delete Work?")
+    expect(box).to_contain_text("1 chat")
+    expect(box).to_contain_text("2 files and 1 Knowledge Base")
+    page.screenshot(path=SHOTS / "delete-workspace.png")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "delete-workspace-phone.png")
+    assert box.evaluate("d => d.scrollWidth - d.clientWidth") <= 0
+    page.set_viewport_size({"width": 1400, "height": 900})
+    box.get_by_role("group", name="Library").get_by_role("radio", name="Move").click()
+    box.get_by_label("Move to").select_option(label="Other")
+    expect(box).to_contain_text("move to Other")
+    box.get_by_role("button", name="Delete…").click()
+    sure = page.get_by_role("dialog", name="Delete Work for good?")
+    expect(sure).to_contain_text("1 chat is deleted with it. This cannot be undone.")
+    page.screenshot(path=SHOTS / "delete-workspace-sure.png")
+    sure.get_by_role("button", name="Delete for good").click()
+    expect(sure).to_have_count(0)
+    assert list(every(client)) == ["Home", "Other"]

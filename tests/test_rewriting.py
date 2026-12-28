@@ -83,7 +83,8 @@ def test_find_and_replace_needs_no_model(client, fake):
         assert client.http.post(f"/api/chats/{chat}/rewrite", json=body).status_code == 400, body
 
 
-def test_it_waits_and_goes_on(client, fake):
+def test_it_waits_and_goes_on(client, fake, monkeypatch):
+    monkeypatch.setattr(rewriting, "BATCH", 10)  # One at a time.
     chat = lamps(client)
     fork = begin(client, chat, instruction="Every lamp becomes a lantern")
     until(client, fork, "ready")
@@ -121,14 +122,74 @@ def test_pieces_and_answers():
     assert "".join(rewriting.pieces(long, 1000)) == long and max(map(len, rewriting.pieces(long, 1000))) <= 2000
     assert rewriting.pieces("short", 10_000) == ["short"]
 
-    assert rewriting.changed("a b\n", "<text>\nc\n</text>") == ("c\n", [])
-    assert rewriting.changed("a b a", "<change><old>b a</old><new>c</new></change><rule>b  a is c</rule>") == ("a c", ["b a is c"])
-    assert rewriting.changed("same", "<same/>") == ("same", [])
-    for bad in ("Sure!", "<text>cut", "<text></text>", "<change><old>a</old><new>x</new></change>"):
-        with pytest.raises(rewriting.Failed):
-            rewriting.changed("a b a", bad)
+    two = {1: "a b\n", 2: "a b a"}
+    assert rewriting.edited('<text n="1">\nc\n</text><edit n="2"><old>b a</old><new>c</new></edit><rule>b  a is c</rule><edit n="7"><old>x</old><new>y</new></edit>', two) == ({1: "c\n", 2: "a c"}, ["b a is c"], {})
+    assert rewriting.edited("<same/>", two) == (two, [], {})
+    with pytest.raises(rewriting.Failed):
+        rewriting.edited("Sure!", two)
+    for bad in ('<text n="2">cut', '<text n="2"></text>', '<edit n="2"><old>a</old><new>x</new></edit>', '<edit n="2"><old>b</old><new>x</new></edit><edit n="2"><old>b'):  # The other one counts all the same.
+        new, _, wrong = rewriting.edited('<edit n="1"><old>b</old><new>c</new></edit>' + bad, two)
+        assert new == {1: "a c\n", 2: "a b a"} and list(wrong) == [2], bad
+
+    words = [["Forge", "Comfy"], ["Comfy", "Other"], ["std::vector", "List"], ["C++", "C#"]]
+    assert rewriting.with_words("Forge, Comfy, forge, Forges, #forge:Forge-1 and std::vector<int> in C++.", words) == ("Comfy, Other, forge, Forges, #forge:Forge-1 and List<int> in C#.", {"Forge": 1, "Comfy": 1, "std::vector": 1, "C++": 1})
+    assert rewriting._pairs([["a", "a"], [" b", "c "], ["b", "d"], "x", ["", "y"], ["z", ""]]) == [["b", "c"], ["z", ""]]
     assert rewriting.joined("- A is B", ["a is b", "C is D"]) == "- A is B\n- C is D"
     assert "#img:2" in rewriting.lost("see #img:2 and #img:3", "see #img:3") and not rewriting.lost("#img:2", "x #img:2.")
+
+
+def test_words_need_no_model(client, fake):
+    """What is only another word, the app replaces. The model gets the rest, and several texts at once."""
+    chat = client.new_chat()
+    for text in ("the hall is long", "a lamp for the hall", "a lamp for you"):
+        client.send(chat, text)
+    fork = begin(client, chat, instruction="Every lamp becomes a lantern, and the hall is a corridor", what=["mine", "replies"])
+    ready = until(client, fork, "ready")
+    assert ready["words"] == [["hall", "corridor", 4]] and [i["state"] for i in ready["items"]] == ["words", "words", "touched", "touched", "touched", "touched"]
+    sent = len(fake.app.state.requests)
+    client.call("PATCH", f"/api/chats/{fork}/rewrite", {"action": "write", "rules": ready["rules"], "words": [["hall", "passage"]], "chosen": [1, 2, 3, 4, 5, 6], "plain": [1, 2, 4]})
+    review = until(client, fork, "review")
+    assert len(fake.app.state.requests) == sent + 1 and review["left"] == 0
+    assert "+a lantern for the passage" in review["items"][2]["changes"] and "+You said: a lamp for the passage" in review["items"][3]["changes"] and "+a lantern for you" in review["items"][4]["changes"]
+    assert [i["state"] for i in review["items"]] == ["changed"] * 6
+
+    # Asked for more, it goes on from there, and the diff is still against the original.
+    client.call("PATCH", f"/api/chats/{fork}/rewrite", {"action": "further", "instruction": "the hall is a corridor"})
+    ready = until(client, fork, "ready")
+    assert ready["words"] == [["hall", "corridor", 0 + 4]] and {i["state"] for i in ready["items"]} == {"same", "touched"}
+    client.call("PATCH", f"/api/chats/{fork}/rewrite", {"action": "write", "rules": "", "words": [["passage", "corridor"]], "chosen": [1, 3], "plain": [1, 3]})
+    review = until(client, fork, "review")
+    assert "+the corridor is long" in review["items"][0]["changes"] and "-the hall is long" in review["items"][0]["changes"] and "+a lantern for the corridor" in review["items"][2]["changes"] and "passage" in review["items"][1]["changes"]
+    client.call("POST", f"/api/chats/{fork}/rewrite/apply", {"taken": [1, 3]})
+    assert texts(client, fork)[0] == "the corridor is long" and texts(client, fork)[2] == "a lantern for the corridor"
+
+
+def test_the_user_talks_to_it_while_it_works(client, fake):
+    chat = client.new_chat()
+    for n in range(3):
+        client.send(chat, f"a lamp {n} " + "and more of it " * 500)
+    fork = begin(client, chat, instruction="Every lamp becomes a lantern", what=["mine"])
+    until(client, fork, "ready")
+    rewriter = client.served.app.state.api.rewriter
+    asked, held, seen = rewriter._ask, [], []
+
+    async def slowly(*args):
+        import asyncio
+        seen.append([m["content"] for m in args[3]])
+        held.append(1)
+        await asyncio.sleep(0.5)
+        return await asked(*args)
+
+    rewriter._ask = slowly
+    assert client.http.patch(f"/api/chats/{fork}/rewrite", json={"action": "tell", "text": "say candle"}).status_code == 400
+    client.call("PATCH", f"/api/chats/{fork}/rewrite", {"action": "write", "rules": "lamp becomes lantern", "chosen": [1, 2, 3]})
+    while not held:
+        time.sleep(0.02)
+    client.call("PATCH", f"/api/chats/{fork}/rewrite", {"action": "tell", "text": "say candle"})
+    review = until(client, fork, "review")
+    rewriter._ask = asked
+    assert "+a lantern 0" in review["items"][0]["changes"] and "+a candle 1" in review["items"][1]["changes"] and "+a candle 2" in review["items"][2]["changes"]
+    assert review["said"] == ["say candle"] and "say candle" in "".join(seen[1]) and all("".join(s).count("say candle") == 1 for s in seen[1:])
 
 
 def test_thoughts_notes_and_files_but_no_tools():
@@ -154,7 +215,7 @@ def test_fork_with_edits_in_the_page(page, client):  # noqa: F811
     bar = page.get_by_role("region", name="Fork with edits")
     bar.get_by_role("button", name="Look and start").click()
     dialog = page.get_by_role("dialog", name="What will be rewritten")
-    expect(dialog.get_by_role("textbox")).to_have_value("- lamp becomes lantern")
+    expect(dialog.get_by_label("Rules for what needs more")).to_have_value("- lamp becomes lantern")
     page.screenshot(path=SHOTS / "rewrite-ready.png")
     dialog.get_by_role("button", name="Rewrite 3 texts").click()
     bar.get_by_role("button", name="Look at them").click()

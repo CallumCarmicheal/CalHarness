@@ -147,6 +147,8 @@ export type Goal = {
 export type Rewrite = {
   phase: "scan" | "ready" | "work" | "review" | "done"; /** Why it stands still: "user", "restart" or what went wrong. */ paused: string;
   from: { id: string; title: string }; instruction: string; /** Without a model. */ find: boolean; rules: string; done: number; total: number;
+  /** What the app replaces by itself, and in how many places. */ words?: [string, string, number?][];
+  /** Seconds, from the speed so far. */ left?: number; /** What the user said to it while it worked. */ said?: string[];
 };
 
 export type Chat = {

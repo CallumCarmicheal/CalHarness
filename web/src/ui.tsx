@@ -176,6 +176,9 @@ export function Slant<T extends string>({ label, options, value, off = [], onCha
   );
 }
 
+/** One setting on one line, and below it what the choice means. */
+export const Row = ({ name, why, children }: { name: string; why?: string; children: ReactNode }) => <div className="share-row"><span aria-hidden="true">{name}</span>{children}{why && <small aria-live="polite">{why}</small>}</div>;
+
 export function Slider({ label, value, min, max, step = 1, show, onChange }: {
   label: string; value: number; min: number; max: number; step?: number; show: (value: number) => string; onChange: (value: number) => void;
 }) {

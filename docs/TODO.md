@@ -421,12 +421,13 @@ every text is read once to look for what is touched and again to be rewritten; e
   | The same, words replaced by the app first | 14 minutes | nothing |
 
   **Writing is what takes the time** (41 to 57 tokens a second), reading only a fifth to two fifths. So: words by the app, one conversation, and as little written as can be.
-- [ ] **What is only a word for a word, the app does.** The model names such pairs (Forge -> Comfy), the user sees them, and they are replaced everywhere at once, without the model. It then only gets the texts where more has to change.
-- [ ] **One conversation instead of single requests.** Texts are added at its end and the answers stay in it, so all before is read already and names stay the same by themselves. When it is full, it starts again with the instruction and the rules.
-- [ ] Several short texts in one step. Looking and changing in the same pass, so nothing is read twice. The rules can still be seen and changed first, from the first few texts.
-- [ ] Changed places rather than the whole text wherever that is shorter.
+- [x] **What is only a word for a word, the app does.** The model names such pairs (Forge -> Comfy), the user sees them, and they are replaced everywhere at once, without the model. It then only gets the texts where more has to change.
+- [x] **One conversation instead of single requests.** Texts are added at its end and the answers stay in it, so all before is read already and names stay the same by themselves. When it is full, it starts again with the instruction and the rules.
+- [x] Several short texts in one step. Looking stays a pass of its own: reading is cheap, and it says which texts the words settle, so that the model never writes them.
+- [x] Changed places rather than the whole text wherever that is shorter.
 - [ ] Summaries of thoughts last, and only what the replaced words did not settle. Thoughts themselves can be left out with one press, with how long they would take.
-- [ ] How long is left, from the speed so far. Several at a time only where the server can do that.
+- [x] How long is left, from the speed so far.
+- [ ] Measure it again with the real model (28 Dec 2026: only tried with a fake one). `tell` and `further` are in the server, and get their place in the page with part 3.
 
 **3. To watch and to talk to.** The same conversation, shown:
 - [ ] A panel beside the chat, not a window: what the model reads, its thinking and each change as it is written, with its place in the chat. Changed messages show it there at once. Pause and say something in between, such as "leave the class names alone", which counts from then on.

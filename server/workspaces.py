@@ -133,16 +133,48 @@ def _defaults(value: Any) -> str | None:
     return json.dumps(out, ensure_ascii=False) if out else None
 
 
-def remove(c: Conn, id: str, share: bool = False) -> None:
-    """Its chats and its Library go to the first workspace of its owner. `share`: the Library goes to a folder in "All workspaces" instead. Nothing on the disk changes."""
-    place = _get(c, "workspaces", id)
-    owner = place["user_id"]
-    first = c.execute("SELECT id FROM workspaces WHERE user_id = ? ORDER BY position, created_at LIMIT 1", (owner,)).fetchone()["id"]
+def holds(c: Conn, id: str) -> dict[str, int]:
+    """What goes or moves when it is deleted."""
+    count = lambda sql: c.execute(f"SELECT count(*) FROM {sql}", {"id": id}).fetchone()[0]  # noqa: E731
+    return {"chats": count("chats WHERE workspace_id = :id AND parent_id IS NULL"), "folders": count("folders WHERE workspace_id = :id"),
+            "files": count("library_items WHERE workspace_id = :id AND deleted_at IS NULL"), "knowledge": count("knowledge WHERE workspace_id = :id"),
+            "chat_links": count("links WHERE kind = 'chat' AND target IN (SELECT id FROM chats WHERE workspace_id = :id)"),
+            "file_links": count("links WHERE kind = 'file' AND target IN (SELECT id FROM library_items WHERE workspace_id = :id)")}
+
+
+def may_go(c: Conn, id: str, to: Any = None) -> str:
+    """Where what is kept moves to: `to`, or else the first workspace of the owner."""
+    first = c.execute("SELECT id FROM workspaces WHERE user_id = ? ORDER BY position, created_at LIMIT 1", (_get(c, "workspaces", id)["user_id"],)).fetchone()["id"]
     if id in (FIRST, first):
         raise Invalid("This workspace is where chats go when another one is removed, so it stays")
-    c.execute("UPDATE chats SET workspace_id = ?, mount_id = NULL, folder_id = NULL WHERE workspace_id = ?", (first, id))
+    if to is not None and (to == id or _get(c, "workspaces", to)["user_id"] != _get(c, "workspaces", id)["user_id"]):
+        raise Invalid("Choose another workspace of yours")
+    return to or first
+
+
+def _in_use(c: Conn, item: str) -> bool:
+    return c.execute("SELECT 1 FROM messages WHERE instr(parts, ?1) UNION ALL SELECT 1 FROM queue WHERE instr(attachments, ?1) LIMIT 1", (item,)).fetchone() is not None
+
+
+def remove(c: Conn, id: str, files: str = "move", to: Any = None) -> tuple[list[str], set[str]]:
+    """The chats that are still in it move, with the folders they are sorted in. `files`, the Library: "move", "shared" for a folder in "All workspaces", or "delete".
+    A file that came with a message which is still there moves in any case, as the message needs it. Nothing on the disk of the user changes.
+    Returns the versions whose files can go, and the names of pictures that may be unused now."""
+    place = _get(c, "workspaces", id)
+    owner, first, gone, names = place["user_id"], may_go(c, id, to), [], set()
+    c.execute("DELETE FROM shares WHERE kind = 'workspace' AND target = ?1 OR kind = 'folder' AND target IN (SELECT id FROM folders WHERE workspace_id = ?1)", (id,))
+    if c.execute("SELECT 1 FROM chats WHERE workspace_id = ?", (id,)).fetchone():
+        c.execute("UPDATE folders SET workspace_id = ? WHERE workspace_id = ? AND mount_id IS NULL", (first, id))
+        c.execute("UPDATE chats SET workspace_id = ?1, mount_id = NULL, folder_id = CASE WHEN mount_id IS NULL THEN folder_id END WHERE workspace_id = ?2", (first, id))
     with library.on(c, id, shared=False):
-        if share:
+        if files == "delete":
+            items = [i["id"] for i in library.listed(c) + library.listed(c, deleted=True) if not _in_use(c, i["id"])]
+            names = {v["media"] for i in items for v in c.execute("SELECT media FROM library_versions WHERE item_id = ? AND media IS NOT NULL", (i,))}
+            gone = library.remove(c, items)
+            for table in ("library_folders", "knowledge", "library_places"):
+                c.execute(f"DELETE FROM {table} WHERE workspace_id = ?", (id,))
+            library.transfer(c, first, everything=True)
+        elif files == "shared":
             shelf = library.shelf_of(owner)
             name = f"{library.ROOT}/{library.plain(place['name']) or 'Workspace'}"
             with library.on(c, shelf):
@@ -152,6 +184,7 @@ def remove(c: Conn, id: str, share: bool = False) -> None:
             library.transfer(c, first, everything=True)
     for table, column in (("mounts", "workspace_id"), ("folders", "workspace_id"), ("library_order", "workspace_id"), ("workspaces", "id")):
         c.execute(f"DELETE FROM {table} WHERE {column} = ?", (id,))
+    return gone, names
 
 
 # --- mounts ---------------------------------------------------------------
@@ -430,8 +463,8 @@ def show_in_explorer(path: str) -> None:
 
 
 class WorkspacesApi:
-    def __init__(self, db, body_of, delete_chat):
-        self.db, self.body_of, self.delete_chat = db, body_of, delete_chat
+    def __init__(self, db, body_of, delete_chat, library_dir, tidy):
+        self.db, self.body_of, self.delete_chat, self.library_dir, self.tidy = db, body_of, delete_chat, library_dir, tidy
 
     async def _all(self, status: int = 200, **more: Any) -> Response:
         who = users.current()
@@ -482,7 +515,13 @@ class WorkspacesApi:
             return await self._all()
         inside = await self.db.run(_within, id)
         marks = ", ".join("?" * len(inside))
-        both = await self.db.run_both(lambda c: [r["id"] for r in c.execute(f"SELECT id FROM main.chats WHERE folder_id IN ({marks}) AND parent_id IS NULL", inside)])
+        await self._delete_chats(f"folder_id IN ({marks})", inside)
+        for folder in reversed(inside):  # A chat that came in meanwhile goes one level up.
+            await self.db.run(remove_folder, folder)
+        return await self._all()
+
+    async def _delete_chats(self, where: str, values: list[str]) -> None:
+        both = await self.db.run_both(lambda c: [r["id"] for r in c.execute(f"SELECT id FROM main.chats WHERE {where} AND parent_id IS NULL", values)])
         for in_memory, found in enumerate(both):
             for chat in found:
                 try:
@@ -490,9 +529,6 @@ class WorkspacesApi:
                         await self.delete_chat(chat)
                 except NotFound:
                     pass  # Someone else was faster.
-        for folder in reversed(inside):  # A chat that came in meanwhile goes one level up.
-            await self.db.run(remove_folder, folder)
-        return await self._all()
 
     async def browse(self, request: Request) -> Response:
         return JSONResponse(await asyncio.to_thread(browse, request.query_params.get("path", "").strip()))
@@ -527,8 +563,28 @@ class WorkspacesApi:
         return await self._all()
 
     async def remove(self, request: Request) -> Response:
-        await self.db.run(remove, request.path_params["id"], (await self.body_of(request)).get("library") == "shared")
+        """`chats` and `library` say what becomes of them, `to` where they move. Nothing said means that they are kept."""
+        id, body, who = request.path_params["id"], await self.body_of(request), users.current()
+        chats, files, to = body.get("chats", "move"), body.get("library", "move"), body.get("to")
+        if chats not in ("move", "delete") or files not in ("move", "shared", "delete") or not (to is None or isinstance(to, str)):
+            raise Invalid("chats is move or delete, library is move, shared or delete")
+
+        def check(c):  # Before anything is deleted.
+            may_go(c, id, to)
+            if to:
+                users.Access(c, who).need("workspace", to, users.OWN)
+
+        await self.db.run(check)
+        if chats == "delete":
+            await self._delete_chats("workspace_id = ?", [id])
+        gone, names = await self.db.run(remove, id, files, to)
+        await asyncio.to_thread(library.clean_up, self.library_dir, gone)
+        async with self.tidy(names=names):  # A picture stays while a message or another file still has it.
+            pass
         return await self._all()
+
+    async def holds(self, request: Request) -> Response:
+        return JSONResponse(await self.db.run(holds, request.path_params["id"]))
 
     def _remove(self, work):
         async def handle(request: Request) -> Response:
@@ -539,7 +595,7 @@ class WorkspacesApi:
     def routes(self) -> list[Route]:
         return [
             Route("/api/workspaces", self.all), Route("/api/workspaces", self.add, methods=["POST"]),
-            Route("/api/workspaces/{id}", self.change, methods=["PATCH"]), Route("/api/workspaces/{id}", self.remove, methods=["DELETE"]),
+            Route("/api/workspaces/{id}", self.change, methods=["PATCH"]), Route("/api/workspaces/{id}", self.remove, methods=["DELETE"]), Route("/api/workspaces/{id}/holds", self.holds),
             Route("/api/workspaces/{id}/mounts", self.add_mount, methods=["POST"]), Route("/api/workspaces/{id}/folders", self.add_folder, methods=["POST"]),
             Route("/api/mounts/{id}", self._change(change_mount), methods=["PATCH"]), Route("/api/mounts/{id}", self._remove(unmount), methods=["DELETE"]),
             Route("/api/mounts/{id}/open", self.open, methods=["POST"]), Route("/api/browse", self.browse),

@@ -2124,6 +2124,9 @@ input.shade::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px;
 .share-list { display: grid; gap: 14px; }
 .share-list footer button { display: flex; align-items: center; gap: 6px; }
 .share-rows { display: grid; gap: 9px; }
+.delete-workspace .share-row { grid-template-columns: minmax(0, 1fr) min(290px, 68%); }
+.delete-workspace .share-row > small { margin-top: -2px; }
+@media (max-width: 480px) { .delete-workspace .share-row { grid-template-columns: minmax(0, 1fr); } }
 .share-rows + .share-rows { padding-top: 14px; border-top: 1px solid var(--line); }
 .share-row { display: grid; grid-template-columns: minmax(0, 1fr) 196px; align-items: center; gap: 10px; }
 .share-row > small, .share-rows .switch-row small { grid-column: 1 / -1; color: var(--muted); font-size: 0.8rem; line-height: 1.4; }

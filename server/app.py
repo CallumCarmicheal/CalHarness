@@ -166,7 +166,7 @@ class Api:
         self.tasks = tasks.Tasks(self.db, self.agent, self.describer, self.plugins, body_of)
         self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
         self.library.changed = self._tell_chats
-        self.workspaces = workspaces.WorkspacesApi(self.db, body_of, self._delete_chat)
+        self.workspaces = workspaces.WorkspacesApi(self.db, body_of, self._delete_chat, config.library_dir, self.tidy)
         self.models = models.Models(self.agent, body_of)
         self.users = users.Users(self.db, body_of, config.port, {"media": config.media_dir, "library": config.library_dir}, config.auto_login, config.auto_login_id)
         self.outbox.who = lambda id: self.users.who(id or users.FIRST)
@@ -995,15 +995,19 @@ class Api:
         chat_id, body = request.path_params["id"], await body_of(request)
         match body.get("action"):
             case "write":
-                await self.rewriter.write(chat_id, body.get("rules"), body.get("chosen"))
+                await self.rewriter.write(chat_id, body.get("rules"), body.get("chosen"), body.get("words"), body.get("plain"))
             case "again":
                 await self.rewriter.again(chat_id, body.get("n"), body.get("hint"))
+            case "tell":
+                await self.rewriter.tell(chat_id, body.get("text"))
+            case "further":
+                await self.rewriter.further(chat_id, body.get("instruction"))
             case "go":
                 await self.rewriter.go(chat_id)
             case "pause":
                 await self.rewriter.stop(chat_id)
             case _:
-                raise store.Invalid("action is one of write, again, go, pause")
+                raise store.Invalid("action is one of write, again, further, tell, go, pause")
         return JSONResponse({"ok": True})
 
     async def apply_rewrite(self, request: Request) -> Response:

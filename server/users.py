@@ -372,7 +372,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/api/status"): "user", ("GET", "/api/variables"): "user", ("GET", "/api/about"): "user", ("POST", "/api/restart"): "admin", ("GET", "/api/unfinished"): "user", ("POST", "/api/unfinished"): "computer",
     ("POST", "/api/models/load"): "user", ("POST", "/api/models/unload"): "user",  # See Models._may.
     ("GET", "/api/settings"): "user", ("PATCH", "/api/settings"): "user", ("POST", "/api/judge/try"): "admin",
-    ("GET", "/api/workspaces"): "user", ("POST", "/api/workspaces"): "user", ("PATCH", _W): ("workspace", FULL), ("DELETE", _W): ("workspace", OWN),
+    ("GET", "/api/workspaces"): "user", ("POST", "/api/workspaces"): "user", ("PATCH", _W): ("workspace", FULL), ("DELETE", _W): ("workspace", OWN), ("GET", f"{_W}/holds"): ("workspace", OWN),
     ("PUT", f"{_W}/password"): ("workspace", OWN), ("PUT", f"{_W}/relock"): ("workspace", OWN), ("PUT", f"{_W}/autolock"): ("workspace", OWN), ("POST", "/api/session/here"): "user",
     ("GET", f"{_W}/drafts"): ("workspace", READ), ("PUT", f"{_W}/drafts"): ("workspace", "locked"),  # What was typed last is kept, also when it just locked.
     ("PUT", f"{_W}/look"): ("workspace", READ),  # Only how it is for oneself.

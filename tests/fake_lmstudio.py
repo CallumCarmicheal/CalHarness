@@ -146,18 +146,25 @@ def script_for(prompt: str) -> str:
     return f"You said: {prompt}"
 
 
-def rewritten(system: str, said: str) -> str:
-    """A model that turns "lamp" into "lantern", for the tests of a fork with edits."""
+def rewritten(asked: list[str]) -> str:
+    """A model that turns "lamp" into "lantern", for the tests of a fork with edits. What the app replaces by itself is "hall", when the instruction says so."""
+    system, *said = asked
     if system.startswith("You prepare"):
-        texts = re.split(r"^\[(\d+)\] ", said.split("The texts:\n\n", 1)[1], flags=re.M)[1:]
-        return json.dumps({"touched": [int(n) for n, t in zip(texts[::2], texts[1::2]) if "lamp" in t.lower()], "rules": ["lamp becomes lantern"]})
-    rules, text = said.split("The rules:\n", 1)[1].split("\n\nWhat stands before")[0], said.rsplit("\n<text>\n", 1)[1].split("\n</text>")[0]
-    word = "torch" if "The user wants this differently" in said else "lantern" if "lantern" in rules else "LOST"
-    if "only once" in text and "Answer with the whole" not in said:
-        return "<change><old>not there</old><new>x</new></change>"
-    if text.count("lamp") == 1 and "torch" not in word:
-        return f"<change><old>{re.search(r'.{0,12}lamp', text)[0]}</old><new>{re.search(r'.{0,12}lamp', text)[0].replace('lamp', word)}</new></change>\n<rule>shade stays shade</rule>"
-    return f"<text>\n{text.replace('lamp', word)}\n</text>" if "lamp" in text else "<same/>"
+        texts = re.split(r"^\[(\d+)\] ", said[-1].split("The texts:\n\n", 1)[1], flags=re.M)[1:]
+        return json.dumps({"words": {"hall": "corridor"} if "hall is a corridor" in said[0] else {}, "touched": [int(n) for n, t in zip(texts[::2], texts[1::2]) if "lamp" in t.lower()], "rules": ["lamp becomes lantern"]})
+    word = "candle" if "say candle" in "".join(said) else "torch" if "The user wants this differently" in said[-1] else "lantern" if "lantern" in said[0].split("The rules so far:\n", 1)[1].split("\n\n")[0] else "LOST"
+    again, out = re.search(r"Give the whole new text (\d+)", said[-1]), []
+    for n, text in re.findall(r'<text n="(\d+)" who="[^"]*">\n(.*?)\n</text>', "\n".join(said) if again else said[-1], re.S):
+        if again and n != again[1]:
+            continue
+        old = "lantern" if word == "torch" else "lamp"
+        if "only once" in text and not again:
+            out.append(f'<edit n="{n}"><old>not there</old><new>x</new></edit>')
+        elif text.count(old) == 1 and not again:
+            out.append(f'<edit n="{n}"><old>{old}</old><new>{word}</new></edit>')
+        elif old in text:
+            out.append(f'<text n="{n}">\n{text.replace(old, word)}\n</text>')
+    return "\n".join(out) + "\n<rule>shade stays shade</rule>" if out else "<same/>"
 
 
 def full_reply(messages: list[dict]) -> tuple[str, str]:
@@ -218,8 +225,8 @@ async def completions(request: Request):
     if prompt.startswith("write out "):  # A call as text, as a server gives it that does not know the tool.
         full = f"Tool said: {text_of(last['content'])}" if last["role"] == "tool" else prompt.removeprefix("write out ")
 
-    if messages[0]["role"] == "system" and text_of(messages[0]["content"]).startswith(("You prepare the rewriting", "You rewrite one text")):
-        prompt, full = "", rewritten(*(text_of(m["content"]) for m in messages))
+    if messages[0]["role"] == "system" and text_of(messages[0]["content"]).startswith(("You prepare the rewriting", "You rewrite the texts")):
+        prompt, full = "", rewritten([text_of(m["content"]) for m in messages if m["role"] != "assistant"])
     if messages[0]["role"] == "system" and text_of(messages[0]["content"]).startswith("You check whether the goal"):
         case = json.loads(text_of(messages[-1]["content"]))
         checks = sum(text_of(r["messages"][0]["content"]).startswith("You check whether the goal") for r in request.app.state.requests if r["messages"])

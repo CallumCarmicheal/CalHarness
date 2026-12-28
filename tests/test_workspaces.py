@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 
 
 
@@ -73,7 +74,7 @@ def test_where_a_chat_is(client, tmp_path):
     client.call("DELETE", f"/api/mounts/{mount}")
     assert of(client, chat) == (work, None, outer) and every(client)["Work"]["folders"][0]["mount_id"] is None and tmp_path.is_dir()
     client.call("DELETE", f"/api/workspaces/{work}")
-    assert of(client, chat) == ("default", None, None) and list(every(client)) == ["Home"]
+    assert of(client, chat) == ("default", None, outer) and list(every(client)) == ["Home"]
 
 
 def test_folders_are_not_endless(client):
@@ -205,3 +206,56 @@ def test_a_folder_says_what_its_chats_start_with(client, requests, tmp_path):
     assert folders["Outer"]["access"] is None and folders["Inner"]["access"] is None and folders["Outer"]["system_prompt"] == "I am O."
     loose = make(client, "workspaces/default/folders", {"name": "Loose"})
     client.call("PATCH", f"/api/folders/{loose}", {"access": "rwx"}, expect=400)
+
+
+def filled(client, name="Work") -> tuple[str, str, str]:
+    """A workspace with a chat in a folder, a file that came with its message, one of its own and a Knowledge Base."""
+    work = make(client, "workspaces", {"name": name})
+    folder = make(client, f"workspaces/{work}/folders", {"name": "Plans"})
+    chat = client.call("POST", "/api/chats", {"folder_id": folder, "model": "fake-good"}, expect=201)["id"]
+    client.send(chat, "read this", attachments=[{"type": "file", "name": "notes.txt", "text": "the attached one"}])
+    client.call("POST", f"/api/library?workspace={work}", {"name": "Red.md", "folder": "Lamps", "text": "a red lamp"})
+    client.call("PUT", f"/api/library/knowledge?workspace={work}", {"path": "Lamps"})
+    return work, folder, chat
+
+
+def paths(client, workspace):
+    return sorted(i["path"] for i in client.call("GET", f"/api/library?workspace={workspace}")["items"])
+
+
+def test_a_workspace_goes_with_all_that_is_in_it(client, tmp_path):
+    work, _, chat = filled(client)
+    ghost = client.call("POST", "/api/chats", {"temporary": True, "workspace_id": work}, expect=201)["id"]
+    kept = client.new_chat()
+    (tmp_path / "disk").mkdir()
+    (tmp_path / "disk" / "mine.txt").write_text("stays")
+    make(client, f"workspaces/{work}/mounts", {"path": str(tmp_path / "disk")})
+    assert client.call("GET", f"/api/workspaces/{work}/holds") == {"chats": 1, "folders": 1, "files": 2, "knowledge": 1, "chat_links": 0, "file_links": 0}
+    for wrong in ({"chats": "burn"}, {"library": "burn"}, {"to": work}, {"to": 5}):
+        client.call("DELETE", f"/api/workspaces/{work}", {"chats": "delete", "library": "delete", **wrong}, expect=400)
+    client.call("DELETE", f"/api/workspaces/{work}", {"chats": "delete", "to": "nowhere"}, expect=404)
+    client.call("DELETE", "/api/workspaces/default", {"chats": "delete"}, expect=400)
+    assert client.state(chat)  # Nothing went before it was sure that all of it can.
+    client.call("DELETE", f"/api/workspaces/{work}", {"chats": "delete", "library": "delete"})
+    for gone in (chat, ghost):
+        client.call("GET", f"/api/chats/{gone}", expect=404)
+    assert list(every(client)) == ["Home"] and client.state(kept) and paths(client, "default") == [] and (tmp_path / "disk" / "mine.txt").is_file()
+    assert not [p for p in client.served.app.state.api.config.library_dir.rglob("*") if p.is_file()]
+    left = sqlite3.connect(tmp_path / "chat.db")
+    for table in ("folders", "mounts", "library_folders", "library_places", "library_order", "knowledge", "library_items", "chats"):
+        assert not left.execute(f"SELECT 1 FROM {table} WHERE workspace_id = ?", (work,)).fetchone(), table
+    left.close()
+
+
+def test_what_is_kept_moves(client):
+    work, folder, chat = filled(client)
+    other = make(client, "workspaces", {"name": "Other"})
+    # The Library goes, the chat stays: what its message needs stays with it.
+    client.call("DELETE", f"/api/workspaces/{work}", {"chats": "move", "library": "delete", "to": other})
+    assert of(client, chat) == (other, None, folder) and [f["name"] for f in every(client)["Other"]["folders"]] == ["Plans"]
+    assert paths(client, other) == ["Attachments/notes.txt"] and paths(client, "default") == []
+    # The other way around.
+    work, _, chat = filled(client, "Second")
+    client.call("DELETE", f"/api/workspaces/{work}", {"chats": "delete", "library": "move", "to": other})
+    client.call("GET", f"/api/chats/{chat}", expect=404)
+    assert paths(client, other) == ["Attachments/notes.txt", "Lamps/Red.md"]

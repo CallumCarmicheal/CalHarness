@@ -54,6 +54,6 @@ export const saveText = (text: string, name: string) => saveBlob(new Blob([text]
 /** CalHarness was updated while this page was open: the server gives out another page than this one. */
 export async function outdated(): Promise<boolean> {
   const mine = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute("src");
-  const now = mine && await fetch("/", { cache: "no-store" }).then((r) => (r.ok ? r.text() : ""), () => "");
+  const now = mine && await fetch(location.pathname, { cache: "no-store" }).then((r) => (r.ok ? r.text() : ""), () => "");
   return !!now && now.includes('type="module"') && !now.includes(mine);
 }
