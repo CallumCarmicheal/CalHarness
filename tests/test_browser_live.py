@@ -71,7 +71,11 @@ def test_a_send_that_is_not_certain_goes_to_the_message_box(page, client):
 
 
 def test_a_drawing(page, client):
-    frame = show(page, client, "```svg\n<svg viewBox='0 0 300 100' xmlns='http://www.w3.org/2000/svg'><circle cx='50' cy='50' r='40' fill='tomato'/><text x='110' y='55' fill='currentColor'>A circle</text></svg>\n```")
+    frame = show(
+        page,
+        client,
+        "```svg\n<svg viewBox='0 0 300 100' xmlns='http://www.w3.org/2000/svg'><circle cx='50' cy='50' r='40' fill='tomato'/><text x='110' y='55' fill='currentColor'>A circle</text></svg>\n```",
+    )
     expect(frame.locator("text")).to_have_text("A circle")
     last(page).get_by_role("button", name="View code").click()
     expect(last(page).locator("pre")).to_contain_text("<circle")
@@ -105,6 +109,7 @@ const attempt = async (name, fn) => { try { say(name, "GOT " + await fn()); } ca
 @pytest.fixture
 def listener():
     """Another program on this computer. It writes down who comes by."""
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             server.seen.append(self.path)
@@ -161,7 +166,16 @@ def test_the_light_follows_over_a_live_view_and_a_visual_block(page, client):
     page.reload()
     choose_model(page, "fake-good")  # A new chat forgets it with the page.
     show(page, client, CLOCK)
-    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": CLOCK + '\n\n```openui-lang\nroot = Card([title, text])\ntitle = CardHeader("Sales")\ntext = TextContent("Some words")\n```'}})
+    client.call(
+        "PATCH",
+        f"/api/messages/{last(page).get_attribute('data-message-id')}",
+        {
+            "texts": {
+                "0": CLOCK
+                + '\n\n```openui-lang\nroot = Card([title, text])\ntitle = CardHeader("Sales")\ntext = TextContent("Some words")\n```'
+            }
+        },
+    )
     at = "() => { const l = document.querySelector('.mouse-light'), r = l.getBoundingClientRect(), m = new DOMMatrix(getComputedStyle(l.children[0]).transform); return [m.e + r.left, m.f + r.top]; }"
     for block in ("iframe.live-view", ".openui-block"):
         target = page.locator(block).last
@@ -171,6 +185,9 @@ def test_the_light_follows_over_a_live_view_and_a_visual_block(page, client):
         for share in (0.3, 0.7):
             x, y = box["x"] + box["width"] * share, box["y"] + min(box["height"], 150) * 0.6
             page.mouse.move(x, y, steps=4)
-            assert any(abs(page.evaluate(at)[0] - x) + abs(page.evaluate(at)[1] - y) < 4 or page.wait_for_timeout(100) for _ in range(40)), (block, share)
+            assert any(
+                abs(page.evaluate(at)[0] - x) + abs(page.evaluate(at)[1] - y) < 4 or page.wait_for_timeout(100)
+                for _ in range(40)
+            ), (block, share)
         page.wait_for_timeout(500)
         page.screenshot(path=SHOTS / f"follow-over{block.replace('.', '-').split()[0]}.png")

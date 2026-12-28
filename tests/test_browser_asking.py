@@ -136,9 +136,17 @@ def test_choices_that_are_pictures(page, client):
 
     chat = client.new_chat()
     for i, colour in enumerate(((200, 60, 50), (40, 120, 200), (60, 160, 90))):
-        photo = client.call("POST", "/api/attachments", {"name": f"{i}.png", "data": base64.b64encode(png(colour, (300, 200 + 100 * i))).decode()})
+        photo = client.call(
+            "POST",
+            "/api/attachments",
+            {"name": f"{i}.png", "data": base64.b64encode(png(colour, (300, 200 + 100 * i))).decode()},
+        )
         client.send(chat, "look", attachments=[photo])
-    client.send(chat, 'call user__ask_user {"question": "Which picture do you mean?", "choices": ["#img:1", "#img:2", "#img:3"]}', wait=False)
+    client.send(
+        chat,
+        'call user__ask_user {"question": "Which picture do you mean?", "choices": ["#img:1", "#img:2", "#img:3"]}',
+        wait=False,
+    )
     page.goto(f"{client.base}/#/chat/{chat}")
     card = page.locator(".tool-ask")
     page.wait_for_timeout(500)

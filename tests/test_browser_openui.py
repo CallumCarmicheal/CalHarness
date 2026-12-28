@@ -21,7 +21,9 @@ def png(path, rgb, size=(300, 200)):
     rows = (b"\0" + bytes(rgb) * size[0]) * size[1]
     chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))  # noqa: E731
     header = struct.pack(">IIBBBBB", *size, 8, 2, 0, 0, 0)
-    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    )
 
 
 def block(page):
@@ -183,7 +185,9 @@ def test_grids_hold_anything(page):
     first, second = box.get_by_text("North", exact=True).first, box.get_by_text("South", exact=True).first
     page.wait_for_timeout(600)
     # Both at once: the page can still scroll between two questions.
-    at = box.evaluate("b => ['North', 'South'].map((name) => [...b.querySelectorAll('*')].find((e) => !e.children.length && e.textContent.trim() === name).getBoundingClientRect()).map((r) => [r.x, r.y])")
+    at = box.evaluate(
+        "b => ['North', 'South'].map((name) => [...b.querySelectorAll('*')].find((e) => !e.children.length && e.textContent.trim() === name).getBoundingClientRect()).map((r) => [r.x, r.y])"
+    )
     assert abs(at[0][1] - at[1][1]) < 3 and at[0][0] < at[1][0]
     codes = box.locator(".code-block")
     expect(codes.nth(1)).to_be_visible()  # They are loaded when they are needed.
@@ -214,8 +218,11 @@ def test_a_guide_the_model_viewed(page, client):
 def test_an_icon_by_its_name(page, client):
     chat = client.new_chat()
     message = client.send(chat, "plans")
-    lines = ['root = Card([plans])', 'plans = CompositeCardBlock([pro])',
-             'pro = CompositeCardItem("pro", IconText("sparkles", "soft", "m", "Pro", "Most popular"), [TagBlock(["API access"])], {price: BoldText("text", "$29"), button: Button("Choose Pro", null, "primary")})']
+    lines = [
+        "root = Card([plans])",
+        "plans = CompositeCardBlock([pro])",
+        'pro = CompositeCardItem("pro", IconText("sparkles", "soft", "m", "Pro", "Most popular"), [TagBlock(["API access"])], {price: BoldText("text", "$29"), button: Button("Choose Pro", null, "primary")})',
+    ]
     client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": "```openui\n" + "\n".join(lines) + "\n```"}})
     page.goto(f"{client.base}/#/chat/{chat}")
     shown = page.locator(".openui-block")

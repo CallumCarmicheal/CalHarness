@@ -5,6 +5,24 @@ from .lmstudio import LMStudio
 from .standard import Standard
 from .strata import Strata
 
-KINDS: tuple[type[Provider], ...] = (LMStudio, Strata, Standard)  # In this order they are asked whether it is them. The last one always is.
+KINDS: tuple[type[Provider], ...] = (
+    LMStudio,
+    Strata,
+    Standard,
+)  # In this order they are asked whether it is them. The last one always is.
 
-__all__ = ["AT_USE", "KINDS", "LOAD", "LOG", "TIMINGS", "LLMError", "LMStudio", "Provider", "Standard", "Strata", "ThinkSplitter", "classify_error", "inside"]
+__all__ = [
+    "AT_USE",
+    "KINDS",
+    "LOAD",
+    "LOG",
+    "TIMINGS",
+    "LLMError",
+    "LMStudio",
+    "Provider",
+    "Standard",
+    "Strata",
+    "ThinkSplitter",
+    "classify_error",
+    "inside",
+]

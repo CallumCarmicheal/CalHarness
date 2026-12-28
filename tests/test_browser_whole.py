@@ -62,7 +62,9 @@ def test_whole_files_on_the_page(page, roomy):  # noqa: F811
     page.wait_for_function("id => fetch(`/api/library/${id}`).then(r => r.json()).then(i => !!i.always)", arg=item)
     page.screenshot(path=SHOTS / "whole-article.png")
     # Too large: said before it is sent.
-    page.locator(".composer input[type=file]").set_input_files({"name": "big.txt", "mimeType": "text/plain", "buffer": (WORDS * 2).encode()})
+    page.locator(".composer input[type=file]").set_input_files(
+        {"name": "big.txt", "mimeType": "text/plain", "buffer": (WORDS * 2).encode()}
+    )
     chips.first.get_by_role("button", name="Whole in the chat").click()
     expect(page.locator(".composer")).to_contain_text("This does not fit")
     page.screenshot(path=SHOTS / "whole-too-much.png")

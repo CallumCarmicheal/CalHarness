@@ -11,7 +11,10 @@ from .test_browser_look import too_wide
 def test_commands_in_the_message_box(page, client):
     say(page, "hello")
     finished(page, "You said")
-    box, options = page.get_by_label("Message", exact=True), page.get_by_role("listbox", name="Commands").get_by_role("option")
+    box, options = (
+        page.get_by_label("Message", exact=True),
+        page.get_by_role("listbox", name="Commands").get_by_role("option"),
+    )
     box.press_sequentially("/")
     expect(options.first).to_contain_text("/new")
     expect(options.filter(has_text="/compact")).to_contain_text("Nothing to shorten yet")
@@ -95,7 +98,9 @@ def test_what_belongs_to_the_app_is_in_the_palette(page, client):
     box = page.get_by_label("Message", exact=True)
     box.fill("/")
     names = page.get_by_role("listbox", name="Commands").locator("b").all_inner_texts()
-    assert "/new" in names and not {"/wrap", "/theme", "/dark", "/settings", "/workspace", "/account"} & set(names), names
+    assert "/new" in names and not {"/wrap", "/theme", "/dark", "/settings", "/workspace", "/account"} & set(names), (
+        names
+    )
     box.fill("/wrap")
     expect(page.get_by_text("This is in the command palette")).to_be_visible()
     page.screenshot(path=SHOTS / "slash-elsewhere.png")

@@ -35,7 +35,9 @@ def test_an_account_of_ones_own(client, tmp_path):
     made = make(client, name="Bob", email="bob@example.com", computer=True)
     assert len(made["key"]) >= 43 and made["key"] not in str(in_db(tmp_path, "SELECT * FROM invites"))
     listed = client.call("GET", "/api/invites")["invites"]
-    assert [(i["name"], i["by"], i["computer"], i["admin"], i["user"]) for i in listed] == [("Bob", "Me", True, False, None)] and "key" not in listed[0]
+    assert [(i["name"], i["by"], i["computer"], i["admin"], i["user"]) for i in listed] == [
+        ("Bob", "Me", True, False, None)
+    ] and "key" not in listed[0]
     bob = visitor(client)
     assert bob.call("POST", "/api/invite", {"key": made["key"]})["email"] == "bob@example.com"
     # What does not fit leaves the link as it is, and the rights are not for whoever opens it to choose.
@@ -47,8 +49,16 @@ def test_an_account_of_ones_own(client, tmp_path):
     assert bob.new_chat() and client.call("GET", "/api/invites")["invites"] == []
     again = visitor(client)
     gone = use(again, made["key"], name="Eve", email="eve@example.com", expect=404)
-    assert gone == again.call("POST", "/api/invite", {"key": "never was"}, expect=404) == again.call("POST", "/api/invite", {}, expect=404)
-    assert make(client, name="Me", expect=400) and make(client, email="nothing", expect=400) and make(client, admin="yes", expect=400)
+    assert (
+        gone
+        == again.call("POST", "/api/invite", {"key": "never was"}, expect=404)
+        == again.call("POST", "/api/invite", {}, expect=404)
+    )
+    assert (
+        make(client, name="Me", expect=400)
+        and make(client, email="nothing", expect=400)
+        and make(client, admin="yes", expect=400)
+    )
     boss = visitor(client)
     use(boss, make(client, admin=True)["key"], name="Ann", email="ann@example.com")
     assert boss.call("GET", "/api/admin")
@@ -58,7 +68,19 @@ def test_two_at_once(client):
     key = make(client)["key"]
     both = [visitor(client) for _ in range(4)]
     with ThreadPoolExecutor(4) as pool:
-        done = [*pool.map(lambda n: both[n].http.post("/api/invite/use", json={"key": key, "password": OTHER, "name": f"P{n}", "email": f"p{n}@example.com"}).status_code, range(4))]
+        done = [
+            *pool.map(
+                lambda n: (
+                    both[n]
+                    .http.post(
+                        "/api/invite/use",
+                        json={"key": key, "password": OTHER, "name": f"P{n}", "email": f"p{n}@example.com"},
+                    )
+                    .status_code
+                ),
+                range(4),
+            )
+        ]
     assert sorted(done) == [201, 404, 404, 404] and len(client.call("GET", "/api/users")["users"]) == 2
 
 
@@ -110,7 +132,10 @@ def test_a_forgotten_password(client):
 
 
 def test_registering(client, monkeypatch):
-    who, body = visitor(client), {"name": "Eve", "email": "eve@example.com", "password": OTHER, "admin": True, "computer": True}
+    who, body = (
+        visitor(client),
+        {"name": "Eve", "email": "eve@example.com", "password": OTHER, "admin": True, "computer": True},
+    )
     assert who.call("GET", "/api/me")["register"] is False
     who.call("POST", "/api/register", body, expect=403)
     client.call("PATCH", "/api/admin/settings", {"registration": True})

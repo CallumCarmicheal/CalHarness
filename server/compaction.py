@@ -102,12 +102,19 @@ def _listed(covered: list[dict[str, Any]], ids: bool) -> list[str]:
                 continue  # It is there in full.
             if p["type"] == "file" and p.get("id"):
                 start = " ".join(p["text"][:400].split())[:100]
-                texts[p["id"]] = (f"- Attached text {p['id']}: {p['name']}, {p.get('size') or len(p['text']):,} characters. It starts with: {start}")
+                texts[p["id"]] = (
+                    f"- Attached text {p['id']}: {p['name']}, {p.get('size') or len(p['text']):,} characters. It starts with: {start}"
+                )
             elif p["type"] == "image":
-                out.append(f"- Image {p['id'] + ', address ' if ids and p.get('id') else ''}{p['url']}: {p.get('name') or 'unnamed'}, sent by the user{named(p.get('tag'))}")
+                out.append(
+                    f"- Image {p['id'] + ', address ' if ids and p.get('id') else ''}{p['url']}: {p.get('name') or 'unnamed'}, sent by the user{named(p.get('tag'))}"
+                )
         for e in m.get("extras") or []:
             if e.get("shared", True) and not e.get("attached") and tags.usable(e):
-                out += [f"- Image {url}: made with {e['title']}{named(tag)}" for url, tag in zip(e["images"], tags.of_images(e), strict=True)]
+                out += [
+                    f"- Image {url}: made with {e['title']}{named(tag)}"
+                    for url, tag in zip(e["images"], tags.of_images(e), strict=True)
+                ]
     more = [f"- {len(out) - LISTED} older images, which are not named here"] if len(out) > LISTED else []
     return [*texts.values(), *more, *out[-LISTED:]]
 
@@ -128,11 +135,16 @@ def pin_parts(pins: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     given: set[tuple[Any, str]] = set()
     for number, m in pins:
-        full = [p for p in m["parts"] if p["type"] == "file" and p.get("whole") and (p.get("id"), p["text"]) not in given]
+        full = [
+            p for p in m["parts"] if p["type"] == "file" and p.get("whole") and (p.get("id"), p["text"]) not in given
+        ]
         given |= {(p.get("id"), p["text"]) for p in full}
         if m.get("only_files"):
             if full:
-                out += [{"type": "context", "pins": True, "text": f"From message {number}, kept whole:"}, *({**p, "message": m["id"]} for p in full)]
+                out += [
+                    {"type": "context", "pins": True, "text": f"From message {number}, kept whole:"},
+                    *({**p, "message": m["id"]} for p in full),
+                ]
             continue
         notes, parts = since(m["parts"])
         said = [notes["text"]] if notes else []
@@ -142,14 +154,27 @@ def pin_parts(pins: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]]:
             elif p["type"] == "file" and not p.get("whole"):
                 said.append(f"[Attached file {p['name']}]\n{p['text']}")
             elif p["type"] == "tool" and not p.get("again"):
-                said.append(f"[You called {p['name']} with {json.dumps(p.get('args') or {}, ensure_ascii=False)} and got: {p.get('result') or 'nothing'}]")
+                said.append(
+                    f"[You called {p['name']} with {json.dumps(p.get('args') or {}, ensure_ascii=False)} and got: {p.get('result') or 'nothing'}]"
+                )
         who = "the user wrote" if m["role"] == "user" else "you wrote"
-        out.append({"type": "context", "pins": True, "text": f"Message {number}, pinned. In it {who}:\n\n" + "\n\n".join(said)})
+        out.append(
+            {"type": "context", "pins": True, "text": f"Message {number}, pinned. In it {who}:\n\n" + "\n\n".join(said)}
+        )
         out += [*full, *(p for p in m["parts"] if p["type"] == "image")]
     if out:
-        out.insert(0, {"type": "context", "pins": True, "text": (
-            "The user pinned the following from earlier in this chat, so you always get it word for word. It is not new, and needs no answer now." if any(m.get("only_files") for _, m in pins)
-            else "The user pinned the following earlier messages, so you always get them word for word. They are not new, and need no answer now.")})
+        out.insert(
+            0,
+            {
+                "type": "context",
+                "pins": True,
+                "text": (
+                    "The user pinned the following from earlier in this chat, so you always get it word for word. It is not new, and needs no answer now."
+                    if any(m.get("only_files") for _, m in pins)
+                    else "The user pinned the following earlier messages, so you always get them word for word. They are not new, and need no answer now."
+                ),
+            },
+        )
     return out
 
 
@@ -158,7 +183,13 @@ def note(path: list[dict[str, Any]], in_library: bool = False) -> dict[str, Any]
     if not (count := latest(path)):
         return None
     covered = path[:count]
-    kept = " What the user pinned stands above in full." if any(m.get("only_files") for _, m in numbered(covered)) else " Those the user pinned stand above in full." if numbered(covered) else ""
+    kept = (
+        " What the user pinned stands above in full."
+        if any(m.get("only_files") for _, m in numbered(covered))
+        else " Those the user pinned stand above in full."
+        if numbered(covered)
+        else ""
+    )
     text = f"The first {count} messages of this chat were replaced by notes you wrote about them. The user can still see those messages.{kept}\n\n{covered[-1]['compact']['text']}"
     if listed := _listed(covered, in_library):
         text += "\n\nResources from those messages:\n" + "\n".join(listed)
@@ -170,7 +201,10 @@ def note(path: list[dict[str, Any]], in_library: bool = False) -> dict[str, Any]
         text += "\n\nHow the plan stood by then. " + plan.told(stood[1])
     seen: dict[str, None] = {f"{p['again']} ({p['name']})": None for m in covered for p in m["parts"] if p.get("again")}
     if seen:
-        text += "\n\nYou viewed these there. You do not have them any more, so call the same tool again when you need one:\n" + "\n".join(f"- {s}" for s in list(seen)[-LISTED:])
+        text += (
+            "\n\nYou viewed these there. You do not have them any more, so call the same tool again when you need one:\n"
+            + "\n".join(f"- {s}" for s in list(seen)[-LISTED:])
+        )
     text += "\n\nThe old messages are kept. When you need something from them that is not in the notes, look it up with the chat_files__search_earlier_messages tool before you ask the user."
     return {"type": "context", "notes": True, "text": text}
 
@@ -180,26 +214,66 @@ class Earlier:
 
     id, title = "chat_files", "Earlier in this chat"
 
-    def __init__(self, covered: list[dict[str, Any]], page: int, attached: list[dict[str, Any]], read_whole: Callable[[str], Awaitable[str | None]]):
+    def __init__(
+        self,
+        covered: list[dict[str, Any]],
+        page: int,
+        attached: list[dict[str, Any]],
+        read_whole: Callable[[str], Awaitable[str | None]],
+    ):
         self.whole = read_whole  # Of a text that is too long for its message.
         self.parts, self.page = {p["id"]: p for p in attached}, max(500, min(20_000, page - 300))
-        self.messages = [(m["role"], "\n".join(p["text"] for p in m["parts"] if p["type"] == "text").strip()) for m in covered]
+        self.messages = [
+            (m["role"], "\n".join(p["text"] for p in m["parts"] if p["type"] == "text").strip()) for m in covered
+        ]
 
     def tools(self) -> list[Tool]:
-        search = Tool(self.id, "search_earlier_messages", (
-            "Look something up in the messages of this chat that were replaced by notes. Finds the ones with all of the words, or reads one by its number."
-        ), {"type": "object", "properties": {
-            "words": {"type": "string", "description": "One to three words that were surely used, such as a name"},
-            "message": {"type": "integer", "description": "Number of a message to read whole, as a search gives it"},
-            "start": {"type": "integer", "description": "With message: the character to start at, for the next piece"},
-        }})
-        read = Tool(self.id, "read_attachment", (
-            f"Read a text the user attached earlier in this chat, by its id. Gives up to {self.page:,} characters at a time."
-        ), {"type": "object", "required": ["id"], "properties": {
-            "id": {"type": "string", "description": "The id from the list of resources"},
-            "start": {"type": "integer", "description": "Character to start at, for the next piece. Default 0."},
-            "find": {"type": "string", "description": "Start shortly before the first place with these words, instead of at `start`."},
-        }})
+        search = Tool(
+            self.id,
+            "search_earlier_messages",
+            (
+                "Look something up in the messages of this chat that were replaced by notes. Finds the ones with all of the words, or reads one by its number."
+            ),
+            {
+                "type": "object",
+                "properties": {
+                    "words": {
+                        "type": "string",
+                        "description": "One to three words that were surely used, such as a name",
+                    },
+                    "message": {
+                        "type": "integer",
+                        "description": "Number of a message to read whole, as a search gives it",
+                    },
+                    "start": {
+                        "type": "integer",
+                        "description": "With message: the character to start at, for the next piece",
+                    },
+                },
+            },
+        )
+        read = Tool(
+            self.id,
+            "read_attachment",
+            (
+                f"Read a text the user attached earlier in this chat, by its id. Gives up to {self.page:,} characters at a time."
+            ),
+            {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": {"type": "string", "description": "The id from the list of resources"},
+                    "start": {
+                        "type": "integer",
+                        "description": "Character to start at, for the next piece. Default 0.",
+                    },
+                    "find": {
+                        "type": "string",
+                        "description": "Start shortly before the first place with these words, instead of at `start`.",
+                    },
+                },
+            },
+        )
         return [*([search] if self.messages else []), *([read] if self.parts else [])]
 
     def _search(self, args: dict[str, Any]) -> ToolResult:
@@ -213,7 +287,14 @@ class Earlier:
                 raise ToolError(f"start must be a number from 0 to {len(text)}.")
             end = start + self.page
             at = f", from character {start} of {len(text)}" if start else ""
-            return ToolResult(f"Message {number}{at}. {who[role]}:\n\n{text[start:end]}" + (f"\n\n{read_on(self.id, 'search_earlier_messages', message=number, start=end)}" if len(text) > end else ""))
+            return ToolResult(
+                f"Message {number}{at}. {who[role]}:\n\n{text[start:end]}"
+                + (
+                    f"\n\n{read_on(self.id, 'search_earlier_messages', message=number, start=end)}"
+                    if len(text) > end
+                    else ""
+                )
+            )
         words = str(args.get("words") or "").lower().split()
         if not words:
             raise ToolError("Give words to look for, or the number of a message.")
@@ -224,13 +305,20 @@ class Earlier:
             if not all(w in low for w in words):
                 continue
             at = max(0, low.find(words[0]) - 150)
-            piece = " ".join(text[at:at + 500].split())
+            piece = " ".join(text[at : at + 500].split())
             cut = at or len(text) > at + 500
-            found.append(f"Message {i}. {who[role]}: {'…' if at else ''}{piece}{'…' if len(text) > at + 500 else ''}" + (f"\n{read_on(self.id, 'search_earlier_messages', message=i, start=at or None)}" if cut else ""))
+            found.append(
+                f"Message {i}. {who[role]}: {'…' if at else ''}{piece}{'…' if len(text) > at + 500 else ''}"
+                + (f"\n{read_on(self.id, 'search_earlier_messages', message=i, start=at or None)}" if cut else "")
+            )
             size += len(found[-1])
             if len(found) == 8 or size > self.page - 600:
                 break
-        return ToolResult("Earlier in this chat:\n\n" + "\n\n".join(found) if found else "No earlier message has all of these words. Try fewer or other ones.")
+        return ToolResult(
+            "Earlier in this chat:\n\n" + "\n\n".join(found)
+            if found
+            else "No earlier message has all of these words. Try fewer or other ones."
+        )
 
     def notes(self) -> str:
         return ""
@@ -264,7 +352,9 @@ def give_ids(c, covered: list[dict[str, Any]]) -> None:
     """Files from before the seventh round have no id yet."""
     for m in covered:
         if any(p["type"] == "file" and not p.get("id") for p in m["parts"]):
-            store.update_message(c, m["id"], parts=[with_id(p) if p["type"] == "file" and not p.get("id") else p for p in m["parts"]])
+            store.update_message(
+                c, m["id"], parts=[with_id(p) if p["type"] == "file" and not p.get("id") else p for p in m["parts"]]
+            )
 
 
 class Compactor:
@@ -272,7 +362,9 @@ class Compactor:
         self.agent = agent
         self.active: set[str] = set()  # Chats that are being shortened now.
         self.live: dict[str, dict[str, Any]] = {}  # The notes that are being written, for whoever is watching.
-        self.failed: dict[str, int] = {}  # Length of the chat when it did not work, so that it is not tried after every reply.
+        self.failed: dict[
+            str, int
+        ] = {}  # Length of the chat when it did not work, so that it is not tried after every reply.
 
     def full(self, request: Request, tokens: float) -> bool:
         """Whether the next reply should be made room for."""
@@ -280,15 +372,22 @@ class Compactor:
         if not length or not settings["compact"]:
             return False
         stays = min(length, whole.fixed(request))  # Notes can only make room in the rest.
-        return tokens > min(stays + (length - stays) * settings["compact_at"] / 100, length - context.reply_room(length, request.body.get("max_tokens")))
+        return tokens > min(
+            stays + (length - stays) * settings["compact_at"] / 100,
+            length - context.reply_room(length, request.body.get("max_tokens")),
+        )
 
-    async def request_for(self, chat_id: str, message_id: str | None = None) -> tuple[dict[str, Any], list[dict[str, Any]], Request]:
+    async def request_for(
+        self, chat_id: str, message_id: str | None = None
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], Request]:
         def read(c):
             chat = store.get_chat(c, chat_id)
             return store.settings_for(c, chat_id), chat, store.path_to(c, message_id or chat["active_leaf_id"])
 
         settings, chat, path = await self.agent.db.run(read)
-        model = await self.agent.right_model(settings, path, next((m["model"] for m in reversed(path) if m["model"]), None))
+        model = await self.agent.right_model(
+            settings, path, next((m["model"] for m in reversed(path) if m["model"]), None)
+        )
         request, _ = await self.agent.prepare(settings, chat, path, model)
         return settings, path, request
 
@@ -299,7 +398,11 @@ class Compactor:
     async def after_reply(self, chat_id: str, message_id: str) -> None:
         for _ in range(ROUNDS):
             _, path, request = await self.request_for(chat_id, message_id)
-            if not self.full(request, request.tokens(0, len(request.path))) or not self.may_try(chat_id, path) or not await self.run(chat_id, path, request, auto=True):
+            if (
+                not self.full(request, request.tokens(0, len(request.path)))
+                or not self.may_try(chat_id, path)
+                or not await self.run(chat_id, path, request, auto=True)
+            ):
                 return
 
     def may_try(self, chat_id: str, path: list[dict[str, Any]]) -> bool:
@@ -312,16 +415,37 @@ class Compactor:
         cut, end = plan
         done, tokens, started = len(path) - len(request.path) + cut, request.tokens, time.monotonic()
         before = tokens(0, len(request.path))
-        live = self.live[chat_id] = {"phase": "reading", "thought": "", "text": "", "messages": done, "before": round(before), "auto": auto, "model": request.body["model"], "started": started}
+        live = self.live[chat_id] = {
+            "phase": "reading",
+            "thought": "",
+            "text": "",
+            "messages": done,
+            "before": round(before),
+            "auto": auto,
+            "model": request.body["model"],
+            "started": started,
+        }
         self.active.add(chat_id)
         await self.agent.publish_state(chat_id)
         try:
             text = await self._ask(request, cut, end, lambda kind, value: self._tell(chat_id, live, kind, value))
-            pins = context.request_tokens(build_messages([{"role": "user", "parts": pin_parts(kept)}], ""), []) if (kept := numbered(path[:done])) else 0
+            pins = (
+                context.request_tokens(build_messages([{"role": "user", "parts": pin_parts(kept)}], ""), [])
+                if (kept := numbered(path[:done]))
+                else 0
+            )
             compact = {
-                "text": text, "model": request.body["model"], "at": store.now(), "auto": auto, "messages": done, "before": round(before),
-                "after": round(tokens(cut, len(request.path), notes=False) + (pins + context.estimate_tokens(text)) * request.scale),
-                "thought": live["thought"].strip()[:200_000], "seconds": round(time.monotonic() - started),
+                "text": text,
+                "model": request.body["model"],
+                "at": store.now(),
+                "auto": auto,
+                "messages": done,
+                "before": round(before),
+                "after": round(
+                    tokens(cut, len(request.path), notes=False) + (pins + context.estimate_tokens(text)) * request.scale
+                ),
+                "thought": live["thought"].strip()[:200_000],
+                "seconds": round(time.monotonic() - started),
             }
 
             def save(c):
@@ -343,24 +467,44 @@ class Compactor:
         """Makes room in the middle of a reply that has read more than fits: notes in place of its earlier steps, for the model only. They are kept with the last call they stand for.
         The newest step stays, since the model has not seen its results. False when there was no need, or no way."""
         length = request.context_length
-        if not length or run.no_notes or await asyncio.to_thread(request.tokens, run.left_out, len(request.path), run.parts) <= length - context.reply_room(length, request.body.get("max_tokens")):
+        if (
+            not length
+            or run.no_notes
+            or await asyncio.to_thread(request.tokens, run.left_out, len(request.path), run.parts)
+            <= length - context.reply_room(length, request.body.get("max_tokens"))
+        ):
             return False
         tools = [(i, p) for i, p in enumerate(run.parts) if p["type"] == "tool"]
         begins = max((i for i, p in tools if p.get("so_far")), default=-1)
         cut = max((i for i, p in tools if p["step"] < tools[-1][1]["step"]), default=-1)
         if cut <= begins:
             return False
-        done = run.parts[:cut + 1]
+        done = run.parts[: cut + 1]
         await self.agent._set_phase(run, "compacting")
         try:
-            sent = [*request.history, *await asyncio.to_thread(assistant_messages, done, self.agent.loader(request), request.settings["send_thoughts"] != "none")]
+            sent = [
+                *request.history,
+                *await asyncio.to_thread(
+                    assistant_messages, done, self.agent.loader(request), request.settings["send_thoughts"] != "none"
+                ),
+            ]
             free = length - await asyncio.to_thread(request.tokens, run.left_out, len(request.path), done)
-            text = await self._write(request, [*sent, {"role": "user", "content": INSIDE.format(words=max(150, min(1500, length // 45)))}], round(max(500, min(8000, free - 800))), lambda kind, value: None)
+            text = await self._write(
+                request,
+                [*sent, {"role": "user", "content": INSIDE.format(words=max(150, min(1500, length // 45)))}],
+                round(max(500, min(8000, free - 800))),
+                lambda kind, value: None,
+            )
         except (LLMError, TimeoutError, Failed) as error:
             log.info("No notes inside a reply: %s", error)
             run.no_notes = True
             return False
-        run.parts[cut]["so_far"] = {"text": text, "facts": self._facts(run.message, done), "model": request.body["model"], "at": store.now()}
+        run.parts[cut]["so_far"] = {
+            "text": text,
+            "facts": self._facts(run.message, done),
+            "model": request.body["model"],
+            "at": store.now(),
+        }
         await self.agent._show(run, run.parts[cut])
         await self.agent._set_phase(run, "waiting")
         return True
@@ -370,9 +514,16 @@ class Compactor:
         """What must be right, whatever the model wrote."""
         out = [FACTS]
         calls = [p for p in done if p["type"] == "tool"]
-        out.append("Your last calls that the notes stand for:\n" + "\n".join(f"- {p['name']} with {json.dumps(p.get('args') or {}, ensure_ascii=False)[:500]}" for p in calls[-3:]))
+        out.append(
+            "Your last calls that the notes stand for:\n"
+            + "\n".join(
+                f"- {p['name']} with {json.dumps(p.get('args') or {}, ensure_ascii=False)[:500]}" for p in calls[-3:]
+            )
+        )
         if text := "\n\n".join(p["text"].strip() for p in done if p["type"] == "text" and p["text"].strip()):
-            out.append(f"The user already has what you wrote in this reply. Do not write it again. It ends with:\n{text[-TAIL:]}")
+            out.append(
+                f"The user already has what you wrote in this reply. Do not write it again. It ends with:\n{text[-TAIL:]}"
+            )
         if (stood := plan.standing([{**message, "parts": done}])) and stood[1]["steps"]:
             out.append(plan.told(stood[1]))
         return "\n\n".join(out)
@@ -380,7 +531,10 @@ class Compactor:
     def watched(self, chat_id: str) -> dict[str, Any] | None:
         """What was written so far, for a page that opens now."""
         live = self.live.get(chat_id)
-        return live and {**{k: v for k, v in live.items() if k != "started"}, "seconds": round(time.monotonic() - live["started"], 1)}
+        return live and {
+            **{k: v for k, v in live.items() if k != "started"},
+            "seconds": round(time.monotonic() - live["started"], 1),
+        }
 
     def _tell(self, chat_id: str, live: dict[str, Any], kind: str, value: Any) -> None:
         """Only for watching, so nothing that goes wrong here may cost the notes."""
@@ -431,31 +585,59 @@ class Compactor:
     @staticmethod
     def _bare(request: Request) -> Request:
         """The same without the files that are kept."""
-        def left(m: dict[str, Any]) -> dict[str, Any]:
-            return {**m, "parts": [p for p in m["parts"] if not p.get("keep")]} if any(p.get("keep") for p in m["parts"]) else m
 
-        return replace(request, path=[left(m) for m in request.path], pins=[(n, left(m)) for n, m in request.pins if not m.get("only_files")])
+        def left(m: dict[str, Any]) -> dict[str, Any]:
+            return (
+                {**m, "parts": [p for p in m["parts"] if not p.get("keep")]}
+                if any(p.get("keep") for p in m["parts"])
+                else m
+            )
+
+        return replace(
+            request,
+            path=[left(m) for m in request.path],
+            pins=[(n, left(m)) for n, m in request.pins if not m.get("only_files")],
+        )
 
     async def _ask(self, request: Request, cut: int, end: int, tell: Callable[[str, Any], None]) -> str:
         length = request.context_length or 10**9
-        first = " ".join(" ".join(p["text"] for p in request.path[cut]["parts"] if p["type"] == "text").split())[:80] if cut < end else ""
+        first = (
+            " ".join(" ".join(p["text"] for p in request.path[cut]["parts"] if p["type"] == "text").split())[:80]
+            if cut < end
+            else ""
+        )
         kept = [*request.pins, *numbered(request.path[:cut])]
-        starts = [f'- the whole file "{p["name"]}"' for _, m in kept if m.get("only_files") for p in m["parts"]] + [f'- "{" ".join(" ".join(p["text"] for p in m["parts"] if p["type"] == "text").split())[:80]}" (its start)' for _, m in kept if not m.get("only_files")]
+        starts = [f'- the whole file "{p["name"]}"' for _, m in kept if m.get("only_files") for p in m["parts"]] + [
+            f'- "{" ".join(" ".join(p["text"] for p in m["parts"] if p["type"] == "text").split())[:80]}" (its start)'
+            for _, m in kept
+            if not m.get("only_files")
+        ]
         again = sorted({p["name"] for m in request.path[:end] for p in m["parts"] if p.get("again")})
         question = ASK.format(
             again=AGAIN.format(tools=" and ".join(again)) if again else "",
             upto=f'before the user\'s message that starts with "{first}"' if first else "so far",
-            old=OLD if request.note else "", pins=PINS.format(starts="\n".join(starts)) if starts else "", words=max(150, min(2000, length // 45)),
+            old=OLD if request.note else "",
+            pins=PINS.format(starts="\n".join(starts)) if starts else "",
+            words=max(150, min(2000, length // 45)),
         )
         messages = await asyncio.to_thread(request.messages, 0, end, self.agent.loader(request))
-        return await self._write(request, [*messages, {"role": "user", "content": question}], round(max(500, min(8000, length - request.tokens(0, end) - 300))), tell)
+        return await self._write(
+            request,
+            [*messages, {"role": "user", "content": question}],
+            round(max(500, min(8000, length - request.tokens(0, end) - 300))),
+            tell,
+        )
 
-    async def _write(self, request: Request, messages: list[dict[str, Any]], most: int, tell: Callable[[str, Any], None]) -> str:
+    async def _write(
+        self, request: Request, messages: list[dict[str, Any]], most: int, tell: Callable[[str, Any], None]
+    ) -> str:
         body = {**request.body, "temperature": 0.3, "max_tokens": most, "messages": messages}
         text, finish = "", None
         started = time.monotonic()
         async with asyncio.timeout(SECONDS):
-            async for kind, value in self.agent.llm.stream(request.url, body, "Compaction", on_reading=lambda state: tell("reading", state)):
+            async for kind, value in self.agent.llm.stream(
+                request.url, body, "Compaction", on_reading=lambda state: tell("reading", state)
+            ):
                 if kind == "break":
                     continue
                 tell(kind, value)

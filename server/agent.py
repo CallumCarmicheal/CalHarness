@@ -12,7 +12,23 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import attachments, context, knowledge, library, media, memories, plan, project, store, tags, text_desk, undo, users, whole, workspaces
+from . import (
+    attachments,
+    context,
+    knowledge,
+    library,
+    media,
+    memories,
+    plan,
+    project,
+    store,
+    tags,
+    text_desk,
+    undo,
+    users,
+    whole,
+    workspaces,
+)
 from .background import Background
 from .asking import BadAnswer, Call, checked, lasted, limit_for
 from .compaction import ROUNDS, Compactor, Earlier, Failed, files, latest, note, numbered, pin_parts
@@ -39,12 +55,19 @@ class Busy(Exception):
 
 
 def last_data(parts: list[dict[str, Any]], source: str) -> Any:
-    return next((p["data"] for p in reversed(parts) if p["type"] == "tool" and p.get("server") == source and p.get("data") is not None), None)
+    return next(
+        (
+            p["data"]
+            for p in reversed(parts)
+            if p["type"] == "tool" and p.get("server") == source and p.get("data") is not None
+        ),
+        None,
+    )
 
 
 def in_context(run: Run, request: Request, source: str) -> list[Any]:
     """What this source of tools gave with its results, of all that the model still gets to see."""
-    parts = [*(p for m in request.path[run.left_out:] for p in since(m["parts"])[1]), *since(run.parts)[1]]
+    parts = [*(p for m in request.path[run.left_out :] for p in since(m["parts"])[1]), *since(run.parts)[1]]
     return [p["data"] for p in parts if p["type"] == "tool" and p.get("server") == source and p.get("data") is not None]
 
 
@@ -55,7 +78,12 @@ def page_of(settings: dict[str, Any], context_length: int | None) -> int:
 
 def kept_data(path: list[dict[str, Any]]) -> dict[str, Any]:
     """What each source of tools kept last on this path."""
-    kept = {p["server"]: p["data"] for m in path for p in m["parts"] if p["type"] == "tool" and p.get("server") and p.get("data") is not None}
+    kept = {
+        p["server"]: p["data"]
+        for m in path
+        for p in m["parts"]
+        if p["type"] == "tool" and p.get("server") and p.get("data") is not None
+    }
     if own := plan.standing(path):  # The user can have changed it since.
         kept[plan.ID] = own[1]
     return kept
@@ -80,7 +108,9 @@ class Run:
         self.thinking_since: float | None = None
         self.apart = False  # What comes next starts a new block, also when it is of the same kind.
         self.left_out = 0  # Old messages that no longer fit.
-        self.no_notes = False  # It did not work in this reply, so it is not tried at every step. See `Compactor.inside`.
+        self.no_notes = (
+            False  # It did not work in this reply, so it is not tried at every step. See `Compactor.inside`.
+        )
         self.approvals: dict[str, asyncio.Future[str]] = {}  # By call id: "yes", "no" or "late".
         self.checking: set[str] = set()  # Calls that a judge looks at, or will, before the user is asked.
         self.waited = 0.0  # Seconds that calls waited for the user.
@@ -104,32 +134,51 @@ class Request:
     toolbox: Toolbox
     settings: dict[str, Any]
     note: dict[str, Any] | None = None  # The notes, if there are any.
-    pins: list[tuple[int, dict[str, Any]]] = field(default_factory=list)  # Pinned messages that the notes stand for, with their place in the chat.
-    articles: list[dict[str, Any]] = field(default_factory=list)  # Of the Knowledge Base, those that always go along in full.
-    memories: list[dict[str, Any]] = field(default_factory=list)  # What is remembered in this chat, also what was forgotten.
+    pins: list[tuple[int, dict[str, Any]]] = field(
+        default_factory=list
+    )  # Pinned messages that the notes stand for, with their place in the chat.
+    articles: list[dict[str, Any]] = field(
+        default_factory=list
+    )  # Of the Knowledge Base, those that always go along in full.
+    memories: list[dict[str, Any]] = field(
+        default_factory=list
+    )  # What is remembered in this chat, also what was forgotten.
     covered: int = 0  # How many messages the notes stand for.
     reads: list[str] = field(default_factory=list)  # The tools for the rest of a long attached text.
     own: dict[str, Source] = field(default_factory=dict)  # Tools that only this chat has.
-    data: dict[str, Any] = field(default_factory=dict)  # What each source kept last in this chat, see `ToolResult.data`.
+    data: dict[str, Any] = field(
+        default_factory=dict
+    )  # What each source kept last in this chat, see `ToolResult.data`.
 
     def lead(self, start: int) -> list[dict[str, Any]]:
         """What goes in front of the first message that is sent: pinned ones that are not sent in their own place, the notes, and memories that nothing below tells."""
-        return [*pin_parts([*self.pins, *numbered(self.path[:start], self.covered)]), *([self.note] if self.note else []), *memories.told(self.memories, self.path[start:])]
+        return [
+            *pin_parts([*self.pins, *numbered(self.path[:start], self.covered)]),
+            *([self.note] if self.note else []),
+            *memories.told(self.memories, self.path[start:]),
+        ]
 
     def messages(self, start: int, end: int, load: LoadImage, notes: bool = True) -> list[dict[str, Any]]:
         """These messages of the path as they are sent, behind the notes."""
         path = self.path[start:end]
         if notes and (lead := self.lead(start)):
-            first, rest = (path[0], path[1:]) if path and path[0]["role"] == "user" else ({"role": "user", "parts": []}, path)
+            first, rest = (
+                (path[0], path[1:]) if path and path[0]["role"] == "user" else ({"role": "user", "parts": []}, path)
+            )
             path = [{**first, "parts": [*lead, *first["parts"]]}, *rest]
-        return build_messages(path, self.system, self.settings["turn_context"], load, self.settings["send_thoughts"] == "all", self.reads)
+        return build_messages(
+            path, self.system, self.settings["turn_context"], load, self.settings["send_thoughts"] == "all", self.reads
+        )
 
     def tokens(self, start: int, end: int, parts: list[dict[str, Any]] = (), notes: bool = True) -> float:
         """About how large a request with these messages is, and with a reply that is being written."""
+
         def stand_in(url: str, side: int) -> str | None:
             return "x" if self.vision else None
 
-        messages = self.messages(start, end, stand_in, notes) + assistant_messages(list(parts), stand_in, self.settings["send_thoughts"] != "none")
+        messages = self.messages(start, end, stand_in, notes) + assistant_messages(
+            list(parts), stand_in, self.settings["send_thoughts"] != "none"
+        )
         return context.request_tokens(messages, self.body.get("tools", [])) * self.scale
 
 
@@ -169,7 +218,9 @@ class Stats:
         if (told := self.reported) and told.get("prompt_tokens"):
             return told["prompt_tokens"] + (told.get("completion_tokens") or 0), True
         # A piece usually is one token, but with a draft model it can be more.
-        return round(self.prompt_estimate * scale) + max(self.chunks, round(self.chars / context.CHARS_PER_TOKEN)), False
+        return round(self.prompt_estimate * scale) + max(
+            self.chunks, round(self.chars / context.CHARS_PER_TOKEN)
+        ), False
 
     def result(self, previous: dict[str, Any], finish: str | None) -> dict[str, Any]:
         reported = self.reported or {}
@@ -190,7 +241,9 @@ class Agent:
     def __init__(self, db: Database, llm: LLM, sources: Sources, media_dir: Path):
         self.db, self.llm, self.sources, self.media_dir = db, llm, sources, media_dir
         self.plugin_prompts = lambda chat, visual: ""  # Set by the app.
-        self.queue_of: Callable[..., list[dict[str, Any]]] = lambda c, chat_id: []  # Also set by the app, as is the next one.
+        self.queue_of: Callable[..., list[dict[str, Any]]] = (
+            lambda c, chat_id: []
+        )  # Also set by the app, as is the next one.
         self.goals: Any = None  # Set by the app, see goals.py.
         self.desks = text_desk.Desks()
         self.after_reply: Callable[[str, str], Awaitable[bool]] | None = None
@@ -215,15 +268,37 @@ class Agent:
             for message in messages:
                 for extra in message["extras"] or []:
                     extra.pop("job", None)  # The whole prompt of each picture once more. Only the server needs it.
-            return store.get_chat(c, chat_id), messages, self.queue_of(c, chat_id), undo.shown(c, chat_id, messages), memories.shown(c, chat_id)
+            return (
+                store.get_chat(c, chat_id),
+                messages,
+                self.queue_of(c, chat_id),
+                undo.shown(c, chat_id, messages),
+                memories.shown(c, chat_id),
+            )
 
         chat, messages, queue, changes, remembered = await self.db.run(read)
         run = self.runs.get(chat_id)
         if run:
             for message in messages:
                 if message["id"] == run.message_id:
-                    message.update(parts=[dict(p) for p in run.parts], status="streaming", phase=run.phase, **({"reading": run.reading} if run.reading else {}), **({"size": run.size} if run.size else {}))
-        return {"type": "state", "chat": chat, "messages": messages, "running": run.message_id if run else None, "queue": queue, "compacting": self.compactor.watched(chat_id), "working": self.background.work_of(chat_id), "changes": changes, "memories": remembered}
+                    message.update(
+                        parts=[dict(p) for p in run.parts],
+                        status="streaming",
+                        phase=run.phase,
+                        **({"reading": run.reading} if run.reading else {}),
+                        **({"size": run.size} if run.size else {}),
+                    )
+        return {
+            "type": "state",
+            "chat": chat,
+            "messages": messages,
+            "running": run.message_id if run else None,
+            "queue": queue,
+            "compacting": self.compactor.watched(chat_id),
+            "working": self.background.work_of(chat_id),
+            "changes": changes,
+            "memories": remembered,
+        }
 
     def publish(self, chat_id: str, event: dict[str, Any]) -> None:
         for queue in self.subscribers.get(chat_id, ()):
@@ -306,7 +381,10 @@ class Agent:
             outcome = {"status": "error", "error": f"{error.code}: {error}"}
         except Exception:
             log.exception("Reply failed")
-            outcome = {"status": "error", "error": "internal: Something went wrong in CalHarness. See the server window."}
+            outcome = {
+                "status": "error",
+                "error": "internal: Something went wrong in CalHarness. See the server window.",
+            }
 
         if resume and run.parts == message["parts"]:
             # Continue added nothing, so the reply is exactly as finished as it was before.
@@ -353,16 +431,30 @@ class Agent:
         if kind == "reasoning" and run.thinking_since is None:
             run.thinking_since = time.monotonic()
         run.parts[-1]["text"] += text
-        self.publish(run.chat_id, {
-            "type": "delta", "message_id": run.message_id, "index": len(run.parts) - 1, "kind": kind, "text": text,
-        })
+        self.publish(
+            run.chat_id,
+            {
+                "type": "delta",
+                "message_id": run.message_id,
+                "index": len(run.parts) - 1,
+                "kind": kind,
+                "text": text,
+            },
+        )
 
     def _end_thought(self, run: Run) -> None:
         """Notes how long the model thought, once it does something else."""
         if run.thinking_since is not None and run.parts and run.parts[-1]["type"] == "reasoning":
             run.parts[-1]["seconds"] = round(run.parts[-1].get("seconds", 0) + time.monotonic() - run.thinking_since, 1)
-            self.publish(run.chat_id, {
-                "type": "part", "message_id": run.message_id, "index": len(run.parts) - 1, "part": dict(run.parts[-1])})
+            self.publish(
+                run.chat_id,
+                {
+                    "type": "part",
+                    "message_id": run.message_id,
+                    "index": len(run.parts) - 1,
+                    "part": dict(run.parts[-1]),
+                },
+            )
         run.thinking_since = None
 
     async def _set_phase(self, run: Run, phase: str) -> None:
@@ -376,13 +468,20 @@ class Agent:
             return
         run.sized_at = time.monotonic()
         tokens, exact = stats.in_context(request.scale)
-        run.size = {"tokens": tokens, "exact": exact, "context_length": request.context_length, "left_out": run.left_out}
+        run.size = {
+            "tokens": tokens,
+            "exact": exact,
+            "context_length": request.context_length,
+            "left_out": run.left_out,
+        }
         self.publish(run.chat_id, {"type": "size", "message_id": run.message_id, "size": run.size})
 
     def _reading(self, run: Run) -> Callable[[dict[str, Any]], None]:
         def tell(state: dict[str, Any]) -> None:
             run.reading = state
-            self.publish(run.chat_id, {"type": "phase", "message_id": run.message_id, "phase": "waiting", "reading": state})
+            self.publish(
+                run.chat_id, {"type": "phase", "message_id": run.message_id, "phase": "waiting", "reading": state}
+            )
 
         return tell
 
@@ -437,7 +536,9 @@ class Agent:
         last = next((m["model"] for m in reversed(path) if m["model"]), None)
         return last if any(m["id"] == last for m in loaded) else loaded[0]["id"]
 
-    async def prepare(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], model: str) -> tuple[Request, list]:
+    async def prepare(
+        self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], model: str
+    ) -> tuple[Request, list]:
         """The request for a reply below this path, and the sections of its system message."""
         if chat.get("asks"):
             settings, other, above = await self.behind(chat)
@@ -448,25 +549,76 @@ class Agent:
         chat = store.as_allowed(chat, settings)
         covered = latest(path)
         # Files of a chat that is saved are in the Library. Where the model cannot look there, this chat gives them itself.
-        long = [p for p in files(path) if p.get("size")]  # Too long for their message, so there is only the start in it.
+        long = [
+            p for p in files(path) if p.get("size")
+        ]  # Too long for their message, so there is only the start in it.
         offered = bool(covered or long) and await self.sources.offers(chat, LIBRARY, "view_item")
         in_library = offered and not chat["temporary"]
-        gives = [*({} if in_library else {p["id"]: p for p in files(path[:covered])}).values(), *([] if offered else long)]
-        own = {Earlier.id: Earlier(path[:covered], page_of(settings, (await self.model(settings, model)).get("context_length")), gives, lambda id: self._whole_text(id, chat["id"]))} if covered or gives else {}
-        if self.goals and chat["goal"]:  # Also when it is over, so that the prompt stays as it is until the user clears it.
+        gives = [
+            *({} if in_library else {p["id"]: p for p in files(path[:covered])}).values(),
+            *([] if offered else long),
+        ]
+        own = (
+            {
+                Earlier.id: Earlier(
+                    path[:covered],
+                    page_of(settings, (await self.model(settings, model)).get("context_length")),
+                    gives,
+                    lambda id: self._whole_text(id, chat["id"]),
+                )
+            }
+            if covered or gives
+            else {}
+        )
+        if (
+            self.goals and chat["goal"]
+        ):  # Also when it is over, so that the prompt stays as it is until the user clears it.
             own[self.goals.id] = self.goals
         own |= self.desks.tools(chat["id"])
         toolbox, known = await self.toolbox(settings, chat, model, own), await self.model(settings, model)
         articles = await self._articles(chat)
-        sections, tools = context.baseline(context.Source(settings, chat, toolbox, self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"), model, project.section(await self.project_of(settings, chat, path, known.get("context_length"))), whole.section(articles))), toolbox.definitions()
-        reads = [name for name, t in toolbox.all.items() if (t.source, t.name) in ((LIBRARY, "search_items"), (LIBRARY, "view_item"), (Earlier.id, "read_attachment"))]
+        sections, tools = (
+            context.baseline(
+                context.Source(
+                    settings,
+                    chat,
+                    toolbox,
+                    self.plugin_prompts(chat, (chat.get("ui_mode") or settings["ui_mode"]) != "off"),
+                    model,
+                    project.section(await self.project_of(settings, chat, path, known.get("context_length"))),
+                    whole.section(articles),
+                )
+            ),
+            toolbox.definitions(),
+        )
+        reads = [
+            name
+            for name, t in toolbox.all.items()
+            if (t.source, t.name)
+            in ((LIBRARY, "search_items"), (LIBRARY, "view_item"), (Earlier.id, "read_attachment"))
+        ]
         body = {"model": model, **sampling_params(settings["sampling"])}
         if tools:
             body["tools"] = tools
         return Request(
-            url=settings["lmstudio_url"], body=body, path=path[covered:], note=note(path, in_library), reads=reads, pins=numbered(path[:covered]), articles=articles, memories=await self.db.run(memories.every, chat["id"]), covered=covered, own=own, data=kept_data(path), system=context.system_text(sections), history=[],
-            context_length=known.get("context_length"), vision=known.get("vision") is not False,
-            scale=context.scale(path), toolbox=toolbox, settings=settings,
+            url=settings["lmstudio_url"],
+            body=body,
+            path=path[covered:],
+            note=note(path, in_library),
+            reads=reads,
+            pins=numbered(path[:covered]),
+            articles=articles,
+            memories=await self.db.run(memories.every, chat["id"]),
+            covered=covered,
+            own=own,
+            data=kept_data(path),
+            system=context.system_text(sections),
+            history=[],
+            context_length=known.get("context_length"),
+            vision=known.get("vision") is not False,
+            scale=context.scale(path),
+            toolbox=toolbox,
+            settings=settings,
         ), sections
 
     async def behind(self, chat: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
@@ -474,7 +626,15 @@ class Agent:
         who = users.current()
 
         def read(c):
-            if not (row := c.execute("SELECT * FROM chats WHERE id = ? AND workspace_id = ?", (chat["asks"], workspaces.of_chat(c, chat))).fetchone()) or users.Access(c, who).chat(dict(row)) < users.READ:
+            if (
+                not (
+                    row := c.execute(
+                        "SELECT * FROM chats WHERE id = ? AND workspace_id = ?",
+                        (chat["asks"], workspaces.of_chat(c, chat)),
+                    ).fetchone()
+                )
+                or users.Access(c, who).chat(dict(row)) < users.READ
+            ):
                 return None
             other = store.get_chat(c, chat["asks"])
             return store.settings_for(c, other["id"]), other, store.answered(c, other)
@@ -485,7 +645,14 @@ class Agent:
             raise LLMError("chat_gone", "The chat that this question is about cannot be read any more.")
         return found
 
-    async def project_of(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], context_length: int | None, save: bool = False) -> dict[str, Any] | None:
+    async def project_of(
+        self,
+        settings: dict[str, Any],
+        chat: dict[str, Any],
+        path: list[dict[str, Any]],
+        context_length: int | None,
+        save: bool = False,
+    ) -> dict[str, Any] | None:
         """What the project says to the model in this chat. The file is only looked at where the model has to read from the start anyway."""
         if not settings["project_notes"]:
             return None
@@ -522,28 +689,43 @@ class Agent:
 
             left_out = 0
             if length := request.context_length:
-                left_out = context.fit(request.path, measure, length - context.reply_room(length, request.body.get("max_tokens")))
+                left_out = context.fit(
+                    request.path, measure, length - context.reply_room(length, request.body.get("max_tokens"))
+                )
             request.history = request.messages(left_out, len(request.path), self.loader(request))
             return left_out
 
         return await asyncio.to_thread(work)
 
-    async def toolbox(self, settings: dict[str, Any], chat: dict[str, Any], model: str, own: dict[str, Source] | None = None) -> Toolbox:
+    async def toolbox(
+        self, settings: dict[str, Any], chat: dict[str, Any], model: str, own: dict[str, Source] | None = None
+    ) -> Toolbox:
         def read(c):
             return store.server_options(c), store.permissions(c)
 
         options, permissions = await self.db.run(read)
         # What some sources offer depends on the chat.
-        chosen = [(await s.in_chat(chat) if hasattr(s, "in_chat") else s, o) for s, o in self.sources.for_chat(options, chat)] + [(s, Options(loading="always", notes=getattr(s, "tells", False))) for s in (own or {}).values()]
+        chosen = [
+            (await s.in_chat(chat) if hasattr(s, "in_chat") else s, o) for s, o in self.sources.for_chat(options, chat)
+        ] + [(s, Options(loading="always", notes=getattr(s, "tells", False))) for s in (own or {}).values()]
         known = await self.model(settings, model)
         # The user can turn a tool off or on for one chat, also one that is off in general.
-        named = {*permissions, *((server, tool) for server, tools in chat["overrides"].get("tool_policy", {}).items() for tool in tools)}
+        named = {
+            *permissions,
+            *((server, tool) for server, tools in chat["overrides"].get("tool_policy", {}).items() for tool in tools),
+        }
         denied = {key for key in named if self.sources.policy(permissions, chat, *key) == "deny"}
-        return Toolbox(chosen, denied, known.get("context_length"), known.get("vision") is not False, self.sources.texts)
+        return Toolbox(
+            chosen, denied, known.get("context_length"), known.get("vision") is not False, self.sources.texts
+        )
 
     async def _context(self, run: Run, message: dict[str, Any], rounds: int = ROUNDS) -> Request:
         def read(c):
-            return store.settings_for(c, message["chat_id"]), store.get_chat(c, message["chat_id"]), store.path_to(c, message["parent_id"])
+            return (
+                store.settings_for(c, message["chat_id"]),
+                store.get_chat(c, message["chat_id"]),
+                store.path_to(c, message["parent_id"]),
+            )
 
         settings, chat, path = await self.db.run(read)
         if (chosen := message["model"] or chat["model"]) and self.llm.is_off(chosen):
@@ -552,7 +734,9 @@ class Agent:
         if model != message["model"]:
             message["model"] = model
             await self.db.run(store.update_message, message["id"], model=model)
-        await self.project_of(settings, chat, path, (await self.model(settings, model)).get("context_length"), save=True)
+        await self.project_of(
+            settings, chat, path, (await self.model(settings, model)).get("context_length"), save=True
+        )
         request, sections = await self.prepare(settings, chat, path, model)
         mine = {p.get("call_id") for p in run.parts}  # What this reply saved itself stands in it.
         request.memories = [m for m in request.memories if not m["last_call"] or m["last_call"] not in mine]
@@ -579,11 +763,18 @@ class Agent:
     def _pins_fit(request: Request, left_out: int) -> None:
         """The oldest messages can be left out, but pinned ones never are. So the user has to hear it when they are too much."""
         length, end = request.context_length, len(request.path)
-        if not length or not (request.pins or numbered(request.path[:left_out])) or request.tokens(left_out, end) < length:
+        if (
+            not length
+            or not (request.pins or numbered(request.path[:left_out]))
+            or request.tokens(left_out, end) < length
+        ):
             return
         pinned = request.tokens(left_out, end) - request.tokens(left_out, end, notes=False)
         if pinned > length * 0.2:
-            raise LLMError("context_exceeded", f"The pinned messages take about {round(pinned):,} of {length:,} tokens, so there is no room for your question. Unpin some of them and try again.")
+            raise LLMError(
+                "context_exceeded",
+                f"The pinned messages take about {round(pinned):,} of {length:,} tokens, so there is no room for your question. Unpin some of them and try again.",
+            )
 
     async def _reply(self, run: Run, message: dict[str, Any]) -> dict[str, Any]:
         return await self._steps(run, await self._context(run, message))
@@ -608,12 +799,16 @@ class Agent:
             await self._set_phase(run, "waiting")
         if request.settings["compact"]:
             await self.compactor.inside(run, request)
-        messages = request.history + await asyncio.to_thread(assistant_messages, run.parts, self.loader(request), request.settings["send_thoughts"] != "none")
+        messages = request.history + await asyncio.to_thread(
+            assistant_messages, run.parts, self.loader(request), request.settings["send_thoughts"] != "none"
+        )
         first = len(run.parts)
         stats, finish, calls = Stats(context.request_tokens(messages, request.body.get("tools", []))), None, ToolCalls()
         self._tell_size(run, request, stats, now=True)
         try:
-            async for kind, value in self.llm.stream(request.url, {**request.body, "messages": messages}, on_reading=self._reading(run)):
+            async for kind, value in self.llm.stream(
+                request.url, {**request.body, "messages": messages}, on_reading=self._reading(run)
+            ):
                 if kind in ("text", "reasoning"):
                     stats.tick(value)
                     self._tell_size(run, request, stats)
@@ -673,12 +868,19 @@ class Agent:
     def _part(self, toolbox: Toolbox, call: dict[str, str], step: int) -> dict[str, Any]:
         """What is stored and shown for a call. `args` is what the model sent, `input` what the tool gets."""
         part: dict[str, Any] = {
-            "type": "tool", "call_id": uuid.uuid4().hex[:12], "name": call["name"], "step": step, "args": {}, "status": "waiting",
+            "type": "tool",
+            "call_id": uuid.uuid4().hex[:12],
+            "name": call["name"],
+            "step": step,
+            "args": {},
+            "status": "waiting",
         }
         try:
             part["args"] = parse_args(call["arguments"])
             if call["name"] == "describe_tools" and toolbox.on_demand:
-                part.update(server="", tool="describe_tools", result=toolbox.describe(part["args"].get("names")), status="done")
+                part.update(
+                    server="", tool="describe_tools", result=toolbox.describe(part["args"].get("names")), status="done"
+                )
             else:
                 tool, given = toolbox.resolve(call["name"], part["args"])
                 part.update(server=tool.source, tool=tool.name, input=given)
@@ -691,18 +893,31 @@ class Agent:
     async def _run_calls(self, run: Run, request: Request, calls: list[dict[str, str]]) -> None:
         step = 1 + max((p["step"] for p in run.parts if p["type"] == "tool"), default=0)
         parts = [self._part(request.toolbox, call, step) for call in calls]
-        policies, chat, settings = await self.db.run(lambda c: (store.permissions(c), store.get_chat(c, run.chat_id), store.settings_for(c, run.chat_id)))
+        policies, chat, settings = await self.db.run(
+            lambda c: (store.permissions(c), store.get_chat(c, run.chat_id), store.settings_for(c, run.chat_id))
+        )
         run.tools = [(t.source, t.name) for t in request.toolbox.all.values()]
         for part in parts:
             # Only the user's own choice counts here, whatever the server says about its tools.
-            allowed = part.get("server") in request.own or self.sources.policy(policies, chat, part.get("server"), part.get("tool")) == "allow"
-            if part["status"] == "waiting" and (ask := await self._ask(run, request, part)) and (ask["needed"] or not allowed):
+            allowed = (
+                part.get("server") in request.own
+                or self.sources.policy(policies, chat, part.get("server"), part.get("tool")) == "allow"
+            )
+            if (
+                part["status"] == "waiting"
+                and (ask := await self._ask(run, request, part))
+                and (ask["needed"] or not allowed)
+            ):
                 part["ask"] = ask
             if part["status"] == "waiting" and (part.get("ask") or not allowed):
                 part.update(status="approval", **({"allowed": True} if allowed else {}))
                 run.approvals[part["call_id"]] = asyncio.get_running_loop().create_future()
                 if settings["approval"] == "auto" and (part.get("ask") or {}).get("kind") != "question":
-                    if why := needs_user(part) or ("Several calls in a row were not approved, so the rest of this reply is yours to decide." if run.refused >= GIVE_UP else None):
+                    if why := needs_user(part) or (
+                        "Several calls in a row were not approved, so the rest of this reply is yours to decide."
+                        if run.refused >= GIVE_UP
+                        else None
+                    ):
                         part["auto"] = {"ok": False, "reason": why, "by": "rules"}
                     else:
                         part["checking"] = True
@@ -711,7 +926,9 @@ class Agent:
             await self._show(run, part)
         try:
             for part in parts:
-                if part["status"] == "approval" and not (part.get("checking") and await self._judged(run, request, part)):
+                if part["status"] == "approval" and not (
+                    part.get("checking") and await self._judged(run, request, part)
+                ):
                     await self._set_phase(run, "approval")
                     if not await self._allowed(run, request, part):
                         await self._show(run, part)
@@ -736,9 +953,13 @@ class Agent:
             return None
         try:
             async with asyncio.timeout(10):  # It may look at a drive that sleeps or is gone.
-                ask = await source.ask(Call(part["tool"], part["input"], run.chat_id, context=in_context(run, request, part["server"])))
+                ask = await source.ask(
+                    Call(part["tool"], part["input"], run.chat_id, context=in_context(run, request, part["server"]))
+                )
         except ToolError as error:
-            part.update(status="error", result=f"Error: {error}", **({"data": error.data} if error.data is not None else {}))
+            part.update(
+                status="error", result=f"Error: {error}", **({"data": error.data} if error.data is not None else {})
+            )
             return None
         except Exception:
             log.exception("A tool could not say what it wants to ask")
@@ -753,16 +974,42 @@ class Agent:
         def read(c):
             chat = store.get_chat(c, run.chat_id)
             path = own = store.path_to(c, run.message_id)
-            if chat["parent_id"] and (parent := c.execute("SELECT active_leaf_id FROM chats WHERE id = ?", (chat["parent_id"],)).fetchone()):
+            if chat["parent_id"] and (
+                parent := c.execute("SELECT active_leaf_id FROM chats WHERE id = ?", (chat["parent_id"],)).fetchone()
+            ):
                 path = store.path_to(c, parent["active_leaf_id"])  # An agent works on what the user wanted there.
             asked = next((m for m in reversed(own) if m["role"] == "user"), None)
-            task = "\n".join(p["text"] for p in asked["parts"] if p["type"] == "text") if asked and any(p["type"] == "context" and p.get("from") for p in asked["parts"]) else ""
-            return store.settings_for(c, run.chat_id), said_by_user(path), task, workspaces.mounts_of(c, chat) if part["server"] == "files" else [{"path": f, "access": "r"} for f in store.image_folders(c, run.chat_id)] if part["server"] == "images" else []
+            task = (
+                "\n".join(p["text"] for p in asked["parts"] if p["type"] == "text")
+                if asked and any(p["type"] == "context" and p.get("from") for p in asked["parts"])
+                else ""
+            )
+            return (
+                store.settings_for(c, run.chat_id),
+                said_by_user(path),
+                task,
+                workspaces.mounts_of(c, chat)
+                if part["server"] == "files"
+                else [{"path": f, "access": "r"} for f in store.image_folders(c, run.chat_id)]
+                if part["server"] == "images"
+                else [],
+            )
 
         async def decide() -> Verdict:
             settings, said, task, mounts = await self.db.run(read)
-            about = next((t.description for t in request.toolbox.all.values() if (t.source, t.name) == (part["server"], part["tool"])), "")
-            return await self.judge.decide(settings, run.message["model"], await asyncio.to_thread(case, part, said, task, about, mounts, settings["judge_rules"]))
+            about = next(
+                (
+                    t.description
+                    for t in request.toolbox.all.values()
+                    if (t.source, t.name) == (part["server"], part["tool"])
+                ),
+                "",
+            )
+            return await self.judge.decide(
+                settings,
+                run.message["model"],
+                await asyncio.to_thread(case, part, said, task, about, mounts, settings["judge_rules"]),
+            )
 
         still = lambda c: store.settings_for(c, run.chat_id)["approval"] == "auto"  # noqa: E731
         await self._set_phase(run, "checking")
@@ -794,7 +1041,9 @@ class Agent:
             if seconds and not waiting.done():
                 # The time starts when it is this call's turn, not while the ones before it are still open.
                 part.update(until=round((time.time() + seconds) * 1000), limit=seconds)
-                run.timers[id] = asyncio.get_running_loop().call_later(seconds, lambda: waiting.done() or waiting.set_result("late"))
+                run.timers[id] = asyncio.get_running_loop().call_later(
+                    seconds, lambda: waiting.done() or waiting.set_result("late")
+                )
                 await self._show(run, part)
             since = time.monotonic()
             answer = await waiting
@@ -803,12 +1052,24 @@ class Agent:
                 timer.cancel()
             part.pop("until", None)
             if answer == "late":
-                part.update(status="denied", late=True, result=f"The user did not respond within {lasted(seconds)}, so " + (
-                    "there is no answer. They may be away." if (part.get("ask") or {}).get("kind") == "question" else "this was not allowed. They may be away. Go on without it, and say so."))
+                part.update(
+                    status="denied",
+                    late=True,
+                    result=f"The user did not respond within {lasted(seconds)}, so "
+                    + (
+                        "there is no answer. They may be away."
+                        if (part.get("ask") or {}).get("kind") == "question"
+                        else "this was not allowed. They may be away. Go on without it, and say so."
+                    ),
+                )
                 return False
             if answer == "no":
                 question = (part.get("ask") or {}).get("kind") == "question"
-                part.update(status="denied", result=part.get("result") or ("The user did not want to answer this." if question else "The user did not allow this call."))
+                part.update(
+                    status="denied",
+                    result=part.get("result")
+                    or ("The user did not want to answer this." if question else "The user did not allow this call."),
+                )
                 return False
             if not part.get("changed"):
                 return True
@@ -828,7 +1089,11 @@ class Agent:
     def _room(run: Run, request: Request) -> int | None:
         if not (length := request.context_length):
             return None
-        return round(length - context.reply_room(length, request.body.get("max_tokens")) - request.tokens(run.left_out, len(request.path), run.parts))
+        return round(
+            length
+            - context.reply_room(length, request.body.get("max_tokens"))
+            - request.tokens(run.left_out, len(request.path), run.parts)
+        )
 
     async def _as_it_is(self, run: Run) -> dict[str, Any]:
         """The message that is being written, with what the user made of the plan meanwhile."""
@@ -842,6 +1107,7 @@ class Agent:
     async def _run_call(self, run: Run, request: Request, part: dict[str, Any]) -> None:
         part["status"] = "running"
         await self._show(run, part)
+
         async def tell(data: Any) -> None:
             part["data"] = data
             await self._show(run, part)
@@ -853,7 +1119,27 @@ class Agent:
                 raise ToolError(f"The server {part['server']} was turned off.")
             async with asyncio.timeout(None if getattr(source, "patient", False) else seconds):
                 if hasattr(source, "run"):
-                    result = await source.run(Call(part["tool"], part["input"], run.chat_id, part.get("ask"), part.get("answers") or {}, lambda: self._room(run, request), tell, in_context(run, request, part["server"]), run.message_id, part["call_id"], page_of(request.settings, request.context_length), (await self._plan_now(run) if part["server"] == plan.ID else last_data(run.parts, part["server"])) or request.data.get(part["server"])))
+                    result = await source.run(
+                        Call(
+                            part["tool"],
+                            part["input"],
+                            run.chat_id,
+                            part.get("ask"),
+                            part.get("answers") or {},
+                            lambda: self._room(run, request),
+                            tell,
+                            in_context(run, request, part["server"]),
+                            run.message_id,
+                            part["call_id"],
+                            page_of(request.settings, request.context_length),
+                            (
+                                await self._plan_now(run)
+                                if part["server"] == plan.ID
+                                else last_data(run.parts, part["server"])
+                            )
+                            or request.data.get(part["server"]),
+                        )
+                    )
                 else:
                     result = await source.call(part["tool"], part["input"])
             whole = result.whole
@@ -863,7 +1149,11 @@ class Agent:
                 images.append(url) if url else None
                 if result.captioned:
                     continue
-                texts.append(f"[Image shown to the user. Its address for an openui-lang block: {url}]" if url else f"[an image that cannot be shown: {kind}]")
+                texts.append(
+                    f"[Image shown to the user. Its address for an openui-lang block: {url}]"
+                    if url
+                    else f"[an image that cannot be shown: {kind}]"
+                )
             text, status = "\n\n".join(texts) or "(no output)", "error" if result.error else "done"
             if images:
                 part["images"] = images
@@ -892,7 +1182,11 @@ class Agent:
     def waits_for(self, chat_id: str) -> str | None:
         """The call that waits for the user, if one does."""
         run = self.runs.get(chat_id)
-        return next((id for id, a in run.approvals.items() if not a.done() and id not in run.checking), None) if run else None
+        return (
+            next((id for id, a in run.approvals.items() if not a.done() and id not in run.checking), None)
+            if run
+            else None
+        )
 
     def question(self, chat_id: str) -> dict[str, Any]:
         """What the user is asked there, for the list of all that waits for them."""
@@ -901,10 +1195,27 @@ class Agent:
             return {"waits_for": None}
         part = next((p for p in self.runs[chat_id].parts if p.get("call_id") == id), {})
         ask = part.get("ask") or {}
-        text = " ".join(str(ask.get("text") or part.get("tool") or part.get("name") or "").replace("**", "").replace("`", "").split())
-        return {"waits_for": id, "waits_as": "question" if ask.get("kind") == "question" else "approval", "waits_text": text[:200]}
+        text = " ".join(
+            str(ask.get("text") or part.get("tool") or part.get("name") or "")
+            .replace("**", "")
+            .replace("`", "")
+            .split()
+        )
+        return {
+            "waits_for": id,
+            "waits_as": "question" if ask.get("kind") == "question" else "approval",
+            "waits_text": text[:200],
+        }
 
-    async def decide(self, chat_id: str, call_id: str, decision: str, args: dict[str, Any] | None = None, reason: str = "", answers: Any = None) -> None:
+    async def decide(
+        self,
+        chat_id: str,
+        call_id: str,
+        decision: str,
+        args: dict[str, Any] | None = None,
+        reason: str = "",
+        answers: Any = None,
+    ) -> None:
         """The user's answer to a call that waits. `args` replaces what the model wanted to send, for this call only.
         "hold" gives the user as long as they need."""
         run = self.runs.get(chat_id)
@@ -952,7 +1263,13 @@ class Agent:
         waiting.set_result("no" if decision == "deny" else "yes")
         for other in run.parts:
             future = run.approvals.get(other.get("call_id"))
-            if future and not future.done() and (other["server"], other["tool"]) in (allowed if decision != "always_chat" else {(server, part["tool"])}) and not other.get("ask"):
+            if (
+                future
+                and not future.done()
+                and (other["server"], other["tool"])
+                in (allowed if decision != "always_chat" else {(server, part["tool"])})
+                and not other.get("ask")
+            ):
                 future.set_result("yes")
 
     # --- continue ---------------------------------------------------------
@@ -964,14 +1281,16 @@ class Agent:
             # There is no text to join, so go on from the last tool result, or from the start.
             await self.db.run(store.update_message, run.message_id, undo=undo)
             last_tool = max((i for i, p in enumerate(run.parts) if p["type"] == "tool"), default=-1)
-            run.parts = store.settle(run.parts[:last_tool + 1])
+            run.parts = store.settle(run.parts[: last_tool + 1])
             await self.publish_state(run.chat_id)
             return await self._reply(run, message)
 
         await self._context(run, message)  # Settles which model is used.
 
         def read(c):
-            return store.settings_for(c, message["chat_id"])["continue_mode"], store.get_value(c, f"continue_method:{message['model']}")
+            return store.settings_for(c, message["chat_id"])["continue_mode"], store.get_value(
+                c, f"continue_method:{message['model']}"
+            )
 
         mode, remembered = await self.db.run(read)
         methods = {"prefill": ["prefill"], "instruction": ["instruction"]}.get(mode)
@@ -989,7 +1308,9 @@ class Agent:
     async def _try_continue(self, run: Run, message: dict, method: str, undo: dict) -> dict[str, Any] | None:
         """Returns the outcome, or None when this method did not produce a continuation."""
         request = await self._context(run, message)
-        history = in_turns(request.history + await asyncio.to_thread(assistant_messages, message["parts"], self.loader(request)))
+        history = in_turns(
+            request.history + await asyncio.to_thread(assistant_messages, message["parts"], self.loader(request))
+        )
         if method == "instruction":
             history.append({"role": "user", "content": instruction(message["parts"][-1]["text"])})
         old = message["parts"][-1]["text"]

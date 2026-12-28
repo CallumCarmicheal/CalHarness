@@ -25,9 +25,15 @@ class Pages:
     def __init__(self, cards: Cards):
         self.cards, self.plugins, self.db = cards, cards.plugins, cards.db
 
-    async def _look(self, kind: str, id: str, plugin_id: str, page: str, path: Any) -> tuple[Plugin, PageView, dict[str, Any] | None]:
+    async def _look(
+        self, kind: str, id: str, plugin_id: str, page: str, path: Any
+    ) -> tuple[Plugin, PageView, dict[str, Any] | None]:
         """(the plugin, what it gets to know, the last message of the chat)."""
-        if not isinstance(path, list) or len(path) > STEPS or not all(isinstance(s, str) and 0 < len(s) <= STEP for s in path):
+        if (
+            not isinstance(path, list)
+            or len(path) > STEPS
+            or not all(isinstance(s, str) and 0 < len(s) <= STEP for s in path)
+        ):
             raise PluginError(f"A path has at most {STEPS} steps, each of at most {STEP} letters.")
         plugin = self.plugins.all.get(plugin_id)
         if not plugin or not any(p["id"] == page and p["of"] == kind for p in plugin.manifest.get("pages", [])):
@@ -42,14 +48,31 @@ class Pages:
             return chat, there, leaf, panels.opened(_state(c, kind, id, plugin_id, page))
 
         chat, there, leaf, state = await self.db.run(read)
-        return plugin, PageView(page, path, state, self.plugins.values(plugin, chat), there, self.plugins.lists.get(plugin_id, {}), measure=self.cards.measure(there), may_save=self.cards.may_save()), leaf
+        return (
+            plugin,
+            PageView(
+                page,
+                path,
+                state,
+                self.plugins.values(plugin, chat),
+                there,
+                self.plugins.lists.get(plugin_id, {}),
+                measure=self.cards.measure(there),
+                may_save=self.cards.may_save(),
+            ),
+            leaf,
+        )
 
     async def _page(self, plugin: Plugin, view: PageView) -> tuple[Page, dict[str, Any]]:
         """The page, and as a client gets it."""
         page = await self.cards.make(plugin, "page", view)
         if page is None:
             raise store.NotFound("This step is not there any more")
-        if not isinstance(page, Page) or len(page.path) != len(view.path) or not all(isinstance(n, str) and n for n in page.path):
+        if (
+            not isinstance(page, Page)
+            or len(page.path) != len(view.path)
+            or not all(isinstance(n, str) and n for n in page.path)
+        ):
             raise PluginError("The plugin could not show this: page has to return a Page with a name for each step")
         return page, self.cards.shape(page)
 
@@ -57,12 +80,22 @@ class Pages:
         found, view, _ = await self._look(kind, id, plugin, page, path)
         return {"page": (await self._page(found, view))[1]}
 
-    async def _keep(self, kind: str, id: str, plugin: str, page: str, news: dict[str, Any] | Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+    async def _keep(
+        self,
+        kind: str,
+        id: str,
+        plugin: str,
+        page: str,
+        news: dict[str, Any] | Callable[[dict[str, Any]], dict[str, Any]],
+    ) -> None:
         def save(c):
             state = panels.changed(_state(c, kind, id, plugin, page), news)
             if len(text := json.dumps(state)) > self.cards.most:
                 raise TooMuch
-            c.execute(f"INSERT OR REPLACE INTO {kind}_pages({kind}_id, plugin, page, state) VALUES (?, ?, ?, ?)", (id, plugin, page, text))
+            c.execute(
+                f"INSERT OR REPLACE INTO {kind}_pages({kind}_id, plugin, page, state) VALUES (?, ?, ?, ?)",
+                (id, plugin, page, text),
+            )
 
         await self.db.run(save)
 
@@ -72,13 +105,25 @@ class Pages:
         await self._keep(kind, id, plugin, page, self.cards.checked(now, state))
         return await self.show(kind, id, plugin, page, path)
 
-    async def press(self, kind: str, id: str, plugin: str, page: str, path: Any, action: str, row: str = "", said: str = "") -> dict[str, Any]:
+    async def press(
+        self, kind: str, id: str, plugin: str, page: str, path: Any, action: str, row: str = "", said: str = ""
+    ) -> dict[str, Any]:
         found, view, leaf = await self._look(kind, id, plugin, page, path)
         now, _ = await self._page(found, view)
-        result = await self.cards.pressed(found, "press_page", view, now, action, row, said, id if kind == "chat" else None)
-        if result.start and (kind != "chat" or not leaf or leaf["role"] != "assistant" or leaf["status"] == "streaming"):
-            raise NoReply("What this makes goes below a finished reply, and there is none at the end of this chat." if kind == "chat" else "Only a page of a chat can start something.")
-        started, note = await self.cards.start(leaf["id"], found, result, f"page/{page}/") if result.start else ([], result.note)
+        result = await self.cards.pressed(
+            found, "press_page", view, now, action, row, said, id if kind == "chat" else None
+        )
+        if result.start and (
+            kind != "chat" or not leaf or leaf["role"] != "assistant" or leaf["status"] == "streaming"
+        ):
+            raise NoReply(
+                "What this makes goes below a finished reply, and there is none at the end of this chat."
+                if kind == "chat"
+                else "Only a page of a chat can start something."
+            )
+        started, note = (
+            await self.cards.start(leaf["id"], found, result, f"page/{page}/") if result.start else ([], result.note)
+        )
         if result.state:
             await self._keep(kind, id, plugin, page, result.state)
         if result.save:
@@ -93,9 +138,18 @@ class Pages:
                 if not path:
                     raise
                 path = path[:-1]
-        return {"started": started, "write": result.write, "send": list(result.send) if result.send else None, "note": note, "go": path, "page": shown}
+        return {
+            "started": started,
+            "write": result.write,
+            "send": list(result.send) if result.send else None,
+            "note": note,
+            "go": path,
+            "page": shown,
+        }
 
 
 def _state(c, kind: str, id: str, plugin: str, page: str) -> dict[str, Any]:
-    row = c.execute(f"SELECT state FROM {kind}_pages WHERE {kind}_id = ? AND plugin = ? AND page = ?", (id, plugin, page)).fetchone()
+    row = c.execute(
+        f"SELECT state FROM {kind}_pages WHERE {kind}_id = ? AND plugin = ? AND page = ?", (id, plugin, page)
+    ).fetchone()
     return json.loads(row["state"]) if row else {}

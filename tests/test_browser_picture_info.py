@@ -13,7 +13,9 @@ def test_an_upload_keeps_its_prompt(page, client, tmp_path):
     page.get_by_role("button", name="Library", exact=True).click()
     panel = page.get_by_role("complementary", name="Library")
     # Larger than what is drawn again otherwise.
-    panel.get_by_label("Files for the Library").set_input_files(str(png(tmp_path / "fox.png", (2400, 1600), parameters=TEXT)))
+    panel.get_by_label("Files for the Library").set_input_files(
+        str(png(tmp_path / "fox.png", (2400, 1600), parameters=TEXT))
+    )
     items(client, "fox.png")
     panel.get_by_role("button", name="fox.png").first.click()
     how = page.get_by_role("region", name="How it was made")

@@ -66,7 +66,9 @@ def parse(patch: object) -> list[Step]:
             hunk = None
             continue
         if not steps:
-            raise PatchError(f"Line {number} comes before any file. Start with *** Update File:, *** Add File: or *** Delete File: and the path.")
+            raise PatchError(
+                f"Line {number} comes before any file. Start with *** Update File:, *** Add File: or *** Delete File: and the path."
+            )
         step = steps[-1]
         if move := MOVE.match(line):
             if step.kind != "update" or step.hunks:
@@ -74,7 +76,9 @@ def parse(patch: object) -> list[Step]:
             step.to = move[1].strip('"`')
         elif step.kind == "add":
             if not line.startswith("+"):
-                raise PatchError(f"Every line of the new file {step.path} starts with a +. Line {number} does not: {line[:80]}")
+                raise PatchError(
+                    f"Every line of the new file {step.path} starts with a +. Line {number} does not: {line[:80]}"
+                )
             step.text += line[1:] + "\n"
         elif step.kind == "delete":
             if line.strip():
@@ -141,7 +145,7 @@ def _near(lines: list[str], old: list[str]) -> str:
     if not votes:
         return " None of these lines are in the file. Read it again."
     at = max(0, votes.most_common(1)[0][0])
-    return f" The nearest place, from line {at + 1}, has:\n" + "\n".join(lines[at:at + len(old) + 1])
+    return f" The nearest place, from line {at + 1}, has:\n" + "\n".join(lines[at : at + len(old) + 1])
 
 
 def _fits(lines: list[str], old: list[str], start: int, at_end: bool) -> tuple[list[int], str]:
@@ -149,9 +153,9 @@ def _fits(lines: list[str], old: list[str], start: int, at_end: bool) -> tuple[l
     last = len(lines) - len(old)
     places = [last] if at_end and last >= start else range(start, last + 1)
     ways = (
-        ("exact", lambda i: lines[i:i + len(old)] == old),
-        ("end", lambda i: all(a.rstrip() == b.rstrip() for a, b in zip(lines[i:i + len(old)], old))),
-        ("shift", lambda i: _shift(old, lines[i:i + len(old)]) is not None),
+        ("exact", lambda i: lines[i : i + len(old)] == old),
+        ("end", lambda i: all(a.rstrip() == b.rstrip() for a, b in zip(lines[i : i + len(old)], old))),
+        ("shift", lambda i: _shift(old, lines[i : i + len(old)]) is not None),
     )
     for name, same in ways:
         if found := [i for i in places if same(i)]:
@@ -168,22 +172,34 @@ def apply(text: str, step: Step) -> str:
         what = f"Hunk {number} of {step.path}"
         start = cursor
         for name in hunk.above:
-            named = [i for i in range(start, len(lines)) if lines[i].strip() == name.strip()] or [i for i in range(start, len(lines)) if name.strip() in lines[i]]
+            named = [i for i in range(start, len(lines)) if lines[i].strip() == name.strip()] or [
+                i for i in range(start, len(lines)) if name.strip() in lines[i]
+            ]
             if not named:
                 raise PatchError(f"{what}: there is no line “{name}” below the hunk before it.")
-            start = named[0] + (0 if hunk.lines and hunk.lines[0][0] != "+" and hunk.lines[0][1].strip() == lines[named[0]].strip() else 1)
+            start = named[0] + (
+                0
+                if hunk.lines and hunk.lines[0][0] != "+" and hunk.lines[0][1].strip() == lines[named[0]].strip()
+                else 1
+            )
         old = [line for sign, line in hunk.lines if sign != "+"]
         if not old:
             at, way = (start if hunk.above and not hunk.at_end else len(lines)), "exact"
         else:
             found, way = _fits(lines, old, start, hunk.at_end)
             if not found:
-                again = " It is above the hunk before it. Give the hunks in the order of the file." if _fits(lines, old, 0, False)[0] else _near(lines, old)
+                again = (
+                    " It is above the hunk before it. Give the hunks in the order of the file."
+                    if _fits(lines, old, 0, False)[0]
+                    else _near(lines, old)
+                )
                 raise PatchError(f"{what} does not fit: these lines are not there one after the other." + again)
             if len(found) > 1 and not hunk.above:
-                raise PatchError(f"{what} fits in {len(found)} places, at lines {', '.join(str(i + 1) for i in found[:8])}. Give more lines around it, or name a line above it after @@.")
+                raise PatchError(
+                    f"{what} fits in {len(found)} places, at lines {', '.join(str(i + 1) for i in found[:8])}. Give more lines around it, or name a line above it after @@."
+                )
             at = found[0]
-        off, on = _shift(old, lines[at:at + len(old)]) if way == "shift" else ("", "")
+        off, on = _shift(old, lines[at : at + len(old)]) if way == "shift" else ("", "")
         out += lines[cursor:at]
         for sign, line in hunk.lines:
             if sign == "+":

@@ -27,7 +27,14 @@ from .providers.base import LLMError
 
 log = logging.getLogger("calharness")
 Conn = sqlite3.Connection
-KINDS = {"mine": "Your messages", "replies": "Replies", "thoughts": "Thoughts and their summaries", "notes": "Notes of a compaction", "title": "The title", "files": "Attached texts"}
+KINDS = {
+    "mine": "Your messages",
+    "replies": "Replies",
+    "thoughts": "Thoughts and their summaries",
+    "notes": "Notes of a compaction",
+    "title": "The title",
+    "files": "Attached texts",
+}
 START = ("mine", "replies", "thoughts", "notes", "title")
 INSTRUCTION, RULES = 4000, 12_000
 LEAST, MOST = 3000, 14_000  # Characters of a piece. A model loses track in longer ones.
@@ -64,12 +71,17 @@ class Failed(Exception):
 
 # --- the texts of a chat ----------------------------------------------------
 
+
 def places(chat: dict[str, Any], path: list[dict[str, Any]], what: list[str]) -> list[dict[str, Any]]:
     """Every text that can be rewritten: the message, where in it, and the words."""
     out = [{"message": "", "part": "title", "who": "The title", "text": chat["title"]}] if "title" in what else []
     for number, m in enumerate(path, 1):
         user = m["role"] == "user"
-        add = lambda part, text, who: out.append({"message": m["id"], "part": part, "who": f"{who}, message {number}", "text": text}) if isinstance(text, str) and text.strip() else None  # noqa: B023, E731
+        add = lambda part, text, who: (
+            out.append({"message": m["id"], "part": part, "who": f"{who}, message {number}", "text": text})
+            if isinstance(text, str) and text.strip()
+            else None
+        )  # noqa: B023, E731
         for i, p in enumerate(m["parts"]):
             if p["type"] == "text" and ("mine" if user else "replies") in what:
                 add(str(i), p["text"], "You" if user else "Reply")
@@ -89,7 +101,13 @@ def kind_of(row: dict[str, Any]) -> str:
     """Which of KINDS a text is, for the page to sort by."""
     if row["part"] in ("title", "compact"):
         return "title" if row["part"] == "title" else "notes"
-    return "thoughts" if ":" in row["part"] else {"You": "mine", "Reply": "replies", "Thought": "thoughts"}.get(row["who"].rpartition(", message ")[0], "files")
+    return (
+        "thoughts"
+        if ":" in row["part"]
+        else {"You": "mine", "Reply": "replies", "Thought": "thoughts"}.get(
+            row["who"].rpartition(", message ")[0], "files"
+        )
+    )
 
 
 def text_at(chat: dict[str, Any], message: dict[str, Any] | None, part: str) -> str | None:
@@ -106,15 +124,25 @@ def _put(c: Conn, chat: dict[str, Any], message: dict[str, Any] | None, part: st
     if part == "title":
         return store.update_chat(c, chat["id"], {"title": text.strip()[:200] or chat["title"]}) and None
     if part == "compact":
-        return store.update_message(c, message["id"], compact={**message["compact"], "text": text, "edited": True}) and None
+        return (
+            store.update_message(c, message["id"], compact={**message["compact"], "text": text, "edited": True})
+            and None
+        )
     index, _, field = part.partition(":")
     parts = [dict(p) for p in message["parts"]]
     p = parts[int(index)]
-    p.update({"text": text} if not field else {"worked": {**p["worked"], "text": text}} if field == "worked" else {field: text})
+    p.update(
+        {"text": text}
+        if not field
+        else {"worked": {**p["worked"], "text": text}}
+        if field == "worked"
+        else {field: text}
+    )
     store.update_message(c, message["id"], parts=parts, undo=None, suggestions=None, recap=None)
 
 
 # --- pieces, and what a model answers ---------------------------------------
+
 
 def pieces(text: str, limit: int) -> list[str]:
     """Cut between paragraphs and code blocks, never inside a block unless it alone is longer than twice the limit. Put together they are the text again."""
@@ -123,7 +151,7 @@ def pieces(text: str, limit: int) -> list[str]:
         fence = line[0].lstrip().startswith("```")
         inside ^= fence
         if not inside and (fence or not line[0].strip()):
-            units.append(text[start:line.end()])
+            units.append(text[start : line.end()])
             start = line.end()
     units.append(text[start:])
     out = [""]
@@ -150,7 +178,13 @@ def _place(text: str, old: str, new: str) -> str | None:
 def edited(answer: str, texts: dict[int, str]) -> tuple[dict[int, str], list[str], dict[int, str]]:
     """The new texts by what the model said, the rules it added, and what went wrong in which text. Those stay as they were."""
     new, wrong, opened = dict(texts), {}, [int(n) for n in re.findall(r'<(?:text|edit) n="(\d+)">', answer)]
-    found = list(re.finditer(r'<text n="(\d+)">(.*?)</text>|<edit n="(\d+)">\s*<old>(.*?)</old>\s*<new>(.*?)</new>\s*</edit>', answer, re.S))
+    found = list(
+        re.finditer(
+            r'<text n="(\d+)">(.*?)</text>|<edit n="(\d+)">\s*<old>(.*?)</old>\s*<new>(.*?)</new>\s*</edit>',
+            answer,
+            re.S,
+        )
+    )
     if not opened and not re.search(r"<same\s*/?>", answer):
         raise Failed("The answer was not understood.")
     for m in found:
@@ -159,7 +193,7 @@ def edited(answer: str, texts: dict[int, str]) -> tuple[dict[int, str], list[str
         old = texts[n]
         if m[1]:
             if m[2].strip():
-                new[n] = old[:len(old) - len(old.lstrip())] + m[2].strip() + old[len(old.rstrip()):]
+                new[n] = old[: len(old) - len(old.lstrip())] + m[2].strip() + old[len(old.rstrip()) :]
             else:
                 wrong[n] = "The answer was empty."
         elif (text := _place(new[n], m[4], m[5])) is None:
@@ -169,7 +203,11 @@ def edited(answer: str, texts: dict[int, str]) -> tuple[dict[int, str], list[str
     for n in texts:
         if opened.count(n) > sum(int(m[1] or m[3]) == n for m in found):
             wrong.setdefault(n, "The answer was cut off.")
-    return {n: texts[n] if n in wrong else text for n, text in new.items()}, [" ".join(r.split())[:300] for r in re.findall(r"<rule>(.*?)</rule>", answer, re.S)], wrong
+    return (
+        {n: texts[n] if n in wrong else text for n, text in new.items()},
+        [" ".join(r.split())[:300] for r in re.findall(r"<rule>(.*?)</rule>", answer, re.S)],
+        wrong,
+    )
 
 
 def lost(old: str, new: str) -> str:
@@ -191,8 +229,12 @@ def with_words(text: str, words: list[list[str]]) -> tuple[str, dict[str, int]]:
     become, count = {a: b for a, b in words}, {}
     if not become:
         return text, count
-    whole = lambda w: (r"(?<!\w)" if re.match(r"\w", w) else "") + re.escape(w) + (r"(?!\w)" if re.search(r"\w$", w) else "")  # noqa: E731
-    pattern = re.compile(rf"(?P<mark>{MARKS.pattern})|{'|'.join(whole(w) for w in sorted(become, key=len, reverse=True))}", re.M)
+    whole = lambda w: (
+        (r"(?<!\w)" if re.match(r"\w", w) else "") + re.escape(w) + (r"(?!\w)" if re.search(r"\w$", w) else "")
+    )  # noqa: E731
+    pattern = re.compile(
+        rf"(?P<mark>{MARKS.pattern})|{'|'.join(whole(w) for w in sorted(become, key=len, reverse=True))}", re.M
+    )
 
     def other(m: re.Match) -> str:
         if m["mark"]:
@@ -206,7 +248,11 @@ def with_words(text: str, words: list[list[str]]) -> tuple[str, dict[str, int]]:
 def _pairs(given: Any) -> list[list[str]]:
     out: dict[str, str] = {}
     for pair in given.items() if isinstance(given, dict) else given if isinstance(given, list) else []:
-        if isinstance(pair, (list, tuple)) and len(pair) >= 2 and all(isinstance(w, str) and len(w) <= 200 for w in pair[:2]):
+        if (
+            isinstance(pair, (list, tuple))
+            and len(pair) >= 2
+            and all(isinstance(w, str) and len(w) <= 200 for w in pair[:2])
+        ):
             a, b = pair[0].strip(), pair[1].strip()
             if a and a != b and len(out) < WORDS:
                 out.setdefault(a, b)
@@ -224,14 +270,22 @@ def active(state: dict[str, Any]) -> list[list[str]]:
 
 def only_words(row: dict[str, Any], state: dict[str, Any]) -> bool:
     """Whether the app only replaced words in it, so that one of them can be taken back."""
-    return row["state"] in ("changed", "words") and not state["find"] and with_words(row["old"], active(state))[0] == now(row)
+    return (
+        row["state"] in ("changed", "words")
+        and not state["find"]
+        and with_words(row["old"], active(state))[0] == now(row)
+    )
 
 
 def _json(text: str) -> dict[str, Any]:
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
     try:
         found = json.loads(text)
-        return {"touched": [n for n in found["touched"] if type(n) is int], "words": [p for p in _pairs(found.get("words")) if len(p[0]) > 1], "rules": [" ".join(str(r).split())[:300] for r in found.get("rules") or [] if str(r).strip()]}
+        return {
+            "touched": [n for n in found["touched"] if type(n) is int],
+            "words": [p for p in _pairs(found.get("words")) if len(p[0]) > 1],
+            "rules": [" ".join(str(r).split())[:300] for r in found.get("rules") or [] if str(r).strip()],
+        }
     except (ValueError, KeyError, TypeError, AttributeError):
         raise Failed("The answer was not understood.") from None
 
@@ -276,6 +330,7 @@ class Pace:
 
 # --- the work ----------------------------------------------------------------
 
+
 def get(c: Conn, chat_id: str) -> dict[str, Any]:
     if not (state := store.get_chat(c, chat_id)["rewrite"]):
         raise store.NotFound("Nothing is being rewritten in this chat")
@@ -283,7 +338,9 @@ def get(c: Conn, chat_id: str) -> dict[str, Any]:
 
 
 def put(c: Conn, chat_id: str, state: dict[str, Any] | None) -> None:
-    c.execute("UPDATE chats SET rewrite = ? WHERE id = ?", (json.dumps(state, ensure_ascii=False) if state else None, chat_id))
+    c.execute(
+        "UPDATE chats SET rewrite = ? WHERE id = ?", (json.dumps(state, ensure_ascii=False) if state else None, chat_id)
+    )
 
 
 def items(c: Conn, chat_id: str) -> list[dict[str, Any]]:
@@ -304,9 +361,22 @@ class Rewriter:
         if not isinstance(what, list) or not what or not all(isinstance(w, str) and w in KINDS for w in what):
             raise store.Invalid("Choose what may change")
         if isinstance(find := body.get("find"), dict):
-            if not isinstance(find.get("find"), str) or not find["find"] or not isinstance(find.get("with"), str) or max(len(find["find"]), len(find["with"])) > INSTRUCTION:
+            if (
+                not isinstance(find.get("find"), str)
+                or not find["find"]
+                or not isinstance(find.get("with"), str)
+                or max(len(find["find"]), len(find["with"])) > INSTRUCTION
+            ):
                 raise store.Invalid("Say what to look for and what takes its place")
-            return {"what": what, "find": {"find": find["find"], "with": find["with"], "words": find.get("words") is True, "case": find.get("case") is True}}
+            return {
+                "what": what,
+                "find": {
+                    "find": find["find"],
+                    "with": find["with"],
+                    "words": find.get("words") is True,
+                    "case": find.get("case") is True,
+                },
+            }
         text = body["instruction"].strip() if isinstance(body.get("instruction"), str) else ""
         if not text or len(text) > INSTRUCTION:
             raise store.Invalid(f"Say what to change, in at most {INSTRUCTION:,} characters")
@@ -315,7 +385,10 @@ class Rewriter:
     @staticmethod
     def count(c: Conn, chat_id: str, asked: dict[str, Any]) -> dict[str, int]:
         chat = store.get_chat(c, chat_id)
-        found = [replaced(p["text"], asked["find"])[1] for p in places(chat, store.path_to(c, chat["active_leaf_id"]), asked["what"])]
+        found = [
+            replaced(p["text"], asked["find"])[1]
+            for p in places(chat, store.path_to(c, chat["active_leaf_id"]), asked["what"])
+        ]
         return {"places": sum(found), "texts": sum(n > 0 for n in found)}
 
     @staticmethod
@@ -331,13 +404,43 @@ class Rewriter:
         for n, p in enumerate(found, 1):
             new = replaced(p["text"], find) if find else None
             if not find or new[1]:
-                rows.append((chat["id"], n, p["message"], p["part"], p["who"], p["text"], new[0] if new else None, "changed" if new else "", ""))
+                rows.append(
+                    (
+                        chat["id"],
+                        n,
+                        p["message"],
+                        p["part"],
+                        p["who"],
+                        p["text"],
+                        new[0] if new else None,
+                        "changed" if new else "",
+                        "",
+                    )
+                )
         if not rows:
             raise store.Invalid("Nothing in this chat has these words" if find else "There is nothing to rewrite")
-        c.executemany("INSERT INTO rewrite_items(chat_id, n, message_id, part, who, old, new, state, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
-        put(c, chat["id"], {
-            "phase": "review" if find else "scan", "from": {"id": source["id"], "title": source["title"]}, "instruction": asked.get("instruction") or f"“{find['find']}” becomes “{find['with']}”",
-            "find": bool(find), "words": [], "rules": "", "said": [], "left": 0, "done": 0, "total": len(rows), "paused": "", "at": store.now()})
+        c.executemany(
+            "INSERT INTO rewrite_items(chat_id, n, message_id, part, who, old, new, state, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            rows,
+        )
+        put(
+            c,
+            chat["id"],
+            {
+                "phase": "review" if find else "scan",
+                "from": {"id": source["id"], "title": source["title"]},
+                "instruction": asked.get("instruction") or f"“{find['find']}” becomes “{find['with']}”",
+                "find": bool(find),
+                "words": [],
+                "rules": "",
+                "said": [],
+                "left": 0,
+                "done": 0,
+                "total": len(rows),
+                "paused": "",
+                "at": store.now(),
+            },
+        )
         return store.get_chat(c, chat["id"])
 
     # --- what the user does ---
@@ -345,21 +448,46 @@ class Rewriter:
     async def shown(self, chat_id: str) -> dict[str, Any]:
         def look(state, rows):
             count: dict[str, int] = {}
-            looked = state["phase"] not in ("scan", "ready")  # Later only the texts count in which nothing else was done.
+            looked = state["phase"] not in (
+                "scan",
+                "ready",
+            )  # Later only the texts count in which nothing else was done.
             plain = {r["n"] for r in rows if looked and state.get("words") and only_words(r, state)}
-            each = {r["n"]: with_words(r["old"], state["words"])[1] if state.get("words") and (not looked or r["n"] in plain) else {} for r in rows}
+            each = {
+                r["n"]: with_words(r["old"], state["words"])[1]
+                if state.get("words") and (not looked or r["n"] in plain)
+                else {}
+                for r in rows
+            }
             for found in each.values():
                 for word, n in found.items():
                     count[word] = count.get(word, 0) + n
-            return {"off": [], "words_off": [], **state, "words": [[a, b, count.get(a, 0)] for a, b in state.get("words", [])], "items": [{
-                **{k: r[k] for k in ("n", "message_id", "who", "state", "note")}, "kind": kind_of(r), "plain": r["n"] in plain, "words": each[r["n"]] if looked else {}, "start": " ".join(r["old"][:240].split()), "size": len(r["old"]),
-                "changes": difference(r["old"], r["new"], "") if r["new"] is not None and r["new"] != r["old"] else "",
-            } for r in rows]}
+            return {
+                "off": [],
+                "words_off": [],
+                **state,
+                "words": [[a, b, count.get(a, 0)] for a, b in state.get("words", [])],
+                "items": [
+                    {
+                        **{k: r[k] for k in ("n", "message_id", "who", "state", "note")},
+                        "kind": kind_of(r),
+                        "plain": r["n"] in plain,
+                        "words": each[r["n"]] if looked else {},
+                        "start": " ".join(r["old"][:240].split()),
+                        "size": len(r["old"]),
+                        "changes": difference(r["old"], r["new"], "")
+                        if r["new"] is not None and r["new"] != r["old"]
+                        else "",
+                    }
+                    for r in rows
+                ],
+            }
 
         return await asyncio.to_thread(look, *await self.db.run(lambda c: (get(c, chat_id), items(c, chat_id))))
 
     async def write(self, chat_id: str, rules: Any, chosen: Any, words: Any = None, plain: Any = None) -> None:
         """The user has seen the words, the rules and the texts, and lets it begin. In the `plain` ones the app only replaces the words."""
+
         def work(c):
             state = get(c, chat_id)
             if state["phase"] != "ready":
@@ -370,14 +498,34 @@ class Rewriter:
                 text, how = now(r), "same"
                 if r["n"] in numbers:
                     text = with_words(text, pairs)[0]
-                    how = "same" if (r["n"] in plain if isinstance(plain, list) else r["state"] == "words") else "touched"
+                    how = (
+                        "same" if (r["n"] in plain if isinstance(plain, list) else r["state"] == "words") else "touched"
+                    )
                     total += how == "touched"
                 if how == "same" and text != r["old"]:
                     how, some = "changed", True
-                c.execute("UPDATE rewrite_items SET state = ?, new = ?, hint = '', note = '' WHERE chat_id = ? AND n = ?", (how, text if text != r["old"] else None, chat_id, r["n"]))
+                c.execute(
+                    "UPDATE rewrite_items SET state = ?, new = ?, hint = '', note = '' WHERE chat_id = ? AND n = ?",
+                    (how, text if text != r["old"] else None, chat_id, r["n"]),
+                )
             if not total and not some:
                 raise store.Invalid("Choose at least one text")
-            put(c, chat_id, {**state, "phase": "work" if total else "review", "rules": str(rules or "")[:RULES], "words": pairs, "off": [], "words_off": [], "left": 0, "done": 0, "total": total, "paused": ""})
+            put(
+                c,
+                chat_id,
+                {
+                    **state,
+                    "phase": "work" if total else "review",
+                    "rules": str(rules or "")[:RULES],
+                    "words": pairs,
+                    "off": [],
+                    "words_off": [],
+                    "left": 0,
+                    "done": 0,
+                    "total": total,
+                    "paused": "",
+                },
+            )
             return total
 
         await self._ended(chat_id)
@@ -405,10 +553,30 @@ class Rewriter:
             if state["phase"] != "review" or state["find"] or not text:
                 raise store.Invalid("This is not the time for it")
             # What the user left out is not a start for more.
-            c.executemany("UPDATE rewrite_items SET new = NULL WHERE chat_id = ? AND n = ?", [(chat_id, n) for n in state.get("off", [])])
+            c.executemany(
+                "UPDATE rewrite_items SET new = NULL WHERE chat_id = ? AND n = ?",
+                [(chat_id, n) for n in state.get("off", [])],
+            )
             c.execute("UPDATE rewrite_items SET state = '', hint = '', note = '' WHERE chat_id = ?", (chat_id,))
             total = c.execute("SELECT count(*) FROM rewrite_items WHERE chat_id = ?", (chat_id,)).fetchone()[0]
-            put(c, chat_id, {**state, "phase": "scan", "instruction": text, "words": [], "off": [], "words_off": [], "rules": "", "said": [], "left": 0, "done": 0, "total": total, "paused": ""})
+            put(
+                c,
+                chat_id,
+                {
+                    **state,
+                    "phase": "scan",
+                    "instruction": text,
+                    "words": [],
+                    "off": [],
+                    "words_off": [],
+                    "rules": "",
+                    "said": [],
+                    "left": 0,
+                    "done": 0,
+                    "total": total,
+                    "paused": "",
+                },
+            )
 
         await self._ended(chat_id)
         await self.db.run(work)
@@ -428,16 +596,25 @@ class Rewriter:
 
     async def word(self, chat_id: str, word: Any, on: bool) -> None:
         """A word stays as it was after all, or is replaced again, in every text where nothing else was done."""
+
         def work(c):
             state = get(c, chat_id)
             if state["phase"] != "review" or word not in [p[0] for p in state.get("words", [])]:
                 raise store.Invalid("This is not the time for it")
-            next = {**state, "words_off": sorted({*state.get("words_off", [])} - {word} if on else {*state.get("words_off", []), word})}
+            next = {
+                **state,
+                "words_off": sorted(
+                    {*state.get("words_off", [])} - {word} if on else {*state.get("words_off", []), word}
+                ),
+            }
             for r in items(c, chat_id):
                 if only_words(r, state):
                     text = with_words(r["old"], active(next))[0]
                     same = text == r["old"]
-                    c.execute("UPDATE rewrite_items SET new = ?, state = ? WHERE chat_id = ? AND n = ?", (None if same else text, "words" if same else "changed", chat_id, r["n"]))
+                    c.execute(
+                        "UPDATE rewrite_items SET new = ?, state = ? WHERE chat_id = ? AND n = ?",
+                        (None if same else text, "words" if same else "changed", chat_id, r["n"]),
+                    )
             put(c, chat_id, next)
 
         await self.db.run(work)
@@ -478,13 +655,29 @@ class Rewriter:
 
     async def again(self, chat_id: str, n: Any, hint: Any) -> None:
         """One text once more, with what the user wants differently there."""
+
         def work(c):
             state = get(c, chat_id)
             if state["phase"] != "review" or state["find"]:
                 raise store.Invalid("This is not the time for it")
-            if not c.execute("UPDATE rewrite_items SET state = 'touched', hint = ?, note = '' WHERE chat_id = ? AND n = ?", (str(hint or "").strip()[:INSTRUCTION], chat_id, n)).rowcount:
+            if not c.execute(
+                "UPDATE rewrite_items SET state = 'touched', hint = ?, note = '' WHERE chat_id = ? AND n = ?",
+                (str(hint or "").strip()[:INSTRUCTION], chat_id, n),
+            ).rowcount:
                 raise store.NotFound("There is no such text")
-            put(c, chat_id, {**state, "phase": "work", "off": [o for o in state.get("off", []) if o != n], "left": 0, "done": 0, "total": 1, "paused": ""})
+            put(
+                c,
+                chat_id,
+                {
+                    **state,
+                    "phase": "work",
+                    "off": [o for o in state.get("off", []) if o != n],
+                    "left": 0,
+                    "done": 0,
+                    "total": 1,
+                    "paused": "",
+                },
+            )
 
         await self._ended(chat_id)
         await self.db.run(work)
@@ -512,7 +705,18 @@ class Rewriter:
                 _put(c, chat, message, r["part"], r["new"])
                 done += 1
             c.execute("DELETE FROM rewrite_items WHERE chat_id = ?", (chat_id,))
-            put(c, chat_id, {**{k: state[k] for k in ("from", "instruction", "at", "find")}, "phase": "done", "done": done, "total": done + left, "rules": "", "paused": ""})
+            put(
+                c,
+                chat_id,
+                {
+                    **{k: state[k] for k in ("from", "instruction", "at", "find")},
+                    "phase": "done",
+                    "done": done,
+                    "total": done + left,
+                    "rules": "",
+                    "paused": "",
+                },
+            )
             return {"done": done, "left": left}
 
         async with self.agent.locks[chat_id]:
@@ -539,7 +743,9 @@ class Rewriter:
             state, settings, model = await self.db.run(self._read, chat_id)
             model = await self.agent.right_model(settings, [], model)
             info = await self.agent.model(settings, model)
-            room = min(MOST, max(LEAST, round((info.get("context_length") or 8192) * 0.8)))  # Of about three characters a token, a quarter for the text and as much for the answer.
+            room = min(
+                MOST, max(LEAST, round((info.get("context_length") or 8192) * 0.8))
+            )  # Of about three characters a token, a quarter for the text and as much for the answer.
             ask = lambda messages, size: self._ask(settings, model, info, messages, size, chat_id)  # noqa: E731
             most = min(TALK, round((info.get("context_length") or 8192) * 2.2))
             await (self._scan if state["phase"] == "scan" else self._write)(chat_id, ask, room, most)
@@ -568,7 +774,15 @@ class Rewriter:
         except store.NotFound:
             pass
 
-    async def _ask(self, settings: dict[str, Any], model: str, info: dict[str, Any], messages: list[dict[str, Any]], size: int, chat_id: str) -> str:
+    async def _ask(
+        self,
+        settings: dict[str, Any],
+        model: str,
+        info: dict[str, Any],
+        messages: list[dict[str, Any]],
+        size: int,
+        chat_id: str,
+    ) -> str:
         told, shown = 0.0, ("reading", "")
 
         def tell(step: str, text: str = "") -> None:
@@ -577,13 +791,21 @@ class Rewriter:
             shown = (step, text)
             if time.monotonic() - told > 0.4:
                 told = time.monotonic()
-                self.agent.publish(chat_id, {"type": "rewriting", "step": step, "text": text, "texts": self.texts.get(chat_id, [])})
+                self.agent.publish(
+                    chat_id, {"type": "rewriting", "step": step, "text": text, "texts": self.texts.get(chat_id, [])}
+                )
 
         tell("reading")
         while self.agent.runs:  # A reply goes first, wherever it is written.
             await asyncio.sleep(0.5)
         quick = {"reasoning_effort": "none"} if info.get("can_skip_thinking") else {}
-        body = {"model": model, "temperature": 0.2, "max_tokens": size // 2 + (1500 if quick else 6000), **quick, "messages": messages}
+        body = {
+            "model": model,
+            "temperature": 0.2,
+            "max_tokens": size // 2 + (1500 if quick else 6000),
+            **quick,
+            "messages": messages,
+        }
         out, thought, finish = "", "", None
         async with asyncio.timeout(SECONDS):
             async for kind, value in self.agent.llm.stream(settings["lmstudio_url"], body, "Fork with edits"):
@@ -603,10 +825,15 @@ class Rewriter:
             raise Failed("The answer was longer than there was room for.")
         return out
 
-    async def _step(self, chat_id: str, change: dict[str, Any], rows: list[tuple] = ()) -> None:  # (state, new, note, n)
+    async def _step(
+        self, chat_id: str, change: dict[str, Any], rows: list[tuple] = ()
+    ) -> None:  # (state, new, note, n)
         def work(c):
             put(c, chat_id, {**get(c, chat_id), **change})
-            c.executemany("UPDATE rewrite_items SET state = ?, new = ?, note = ? WHERE n = ? AND chat_id = ?", [(*r, chat_id) for r in rows])
+            c.executemany(
+                "UPDATE rewrite_items SET state = ?, new = ?, note = ? WHERE n = ? AND chat_id = ?",
+                [(*r, chat_id) for r in rows],
+            )
 
         await self.db.run(work)
         await self.agent.publish_state(chat_id)
@@ -627,10 +854,24 @@ class Rewriter:
     @staticmethod
     def _asked(state: dict[str, Any], heard: int) -> tuple[str, str]:
         """What has to be known, and what of it is new since the last request."""
-        added = "What the user said since, which counts just as much:\n" + "\n".join(f"- {s}" for s in state.get("said", [])) if state.get("said") else ""
+        added = (
+            "What the user said since, which counts just as much:\n"
+            + "\n".join(f"- {s}" for s in state.get("said", []))
+            if state.get("said")
+            else ""
+        )
         new = "".join(f"The user says, and it counts from now on: {s}\n\n" for s in state.get("said", [])[heard:])
         words = "\n".join(f"- {a} becomes {b}" for a, b in state.get("words", []))
-        return "\n\n".join(t for t in (f"The instruction:\n{state['instruction']}", added, words and f"The words that the app replaces:\n{words}", f"The rules so far:\n{state['rules'] or 'None yet.'}") if t) + "\n\n", new
+        return "\n\n".join(
+            t
+            for t in (
+                f"The instruction:\n{state['instruction']}",
+                added,
+                words and f"The words that the app replaces:\n{words}",
+                f"The rules so far:\n{state['rules'] or 'None yet.'}",
+            )
+            if t
+        ) + "\n\n", new
 
     async def _scan(self, chat_id: str, ask, room: int, most: int) -> None:
         talk, pace, heard = Talk(ask, SCAN, most), Pace(), 0
@@ -657,11 +898,27 @@ class Rewriter:
                         found = {"touched": [r["n"] for r in batch], "words": [], "rules": []}
                 touched |= set(found["touched"])
                 rules, words = joined(rules, found["rules"], min(RULES, room)), _pairs(words + found["words"])
-            rest = sum(len(now(r)) for r in left[len(batch):])
-            await self._step(chat_id, {"rules": rules, "words": words, "done": len(rows) - len(left) + len(batch), "left": pace.left(sum(len(now(r)) for r in batch), rest)},
-                             [("touched" if r["n"] in touched else "same", r["new"], "", r["n"]) for r in batch])
+            rest = sum(len(now(r)) for r in left[len(batch) :])
+            await self._step(
+                chat_id,
+                {
+                    "rules": rules,
+                    "words": words,
+                    "done": len(rows) - len(left) + len(batch),
+                    "left": pace.left(sum(len(now(r)) for r in batch), rest),
+                },
+                [("touched" if r["n"] in touched else "same", r["new"], "", r["n"]) for r in batch],
+            )
         # A word that was only found at the end is in the first texts too.
-        await self._step(chat_id, {"phase": "ready", "left": 0}, [("words", r["new"], "", r["n"]) for r in rows if r["state"] == "same" and with_words(now(r), state.get("words", []))[1]])
+        await self._step(
+            chat_id,
+            {"phase": "ready", "left": 0},
+            [
+                ("words", r["new"], "", r["n"])
+                for r in rows
+                if r["state"] == "same" and with_words(now(r), state.get("words", []))[1]
+            ],
+        )
 
     async def _write(self, chat_id: str, ask, room: int, most: int) -> None:
         talk, pace, heard = Talk(ask, WRITE, most), Pace(), 0
@@ -675,19 +932,39 @@ class Rewriter:
             who = {r["n"]: r["who"] for r in batch}
             self._before(chat_id, batch)
             one = batch[0]
-            differently = f"\n\nBefore it was rewritten, text {one['n']} was:\n<before>\n{one['old'][:room]}\n</before>\nThe user wants this differently in text {one['n']}: {one['hint']}" if one["hint"] else ""
-            for texts in [{one["n"]: p} for p in pieces(now(one), room)] if len(batch) == 1 else [{r["n"]: now(r) for r in batch}]:
+            differently = (
+                f"\n\nBefore it was rewritten, text {one['n']} was:\n<before>\n{one['old'][:room]}\n</before>\nThe user wants this differently in text {one['n']}: {one['hint']}"
+                if one["hint"]
+                else ""
+            )
+            for texts in (
+                [{one["n"]: p} for p in pieces(now(one), room)]
+                if len(batch) == 1
+                else [{r["n"]: now(r) for r in batch}]
+            ):
                 known, new = self._asked({**state, "rules": rules}, heard)
                 heard = len(state.get("said", []))
-                shown = lambda some: "\n\n".join(f'<text n="{n}" who="{who[n]}">\n{t}\n</text>' for n, t in some.items()) + differently  # noqa: B023, E731
+                shown = lambda some: (
+                    "\n\n".join(f'<text n="{n}" who="{who[n]}">\n{t}\n</text>' for n, t in some.items()) + differently
+                )  # noqa: B023, E731
                 try:
-                    made, more, wrong = edited(await talk.say(known + shown(texts), new + shown(texts), sum(map(len, texts.values())) + 2000), texts)
+                    made, more, wrong = edited(
+                        await talk.say(known + shown(texts), new + shown(texts), sum(map(len, texts.values())) + 2000),
+                        texts,
+                    )
                 except Failed as error:
                     made, more, wrong, talk.messages = dict(texts), [], dict.fromkeys(texts, str(error)), []
                 for n, why in wrong.items():  # Those once more, one by one and as a whole.
                     please = f'{why} Give the whole new text {n} as <text n="{n}">…</text>, or <same/> if nothing has to change in it.'
                     try:
-                        again, others, still = edited(await talk.say(known + shown({n: texts[n]}) + f"\n\n{please}", f"In text {n}: {please}", len(texts[n]) + 2000), {n: texts[n]})
+                        again, others, still = edited(
+                            await talk.say(
+                                known + shown({n: texts[n]}) + f"\n\n{please}",
+                                f"In text {n}: {please}",
+                                len(texts[n]) + 2000,
+                            ),
+                            {n: texts[n]},
+                        )
                         more += others
                     except Failed as error:
                         again, still, talk.messages = {n: texts[n]}, {n: str(error)}, []
@@ -702,7 +979,15 @@ class Rewriter:
                 new, note = whole[r["n"]], notes.get(r["n"], "")
                 how = "failed" if note and new == now(r) else "changed" if new != r["old"] else "same"
                 done.append((how, new, " ".join(n for n in (note, lost(r["old"], new)) if n), r["n"]))
-            await self._step(chat_id, {"rules": rules, "done": state["done"] + len(batch), "left": pace.left(sum(len(now(r)) for r in batch), sum(len(now(r)) for r in left[len(batch):]))}, done)
+            await self._step(
+                chat_id,
+                {
+                    "rules": rules,
+                    "done": state["done"] + len(batch),
+                    "left": pace.left(sum(len(now(r)) for r in batch), sum(len(now(r)) for r in left[len(batch) :])),
+                },
+                done,
+            )
         await self._step(chat_id, {"phase": "review", "left": 0})
 
     async def close(self) -> None:

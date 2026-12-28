@@ -15,9 +15,15 @@ from .test_browser_look import settings
 from .test_plugins import chance, forge, start, until  # noqa: F401
 
 MANIFEST = {
-    "name": "Counter", "prompt": "Write drafts in a code block.",
-    "ui": {"script": "ui.js", "style": "ui.css", "components": ["Draft"], "prompt": "Draft(name: string, text: string)",
-           "actions": [{"id": "count", "label": "Count"}]},
+    "name": "Counter",
+    "prompt": "Write drafts in a code block.",
+    "ui": {
+        "script": "ui.js",
+        "style": "ui.css",
+        "components": ["Draft"],
+        "prompt": "Draft(name: string, text: string)",
+        "actions": [{"id": "count", "label": "Count"}],
+    },
     "settings": [{"key": "limit", "label": "Limit", "type": "number", "default": 5}],
 }
 SCRIPT = """export default ({ h, z, define, useBlock, useSaved }) => [define({
@@ -50,7 +56,11 @@ def visual(page, client, code: str, ask: str = "hello"):
     say(page, ask)
     expect(page.locator("article")).to_have_count(before + 2)
     finished(page, "You said")
-    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": f"```openui-lang\n{code}\n```"}})
+    client.call(
+        "PATCH",
+        f"/api/messages/{last(page).get_attribute('data-message-id')}",
+        {"texts": {"0": f"```openui-lang\n{code}\n```"}},
+    )
 
 
 def test_a_plugin_adds_a_component(page, client, tmp_path, requests):
@@ -63,7 +73,10 @@ def test_a_plugin_adds_a_component(page, client, tmp_path, requests):
         assert client.http.get(f"/api/plugins/counter/ui/{name}").status_code == 404
     fresh(page)
     visual(page, client, 'root = Card([d])\nd = Draft("One", "a b c")')
-    assert "Draft(name" in str(requests[-1]["messages"]) and "code block." not in requests[-1]["messages"][0]["content"][-60:]
+    assert (
+        "Draft(name" in str(requests[-1]["messages"])
+        and "code block." not in requests[-1]["messages"][0]["content"][-60:]
+    )
     draft = page.locator(".draft")
     expect(draft).to_have_css("color", "rgb(1, 2, 3)")
     draft.get_by_role("textbox").fill("a b c d")
@@ -98,16 +111,16 @@ def test_a_broken_component_is_explained(page, client, tmp_path):
 
 
 FOX = 'root = Card([p])\np = ImagePrompt("Portrait", "1girl, solo, blonde hair, (blue eyes:1.2), red coat, night city, rain, <lora:ink:0.8>", "blurry, text", ["Black hair", "Golden hour", "Seen from behind"])'
-SUNSETS = '''root = Card([set])
+SUNSETS = """root = Card([set])
 set = PromptSet([a, b, c, d])
 a = ImagePrompt("Sea", "A vast calm sea at sunset, the sky burning orange and violet. Long exposure, soft waves.", "people", ["Add a boat"])
 b = ImagePrompt("Desert", "Dunes under a deep red sun, long shadows, a single line of footprints.", null, ["Add a caravan"])
 c = ImagePrompt("City", "A skyline in silhouette against a golden sky, windows starting to glow.", null, ["Wet streets"])
-d = ImagePrompt("Mountains", "Snow peaks catching the last pink light, mist in the valley below.", null, ["Add an eagle"])'''
-MIXER = '''root = Card([m])
+d = ImagePrompt("Mountains", "Snow peaks catching the last pink light, mist in the valley below.", null, ["Add an eagle"])"""
+MIXER = """root = Card([m])
 m = PromptMixer("Portrait mixer", "portrait of a woman with {hair} hair, {light}, film grain", [h, l], "blurry")
 h = PromptOption("hair", ["black", "red", "silver"])
-l = PromptOption("light", ["golden hour", "neon signs", "candle light"])'''
+l = PromptOption("light", ["golden hour", "neon signs", "candle light"])"""
 
 
 @pytest.fixture
@@ -136,8 +149,15 @@ def test_prompt_cards(page, client, forge_on, requests):
     finished(page, "Black hair; snow, not rain")
     said = path_of(client.state(client.call("GET", "/api/chats")[0]["id"]))[-2]["parts"]
     assert "(red coat:1.1)" in str(said) and "solo" not in str(said)
-    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0":
-        '```openui-lang\nroot = Card([p])\np = ImagePrompt("Portrait", "1girl, black hair, (blue eyes:1.2), (red coat:1.1), night city, snow, <lora:ink:0.8>", "blurry, text", ["Closer"])\n```'}})
+    client.call(
+        "PATCH",
+        f"/api/messages/{last(page).get_attribute('data-message-id')}",
+        {
+            "texts": {
+                "0": '```openui-lang\nroot = Card([p])\np = ImagePrompt("Portrait", "1girl, black hair, (blue eyes:1.2), (red coat:1.1), night city, snow, <lora:ink:0.8>", "blurry, text", ["Closer"])\n```'
+            }
+        },
+    )
     new = page.get_by_role("region", name="Portrait").last
     expect(new.locator(".forge-text ins")).to_have_text(["black", "snow"])
     expect(new.locator("del")).to_have_text(["blonde", "rain"])
@@ -158,13 +178,20 @@ def test_prompt_set_and_mixer(page, client, forge_on):
     mixer = page.get_by_role("region", name="Portrait mixer")
     mixer.get_by_role("radio", name="silver").click()
     mixer.get_by_role("radio", name="neon signs").click()
-    expect(mixer.locator(".forge-text").first).to_have_text("portrait of a woman with silver hair, neon signs, film grain")
+    expect(mixer.locator(".forge-text").first).to_have_text(
+        "portrait of a woman with silver hair, neon signs, film grain"
+    )
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "forge-mixer.png")
     marks = mixer.locator(".forge-text").first.locator("mark")
     expect(marks).to_have_text(["silver", "neon signs"])
     colour = lambda of: of.evaluate("e => getComputedStyle(e).backgroundColor")  # noqa: E731
-    assert colour(marks.nth(0)) == colour(mixer.locator(".forge-option mark").nth(0)) == colour(mixer.get_by_role("radio", name="silver")) != colour(marks.nth(1))
+    assert (
+        colour(marks.nth(0))
+        == colour(mixer.locator(".forge-option mark").nth(0))
+        == colour(mixer.get_by_role("radio", name="silver"))
+        != colour(marks.nth(1))
+    )
     page.set_viewport_size({"width": 390, "height": 800})
     page.wait_for_timeout(400)
     page.screenshot(path=SHOTS / "forge-390.png")
@@ -187,7 +214,10 @@ def test_a_mixer_on_a_phone(page, client, forge_on):
     mixer = page.get_by_role("region", name="Cool red car")
     mixer.get_by_role("radio", name="mountain road at dusk, fog").click()
     marks = mixer.locator(".forge-text").first.locator("mark")
-    assert "".join(marks.all_text_contents()) == "sports carcandy-apple redstock sleekblack alloymountain road at dusk, fogneon signs reflectinglow front three-quarter view"
+    assert (
+        "".join(marks.all_text_contents())
+        == "sports carcandy-apple redstock sleekblack alloymountain road at dusk, fogneon signs reflectinglow front three-quarter view"
+    )
     row = mixer.get_by_role("radiogroup", name="camera_angle")
     expect(row.locator("mark")).to_have_text("camera angle")
     name, choice = row.locator("mark"), row.get_by_role("radio").first
@@ -201,15 +231,25 @@ def test_a_mixer_on_a_phone(page, client, forge_on):
     mixer.screenshot(path=SHOTS / "forge-mixer-dark.png")
     page.set_viewport_size({"width": 390, "height": 844})
     page.wait_for_timeout(400)
-    assert name.bounding_box()["y"] + name.bounding_box()["height"] < choice.bounding_box()["y"] and page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert name.bounding_box()["y"] + name.bounding_box()["height"] < choice.bounding_box()["y"] and page.evaluate(
+        "document.documentElement.scrollWidth <= innerWidth"
+    )
     mixer.screenshot(path=SHOTS / "forge-mixer-390.png")
     # The head stays in view while the choices scroll by.
     mixer.locator(".forge-text").first.scroll_into_view_if_needed()
     page.wait_for_timeout(300)
-    for part in (mixer.get_by_role("heading"), mixer.get_by_role("button", name="Surprise me"), mixer.get_by_role("button", name="Copy the prompt")):
+    for part in (
+        mixer.get_by_role("heading"),
+        mixer.get_by_role("button", name="Surprise me"),
+        mixer.get_by_role("button", name="Copy the prompt"),
+    ):
         expect(part).to_be_in_viewport(ratio=1)
-    top = page.locator(".chat-scroll, .messages").first.evaluate("e => { while (e && !/auto|scroll/.test(getComputedStyle(e).overflowY)) e = e.parentElement; return e.getBoundingClientRect().top; }")
-    assert mixer.bounding_box()["y"] < top - 50 and abs(mixer.locator("header").bounding_box()["y"] - top) < 2  # It really was scrolled, with nothing left free above.
+    top = page.locator(".chat-scroll, .messages").first.evaluate(
+        "e => { while (e && !/auto|scroll/.test(getComputedStyle(e).overflowY)) e = e.parentElement; return e.getBoundingClientRect().top; }"
+    )
+    assert (
+        mixer.bounding_box()["y"] < top - 50 and abs(mixer.locator("header").bounding_box()["y"] - top) < 2
+    )  # It really was scrolled, with nothing left free above.
     page.screenshot(path=SHOTS / "forge-mixer-scrolled.png")
     before = mixer.locator(".forge-text").first.text_content()
     for _ in range(6):  # By chance it can be the same again.
@@ -229,7 +269,11 @@ def lines(name):
 
 
 def test_titles_of_code_stay_at_the_very_top(page, client, forge_on):
-    visual(page, client, f'root = Card([g])\ng = Grid([[a], [b]], 2)\na = CodeBlock("python", "{lines("a")}")\nb = CodeBlock("javascript", "{lines("b")}")')
+    visual(
+        page,
+        client,
+        f'root = Card([g])\ng = Grid([[a], [b]], 2)\na = CodeBlock("python", "{lines("a")}")\nb = CodeBlock("javascript", "{lines("b")}")',
+    )
     titles = page.locator(".openui-block .code-title")
     expect(titles).to_have_count(2)
     top = titles.first.evaluate(SCROLLED, 600)
@@ -248,8 +292,13 @@ def test_titles_of_code_stay_at_the_very_top(page, client, forge_on):
 
 
 def test_tabs_stay_in_view(page, client, forge_on):
-    visual(page, client, f'root = Card([t])\nt = Tabs([TabItem("py", "Python", [x]), TabItem("js", "JavaScript", [y]), TabItem("mix", "Mixer", [m])])\n'
-        f'x = CodeBlock("python", "{lines("a")}")\ny = CodeBlock("javascript", "{lines("b")}")\n' + CAR.split("\n", 1)[1])
+    visual(
+        page,
+        client,
+        f'root = Card([t])\nt = Tabs([TabItem("py", "Python", [x]), TabItem("js", "JavaScript", [y]), TabItem("mix", "Mixer", [m])])\n'
+        f'x = CodeBlock("python", "{lines("a")}")\ny = CodeBlock("javascript", "{lines("b")}")\n'
+        + CAR.split("\n", 1)[1],
+    )
     block = page.locator(".openui-block").first
     bar, tab = block.locator(".openui-tabs-list-container"), lambda name: block.get_by_role("tab", name=name)
     title = block.locator(".code-title:visible")
@@ -285,9 +334,16 @@ def test_tabs_stay_in_view(page, client, forge_on):
     head = panel.locator(".code-title:visible")
     head.evaluate(SCROLLED, 700)
     page.wait_for_timeout(400)
-    tools, bars, heads = (panel.locator(of).first.bounding_box() for of in (".block-tools", ".openui-tabs-list-container", ".code-title:visible"))
+    tools, bars, heads = (
+        panel.locator(of).first.bounding_box()
+        for of in (".block-tools", ".openui-tabs-list-container", ".code-title:visible")
+    )
     page.screenshot(path=SHOTS / "tabs-panel.png")
-    assert abs(tools["y"] + tools["height"] - bars["y"]) < 1 and abs(bars["y"] + bars["height"] - heads["y"]) < 2, (tools, bars, heads)
+    assert abs(tools["y"] + tools["height"] - bars["y"]) < 1 and abs(bars["y"] + bars["height"] - heads["y"]) < 2, (
+        tools,
+        bars,
+        heads,
+    )
 
 
 def test_several_prompts_share_their_settings(page, client, forge_on):
@@ -295,7 +351,10 @@ def test_several_prompts_share_their_settings(page, client, forge_on):
     fresh(page)
     page.set_viewport_size({"width": 1500, "height": 1000})
     visual(page, client, SUNSETS)
-    bar, card = page.get_by_role("region", name="For all prompts"), lambda name: page.get_by_role("region", name=name, exact=True)
+    bar, card = (
+        page.get_by_role("region", name="For all prompts"),
+        lambda name: page.get_by_role("region", name=name, exact=True),
+    )
     expect(bar).to_contain_text("4 prompts")
     # The cards are small, and what the bar says holds for each.
     expect(page.locator(".forge-grid .forge-fields")).to_have_count(0)
@@ -316,10 +375,17 @@ def test_several_prompts_share_their_settings(page, client, forge_on):
     page.reload()
     expect(bar.get_by_role("button", name="Generate 3 of 4")).to_be_visible()
     asked = []
-    page.on("request", lambda r: asked.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/plugin") else None)
+    page.on(
+        "request",
+        lambda r: asked.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/plugin") else None,
+    )
     bar.get_by_role("button", name="Generate 3 of 4").click()
     expect(bar.get_by_role("button", name="Generate 3 of 4")).to_be_enabled(timeout=20_000)
-    assert [(a["title"], a["data"]["preset"], a["data"]["seed"], a["data"].get("count")) for a in asked] == [("Sea", "b", 5, None), ("City", "b", 77, 2), ("Mountains", "b", 77, 2)]
+    assert [(a["title"], a["data"]["preset"], a["data"]["seed"], a["data"].get("count")) for a in asked] == [
+        ("Sea", "b", 5, None),
+        ("City", "b", 77, 2),
+        ("Mountains", "b", 77, 2),
+    ]
     assert len({a["data"]["press"]["id"] for a in asked}) == 1 and asked[0]["data"]["press"]["of"] == 3
     bar.get_by_role("button", name="Same for all").click()
     expect(bar.get_by_role("button", name="Same for all")).to_have_count(0)
@@ -332,7 +398,14 @@ def test_several_prompts_share_their_settings(page, client, forge_on):
 
 def test_the_mixer_sends_what_was_picked(page, client, forge_on):
     """The model named the places differently from the options. It stays picked after a reload, and Forge gets it."""
-    visual(page, client, MIXER.replace("{hair}", "{Hair_Colour}").replace('PromptOption("hair"', 'PromptOption("Hair colour"').replace(", {light}", ""), "mix")
+    visual(
+        page,
+        client,
+        MIXER.replace("{hair}", "{Hair_Colour}")
+        .replace('PromptOption("hair"', 'PromptOption("Hair colour"')
+        .replace(", {light}", ""),
+        "mix",
+    )
     mixer = page.get_by_role("region", name="Portrait mixer")
     mixer.get_by_role("radio", name="silver").click()
     mixer.get_by_role("radio", name="candle light").click()
@@ -350,14 +423,38 @@ def test_what_forge_would_be_sent():
     from plugins.forge.plugin import request_body
     from server.plugins import Block, Job
 
-    settings = {"prefix": "best", "negative": "text", "width": 64, "height": 64, "steps": 1, "cfg": 1, "sampler": "", "scheduler": ""}
+    settings = {
+        "prefix": "best",
+        "negative": "text",
+        "width": 64,
+        "height": 64,
+        "steps": 1,
+        "cfg": 1,
+        "sampler": "",
+        "scheduler": "",
+    }
     body = request_body(Job("generate", Block("Sea", "a sea"), [], settings, {"negative": "people"}))
     assert (body["prompt"], body["negative_prompt"]) == ("best, a sea", "people, text")
-    assert request_body(Job("generate", Block("Sea", "a sea"), [], settings, {"negative": 5}))["negative_prompt"] == "text"
+    assert (
+        request_body(Job("generate", Block("Sea", "a sea"), [], settings, {"negative": 5}))["negative_prompt"] == "text"
+    )
 
 
 PRESETS = [
-    {"id": "a", "name": "Anima: Realistic", "checkpoint": "anima-x", "modules": ["qwen_vae.safetensors"], "positive": "masterpiece, {prompt}", "negative": "lowres", "width": 960, "height": 1680, "steps": 30, "cfg": 3, "shift": 3, "hires": True},
+    {
+        "id": "a",
+        "name": "Anima: Realistic",
+        "checkpoint": "anima-x",
+        "modules": ["qwen_vae.safetensors"],
+        "positive": "masterpiece, {prompt}",
+        "negative": "lowres",
+        "width": 960,
+        "height": 1680,
+        "steps": 30,
+        "cfg": 3,
+        "shift": 3,
+        "hires": True,
+    },
     {"id": "b", "name": "Illustrious: Calicome", "width": 832, "height": 1216},
 ]
 BLOCK = r"""Here it is.
@@ -413,7 +510,10 @@ def test_presets_in_the_settings(page, client, forge_on, tmp_path):
     from PIL.PngImagePlugin import PngInfo
 
     info = PngInfo()
-    info.add_text("parameters", "a cat\nNegative prompt: lowres, text,\nblurry\nSteps: 32, Sampler: ER SDE, Schedule type: Simple, CFG scale: 4, Shift: 3.0, Seed: 5, Size: 896x1152, Model: anima-y, Module 1: qwen_vae")
+    info.add_text(
+        "parameters",
+        "a cat\nNegative prompt: lowres, text,\nblurry\nSteps: 32, Sampler: ER SDE, Schedule type: Simple, CFG scale: 4, Shift: 3.0, Seed: 5, Size: 896x1152, Model: anima-y, Module 1: qwen_vae",
+    )
     Image.new("RGB", (8, 8)).save(tmp_path / "made.png", pnginfo=info)
     page.set_viewport_size({"width": 1300, "height": 1000})
     settings(page, "Forge image generator")
@@ -429,8 +529,13 @@ def test_presets_in_the_settings(page, client, forge_on, tmp_path):
     entry.get_by_label("Type of model").select_option("Anima")
     expect(entry.get_by_label("Frames")).to_have_count(0)
     expect(entry.get_by_label("Steps", exact=True)).to_have_attribute("placeholder", "32")
-    expect(entry.get_by_role("spinbutton", name="Shift").or_(entry.get_by_role("textbox", name="Shift")).first).to_have_attribute("placeholder", "3")
-    for field, name in (("Checkpoint", "anima-x"), ("Add to VAE and text encoder", "qwen_vae")):  # Forge is off, so they are typed.
+    expect(
+        entry.get_by_role("spinbutton", name="Shift").or_(entry.get_by_role("textbox", name="Shift")).first
+    ).to_have_attribute("placeholder", "3")
+    for field, name in (
+        ("Checkpoint", "anima-x"),
+        ("Add to VAE and text encoder", "qwen_vae"),
+    ):  # Forge is off, so they are typed.
         entry.get_by_role("button", name=re.compile(f"^{field}:")).click()
         entry.get_by_role("combobox", name=f"Search {field}").fill(name)
         expect(entry.get_by_role("option", name=f"Use “{name}”")).to_be_visible()
@@ -442,7 +547,11 @@ def test_presets_in_the_settings(page, client, forge_on, tmp_path):
     page.wait_for_timeout(400)
     page.screenshot(path=SHOTS / "forge-preset.png")
     # A size pasted into one half fills both, each within its range.
-    paste = lambda field, text: (page.evaluate("t => navigator.clipboard.writeText(t)", text), field.click(), page.keyboard.press("Control+v"))  # noqa: E731
+    paste = lambda field, text: (
+        page.evaluate("t => navigator.clipboard.writeText(t)", text),
+        field.click(),
+        page.keyboard.press("Control+v"),
+    )  # noqa: E731
     paste(entry.get_by_label("Resize width to"), "1440 × 99999")
     expect(entry.get_by_label("Resize width to")).to_have_value("1440")
     expect(entry.get_by_label("Resize height to")).to_have_value("8192")
@@ -468,8 +577,21 @@ def test_presets_in_the_settings(page, client, forge_on, tmp_path):
     page.wait_for_timeout(400)
     got = client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"]
     assert [p["name"] for p in got] == ["made", "Anima: Realistic", "made 2"]
-    assert {k: v for k, v in got[1].items() if k != "id"} == {"name": "Anima: Realistic", "kind": "Anima", "checkpoint": "anima-x", "modules": ["qwen_vae"], "width": 960, "hires": True, "hires_scale": 1.5}
-    assert (got[0]["shift"], got[0]["sampler"], got[0]["modules"], got[0]["height"]) == (3, "ER SDE", ["qwen_vae"], 1152)
+    assert {k: v for k, v in got[1].items() if k != "id"} == {
+        "name": "Anima: Realistic",
+        "kind": "Anima",
+        "checkpoint": "anima-x",
+        "modules": ["qwen_vae"],
+        "width": 960,
+        "hires": True,
+        "hires_scale": 1.5,
+    }
+    assert (got[0]["shift"], got[0]["sampler"], got[0]["modules"], got[0]["height"]) == (
+        3,
+        "ER SDE",
+        ["qwen_vae"],
+        1152,
+    )
     page.screenshot(path=SHOTS / "forge-presets.png")
 
 
@@ -480,7 +602,11 @@ def test_changes_since_the_last_version(page, client, forge_on):
     for i, text in enumerate((old, new)):
         say(page, f"hello {i}")
         finished(page, f"You said: hello {i}")
-        client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": f"```forgeui\n<title>Girl</title>\n<positive>\n{text}\n</positive>\n```"}})
+        client.call(
+            "PATCH",
+            f"/api/messages/{last(page).get_attribute('data-message-id')}",
+            {"texts": {"0": f"```forgeui\n<title>Girl</title>\n<positive>\n{text}\n</positive>\n```"}},
+        )
         card = page.get_by_role("region", name="Girl", exact=True).last
         expect(card.locator(".forge-text")).to_contain_text("calm face")
         if not i:  # An edit that is taken back leaves nothing, which the next card must not trip over.
@@ -501,25 +627,38 @@ def test_changes_since_the_last_version(page, client, forge_on):
 
 def test_versions_by_id(page, client, forge_on):
     fresh(page)
-    sun, sofa = "a woman standing in sunlight, long hair, soft smile, linen dress", "a woman relaxing on a sofa, long hair, soft smile, linen dress"
+    sun, sofa = (
+        "a woman standing in sunlight, long hair, soft smile, linen dress",
+        "a woman relaxing on a sofa, long hair, soft smile, linen dress",
+    )
     night = "a woman standing under street lamps at night, short hair, calm face"
     for i, (id, text) in enumerate((("girl-sunlight", sun), ("girl-sofa", sofa), ("Girl_Sunlight", night))):
         say(page, f"hello {i}")
         finished(page, f"You said: hello {i}")
-        client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": f"```forgeui\n<id>{id}</id>\n<title>Woman</title>\n<positive>\n{text}\n</positive>\n```"}})
+        client.call(
+            "PATCH",
+            f"/api/messages/{last(page).get_attribute('data-message-id')}",
+            {"texts": {"0": f"```forgeui\n<id>{id}</id>\n<title>Woman</title>\n<positive>\n{text}\n</positive>\n```"}},
+        )
         card = page.get_by_role("region", name="Woman", exact=True).nth(i)
         expect(card.locator(".forge-text")).to_contain_text(text[:20])
     expect(card.locator("h4 small")).to_have_text("girl-sunlight")
     expect(card.locator(".forge-gone")).to_contain_text("sunlight")  # The first one, not the one just before it.
     expect(card.locator(".forge-gone")).not_to_contain_text("sofa")
-    expect(page.get_by_role("region", name="Woman", exact=True).nth(1).locator("ins")).to_have_count(0)  # Alike, but another prompt.
+    expect(page.get_by_role("region", name="Woman", exact=True).nth(1).locator("ins")).to_have_count(
+        0
+    )  # Alike, but another prompt.
 
 
-CALL = 'call plugin_forge__generate_image {"title": "Night walk", "positive": "1girl, red coat, bun", "same_seed": true}'
+CALL = (
+    'call plugin_forge__generate_image {"title": "Night walk", "positive": "1girl, red coat, bun", "same_seed": true}'
+)
 
 
 def test_the_model_makes_an_image(page, client, forge_on, forge):
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
+    )
     fresh(page)
     say(page, CALL)
     ask = page.get_by_role("region", name="Allow generate_image?")
@@ -548,9 +687,13 @@ def test_the_model_makes_an_image(page, client, forge_on, forge):
 
 
 def test_a_size_the_model_chose(page, client, forge_on, forge):
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
+    )
     fresh(page)
-    block = lambda size: f"show me\n```forgeui\n<id>pier</id>\n<title>Pier</title>\n<size>{size}</size>\n<positive>\na pier\n</positive>\n```"  # noqa: E731
+    block = lambda size: (
+        f"show me\n```forgeui\n<id>pier</id>\n<title>Pier</title>\n<size>{size}</size>\n<positive>\na pier\n</positive>\n```"
+    )  # noqa: E731
     say(page, block("1280x720"))
     card = page.get_by_role("region", name="Pier", exact=True).last
     size = card.get_by_label("Size for Pier", exact=True)
@@ -567,9 +710,20 @@ def test_a_size_the_model_chose(page, client, forge_on, forge):
 
 
 def test_a_quality_the_model_chose(page, client, forge_on, forge):
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": [{"id": "x", "name": "X", "kind": "SDXL", "width": 832, "height": 1216}, EDITS[1]]}})
+    client.call(
+        "PATCH",
+        "/api/plugins/forge",
+        {
+            "settings": {
+                "url": f"http://127.0.0.1:{forge.port}",
+                "presets": [{"id": "x", "name": "X", "kind": "SDXL", "width": 832, "height": 1216}, EDITS[1]],
+            }
+        },
+    )
     fresh(page)
-    block = lambda name, more="": f"show me\n```forgeui\n<id>{name.lower()}</id>\n<title>{name}</title>\n<preset>X</preset>{more}\n<positive>\na pier\n</positive>\n```"  # noqa: E731
+    block = lambda name, more="": (
+        f"show me\n```forgeui\n<id>{name.lower()}</id>\n<title>{name}</title>\n<preset>X</preset>{more}\n<positive>\na pier\n</positive>\n```"
+    )  # noqa: E731
     say(page, block("Usual"))
     expect(page.get_by_label("Quality for Usual").locator("option:checked")).to_have_text("Recommended, 832 × 1216")
     say(page, block("Pier", "\n<size>16:9</size>\n<quality>High</quality>"))
@@ -582,7 +736,10 @@ def test_a_quality_the_model_chose(page, client, forge_on, forge):
     card.get_by_label("Quality for Pier").select_option("Recommended")
     expect(card.get_by_label("Quality for Pier").locator("option:checked")).to_have_text("Recommended, 1344 × 768")
     # An edit in another shape.
-    say(page, "show me\n```forgeedit\n<title>Wide</title>\n<picture>#forge:pier-1</picture>\n<size>1:1</size>\n<quality>High</quality>\n<edit>\nMake it blue.\n</edit>\n```")
+    say(
+        page,
+        "show me\n```forgeedit\n<title>Wide</title>\n<picture>#forge:pier-1</picture>\n<size>1:1</size>\n<quality>High</quality>\n<edit>\nMake it blue.\n</edit>\n```",
+    )
     card = page.get_by_role("region", name="Wide", exact=True).last
     expect(card.get_by_label("Size for Wide").locator("option:checked")).to_have_text("As the model chose, 1024 × 1024")
     expect(card.get_by_label("Quality for Wide").locator("option:checked")).to_have_text("High, 1280 × 1280")
@@ -596,13 +753,17 @@ def test_a_quality_the_model_chose(page, client, forge_on, forge):
 
 
 def test_write_while_the_picture_is_made(page, client, forge_on, forge):
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
+    )
     page.set_viewport_size({"width": 1400, "height": 1000})
     fresh(page)
     say(page, "hello")
     finished(page, "You said")
     message = last(page).get_attribute("data-message-id")
-    client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": BLOCK.replace("night city", "night city, very slow")}})
+    client.call(
+        "PATCH", f"/api/messages/{message}", {"texts": {"0": BLOCK.replace("night city", "night city, very slow")}}
+    )
     card = page.get_by_role("region", name="Night walk", exact=True)
     card.get_by_label("Batches for Night walk").fill("2")
     card.get_by_label("Batch size for Night walk").fill("20")
@@ -683,7 +844,9 @@ def test_write_while_the_picture_is_made(page, client, forge_on, forge):
 
 
 def test_detectors_of_a_preset(page, client, forge_on, forge):
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
+    )
     page.set_viewport_size({"width": 1400, "height": 1000})
     page.reload()
     settings(page, "Forge image generator")
@@ -710,14 +873,21 @@ def test_detectors_of_a_preset(page, client, forge_on, forge):
     page.wait_for_timeout(400)
     page.screenshot(path=SHOTS / "forge-detectors.png")
     got = client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"][1]
-    assert len(got["detectors"]) == 8 and {k: v for k, v in got["detectors"][0].items() if k != "id"} == {"model": "face_yolov8n.pt", "confidence": 0.45}
+    assert len(got["detectors"]) == 8 and {k: v for k, v in got["detectors"][0].items() if k != "id"} == {
+        "model": "face_yolov8n.pt",
+        "confidence": 0.45,
+    }
     # Down by a button, and back up by dragging.
-    faces = lambda: [d["model"][:4] for d in client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"][1]["detectors"]]  # noqa: E731
+    faces = lambda: [
+        d["model"][:4] for d in client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"][1]["detectors"]
+    ]  # noqa: E731
     box.get_by_role("button", name="Move Detector 1 down").click()
     page.wait_for_timeout(300)
     assert faces()[:3] == ["hand", "face", "hand"]
     expect(box.get_by_role("button", name="Move Detector 8 down")).to_be_disabled()
-    box.get_by_title("Drag to move Detector 2").drag_to(box.get_by_role("region", name="Detector 1"), target_position={"x": 200, "y": 15})
+    box.get_by_title("Drag to move Detector 2").drag_to(
+        box.get_by_role("region", name="Detector 1"), target_position={"x": 200, "y": 15}
+    )
     page.wait_for_timeout(300)
     assert faces()[:3] == ["face", "hand", "hand"]
     box.get_by_role("switch", name="ADetailer").scroll_into_view_if_needed()
@@ -735,29 +905,73 @@ def test_presets_and_tags_make_the_request():
     from plugins.forge import plugin as forge
 
     def body(text, **data):
-        return forge.request_body(Job("generate", Block("", text), [], plugin.values({"presets": PRESETS, "negative": "general"}), data))
+        return forge.request_body(
+            Job("generate", Block("", text), [], plugin.values({"presets": PRESETS, "negative": "general"}), data)
+        )
 
     one = body('<positive>a cat</positive><negative type="prepend">x</negative>')
-    assert (one["prompt"], one["negative_prompt"], one["distilled_cfg_scale"], forge.size_of(one)) == ("masterpiece, a cat", "x, lowres", 3, "1920 × 3392")
-    assert one["override_settings"] == {"sd_model_checkpoint": "anima-x", "forge_additional_modules": ["qwen_vae.safetensors"], "klein_do_reference": False, "anima_do_reference": False} and one["hr_additional_modules"] == ["Use same choices"]
+    assert (one["prompt"], one["negative_prompt"], one["distilled_cfg_scale"], forge.size_of(one)) == (
+        "masterpiece, a cat",
+        "x, lowres",
+        3,
+        "1920 × 3392",
+    )
+    assert one["override_settings"] == {
+        "sd_model_checkpoint": "anima-x",
+        "forge_additional_modules": ["qwen_vae.safetensors"],
+        "klein_do_reference": False,
+        "anima_do_reference": False,
+    } and one["hr_additional_modules"] == ["Use same choices"]
     assert body("<positive>a</positive><negative>x</negative>")["negative_prompt"] == "lowres, x"
     assert body('<positive>a</positive><negative type="set">x</negative>')["negative_prompt"] == "x"
     assert body('<positive>a</positive><negative type="set"></negative>')["negative_prompt"] == "lowres"
     two = body("a dog", preset="b")
-    assert (two["prompt"], two["width"], two["negative_prompt"], len(two["override_settings"])) == ("a dog", 832, "general", 2)
+    assert (two["prompt"], two["width"], two["negative_prompt"], len(two["override_settings"])) == (
+        "a dog",
+        832,
+        "general",
+        2,
+    )
     assert body("a dog", preset="")["width"] == 1024
+
     # Each type of model has its own usual values, and its own fields.
     def of(**preset):
-        return forge.request_body(Job("generate", Block("", "x"), [], plugin.values({"presets": [{"id": "a", "name": "A", **preset}]}), {}))
+        return forge.request_body(
+            Job("generate", Block("", "x"), [], plugin.values({"presets": [{"id": "a", "name": "A", **preset}]}), {})
+        )
 
-    flux, xl, wan = of(kind="Flux.1", clip_skip=2), of(kind="SDXL", steps=30, frames=81), of(kind="Wan 2.2", frames=80, refiner="low", hires=False)
-    assert (flux["cfg_scale"], flux["steps"], flux["sampler_name"], flux["distilled_cfg_scale"], len(flux["override_settings"])) == (1, 20, "Euler", 3, 2)
+    flux, xl, wan = (
+        of(kind="Flux.1", clip_skip=2),
+        of(kind="SDXL", steps=30, frames=81),
+        of(kind="Wan 2.2", frames=80, refiner="low", hires=False),
+    )
+    assert (
+        flux["cfg_scale"],
+        flux["steps"],
+        flux["sampler_name"],
+        flux["distilled_cfg_scale"],
+        len(flux["override_settings"]),
+    ) == (1, 20, "Euler", 3, 2)
     assert (xl["cfg_scale"], xl["steps"], "distilled_cfg_scale" in xl, "batch_size" in xl) == (4.5, 30, False, False)
-    assert (wan["batch_size"], wan["refiner_checkpoint"], wan["refiner_switch_at"], wan["distilled_cfg_scale"]) == (77, "low", 0.875, 5)
-    assert of(kind="SD 1.5", clip_skip=2, low_bits="float8-e5m2")["override_settings"] == {"CLIP_stop_at_last_layers": 2, "forge_unet_storage_dtype": "float8-e5m2", "klein_do_reference": False, "anima_do_reference": False}
-    assert forge.PRESETS["usual"]["kind"].keys() == set(next(f for f in forge.PRESETS["fields"] if f["key"] == "kind")["options"])
+    assert (wan["batch_size"], wan["refiner_checkpoint"], wan["refiner_switch_at"], wan["distilled_cfg_scale"]) == (
+        77,
+        "low",
+        0.875,
+        5,
+    )
+    assert of(kind="SD 1.5", clip_skip=2, low_bits="float8-e5m2")["override_settings"] == {
+        "CLIP_stop_at_last_layers": 2,
+        "forge_unet_storage_dtype": "float8-e5m2",
+        "klein_do_reference": False,
+        "anima_do_reference": False,
+    }
+    assert forge.PRESETS["usual"]["kind"].keys() == set(
+        next(f for f in forge.PRESETS["fields"] if f["key"] == "kind")["options"]
+    )
     # What does not fit is left out, and costs nothing else.
-    kept = plugin.values({"presets": [{"id": "a", "name": "A", "width": "wide", "steps": 9, "more": 1}, {"id": "a", "name": "again"}, 5]})["presets"]
+    kept = plugin.values(
+        {"presets": [{"id": "a", "name": "A", "width": "wide", "steps": 9, "more": 1}, {"id": "a", "name": "again"}, 5]}
+    )["presets"]
     assert kept == [{"id": "a", "name": "A", "steps": 9}]
 
 
@@ -778,11 +992,17 @@ def test_frames_become_a_moving_picture():
 
 
 def test_the_overview(page, client, forge_on, forge):
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS[1:]}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS[1:]}}
+    )
     fresh(page)
     say(page, "hello")
     finished(page, "You said")
-    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": BLOCK.replace("night city", "slow night city")}})
+    client.call(
+        "PATCH",
+        f"/api/messages/{last(page).get_attribute('data-message-id')}",
+        {"texts": {"0": BLOCK.replace("night city", "slow night city")}},
+    )
     card = page.get_by_role("region", name="Night walk", exact=True)
     page.get_by_role("button", name="Generated", exact=True).click()
     view = page.get_by_role("complementary", name="Generated")
@@ -824,7 +1044,9 @@ def test_a_change_quotes_its_prompt(page, client, forge_on, requests):
     quote = page.get_by_role("button", name="Go to the original: Portrait")
     expect(quote).to_contain_text("1girl, solo, blonde hair")
     expect(page.get_by_text("Sent with the button")).to_have_count(0)
-    assert "Start from this version" in str(requests[-1]["messages"][-1]) and "blonde hair" in str(requests[-1]["messages"][-1])
+    assert "Start from this version" in str(requests[-1]["messages"][-1]) and "blonde hair" in str(
+        requests[-1]["messages"][-1]
+    )
     page.wait_for_timeout(400)
     quote.scroll_into_view_if_needed()
     page.screenshot(path=SHOTS / "quote.png")
@@ -845,13 +1067,21 @@ def test_a_change_quotes_its_prompt(page, client, forge_on, requests):
 
 def test_buttons_quote_their_block(page, client, forge_on):
     """What a button sends along is shown as a quote of its block, also in messages from before there were quotes."""
-    visual(page, client, 'root = Card([h, t, b])\nh = CardHeader("Weekend plans", "Two days outside")\nt = TextContent("A long walk by the sea.")\nb = Buttons([Button("Plan it", Action([@ToAssistant("Plan the weekend", "for two people")]))])')
+    visual(
+        page,
+        client,
+        'root = Card([h, t, b])\nh = CardHeader("Weekend plans", "Two days outside")\nt = TextContent("A long walk by the sea.")\nb = Buttons([Button("Plan it", Action([@ToAssistant("Plan the weekend", "for two people")]))])',
+    )
     chat = client.call("GET", "/api/chats")[0]["id"]
     page.get_by_role("button", name="Plan it").click()
     finished(page, "Plan the weekend")
     quote = page.get_by_role("button", name="Go to the original: Weekend plans")
     expect(quote).to_contain_text("A long walk by the sea")
-    client.call("POST", f"/api/chats/{chat}/send", {"text": "an older one", "context": "The block in question:\n<title>Old card</title>"})
+    client.call(
+        "POST",
+        f"/api/chats/{chat}/send",
+        {"text": "an older one", "context": "The block in question:\n<title>Old card</title>"},
+    )
     finished(page, "an older one")
     old = page.get_by_role("button", name="Go to the original: From the reply above")
     expect(old).to_contain_text("Old card")
@@ -867,7 +1097,9 @@ def test_pictures_named_in_a_message(page, client, forge_on, forge):
     say(page, "hello")
     finished(page, "You said")
     message, chat = last(page).get_attribute("data-message-id"), client.call("GET", "/api/chats")[0]["id"]
-    client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": BLOCK.replace("night city", "night city, very slow")}})
+    client.call(
+        "PATCH", f"/api/messages/{message}", {"texts": {"0": BLOCK.replace("night city", "night city, very slow")}}
+    )
     card = page.get_by_role("region", name="Night walk", exact=True)
     card.get_by_role("button", name="Generate as a reference").click()
     box, composer = page.get_by_label("Message", exact=True), page.locator("form.composer")
@@ -924,7 +1156,11 @@ def test_pictures_named_in_a_message(page, client, forge_on, forge):
     chip.locator(".go").click()
     expect(card).to_be_in_viewport()
     # The model can write one too.
-    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": f"I would keep **{tag}**, not #forge:none-1."}})
+    client.call(
+        "PATCH",
+        f"/api/messages/{last(page).get_attribute('data-message-id')}",
+        {"texts": {"0": f"I would keep **{tag}**, not #forge:none-1."}},
+    )
     expect(last(page).locator(".tag-chip")).to_have_text(tag)
     page.wait_for_timeout(300)
     last(page).scroll_into_view_if_needed()
@@ -1043,21 +1279,31 @@ def test_a_preview_goes_on_in_the_large_view(page, client, forge_on, forge):
     assert abs(picture.evaluate(wide) - before) < 40
     expect(box.get_by_role("button", name="Follow up")).to_be_visible()
     # Stopped, it says so and keeps what was there.
-    for i in client.call("GET", "/api/library")["items"]:  # The Forge of the tests makes the same picture again, and one is kept only once.
+    for i in client.call("GET", "/api/library")[
+        "items"
+    ]:  # The Forge of the tests makes the same picture again, and one is kept only once.
         client.call("DELETE", f"/api/library/{i['id']}")
     page.keyboard.press("Escape")
     card.get_by_role("button", name="Generate", exact=True).click()
     card.get_by_role("img", name="How it looks so far").click()
     expect(picture).to_have_attribute("alt", "How it looks so far")
     message = last(page).get_attribute("data-message-id")
-    extra = next(e["id"] for c in client.call("GET", "/api/chats") for m in client.state(c["id"])["messages"] for e in m.get("extras") or [] if e["status"] == "running")
+    extra = next(
+        e["id"]
+        for c in client.call("GET", "/api/chats")
+        for m in client.state(c["id"])["messages"]
+        for e in m.get("extras") or []
+        if e["status"] == "running"
+    )
     client.call("POST", f"/api/messages/{message}/extras/{extra}/stop")
     expect(box.get_by_role("progressbar")).to_have_count(0)
     expect(picture).to_have_attribute("alt", "Not finished: Tower")
     expect(box.locator("header small")).to_contain_text("Stopped.")
     page.keyboard.press("Escape")
     page.reload()
-    expect(card.get_by_role("img", name="Not finished: Tower")).to_be_visible()  # The last preview stays, marked as one.
+    expect(
+        card.get_by_role("img", name="Not finished: Tower")
+    ).to_be_visible()  # The last preview stays, marked as one.
     card.get_by_text("Stopped.").scroll_into_view_if_needed()
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "forge-stopped.png")
@@ -1082,7 +1328,9 @@ def test_phrases_have_colours(page, client, forge_on):
     prompt = page.get_by_label("Prompt", exact=True)
     expect(prompt).to_have_text(text)
     expect(prompt.locator(".is-light").last).to_have_text("cinematic lighting")
-    colours = prompt.evaluate("p => [...new Set([...p.querySelectorAll('[class^=is-]')].map(e => getComputedStyle(e).color))].length")
+    colours = prompt.evaluate(
+        "p => [...new Set([...p.querySelectorAll('[class^=is-]')].map(e => getComputedStyle(e).color))].length"
+    )
     assert colours >= 5
     page.screenshot(path=SHOTS / "forge-colours.png")
 
@@ -1108,7 +1356,9 @@ def test_how_a_prompt_is_coloured(page, client, forge_on):
         seen = prompt.locator("> :not(.gap)").evaluate_all("list => list.map((e) => getComputedStyle(e).color)")
         if name == "Whole phrases":
             expect(prompt.locator(".is-who")).to_have_text("vintage 1960s white convertible sports car")
-            assert prompt.locator("ins .is-light").evaluate(colour) == prompt.locator(".is-light", has_text="sunset").evaluate(colour)
+            assert prompt.locator("ins .is-light").evaluate(colour) == prompt.locator(
+                ".is-light", has_text="sunset"
+            ).evaluate(colour)
         else:
             expect(prompt.locator("[class^=is-]")).to_have_count(0)
             assert len(set(seen)) == (2 if name == "Green" else 1) and (white in seen) == (name == "None"), seen
@@ -1117,10 +1367,25 @@ def test_how_a_prompt_is_coloured(page, client, forge_on):
 
 
 def test_pick_a_size_and_hires(page, client, forge_on):
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [
-        {"id": "x", "name": "Mine", "kind": "SDXL", "width": 896, "height": 896, "upscaler": "Mine 4x"}, {"id": "a", "name": "Other", "kind": "Anima", "width": 1024, "height": 1024}]}})
+    client.call(
+        "PATCH",
+        "/api/plugins/forge",
+        {
+            "settings": {
+                "presets": [
+                    {"id": "x", "name": "Mine", "kind": "SDXL", "width": 896, "height": 896, "upscaler": "Mine 4x"},
+                    {"id": "a", "name": "Other", "kind": "Anima", "width": 1024, "height": 1024},
+                ]
+            }
+        },
+    )
     visual(page, client, 'root = Card([p])\np = ImagePrompt("Tower", "a tower by the sea")')
-    size, quality, hires, state = page.get_by_label("Size for Tower", exact=True), page.get_by_label("Quality for Tower"), page.get_by_label("Hires for Tower", exact=True), page.locator(".forge-state")
+    size, quality, hires, state = (
+        page.get_by_label("Size for Tower", exact=True),
+        page.get_by_label("Quality for Tower"),
+        page.get_by_label("Hires for Tower", exact=True),
+        page.locator(".forge-state"),
+    )
     expect(size.locator("option:checked")).to_have_text("As the preset, 896 × 896")
     expect(state).to_contain_text("896 × 896")
     size.select_option("Portrait — 2:3")
@@ -1142,9 +1407,14 @@ def test_pick_a_size_and_hires(page, client, forge_on):
     expect(page.locator(".collage, .extra img").first).to_be_visible()
     with page.expect_response("**/api/plugins/forge/choices"):
         hires.select_option("own")
-    expect(page.get_by_label("Upscaler for Tower").locator("option")).to_have_text(["As the preset, Latent", "Mine 4x"])  # Forge is off: the names in the settings.
+    expect(page.get_by_label("Upscaler for Tower").locator("option")).to_have_text(
+        ["As the preset, Latent", "Mine 4x"]
+    )  # Forge is off: the names in the settings.
     hires.select_option("off")
-    page.route("**/api/plugins/forge/choices", lambda r: r.fulfill(json={"lists": {"upscalers": ["Latent", "ESRGAN"]}, "note": ""}))
+    page.route(
+        "**/api/plugins/forge/choices",
+        lambda r: r.fulfill(json={"lists": {"upscalers": ["Latent", "ESRGAN"]}, "note": ""}),
+    )
     hires.select_option("own")
     page.get_by_label("Upscale by for Tower").fill("1,25")
     page.get_by_label("Denoising for Tower").fill("0.35")
@@ -1177,14 +1447,36 @@ def test_pick_a_size_and_hires(page, client, forge_on):
     page.screenshot(path=SHOTS / "forge-sizes-settings.png")
 
 
-NAMES = {"checkpoints": ["Anima\\Nova\\NovaAsian_INT8_long_name_that_goes_on_and_on_3520500.safetensors [81c0a2aebb]", "Anima\\anima_fp16.safetensors [2978255d02]", "XL\\wai_fp16.safetensors", "loose.safetensors"],
-         "samplers": ["Euler", "Euler a", "ER SDE", "LCM"], "schedulers": ["Automatic", "Beta"], "modules": ["qwen_vae.safetensors", "xl_vae.safetensors"]}
+NAMES = {
+    "checkpoints": [
+        "Anima\\Nova\\NovaAsian_INT8_long_name_that_goes_on_and_on_3520500.safetensors [81c0a2aebb]",
+        "Anima\\anima_fp16.safetensors [2978255d02]",
+        "XL\\wai_fp16.safetensors",
+        "loose.safetensors",
+    ],
+    "samplers": ["Euler", "Euler a", "ER SDE", "LCM"],
+    "schedulers": ["Automatic", "Beta"],
+    "modules": ["qwen_vae.safetensors", "xl_vae.safetensors"],
+}
 
 
 def test_pick_a_checkpoint_from_the_list(page, client, forge_on):
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [{"id": "a", "name": "One", "kind": "Anima"}, {"id": "b", "name": "Two", "checkpoint": "wai_fp16", "modules": ["gone"]}]}})
+    client.call(
+        "PATCH",
+        "/api/plugins/forge",
+        {
+            "settings": {
+                "presets": [
+                    {"id": "a", "name": "One", "kind": "Anima"},
+                    {"id": "b", "name": "Two", "checkpoint": "wai_fp16", "modules": ["gone"]},
+                ]
+            }
+        },
+    )
     answers = [{"lists": {}, "note": "Forge is not answering."}, {"lists": NAMES, "note": ""}]
-    page.route("**/api/plugins/forge/choices", lambda r: r.fulfill(json=answers.pop(0) if len(answers) > 1 else answers[0]))
+    page.route(
+        "**/api/plugins/forge/choices", lambda r: r.fulfill(json=answers.pop(0) if len(answers) > 1 else answers[0])
+    )
     page.set_viewport_size({"width": 1300, "height": 1000})
     fresh(page)
     settings(page, "Forge image generator")
@@ -1216,9 +1508,15 @@ def test_pick_a_checkpoint_from_the_list(page, client, forge_on):
     expect(sampler.first).to_contain_text("ER SDE")  # What is usual for Anima.
     page.wait_for_timeout(200)
     page.screenshot(path=SHOTS / "forge-samplers.png")
-    search, listed = one.get_by_role("combobox", name="Search Sampler").bounding_box(), one.locator(".model-list:popover-open").bounding_box()
+    search, listed = (
+        one.get_by_role("combobox", name="Search Sampler").bounding_box(),
+        one.locator(".model-list:popover-open").bounding_box(),
+    )
     assert search["x"] + search["width"] < listed["x"] + listed["width"]
-    assert one.get_by_role("button", name=re.compile("^Sampler:")).bounding_box()["height"] == one.get_by_label("Seed", exact=True).bounding_box()["height"]
+    assert (
+        one.get_by_role("button", name=re.compile("^Sampler:")).bounding_box()["height"]
+        == one.get_by_label("Seed", exact=True).bounding_box()["height"]
+    )
     sampler.filter(has_text="LCM").click()
     page.wait_for_timeout(400)
     got = client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"][0]
@@ -1227,23 +1525,50 @@ def test_pick_a_checkpoint_from_the_list(page, client, forge_on):
     button.scroll_into_view_if_needed()
     button.click()
     listed = one.locator(".model-list:popover-open").bounding_box()
-    assert listed["x"] >= 0 and listed["x"] + listed["width"] <= 390 and listed["y"] >= 0 and listed["y"] + listed["height"] <= 844
+    assert (
+        listed["x"] >= 0
+        and listed["x"] + listed["width"] <= 390
+        and listed["y"] >= 0
+        and listed["y"] + listed["height"] <= 844
+    )
     page.screenshot(path=SHOTS / "forge-checkpoints-phone.png")
 
 
 EDITS = [
-    {"id": "a", "name": "Anime", "kind": "Anima", "checkpoint": "anima-x.safetensors", "edit": True, "edit_suffix": "<lora:AnimeEditV2:1>"},
-    {"id": "k", "name": "Klein", "kind": "Flux.2 Klein", "checkpoint": "klein.safetensors", "about": "Real photos", "edit": True},
+    {
+        "id": "a",
+        "name": "Anime",
+        "kind": "Anima",
+        "checkpoint": "anima-x.safetensors",
+        "edit": True,
+        "edit_suffix": "<lora:AnimeEditV2:1>",
+    },
+    {
+        "id": "k",
+        "name": "Klein",
+        "kind": "Flux.2 Klein",
+        "checkpoint": "klein.safetensors",
+        "about": "Real photos",
+        "edit": True,
+    },
     {"id": "p", "name": "SDXL", "kind": "SDXL"},
 ]
 EDIT = "```forgeedit\n<title>Blue car</title>\n<picture>#img:1</picture>\n<edit>\nChange the car's red paint to deep metallic blue.\nKeep everything else unchanged.\n</edit>\n```"
 
 
 def test_pictures_are_changed(page, client, forge_on, forge):
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS, "default_edit": "k"}})
+    client.call(
+        "PATCH",
+        "/api/plugins/forge",
+        {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS, "default_edit": "k"}},
+    )
     page.set_viewport_size({"width": 1400, "height": 1000})
     chat = client.new_chat()
-    photo = client.call("POST", "/api/attachments", {"name": "car.png", "data": base64.b64encode(png((190, 40, 40), (600, 400))).decode()})
+    photo = client.call(
+        "POST",
+        "/api/attachments",
+        {"name": "car.png", "data": base64.b64encode(png((190, 40, 40), (600, 400))).decode()},
+    )
     message = client.send(chat, "Make it blue", attachments=[photo])
     client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": EDIT}})
     page.goto(f"{client.base}/#/chat/{chat}")
@@ -1323,7 +1648,6 @@ def test_the_presets_that_are_picked_already(page, client, forge_on):
     page.screenshot(path=SHOTS / "forge-edit-preset.png")
 
 
-
 def test_settings_go_to_another_calharness(page, client, forge_on, tmp_path):
     forge = lambda: next(p for p in client.call("GET", "/api/plugins")["plugins"] if p["id"] == "forge")["values"]  # noqa: E731
     client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": PRESETS, "default_preset": "b", "width": 640}})
@@ -1353,7 +1677,11 @@ def test_settings_go_to_another_calharness(page, client, forge_on, tmp_path):
     before = forge()
     assert file.name == "forge-settings.json" and json.loads(file.read_text("utf-8"))["settings"] == before
     own = {"id": "z", "name": PRESETS[1]["name"], "steps": 3}
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [own], "default_preset": "z", "width": 512, "url": "http://127.0.0.1:9"}})
+    client.call(
+        "PATCH",
+        "/api/plugins/forge",
+        {"settings": {"presets": [own], "default_preset": "z", "width": 512, "url": "http://127.0.0.1:9"}},
+    )
     page.reload()
     box = settings(page, "Forge image generator")
 
@@ -1368,7 +1696,12 @@ def test_settings_go_to_another_calharness(page, client, forge_on, tmp_path):
     ask.get_by_role("button", name="Import", exact=True).click()
     expect(box.get_by_text("Imported.")).to_be_visible()
     now = forge()
-    assert [p["name"] for p in now["presets"]] == [own["name"], PRESETS[0]["name"], f"{own['name']} 2"] and now["default_preset"] == "z" and now["width"] == 640 and now["url"] == "http://127.0.0.1:9"
+    assert (
+        [p["name"] for p in now["presets"]] == [own["name"], PRESETS[0]["name"], f"{own['name']} 2"]
+        and now["default_preset"] == "z"
+        and now["width"] == 640
+        and now["url"] == "http://127.0.0.1:9"
+    )
     ask = bring()
     ask.get_by_role("radio", name="Replace mine").check()
     ask.get_by_role("button", name="Import", exact=True).click()
@@ -1377,10 +1710,22 @@ def test_settings_go_to_another_calharness(page, client, forge_on, tmp_path):
 
 
 def test_pictures_of_an_edit_are_chosen_in_the_card(page, client, forge_on, forge):
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS, "default_edit": "k"}})
+    client.call(
+        "PATCH",
+        "/api/plugins/forge",
+        {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS, "default_edit": "k"}},
+    )
     chat = client.new_chat()
-    pictures = [client.call("POST", "/api/attachments", {"name": f"{name}.png", "data": base64.b64encode(png(colour, size)).decode()})
-                for name, colour, size in (("car", (190, 40, 40), (600, 400)), ("hat", (40, 160, 60), (400, 600)), ("sea", (40, 60, 190), (400, 400)))]
+    pictures = [
+        client.call(
+            "POST", "/api/attachments", {"name": f"{name}.png", "data": base64.b64encode(png(colour, size)).decode()}
+        )
+        for name, colour, size in (
+            ("car", (190, 40, 40), (600, 400)),
+            ("hat", (40, 160, 60), (400, 600)),
+            ("sea", (40, 60, 190), (400, 400)),
+        )
+    ]
     message = client.send(chat, "Make it blue", attachments=pictures)
     client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": EDIT}})
     page.goto(f"{client.base}/#/chat/{chat}")
@@ -1414,9 +1759,23 @@ def test_pictures_of_an_edit_are_chosen_in_the_card(page, client, forge_on, forg
 
 
 def test_pictures_are_edited_from_everywhere(page, client, forge_on, forge):
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS, "default_edit": "k"}})
+    client.call(
+        "PATCH",
+        "/api/plugins/forge",
+        {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS, "default_edit": "k"}},
+    )
     chat = client.new_chat()
-    message = client.send(chat, "Make it blue", attachments=[client.call("POST", "/api/attachments", {"name": "car.png", "data": base64.b64encode(png((190, 40, 40), (600, 400))).decode()})])
+    message = client.send(
+        chat,
+        "Make it blue",
+        attachments=[
+            client.call(
+                "POST",
+                "/api/attachments",
+                {"name": "car.png", "data": base64.b64encode(png((190, 40, 40), (600, 400))).decode()},
+            )
+        ],
+    )
     client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": EDIT}})
     page.goto(f"{client.base}/#/chat/{chat}")
     page.reload()
@@ -1445,7 +1804,9 @@ def test_pictures_are_edited_from_everywhere(page, client, forge_on, forge):
     assert chat in page.url
     page.keyboard.press("Escape")
     # So does the Library, and a picture without a chat goes along with a message.
-    client.call("POST", "/api/library", {"name": "loose.png", "data": base64.b64encode(png((1, 200, 1), (300, 300))).decode()})
+    client.call(
+        "POST", "/api/library", {"name": "loose.png", "data": base64.b64encode(png((1, 200, 1), (300, 300))).decode()}
+    )
     page.goto(f"{client.base}/#/chat/{other}")
     page.get_by_role("button", name="Library", exact=True).click()
     library = page.get_by_role("complementary", name="Library")
@@ -1477,7 +1838,11 @@ def test_the_model_picks_a_preset(page, client, forge_on):
     expect(card).to_contain_text("There is no preset “Oil”, so this takes “Illustrious: Calicome”.")
     page.screenshot(path=SHOTS / "forge-unknown-preset.png")
     # At the end, and with a closing tag that does not belong there.
-    write(BLOCK.replace("Night walk", "Bedroom").replace("Snow</ideas>\n", "Snow</ideas>\n<preset>Klein</preset>\n</forgeui>"))
+    write(
+        BLOCK.replace("Night walk", "Bedroom").replace(
+            "Snow</ideas>\n", "Snow</ideas>\n<preset>Klein</preset>\n</forgeui>"
+        )
+    )
     expect(page.get_by_role("combobox", name="Preset for Bedroom")).to_have_value("k")
     write(EDIT.replace("<edit>", "<preset>Klein</preset>\n<edit>"))
     expect(page.get_by_role("combobox", name="Preset for Blue car")).to_have_value("k")
@@ -1496,9 +1861,17 @@ def test_klein_has_sizes_of_its_own(page, client, forge_on):
 
 
 def test_a_picture_is_uploaded_to_an_edit(page, client, forge_on, forge):
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS, "default_edit": "k"}})
+    client.call(
+        "PATCH",
+        "/api/plugins/forge",
+        {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS, "default_edit": "k"}},
+    )
     chat = client.new_chat()
-    photo = client.call("POST", "/api/attachments", {"name": "car.png", "data": base64.b64encode(png((190, 40, 40), (600, 400))).decode()})
+    photo = client.call(
+        "POST",
+        "/api/attachments",
+        {"name": "car.png", "data": base64.b64encode(png((190, 40, 40), (600, 400))).decode()},
+    )
     message = client.send(chat, "Make it blue", attachments=[photo])
     client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": EDIT}})
     page.goto(f"{client.base}/#/chat/{chat}")
@@ -1508,7 +1881,9 @@ def test_a_picture_is_uploaded_to_an_edit(page, client, forge_on, forge):
     choose = card.get_by_role("group", name="Pictures of this chat")
     expect(choose.get_by_text("Upload")).to_be_visible()
     page.screenshot(path=SHOTS / "forge-upload.png")
-    choose.get_by_label("Upload a picture").set_input_files([{"name": "wheels.png", "mimeType": "image/png", "buffer": png((60, 60, 200), (300, 300))}])
+    choose.get_by_label("Upload a picture").set_input_files(
+        [{"name": "wheels.png", "mimeType": "image/png", "buffer": png((60, 60, 200), (300, 300))}]
+    )
     expect(card.get_by_alt_text(re.compile("wheels.png"))).to_be_visible()
     expect(choose).to_have_count(0)
     page.wait_for_timeout(300)
@@ -1519,16 +1894,30 @@ def test_a_picture_is_uploaded_to_an_edit(page, client, forge_on, forge):
 
 
 def test_several_questions_do_not_share_their_choices(page, client, forge_on, forge):
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": EDITS}}
+    )
     chat = client.new_chat()
-    photo = client.call("POST", "/api/attachments", {"name": "car.png", "data": base64.b64encode(png((190, 40, 40), (600, 400))).decode()})
-    calls = [f'plugin_forge__generate_image {{"title": "{t}", "positive": "a {t}"}}' for t in ("fox", "owl")] + ['plugin_forge__edit_image {"title": "hat", "instruction": "add a hat", "pictures": ["img:1"]}']
+    photo = client.call(
+        "POST",
+        "/api/attachments",
+        {"name": "car.png", "data": base64.b64encode(png((190, 40, 40), (600, 400))).decode()},
+    )
+    calls = [f'plugin_forge__generate_image {{"title": "{t}", "positive": "a {t}"}}' for t in ("fox", "owl")] + [
+        'plugin_forge__edit_image {"title": "hat", "instruction": "add a hat", "pictures": ["img:1"]}'
+    ]
     client.send(chat, "call " + " ;; ".join(calls), attachments=[photo], wait=False)
     page.goto(f"{client.base}/#/chat/{chat}")
     page.reload()
     asks = page.get_by_role("region", name=re.compile("^Allow "))
     expect(asks).to_have_count(3)
-    chosen = lambda: [[r.evaluate("e => e.closest('label').innerText.split('\\n')[0]") for r in ask.locator("input[type=radio]:checked").all()] for ask in asks.all()]  # noqa: E731
+    chosen = lambda: [
+        [
+            r.evaluate("e => e.closest('label').innerText.split('\\n')[0]")
+            for r in ask.locator("input[type=radio]:checked").all()
+        ]
+        for ask in asks.all()
+    ]  # noqa: E731
     before = chosen()
     assert all(len(c) == 3 for c in before), before  # How, which preset, and whether to ask again: each has one.
     asks.nth(0).get_by_label(re.compile("^Show me")).check()
@@ -1587,15 +1976,23 @@ SLOW = "Look:\n```forgeui\n<title>Slow</title>\n<positive>\na fox\n</positive>\n
 
 def other_script(page, old: str, new: str) -> None:
     from pathlib import Path
+
     script = Path("plugins/forge/ui.js").read_text(encoding="utf-8")
     assert old in script
-    page.route("**/api/plugins/forge/ui/ui.js*", lambda r: r.fulfill(body=script.replace(old, new), content_type="text/javascript"))
+    page.route(
+        "**/api/plugins/forge/ui/ui.js*",
+        lambda r: r.fulfill(body=script.replace(old, new), content_type="text/javascript"),
+    )
 
 
 def test_a_card_that_is_slow_to_draw_is_still_shown(page, client, forge_on):  # noqa: F811
     """It was looked at once, after 0.3 seconds, and then called empty for good."""
-    other_script(page, "return [ImagePrompt,", "return [{ ...ImagePrompt, component: function Late(all) { const [late, setLate] = useState(false); useEffect(() => { const t = setTimeout(() => setLate(true), 4000); "
-                 "return () => clearTimeout(t); }, []); return late ? h(ImagePrompt.component, all) : null; } },")
+    other_script(
+        page,
+        "return [ImagePrompt,",
+        "return [{ ...ImagePrompt, component: function Late(all) { const [late, setLate] = useState(false); useEffect(() => { const t = setTimeout(() => setLate(true), 4000); "
+        "return () => clearTimeout(t); }, []); return late ? h(ImagePrompt.component, all) : null; } },",
+    )
     fresh(page)
     say(page, SLOW)
     notice = page.locator(".block-notice")
@@ -1616,7 +2013,14 @@ def test_an_old_page_says_that_it_is_old(page, client, forge_on):  # noqa: F811
     notice.get_by_role("button", name="Try again").click()
     expect(page.get_by_role("region", name="Slow", exact=True)).to_be_visible()
     # The server gives out another page now.
-    page.route(client.base + "/", lambda r: r.fulfill(body='<script type="module" src="/assets/index-other.js"></script>', content_type="text/html") if r.request.resource_type == "fetch" else r.continue_())
+    page.route(
+        client.base + "/",
+        lambda r: (
+            r.fulfill(body='<script type="module" src="/assets/index-other.js"></script>', content_type="text/html")
+            if r.request.resource_type == "fetch"
+            else r.continue_()
+        ),
+    )
     page.evaluate("window.fixed = false")
     say(page, "again\n" + SLOW)
     expect(notice.last).to_contain_text("was updated while this page was open")

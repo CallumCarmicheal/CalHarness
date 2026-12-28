@@ -23,7 +23,9 @@ def started(page):
 def grown(page, scroller):
     """Waits until there are a few more lines."""
     before = scroller.evaluate("e => e.scrollHeight")
-    page.wait_for_function("(h) => document.querySelector('.scroller').scrollHeight > h + 40", arg=before, timeout=15000)
+    page.wait_for_function(
+        "(h) => document.querySelector('.scroller').scrollHeight > h + 40", arg=before, timeout=15000
+    )
 
 
 @pytest.fixture(params=["short", "long"])

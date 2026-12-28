@@ -43,8 +43,16 @@ def file(tmp_path, data: bytes):
 
 # --- one picture ----------------------------------------------------------
 
+
 def test_how_it_was_made_stays_the_same(tmp_path):
-    for texts in ({"parameters": TEXT}, {"prompt": json.dumps(GRAPH), "workflow": "{}"}, {}, {"parameters": "Ein Fuchs im Schnee, 雪の狐\nSteps: 5, Sampler: Euler, CFG scale: 7, Seed: 7, Size: 360x480, Model: m, Version: f2.0.1"}):
+    for texts in (
+        {"parameters": TEXT},
+        {"prompt": json.dumps(GRAPH), "workflow": "{}"},
+        {},
+        {
+            "parameters": "Ein Fuchs im Schnee, 雪の狐\nSteps: 5, Sampler: Euler, CFG scale: 7, Seed: 7, Size: 360x480, Model: m, Version: f2.0.1"
+        },
+    ):
         path = file(tmp_path, drawn(**texts))
         before = picture_info.read(path)
         assert bool(before) == bool(texts)
@@ -78,12 +86,19 @@ def test_what_stays_a_png(tmp_path):
     for y in range(0, 2400, 4):
         lines.paste((y % 255, 0, 0), (y % 7, y, 2400 - y % 11, y + 1))
     lines.save(flat, "PNG", compress_level=1)
-    for data, why in ((big.getvalue(), "transparent"), (drawn((40, 40)), "small already"), (flat.getvalue(), "small"), (b"\x89PNG\r\n\x1a\n" + b"x" * 99_000, "could not be read"), (drawn(note=random.Random(1).randbytes(90_000).hex()), "too long")):
+    for data, why in (
+        (big.getvalue(), "transparent"),
+        (drawn((40, 40)), "small already"),
+        (flat.getvalue(), "small"),
+        (b"\x89PNG\r\n\x1a\n" + b"x" * 99_000, "could not be read"),
+        (drawn(note=random.Random(1).randbytes(90_000).hex()), "too long"),
+    ):
         with pytest.raises(compress.Kept, match=why):
             compress.as_jpg(file(tmp_path, data), 92)
 
 
 # --- in the app -----------------------------------------------------------
+
 
 def name_of(url: str) -> str:
     return url.removeprefix("/api/media/")
@@ -124,7 +139,9 @@ def test_every_place_goes_on_with_the_jpg(lib, tmp_path, requests):
     gone(png)
     jpg = media.smaller(png)
     small = jpg.read_bytes()
-    assert done == {"before": len(data), "size": len(small), "compressed": True, "may": False} and lib.call("GET", f"{url}/file") == {"size": len(small), "compressed": True, "may": False, "made": made}
+    assert done == {"before": len(data), "size": len(small), "compressed": True, "may": False} and lib.call(
+        "GET", f"{url}/file"
+    ) == {"size": len(small), "compressed": True, "may": False, "made": made}
     assert "compressed already" in lib.call("POST", f"{url}/compress", expect=409)["error"]
     # No message changed, and the same address gives the new file.
     assert lib.state(chat)["messages"][0]["parts"] == before
@@ -133,7 +150,12 @@ def test_every_place_goes_on_with_the_jpg(lib, tmp_path, requests):
     # The Library: its size, a download, and nothing is missing or left over.
     [item] = lib.call("GET", "/api/library")["items"]
     assert item["compressed"] and lib.call("GET", f"/api/library/{item['id']}")["compressed"]
-    assert item["size"] == len(small) and item["url"] == url and lib.call("GET", "/api/library/disk") | {"view": 0, "all": 0} == {"strays": [], "missing": [], "view": 0, "all": 0}
+    assert (
+        item["size"] == len(small)
+        and item["url"] == url
+        and lib.call("GET", "/api/library/disk") | {"view": 0, "all": 0}
+        == {"strays": [], "missing": [], "view": 0, "all": 0}
+    )
     download = lib.http.get(f"/api/library/{item['id']}/file")
     assert download.content == small and "fox.jpg" in download.headers["content-disposition"]
     # The model, and what it looks up.
@@ -202,7 +224,17 @@ def run(client, work):
 def as_made(client, *parts):
     api = client.served.app.state.api
     for one in parts:
-        run(client, lambda one=one: api.db.run(lambda c: c.execute("UPDATE library_items SET made = ? WHERE id = ?", (json.dumps({"plugin": "forge"}), one["id"])) and None))
+        run(
+            client,
+            lambda one=one: api.db.run(
+                lambda c: (
+                    c.execute(
+                        "UPDATE library_items SET made = ? WHERE id = ?", (json.dumps({"plugin": "forge"}), one["id"])
+                    )
+                    and None
+                )
+            ),
+        )
 
 
 def test_all_that_are_there(lib, tmp_path):
@@ -250,7 +282,11 @@ def test_closing_in_the_middle_loses_nothing(tmp_path):
     png.write_bytes(drawn())
     (tmp_path / f"{png.name}.half").write_bytes(b"half")
     media.settle(tmp_path)
-    assert png.exists() and [p.name for p in tmp_path.iterdir()] == [png.name] and media.find(tmp_path, png.name)[1] == "image/png"
+    assert (
+        png.exists()
+        and [p.name for p in tmp_path.iterdir()] == [png.name]
+        and media.find(tmp_path, png.name)[1] == "image/png"
+    )
     compress.replace(tmp_path, png.name, 92)
     assert png.exists() and media.find(tmp_path, png.name)[1] == "image/jpeg"  # Both for a moment.
     media.settle(tmp_path)
@@ -287,7 +323,9 @@ def test_many_at_once(lib, tmp_path):
     assert [lib.state(c) for c in chats] == states
     for n, part in enumerate(parts):
         now = lib.http.get(part["url"])
-        assert now.status_code == 200 and (now.content[:3] == b"\xff\xd8\xff" if n < 30 else now.content == kept[part["url"]])
+        assert now.status_code == 200 and (
+            now.content[:3] == b"\xff\xd8\xff" if n < 30 else now.content == kept[part["url"]]
+        )
         with Image.open(io.BytesIO(now.content)) as image:
             assert image.size == (200, 240)
     found = lib.call("GET", "/api/library/disk")

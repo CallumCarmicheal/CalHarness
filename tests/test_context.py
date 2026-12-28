@@ -29,6 +29,7 @@ def system_of(request: dict) -> str:
 
 # --- the fixed start ------------------------------------------------------
 
+
 def test_bare_chat_sends_nothing_extra(client, requests):
     chat = client.new_chat()
     client.send(chat, "hello")
@@ -44,7 +45,7 @@ def test_every_request_extends_the_previous_one(client, requests):
     for text in ("one", "two", "three"):
         client.send(chat, text)
     first, second, third = (r["messages"] for r in requests[-3:])
-    assert second[:len(first)] == first and third[:len(second)] == second
+    assert second[: len(first)] == first and third[: len(second)] == second
     system = system_of(requests[-1])
     assert system.index("chat app") < system.index("openui-lang") < system.index("Be brief.")
     assert system.endswith("## Instructions from the user\n\nBe brief.") and "{{MODE}}" not in system
@@ -71,11 +72,16 @@ def test_a_changed_start_is_reported_once(client):
     assert "context_changed" not in client.message(chat, first)["usage"]
     client.call("PATCH", f"/api/chats/{chat}", {"ui_mode": "off", "system_prompt": "New"})
     second, third = client.send(chat, "two"), client.send(chat, "three")
-    assert client.message(chat, second)["usage"]["context_changed"] == ["OpenUI instructions", "Live HTML and SVG", "Your system prompt"]
+    assert client.message(chat, second)["usage"]["context_changed"] == [
+        "OpenUI instructions",
+        "Live HTML and SVG",
+        "Your system prompt",
+    ]
     assert "context_changed" not in client.message(chat, third)["usage"]
 
 
 # --- turn context ---------------------------------------------------------
+
 
 def test_time_is_repeated_only_when_it_is_news():
     settings = {**DEFAULT_SETTINGS, "turn_context": True}
@@ -96,7 +102,9 @@ def test_turn_context_reaches_the_model_and_can_be_turned_off(client, requests):
     client.send(chat, "one")
     client.send(chat, "two")
     sent = [m["content"] for m in requests[-1]["messages"] if m["role"] == "user"]
-    assert sent[0].startswith("<context>\nDate and time: ") and sent[0].endswith("</context>\n\none") and sent[1] == "two"
+    assert (
+        sent[0].startswith("<context>\nDate and time: ") and sent[0].endswith("</context>\n\none") and sent[1] == "two"
+    )
     on(client, turn_context=False)
     client.send(chat, "three")
     assert "<context>" not in str(requests[-1]["messages"])
@@ -113,8 +121,16 @@ def test_editing_keeps_one_time_stamp(client, requests):
 
 
 def test_button_context_is_kept_even_with_facts_off():
-    path = [{"role": "user", "parts": [
-        {"type": "context", "at": 1, "text": "time"}, {"type": "context", "text": "row 7"}, {"type": "text", "text": "Open"}]}]
+    path = [
+        {
+            "role": "user",
+            "parts": [
+                {"type": "context", "at": 1, "text": "time"},
+                {"type": "context", "text": "row 7"},
+                {"type": "text", "text": "Open"},
+            ],
+        }
+    ]
     assert build_messages(path, "", True)[0]["content"].count("<context>") == 2
     assert build_messages(path, "", False)[0]["content"] == "<context>\nrow 7\n</context>\n\nOpen"
 
@@ -126,11 +142,14 @@ def test_panel_shows_what_was_sent(client, requests):
     seen = client.call("GET", f"/api/chats/{chat}/context")
     assert [s["id"] for s in seen["sections"]] == ["basics", "openui", "live", "user"]
     assert all(s["text"] in system_of(requests[-1]) and s["tokens"] > 0 for s in seen["sections"])
-    assert {k: v for k, v in seen["messages"][0].items() if k != "tokens"} == requests[-1]["messages"][1] and "row 7" in seen["messages"][0]["content"]
+    assert {k: v for k, v in seen["messages"][0].items() if k != "tokens"} == requests[-1]["messages"][
+        1
+    ] and "row 7" in seen["messages"][0]["content"]
     assert seen["last_prompt_tokens"] == path_of(client.state(chat))[-1]["usage"]["prompt_tokens"] > 42
 
 
 # --- form values ----------------------------------------------------------
+
 
 def test_form_values_are_saved_per_block(start_app):
     client = start_app()
@@ -149,6 +168,7 @@ def test_form_values_are_saved_per_block(start_app):
 
 # --- images from disk -----------------------------------------------------
 
+
 def test_images_only_from_allowed_folders(client, tmp_path):
     allowed, other = tmp_path / "My Pics", tmp_path / "My Pics private"
     for folder in (allowed, other):
@@ -164,8 +184,19 @@ def test_images_only_from_allowed_folders(client, tmp_path):
     good = get(allowed / "a (1).png")
     assert good.status_code == 200 and good.content == PNG and good.headers["content-type"] == "image/png"
     assert get((allowed / "a (1).png").as_posix()).status_code == 200
-    for bad in (other / "a (1).png", allowed / ".." / other.name / "a (1).png", allowed / "notes.txt", allowed / "page.svg",
-                allowed / "missing.png", allowed, "a (1).png", "", r"\\evil\share\a.png", r"\\?\C:\a.png", "C:/a\0.png"):
+    for bad in (
+        other / "a (1).png",
+        allowed / ".." / other.name / "a (1).png",
+        allowed / "notes.txt",
+        allowed / "page.svg",
+        allowed / "missing.png",
+        allowed,
+        "a (1).png",
+        "",
+        r"\\evil\share\a.png",
+        r"\\?\C:\a.png",
+        "C:/a\0.png",
+    ):
         assert get(bad).status_code == 404, bad
     client.call("PATCH", "/api/settings", {"image_folders": ["Pictures"]}, expect=400)
 
@@ -184,6 +215,7 @@ def test_a_link_out_of_the_folder_is_refused(tmp_path):
         (inside / "link").symlink_to(outside, target_is_directory=True)
     except OSError:
         import _winapi
+
         _winapi.CreateJunction(str(outside), str(inside / "link"))
     with pytest.raises(Refused):
         find_image(str(inside / "link" / "a.png"), [str(inside)])
@@ -209,5 +241,9 @@ def test_the_size_grows_with_tool_results(fake_server):  # noqa: F811
     allow(fake_server, "big")
     chat = fake_server.new_chat()
     fake_server.send(chat, 'call fake__big {"length": 6000}', wait=False)
-    sizes = [e["size"] for e in fake_server.events(chat, lambda e: e["type"] == "state" and not e["running"]) if e["type"] == "size"]
+    sizes = [
+        e["size"]
+        for e in fake_server.events(chat, lambda e: e["type"] == "state" and not e["running"])
+        if e["type"] == "size"
+    ]
     assert max(s["tokens"] for s in sizes) - sizes[0]["tokens"] > 1000

@@ -68,7 +68,16 @@ def as_jpg(path: Path, quality: int) -> bytes:
     if len(comment) > ROOM or len(exif.tobytes()) > ROOM:
         raise Kept("How it was made is too long for a JPG.")
     out = io.BytesIO()
-    plain.save(out, "JPEG", quality=quality, subsampling=0, optimize=True, exif=exif, **({"icc_profile": icc} if icc else {}), **({"comment": comment} if comment else {}))
+    plain.save(
+        out,
+        "JPEG",
+        quality=quality,
+        subsampling=0,
+        optimize=True,
+        exif=exif,
+        **({"icc_profile": icc} if icc else {}),
+        **({"comment": comment} if comment else {}),
+    )
     if out.tell() > before * WORTH:
         raise Kept("As a JPG it would not be much smaller.")
     if picture_info.read_bytes(out.getvalue()) != said:
@@ -99,7 +108,12 @@ def replace(folder: Path, name: str, quality: int) -> tuple[int, int]:
 
 class Compressor:
     def __init__(self, db: Database, folder: Path, quiet: Callable[[], float], busy: Callable[[], bool]):
-        self.db, self.folder, self.quiet, self.busy = db, folder, quiet, busy  # `quiet`: seconds since somebody did something.
+        self.db, self.folder, self.quiet, self.busy = (
+            db,
+            folder,
+            quiet,
+            busy,
+        )  # `quiet`: seconds since somebody did something.
         self.tick, self.hour, self.calm = 30.0, 3600.0, 120.0  # Tests are in more of a hurry.
         self.loop: asyncio.Task | None = None
         self.going: dict[str, asyncio.TimerHandle] = {}
@@ -127,15 +141,25 @@ class Compressor:
         async with self.one:
             settings = await self.db.run(store.get_settings)
             before, after = await asyncio.to_thread(replace, self.folder, name, settings["compress_quality"])
-            await self.db.run(lambda c: c.execute("UPDATE library_versions SET size = ? WHERE media = ?", (after, name)) and None)
+            await self.db.run(
+                lambda c: c.execute("UPDATE library_versions SET size = ? WHERE media = ?", (after, name)) and None
+            )
         self.going[name] = asyncio.get_running_loop().call_later(LET_GO, self._let_go, name)
         return before, after
 
     async def state(self) -> dict[str, Any]:
         """What there still is to do, and what the last press of "Compress them now" brought."""
         names, kept = await self.db.run(_made), set(await self.db.run(store.get_value, "pictures_kept", []))
-        found = await asyncio.to_thread(lambda: [f for n in names if n not in kept and (f := about(self.folder, n)) and not f["compressed"]])
-        return {"count": len(found), "size": sum(f["size"] for f in found), "running": bool(self.all and not self.all.done()), "done": self.done, "saved": self.saved}
+        found = await asyncio.to_thread(
+            lambda: [f for n in names if n not in kept and (f := about(self.folder, n)) and not f["compressed"]]
+        )
+        return {
+            "count": len(found),
+            "size": sum(f["size"] for f in found),
+            "running": bool(self.all and not self.all.done()),
+            "done": self.done,
+            "saved": self.saved,
+        }
 
     def start_all(self) -> None:
         if not self.all or self.all.done():
@@ -198,8 +222,11 @@ class Compressor:
 
 def _made(c) -> list[str]:
     """Pictures that a plugin made. What the user brought is only compressed when they say so."""
-    return [r["media"] for r in c.execute("""SELECT DISTINCT v.media FROM library_versions v JOIN library_items i ON i.id = v.item_id
-        WHERE v.media LIKE '%.png' AND json_extract(i.made, '$.plugin') IS NOT NULL ORDER BY v.seq""")]
+    return [
+        r["media"]
+        for r in c.execute("""SELECT DISTINCT v.media FROM library_versions v JOIN library_items i ON i.id = v.item_id
+        WHERE v.media LIKE '%.png' AND json_extract(i.made, '$.plugin') IS NOT NULL ORDER BY v.seq""")
+    ]
 
 
 async def is_theirs(db: Database, name: str) -> bool:
@@ -208,9 +235,28 @@ async def is_theirs(db: Database, name: str) -> bool:
 
     def look(c, everywhere: bool) -> list[bool]:
         access = users.Access(c, who)
-        places = [r["workspace_id"] for r in c.execute("SELECT DISTINCT i.workspace_id FROM library_versions v JOIN library_items i ON i.id = v.item_id WHERE v.media = ?", (name,))] if everywhere else []
-        chats = [store.get_chat(c, r["chat_id"]) for r in c.execute("SELECT DISTINCT chat_id FROM messages WHERE instr(parts, ?1) OR instr(coalesce(extras, ''), ?1) UNION SELECT chat_id FROM queue WHERE instr(attachments, ?1)", (name,))]
-        return [*(access.workspace(p) == users.OWN and not access.locked(p) for p in places), *(access.chat(chat) == users.OWN and not access.locked(chat["workspace_id"]) for chat in chats)]
+        places = (
+            [
+                r["workspace_id"]
+                for r in c.execute(
+                    "SELECT DISTINCT i.workspace_id FROM library_versions v JOIN library_items i ON i.id = v.item_id WHERE v.media = ?",
+                    (name,),
+                )
+            ]
+            if everywhere
+            else []
+        )
+        chats = [
+            store.get_chat(c, r["chat_id"])
+            for r in c.execute(
+                "SELECT DISTINCT chat_id FROM messages WHERE instr(parts, ?1) OR instr(coalesce(extras, ''), ?1) UNION SELECT chat_id FROM queue WHERE instr(attachments, ?1)",
+                (name,),
+            )
+        ]
+        return [
+            *(access.workspace(p) == users.OWN and not access.locked(p) for p in places),
+            *(access.chat(chat) == users.OWN and not access.locked(chat["workspace_id"]) for chat in chats),
+        ]
 
     with unsaved(False):
         found = await db.run(look, True)

@@ -95,8 +95,12 @@ def clean(folder: Path, part: Any) -> dict[str, Any]:
     if isinstance(part, dict) and isinstance(part.get("name", ""), str):
         name = part.get("name", "")[:200]
         if part.get("type") == "file" and isinstance(part.get("text"), str) and len(part["text"]) <= TEXT_LIMIT:
-            return with_id({"type": "file", "name": name or "file", "text": part["text"], **_flags(part)}, part.get("id"))
-        if part.get("type") == "whole" and isinstance(part.get("id"), str) and ID.fullmatch(part["id"]):  # For a file that the text names.
+            return with_id(
+                {"type": "file", "name": name or "file", "text": part["text"], **_flags(part)}, part.get("id")
+            )
+        if (
+            part.get("type") == "whole" and isinstance(part.get("id"), str) and ID.fullmatch(part["id"])
+        ):  # For a file that the text names.
             return {"type": "whole", "id": part["id"], "name": name, **_flags({**part, "whole": True})}
         if part.get("type") == "image" and isinstance(part.get("url"), str):
             if media.find(folder, part["url"].removeprefix("/api/media/")):

@@ -43,9 +43,14 @@ class LMStudio(Provider):
             "vision": capabilities.get("vision"),
             "tools": capabilities.get("trained_for_tool_use"),
             "details": {
-                "engine": instances[0].get("engine"), "architecture": entry.get("architecture"), "size": entry.get("size_bytes"),
-                "quantization": (entry.get("quantization") or {}).get("name"), "config": config,
-            } if instances else None,
+                "engine": instances[0].get("engine"),
+                "architecture": entry.get("architecture"),
+                "size": entry.get("size_bytes"),
+                "quantization": (entry.get("quantization") or {}).get("name"),
+                "config": config,
+            }
+            if instances
+            else None,
             "can_skip_thinking": "off" in ((capabilities.get("reasoning") or {}).get("allowed_options") or []),
         }
 

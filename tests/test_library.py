@@ -41,6 +41,7 @@ def paths(items):
 
 # --- storage --------------------------------------------------------------
 
+
 def test_names_are_cleaned_and_never_lead_out():
     assert library.clean_path(" a\\b // c.md ") == "a/b/c.md" and library.clean_path("/a/./b") == "a/b"
     for bad in ("..", "a/../b", "", " / ", "a\nb", "x/" * 20 + "x", "x" * 500, None, 3):
@@ -84,11 +85,20 @@ def test_moving_deleting_and_restoring(c, tmp_path):
 
 
 def test_search(c, tmp_path):
-    library.add(c, tmp_path, "a.md", text="one\nThe Lamp is red\nthree\nfour\nlamp again\n" + "x" * 5000 + "lamp" + "y" * 5000)
+    library.add(
+        c, tmp_path, "a.md", text="one\nThe Lamp is red\nthree\nfour\nlamp again\n" + "x" * 5000 + "lamp" + "y" * 5000
+    )
     library.add(c, tmp_path, "lamps/list.txt", text="nothing", about="")
     found, more = library.search(tmp_path, library.listed(c), "lamp", around=1)
     assert paths(f["item"] for f in found) == ["a.md", "lamps/list.txt"] and not more and found[0]["places"] == 3
-    assert [(x["line"], x["hit"]) for x in found[0]["lines"]] == [(1, False), (2, True), (3, False), (4, False), (5, True), (6, True)]
+    assert [(x["line"], x["hit"]) for x in found[0]["lines"]] == [
+        (1, False),
+        (2, True),
+        (3, False),
+        (4, False),
+        (5, True),
+        (6, True),
+    ]
     assert max(len(x["text"]) for x in found[0]["lines"]) < 310 and "lamp" in found[0]["lines"][-1]["text"]
     assert library.search(tmp_path, library.listed(c), r"^the \w+ is", True)[0][0]["places"] == 1
     assert library.search(tmp_path, library.listed(c), "a.c")[0] == []  # Not a pattern unless it is said to be one.
@@ -105,7 +115,9 @@ def test_a_pattern_that_never_ends_is_stopped(c, tmp_path, monkeypatch):
 def test_an_order_by_hand(c, tmp_path):
     for name in ("b.md", "a.md", "c.md", "sub/x.md", "deep/y.md"):
         library.add(c, tmp_path, f"k/{name}", text=name)
-    shown = lambda: [f.split("/")[-1] for f, _ in library.inside(c, "k")[0]] + [i["path"][2:] for i in library.inside(c, "k")[1]]
+    shown = lambda: (
+        [f.split("/")[-1] for f, _ in library.inside(c, "k")[0]] + [i["path"][2:] for i in library.inside(c, "k")[1]]
+    )
     assert shown() == ["deep", "sub", "a.md", "b.md", "c.md"]
     library.arrange(c, "K", ["sub/", "c.md", "k/b.md"])
     assert shown() == ["sub", "deep", "c.md", "b.md", "a.md"]
@@ -125,19 +137,34 @@ def test_the_folder_for_attachments_gets_its_new_name(tmp_path, monkeypatch):
     conn = sqlite3.connect(tmp_path / "old.db", isolation_level=None)
     conn.row_factory = sqlite3.Row
     from server import db
+
     for file in sorted(db.MIGRATIONS.glob("*.sql")):
         if file.name < "022":
             conn.executescript(file.read_text("utf8"))
-    for id, path in (("1", "Attached/a.md"), ("2", "attached/sub/b.md"), ("3", "Attachments/a.md"), ("4", "Attached too/c.md")):
-        conn.execute("INSERT INTO library_items(id, path, kind, origin, created_at, updated_at) VALUES (?, ?, 'text', 'user', 0, 0)", (id, path))
+    for id, path in (
+        ("1", "Attached/a.md"),
+        ("2", "attached/sub/b.md"),
+        ("3", "Attachments/a.md"),
+        ("4", "Attached too/c.md"),
+    ):
+        conn.execute(
+            "INSERT INTO library_items(id, path, kind, origin, created_at, updated_at) VALUES (?, ?, 'text', 'user', 0, 0)",
+            (id, path),
+        )
     conn.execute("INSERT INTO library_folders VALUES ('Attached/sub')")
     conn.executescript((db.MIGRATIONS / "022_library.sql").read_text("utf8"))
-    assert [r["path"] for r in conn.execute("SELECT path FROM library_items ORDER BY id")] == ["Attachments/1 a.md", "Attachments/sub/b.md", "Attachments/a.md", "Attached too/c.md"]
+    assert [r["path"] for r in conn.execute("SELECT path FROM library_items ORDER BY id")] == [
+        "Attachments/1 a.md",
+        "Attachments/sub/b.md",
+        "Attachments/a.md",
+        "Attached too/c.md",
+    ]
     assert conn.execute("SELECT path FROM library_folders").fetchone()["path"] == "Attachments/sub"
     conn.close()
 
 
 # --- tools ----------------------------------------------------------------
+
 
 def test_the_model_writes_reads_and_changes(lib, requests):
     chat = lib.new_chat()
@@ -146,25 +173,41 @@ def test_the_model_writes_reads_and_changes(lib, requests):
         lib.send(chat, call(f"library__{tool}", **args))
         return next(p for p in path_of(lib.state(chat))[-1]["parts"] if p["type"] == "tool")
 
-    made = does("write_item", path="stories/harbour.md", text="The lamp was red.\nThe sea was red.", about="A story about a harbour")
+    made = does(
+        "write_item",
+        path="stories/harbour.md",
+        text="The lamp was red.\nThe sea was red.",
+        about="A story about a harbour",
+    )
     assert made["status"] == "done" and made["data"]["item"]["path"] == "stories/harbour.md"
     assert "2 times" in does("edit_item", item="stories/harbour.md", find="red", replace="blue")["result"]
-    assert does("edit_item", item="stories/harbour.md", find="lamp was red", replace="lamp was blue")["status"] == "done"
+    assert (
+        does("edit_item", item="stories/harbour.md", find="lamp was red", replace="lamp was blue")["status"] == "done"
+    )
     assert "lamp was blue.\nThe sea was red." in does("view_item", item=made["data"]["item"]["id"])["result"]
     does("write_item", path="stories/harbour.md", text="The end.", append=True)
     assert "4: The end." not in (hit := does("search_items", text="the end")["result"]) and "3: The end." in hit
     assert "A story about a harbour" in does("list_items", folder="Stories")["result"]
     assert "no folder" in does("list_items", folder="nowhere")["result"]
     top = does("list_items")["result"]  # As ls shows it.
-    assert "- stories/ (folder, 1 item)" in top and "harbour.md" not in top and "harbour.md" in does("list_items", all=True)["result"]
+    assert (
+        "- stories/ (folder, 1 item)" in top
+        and "harbour.md" not in top
+        and "harbour.md" in does("list_items", all=True)["result"]
+    )
     does("write_item", path="stories/zebra.md", text="x")
     assert "1. zebra.md\n2. harbour.md" in does("order_items", folder="stories", items=["zebra.md"])["result"]
     does("describe_item", item="stories/zebra.md", about="On stripes")
     assert (inside := does("list_items", folder="stories")["result"]).index("On stripes") < inside.index("harbour.md")
-    lib.call("DELETE", f"/api/library/{next(i['id'] for i in lib.call('GET', '/api/library')['items'] if 'zebra' in i['path'])}")
+    lib.call(
+        "DELETE",
+        f"/api/library/{next(i['id'] for i in lib.call('GET', '/api/library')['items'] if 'zebra' in i['path'])}",
+    )
     assert does("move_item", item="stories", to="old/")["result"].endswith("old/stories.")
     all = lib.call("GET", "/api/library")
-    assert [(i["path"], i["versions"], i["by"], i["chat_title"]) for i in all["items"]] == [("old/stories/harbour.md", 3, "model", lib.state(chat)["chat"]["title"])]
+    assert [(i["path"], i["versions"], i["by"], i["chat_title"]) for i in all["items"]] == [
+        ("old/stories/harbour.md", 3, "model", lib.state(chat)["chat"]["title"])
+    ]
     # Deleting asks. For a folder it always does.
     part = asked(lib, chat, call("library__delete_item", item="old/stories/harbour.md"))
     assert "for good" in part["ask"]["text"] and part["ask"]["always"] is False
@@ -198,7 +241,9 @@ def test_long_texts_come_in_pieces(lib):
             break
         at = int(got.rsplit("from_line ", 1)[1].rstrip("]"))
     assert seen == [f"line {i}" for i in range(1, 400)]
-    assert "library__view_item with item" in (got := view(item="wide.txt")) and "from_line 1, from_character 1700]" in got
+    assert (
+        "library__view_item with item" in (got := view(item="wide.txt")) and "from_line 1, from_character 1700]" in got
+    )
     assert view(item="wide.txt", from_line=1, from_character=3400).endswith("END")
 
 
@@ -218,6 +263,7 @@ def test_a_temporary_chat_only_reads(lib):
 
 # --- files of messages ----------------------------------------------------
 
+
 def attach(client, name, data):
     return client.call("POST", "/api/attachments", {"name": name, "data": base64.b64encode(data).decode()}, expect=201)
 
@@ -227,14 +273,18 @@ def test_attached_files_are_in_the_library_until_nothing_uses_them(client, tmp_p
     chat = client.new_chat()
     client.send(chat, "look", attachments=[text, image])
     items = client.call("GET", "/api/library")["items"]
-    assert {i["id"]: i["kind"] for i in items} == {text["id"]: "text", image["id"]: "image"} and all(i["origin"] == "attached" for i in items)
+    assert {i["id"]: i["kind"] for i in items} == {text["id"]: "text", image["id"]: "image"} and all(
+        i["origin"] == "attached" for i in items
+    )
     # Attached again, it is still the same one.
     again = client.call("POST", f"/api/library/{text['id']}/attach")
     assert again["text"] == "some notes" and again["id"] == text["id"]
     other = client.new_chat()
     client.send(other, "and here", attachments=[again])
     assert len(client.call("GET", "/api/library")["items"]) == 2
-    copy = client.call("POST", "/api/chats/import", client.call("GET", f"/api/chats/{chat}/export.json"), expect=201)["id"]
+    copy = client.call("POST", "/api/chats/import", client.call("GET", f"/api/chats/{chat}/export.json"), expect=201)[
+        "id"
+    ]
     client.call("DELETE", f"/api/chats/{chat}")
     assert len(client.call("GET", "/api/library")["items"]) == 2
     client.call("DELETE", f"/api/chats/{copy}")
@@ -248,6 +298,7 @@ def test_attached_files_are_in_the_library_until_nothing_uses_them(client, tmp_p
 
 def test_after_compaction_files_are_read_from_the_library(lib, requests):
     from .test_compaction import noted, settled, wait_for
+
     text, image = attach(lib, "lamp.txt", b"The secret word is marmalade."), attach(lib, "dot.png", png())
     chat = lib.new_chat()
     lib.send(chat, "here", attachments=[text, image])
@@ -257,7 +308,11 @@ def test_after_compaction_files_are_read_from_the_library(lib, requests):
     settled(lib, chat)
     lib.send(chat, call("library__view_item", item=text["id"]))
     sent = json.dumps(requests[-1], ensure_ascii=False)
-    assert f"Attached text {text['id']}" in sent and f"Image {image['id']}, address" in sent and "They are in the Library" in sent
+    assert (
+        f"Attached text {text['id']}" in sent
+        and f"Image {image['id']}, address" in sent
+        and "They are in the Library" in sent
+    )
     assert "read_attachment" not in sent and "marmalade" in text_of(path_of(lib.state(chat))[-1])
     # Without the Library, the chat gives its files itself.
     lib.call("PATCH", "/api/servers/library", {"enabled": False})
@@ -286,13 +341,28 @@ def test_files_from_before_come_in_once(start_app, tmp_path):
 
 # --- the user -------------------------------------------------------------
 
+
 def test_what_the_user_can_do(client, tmp_path):
-    image = client.call("POST", "/api/library", {"name": "dot.png", "folder": "pictures", "data": base64.b64encode(png()).decode()}, expect=201)
+    image = client.call(
+        "POST",
+        "/api/library",
+        {"name": "dot.png", "folder": "pictures", "data": base64.b64encode(png()).decode()},
+        expect=201,
+    )
     page = client.call("POST", "/api/library", {"name": "page.html", "text": "<script>alert(1)</script>"}, expect=201)
     file = client.http.get(f"/api/library/{page['id']}/file")
-    assert file.headers["content-disposition"].startswith("attachment") and file.headers["content-type"] == "application/octet-stream" and file.text.startswith("<script>")
+    assert (
+        file.headers["content-disposition"].startswith("attachment")
+        and file.headers["content-type"] == "application/octet-stream"
+        and file.text.startswith("<script>")
+    )
     changed = client.call("PATCH", f"/api/library/{page['id']}", {"text": "new", "about": " a  page ", "path": "web/"})
-    assert (changed["path"], changed["about"], changed["text"], changed["versions"]) == ("web/page.html", "a page", "new", 2)
+    assert (changed["path"], changed["about"], changed["text"], changed["versions"]) == (
+        "web/page.html",
+        "a page",
+        "new",
+        2,
+    )
     old = changed["history"][-1]["id"]
     assert client.call("GET", f"/api/library/{page['id']}?version={old}")["text"].startswith("<script>")
     client.call("GET", f"/api/library/{page['id']}?version={'0' * 32}", expect=404)

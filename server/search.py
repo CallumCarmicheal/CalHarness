@@ -20,7 +20,7 @@ def snippet(text: str, words: list[str]) -> str:
     found = [at for word in words if (at := lowered.find(word.lower())) >= 0]
     at = min(found, default=0)
     start = max(0, at - BEFORE)
-    piece = " ".join(text[start:at + AFTER].split())
+    piece = " ".join(text[start : at + AFTER].split())
     return ("…" if start else "") + piece + ("…" if at + AFTER < len(text) else "")
 
 
@@ -44,7 +44,7 @@ def search(c: sqlite3.Connection, query: str, workspace: str = "") -> list[dict[
         f"""SELECT * FROM (
                 SELECT m.id, m.role, m.chat_id, s.text, m.seq,
                        row_number() OVER (PARTITION BY m.chat_id ORDER BY m.seq DESC) AS place
-                FROM message_search s JOIN messages m ON m.seq = s.rowid WHERE {' AND '.join(where)}{' AND m.chat_id IN (SELECT id FROM chats WHERE workspace_id = ?)' if workspace else ''}
+                FROM message_search s JOIN messages m ON m.seq = s.rowid WHERE {" AND ".join(where)}{" AND m.chat_id IN (SELECT id FROM chats WHERE workspace_id = ?)" if workspace else ""}
             ) WHERE place <= ? ORDER BY seq DESC LIMIT ?""",
         (*values, *where_id, PER_CHAT, LIMIT),
     ).fetchall()
@@ -54,7 +54,9 @@ def search(c: sqlite3.Connection, query: str, workspace: str = "") -> list[dict[
     ).fetchall()
     hits: dict[str, list[dict[str, Any]]] = {r["id"]: [] for r in titles}
     for r in rows:
-        hits.setdefault(r["chat_id"], []).append({"id": r["id"], "role": r["role"], "snippet": snippet(r["text"], words)})
+        hits.setdefault(r["chat_id"], []).append(
+            {"id": r["id"], "role": r["role"], "snippet": snippet(r["text"], words)}
+        )
     out = []
     for chat_id, messages in hits.items():
         chat = c.execute("SELECT title, updated_at FROM chats WHERE id = ?", (chat_id,)).fetchone()

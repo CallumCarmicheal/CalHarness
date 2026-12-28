@@ -25,7 +25,25 @@ class Sources:
         self.db = db
         self.host = McpHost(db, config.mcp_path)
         self.texts = Texts(db)
-        self.builtin: dict[str, Source] = {s.id: s for s in (LocalImages(self._image_folders, self._allow_folders, config.media_dir, lambda names: self.visible(names), self._pictures), AskUser(), Plan(), Memories(db), Guides(db), LibraryTools(db, config.library_dir, config.media_dir), Knowledge(db, config.library_dir), Files(db))}
+        self.builtin: dict[str, Source] = {
+            s.id: s
+            for s in (
+                LocalImages(
+                    self._image_folders,
+                    self._allow_folders,
+                    config.media_dir,
+                    lambda names: self.visible(names),
+                    self._pictures,
+                ),
+                AskUser(),
+                Plan(),
+                Memories(db),
+                Guides(db),
+                LibraryTools(db, config.library_dir, config.media_dir),
+                Knowledge(db, config.library_dir),
+                Files(db),
+            )
+        }
 
     async def _image_folders(self, chat_id: str) -> list[str]:
         return await self.db.run(store.image_folders, chat_id)
@@ -44,13 +62,25 @@ class Sources:
                     try:
                         with library.on(c, library.open_to(c, chat_id, who.id if who else "")):
                             item = library.find(c, id.removeprefix("#lib:"))
-                        out[id] = [{"id": id, "label": item["path"], "url": item["url"], "how": library.how_made(item)}] if item["url"] else []
+                        out[id] = (
+                            [{"id": id, "label": item["path"], "url": item["url"], "how": library.how_made(item)}]
+                            if item["url"]
+                            else []
+                        )
                     except store.NotFound:
                         continue
                     continue
                 for m in tags.meant(c, chat_id, id):
                     kept = library.made_of(c, chat_id, [url for _, url in m["images"]])
-                    out[id] = [{"id": f"#{tag}", "label": m["extra"]["label"], "url": url, "how": library.how_made({"made": kept.get(url)})} for tag, url in m["images"]]
+                    out[id] = [
+                        {
+                            "id": f"#{tag}",
+                            "label": m["extra"]["label"],
+                            "url": url,
+                            "how": library.how_made({"made": kept.get(url)}),
+                        }
+                        for tag, url in m["images"]
+                    ]
             return out
 
         return await self.db.run(look)
@@ -73,13 +103,20 @@ class Sources:
         return "allow" if source and any(t.name == tool and t.free for t in source.tools()) else "ask"
 
     def policy(self, permissions: dict[tuple[str, str], str], chat: dict[str, Any], server: str, tool: str) -> str:
-        """"ask", "allow" or "deny" (the tool is not offered): what the user chose for this chat, else in general."""
-        return chat["overrides"].get("tool_policy", {}).get(server, {}).get(tool) or permissions.get((server, tool)) or self.default(server, tool)
+        """ "ask", "allow" or "deny" (the tool is not offered): what the user chose for this chat, else in general."""
+        return (
+            chat["overrides"].get("tool_policy", {}).get(server, {}).get(tool)
+            or permissions.get((server, tool))
+            or self.default(server, tool)
+        )
 
     async def offers(self, chat: dict[str, Any], source: str, tool: str) -> bool:
         """Whether this chat may use this tool."""
         options, permissions = await self.db.run(lambda c: (store.server_options(c), store.permissions(c)))
-        return any(s.id == source for s, _ in self.for_chat(options, chat)) and self.policy(permissions, chat, source, tool) != "deny"
+        return (
+            any(s.id == source for s, _ in self.for_chat(options, chat))
+            and self.policy(permissions, chat, source, tool) != "deny"
+        )
 
     def for_chat(self, options: dict[str, Any], chat: dict[str, Any]) -> list[tuple[Source, Options]]:
         """The sources a chat uses: its own choice, or else those on by default. Only those that the user at hand may use."""
@@ -100,7 +137,9 @@ class Sources:
     async def describe(self) -> dict[str, Any]:
         """Everything the settings page shows. Secrets are masked here, on the server."""
         await self.host.refresh()
-        options, permissions, limits = await self.db.run(lambda c: (store.server_options(c), store.permissions(c), store.get_settings(c)["answer_limits"]))
+        options, permissions, limits = await self.db.run(
+            lambda c: (store.server_options(c), store.permissions(c), store.get_settings(c)["answer_limits"])
+        )
         rows = []
         for id in [*self.builtin, *self.host.config]:
             mine, source = Options.of(options.get(id)), self.get(id)
@@ -110,21 +149,39 @@ class Sources:
             tools = source.tools() if source else []
             on = [t for t in tools if permissions.get((id, t.name)) != "deny"]
             names = {(t.source, t.name): n for n, t in api_names(tools).items()}
-            rows.append({
-                "id": id,
-                "title": source.title if source else id,
-                "kind": "builtin" if id in self.builtin else "mcp",
-                "status": "invalid" if invalid else "off" if not mine.enabled else running.status if running else "ready",
-                "error": invalid or (running.error if running else ""),
-                "output": running.error_output() if running else "",
-                "config": self._masked(config),
-                "enabled": mine.enabled,
-                "by_default": mine.by_default,
-                "use_notes": mine.notes,
-                "loading": mine.loading,
-                "notes": source.notes() if source else "",
-                "texts": self.texts.state(id, self.originals(id)),
-                "tokens": size([definition(names[(t.source, t.name)], self.texts.tool(t)) for t in on]) if on else 0,  # Of those that are on.
-                "tools": [{"name": t.name, "description": t.description, "policy": permissions.get((id, t.name)) or ("allow" if t.free else "ask"), "limit": limits.get(f"{id}/{t.name}")} for t in tools],
-            })
+            rows.append(
+                {
+                    "id": id,
+                    "title": source.title if source else id,
+                    "kind": "builtin" if id in self.builtin else "mcp",
+                    "status": "invalid"
+                    if invalid
+                    else "off"
+                    if not mine.enabled
+                    else running.status
+                    if running
+                    else "ready",
+                    "error": invalid or (running.error if running else ""),
+                    "output": running.error_output() if running else "",
+                    "config": self._masked(config),
+                    "enabled": mine.enabled,
+                    "by_default": mine.by_default,
+                    "use_notes": mine.notes,
+                    "loading": mine.loading,
+                    "notes": source.notes() if source else "",
+                    "texts": self.texts.state(id, self.originals(id)),
+                    "tokens": size([definition(names[(t.source, t.name)], self.texts.tool(t)) for t in on])
+                    if on
+                    else 0,  # Of those that are on.
+                    "tools": [
+                        {
+                            "name": t.name,
+                            "description": t.description,
+                            "policy": permissions.get((id, t.name)) or ("allow" if t.free else "ask"),
+                            "limit": limits.get(f"{id}/{t.name}"),
+                        }
+                        for t in tools
+                    ],
+                }
+            )
         return {"servers": rows, "problem": self.host.problem, "file": str(self.host.path)}

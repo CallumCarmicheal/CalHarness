@@ -54,7 +54,9 @@ def test_told_only_where_the_chat_does_not_say_it(client, chat, requests):
     client.call("POST", f"/api/chats/{chat}/memories", {"text": "Water the plants."}, expect=201)
     client.call("DELETE", f"/api/chats/{chat}/memories/1")
     client.send(chat, "next")
-    assert "2. Water the plants." in sent(requests) and "taken away since, so do not go by them any more: 1." in sent(requests)
+    assert "2. Water the plants." in sent(requests) and "taken away since, so do not go by them any more: 1." in sent(
+        requests
+    )
     client.call("PATCH", f"/api/chats/{chat}/memories/2", {"text": "Water the roses."})
     client.send(chat, "next")
     assert "2. Water the roses." in sent(requests) and "plants" not in sent(requests)
@@ -94,6 +96,7 @@ def test_chats_that_are_not_saved(client, chat, tmp_path):
             return b""
 
     from .test_compaction import wait_for
+
     assert b"zebra crossing" not in wait_for(saved, "the database")
     client.call("POST", f"/api/chats/{loose}/keep", {})
     assert kept(client, loose) == {1: "zebra crossing"}

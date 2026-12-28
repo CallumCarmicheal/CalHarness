@@ -18,8 +18,11 @@ def var(page, name: str) -> str:
 
 def too_wide(page, inside: str) -> list[str]:
     """Boxes that need sideways scrolling although they are not made for it."""
-    return page.evaluate("""s => [...document.querySelectorAll(`${s}, ${s} *`)].filter(e => !e.matches('.section-nav .parts') && e.scrollWidth > e.clientWidth + 1 && e.clientWidth
-        && ['auto', 'scroll'].includes(getComputedStyle(e).overflowX)).map(e => e.tagName + '.' + e.className)""", inside)
+    return page.evaluate(
+        """s => [...document.querySelectorAll(`${s}, ${s} *`)].filter(e => !e.matches('.section-nav .parts') && e.scrollWidth > e.clientWidth + 1 && e.clientWidth
+        && ['auto', 'scroll'].includes(getComputedStyle(e).overflowX)).map(e => e.tagName + '.' + e.className)""",
+        inside,
+    )
 
 
 def view(page, name: str):
@@ -82,7 +85,7 @@ def test_appearance_applies_and_is_kept(page, client):
     assert var(page, "--size") == "15px"
 
 
-CODE = "```python\ndef total(prices):  # adds\n    return sum(prices) + 1\n```\n\n```\n{\"name\": \"lamp\", \"price\": 40, \"tags\": [\"a\", \"b\"], \"on\": true}\n```\n\n```nonsense\nx\n```"
+CODE = '```python\ndef total(prices):  # adds\n    return sum(prices) + 1\n```\n\n```\n{"name": "lamp", "price": 40, "tags": ["a", "b"], "on": true}\n```\n\n```nonsense\nx\n```'
 
 
 def test_code_is_coloured_by_the_theme(page, client):
@@ -141,8 +144,15 @@ def test_plugin_buttons(page, client, forge):  # noqa: F811
     panel.get_by_role("button", name="Close").click()
     say(page, "say ```forgeui.positive\nslow lighthouse at dusk\n```")
     finished(page, "lighthouse")
-    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}",
-                {"texts": {"0": "Here is a prompt:\n\n```forgeui.positive\nslow lighthouse at dusk, waves, warm light\n```\n\n```forgeui.negative\nfog\n```"}})
+    client.call(
+        "PATCH",
+        f"/api/messages/{last(page).get_attribute('data-message-id')}",
+        {
+            "texts": {
+                "0": "Here is a prompt:\n\n```forgeui.positive\nslow lighthouse at dusk, waves, warm light\n```\n\n```forgeui.negative\nfog\n```"
+            }
+        },
+    )
     last(page).get_by_role("button", name="Generate", exact=True).click()
     expect(last(page).locator(".extra .shimmer")).to_have_text("Generating the image…")
     expect(last(page).locator(".extra img")).to_be_visible()
@@ -166,7 +176,10 @@ def test_thinking_box(page):
     expect(box.locator(".shimmer")).to_have_text("Thinking")
     expect(box).to_contain_text("Thought 10.", timeout=15000)
     body = box.locator(".fold-body")
-    assert body.evaluate("e => e.scrollHeight - e.scrollTop - e.clientHeight") < 60 and body.evaluate("e => e.clientHeight") < 140
+    assert (
+        body.evaluate("e => e.scrollHeight - e.scrollTop - e.clientHeight") < 60
+        and body.evaluate("e => e.clientHeight") < 140
+    )
     page.screenshot(path=SHOTS / "thinking-light.png")
     box.get_by_role("button").click()
     assert body.evaluate("e => e.clientHeight") > 140
@@ -200,7 +213,6 @@ def test_tool_results_can_be_edited(page, client):
     card.get_by_role("button", name="Result").click()
     card.get_by_role("button", name="Show the original").click()
     expect(card).to_contain_text("echo: wrong")
-
 
 
 def test_thoughts_and_calls_can_be_edited(page, client):
@@ -316,7 +328,9 @@ def test_worked_section_with_summaries(page, client):
     expect(worked).to_contain_text("Used echo ×2 – Echoed the words back")
     page.screenshot(path=SHOTS / "worked-closed.png")
     worked.click()
-    expect(last(page).get_by_role("region", name="Thinking").first).to_contain_text("I worked out what the lamp is for.")
+    expect(last(page).get_by_role("region", name="Thinking").first).to_contain_text(
+        "I worked out what the lamp is for."
+    )
     page.emulate_media(color_scheme="dark")
     page.wait_for_timeout(250)
     page.screenshot(path=SHOTS / "worked-open.png")
@@ -478,7 +492,9 @@ def test_themes_of_ones_own(page, client):
 
 def test_the_accent_goes_round_as_a_rainbow(page, client):
     box = view(page, "Appearance")
-    now = lambda: page.evaluate("getComputedStyle(document.querySelector('.bright, button.primary, .group > header svg')).color")
+    now = lambda: page.evaluate(
+        "getComputedStyle(document.querySelector('.bright, button.primary, .group > header svg')).color"
+    )
     box.get_by_role("radio", name="Rainbow").click()
     box.get_by_role("slider", name="Rainbow speed").fill("100")
     expect(box.get_by_text("4 s a round")).to_be_visible()
@@ -525,7 +541,12 @@ def test_the_light_behind_the_chat_goes_after_the_mouse(page, client):
         near = "(() => { const b = document.querySelector('.mouse-light'), r = b.getBoundingClientRect(), m = new DOMMatrix(getComputedStyle(b.children[0]).transform); return Math.hypot(m.e + r.left - 640, m.f + r.top - 620) < 2 })()"
         assert any(page.evaluate(near) or page.wait_for_timeout(100) for _ in range(50))
         if kind != "Glow":  # The lit pattern lies exactly on the one behind it.
-            assert page.evaluate("(() => { const a = document.querySelector('.mouse-light b').getBoundingClientRect(), m = document.querySelector('.mouse-light').getBoundingClientRect(); return Math.hypot(a.x - m.x, a.y - m.y) + Math.abs(a.width - m.width) + Math.abs(a.height - m.height) })()") < 1
+            assert (
+                page.evaluate(
+                    "(() => { const a = document.querySelector('.mouse-light b').getBoundingClientRect(), m = document.querySelector('.mouse-light').getBoundingClientRect(); return Math.hypot(a.x - m.x, a.y - m.y) + Math.abs(a.width - m.width) + Math.abs(a.height - m.height) })()"
+                )
+                < 1
+            )
         page.wait_for_timeout(500)
         page.screenshot(path=SHOTS / f"follow-{kind.lower()}.png")
     page.get_by_placeholder("Write a message").click()  # It is never in the way.
@@ -586,7 +607,9 @@ def test_the_sidebar_says_where_you_are(page, client):
     expect(part).to_have_text("Behind the chat")
     page.screenshot(path=SHOTS / "sidebar-nav.png")
     here.click()
-    page.get_by_role("menuitemradio", name="Message display").or_(page.get_by_role("menuitem", name="Message display")).click()
+    page.get_by_role("menuitemradio", name="Message display").or_(
+        page.get_by_role("menuitem", name="Message display")
+    ).click()
     expect(here).to_contain_text("Message display")
     expect(box.get_by_role("heading", name="Message display")).to_be_in_viewport()
     nav.get_by_role("button", name="Next section").click()
@@ -625,11 +648,19 @@ def test_a_chat_is_compared_with_the_prompt_of_its_place(page, client):
     choose_model(page, "fake-good")
     say(page, "hello")
     finished(page, "You said: hello")
-    client.call("PATCH", f"/api/workspaces/{client.call('GET', '/api/workspaces')['workspaces'][0]['id']}", {"system_prompt": "You are of this place."})
+    client.call(
+        "PATCH",
+        f"/api/workspaces/{client.call('GET', '/api/workspaces')['workspaces'][0]['id']}",
+        {"system_prompt": "You are of this place."},
+    )
     page.reload()
     dialog = settings(page, "Model and prompt", chats=True)
     names = dialog.get_by_role("navigation").locator("h3").all_inner_texts()
-    assert [n.lower() for n in names] == ["model", "replies", "tools and files"]  # What chats start with, and nothing of the app.
+    assert [n.lower() for n in names] == [
+        "model",
+        "replies",
+        "tools and files",
+    ]  # What chats start with, and nothing of the app.
     dialog.get_by_role("radio", name="Current").check()
     box = dialog.get_by_label("System prompt")
     expect(box).to_have_value("You are of this place.")
@@ -664,7 +695,10 @@ def test_what_folds_is_open_for_a_chat(page, client, forge):  # noqa: F811
     page.goto(f"{client.base}/#/chat/{chat}")
     page.reload()
     panel = settings(page, "Forge image generator")
-    width, head = panel.get_by_label("Width", exact=True), panel.get_by_role("button", name="Without a preset", expanded=False)
+    width, head = (
+        panel.get_by_label("Width", exact=True),
+        panel.get_by_role("button", name="Without a preset", expanded=False),
+    )
     expect(width).to_be_hidden()
     head.click()
     expect(width).to_be_visible()
@@ -673,7 +707,9 @@ def test_what_folds_is_open_for_a_chat(page, client, forge):  # noqa: F811
     panel.get_by_role("radio", name="Chat", exact=True).check()
     expect(width).to_be_visible()
     expect(panel.get_by_role("navigation").get_by_role("button", name="Presets", exact=True)).to_be_visible()
-    expect(panel.get_by_role("navigation").get_by_role("button", name="Quick hires")).to_have_count(0)  # Not there for one chat.
+    expect(panel.get_by_role("navigation").get_by_role("button", name="Quick hires")).to_have_count(
+        0
+    )  # Not there for one chat.
     width.scroll_into_view_if_needed()
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "plugins-chat.png")
@@ -745,16 +781,26 @@ def test_a_look_of_its_own_for_a_workspace(page, client):
     accent = lambda: page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")  # noqa: E731
 
     def remembers(colour):
-        assert any(colour in (page.evaluate("localStorage.getItem('appearance')") or "") or page.wait_for_timeout(100) for _ in range(50)), colour
+        assert any(
+            colour in (page.evaluate("localStorage.getItem('appearance')") or "") or page.wait_for_timeout(100)
+            for _ in range(50)
+        ), colour
 
     before = {w["id"] for w in client.call("GET", "/api/workspaces")["workspaces"]}
-    red = next(w["id"] for w in client.call("POST", "/api/workspaces", {"name": "Red"}, expect=201)["workspaces"] if w["id"] not in before)
+    red = next(
+        w["id"]
+        for w in client.call("POST", "/api/workspaces", {"name": "Red"}, expect=201)["workspaces"]
+        if w["id"] not in before
+    )
     client.call("PATCH", "/api/settings", {"appearance": {"accent": "#2255cc", "size": 17}})
     page.reload()
     expect(page.locator(".workspace-button")).to_contain_text("Home")
     remembers("#2255cc")
     blue = accent()
-    go = lambda name: (page.locator(".workspace-button").click(), page.get_by_role("menuitemradio", name=re.compile(name)).click())  # noqa: E731
+    go = lambda name: (
+        page.locator(".workspace-button").click(),
+        page.get_by_role("menuitemradio", name=re.compile(name)).click(),
+    )  # noqa: E731
     go("Red")
     assert accent() == blue
     dialog = settings(page, "Where it counts")
@@ -783,7 +829,11 @@ def test_a_look_of_its_own_for_a_workspace(page, client):
     dialog.get_by_role("radio", name="Dark").check()
     page.wait_for_timeout(700)
     looks = {w["name"]: w["look"] for w in client.call("GET", "/api/workspaces")["workspaces"]}
-    assert client.call("GET", "/api/settings")["appearance"]["mode"] == "dark" and looks["Home"] is None and looks["Red"] == {"accent": "#cc2222", "size": 17}
+    assert (
+        client.call("GET", "/api/settings")["appearance"]["mode"] == "dark"
+        and looks["Home"] is None
+        and looks["Red"] == {"accent": "#cc2222", "size": 17}
+    )
     dialog.get_by_role("button", name="Close").click()
     go("Red")
     dialog = settings(page, "Message display")

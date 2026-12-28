@@ -27,12 +27,24 @@ def read(data: bytes) -> str | None:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as file:
             names = set(file.namelist())
-            for has, work in (("word/document.xml", _word), ("xl/workbook.xml", _excel), ("ppt/presentation.xml", _slides)):
+            for has, work in (
+                ("word/document.xml", _word),
+                ("xl/workbook.xml", _excel),
+                ("ppt/presentation.xml", _slides),
+            ):
                 if has in names:
                     if sum(i.file_size for i in file.infolist()) > UNPACKED:
                         raise Unreadable("is too large when unpacked")
                     return _tidy(work(file, names))
-    except (zipfile.BadZipFile, ElementTree.ParseError, KeyError, ValueError, IndexError, NotImplementedError, RuntimeError) as error:
+    except (
+        zipfile.BadZipFile,
+        ElementTree.ParseError,
+        KeyError,
+        ValueError,
+        IndexError,
+        NotImplementedError,
+        RuntimeError,
+    ) as error:
         raise Unreadable("is damaged or protected, so its text cannot be read") from error
     return None
 
@@ -55,7 +67,17 @@ def _pdf(data: bytes) -> str:
         pages = [(n, (page.extract_text() or "").strip()) for n, page in enumerate(reader.pages[:PAGES], 1)]
     except Unreadable:
         raise
-    except (PyPdfError, ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError, NotImplementedError, ImportError) as error:
+    except (
+        PyPdfError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        IndexError,
+        RecursionError,
+        NotImplementedError,
+        ImportError,
+    ) as error:
         raise Unreadable("is damaged or of a kind that cannot be read") from error
     if not any(text for _, text in pages):
         raise Unreadable("holds no text, only pictures of its pages. Add those pages as images")
@@ -75,7 +97,15 @@ def _run(element: ElementTree.Element) -> str:
     out = []
     for e in element.iter():
         kind = _name(e.tag)
-        out.append((e.text or "") if kind == "t" else "\t" if kind == "tab" and not e.attrib else "\n" if kind in ("br", "cr") else "")
+        out.append(
+            (e.text or "")
+            if kind == "t"
+            else "\t"
+            if kind == "tab" and not e.attrib
+            else "\n"
+            if kind in ("br", "cr")
+            else ""
+        )
     return "".join(out)
 
 
@@ -97,7 +127,11 @@ def _word(file: zipfile.ZipFile, names: set[str]) -> str:
                 text, heading = _run(e), re.fullmatch(r"(?i)heading\s*(\d)", style)
                 out.append(f"{'#' * min(6, int(heading[1]) or 1)} {text}" if heading and text.strip() else text)
             elif kind == "tbl":
-                out.append(_table([[_run(cell) for cell in row if _name(cell.tag) == "tc"] for row in e if _name(row.tag) == "tr"]))
+                out.append(
+                    _table(
+                        [[_run(cell) for cell in row if _name(cell.tag) == "tc"] for row in e if _name(row.tag) == "tr"]
+                    )
+                )
             elif kind in ("sdt", "sdtContent", "body", "ins"):
                 walk(e)
 
@@ -106,8 +140,15 @@ def _word(file: zipfile.ZipFile, names: set[str]) -> str:
 
 
 def _excel(file: zipfile.ZipFile, names: set[str]) -> str:
-    shared = [_run(e) for e in ElementTree.fromstring(file.read("xl/sharedStrings.xml"))] if "xl/sharedStrings.xml" in names else []
-    places = {_attribute(r, "Id"): _attribute(r, "Target").removeprefix("/xl/") for r in ElementTree.fromstring(file.read("xl/_rels/workbook.xml.rels"))}
+    shared = (
+        [_run(e) for e in ElementTree.fromstring(file.read("xl/sharedStrings.xml"))]
+        if "xl/sharedStrings.xml" in names
+        else []
+    )
+    places = {
+        _attribute(r, "Id"): _attribute(r, "Target").removeprefix("/xl/")
+        for r in ElementTree.fromstring(file.read("xl/_rels/workbook.xml.rels"))
+    }
     out = []
     for sheet in (e for e in ElementTree.fromstring(file.read("xl/workbook.xml")).iter() if _name(e.tag) == "sheet"):
         path = "xl/" + places.get(next((v for k, v in sheet.attrib.items() if k.endswith("}id")), ""), "")
@@ -122,7 +163,15 @@ def _excel(file: zipfile.ZipFile, names: set[str]) -> str:
                 for letter in re.match(r"[A-Z]*", _attribute(cell, "r"))[0]:
                     column = column * 26 + ord(letter) - 64
                 cells += [""] * (min(column, 16_384) - 1 - len(cells))  # Empty cells are not in the file.
-                cells.append(shared[int(value)] if kind == "s" and value else _run(cell) if kind == "inlineStr" else {"1": "TRUE", "0": "FALSE"}.get(value, value) if kind == "b" else value)
+                cells.append(
+                    shared[int(value)]
+                    if kind == "s" and value
+                    else _run(cell)
+                    if kind == "inlineStr"
+                    else {"1": "TRUE", "0": "FALSE"}.get(value, value)
+                    if kind == "b"
+                    else value
+                )
             if any(cells):
                 rows.append(cells)
         out.append(f"## {_attribute(sheet, 'name')}\n\n{_table(rows) or '(empty)'}")

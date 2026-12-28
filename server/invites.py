@@ -44,14 +44,30 @@ class Invites:
     async def list(self, request: Request) -> Response:
         def read(c: Conn) -> list[dict[str, Any]]:
             return [dict(r) for r in c.execute(f"{OPEN} ORDER BY i.created_at DESC, i.rowid DESC", (store.now(),))]
+
         return JSONResponse({"invites": [self._shown(r) for r in await self.db.run(read)]})
 
     @staticmethod
     def _shown(r: dict[str, Any]) -> dict[str, Any]:
-        return {"id": r["id"], "user": r["user_id"], "name": r["user_name"] or r["name"], "email": r["user_email"] or r["email"], "admin": bool(r["admin"]), "computer": bool(r["admin"] or r["computer"]), "by": r["by_name"], "expires_at": r["expires_at"]}
+        return {
+            "id": r["id"],
+            "user": r["user_id"],
+            "name": r["user_name"] or r["name"],
+            "email": r["user_email"] or r["email"],
+            "admin": bool(r["admin"]),
+            "computer": bool(r["admin"] or r["computer"]),
+            "by": r["by_name"],
+            "expires_at": r["expires_at"],
+        }
 
     async def make(self, request: Request) -> Response:
-        body, who, key, id, now = await self.body_of(request), users.current(), secrets.token_urlsafe(32), store.new_id(), store.now()
+        body, who, key, id, now = (
+            await self.body_of(request),
+            users.current(),
+            secrets.token_urlsafe(32),
+            store.new_id(),
+            store.now(),
+        )
         user = body.get("user")
         if user is not None and user not in self.users.rows:
             raise NotFound("There is no such user")
@@ -72,8 +88,21 @@ class Invites:
                 email = users._free_email(c, body["email"]) if body.get("email") else ""
             if c.execute("SELECT count(*) FROM invites").fetchone()[0] >= MOST:
                 raise Invalid(f"There are {MOST} open links already. Take some back first.")
-            c.execute("INSERT INTO invites(id, key, user_id, name, email, admin, computer, by_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                      (id, users._key(key), user, name, email, int(not user and body.get("admin") is True), int(not user and body.get("computer") is True), who.id, now, now + HOURS * 3_600_000))
+            c.execute(
+                "INSERT INTO invites(id, key, user_id, name, email, admin, computer, by_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    id,
+                    users._key(key),
+                    user,
+                    name,
+                    email,
+                    int(not user and body.get("admin") is True),
+                    int(not user and body.get("computer") is True),
+                    who.id,
+                    now,
+                    now + HOURS * 3_600_000,
+                ),
+            )
 
         await self.db.run(work)
         return JSONResponse({"id": id, "key": key}, status_code=201)
@@ -81,12 +110,21 @@ class Invites:
     async def renew(self, request: Request) -> Response:
         """Another key and another 48 hours. The old link is over."""
         key, id, who, now = secrets.token_urlsafe(32), request.path_params["id"], users.current(), store.now()
-        if not await self.db.run(lambda c: c.execute("UPDATE invites SET key = ?, by_id = ?, expires_at = ? WHERE id = ?", (users._key(key), who.id, now + HOURS * 3_600_000, id)).rowcount):
+        if not await self.db.run(
+            lambda c: (
+                c.execute(
+                    "UPDATE invites SET key = ?, by_id = ?, expires_at = ? WHERE id = ?",
+                    (users._key(key), who.id, now + HOURS * 3_600_000, id),
+                ).rowcount
+            )
+        ):
             raise NotFound("This link is used or taken back already")
         return JSONResponse({"id": id, "key": key})
 
     async def take_back(self, request: Request) -> Response:
-        await self.db.run(lambda c: c.execute("DELETE FROM invites WHERE id = ?", (request.path_params["id"],)) and None)
+        await self.db.run(
+            lambda c: c.execute("DELETE FROM invites WHERE id = ?", (request.path_params["id"],)) and None
+        )
         return await self.list(request)
 
     # --- for whoever has the link ---
@@ -106,7 +144,15 @@ class Invites:
     async def look(self, request: Request) -> Response:
         """What the link is for. A POST only so that the key is in no address."""
         _, row = await self._found(await self.body_of(request))
-        return JSONResponse({"password": bool(row["user_id"]), "name": row["user_name"] or row["name"], "email": row["user_email"] or row["email"], "by": row["by_name"], "expires_at": row["expires_at"]})
+        return JSONResponse(
+            {
+                "password": bool(row["user_id"]),
+                "name": row["user_name"] or row["name"],
+                "email": row["user_email"] or row["email"],
+                "by": row["by_name"],
+                "expires_at": row["expires_at"],
+            }
+        )
 
     async def use(self, request: Request) -> Response:
         body = await self.body_of(request)
@@ -163,5 +209,12 @@ class Invites:
         return await self.users._open_session(request, id, JSONResponse({"ok": True}, status_code=201))
 
     def routes(self) -> list[Route]:
-        return [Route("/api/invites", self.list), Route("/api/invites", self.make, methods=["POST"]), Route("/api/invites/{id}/renew", self.renew, methods=["POST"]), Route("/api/invites/{id}", self.take_back, methods=["DELETE"]),
-                Route("/api/invite", self.look, methods=["POST"]), Route("/api/invite/use", self.use, methods=["POST"]), Route("/api/register", self.register, methods=["POST"])]
+        return [
+            Route("/api/invites", self.list),
+            Route("/api/invites", self.make, methods=["POST"]),
+            Route("/api/invites/{id}/renew", self.renew, methods=["POST"]),
+            Route("/api/invites/{id}", self.take_back, methods=["DELETE"]),
+            Route("/api/invite", self.look, methods=["POST"]),
+            Route("/api/invite/use", self.use, methods=["POST"]),
+            Route("/api/register", self.register, methods=["POST"]),
+        ]

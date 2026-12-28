@@ -18,12 +18,12 @@ MESSAGES = 3  # Replies looked at after each new one, for those that were interr
 SYSTEM = "You write short notes about the work of an AI assistant for the person it works for. Reply with the note only: no heading, no quotes, no lists, no code."
 THOUGHT = (
     "Below is what the assistant was thinking. Sum it up in one or two short sentences, at most 40 words, as the assistant "
-    "(\"I'm checking…\", \"I need to…\"). Say what it worked out or decided and why, not that it was thinking. "
+    '("I\'m checking…", "I need to…"). Say what it worked out or decided and why, not that it was thinking. '
     "Write in the language of the user's request."
 )
 WORK = (
     "Below are the steps the assistant took, in order. Say in one phrase of at most 12 words what it got done, starting with a "
-    "past tense verb, like \"Listed the user's folders and showed the recent images\". If it failed, say so. "
+    'past tense verb, like "Listed the user\'s folders and showed the recent images". If it failed, say so. '
     "Write in the language of the user's request. No full stop."
 )
 
@@ -44,9 +44,14 @@ def runs(parts: list[dict[str, Any]]) -> list[tuple[int, int]]:
 def missing(message: dict[str, Any], least: int) -> bool:
     """Whether something of this reply was not summed up yet."""
     parts = message["parts"]
-    return message["role"] == "assistant" and message["status"] != "streaming" and (
-        any(p["type"] == "reasoning" and not p.get("summary") and len(p["text"].strip()) > least for p in parts)
-        or any(is_work(parts[a:b]) and (parts[a].get("worked") or {}).get("steps") != b - a for a, b in runs(parts)))
+    return (
+        message["role"] == "assistant"
+        and message["status"] != "streaming"
+        and (
+            any(p["type"] == "reasoning" and not p.get("summary") and len(p["text"].strip()) > least for p in parts)
+            or any(is_work(parts[a:b]) and (parts[a].get("worked") or {}).get("steps") != b - a for a, b in runs(parts))
+        )
+    )
 
 
 def is_work(steps: list[dict[str, Any]]) -> bool:
@@ -60,7 +65,7 @@ def shorten(text: str, tokens: int) -> str:
     if len(text) <= limit:
         return text
     tail = limit // 4
-    return f"{text[:limit - tail]}\n[…]\n{text[-tail:]}"
+    return f"{text[: limit - tail]}\n[…]\n{text[-tail:]}"
 
 
 def _ask(task: str, question: str, body: str) -> list[dict[str, str]]:
@@ -87,7 +92,9 @@ def ask_work(question: str, steps: list[dict[str, Any]], tokens: int) -> list[di
 
 def clean(text: str, limit: int) -> str | None:
     text = re.sub(r"</?(?:work|request)>", "", text)
-    text = " ".join(re.sub(r"^\s*(?:[#>*-]+\s+|\*{0,2}(?:summary|note)\*{0,2}\s*:\s*\*{0,2})", "", text, flags=re.I).split())
+    text = " ".join(
+        re.sub(r"^\s*(?:[#>*-]+\s+|\*{0,2}(?:summary|note)\*{0,2}\s*:\s*\*{0,2})", "", text, flags=re.I).split()
+    )
     if len(text) > 1 and text[0] in "\"“'" and text[-1] in "\"”'":
         text = text[1:-1].strip()
     if not text or text.startswith("```"):

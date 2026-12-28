@@ -10,50 +10,100 @@ export const isHeld = () => holding;
 
 /** `opened` says whether the last event opened one of our menus. Without one, everything goes on as the browser does it: links, pictures, fields and marked text have a menu of its own. */
 export function listenForHolds(opened: () => boolean): () => void {
-  let timer = 0, x = 0, y = 0, held = false, finger: number | null = null;
-  const stop = () => { clearTimeout(timer); timer = 0; };
-  const swallow = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
-  // Scrolling with the finger ends in `pointercancel`. Other scrolling, as below a reply that is being written, does not count.
-  const over = () => { stop(); finger = null; document.documentElement.classList.remove("held"); };
-  const down = (e: PointerEvent) => {
-    stop();
-    held = false;
-    if (e.pointerType !== "touch" || !e.isPrimary) return; // A second finger zooms.
-    ({ clientX: x, clientY: y, pointerId: finger } = e);
-    const target = e.target as Element;
-    timer = window.setTimeout(() => {
-      timer = 0;
-      if (!target.isConnected) return;
-      holding = true;
-      try {
-        target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, button: 2, clientX: x, clientY: y, view: window }));
-      } finally {
-        holding = false;
-      }
-      if (!opened()) return;
-      held = true;
-      document.documentElement.classList.add("held"); // Nothing gets marked under the finger.
-      navigator.vibrate?.(10);
-    }, HOLD);
-  };
-  const move = (e: PointerEvent) => { if (e.pointerId === finger && Math.hypot(e.clientX - x, e.clientY - y) > STILL) stop(); };
-  const menu = (e: Event) => { if (e.isTrusted && held) swallow(e); else if (e.isTrusted) stop(); }; // Whichever is first counts.
-  const click = (e: Event) => { if (held) { held = false; swallow(e); } }; // Lifting the finger is no click.
-  const drag = (e: Event) => { if (held) swallow(e); };
-  const on = [["pointerdown", down], ["pointermove", move], ["pointerup", over], ["pointercancel", over], ["contextmenu", menu], ["click", click], ["dragstart", drag]] as [string, EventListener][];
-  on.forEach(([name, listener]) => document.addEventListener(name, listener, true));
-  return () => { over(); on.forEach(([name, listener]) => document.removeEventListener(name, listener, true)); };
+    let timer = 0,
+        x = 0,
+        y = 0,
+        held = false,
+        finger: number | null = null;
+    const stop = () => {
+        clearTimeout(timer);
+        timer = 0;
+    };
+    const swallow = (e: Event) => {
+        e.preventDefault();
+        e.stopPropagation();
+    };
+    // Scrolling with the finger ends in `pointercancel`. Other scrolling, as below a reply that is being written, does not count.
+    const over = () => {
+        stop();
+        finger = null;
+        document.documentElement.classList.remove("held");
+    };
+    const down = (e: PointerEvent) => {
+        stop();
+        held = false;
+        if (e.pointerType !== "touch" || !e.isPrimary) return; // A second finger zooms.
+        ({ clientX: x, clientY: y, pointerId: finger } = e);
+        const target = e.target as Element;
+        timer = window.setTimeout(() => {
+            timer = 0;
+            if (!target.isConnected) return;
+            holding = true;
+            try {
+                target.dispatchEvent(
+                    new MouseEvent("contextmenu", {
+                        bubbles: true,
+                        cancelable: true,
+                        composed: true,
+                        button: 2,
+                        clientX: x,
+                        clientY: y,
+                        view: window
+                    })
+                );
+            } finally {
+                holding = false;
+            }
+            if (!opened()) return;
+            held = true;
+            document.documentElement.classList.add("held"); // Nothing gets marked under the finger.
+            navigator.vibrate?.(10);
+        }, HOLD);
+    };
+    const move = (e: PointerEvent) => {
+        if (e.pointerId === finger && Math.hypot(e.clientX - x, e.clientY - y) > STILL) stop();
+    };
+    const menu = (e: Event) => {
+        if (e.isTrusted && held) swallow(e);
+        else if (e.isTrusted) stop();
+    }; // Whichever is first counts.
+    const click = (e: Event) => {
+        if (held) {
+            held = false;
+            swallow(e);
+        }
+    }; // Lifting the finger is no click.
+    const drag = (e: Event) => {
+        if (held) swallow(e);
+    };
+    const on = [
+        ["pointerdown", down],
+        ["pointermove", move],
+        ["pointerup", over],
+        ["pointercancel", over],
+        ["contextmenu", menu],
+        ["click", click],
+        ["dragstart", drag]
+    ] as [string, EventListener][];
+    on.forEach(([name, listener]) => document.addEventListener(name, listener, true));
+    return () => {
+        over();
+        on.forEach(([name, listener]) => document.removeEventListener(name, listener, true));
+    };
 }
 
 /** The paragraph, line or cell that is meant, to mark it. After that the handles of the phone take it further. */
 export function textAt(target: Element): Element | null {
-  const text = target.closest(".message, .thinking") && target.closest("p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, td, th");
-  return text && text.textContent?.trim() ? text : null;
+    const text =
+        target.closest(".message, .thinking") &&
+        target.closest("p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, td, th");
+    return text && text.textContent?.trim() ? text : null;
 }
 
 export function mark(text: Element) {
-  const range = document.createRange(), selection = getSelection();
-  range.selectNodeContents(text);
-  selection?.removeAllRanges();
-  selection?.addRange(range);
+    const range = document.createRange(),
+        selection = getSelection();
+    range.selectNodeContents(text);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
 }

@@ -19,9 +19,34 @@ from .images import Refused, find_image
 WORK = ("batched", "each")
 THINKING = ("full", "summary", "none")
 TOOLS = ("full", "summaries", "none")
-START = {"work": "batched", "line": False, "thinking": "full", "tools": "full", "notes": True, "versions": False, "raw": False, "agents": False}
-TOOL_KEYS = ("type", "call_id", "name", "args", "input", "raw", "server", "tool", "status", "result", "full_length", "seconds", "images")
-PICTURE = re.compile(r"""(?:file:/{2,3}|\b[a-z]:(?:/|\\{1,2}))[^\n"'<>|*?`]{1,400}?\.(?:png|jpe?g|gif|webp|avif|bmp)\b""", re.I)
+START = {
+    "work": "batched",
+    "line": False,
+    "thinking": "full",
+    "tools": "full",
+    "notes": True,
+    "versions": False,
+    "raw": False,
+    "agents": False,
+}
+TOOL_KEYS = (
+    "type",
+    "call_id",
+    "name",
+    "args",
+    "input",
+    "raw",
+    "server",
+    "tool",
+    "status",
+    "result",
+    "full_length",
+    "seconds",
+    "images",
+)
+PICTURE = re.compile(
+    r"""(?:file:/{2,3}|\b[a-z]:(?:/|\\{1,2}))[^\n"'<>|*?`]{1,400}?\.(?:png|jpe?g|gif|webp|avif|bmp)\b""", re.I
+)
 
 
 def options(given: Any) -> dict[str, Any]:
@@ -59,12 +84,23 @@ def _tool(p: dict, o: dict) -> dict[str, Any]:
 
 def _brief(p: dict, o: dict) -> dict[str, Any]:
     out = {k: p[k] for k in ("type", "call_id", "name", "server", "tool", "status", "seconds") if k in p}
-    return {**out, "args": {}, "brief": True, **({"data": agent} if (agent := _agent(p, o)) else {}), **({"images": _made([p])} if _made([p]) else {})}
+    return {
+        **out,
+        "args": {},
+        "brief": True,
+        **({"data": agent} if (agent := _agent(p, o)) else {}),
+        **({"images": _made([p])} if _made([p]) else {}),
+    }
 
 
 def _made(run: list[dict]) -> list[str]:
     """Pictures a tool made are part of the answer. Those the model only looked at are not."""
-    return [u for p in run if p["type"] == "tool" and not str(p.get("tool")).startswith("view_image") for u in p.get("images") or []]
+    return [
+        u
+        for p in run
+        if p["type"] == "tool" and not str(p.get("tool")).startswith("view_image")
+        for u in p.get("images") or []
+    ]
 
 
 def _thought(p: dict, o: dict) -> dict[str, Any]:
@@ -77,7 +113,11 @@ def _line(run: list[dict], tools: list[dict], o: dict, said: str) -> list[dict]:
     """A batch as nothing but its summary."""
     if not tools:
         text = " ".join(p["summary"] for p in run if p.get("summary"))
-        return [{"type": "worked", "text": text, "images": [], "thought": sum(p.get("seconds") or 0 for p in run)}] if o["thinking"] != "none" else []
+        return (
+            [{"type": "worked", "text": text, "images": [], "thought": sum(p.get("seconds") or 0 for p in run)}]
+            if o["thinking"] != "none"
+            else []
+        )
     names = list(dict.fromkeys(str(t.get("tool") or t["name"]) for t in tools))
     return [{"type": "worked", "text": said or f"Used {', '.join(names)}", "images": _made(run)}]
 
@@ -105,7 +145,11 @@ def _steps(run: list[dict], o: dict, said: str) -> list[dict]:
 def _parts(parts: list[dict], o: dict, names: dict[str, str]) -> list[dict]:
     out, run, parts = [], [], store.settle(parts)
     # What was summed up can go on after a question. Then the summary stands at the first part of it.
-    said = {id(parts[a]): parts[a]["worked"]["text"] for a, b in summaries.runs(parts) if (parts[a].get("worked") or {}).get("steps") == b - a}
+    said = {
+        id(parts[a]): parts[a]["worked"]["text"]
+        for a, b in summaries.runs(parts)
+        if (parts[a].get("worked") or {}).get("steps") == b - a
+    }
     for p in [*parts, None]:
         if p and (p["type"] == "reasoning" or p["type"] == "tool" and not _question(p)):
             run.append(p)
@@ -125,20 +169,78 @@ def _parts(parts: list[dict], o: dict, names: dict[str, str]) -> list[dict]:
         elif p["type"] == "image":
             out.append({k: p[k] for k in ("type", "url", "name") if k in p})
         elif p["type"] == "file":
-            out.append({"type": "file", "name": p["name"], "text": p["text"], "size": len(p["text"])} if o["raw"] else {"type": "file", "name": p["name"], "text": "", "size": p.get("size") or len(p["text"])})
+            out.append(
+                {"type": "file", "name": p["name"], "text": p["text"], "size": len(p["text"])}
+                if o["raw"]
+                else {"type": "file", "name": p["name"], "text": "", "size": p.get("size") or len(p["text"])}
+            )
         elif p["type"] == "context" and o["raw"]:
-            out.append({**{k: p[k] for k in ("type", "text", "title", "at", "quiet") if k in p}, **({"about": {k: p["about"][k] for k in ("message", "title", "text", "card") if k in p["about"]}} if p.get("about") else {})})
+            out.append(
+                {
+                    **{k: p[k] for k in ("type", "text", "title", "at", "quiet") if k in p},
+                    **(
+                        {"about": {k: p["about"][k] for k in ("message", "title", "text", "card") if k in p["about"]}}
+                        if p.get("about")
+                        else {}
+                    ),
+                }
+            )
     return out
 
 
 def _message(m: dict, o: dict, names: dict[str, str]) -> dict[str, Any]:
-    usage = {k: m["usage"].get(k) for k in ("prompt_tokens", "completion_tokens", "estimated", "tokens_per_second", "finish_reason")} if m["usage"] else None
-    extras = [{"id": e["id"], "plugin": "", "status": "done", "shared": True, **{k: e[k] for k in ("title", "label", "note", "images", "partial", "stopped", *(("data", "seconds") if o["raw"] else ())) if k in e}}
-              for e in m["extras"] or [] if tags.usable(e)]
-    notes = {**{k: m["compact"].get(k) for k in ("model", "at", "auto", "edited", "messages", "before", "after")}, "text": tags.readable(m["compact"]["text"], names)} if m["compact"] and o["notes"] else None
+    usage = (
+        {
+            k: m["usage"].get(k)
+            for k in ("prompt_tokens", "completion_tokens", "estimated", "tokens_per_second", "finish_reason")
+        }
+        if m["usage"]
+        else None
+    )
+    extras = [
+        {
+            "id": e["id"],
+            "plugin": "",
+            "status": "done",
+            "shared": True,
+            **{
+                k: e[k]
+                for k in (
+                    "title",
+                    "label",
+                    "note",
+                    "images",
+                    "partial",
+                    "stopped",
+                    *(("data", "seconds") if o["raw"] else ()),
+                )
+                if k in e
+            },
+        }
+        for e in m["extras"] or []
+        if tags.usable(e)
+    ]
+    notes = (
+        {
+            **{k: m["compact"].get(k) for k in ("model", "at", "auto", "edited", "messages", "before", "after")},
+            "text": tags.readable(m["compact"]["text"], names),
+        }
+        if m["compact"] and o["notes"]
+        else None
+    )
     return {
-        **{k: m[k] for k in ("id", "parent_id", "role", "model", "created_at")}, "chat_id": "", "status": "stopped" if m["status"] == "streaming" else m["status"],
-        "error": m["error"], "parts": _parts(m["parts"], o, names), "usage": usage, "extras": extras or None, "undo": None, "suggestions": None, "compact": notes, "pinned": False, "form_state": None,
+        **{k: m[k] for k in ("id", "parent_id", "role", "model", "created_at")},
+        "chat_id": "",
+        "status": "stopped" if m["status"] == "streaming" else m["status"],
+        "error": m["error"],
+        "parts": _parts(m["parts"], o, names),
+        "usage": usage,
+        "extras": extras or None,
+        "undo": None,
+        "suggestions": None,
+        "compact": notes,
+        "pinned": False,
+        "form_state": None,
     }
 
 
@@ -150,7 +252,14 @@ def plain(path: str) -> str:
     return path.replace("\\", "/").lower()
 
 
-def make(chat: dict, messages: list[dict], path: list[dict], o: dict, scrub: Callable[[str], str], agents: list[tuple[dict, list[dict], list[dict]]] = []) -> dict[str, Any]:
+def make(
+    chat: dict,
+    messages: list[dict],
+    path: list[dict],
+    o: dict,
+    scrub: Callable[[str], str],
+    agents: list[tuple[dict, list[dict], list[dict]]] = [],
+) -> dict[str, Any]:
     """`media` and `pictures` are what it names. Whoever calls this keeps only those its owner may show."""
     within = {**o, "refs": {a["id"]: f"agent-{n}" for n, (a, _, _) in enumerate(agents, 1)}}
 
@@ -159,13 +268,45 @@ def make(chat: dict, messages: list[dict], path: list[dict], o: dict, scrub: Cal
         return [_message(m, within, names) for m in (messages if o["versions"] else path)]
 
     def walk(value: Any) -> Any:
-        return scrub(value) if isinstance(value, str) else [walk(v) for v in value] if isinstance(value, list) else {k: walk(v) for k, v in value.items()} if isinstance(value, dict) else value
+        return (
+            scrub(value)
+            if isinstance(value, str)
+            else [walk(v) for v in value]
+            if isinstance(value, list)
+            else {k: walk(v) for k, v in value.items()}
+            if isinstance(value, dict)
+            else value
+        )
 
-    body = walk({"title": chat["title"], "messages": shown(messages, path), "agents": [
-        {"id": within["refs"][a["id"]], "title": a["title"], "messages": shown(all_, its), "leaf": a["active_leaf_id"]} for a, all_, its in agents]})
-    texts = [p["text"] for m in [*body["messages"], *(m for a in body["agents"] for m in a["messages"])] for p in m["parts"] if p["type"] == "text"]
-    return {**body, "leaf": chat["active_leaf_id"], "options": o, "at": store.now(), "media": sorted(media.names_in(json.dumps(body))),
-            "pictures": list(dict.fromkeys(hit[0] for t in texts for hit in PICTURE.finditer(t)))}
+    body = walk(
+        {
+            "title": chat["title"],
+            "messages": shown(messages, path),
+            "agents": [
+                {
+                    "id": within["refs"][a["id"]],
+                    "title": a["title"],
+                    "messages": shown(all_, its),
+                    "leaf": a["active_leaf_id"],
+                }
+                for a, all_, its in agents
+            ],
+        }
+    )
+    texts = [
+        p["text"]
+        for m in [*body["messages"], *(m for a in body["agents"] for m in a["messages"])]
+        for p in m["parts"]
+        if p["type"] == "text"
+    ]
+    return {
+        **body,
+        "leaf": chat["active_leaf_id"],
+        "options": o,
+        "at": store.now(),
+        "media": sorted(media.names_in(json.dumps(body))),
+        "pictures": list(dict.fromkeys(hit[0] for t in texts for hit in PICTURE.finditer(t))),
+    }
 
 
 def allowed(pictures: list[str], folders: list[str]) -> list[str]:
@@ -182,7 +323,11 @@ def allowed(pictures: list[str], folders: list[str]) -> list[str]:
 
 def real(path: str) -> str:
     path = path.replace("\\\\", "\\")
-    return unquote(re.sub(r"^file:/{2,3}(localhost/)?", "", path, flags=re.I)) if path.lower().startswith("file:") else path
+    return (
+        unquote(re.sub(r"^file:/{2,3}(localhost/)?", "", path, flags=re.I))
+        if path.lower().startswith("file:")
+        else path
+    )
 
 
 def _data(path: Path, kind: str) -> str:
@@ -200,7 +345,15 @@ def to_html(template: str, copy: dict, folder: Path, folders: list[str], look: A
             given[plain(path)] = _data(*find_image(real(path), folders))
         except (Refused, OSError):
             pass
-    data = json.dumps({**{k: v for k, v in copy.items() if k not in ("media", "pictures")}, "kind": "chat", "given": given, "look": look}, ensure_ascii=False).replace("<", "\\u003c")
+    data = json.dumps(
+        {
+            **{k: v for k, v in copy.items() if k not in ("media", "pictures")},
+            "kind": "chat",
+            "given": given,
+            "look": look,
+        },
+        ensure_ascii=False,
+    ).replace("<", "\\u003c")
     out = template.replace("<title>CalHarness</title>", f"<title>{html.escape(copy['title'])}</title>", 1)
     if remote:
         out = out.replace("img-src data: blob:", "img-src data: blob: https: http:", 1)

@@ -20,7 +20,9 @@ log = logging.getLogger("calharness")
 EDIT_SECONDS = 25  # The page says again and again that a message is being edited. A closed page stops doing so.
 
 # (c, chat_id, text, files) -> the reply to start.
-Compose = Callable[[sqlite3.Connection, str, str, list[dict[str, Any]], str], dict[str, Any]]  # The last one is who wrote it.
+Compose = Callable[
+    [sqlite3.Connection, str, str, list[dict[str, Any]], str], dict[str, Any]
+]  # The last one is who wrote it.
 
 
 def _row(row: sqlite3.Row) -> dict[str, Any]:
@@ -28,18 +30,32 @@ def _row(row: sqlite3.Row) -> dict[str, Any]:
 
 
 def listed(c: sqlite3.Connection, chat_id: str) -> list[dict[str, Any]]:
-    return [_row(r) for r in c.execute("SELECT id, text, attachments, created_at FROM queue WHERE chat_id = ? ORDER BY position", (chat_id,))]
+    return [
+        _row(r)
+        for r in c.execute(
+            "SELECT id, text, attachments, created_at FROM queue WHERE chat_id = ? ORDER BY position", (chat_id,)
+        )
+    ]
 
 
 def shown(c: sqlite3.Connection, chat_id: str) -> list[dict[str, Any]]:
     """For the page. What the app itself added to a message is not a file, and says at most where it came from."""
-    return [{**r, "attachments": [_seen(c, p) for p in r["attachments"] if p["type"] != "context"], "from": next((p["from"] for p in r["attachments"] if p.get("from")), None)} for r in listed(c, chat_id)]
+    return [
+        {
+            **r,
+            "attachments": [_seen(c, p) for p in r["attachments"] if p["type"] != "context"],
+            "from": next((p["from"] for p in r["attachments"] if p.get("from")), None),
+        }
+        for r in listed(c, chat_id)
+    ]
 
 
 def result(c: sqlite3.Connection, part: dict[str, Any]) -> dict[str, Any] | None:
     """What a plugin made or still makes, which a message goes with."""
     try:
-        return next((e for e in store.get_message(c, part["message"])["extras"] or [] if e["id"] == part["extra"]), None)
+        return next(
+            (e for e in store.get_message(c, part["message"])["extras"] or [] if e["id"] == part["extra"]), None
+        )
     except store.NotFound:
         return None
 
@@ -93,20 +109,48 @@ class Outbox:
 
         def work(c):
             store.get_chat(c, chat_id)
-            last = c.execute("SELECT coalesce(max(position), -1) FROM queue WHERE chat_id = ?", (chat_id,)).fetchone()[0]
-            c.execute("INSERT INTO queue(id, chat_id, position, text, attachments, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                      (store.new_id(), chat_id, last + 1, text, json.dumps(files, ensure_ascii=False), store.now(), who.id if who else None))
+            last = c.execute("SELECT coalesce(max(position), -1) FROM queue WHERE chat_id = ?", (chat_id,)).fetchone()[
+                0
+            ]
+            c.execute(
+                "INSERT INTO queue(id, chat_id, position, text, attachments, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    store.new_id(),
+                    chat_id,
+                    last + 1,
+                    text,
+                    json.dumps(files, ensure_ascii=False),
+                    store.now(),
+                    who.id if who else None,
+                ),
+            )
 
         await self.db.run(work)
         await self.agent.publish_state(chat_id)
 
-    async def change(self, item: str, text: str | None, files: list[dict[str, Any]] | None, before: str | None, move: bool, editing: bool | None) -> None:
+    async def change(
+        self,
+        item: str,
+        text: str | None,
+        files: list[dict[str, Any]] | None,
+        before: str | None,
+        move: bool,
+        editing: bool | None,
+    ) -> None:
         def work(c):
             row = _get(c, item)
-            new_text, new_files = row["text"] if text is None else text, row["attachments"] if files is None else [*(p for p in row["attachments"] if p["type"] == "context"), *files]
+            new_text, new_files = (
+                row["text"] if text is None else text,
+                row["attachments"]
+                if files is None
+                else [*(p for p in row["attachments"] if p["type"] == "context"), *files],
+            )
             if not new_text.strip() and not new_files:
                 raise store.Invalid("A queued message needs text or a file")
-            c.execute("UPDATE queue SET text = ?, attachments = ? WHERE id = ?", (new_text, json.dumps(new_files, ensure_ascii=False), item))
+            c.execute(
+                "UPDATE queue SET text = ?, attachments = ? WHERE id = ?",
+                (new_text, json.dumps(new_files, ensure_ascii=False), item),
+            )
             if move:
                 ids = [r["id"] for r in listed(c, row["chat_id"]) if r["id"] != item]
                 if before is not None and before not in ids:
@@ -139,12 +183,22 @@ class Outbox:
     async def pause(self, chat_id: str, paused: bool) -> None:
         def work(c):
             store.get_chat(c, chat_id)
-            if not paused and store.get_chat(c, chat_id)["queue_paused"] == "made" and (first := next(iter(listed(c, chat_id)), None)):
+            if (
+                not paused
+                and store.get_chat(c, chat_id)["queue_paused"] == "made"
+                and (first := next(iter(listed(c, chat_id)), None))
+            ):
                 # The user knows that the picture is not finished, and goes on with what there is of it, or without it.
-                left = [{**p, "as_is": True} if p["type"] == "made" and (result(c, p) or {}).get("partial") else p for p in first["attachments"]]
+                left = [
+                    {**p, "as_is": True} if p["type"] == "made" and (result(c, p) or {}).get("partial") else p
+                    for p in first["attachments"]
+                ]
                 left = [p for p in left if state_of(c, [p]) != "lost"]
                 if left or first["text"].strip():
-                    c.execute("UPDATE queue SET attachments = ? WHERE id = ?", (json.dumps(left, ensure_ascii=False), first["id"]))
+                    c.execute(
+                        "UPDATE queue SET attachments = ? WHERE id = ?",
+                        (json.dumps(left, ensure_ascii=False), first["id"]),
+                    )
                 else:
                     _remove(c, chat_id, first["id"])  # It was only the picture.
             _pause(c, chat_id, "user" if paused and listed(c, chat_id) else "")
@@ -155,6 +209,7 @@ class Outbox:
 
     async def picture_again(self, chat_id: str) -> None:
         """What a message lost is being made again, so the queue goes back to waiting for it."""
+
         def work(c):
             if store.get_chat(c, chat_id)["queue_paused"] == "made":
                 _pause(c, chat_id, "")
@@ -165,10 +220,13 @@ class Outbox:
     async def send_now(self, item: str) -> None:
         """This one next, also from a paused queue, which stays paused. A reply that is being written is stopped, and keeps what it has.
         Once this one is answered the others go on: the user stopped the reply to be heard, not to end the queue."""
+
         def ready(c):
             row = _get(c, item)
             if state_of(c, row["attachments"]) == "running":
-                raise store.Invalid("The picture for this message is not finished. The message is sent as soon as it is.")
+                raise store.Invalid(
+                    "The picture for this message is not finished. The message is sent as soon as it is."
+                )
             return row["chat_id"]
 
         chat_id = await self.db.run(ready)
@@ -192,6 +250,7 @@ class Outbox:
             if status == "stopped" and chat_id in self.jumping:
                 return False
             if status in ("stopped", "error"):  # A closing server notes it itself when it starts again.
+
                 def work(c):
                     if listed(c, chat_id) and not store.get_chat(c, chat_id)["queue_paused"]:
                         _pause(c, chat_id, status)
@@ -230,11 +289,15 @@ class Outbox:
         def work(c):
             row = _get(c, item)
             _remove(c, chat_id, item)
-            return self.compose(c, chat_id, row["text"], row["attachments"], row["user_id"] or users.FIRST), row["user_id"]
+            return self.compose(c, chat_id, row["text"], row["attachments"], row["user_id"] or users.FIRST), row[
+                "user_id"
+            ]
 
         reply, sender = await self.db.run(work)
         self.editing.pop(item, None)
-        with users.acting(self.who(sender)):  # The reply is for whoever wrote the message, not for whoever wrote the one before it.
+        with users.acting(
+            self.who(sender)
+        ):  # The reply is for whoever wrote the message, not for whoever wrote the one before it.
             self.agent.start(reply)
         await self.agent.publish_state(chat_id)
 

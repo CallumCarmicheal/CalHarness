@@ -118,7 +118,9 @@ def test_not_sent_while_it_is_edited(client):
 def test_files_and_restart(client, start_app, requests):
     chat = client.new_chat()
     client.send(chat, "slow story", wait=False)
-    note = client.call("POST", "/api/attachments", {"name": "note.txt", "data": base64.b64encode(b"The code is 7431.").decode()})
+    note = client.call(
+        "POST", "/api/attachments", {"name": "note.txt", "data": base64.b64encode(b"The code is 7431.").decode()}
+    )
     assert len(note["id"]) == 12
     item = later(client, chat, "", attachments=[note])
     assert client.state(chat)["queue"][0]["attachments"] == [note]
@@ -126,7 +128,11 @@ def test_files_and_restart(client, start_app, requests):
     again = start_app()
     state = again.state(chat)
     # It waits for the user, since the reply before it was cut off.
-    assert state["chat"]["queue_paused"] == "restart" and [q["id"] for q in state["queue"]] == [item] and not state["running"]
+    assert (
+        state["chat"]["queue_paused"] == "restart"
+        and [q["id"] for q in state["queue"]] == [item]
+        and not state["running"]
+    )
     requests.clear()
     again.call("PATCH", f"/api/chats/{chat}/queue", {"paused": False})
     settled(again, chat)

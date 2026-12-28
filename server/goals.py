@@ -33,12 +33,15 @@ Conn = sqlite3.Connection
 
 RULES = (
     "Work on it until it is true, in as many replies as it takes: when a reply ends before that, you are sent on by the app. "
-    "When it is reached, call report_goal with state \"done\" and what shows it, such as the result of a test. "
-    "When you cannot go on without the user, call it with \"blocked\" and what you need. Do not ask whether you should go on."
+    'When it is reached, call report_goal with state "done" and what shows it, such as the result of a test. '
+    'When you cannot go on without the user, call it with "blocked" and what you need. Do not ask whether you should go on.'
 )
 FIRST = "The user has set the message below as the goal of this chat. " + RULES
 CHANGED = "The user has changed the goal of this chat. It is now:\n\n{goal}\n\n" + RULES
-ON = "This message is from the app, not from the user. The goal of this chat is not reached yet, so go on with it. It is:\n\n{goal}\n\n{why}" + RULES
+ON = (
+    "This message is from the app, not from the user. The goal of this chat is not reached yet, so go on with it. It is:\n\n{goal}\n\n{why}"
+    + RULES
+)
 LAST = (
     "This message is from the app, not from the user. The goal of this chat is not reached, and the limit the user set for it is: {limit}. Do not start anything new. "
     "Sum up in a few sentences what is done, what is left and what you would do next.\n\nThe goal:\n\n{goal}"
@@ -61,7 +64,9 @@ def get(c: Conn, chat_id: str) -> dict[str, Any] | None:
 
 
 def put(c: Conn, chat_id: str, goal: dict[str, Any] | None) -> None:
-    c.execute("UPDATE chats SET goal = ? WHERE id = ?", (json.dumps(goal, ensure_ascii=False) if goal else None, chat_id))
+    c.execute(
+        "UPDATE chats SET goal = ? WHERE id = ?", (json.dumps(goal, ensure_ascii=False) if goal else None, chat_id)
+    )
 
 
 def text_of(given: Any) -> str:
@@ -74,7 +79,18 @@ def text_of(given: Any) -> str:
 
 
 def new(text: str) -> dict[str, Any]:
-    return {"id": store.new_id(), "text": text, "state": "on", "why": "", "said": "", "at": store.now(), "turns": 0, "seconds": 0, "tokens": 0, **fresh()}
+    return {
+        "id": store.new_id(),
+        "text": text,
+        "state": "on",
+        "why": "",
+        "said": "",
+        "at": store.now(),
+        "turns": 0,
+        "seconds": 0,
+        "tokens": 0,
+        **fresh(),
+    }
 
 
 def fresh() -> dict[str, Any]:
@@ -83,7 +99,9 @@ def fresh() -> dict[str, Any]:
 
 
 def claim_of(parts: list[dict[str, Any]]) -> dict[str, Any] | None:
-    return next((p["data"] for p in reversed(parts) if p["type"] == "tool" and p.get("server") == ID and p.get("data")), None)
+    return next(
+        (p["data"] for p in reversed(parts) if p["type"] == "tool" and p.get("server") == ID and p.get("data")), None
+    )
 
 
 def counted(goal: dict[str, Any], message: dict[str, Any], now: int) -> dict[str, Any]:
@@ -94,10 +112,14 @@ def counted(goal: dict[str, Any], message: dict[str, Any], now: int) -> dict[str
     written = sum(len(p["text"]) for p in parts if p["type"] == "text")
     error = tools[-1]["result"][:500] if tools and tools[-1].get("status") == "error" else ""
     return {
-        **goal, "turns": goal["turns"] + 1, "seconds": goal["seconds"] + seconds, "tokens": goal["tokens"] + (usage.get("completion_tokens") or 0),
+        **goal,
+        "turns": goal["turns"] + 1,
+        "seconds": goal["seconds"] + seconds,
+        "tokens": goal["tokens"] + (usage.get("completion_tokens") or 0),
         "here": {"turns": goal["here"]["turns"] + 1, "seconds": goal["here"]["seconds"] + seconds},
         "idle": goal["idle"] + 1 if not tools and written < SHORT else 0,
-        "error": error, "errors": goal["errors"] + 1 if error and error == goal["error"] else 1 if error else 0,
+        "error": error,
+        "errors": goal["errors"] + 1 if error and error == goal["error"] else 1 if error else 0,
     }
 
 
@@ -121,16 +143,20 @@ def work_of(path: list[dict[str, Any]], goal_id: str) -> list[dict[str, Any]]:
             elif p["type"] == "tool" and p.get("server") != ID:
                 line = f"Tool {p.get('tool') or p.get('name')} with {json.dumps(p.get('input') or p.get('args'), ensure_ascii=False)[:600]} gave ({p.get('status')}): "
                 result = str(p.get("result") or "")
-                line += result if len(result) <= EACH else f"{result[:EACH // 3]}\n[…]\n{result[-EACH * 2 // 3:]}"
+                line += result if len(result) <= EACH else f"{result[: EACH // 3]}\n[…]\n{result[-EACH * 2 // 3 :]}"
             else:
                 continue
-            line = line if len(line) <= EACH + 1000 else f"{line[:EACH // 2]}\n[…]\n{line[-EACH // 2:]}"
+            line = line if len(line) <= EACH + 1000 else f"{line[: EACH // 2]}\n[…]\n{line[-EACH // 2 :]}"
             room -= len(line)
             if room < 0:
                 break
             lines.append(line)
         if lines:
-            out.append({"reply": replies, "in_this_one_reply": lines[::-1]} if m["role"] == "assistant" else {"the_user_wrote": "\n".join(lines[::-1])})
+            out.append(
+                {"reply": replies, "in_this_one_reply": lines[::-1]}
+                if m["role"] == "assistant"
+                else {"the_user_wrote": "\n".join(lines[::-1])}
+            )
         replies -= m["role"] == "assistant"
         if room < 0 or any(p.get("goal") == goal_id and p.get("begins") for p in m["parts"]):
             break  # What came before was not for this goal.
@@ -150,6 +176,7 @@ def read_answer(text: str) -> tuple[str, str]:
 
 class Goals:
     """Also the tool for the model, which only a chat with a goal has."""
+
     id, title = ID, "Goal"
 
     def __init__(self, agent) -> None:
@@ -159,12 +186,27 @@ class Goals:
     # --- the tool ---
 
     def tools(self) -> list[Tool]:
-        return [Tool(self.id, "report_goal", (
-            "Say that the goal of this chat is reached, or that you cannot go on without the user. It is checked against what the chat shows, so say what shows it."
-        ), {"type": "object", "required": ["state", "evidence"], "properties": {
-            "state": {"type": "string", "enum": ["done", "blocked"]},
-            "evidence": {"type": "string", "description": "What shows that it is reached, or what is in the way and what you need from the user"},
-        }}, free=True)]
+        return [
+            Tool(
+                self.id,
+                "report_goal",
+                (
+                    "Say that the goal of this chat is reached, or that you cannot go on without the user. It is checked against what the chat shows, so say what shows it."
+                ),
+                {
+                    "type": "object",
+                    "required": ["state", "evidence"],
+                    "properties": {
+                        "state": {"type": "string", "enum": ["done", "blocked"]},
+                        "evidence": {
+                            "type": "string",
+                            "description": "What shows that it is reached, or what is in the way and what you need from the user",
+                        },
+                    },
+                },
+                free=True,
+            )
+        ]
 
     def notes(self) -> str:
         return ""
@@ -176,7 +218,10 @@ class Goals:
         state, evidence = call.args.get("state"), str(call.args.get("evidence") or "").strip()
         if state not in ("done", "blocked") or not evidence:
             raise ToolError('state must be "done" or "blocked", and evidence must say what shows it.')
-        return ToolResult("Noted. It is looked at when this reply ends. End it now with a short summary for the user.", data={"claim": state, "evidence": evidence[:EACH]})
+        return ToolResult(
+            "Noted. It is looked at when this reply ends. End it now with a short summary for the user.",
+            data={"claim": state, "evidence": evidence[:EACH]},
+        )
 
     # --- the user ---
 
@@ -199,7 +244,14 @@ class Goals:
                 return None
             reply = compose(c, text)
             asked = store.get_message(c, reply["parent_id"])
-            store.update_message(c, asked["id"], parts=[{"type": "context", "text": FIRST, "quiet": True, "goal": goal["id"], "begins": True}, *asked["parts"]])
+            store.update_message(
+                c,
+                asked["id"],
+                parts=[
+                    {"type": "context", "text": FIRST, "quiet": True, "goal": goal["id"], "begins": True},
+                    *asked["parts"],
+                ],
+            )
             return reply
 
         if reply := await self.db.run(work):
@@ -211,7 +263,11 @@ class Goals:
             goal = get(c, chat_id)
             if not goal:
                 raise store.NotFound("This chat has no goal")
-            put(c, chat_id, {**goal, "state": "paused", "why": "user"} if paused else {**goal, "state": "on", "why": "", **fresh()})
+            put(
+                c,
+                chat_id,
+                {**goal, "state": "paused", "why": "user"} if paused else {**goal, "state": "on", "why": "", **fresh()},
+            )
 
         if paused:
             self._stop_check(chat_id)
@@ -238,6 +294,7 @@ class Goals:
 
     async def after_reply(self, chat_id: str, status: str) -> bool:
         """True when it is looked after: it goes on, or is checked first. Then what is otherwise done after a reply waits."""
+
         def work(c):
             chat = store.get_chat(c, chat_id)
             goal = chat["goal"]
@@ -248,10 +305,25 @@ class Goals:
                 return None
             goal = counted(goal, message, store.now())
             if status != "done":
-                put(c, chat_id, {**goal, "state": "paused", "why": status, "said": (message["error"] or "").partition(": ")[2] if status == "error" else ""})
+                put(
+                    c,
+                    chat_id,
+                    {
+                        **goal,
+                        "state": "paused",
+                        "why": status,
+                        "said": (message["error"] or "").partition(": ")[2] if status == "error" else "",
+                    },
+                )
                 return None
             put(c, chat_id, goal)
-            return goal, claim_of(message["parts"]), store.settings_for(c, chat_id), store.path_to(c, message["id"]), message["model"]
+            return (
+                goal,
+                claim_of(message["parts"]),
+                store.settings_for(c, chat_id),
+                store.path_to(c, message["id"]),
+                message["model"],
+            )
 
         found = await self.db.run(work)
         if not found:
@@ -261,11 +333,22 @@ class Goals:
         task.add_done_callback(lambda t: self.checking.pop(chat_id, None) if self.checking.get(chat_id) is t else None)
         return True
 
-    async def _look(self, chat_id: str, goal: dict[str, Any], claim: dict[str, Any] | None, settings: dict[str, Any], path: list[dict[str, Any]], model: str) -> None:
+    async def _look(
+        self,
+        chat_id: str,
+        goal: dict[str, Any],
+        claim: dict[str, Any] | None,
+        settings: dict[str, Any],
+        path: list[dict[str, Any]],
+        model: str,
+    ) -> None:
         try:
             await self.agent.publish_state(chat_id)
             how = settings["goal_check"]
-            verdict, reason = {"done": "reached", "blocked": "impossible"}.get((claim or {}).get("claim", ""), "not_yet"), (claim or {}).get("evidence", "")
+            verdict, reason = (
+                {"done": "reached", "blocked": "impossible"}.get((claim or {}).get("claim", ""), "not_yet"),
+                (claim or {}).get("evidence", ""),
+            )
             if (how == "always" or how == "checked" and claim) and not goal["last"]:
                 verdict, reason = await self._check(goal, claim, settings, path, model)
             if verdict == "reached" or verdict == "impossible":
@@ -275,7 +358,9 @@ class Goals:
             if goal["idle"] >= SAME:
                 return await self._end(chat_id, goal, "paused", f"{SAME} turns in a row did nothing.", "stuck")
             if goal["errors"] >= SAME:
-                return await self._end(chat_id, goal, "paused", f"{SAME} turns in a row ended in the same error.", "stuck")
+                return await self._end(
+                    chat_id, goal, "paused", f"{SAME} turns in a row ended in the same error.", "stuck"
+                )
             async with self.agent.locks[chat_id]:
                 if chat_id not in self.agent.runs:
                     await self._go_on(chat_id, reason, limit_of(goal, settings), goal["id"])
@@ -287,7 +372,9 @@ class Goals:
             raise
         except Exception:
             log.exception("The goal could not go on")
-            await self._end(chat_id, goal, "paused", "Something went wrong in CalHarness. See the server window.", "error")
+            await self._end(
+                chat_id, goal, "paused", "Something went wrong in CalHarness. See the server window.", "error"
+            )
 
     async def _end(self, chat_id: str, goal: dict[str, Any], state: str, said: str, why: str = "") -> None:
         def work(c):
@@ -302,6 +389,7 @@ class Goals:
 
     async def _go_on(self, chat_id: str, why: str, limit: str = "", goal_id: str = "") -> None:
         """The next turn. The caller holds the chat's lock."""
+
         def work(c):
             chat = store.get_chat(c, chat_id)
             goal = chat["goal"]
@@ -309,12 +397,31 @@ class Goals:
                 return None
             path = store.path_to(c, chat["active_leaf_id"])
             begins = not any(p.get("goal") == goal["id"] for m in path for p in m["parts"])
-            said = LAST.format(limit=limit, goal=goal["text"]) if limit else CHANGED.format(goal=goal["text"]) if goal.get("changed") else ON.format(goal=goal["text"], why=f"What a check of the work so far says is missing: {why}\n\n" if why else "")
+            said = (
+                LAST.format(limit=limit, goal=goal["text"])
+                if limit
+                else CHANGED.format(goal=goal["text"])
+                if goal.get("changed")
+                else ON.format(
+                    goal=goal["text"], why=f"What a check of the work so far says is missing: {why}\n\n" if why else ""
+                )
+            )
             put(c, chat_id, {**{k: v for k, v in goal.items() if k != "changed"}, "said": why, "last": bool(limit)})
             parts = context.turn_context(store.settings_for(c, chat_id), path)
             if news := plan.news(path):
                 parts.append({"type": "context", "text": news[1], "plan_at": news[0], "quiet": True})
-            parts.append({"type": "context", "text": said, "quiet": True, "goal": goal["id"], "turn": goal["turns"] + 1, **({"begins": True} if begins else {}), **({"why": why} if why else {}), **({"limit": limit} if limit else {})})
+            parts.append(
+                {
+                    "type": "context",
+                    "text": said,
+                    "quiet": True,
+                    "goal": goal["id"],
+                    "turn": goal["turns"] + 1,
+                    **({"begins": True} if begins else {}),
+                    **({"why": why} if why else {}),
+                    **({"limit": limit} if limit else {}),
+                }
+            )
             asked = store.add_message(c, chat_id, path[-1]["id"] if path else None, "user", parts)
             return store.add_message(c, chat_id, asked["id"], "assistant", [], status="streaming")
 
@@ -322,17 +429,39 @@ class Goals:
             self.agent.start(reply)
         await self.agent.publish_state(chat_id)
 
-    async def _check(self, goal: dict[str, Any], claim: dict[str, Any] | None, settings: dict[str, Any], path: list[dict[str, Any]], model: str) -> tuple[str, str]:
-        case = {"goal": goal["text"], "claim": f"{claim['claim']}: {claim['evidence']}" if claim else "none, it only stopped writing", "work": work_of(path, goal["id"])}
+    async def _check(
+        self,
+        goal: dict[str, Any],
+        claim: dict[str, Any] | None,
+        settings: dict[str, Any],
+        path: list[dict[str, Any]],
+        model: str,
+    ) -> tuple[str, str]:
+        case = {
+            "goal": goal["text"],
+            "claim": f"{claim['claim']}: {claim['evidence']}" if claim else "none, it only stopped writing",
+            "work": work_of(path, goal["id"]),
+        }
         model = self.agent.llm.if_on(settings["goal_model"]) or model
         info = await self.agent.model(settings, model)
         # A claim is rare and ends the work, so it is thought through. A look after every turn has to be quick.
-        limits = {"max_tokens": 400, "reasoning_effort": "none"} if not claim and info.get("can_skip_thinking") else {"max_tokens": 8000}
-        messages = [{"role": "system", "content": CHECK}, {"role": "user", "content": json.dumps(case, ensure_ascii=False, indent=1)}]
+        limits = (
+            {"max_tokens": 400, "reasoning_effort": "none"}
+            if not claim and info.get("can_skip_thinking")
+            else {"max_tokens": 8000}
+        )
+        messages = [
+            {"role": "system", "content": CHECK},
+            {"role": "user", "content": json.dumps(case, ensure_ascii=False, indent=1)},
+        ]
         for _ in range(2):
             text = ""
             async with asyncio.timeout(CHECK_SECONDS):
-                async for kind, value in self.agent.llm.stream(settings["lmstudio_url"], {"model": model, "messages": messages, "temperature": 0, **limits}, "Check of the goal"):
+                async for kind, value in self.agent.llm.stream(
+                    settings["lmstudio_url"],
+                    {"model": model, "messages": messages, "temperature": 0, **limits},
+                    "Check of the goal",
+                ):
                     if kind == "text":
                         text += value
                     elif kind == "retag":

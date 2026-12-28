@@ -45,8 +45,15 @@ def test_what_counts(client, chat, tmp_path):  # noqa: F811
             opened(who, token)
     found = seen_by(client, token, lambda f: f["sums"]["open"] == 2)
     assert found["sums"] == {"open": 2, "wrong": 2, "download": 0, "over": 0, "preview": 0}
-    assert [(v["kind"], v["user"], v["browser"], v["count"]) for v in found["visits"] if v["kind"] == "open"] == [("open", "Bob", "Chrome on Android", 1), ("open", None, "Chrome on Android", 1)]
-    assert [v["count"] for v in found["visits"] if v["kind"] == "wrong"] == [2] and found["days"][-1]["count"] == 2 and len(found["days"]) == 30
+    assert [(v["kind"], v["user"], v["browser"], v["count"]) for v in found["visits"] if v["kind"] == "open"] == [
+        ("open", "Bob", "Chrome on Android", 1),
+        ("open", None, "Chrome on Android", 1),
+    ]
+    assert (
+        [v["count"] for v in found["visits"] if v["kind"] == "wrong"] == [2]
+        and found["days"][-1]["count"] == 2
+        and len(found["days"]) == 30
+    )
     row = client.call("GET", "/api/links")["links"][0]
     assert row["opened"] == 2 and row["opened_at"] and row["tell"]
     # Nobody else sees it, and no address is kept.
@@ -56,7 +63,9 @@ def test_what_counts(client, chat, tmp_path):  # noqa: F811
     db = sqlite3.connect(tmp_path / "chat.db")
     assert "127.0.0.1" not in str(db.execute("SELECT * FROM link_visits").fetchall())
     # A card in a chat, and one who comes too late.
-    stranger.http.get(f"/s/{token}", headers={"User-Agent": "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"})
+    stranger.http.get(
+        f"/s/{token}", headers={"User-Agent": "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"}
+    )
     db.execute("UPDATE links SET expires_at = 5")
     db.commit()
     opened(stranger, token, expect=404)
@@ -73,7 +82,14 @@ def test_being_told(client, chat):  # noqa: F811
     opened(stranger, token)
     seen_by(client, token, lambda f: f["sums"]["open"] == 1)
     [one] = news()
-    assert (one["token"], one["name"], one["count"], one["user"], one["outside"], one["target"]) == (token, "A plan", 1, None, False, chat)
+    assert (one["token"], one["name"], one["count"], one["user"], one["outside"], one["target"]) == (
+        token,
+        "A plan",
+        1,
+        None,
+        False,
+        chat,
+    )
     assert client.call("POST", f"/api/links/{token}/seen", {}) == {"news": []} and news() == []
     client.call("PATCH", f"/api/links/{token}", {"tell": False})
     client.call("PATCH", f"/api/links/{token}", {"tell": 1}, expect=400)
@@ -128,7 +144,9 @@ def test_in_the_page(page, client, chat):  # noqa: F811
     visits_ = box.get_by_role("region", name="Who opened it")
     expect(visits_.locator(".visit-sums")).to_have_text("2 visits")
     expect(visits_.get_by_text("Bob, Chrome on Android")).to_be_visible()
-    expect(box.get_by_role("button", name=re.compile("^Opened 2 times, last"))).to_have_attribute("aria-expanded", "true")
+    expect(box.get_by_role("button", name=re.compile("^Opened 2 times, last"))).to_have_attribute(
+        "aria-expanded", "true"
+    )
     visits_.locator(".visit-days > span").last.hover()
     page.screenshot(path=SHOTS / "link-visits.png")
     visits_.get_by_label("Tell me when it is opened").uncheck()

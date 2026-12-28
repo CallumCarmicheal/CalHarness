@@ -18,7 +18,12 @@ PAGE = 24_000  # Characters in one answer.
 LEFT = 8  # Places that are named when something was left as it is.
 UNDO = 20
 WHAT = ("all", "mine", "update", "unsaved", "now")
-SIDES = {"mine": "Only the user changed this", "new": "Only the update changed this", "same": "Both changed this in the same way", "conflict": "Both changed this, differently"}
+SIDES = {
+    "mine": "Only the user changed this",
+    "new": "Only the update changed this",
+    "same": "Both changed this in the same way",
+    "conflict": "Both changed this, differently",
+}
 PROMPT = """You help the user to change the texts that the {kind} “{name}” gives to a model. The user sees all of them beside this chat. There are its instructions, and the descriptions of its tools and their arguments.
 
 Of each text there are up to three versions, and your tools can compare all of them:
@@ -44,12 +49,20 @@ class Desk:
     source: str
     name: str
     originals: dict[str, str]
-    saved: dict[str, dict[str, str]]  # What counts now: key -> {"how", "text"}, where the user has something of their own.
+    saved: dict[
+        str, dict[str, str]
+    ]  # What counts now: key -> {"how", "text"}, where the user has something of their own.
     drafts: dict[str, dict[str, str]] = field(default_factory=dict)
-    bases: dict[str, str] = field(default_factory=dict)  # The original each own text was written for, where that is another one than now.
+    bases: dict[str, str] = field(
+        default_factory=dict
+    )  # The original each own text was written for, where that is another one than now.
     earlier: dict[str, list[dict[str, Any]]] = field(default_factory=dict)  # Own texts from before, the newest first.
-    settled: set[str] = field(default_factory=set)  # Where somebody decided what counts, though both changed the same lines.
-    history: list[tuple[dict[str, dict[str, str]], set[str]]] = field(default_factory=list)  # The drafts, and what was settled, before each change in this chat.
+    settled: set[str] = field(
+        default_factory=set
+    )  # Where somebody decided what counts, though both changed the same lines.
+    history: list[tuple[dict[str, dict[str, str]], set[str]]] = field(
+        default_factory=list
+    )  # The drafts, and what was settled, before each change in this chat.
 
     def old(self, key: str) -> str:
         """The original that the user's text was written for."""
@@ -64,7 +77,12 @@ class Desk:
 
     def version(self, key: str, which: str) -> str:
         if which in ("mine", "original", "old_original", "saved"):
-            return {"mine": self.now, "original": self.originals.__getitem__, "old_original": self.old, "saved": self.was_saved}[which](key)
+            return {
+                "mine": self.now,
+                "original": self.originals.__getitem__,
+                "old_original": self.old,
+                "saved": self.was_saved,
+            }[which](key)
         return joined(self._earlier(key, which), self.originals[key])
 
     def _earlier(self, key: str, which: str) -> dict[str, Any]:
@@ -74,7 +92,13 @@ class Desk:
         return found[int(at) - 1]
 
     def versions(self, key: str) -> list[str]:
-        return ["mine", "original", "old_original", "saved", *(f"earlier_{i + 1}" for i in range(len(self.earlier.get(key, []))))]
+        return [
+            "mine",
+            "original",
+            "old_original",
+            "saved",
+            *(f"earlier_{i + 1}" for i in range(len(self.earlier.get(key, [])))),
+        ]
 
     def mine(self, key: str) -> dict[str, str]:
         return self.drafts.get(key) or self.saved.get(key) or {"how": "", "text": ""}
@@ -90,8 +114,12 @@ class Desk:
         now, original = self.now(key), self.originals[key]
         if now == original:
             return "back to the original, not saved yet" if self.was_saved(key) != original else ""
-        how = {"before": "something put before the original", "after": "something put after the original"}.get(self.mine(key)["how"], "replaced by an own text")
-        return f"{how}, {'saved' if now == self.was_saved(key) else 'not saved yet'}" + (", and its original was updated since" if self.updated(key) else "")
+        how = {"before": "something put before the original", "after": "something put after the original"}.get(
+            self.mine(key)["how"], "replaced by an own text"
+        )
+        return f"{how}, {'saved' if now == self.was_saved(key) else 'not saved yet'}" + (
+            ", and its original was updated since" if self.updated(key) else ""
+        )
 
     def put(self, key: str, how: str, text: str) -> None:
         self.drafts[key] = {"how": how, "text": text if how else ""}
@@ -108,7 +136,10 @@ class Desk:
 
 
 def pattern(find: str, match_case: bool, whole_words: bool) -> re.Pattern[str]:
-    before, after = (r"(?<!\w)" if whole_words and re.match(r"\w", find) else ""), (r"(?!\w)" if whole_words and re.search(r"\w\Z", find) else "")
+    before, after = (
+        (r"(?<!\w)" if whole_words and re.match(r"\w", find) else ""),
+        (r"(?!\w)" if whole_words and re.search(r"\w\Z", find) else ""),
+    )
     return re.compile(before + re.escape(find) + after, 0 if match_case else re.IGNORECASE)
 
 
@@ -117,14 +148,20 @@ def lines_with(text: str, places: list[tuple[int, int]]) -> list[str]:
     out = []
     for a, b in places:
         start, end = text.rfind("\n", 0, a) + 1, text.find("\n", b)
-        line = text[max(start, a - 50):min(end if end >= 0 else len(text), b + 50)].strip()
+        line = text[max(start, a - 50) : min(end if end >= 0 else len(text), b + 50)].strip()
         if line not in out:
             out.append(line)
     return out
 
 
 def flag(value: Any, usual: bool) -> bool:
-    return usual if value is None else value if isinstance(value, bool) else str(value).strip().lower() not in ("false", "no", "0", "")
+    return (
+        usual
+        if value is None
+        else value
+        if isinstance(value, bool)
+        else str(value).strip().lower() not in ("false", "no", "0", "")
+    )
 
 
 class Texting:
@@ -139,32 +176,174 @@ class Texting:
     def notes(self) -> str:
         """What is changed as the user sends a message, so that the model knows without asking."""
         found = [f"- {key}: {state}" for key in self.desk.originals if (state := self.desk.state(key))]
-        return "How the texts are now, as the user sent the latest message:\n" + ("\n".join(found) + "\nThe others are as they came." if found else "All of them are as they came.")
+        return "How the texts are now, as the user sent the latest message:\n" + (
+            "\n".join(found) + "\nThe others are as they came." if found else "All of them are as they came."
+        )
 
     def tools(self) -> list[Tool]:
-        key = {"type": "string", "description": "Which text, by its key from list_texts, such as prompt or tool/generate_image"}
-        version = {"type": "string", "description": "mine (when left out): as it is now, with what is not saved yet. original: as the plugin or server brings it now. old_original: what it brought when the user wrote theirs. saved: the last saved one. earlier_1, earlier_2 and so on: own texts from before."}
-        some = {"type": "array", "items": {"type": "string"}, "description": "Only in these texts, by their keys. Leave it out for all of them."}
+        key = {
+            "type": "string",
+            "description": "Which text, by its key from list_texts, such as prompt or tool/generate_image",
+        }
+        version = {
+            "type": "string",
+            "description": "mine (when left out): as it is now, with what is not saved yet. original: as the plugin or server brings it now. old_original: what it brought when the user wrote theirs. saved: the last saved one. earlier_1, earlier_2 and so on: own texts from before.",
+        }
+        some = {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Only in these texts, by their keys. Leave it out for all of them.",
+        }
         return [
-            Tool(ID, "list_texts", "All texts with their keys, how long they are and how they start. With find, only those that have these words, and the lines they are in.",
-                 {"type": "object", "properties": {"find": {"type": "string", "description": "Words to look for, in any case"}}}, free=True),
-            Tool(ID, "read_text", "One version of one text, whole.",
-                 {"type": "object", "required": ["key"], "properties": {"key": key, "version": version, "from_line": {"type": "integer", "description": "Where to go on in a long text"}}}, free=True),
-            Tool(ID, "show_changes", "Which texts are changed and how, with a diff of each: lines that are gone (-) and new (+). It shows what the user changed, and apart from that what an update of the original changed.",
-                 {"type": "object", "properties": {"keys": some, "what": {"type": "string", "enum": list(WHAT), "description": "all (when left out): both of the next two. mine: what the user changed, from the original it was written for. update: what changed in the original since then. unsaved: what is not saved yet. now: everything that is other than the original as it is now."}}}, free=True),
-            Tool(ID, "three_way", "Three-way comparison: each place of a text that is not the same in the old original, the user's text and the new original, with all three next to each other, and whether both changed it.",
-                 {"type": "object", "properties": {"keys": {**some, "description": "Which texts, by their keys. Leave it out for all whose original was updated."}}}, free=True),
-            Tool(ID, "merge_new_original", "Three-way merge: brings what an update changed in the originals into the user's texts and keeps what the user changed. A text where both changed the same lines is left alone and shown, unless you say whose lines count there.",
-                 {"type": "object", "properties": {"keys": {**some, "description": "Which texts, by their keys. Leave it out for all whose original was updated."}, "conflicts": {"type": "string", "enum": ["ask", "mine", "new"], "description": "Where both changed the same lines. ask (when left out): change nothing there and show them. mine: the user's lines. new: those of the new original."}}}, free=True),
-            Tool(ID, "replace_in_texts", "Find and replace in all texts at once, or in some of them. It says how often each was changed, and where the words stand in another form that was left alone.",
-                 {"type": "object", "required": ["find", "replace"], "properties": {
-                     "find": {"type": "string", "description": "The exact text to look for. It may have several lines."}, "replace": {"type": "string", "description": "What stands there afterwards. Empty takes it out."}, "keys": some,
-                     "match_case": {"type": "boolean", "description": "Only the same capital and small letters. True when left out."}, "whole_words": {"type": "boolean", "description": "Not within longer words. True when left out."}}}, free=True),
-            Tool(ID, "write_text", "Write one text anew, or put something before or after the original.",
-                 {"type": "object", "required": ["key", "text"], "properties": {"key": key, "text": {"type": "string", "description": "The text, whole"}, "how": {"type": "string", "enum": list(HOW), "description": "replace (when left out): this is the whole text. before or after: this is added to the original, which stays."}}}, free=True),
-            Tool(ID, "use_version", "Brings back a version of texts: the original, what is saved, or an earlier own text.",
-                 {"type": "object", "required": ["keys"], "properties": {"keys": {**some, "description": "Which texts, by their keys"}, "version": {**version, "description": "original (when left out), saved, old_original, or earlier_1 for the own text before the saved one, earlier_2 for the one before that"}}}, free=True),
-            Tool(ID, "undo", "Takes back your last change of the texts. Call it again for the one before.", {"type": "object", "properties": {}}, free=True),
+            Tool(
+                ID,
+                "list_texts",
+                "All texts with their keys, how long they are and how they start. With find, only those that have these words, and the lines they are in.",
+                {
+                    "type": "object",
+                    "properties": {"find": {"type": "string", "description": "Words to look for, in any case"}},
+                },
+                free=True,
+            ),
+            Tool(
+                ID,
+                "read_text",
+                "One version of one text, whole.",
+                {
+                    "type": "object",
+                    "required": ["key"],
+                    "properties": {
+                        "key": key,
+                        "version": version,
+                        "from_line": {"type": "integer", "description": "Where to go on in a long text"},
+                    },
+                },
+                free=True,
+            ),
+            Tool(
+                ID,
+                "show_changes",
+                "Which texts are changed and how, with a diff of each: lines that are gone (-) and new (+). It shows what the user changed, and apart from that what an update of the original changed.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "keys": some,
+                        "what": {
+                            "type": "string",
+                            "enum": list(WHAT),
+                            "description": "all (when left out): both of the next two. mine: what the user changed, from the original it was written for. update: what changed in the original since then. unsaved: what is not saved yet. now: everything that is other than the original as it is now.",
+                        },
+                    },
+                },
+                free=True,
+            ),
+            Tool(
+                ID,
+                "three_way",
+                "Three-way comparison: each place of a text that is not the same in the old original, the user's text and the new original, with all three next to each other, and whether both changed it.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "keys": {
+                            **some,
+                            "description": "Which texts, by their keys. Leave it out for all whose original was updated.",
+                        }
+                    },
+                },
+                free=True,
+            ),
+            Tool(
+                ID,
+                "merge_new_original",
+                "Three-way merge: brings what an update changed in the originals into the user's texts and keeps what the user changed. A text where both changed the same lines is left alone and shown, unless you say whose lines count there.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "keys": {
+                            **some,
+                            "description": "Which texts, by their keys. Leave it out for all whose original was updated.",
+                        },
+                        "conflicts": {
+                            "type": "string",
+                            "enum": ["ask", "mine", "new"],
+                            "description": "Where both changed the same lines. ask (when left out): change nothing there and show them. mine: the user's lines. new: those of the new original.",
+                        },
+                    },
+                },
+                free=True,
+            ),
+            Tool(
+                ID,
+                "replace_in_texts",
+                "Find and replace in all texts at once, or in some of them. It says how often each was changed, and where the words stand in another form that was left alone.",
+                {
+                    "type": "object",
+                    "required": ["find", "replace"],
+                    "properties": {
+                        "find": {
+                            "type": "string",
+                            "description": "The exact text to look for. It may have several lines.",
+                        },
+                        "replace": {
+                            "type": "string",
+                            "description": "What stands there afterwards. Empty takes it out.",
+                        },
+                        "keys": some,
+                        "match_case": {
+                            "type": "boolean",
+                            "description": "Only the same capital and small letters. True when left out.",
+                        },
+                        "whole_words": {
+                            "type": "boolean",
+                            "description": "Not within longer words. True when left out.",
+                        },
+                    },
+                },
+                free=True,
+            ),
+            Tool(
+                ID,
+                "write_text",
+                "Write one text anew, or put something before or after the original.",
+                {
+                    "type": "object",
+                    "required": ["key", "text"],
+                    "properties": {
+                        "key": key,
+                        "text": {"type": "string", "description": "The text, whole"},
+                        "how": {
+                            "type": "string",
+                            "enum": list(HOW),
+                            "description": "replace (when left out): this is the whole text. before or after: this is added to the original, which stays.",
+                        },
+                    },
+                },
+                free=True,
+            ),
+            Tool(
+                ID,
+                "use_version",
+                "Brings back a version of texts: the original, what is saved, or an earlier own text.",
+                {
+                    "type": "object",
+                    "required": ["keys"],
+                    "properties": {
+                        "keys": {**some, "description": "Which texts, by their keys"},
+                        "version": {
+                            **version,
+                            "description": "original (when left out), saved, old_original, or earlier_1 for the own text before the saved one, earlier_2 for the one before that",
+                        },
+                    },
+                },
+                free=True,
+            ),
+            Tool(
+                ID,
+                "undo",
+                "Takes back your last change of the texts. Call it again for the one before.",
+                {"type": "object", "properties": {}},
+                free=True,
+            ),
         ]
 
     def _key(self, given: Any) -> str:
@@ -221,7 +400,13 @@ class Texting:
             keys = self._keys(args["keys"])
             found = {key: desk.version(key, which) for key in keys}  # All of them first, so that nothing is half done.
             for key in keys:
-                own = desk.saved.get(key) if which == "saved" else desk._earlier(key, which) if which.startswith("earlier_") else None
+                own = (
+                    desk.saved.get(key)
+                    if which == "saved"
+                    else desk._earlier(key, which)
+                    if which.startswith("earlier_")
+                    else None
+                )
                 if own:
                     desk.put(key, own["how"], own["text"])
                 elif which in ("original", "saved"):
@@ -231,24 +416,39 @@ class Texting:
             said = f"Now {which.replace('_', ' ')}, not saved yet: {', '.join(keys)}."
         if any(was != desk.now(k) for k, was in before.items()):
             desk.history = [*desk.history, kept][-UNDO:]
-        left = [k for k, was in before.items() if was != desk.now(k) and desk.updated(k) and not call.tool == "merge_new_original"]
+        left = [
+            k
+            for k, was in before.items()
+            if was != desk.now(k) and desk.updated(k) and not call.tool == "merge_new_original"
+        ]
         if left:
             said += f"\n\nThe original of {', '.join(left)} was updated since the user wrote theirs, and not all of that is in it. If this change was how you brought it in, all is well and nothing needs to be checked again. Otherwise tell the user, or use merge_new_original."
         return self._done(said, before, always=call.tool in ("replace_in_texts", "merge_new_original"))
 
     def _done(self, said: str, before: dict[str, str], always: bool = False) -> ToolResult:
         diffs = [f"@@ {k} @@\n{changes(was, now)}" for k, was in before.items() if was != (now := self.desk.now(k))]
-        return ToolResult(said if diffs or always else "Nothing is different, as it was like that already.", data={"diff": "\n".join(diffs)} if diffs else None)
+        return ToolResult(
+            said if diffs or always else "Nothing is different, as it was like that already.",
+            data={"diff": "\n".join(diffs)} if diffs else None,
+        )
 
     def _updated(self, args: dict[str, Any]) -> list[str]:
-        return self._keys(args["keys"]) if args.get("keys") else [k for k in self.desk.originals if self.desk.updated(k)]
+        return (
+            self._keys(args["keys"]) if args.get("keys") else [k for k in self.desk.originals if self.desk.updated(k)]
+        )
 
     def _places(self, key: str) -> list[str]:
         """Each place of a text that differs in the three versions, in words."""
         desk, out = self.desk, []
         for i, r in enumerate(regions(desk.old(key), desk.now(key), desk.originals[key])[1], 1):
             shown = [("old original", r.old), ("mine", r.mine), ("new original", r.new)]
-            out.append(f"### {i}. {SIDES[r.kind]}, at line {r.line} of the old original\n" + "\n".join(f"{name}:\n" + ("\n".join(f"    {line}" for line in lines) or "    (nothing)") for name, lines in shown))
+            out.append(
+                f"### {i}. {SIDES[r.kind]}, at line {r.line} of the old original\n"
+                + "\n".join(
+                    f"{name}:\n" + ("\n".join(f"    {line}" for line in lines) or "    (nothing)")
+                    for name, lines in shown
+                )
+            )
         return out
 
     def _three_way(self, keys: list[str]) -> ToolResult:
@@ -257,7 +457,11 @@ class Texting:
             places = self._places(key)
             if not places:
                 continue
-            head = f"## {key}" + ("" if key in desk.bases else ": the original was not updated, so old and new are the same") + "\n"
+            head = (
+                f"## {key}"
+                + ("" if key in desk.bases else ": the original was not updated, so old and new are the same")
+                + "\n"
+            )
             text = head + "\n\n".join(places)
             if out and size + len(text) > PAGE:
                 rest.append(key)
@@ -265,7 +469,11 @@ class Texting:
             size += len(text)
             out.append(text[:PAGE] + ("\n[It goes on. Read the versions for the rest.]" if len(text) > PAGE else ""))
         if not out:
-            return ToolResult("There is nothing to compare: no original was updated since the user wrote their own text. show_changes says what the user changed." if not keys else "All three versions are the same.")
+            return ToolResult(
+                "There is nothing to compare: no original was updated since the user wrote their own text. show_changes says what the user changed."
+                if not keys
+                else "All three versions are the same."
+            )
         return ToolResult("\n\n".join(out) + (f"\n\nCall again for: {', '.join(rest)}" if rest else ""), whole=True)
 
     def _merge(self, keys: list[str], conflicts: str) -> str:
@@ -288,8 +496,14 @@ class Texting:
         if nothing:
             out.append(f"Nothing to bring in: {', '.join(nothing)}.")
         for key in open_:
-            out.append(f"## {key}: left alone, as both changed the same lines. Write it with write_text, or call again with conflicts.\n" + "\n\n".join(self._places(key))[:PAGE])
-        return "\n\n".join(out) or "No original was updated since the user wrote their own text, so there is nothing to merge."
+            out.append(
+                f"## {key}: left alone, as both changed the same lines. Write it with write_text, or call again with conflicts.\n"
+                + "\n\n".join(self._places(key))[:PAGE]
+            )
+        return (
+            "\n\n".join(out)
+            or "No original was updated since the user wrote their own text, so there is nothing to merge."
+        )
 
     def _list(self, find: str) -> str:
         desk, out = self.desk, []
@@ -299,10 +513,16 @@ class Texting:
                 found = [m.span() for m in re.finditer(re.escape(find), text, re.IGNORECASE)]
                 if found:
                     lines = lines_with(text, found)
-                    out.append(f"{key}: {len(found)}×\n" + "\n".join(f"    {line}" for line in lines[:LEFT]) + (f"\n    and {len(lines) - LEFT} more lines" if len(lines) > LEFT else ""))
+                    out.append(
+                        f"{key}: {len(found)}×\n"
+                        + "\n".join(f"    {line}" for line in lines[:LEFT])
+                        + (f"\n    and {len(lines) - LEFT} more lines" if len(lines) > LEFT else "")
+                    )
             else:
                 state = desk.state(key)
-                out.append(f"{key} ({len(text)} characters{f'; {state}' if state else ''}): {' '.join(text.split())[:90]}")
+                out.append(
+                    f"{key} ({len(text)} characters{f'; {state}' if state else ''}): {' '.join(text.split())[:90]}"
+                )
         return "\n".join(out) or f"No text has “{find}”."
 
     def _changes(self, args: dict[str, Any]) -> ToolResult:
@@ -314,12 +534,29 @@ class Texting:
             now, new, old = desk.now(key), desk.originals[key], desk.old(key)
             # What stands around the original goes along with an update, so only the text itself is the user's change.
             was = old if desk.updated(key) else new
-            mine, update = ("What the user changed", was, now if now != new else was), ("What the update changed in the original", old, new if desk.updated(key) or what == "update" and key in desk.bases else old)
-            pairs = {"all": [mine, update], "mine": [mine], "update": [update], "unsaved": [("Not saved yet", desk.was_saved(key), now)], "now": [("Other than the original now", new, now)]}[what]
-            parts = [(title, changes(a, b) or "Only white space at the end of the lines.") for title, a, b in pairs if a != b]
+            mine, update = (
+                ("What the user changed", was, now if now != new else was),
+                (
+                    "What the update changed in the original",
+                    old,
+                    new if desk.updated(key) or what == "update" and key in desk.bases else old,
+                ),
+            )
+            pairs = {
+                "all": [mine, update],
+                "mine": [mine],
+                "update": [update],
+                "unsaved": [("Not saved yet", desk.was_saved(key), now)],
+                "now": [("Other than the original now", new, now)],
+            }[what]
+            parts = [
+                (title, changes(a, b) or "Only white space at the end of the lines.") for title, a, b in pairs if a != b
+            ]
             if not parts:
                 continue
-            text = f"## {key}: {desk.state(key) or 'as it came'}\n" + "\n".join(f"{title}:\n{diff}" for title, diff in parts)
+            text = f"## {key}: {desk.state(key) or 'as it came'}\n" + "\n".join(
+                f"{title}:\n{diff}" for title, diff in parts
+            )
             if out and size + len(text) > PAGE:
                 rest.append(key)
                 continue
@@ -327,13 +564,24 @@ class Texting:
             out.append(text[:PAGE] + ("\n[It goes on. Read the text for the rest.]" if len(text) > PAGE else ""))
             shown += [f"@@ {key}: {title[0].lower()}{title[1:]} @@\n{diff}" for title, diff in parts]
         if not out:
-            return ToolResult({"update": "No original was updated since the user wrote their own text.", "unsaved": "All that was changed is saved."}.get(what, "Nothing is changed. All texts are as they came."))
+            return ToolResult(
+                {
+                    "update": "No original was updated since the user wrote their own text.",
+                    "unsaved": "All that was changed is saved.",
+                }.get(what, "Nothing is changed. All texts are as they came.")
+            )
         more = f"\n\nAlso changed, call again with these keys: {', '.join(rest)}" if rest else ""
-        return ToolResult(f"{len(out) + len(rest)} of {len(desk.originals)} texts.\n\n" + "\n\n".join(out) + more, data={"diff": "\n".join(shown)}, whole=True)
+        return ToolResult(
+            f"{len(out) + len(rest)} of {len(desk.originals)} texts.\n\n" + "\n\n".join(out) + more,
+            data={"diff": "\n".join(shown)},
+            whole=True,
+        )
 
     def _read(self, args: dict[str, Any]) -> ToolResult:
         key = self._key(args.get("key"))
-        lines = self.desk.version(key, str(args.get("version") or ("original" if flag(args.get("original"), False) else "mine"))).split("\n")
+        lines = self.desk.version(
+            key, str(args.get("version") or ("original" if flag(args.get("original"), False) else "mine"))
+        ).split("\n")
         try:
             start = max(1, int(args.get("from_line") or 1))
         except (TypeError, ValueError):
@@ -343,7 +591,11 @@ class Texting:
             out.append(lines[at])
             size += len(lines[at]) + 1
             at += 1
-        return ToolResult("\n".join(out) + (f"\n\n[It goes on. Call again with from_line {at + 1}.]" if at < len(lines) else "") or "(empty)", whole=True)
+        return ToolResult(
+            "\n".join(out) + (f"\n\n[It goes on. Call again with from_line {at + 1}.]" if at < len(lines) else "")
+            or "(empty)",
+            whole=True,
+        )
 
     def _replace(self, args: dict[str, Any]) -> str:
         desk, find, new = self.desk, args.get("find"), args.get("replace")
@@ -357,7 +609,11 @@ class Texting:
             if hits:
                 results[key] = looks.sub(lambda _: new, text)
                 done.append(f"{key}: {len(hits)}×")
-            other = [m.span() for m in re.finditer(re.escape(find), text, re.IGNORECASE) if not any(a <= m.start() < b for a, b in hits)]
+            other = [
+                m.span()
+                for m in re.finditer(re.escape(find), text, re.IGNORECASE)
+                if not any(a <= m.start() < b for a, b in hits)
+            ]
             left += [f"{key}: {line}" for line in lines_with(text, other)]
         for key, text in results.items():
             if not text.strip() or len(text) > LONGEST:
@@ -369,9 +625,17 @@ class Texting:
                 desk.put(key, mine["how"], looks.sub(lambda _: new, mine["text"]))
             else:
                 desk.write(key, text)
-        out = "Replaced, not saved yet:\n" + "\n".join(done) if done else "It stands nowhere like this. Nothing was changed."
+        out = (
+            "Replaced, not saved yet:\n" + "\n".join(done)
+            if done
+            else "It stands nowhere like this. Nothing was changed."
+        )
         if left:
-            out += "\n\nLeft alone, because it is in other letters or part of a longer word:\n" + "\n".join(left[:LEFT * 3]) + (f"\nand {len(left) - LEFT * 3} more" if len(left) > LEFT * 3 else "")
+            out += (
+                "\n\nLeft alone, because it is in other letters or part of a longer word:\n"
+                + "\n".join(left[: LEFT * 3])
+                + (f"\nand {len(left) - LEFT * 3} more" if len(left) > LEFT * 3 else "")
+            )
         return out
 
 
@@ -386,6 +650,12 @@ class Desks:
 
 
 def drafts_of(given: Any, originals: dict[str, str]) -> dict[str, dict[str, str]]:
-    if not isinstance(given, dict) or not all(isinstance(d, dict) and d.get("how") in ("", *HOW) and isinstance(d.get("text"), str) and len(d["text"]) <= LONGEST for d in given.values()):
+    if not isinstance(given, dict) or not all(
+        isinstance(d, dict)
+        and d.get("how") in ("", *HOW)
+        and isinstance(d.get("text"), str)
+        and len(d["text"]) <= LONGEST
+        for d in given.values()
+    ):
         raise ValueError
     return {k: {"how": d["how"], "text": d["text"] if d["how"] else ""} for k, d in given.items() if k in originals}

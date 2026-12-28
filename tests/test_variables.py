@@ -12,7 +12,10 @@ from .test_browser import SHOTS, browser, expect, finished, last, page, say  # n
 
 def test_filling():
     chat = {"created_at": datetime(2026, 3, 5, 9, 7).timestamp() * 1000}
-    assert variables.fill("On {{date}}, a {{ Weekday }} at {{time}}, {{model}}. {{unknown}} {date}", chat, "m") == "On 5 March 2026, a Thursday at 09:07, m. {{unknown}} {date}"
+    assert (
+        variables.fill("On {{date}}, a {{ Weekday }} at {{time}}, {{model}}. {{unknown}} {date}", chat, "m")
+        == "On 5 March 2026, a Thursday at 09:07, m. {{unknown}} {date}"
+    )
 
 
 def test_a_chat_keeps_its_day(client, requests):

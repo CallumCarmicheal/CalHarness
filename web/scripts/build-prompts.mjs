@@ -12,7 +12,9 @@ const OUT = new URL("../../server/prompts/", import.meta.url);
 const COMPACT = `Card CardHeader TextContent Callout Image ImageGallery CodeBlock Grid Table Col EditableTable
   BarChart HorizontalBarChart LineChart AreaChart PieChart RadarChart Series ScatterChart ScatterSeries Point TagBlock EntityList Tabs TabItem Accordion AccordionItem Steps StepsItem Carousel
   ListBlock ListItem FollowUpBlock FollowUpItem Buttons Button Form FormControl Input TextArea
-  Select SelectItem DatePicker Slider CheckBoxGroup CheckBoxItem RadioGroup RadioItem SwitchGroup SwitchItem`.split(/\s+/);
+  Select SelectItem DatePicker Slider CheckBoxGroup CheckBoxItem RadioGroup RadioItem SwitchGroup SwitchItem`.split(
+    /\s+/
+);
 
 const HOW = `## Visual replies with OpenUI
 
@@ -61,17 +63,25 @@ const RULES = `### Notes
 - FollowUpBlock goes last, with two or three useful next questions.`;
 
 const EXAMPLES = [
-  ["User: Compare SSD, HDD and tape for storage.", `root = Card([title, table, next])
+    [
+        "User: Compare SSD, HDD and tape for storage.",
+        `root = Card([title, table, next])
 title = CardHeader("Storage types compared")
 table = Table([Col("Type", ["SSD", "HDD", "Tape"]), Col("Access", ["Very fast", "Moderate", "Slow"]), Col("Best for", ["Programs", "Bulk files", "Archives"])])
-next = FollowUpBlock([FollowUpItem("Which one suits backups?")])`],
-  ["User: Show these as a carousel: https://example.com/a.jpg (Harbour) and https://example.com/b.jpg (Forest)", `root = Card([slides])
+next = FollowUpBlock([FollowUpItem("Which one suits backups?")])`
+    ],
+    [
+        "User: Show these as a carousel: https://example.com/a.jpg (Harbour) and https://example.com/b.jpg (Forest)",
+        `root = Card([slides])
 slides = Carousel([[t1, i1], [t2, i2]])
 t1 = TextContent("Harbour", "large-heavy")
 i1 = Image("Harbour", "https://example.com/a.jpg")
 t2 = TextContent("Forest", "large-heavy")
-i2 = Image("Forest", "https://example.com/b.jpg")`],
-  ["User: Show hello in Python and JavaScript side by side.", `root = Card([title, both])
+i2 = Image("Forest", "https://example.com/b.jpg")`
+    ],
+    [
+        "User: Show hello in Python and JavaScript side by side.",
+        `root = Card([title, both])
 title = CardHeader("Hello in two languages")
 both = Grid([python, javascript], 2)
 python = [h1, py]
@@ -82,95 +92,149 @@ py = CodeBlock("python", '''def greet(name):
 h2 = TextContent("JavaScript", "large-heavy")
 js = CodeBlock("javascript", '''function greet(name) {
   console.log("Hello, " + name);
-}''')`],
-  ["User: Ask me what you need to plan a trip.", `root = Card([title, form])
+}''')`
+    ],
+    [
+        "User: Ask me what you need to plan a trip.",
+        `root = Card([title, form])
 title = CardHeader("Plan a trip", "A few questions first")
 form = Form("trip", buttons, [where, pace])
 buttons = Buttons([Button("Plan it", @ToAssistant("Plan my trip"), "primary")])
 where = FormControl("Where to?", Input("destination", "City or country", "text", {required: true}))
-pace = FormControl("Pace", RadioGroup("pace", [RadioItem("Relaxed", "Few stops", "relaxed"), RadioItem("Full", "See a lot", "full")]))`],
+pace = FormControl("Pace", RadioGroup("pace", [RadioItem("Relaxed", "Few stops", "relaxed"), RadioItem("Full", "See a lot", "full")]))`
+    ]
 ];
 
 const stock = library.prompt({ inlineMode: true });
 const between = (start, end) => {
-  const from = stock.indexOf(start), to = stock.indexOf(end, from);
-  if (from < 0 || to < 0) throw new Error(`The stock prompt has no "${start}" section any more`);
-  return stock.slice(from + start.length, to).trim();
+    const from = stock.indexOf(start),
+        to = stock.indexOf(end, from);
+    if (from < 0 || to < 0) throw new Error(`The stock prompt has no "${start}" section any more`);
+    return stock.slice(from + start.length, to).trim();
 };
 const signatures = between("## Component Signatures", "## Action")
-  // The list of allowed children is the same very long union wherever it appears.
-  .replace(/\((?:[A-Z]\w+ \| ){12,}[A-Z]\w+\)/g, "Block")
-  .replace(/any\[\]\[\]/g, "Block[][]")
-  .replace(/rules\?: \{required\?: boolean[^}]*\}/g, "rules?: Rules");
+    // The list of allowed children is the same very long union wherever it appears.
+    .replace(/\((?:[A-Z]\w+ \| ){12,}[A-Z]\w+\)/g, "Block")
+    .replace(/any\[\]\[\]/g, "Block[][]")
+    .replace(/rules\?: \{required\?: boolean[^}]*\}/g, "rules?: Rules");
 
 const lines = new Map([...signatures.matchAll(/^([A-Z]\w+)\((.*)$/gm)].map((m) => [m[1], m[0]]));
 const missing = COMPACT.filter((name) => !lines.has(name));
 if (missing.length) throw new Error(`No signature for: ${missing.join(", ")}`);
-const compactSignatures = COMPACT.map((name) => lines.get(name)
-  .replace(/\) — .*$/, ")")
-  .replace(/, (?:value|visible)\?: \$binding<.*\)$/, ")")
-  .replace(/ActionExpression/g, "Action")
-  .replace(/, sources\?:.*\)$/, ")")).join("\n");
+const compactSignatures = COMPACT.map((name) =>
+    lines
+        .get(name)
+        .replace(/\) — .*$/, ")")
+        .replace(/, (?:value|visible)\?: \$binding<.*\)$/, ")")
+        .replace(/ActionExpression/g, "Action")
+        .replace(/, sources\?:.*\)$/, ")")
+).join("\n");
 
 const examples = `### Examples\n\n${EXAMPLES.map(([ask, code]) => `${ask}\n\`\`\`openui-lang\n${code}\n\`\`\``).join("\n\n")}`;
-const fullSignatures = signatures.split("\n").filter((l) => !l.includes("picsum")).join("\n");
+const fullSignatures = signatures
+    .split("\n")
+    .filter((l) => !l.includes("picsum"))
+    .join("\n");
 const prompts = {
-  compact: [HOW, `### Components\n${compactSignatures}\n\n{{MORE}}`, RULES, ACTIONS, examples].join("\n\n"),
-  full: [HOW, `### Components\n${fullSignatures}`, RULES, ACTIONS, examples].join("\n\n"),
+    compact: [HOW, `### Components\n${compactSignatures}\n\n{{MORE}}`, RULES, ACTIONS, examples].join("\n\n"),
+    full: [HOW, `### Components\n${fullSignatures}`, RULES, ACTIONS, examples].join("\n\n")
 };
 
 // What the compact prompt leaves out, by topic. The model looks it up with a tool, see server/guides.py.
 const TOPICS = {
-  cards: ["Cards for key figures, products, facts and pictures", ["Cards"], [["User: Show these key figures: revenue £12,400, up 8%, and orders 310, down 3%.", `root = Card([title, figures])
+    cards: [
+        "Cards for key figures, products, facts and pictures",
+        ["Cards"],
+        [
+            [
+                "User: Show these key figures: revenue £12,400, up 8%, and orders 310, down 3%.",
+                `root = Card([title, figures])
 title = CardHeader("Key figures")
 figures = OverviewCardBlock([revenue, orders])
 revenue = OverviewCardItem("revenue", Text("text", "Revenue"), MetricIndicatorInline("£12,400", null, {direction: "up", value: 8}))
-orders = OverviewCardItem("orders", Text("text", "Orders"), MetricIndicatorInline("310", null, {direction: "down", value: 3}))`],
-  ["User: Compare the two plans: Basic, £5 a month, one user, and Team, £20 a month, ten users.", `root = Card([title, plans])
+orders = OverviewCardItem("orders", Text("text", "Orders"), MetricIndicatorInline("310", null, {direction: "down", value: 3}))`
+            ],
+            [
+                "User: Compare the two plans: Basic, £5 a month, one user, and Team, £20 a month, ten users.",
+                `root = Card([title, plans])
 title = CardHeader("Plans")
 plans = CompositeCardBlock([basic, team])
 basic = CompositeCardItem("basic", Text("text", "Basic"), [Text("text", "One user")], {price: BoldText("text", "£5 a month"), button: Button("Choose Basic")})
-team = CompositeCardItem("team", Text("text", "Team"), [Text("text", "Ten users")], {price: BoldText("text", "£20 a month"), button: Button("Choose Team")})`]]],
-  charts: ["More kinds of charts, and which one suits what", ["Charts (2D)", "Charts (1D)", "Charts (Scatter)"], []],
-  forms: ["More controls for forms and buttons, and how each works", ["Forms", "Buttons"], []],
-  data: ["Tables the user can edit, tags, icons and lists of facts", ["Tables", "Data Display"], []],
-  layout: ["Text, sections, lists, tabs, steps and sources", ["Content", "Lists & Follow-ups", "Sections", "Layout", "Other"], []],
+team = CompositeCardItem("team", Text("text", "Team"), [Text("text", "Ten users")], {price: BoldText("text", "£20 a month"), button: Button("Choose Team")})`
+            ]
+        ]
+    ],
+    charts: ["More kinds of charts, and which one suits what", ["Charts (2D)", "Charts (1D)", "Charts (Scatter)"], []],
+    forms: ["More controls for forms and buttons, and how each works", ["Forms", "Buttons"], []],
+    data: ["Tables the user can edit, tags, icons and lists of facts", ["Tables", "Data Display"], []],
+    layout: [
+        "Text, sections, lists, tabs, steps and sources",
+        ["Content", "Lists & Follow-ups", "Sections", "Layout", "Other"],
+        []
+    ]
 };
-const sections = new Map(fullSignatures.split(/^### /m).slice(1).map((s) => [s.slice(0, s.indexOf("\n")).trim(), s.slice(s.indexOf("\n")).trim().split("\n").filter(Boolean)]));
+const sections = new Map(
+    fullSignatures
+        .split(/^### /m)
+        .slice(1)
+        .map((s) => [s.slice(0, s.indexOf("\n")).trim(), s.slice(s.indexOf("\n")).trim().split("\n").filter(Boolean)])
+);
 const sorted = Object.values(TOPICS).flatMap(([, names]) => names);
-if ([...sections.keys()].some((n) => !sorted.includes(n)) || sorted.some((n) => !sections.has(n))) throw new Error(`The topics do not fit the sections: ${[...sections.keys()].join(", ")}`);
+if ([...sections.keys()].some((n) => !sorted.includes(n)) || sorted.some((n) => !sections.has(n)))
+    throw new Error(`The topics do not fit the sections: ${[...sections.keys()].join(", ")}`);
 const nameOf = (line) => line.match(/^([A-Z]\w+)\(/)?.[1];
-const fullLines = new Map([...sections.values()].flat().filter(nameOf).map((l) => [nameOf(l), l]));
+const fullLines = new Map(
+    [...sections.values()]
+        .flat()
+        .filter(nameOf)
+        .map((l) => [nameOf(l), l])
+);
 const guides = Object.entries(TOPICS).map(([id, [about, names, shown]]) => {
-  const all = names.flatMap((n) => sections.get(n)), known = all.filter((l) => COMPACT.includes(nameOf(l)) && l.includes(" — "));
-  const added = all.filter((l) => nameOf(l) && !COMPACT.includes(nameOf(l)));
-  // Also what these need from another topic. The list grows while it is read.
-  for (const line of added) for (const [word] of line.split(" — ")[0].matchAll(/\b[A-Z]\w+/g)) if (fullLines.has(word) && !COMPACT.includes(word) && !added.some((l) => nameOf(l) === word)) added.push(fullLines.get(word));
-  const notes = all.filter((l) => !nameOf(l) && l.startsWith("- "));
-  return { id, about, text: [
-    added.length && `More components, used like those you know:\n${added.join("\n")}`,
-    known.length && `About those you know:\n${known.map((l) => `- ${nameOf(l)}: ${l.slice(l.indexOf(" — ") + 3)}`).join("\n")}`,
-    notes.length && `Notes:\n${notes.join("\n")}`,
-    ...shown.map(([ask, code]) => `Example. ${ask}\n\`\`\`openui-lang\n${code}\n\`\`\``),
-  ].filter(Boolean).join("\n\n")
-    .replace(/;? use plucked arrays: [^\n]*/gi, "").replace(/, gap\?: number \| string\)/g, ")").replace(/, (?:value|visible)\?: \$binding<[^\n]*?>\)/g, ")").replace(/ActionExpression/g, "Action") };
+    const all = names.flatMap((n) => sections.get(n)),
+        known = all.filter((l) => COMPACT.includes(nameOf(l)) && l.includes(" — "));
+    const added = all.filter((l) => nameOf(l) && !COMPACT.includes(nameOf(l)));
+    // Also what these need from another topic. The list grows while it is read.
+    for (const line of added)
+        for (const [word] of line.split(" — ")[0].matchAll(/\b[A-Z]\w+/g))
+            if (fullLines.has(word) && !COMPACT.includes(word) && !added.some((l) => nameOf(l) === word))
+                added.push(fullLines.get(word));
+    const notes = all.filter((l) => !nameOf(l) && l.startsWith("- "));
+    return {
+        id,
+        about,
+        text: [
+            added.length && `More components, used like those you know:\n${added.join("\n")}`,
+            known.length &&
+                `About those you know:\n${known.map((l) => `- ${nameOf(l)}: ${l.slice(l.indexOf(" — ") + 3)}`).join("\n")}`,
+            notes.length && `Notes:\n${notes.join("\n")}`,
+            ...shown.map(([ask, code]) => `Example. ${ask}\n\`\`\`openui-lang\n${code}\n\`\`\``)
+        ]
+            .filter(Boolean)
+            .join("\n\n")
+            .replace(/;? use plucked arrays: [^\n]*/gi, "")
+            .replace(/, gap\?: number \| string\)/g, ")")
+            .replace(/, (?:value|visible)\?: \$binding<[^\n]*?>\)/g, ")")
+            .replace(/ActionExpression/g, "Action")
+    };
 });
 
 const schema = library.toJSONSchema();
 const parser = createParser(schema, "Card");
 for (const [ask, code] of [...EXAMPLES, ...Object.values(TOPICS).flatMap(([, , shown]) => shown)]) {
-  const { root, meta } = parser.parse(withPlainStrings(code));
-  if (!root || meta.errors?.length || meta.unresolved?.length || meta.orphaned?.length)
-    throw new Error(`Example does not parse: ${ask}\n${JSON.stringify(meta, null, 1)}`);
+    const { root, meta } = parser.parse(withPlainStrings(code));
+    if (!root || meta.errors?.length || meta.unresolved?.length || meta.orphaned?.length)
+        throw new Error(`Example does not parse: ${ask}\n${JSON.stringify(meta, null, 1)}`);
 }
-const components = Object.fromEntries(Object.entries(schema.$defs)
-  .filter(([name]) => lines.has(name))
-  .map(([name, def]) => [name, { params: Object.keys(def.properties ?? {}), required: def.required ?? [] }]));
+const components = Object.fromEntries(
+    Object.entries(schema.$defs)
+        .filter(([name]) => lines.has(name))
+        .map(([name, def]) => [name, { params: Object.keys(def.properties ?? {}), required: def.required ?? [] }])
+);
 
 mkdirSync(OUT, { recursive: true });
 for (const [name, text] of Object.entries(prompts)) {
-  writeFileSync(new URL(`openui-${name}.txt`, OUT), text + "\n");
-  console.log(`${name}: ${text.length} characters, roughly ${Math.round(text.length / 3.7)} tokens`);
+    writeFileSync(new URL(`openui-${name}.txt`, OUT), text + "\n");
+    console.log(`${name}: ${text.length} characters, roughly ${Math.round(text.length / 3.7)} tokens`);
 }
 writeFileSync(new URL("openui-guides.json", OUT), JSON.stringify(guides, null, 1) + "\n");
 console.log(guides.map((g) => `${g.id}: roughly ${Math.round(g.text.length / 3.7)} tokens`).join(", "));

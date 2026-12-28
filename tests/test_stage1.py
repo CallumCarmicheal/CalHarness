@@ -21,16 +21,21 @@ def test_chat_streams_and_is_saved(client, requests):
     assert message["usage"]["completion_tokens"] > 10 and not message["usage"]["estimated"]
     sent = requests[-1]
     assert sent["messages"] == [
-        {"role": "system", "content": "Be brief"}, {"role": "user", "content": "tell me a story"}]
+        {"role": "system", "content": "Be brief"},
+        {"role": "user", "content": "tell me a story"},
+    ]
     assert sent["temperature"] == 0.2 and "bogus" not in sent
     assert client.state(chat)["chat"]["title"] == "tell me a story"
 
 
-@pytest.mark.parametrize("prompt, thought", [
-    ("think field", "First I consider the question."),
-    ("think tag", "Tagged thoughts here."),
-    ("think bare", "Bare thoughts here."),
-])
+@pytest.mark.parametrize(
+    "prompt, thought",
+    [
+        ("think field", "First I consider the question."),
+        ("think tag", "Tagged thoughts here."),
+        ("think bare", "Bare thoughts here."),
+    ],
+)
 def test_reasoning_formats(client, requests, prompt, thought):
     chat = client.new_chat()
     parts = client.message(chat, client.send(chat, prompt))["parts"]
@@ -41,13 +46,17 @@ def test_reasoning_formats(client, requests, prompt, thought):
         client.call("PATCH", "/api/settings", {"send_thoughts": mode})
         client.send(chat, "next")
         first = next(m for m in requests[-1]["messages"] if m["role"] == "assistant")
-        assert first == {"role": "assistant", "content": f"You said: {prompt}", **({"reasoning_content": thought} if mode == "all" else {})}
+        assert first == {
+            "role": "assistant",
+            "content": f"You said: {prompt}",
+            **({"reasoning_content": thought} if mode == "all" else {}),
+        }
 
 
 def test_think_tag_inside_a_reply_is_text():
     for size in (1, 3, 50):
         splitter, text = ThinkSplitter(), "Use <think> and </think> tags."
-        out = [x for i in range(0, len(text), size) for x in splitter.feed(text[i:i + size])] + splitter.finish()
+        out = [x for i in range(0, len(text), size) for x in splitter.feed(text[i : i + size])] + splitter.finish()
         assert "".join(t for k, t in out if k == "text") == text
         assert all(k == "text" for k, _ in out)
 
@@ -98,8 +107,9 @@ def test_crash_marks_reply_interrupted(start_app, tmp_path):
     assert message["status"] == "interrupted" and text_of(message) == STORY
 
 
-@pytest.mark.parametrize("prompt, code", [
-    ("no model", "no_model"), ("too long", "context_exceeded"), ("drop story", "dropped")])
+@pytest.mark.parametrize(
+    "prompt, code", [("no model", "no_model"), ("too long", "context_exceeded"), ("drop story", "dropped")]
+)
 def test_failures_are_explained(client, prompt, code):
     chat = client.new_chat()
     message = client.message(chat, client.send(chat, prompt))
@@ -133,14 +143,17 @@ def test_only_one_reply_at_a_time(client):
     assert client.call("POST", f"/api/chats/{chat}/stop")["stopped"]
 
 
-@pytest.mark.parametrize("headers, status", [
-    ({"Host": "evil.example"}, 403),
-    ({"Host": "127.0.0.1:1"}, 403),
-    ({"Origin": "http://evil.example"}, 403),
-    ({"Origin": "null"}, 403),
-    ({"Origin": ""}, 403),
-    ({"Content-Type": "text/plain"}, 415),
-])
+@pytest.mark.parametrize(
+    "headers, status",
+    [
+        ({"Host": "evil.example"}, 403),
+        ({"Host": "127.0.0.1:1"}, 403),
+        ({"Origin": "http://evil.example"}, 403),
+        ({"Origin": "null"}, 403),
+        ({"Origin": ""}, 403),
+        ({"Content-Type": "text/plain"}, 415),
+    ],
+)
 def test_requests_from_other_sites_are_refused(client, headers, status):
     r = client.http.post("/api/chats", content="{}", headers={"Content-Type": "application/json", **headers})
     assert r.status_code == status
@@ -187,7 +200,13 @@ def test_migration_keeps_data_and_makes_a_backup(tmp_path):
     conn.close()
 
 
-@pytest.mark.parametrize("text", [  # Real LM Studio wording.
-    "Model is unloaded.", "Model unloaded by user or API request.", "No models loaded. Please load a model."])
+@pytest.mark.parametrize(
+    "text",
+    [  # Real LM Studio wording.
+        "Model is unloaded.",
+        "Model unloaded by user or API request.",
+        "No models loaded. Please load a model.",
+    ],
+)
 def test_unloaded_model_is_recognised(text):
     assert classify_error(text).code == "no_model"

@@ -17,11 +17,16 @@ from .tool_helpers import add, allow, config, fake_server, tool_parts, wait_part
 
 # --- the loop -------------------------------------------------------------
 
+
 def test_a_call_asks_first_then_runs(fake_server, requests):
     client, chat = fake_server, fake_server.new_chat()
     reply = client.send(chat, 'call fake__echo {"text": "hi"}', wait=False)
     part = wait_part(client, chat, reply, "approval")
-    assert (part["server"], part["tool"], part["input"]) == ("fake", "echo", {"text": "hi"})  # Even though it claims to be read-only.
+    assert (part["server"], part["tool"], part["input"]) == (
+        "fake",
+        "echo",
+        {"text": "hi"},
+    )  # Even though it claims to be read-only.
     assert client.state(chat)["running"] and len(requests) == 1
     client.call("POST", f"/api/chats/{chat}/approve", {"call_id": part["call_id"], "decision": "once"})
     message = path_of(client.wait(chat))[-1]
@@ -37,7 +42,9 @@ def test_a_call_asks_first_then_runs(fake_server, requests):
 
 def test_always_allow_covers_the_other_waiting_call(fake_server):
     client, chat = fake_server, fake_server.new_chat()
-    reply = client.send(chat, 'call fake__echo {"text": "a"} ;; fake__echo {"text": "b"} >> fake__echo {"text": "c"}', wait=False)
+    reply = client.send(
+        chat, 'call fake__echo {"text": "a"} ;; fake__echo {"text": "b"} >> fake__echo {"text": "c"}', wait=False
+    )
     first = wait_part(client, chat, reply, "approval")
     wait_part(client, chat, reply, "approval", index=1)
     client.call("POST", f"/api/chats/{chat}/approve", {"call_id": first["call_id"], "decision": "always"})
@@ -50,9 +57,11 @@ def test_always_allow_covers_the_other_waiting_call(fake_server):
 def test_each_step_extends_the_previous_request(fake_server, requests):
     client = fake_server
     allow(client, "echo")
-    client.send(client.new_chat(), 'call fake__echo {"text": "a"} >> fake__echo {"text": "b"} >> fake__echo {"text": "c"}')
+    client.send(
+        client.new_chat(), 'call fake__echo {"text": "a"} >> fake__echo {"text": "b"} >> fake__echo {"text": "c"}'
+    )
     for before, after in zip(requests, requests[1:]):
-        assert after["messages"][:len(before["messages"])] == before["messages"] and after["tools"] == before["tools"]
+        assert after["messages"][: len(before["messages"])] == before["messages"] and after["tools"] == before["tools"]
     assert len(requests) == 4
 
 
@@ -84,7 +93,12 @@ def test_changed_arguments_run_and_the_model_is_told(fake_server, requests):
     client.call("POST", f"/api/chats/{chat}/approve", {**body, "args": ["no"]}, expect=400)
     client.call("POST", f"/api/chats/{chat}/approve", {**body, "args": {"text": "bye"}})
     part = tool_parts(path_of(client.wait(chat))[-1])[0]
-    assert (part["args"], part["input"], part["changed"], part["result"]) == ({"text": "hi"}, {"text": "bye"}, True, "echo: bye")
+    assert (part["args"], part["input"], part["changed"], part["result"]) == (
+        {"text": "hi"},
+        {"text": "bye"},
+        True,
+        "echo: bye",
+    )
     told = requests[-1]["messages"][-1]["content"]
     assert "changed the arguments" in told and '{"text": "bye"}' in told and told.endswith("echo: bye")
 
@@ -92,7 +106,9 @@ def test_changed_arguments_run_and_the_model_is_told(fake_server, requests):
 def test_always_allow_a_whole_server_keeps_blocked_tools_blocked(fake_server):
     client, chat = fake_server, fake_server.new_chat()
     client.call("PUT", "/api/permissions", {"server": "fake", "tool": "fail", "policy": "deny"})
-    reply = client.send(chat, 'call fake__echo {"text": "a"} ;; fake__big {"length": 5} >> fake__echo {"text": "c"}', wait=False)
+    reply = client.send(
+        chat, 'call fake__echo {"text": "a"} ;; fake__big {"length": 5} >> fake__echo {"text": "c"}', wait=False
+    )
     first = wait_part(client, chat, reply, "approval")
     wait_part(client, chat, reply, "approval", index=1)
     client.call("POST", f"/api/chats/{chat}/approve", {"call_id": first["call_id"], "decision": "always_server"})
@@ -101,13 +117,16 @@ def test_always_allow_a_whole_server_keeps_blocked_tools_blocked(fake_server):
     assert policies.pop("fail") == "deny" and set(policies.values()) == {"allow"}
 
 
-@pytest.mark.parametrize("call, expected", [
-    ('fake__echo {"text": ', "not valid JSON"),
-    ('fake__echo [1]', "one JSON object"),
-    ('nonsense__tool {}', "no tool called"),
-    ('fake__echo {"wrong": 1}', "text"),
-    ('fake__fail {"reason": "it broke"}', "it broke"),
-])
+@pytest.mark.parametrize(
+    "call, expected",
+    [
+        ('fake__echo {"text": ', "not valid JSON"),
+        ("fake__echo [1]", "one JSON object"),
+        ("nonsense__tool {}", "no tool called"),
+        ('fake__echo {"wrong": 1}', "text"),
+        ('fake__fail {"reason": "it broke"}', "it broke"),
+    ],
+)
 def test_failures_go_back_to_the_model(fake_server, requests, call, expected):
     client = fake_server
     allow(client, "echo", "fail")
@@ -177,19 +196,26 @@ def test_image_results(fake_server):
     part = tool_parts(client.message(chat, client.send(chat, "call fake__picture {}")))[0]
     url = part["images"][0]
     image = client.http.get(url)
-    assert image.headers["content-type"] == "image/png" and image.content.startswith(b"\x89PNG") and url in part["result"]
+    assert (
+        image.headers["content-type"] == "image/png" and image.content.startswith(b"\x89PNG") and url in part["result"]
+    )
     for bad in ("..%2f..%2fchat.db", "../chat.db", "a.png"):
         assert client.http.get(f"/api/media/{bad}").status_code == 404
 
 
 # --- what the model is told ------------------------------------------------
 
+
 def test_prompt_has_rules_and_notes_only_with_tools(fake_server, requests):
     client = fake_server
     chat = client.new_chat()
     client.send(chat, "hello")
     system = requests[-1]["messages"][0]["content"]
-    assert "## Tools" in system and '<server name="fake">\nUse echo for repeating.' in system and system.count("</server>") == 1
+    assert (
+        "## Tools" in system
+        and '<server name="fake">\nUse echo for repeating.' in system
+        and system.count("</server>") == 1
+    )
     names = [t["function"]["name"] for t in requests[-1]["tools"]]
     assert names == sorted(names) and "fake__get_secret" in names
     client.call("PATCH", "/api/servers/fake", {"notes": False})
@@ -214,7 +240,11 @@ def test_on_demand_tools(fake_server, requests):
     client = fake_server
     client.call("PATCH", "/api/servers/fake", {"loading": "demand"})
     chat = client.new_chat()
-    reply = client.send(chat, 'call describe_tools {"names": ["fake__echo", "nope"]} >> use_tool {"name": "fake__echo", "arguments": {"text": "hi"}}', wait=False)
+    reply = client.send(
+        chat,
+        'call describe_tools {"names": ["fake__echo", "nope"]} >> use_tool {"name": "fake__echo", "arguments": {"text": "hi"}}',
+        wait=False,
+    )
     part = wait_part(client, chat, reply, "approval", index=1)
     assert (part["name"], part["server"], part["tool"], part["input"]) == ("use_tool", "fake", "echo", {"text": "hi"})
     assert [t["function"]["name"] for t in requests[-1]["tools"]] == ["describe_tools", "use_tool"]
@@ -222,7 +252,11 @@ def test_on_demand_tools(fake_server, requests):
     client.call("POST", f"/api/chats/{chat}/approve", {"call_id": part["call_id"], "decision": "once"})
     parts = tool_parts(path_of(client.wait(chat))[-1])
     described, _ = json.JSONDecoder().raw_decode(parts[0]["result"])
-    assert described[0]["parameters"]["required"] == ["text"] and "error" in described[1] and parts[1]["result"] == "echo: hi"
+    assert (
+        described[0]["parameters"]["required"] == ["text"]
+        and "error" in described[1]
+        and parts[1]["result"] == "echo: hi"
+    )
     assert requests[-1]["messages"][-2]["tool_calls"][0]["function"]["name"] == "use_tool"
 
 
@@ -239,7 +273,11 @@ def test_a_call_that_came_as_text_is_run(fake_server, requests):
     assert (part["name"], part["server"], part["tool"], part["input"]) == ("fake__echo", "fake", "echo", {"text": "hi"})
     client.call("POST", f"/api/chats/{chat}/approve", {"call_id": part["call_id"], "decision": "once"})
     parts = path_of(client.wait(chat))[-1]["parts"]
-    assert [p.get("text") or p.get("result") for p in parts if p["type"] != "reasoning"] == ["Let me look.", "echo: hi", "Tool said: echo: hi"]
+    assert [p.get("text") or p.get("result") for p in parts if p["type"] != "reasoning"] == [
+        "Let me look.",
+        "echo: hi",
+        "Tool said: echo: hi",
+    ]
     # A tool there is not, and one that is shown as code, stay text.
     for text in (ECHO.replace("echo", "nothing"), f"```\n{ECHO}\n```"):
         message = client.message(chat, client.send(chat, f"write out {text}"))
@@ -247,16 +285,37 @@ def test_a_call_that_came_as_text_is_run(fake_server, requests):
 
 
 def test_which_written_calls_count():
-    schema = {"type": "object", "properties": {"item": {"type": "string"}, "from_line": {"type": "integer"}, "items": {"type": "array"}}}
+    schema = {
+        "type": "object",
+        "properties": {"item": {"type": "string"}, "from_line": {"type": "integer"}, "items": {"type": "array"}},
+    }
     box = Toolbox([(Stub("s", 2, schema=schema), Options(loading="demand"))], set(), 40000)
     one = lambda body, name="s__tool0": f"<tool_call>\n<function={name}>\n{body}\n</function>\n</tool_call>"  # noqa: E731
-    first, second = one("<parameter=item>\n71553\n</parameter>\n<parameter=from_line>\n1\n</parameter>"), one('<parameter=items>\n["a"]\n</parameter>', "s__tool1")
+    first, second = (
+        one("<parameter=item>\n71553\n</parameter>\n<parameter=from_line>\n1\n</parameter>"),
+        one('<parameter=items>\n["a"]\n</parameter>', "s__tool1"),
+    )
     text, calls = written_calls(f"Reading.\n{first}{second}\n", box)
-    assert text == "Reading." and [(c["name"], json.loads(c["arguments"])) for c in calls] == [("s__tool0", {"item": "71553", "from_line": 1}), ("s__tool1", {"items": ["a"]})]
-    text, [call] = written_calls('<tool_call>{"name": "use_tool", "arguments": {"name": "s__tool0", "arguments": {}}}</tool_call>', box)
+    assert text == "Reading." and [(c["name"], json.loads(c["arguments"])) for c in calls] == [
+        ("s__tool0", {"item": "71553", "from_line": 1}),
+        ("s__tool1", {"items": ["a"]}),
+    ]
+    text, [call] = written_calls(
+        '<tool_call>{"name": "use_tool", "arguments": {"name": "s__tool0", "arguments": {}}}</tool_call>', box
+    )
     assert text == "" and call["name"] == "use_tool"
-    assert written_calls(one("<parameter=item>\na\nb <x> c\n</parameter>"), box)[1][0]["arguments"] == '{"item": "a\\nb <x> c"}'
-    for left in (f"{first} and so on", first[:-5], one("junk"), first + one("", "s__other"), "<tool_call>{broken}</tool_call>", "Only <tool_call> as a word."):
+    assert (
+        written_calls(one("<parameter=item>\na\nb <x> c\n</parameter>"), box)[1][0]["arguments"]
+        == '{"item": "a\\nb <x> c"}'
+    )
+    for left in (
+        f"{first} and so on",
+        first[:-5],
+        one("junk"),
+        first + one("", "s__other"),
+        "<tool_call>{broken}</tool_call>",
+        "Only <tool_call> as a word.",
+    ):
         assert written_calls(left, box) == (left, []), left
 
 
@@ -281,10 +340,17 @@ def test_large_servers_move_on_demand_first():
 
 
 def test_api_names_are_short_unique_and_stable():
-    tools = [Tool("My Server", "getThing", "", {}), Tool("my-server", "get_thing", "", {}), Tool("s", "n" * 90, "", {}), Tool("s", "日本", "", {})]
+    tools = [
+        Tool("My Server", "getThing", "", {}),
+        Tool("my-server", "get_thing", "", {}),
+        Tool("s", "n" * 90, "", {}),
+        Tool("s", "日本", "", {}),
+    ]
     names = api_names(tools)
     assert len(names) == 4 and list(names) == list(api_names(reversed(tools)))
-    assert all(len(n) <= NAME_LIMIT and n.isascii() and n == n.lower() for n in names) and "my_server__get_thing" in names
+    assert (
+        all(len(n) <= NAME_LIMIT and n.isascii() and n == n.lower() for n in names) and "my_server__get_thing" in names
+    )
 
 
 def test_cut():
@@ -293,15 +359,22 @@ def test_cut():
 
 # --- the built-in image tool ----------------------------------------------
 
+
 def test_list_images(tmp_path):
     top, outside = tmp_path / "Pics", tmp_path / "Pics private"
     (top / "Trip").mkdir(parents=True)
     outside.mkdir()
-    for i, path in enumerate([top / "old.jpg", top / "new.png", top / "Trip" / "a.webp", top / "notes.txt", outside / "x.png"]):
+    for i, path in enumerate(
+        [top / "old.jpg", top / "new.png", top / "Trip" / "a.webp", top / "notes.txt", outside / "x.png"]
+    ):
         path.write_bytes(b"x")
         os.utime(path, (1000 + i, 1000 + i))
     seen = json.loads(list_images([str(top)], {}))
-    assert [Path(p).name for p in seen["images"]] == ["new.png", "old.jpg"] and seen["subfolders"] == ["Trip"] and "\\" not in seen["folder"]
+    assert (
+        [Path(p).name for p in seen["images"]] == ["new.png", "old.jpg"]
+        and seen["subfolders"] == ["Trip"]
+        and "\\" not in seen["folder"]
+    )
     assert json.loads(list_images([str(top)], {"include_subfolders": True}))["total"] == 3
     assert json.loads(list_images([str(top)], {"folder": "Trip"}))["total"] == 1
     page = json.loads(list_images([str(top)], {"limit": 1, "offset": 1}))
@@ -358,7 +431,9 @@ def test_turning_a_tool_on_again_brings_back_its_permission(fake_server):
 
 def test_tools_of_one_chat(fake_server, requests):
     offered = lambda: [t["function"]["name"] for t in requests[-1].get("tools", [])]  # noqa: E731
-    choose = lambda chat, policy, expect=None: fake_server.call("PATCH", f"/api/chats/{chat}", {"overrides": {"tool_policy": policy}}, expect=expect)  # noqa: E731
+    choose = lambda chat, policy, expect=None: fake_server.call(
+        "PATCH", f"/api/chats/{chat}", {"overrides": {"tool_policy": policy}}, expect=expect
+    )  # noqa: E731
     chat, other = fake_server.new_chat(), fake_server.new_chat()
     choose(chat, {"fake": {"echo": "deny"}})
     fake_server.send(chat, "hello")
@@ -381,6 +456,7 @@ def test_always_in_this_chat_only(fake_server):
     chat, other = fake_server.new_chat(), fake_server.new_chat()
     fake_server.send(chat, 'call fake__echo {"text": "one"}', wait=False)
     from .test_asking import answer, waiting
+
     part = waiting(fake_server, chat)
     answer(fake_server, chat, part, "always_chat")
     fake_server.wait(chat)
@@ -395,10 +471,19 @@ def test_calls_and_thoughts_can_be_edited(fake_server, requests):
     allow(fake_server, "echo")
     chat = fake_server.new_chat()
     reply = fake_server.send(chat, 'call pondering fake__echo {"text": "one"}')
-    edit = lambda expect=None, **texts: fake_server.call("PATCH", f"/api/messages/{reply}", {"texts": texts["of"]}, expect=expect)  # noqa: E731
+    edit = lambda expect=None, **texts: fake_server.call(
+        "PATCH", f"/api/messages/{reply}", {"texts": texts["of"]}, expect=expect
+    )  # noqa: E731
     parts = lambda: fake_server.message(chat, reply)["parts"]  # noqa: E731
     at = next(i for i, p in enumerate(parts()) if p["type"] == "tool")
-    for bad in ({f"{at}:args": "nope"}, {f"{at}:args": "[1]"}, {"0:args": "{}"}, {f"{at}:other": "{}"}, {str(len(parts()) - 1): None}, {f"{at}:args": None}):
+    for bad in (
+        {f"{at}:args": "nope"},
+        {f"{at}:args": "[1]"},
+        {"0:args": "{}"},
+        {f"{at}:other": "{}"},
+        {str(len(parts()) - 1): None},
+        {f"{at}:args": None},
+    ):
         edit(400, of=bad)
     edit(of={"0": "Another thought", f"{at}:args": '{"text": "two"}', str(at): "echo: two"})
     assert parts()[0]["text"] == "Another thought" and parts()[at]["args"] == {"text": "two"}

@@ -29,7 +29,10 @@ def long_chat(page, client):
         a["parent_id"] = q["id"]
         parent = a["id"]
         q["parts"] = [{"type": "text", "text": f"question {n}."}]
-        a["parts"] = [{"type": "reasoning", "text": f"thought {n}. {TEXT}", "seconds": 1}, {"type": "text", "text": f"answer {n}. {TEXT * (n % 7 + 1)}{CODE if n % 3 == 0 else ''}"}]
+        a["parts"] = [
+            {"type": "reasoning", "text": f"thought {n}. {TEXT}", "seconds": 1},
+            {"type": "text", "text": f"answer {n}. {TEXT * (n % 7 + 1)}{CODE if n % 3 == 0 else ''}"},
+        ]
         rows += [q, a]
     data["messages"], data["active"] = rows, parent
     big = client.http.post("/api/chats/import", json=data).json()["id"]
@@ -65,8 +68,11 @@ def test_only_what_is_near_is_drawn_and_nothing_moves(page, long_chat):
     page.evaluate("document.querySelector('.scroller').scrollTop = 0")
     expect(page.get_by_text("question 0.", exact=True)).to_be_in_viewport()
     page.wait_for_timeout(700)
-    assert page.evaluate("""() => { const box = document.querySelector('.scroller').getBoundingClientRect();
-        return [...document.querySelectorAll('[data-away]')].filter((a) => { const r = a.getBoundingClientRect(); return r.bottom > box.top && r.top < box.bottom; }).length; }""") == 0
+    assert (
+        page.evaluate("""() => { const box = document.querySelector('.scroller').getBoundingClientRect();
+        return [...document.querySelectorAll('[data-away]')].filter((a) => { const r = a.getBoundingClientRect(); return r.bottom > box.top && r.top < box.bottom; }).length; }""")
+        == 0
+    )
     assert drawn(page) < 110
     page.screenshot(path=SHOTS / "long-chat.png")
 

@@ -187,7 +187,9 @@ def test_tools_of_one_chat(page, client):
 def test_properties_of_a_folder_and_a_mount(page, client, tmp_path):
     (tmp_path / "Garden").mkdir()
     client.call("PATCH", "/api/settings", {"default_model": "fake-good", "system_prompt": "Be kind."})
-    mount = client.call("POST", "/api/workspaces/default/mounts", {"path": str(tmp_path / "Garden"), "access": "r"})["id"]
+    mount = client.call("POST", "/api/workspaces/default/mounts", {"path": str(tmp_path / "Garden"), "access": "r"})[
+        "id"
+    ]
     folder = client.call("POST", "/api/workspaces/default/folders", {"name": "Seeds", "mount_id": mount})["id"]
     client.new_chat(folder_id=folder)
     page.set_viewport_size({"width": 1500, "height": 950})
@@ -233,7 +235,11 @@ def test_the_home_of_all_workspaces(page, client):
     ids = {}
     for name in ("Garden", "Work", "Music", "Travel"):
         before = {w["id"] for w in client.call("GET", "/api/workspaces")["workspaces"]}
-        ids[name] = next(w["id"] for w in client.call("POST", "/api/workspaces", {"name": name}, expect=201)["workspaces"] if w["id"] not in before)
+        ids[name] = next(
+            w["id"]
+            for w in client.call("POST", "/api/workspaces", {"name": name}, expect=201)["workspaces"]
+            if w["id"] not in before
+        )
         chat = client.call("POST", "/api/chats", {"workspace_id": ids[name]}, expect=201)["id"]
         client.send(chat, f"about {name}")
         client.call("PATCH", f"/api/chats/{chat}", {"title": f"Plans for {name}"})
@@ -276,11 +282,14 @@ def test_the_home_of_all_workspaces(page, client):
 def test_deleting_a_workspace(page, client):  # noqa: F811
     """A choice for each kind, and what goes for good is named once more."""
     from .test_workspaces import every, filled, make
+
     filled(client)
     make(client, "workspaces", {"name": "Other"})
     page.reload()
     page.locator(".workspace-button").click()
-    page.get_by_role("menuitemradio", name="Work").or_(page.get_by_role("menuitem", name="Work", exact=True)).first.click()
+    page.get_by_role("menuitemradio", name="Work").or_(
+        page.get_by_role("menuitem", name="Work", exact=True)
+    ).first.click()
     page.locator(".workspace-button").click()
     page.get_by_role("menuitem", name="Mounts and settings").click()
     page.get_by_role("button", name="Delete this workspace…").click()

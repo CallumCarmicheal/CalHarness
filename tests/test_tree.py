@@ -96,16 +96,26 @@ def test_delete_takes_only_the_one_message(client, requests):
     c = client.send(chat, "three")
     first, _, two, reply = (m["id"] for m in path_of(client.state(chat))[:4])
     client.call("DELETE", f"/api/messages/{a}")
-    assert texts(client.state(chat)) == ["one", "two", "You said: two", "three", "You said: three"] and client.state(chat)["chat"]["active_leaf_id"] == c
+    assert (
+        texts(client.state(chat)) == ["one", "two", "You said: two", "three", "You said: three"]
+        and client.state(chat)["chat"]["active_leaf_id"] == c
+    )
     # Without the first question the model still gets one first, and never two replies in a row.
     client.call("DELETE", f"/api/messages/{first}")
     client.call("DELETE", f"/api/messages/{two}")
     assert texts(client.state(chat)) == ["You said: two", "three", "You said: three"]
-    assert client.http.post(f"/api/messages/{reply}/regenerate", json={}, headers={"Origin": client.base}).status_code == 400
+    assert (
+        client.http.post(f"/api/messages/{reply}/regenerate", json={}, headers={"Origin": client.base}).status_code
+        == 400
+    )
     client.call("DELETE", f"/api/messages/{path_of(client.state(chat))[1]['id']}")
     client.send(chat, "four")
     sent = [m for m in requests[-1]["messages"] if m["role"] != "system"]
-    assert [m["role"] for m in sent] == ["user", "assistant", "user"] and "deleted the message" in sent[0]["content"] and sent[1]["content"] == "You said: two\n\nYou said: three"
+    assert (
+        [m["role"] for m in sent] == ["user", "assistant", "user"]
+        and "deleted the message" in sent[0]["content"]
+        and sent[1]["content"] == "You said: two\n\nYou said: three"
+    )
 
 
 def test_delete_with_everything_after_takes_all_versions(client):
@@ -128,7 +138,10 @@ def test_delete_one_message_with_versions_below(client):
     client.wait(chat)
     client.call("DELETE", f"/api/messages/{path_of(client.state(chat))[2]['id']}")
     state = client.state(chat)
-    assert state["chat"]["active_leaf_id"] == other and {m["id"] for m in state["messages"] if m["parent_id"] == a} == {b, other}  # Both versions are kept.
+    assert state["chat"]["active_leaf_id"] == other and {m["id"] for m in state["messages"] if m["parent_id"] == a} == {
+        b,
+        other,
+    }  # Both versions are kept.
 
 
 def test_deleting_a_hidden_version_keeps_the_view(client):
@@ -165,13 +178,16 @@ def test_stop_keeps_the_partial_text(client):
 def test_very_deep_chat_can_be_deleted(client):
     from server import store
     import asyncio
+
     api = client.served.app.state.api
     chat = client.new_chat()
 
     def grow(c):
         parent = None
         for n in range(1500):
-            parent = store.add_message(c, chat, parent, "user", [{"type": "text", "text": str(n)}], activate=False)["id"]
+            parent = store.add_message(c, chat, parent, "user", [{"type": "text", "text": str(n)}], activate=False)[
+                "id"
+            ]
         return parent
 
     loop = asyncio.new_event_loop()
@@ -186,13 +202,16 @@ def test_request_building_from_parts():
     text = lambda t: {"type": "text", "text": t}
     path = [
         {"role": "user", "parts": [text("look"), {"type": "image", "url": "data:image/png;base64,AA"}]},
-        {"role": "assistant", "parts": [
-            {"type": "reasoning", "text": "secret"},
-            text("Checking."),
-            {"type": "tool", "call_id": "c1", "name": "files__read", "args": {"p": 1}, "result": "A"},
-            {"type": "tool", "call_id": "c2", "name": "files__read", "args": {"p": 2}, "result": "[1]"},
-            text("Done."),
-        ]},
+        {
+            "role": "assistant",
+            "parts": [
+                {"type": "reasoning", "text": "secret"},
+                text("Checking."),
+                {"type": "tool", "call_id": "c1", "name": "files__read", "args": {"p": 1}, "result": "A"},
+                {"type": "tool", "call_id": "c2", "name": "files__read", "args": {"p": 2}, "result": "[1]"},
+                text("Done."),
+            ],
+        },
         {"role": "user", "parts": [text("more")]},
         {"role": "assistant", "parts": []},
         {"role": "user", "parts": [text("again")]},

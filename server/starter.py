@@ -48,10 +48,17 @@ def keyboard() -> Iterator[Callable[[], str] | None]:
 def install() -> bool:
     """What start.bat does at the start: installs the requirements if they are others than last time."""
     wanted, known = ROOT / "requirements.txt", ROOT / ".venv" / "installed.txt"
-    if Path(sys.prefix) != ROOT / ".venv" or not wanted.exists() or known.exists() and known.read_bytes() == wanted.read_bytes():
+    if (
+        Path(sys.prefix) != ROOT / ".venv"
+        or not wanted.exists()
+        or known.exists()
+        and known.read_bytes() == wanted.read_bytes()
+    ):
         return True
     print("Installing what the new version needs.", flush=True)
-    if subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", str(wanted)], cwd=ROOT).returncode:
+    if subprocess.run(
+        [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", str(wanted)], cwd=ROOT
+    ).returncode:
         return False
     known.write_bytes(wanted.read_bytes())
     return True
@@ -80,7 +87,9 @@ def run(command: list[str], first: list[str], key: Callable[[], str] | None) -> 
     while True:
         asked, code = False, None if install() else 1
         if code is None:
-            with subprocess.Popen(command if restarted else [*command, *first], cwd=ROOT, stdin=subprocess.PIPE) as server:
+            with subprocess.Popen(
+                command if restarted else [*command, *first], cwd=ROOT, stdin=subprocess.PIPE
+            ) as server:
                 while (code := server.poll()) is None:
                     if key and not stop and key() == CTRL_R:
                         print("Restarting ...", flush=True)
@@ -94,7 +103,10 @@ def run(command: list[str], first: list[str], key: Callable[[], str] | None) -> 
         if not asked and code != AGAIN:
             if code == 0 or not restarted or not key:
                 return code
-            print("\nCalHarness could not start again. The message above says why. Ctrl+R tries it once more, Ctrl+C ends.", flush=True)
+            print(
+                "\nCalHarness could not start again. The message above says why. Ctrl+R tries it once more, Ctrl+C ends.",
+                flush=True,
+            )
             while not stop and key() != CTRL_R:
                 time.sleep(0.1)
             if stop:

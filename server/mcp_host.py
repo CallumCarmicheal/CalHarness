@@ -128,8 +128,11 @@ class McpServer:
         config = self.config
         if config.get("command"):
             parameters = StdioServerParameters(
-                command=config["command"], args=[str(a) for a in config.get("args", [])],
-                env={k: str(v) for k, v in config.get("env", {}).items()}, cwd=config.get("cwd") or None)
+                command=config["command"],
+                args=[str(a) for a in config.get("args", [])],
+                env={k: str(v) for k, v in config.get("env", {}).items()},
+                cwd=config.get("cwd") or None,
+            )
             with self.output.open() as errors:
                 async with stdio_client(parameters, errlog=errors) as streams:
                     yield streams
@@ -169,7 +172,9 @@ class McpServer:
                 self.closed.clear()
                 try:
                     with anyio.fail_after(START_TIMEOUT) as limit:
-                        async with Client(watched(self._transport(), self.closed), message_handler=self._on_message) as client:
+                        async with Client(
+                            watched(self._transport(), self.closed), message_handler=self._on_message
+                        ) as client:
                             await self._load(client)
                             limit.deadline = float("inf")
                             self.client = client
@@ -262,7 +267,9 @@ def convert(result: types.CallToolResult) -> ToolResult:
                 texts.append("[an image that could not be decoded]")
         elif isinstance(item, types.EmbeddedResource):
             resource = item.resource
-            texts.append(resource.text if isinstance(resource, types.TextResourceContents) else f"[file: {resource.uri}]")
+            texts.append(
+                resource.text if isinstance(resource, types.TextResourceContents) else f"[file: {resource.uri}]"
+            )
         elif isinstance(item, types.ResourceLink):
             texts.append(f"[link: {item.name} {item.uri}]")
         else:
@@ -296,7 +303,9 @@ class McpHost:
                 self.problem = f"mcp.json was not loaded. {error}"
                 return
             options = await self.db.run(store.server_options)
-            wanted = {n: c for n, c in self.config.items() if not self.invalid(n) and Options.of(options.get(n)).enabled}
+            wanted = {
+                n: c for n, c in self.config.items() if not self.invalid(n) and Options.of(options.get(n)).enabled
+            }
             gone = [s for n, s in self.servers.items() if n in force or wanted.get(n) != s.config]
             await asyncio.gather(*(s.stop() for s in gone))
             for server in gone:

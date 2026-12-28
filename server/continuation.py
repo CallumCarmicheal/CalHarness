@@ -51,7 +51,7 @@ def _restarts(old: str, new: str) -> bool:
 
 def join(old: str, new: str) -> str:
     """The part of new to append to old."""
-    trimmed = new[overlap_length(old, new):]
+    trimmed = new[overlap_length(old, new) :]
     if trimmed == new:
         # Templates sometimes strip the final space, and the model then writes it again.
         if old.endswith(" ") and new.startswith(" ") and not new.startswith("  "):
@@ -78,7 +78,7 @@ def judge(old: str, held: str, final: bool, replay_ok: bool) -> Verdict:
 
     body = old.lstrip()
     if replay_ok and stripped.startswith(body):  # Longer than the overlap window.
-        return Verdict("ok", stripped[len(body):])
+        return Verdict("ok", stripped[len(body) :])
     if body.startswith(stripped):
         if replay_ok and not final:
             return Verdict("wait")

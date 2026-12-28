@@ -12,7 +12,9 @@ from .conftest import path_of
 from .test_context import on
 from .tool_helpers import fake_server  # noqa: F401
 
-LONG = "The lamp turned slowly over the water. " * 112  # About 1,100 tokens, and the reply repeats it. The context is 8,192.
+LONG = (
+    "The lamp turned slowly over the water. " * 112
+)  # About 1,100 tokens, and the reply repeats it. The context is 8,192.
 
 
 @pytest.fixture(autouse=True)
@@ -61,7 +63,7 @@ def test_old_messages_become_notes_before_the_context_is_full(client, requests):
     # It was asked at the end of the chat as it was sent, so the model did not read it again.
     asked = next(i for i, r in enumerate(requests) if "too long for you" in sent_text(r))
     before, given = requests[asked - 1]["messages"], requests[asked]["messages"][:-1]
-    assert given == before[:len(given)] and len(given) >= 3
+    assert given == before[: len(given)] and len(given) >= 3
 
     client.send(chat, "and now?")
     last = sent_text(requests[-1])
@@ -80,11 +82,19 @@ def test_every_export_has_the_notes(client):
     text = client.http.get(f"/api/chats/{chat}/export.md").text
     first = holder["compact"]["text"].strip().split("\n")[0]
     assert "The chat was compacted here" in text and f"> {first}" in text
-    page = lambda **options: client.http.post(f"/api/chats/{chat}/copy.html", json={"options": options}, headers={"Origin": client.base}).text  # noqa: E731
+    page = lambda **options: (
+        client.http.post(
+            f"/api/chats/{chat}/copy.html", json={"options": options}, headers={"Origin": client.base}
+        ).text
+    )  # noqa: E731
     assert first in page() and first not in page(notes=False)
-    link = lambda **options: client.call("POST", "/api/links", {"kind": "chat", "target": chat, "access": "open", "options": options})["token"]  # noqa: E731
+    link = lambda **options: client.call(
+        "POST", "/api/links", {"kind": "chat", "target": chat, "access": "open", "options": options}
+    )["token"]  # noqa: E731
     shown = lambda token: json.dumps(client.call("GET", f"/api/s/{token}"))  # noqa: E731
-    assert "40 cm" in shown(link()) and "thought" not in (json.loads(shown(link()))["copy"]["messages"][-1]["compact"] or {})
+    assert "40 cm" in shown(link()) and "thought" not in (
+        json.loads(shown(link()))["copy"]["messages"][-1]["compact"] or {}
+    )
     hidden = link(notes=False)
     assert '"compact": {' not in shown(hidden)
 
@@ -103,7 +113,9 @@ def test_other_versions_keep_their_own_past(client, requests):
     assert noted(client, copy)[0]["compact"] == holder["compact"]
     exported = client.http.get(f"/api/chats/{chat}/export.json").json()
     back = client.call("POST", "/api/chats/import", exported)["id"]
-    assert any(m["compact"] and m["compact"]["text"] == holder["compact"]["text"] for m in client.state(back)["messages"])
+    assert any(
+        m["compact"] and m["compact"]["text"] == holder["compact"]["text"] for m in client.state(back)["messages"]
+    )
 
 
 def test_by_hand_edit_and_take_away(client, requests):
@@ -182,7 +194,9 @@ def test_attached_text_can_still_be_read(client, requests):
     client.call("PATCH", "/api/settings", {"compact": False})
     chat = client.new_chat()
     text = "Height of the lamp. " + "x" * 15_000 + " The secret word is marmalade."
-    part = client.call("POST", "/api/attachments", {"name": "lamp.txt", "data": base64.b64encode(text.encode()).decode()})
+    part = client.call(
+        "POST", "/api/attachments", {"name": "lamp.txt", "data": base64.b64encode(text.encode()).decode()}
+    )
     client.send(chat, "here is a file", attachments=[part])
     assert "tools" not in requests[-1]
     client.send(chat, "second question")
@@ -194,7 +208,9 @@ def test_attached_text_can_still_be_read(client, requests):
     first = next(r for r in requests if "chat_files__read_attachment" in json.dumps(r.get("tools", [])))
     assert f"Attached text {part['id']}: lamp.txt" in sent_text(first) and "x" * 500 not in sent_text(first)
     [call] = [p for p in path_of(client.state(chat))[-1]["parts"] if p["type"] == "tool"]
-    assert call["status"] == "done" and "marmalade" in call["result"] and len(call["result"]) < 1000  # Without asking the user.
+    assert (
+        call["status"] == "done" and "marmalade" in call["result"] and len(call["result"]) < 1000
+    )  # Without asking the user.
     client.send(chat, 'call chat_files__read_attachment {"id": "nothing"}')
     assert "There is no attached text" in path_of(client.state(chat))[-1]["parts"][0]["result"]
 
@@ -220,7 +236,11 @@ def test_a_chat_far_too_long_gets_notes_in_pieces(client, requests):
     assert len(asked) == len(held) >= 2 and held[-1]["compact"]["messages"] >= 8
     # Each piece starts from the notes before it, not from the messages those stand for.
     assert "Bring those up to date" not in sent_text(asked[0]) and "turn 0 " in sent_text(asked[0])
-    assert "Bring those up to date" in sent_text(asked[1]) and "40 cm" in sent_text(asked[1]) and "turn 0 " not in sent_text(asked[1])
+    assert (
+        "Bring those up to date" in sent_text(asked[1])
+        and "40 cm" in sent_text(asked[1])
+        and "turn 0 " not in sent_text(asked[1])
+    )
     reply = path_of(client.state(chat))[-1]
     assert reply["status"] == "done" and not reply["usage"].get("left_out")
 
@@ -239,9 +259,15 @@ def test_old_messages_can_be_searched(client, requests):
         return next(p for p in path_of(client.state(chat))[-1]["parts"] if p["type"] == "tool")["result"]
 
     found = look('{"words": "marigold FERRY"}')
-    assert "Message 1. The user: the ferry is called Marigold" in found and found.index("Message 2. You") < found.index("Message 1.")
+    assert "Message 1. The user: the ferry is called Marigold" in found and found.index("Message 2. You") < found.index(
+        "Message 1."
+    )
     assert look('{"message": 3}') == "Message 3. The user:\n\nit leaves at nine"
-    assert "No earlier message" in look('{"words": "submarine"}') and "from 1 to" in look('{"message": 99}') and "Give words" in look("{}")
+    assert (
+        "No earlier message" in look('{"words": "submarine"}')
+        and "from 1 to" in look('{"message": 99}')
+        and "Give words" in look("{}")
+    )
     tools = json.dumps(requests[-1]["tools"])
     assert "search_earlier_messages" in tools and "read_attachment" not in tools
 
@@ -255,24 +281,40 @@ def test_pinned_messages_stay_word_for_word_in_front_of_the_notes(client, reques
     pin = lambda m, pinned=True: client.call("PUT", f"/api/messages/{m['id']}/pin", {"pinned": pinned})  # noqa: E731
     pin(path[0])
     client.send(chat, "still in its place")
-    assert sent_text(requests[-1]).count("the secret colour is teal") == 2  # The question and the reply that repeats it. Nothing is added.
+    assert (
+        sent_text(requests[-1]).count("the secret colour is teal") == 2
+    )  # The question and the reply that repeats it. Nothing is added.
     assert client.call("POST", f"/api/chats/{chat}/compact")
     wait_for(lambda: noted(client, chat))
     asked = next(r for r in requests if "getting too long" in sent_text(r))
-    assert "do not copy them into the notes" in sent_text(asked) and '- \\"the secret colour is teal' in sent_text(asked)
+    assert "do not copy them into the notes" in sent_text(asked) and '- \\"the secret colour is teal' in sent_text(
+        asked
+    )
     client.send(chat, "after the notes")
-    first = str(requests[-1]["messages"][1]["content"] if requests[-1]["messages"][0]["role"] == "system" else requests[-1]["messages"][0]["content"])
-    assert first.index("Message 1, pinned") < first.index("the secret colour is teal") < first.index("were replaced by notes")
+    first = str(
+        requests[-1]["messages"][1]["content"]
+        if requests[-1]["messages"][0]["role"] == "system"
+        else requests[-1]["messages"][0]["content"]
+    )
+    assert (
+        first.index("Message 1, pinned")
+        < first.index("the secret colour is teal")
+        < first.index("were replaced by notes")
+    )
     assert sent_text(requests[-1]).count("the secret colour is teal") == 1
     # Pinned afterwards, from behind the notes, also a reply.
     pin(path[3])
     client.send(chat, "once more")
     sent = sent_text(requests[-1])
-    assert "Message 4, pinned. In it you wrote" in sent and sent.index("Message 1, pinned") < sent.index("Message 4, pinned")
+    assert "Message 4, pinned. In it you wrote" in sent and sent.index("Message 1, pinned") < sent.index(
+        "Message 4, pinned"
+    )
     assert "Pinned messages" in [g["name"] for g in client.call("GET", f"/api/chats/{chat}/size")["groups"]]
     fork = client.call("POST", f"/api/messages/{path_of(client.state(chat))[-1]['id']}/branch")["id"]
     assert [m["pinned"] for m in path_of(client.state(fork))][:4] == [True, False, False, True]
-    back = client.http.post("/api/chats/import", json=client.http.get(f"/api/chats/{chat}/export.json").json()).json()["id"]
+    back = client.http.post("/api/chats/import", json=client.http.get(f"/api/chats/{chat}/export.json").json()).json()[
+        "id"
+    ]
     assert [m["pinned"] for m in path_of(client.state(back))][:4] == [True, False, False, True]
     pin(path[0], False)
     client.send(chat, "and again")
@@ -298,8 +340,17 @@ def test_the_notes_can_be_watched_while_they_are_written(client):
     for text in ("slow notes for the lamp", "how tall is it", "and which colour"):
         client.send(chat, text)
     client.call("POST", f"/api/chats/{chat}/compact")
-    live = wait_for(lambda: (now := client.state(chat)["compacting"]) and now["phase"] == "writing" and len(now["text"]) > 10 and now)
-    assert live["thought"].startswith("The lamp matters") and live["messages"] == 4 and live["seconds"] >= 0 and "started" not in live
+    live = wait_for(
+        lambda: (
+            (now := client.state(chat)["compacting"]) and now["phase"] == "writing" and len(now["text"]) > 10 and now
+        )
+    )
+    assert (
+        live["thought"].startswith("The lamp matters")
+        and live["messages"] == 4
+        and live["seconds"] >= 0
+        and "started" not in live
+    )
     # A page that opens now gets all of it, and then the rest in order.
     text = ""
     for event in client.events(chat, lambda e: e["type"] == "state" and not e["compacting"]):
@@ -324,7 +375,10 @@ def test_large_pinned_messages_do_not_cause_new_notes_every_time(client, request
     for i in range(3):
         client.send(chat, f"short {i}")
         settled(client, chat)
-    assert sum("getting too long" in sent_text(r) for r in requests) <= asked + 1 and len(noted(client, chat)) <= before + 1
+    assert (
+        sum("getting too long" in sent_text(r) for r in requests) <= asked + 1
+        and len(noted(client, chat)) <= before + 1
+    )
 
 
 def test_too_much_pinned_is_said_clearly(client):
@@ -355,7 +409,10 @@ def test_pins_from_two_rounds_of_notes_and_the_same_start_each_time(client, requ
     client.send(chat, "gamma one")
     first = requests[-1]["messages"]
     said = sent_text(requests[-1])
-    assert said.index("alpha one") < said.index("beta one") < said.index("were replaced by notes") and "Those the user pinned stand above in full" in said
+    assert (
+        said.index("alpha one") < said.index("beta one") < said.index("were replaced by notes")
+        and "Those the user pinned stand above in full" in said
+    )
     client.send(chat, "gamma two")
     assert requests[-1]["messages"][: len(first)] == first
 
@@ -363,7 +420,10 @@ def test_pins_from_two_rounds_of_notes_and_the_same_start_each_time(client, requ
 def test_a_pinned_reply_keeps_its_tool_calls(client, requests, fake_server):  # noqa: F811
     from server.compaction import pin_parts
 
-    parts = [{"type": "tool", "name": "echo", "args": {"text": "hi"}, "result": "echo: hi"}, {"type": "text", "text": "Done."}]
+    parts = [
+        {"type": "tool", "name": "echo", "args": {"text": "hi"}, "result": "echo: hi"},
+        {"type": "text", "text": "Done."},
+    ]
     text = pin_parts([(4, {"role": "assistant", "parts": parts})])[1]["text"]
     assert text.index('echo with {"text": "hi"}') < text.index("echo: hi") < text.index("Done.")
 

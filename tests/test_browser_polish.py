@@ -15,7 +15,11 @@ def show(page, client, code: str):
     client.call("PATCH", "/api/settings", {"ui_mode": "auto"})
     say(page, "hello")
     finished(page, "You said")
-    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": f"```openui-lang\n{code}\n```"}})
+    client.call(
+        "PATCH",
+        f"/api/messages/{last(page).get_attribute('data-message-id')}",
+        {"texts": {"0": f"```openui-lang\n{code}\n```"}},
+    )
     expect(last(page).locator(".openui-block")).to_be_visible()
     page.wait_for_timeout(1300)  # Charts grow at first.
 
@@ -57,7 +61,9 @@ def test_sizes_and_box_style(page):
     expect(choice(page, "Wide")).to_have_count(2)
     page.screenshot(path=SHOTS / "box-menu.png")
     choice(page, "Minimal").click()
-    look = page.locator(".composer").evaluate("e => { const s = getComputedStyle(e); return [s.backgroundImage, s.backgroundColor, s.borderTopWidth, s.borderLeftWidth, s.borderRadius] }")
+    look = page.locator(".composer").evaluate(
+        "e => { const s = getComputedStyle(e); return [s.backgroundImage, s.backgroundColor, s.borderTopWidth, s.borderLeftWidth, s.borderRadius] }"
+    )
     assert look == ["none", "rgba(0, 0, 0, 0)", "1px", "0px", "0px"]
     row.click(button="right", position=corner)
     choice(page, "Same as the chat").click()
@@ -71,6 +77,7 @@ def loaded(page, *names: str):
         for m in data["models"]:
             m["loaded"] = m["id"] in names
         route.fulfill(response=answer, json=data)
+
     page.route("**/api/status", change)
     page.reload()
 
@@ -152,34 +159,61 @@ def middle_of(page, locator):
 def test_bar_chart_menu(page, client):
     show(page, client, f"root = Card([b])\nb = {BARS}")
     chart = last(page).locator(".chart-box")
-    menu = middle_of(page, chart.locator(".openui-bar-chart-bar").nth(3))  # Two for each month, so this is South in February.
+    menu = middle_of(
+        page, chart.locator(".openui-bar-chart-bar").nth(3)
+    )  # Two for each month, so this is South in February.
     expect(menu.get_by_role("heading").first).to_have_text("South, Feb: 11")
     first = menu.get_by_role("menuitem").first.bounding_box()
-    assert page.evaluate("([x, y]) => !!document.elementsFromPoint(x, y)[0].closest('[role=menu]')", [first["x"] + 40, first["y"] + 10])  # The chart's tooltip is not over it.
+    assert page.evaluate(
+        "([x, y]) => !!document.elementsFromPoint(x, y)[0].closest('[role=menu]')", [first["x"] + 40, first["y"] + 10]
+    )  # The chart's tooltip is not over it.
     page.screenshot(path=SHOTS / "chart-menu.png")
     menu.get_by_role("menuitem", name="Copy series “South”").click()
     assert pasted(page) == "\tSouth\nJan\t7\nFeb\t11\nMar\t15"
-    middle_of(page, chart.locator(".openui-bar-chart-bar").nth(3)).get_by_role("menuitem", name="Copy everything for “Feb”").click()
+    middle_of(page, chart.locator(".openui-bar-chart-bar").nth(3)).get_by_role(
+        "menuitem", name="Copy everything for “Feb”"
+    ).click()
     assert pasted(page) == "North\t18\nSouth\t11"
     middle_of(page, chart.get_by_text("North")).get_by_role("menuitem", name="Ask about North").click()
     expect(page.get_by_role("textbox", name="Message")).to_have_value("About North in the chart: ")
     with page.expect_download() as got:
         middle_of(page, chart.get_by_text("North")).get_by_role("menuitem", name="Save data as CSV").click()
-    assert got.value.path().read_text(encoding="utf-8-sig").splitlines() == [",North,South", "Jan,12,7", "Feb,18,11", "Mar,9,15"]
+    assert got.value.path().read_text(encoding="utf-8-sig").splitlines() == [
+        ",North,South",
+        "Jan,12,7",
+        "Feb,18,11",
+        "Mar,9,15",
+    ]
     with page.expect_download() as got:
         middle_of(page, chart).get_by_role("menuitem", name="Save as picture").click()
     got.value.save_as(SHOTS / "saved-chart.png")
     from PIL import Image
+
     with Image.open(SHOTS / "saved-chart.png") as image:
         assert image.width > 1000 and len(image.convert("RGB").getcolors(1_000_000)) > 20
 
 
-@pytest.mark.parametrize("code, mark, expected", [
-    ('LineChart(["Jan", "Feb", "Mar"], [Series("North", [12, 18, 9]), Series("South", [7, 11, 15])])', None, "North, Feb: 18"),
-    ('PieChart(["Lamps", "Chairs"], [30, 70])', None, "Chairs: 70"),
-    ('HorizontalBarChart(["Jan", "Feb"], [Series("North", [12, 18]), Series("South", [7, 11])])', ".openui-horizontal-bar-chart-bar >> nth=2", "North, Feb: 18"),
-    ('ScatterChart([ScatterSeries("Old", [Point(1, 2), Point(2, 4)]), ScatterSeries("New", [Point(3, 1)])], "x", "y")', ".openui-scatter-chart-dot >> nth=2", "New"),
-])
+@pytest.mark.parametrize(
+    "code, mark, expected",
+    [
+        (
+            'LineChart(["Jan", "Feb", "Mar"], [Series("North", [12, 18, 9]), Series("South", [7, 11, 15])])',
+            None,
+            "North, Feb: 18",
+        ),
+        ('PieChart(["Lamps", "Chairs"], [30, 70])', None, "Chairs: 70"),
+        (
+            'HorizontalBarChart(["Jan", "Feb"], [Series("North", [12, 18]), Series("South", [7, 11])])',
+            ".openui-horizontal-bar-chart-bar >> nth=2",
+            "North, Feb: 18",
+        ),
+        (
+            'ScatterChart([ScatterSeries("Old", [Point(1, 2), Point(2, 4)]), ScatterSeries("New", [Point(3, 1)])], "x", "y")',
+            ".openui-scatter-chart-dot >> nth=2",
+            "New",
+        ),
+    ],
+)
 def test_other_charts(page, client, code, mark, expected):
     show(page, client, f"root = Card([c])\nc = {code}")
     chart = last(page).locator(".chart-box")
@@ -188,7 +222,9 @@ def test_other_charts(page, client, code, mark, expected):
     elif code.startswith("Pie"):
         menu = middle_of(page, chart.get_by_text("Chairs"))
     else:
-        at = chart.locator(".openui-line-chart-line").first.evaluate("e => { const p = e.getPointAtLength(0), m = e.getScreenCTM(), b = e.getBBox(); return [m.a * (b.x + b.width / 2) + m.e, m.d * b.y + m.f] }")
+        at = chart.locator(".openui-line-chart-line").first.evaluate(
+            "e => { const p = e.getPointAtLength(0), m = e.getScreenCTM(), b = e.getBBox(); return [m.a * (b.x + b.width / 2) + m.e, m.d * b.y + m.f] }"
+        )
         page.mouse.click(at[0], at[1] + 3, button="right")
         menu = page.get_by_role("menu")
     expect(menu.get_by_role("heading").first).to_have_text(expected)
@@ -200,22 +236,25 @@ RADAR = 'RadarChart(["Speed", "Power", "Range", "Price"], [Series("North", [12, 
 
 
 # Slices go from the largest to the smallest, clockwise from the top. Places are from the middle, in parts of half the drawing.
-@pytest.mark.parametrize("code, x, y, expected", [
-    (f"PieChart{THREE}", 0.5, 0, "Chairs: 50"),
-    (f"PieChart{THREE}", -0.5, 0.2, "Lamps: 30"),
-    (f"PieChart{THREE}", -0.3, -0.5, "Tables: 20"),
-    (f'PieChart{THREE[:-1]}, "donut")', 0.8, 0, "Chairs: 50"),
-    (f'PieChart{THREE[:-1]}, "donut")', -0.78, 0.2, "Lamps: 30"),
-    (f'PieChart{THREE[:-1]}, "donut")', 0, 0, None),
-    (MANY, 0.3, -0.4, "B: 50"),  # More slices than colours.
-    (MANY, -0.08, -0.7, "D: 10"),
-    (f"RadialChart{THREE}", 0.05, -0.34, "Chairs: 50"),  # The largest is the inner ring.
-    (f"RadialChart{THREE}", 0.05, -0.8, "Tables: 20"),
-    (RADAR, 0.7, 0, "North, Power: 18"),
-    (RADAR, 0, 0.583, "South, Range: 15"),
-    (RADAR, -0.35, 0, "South, Price: 9"),
-    (RADAR, 0.9, 0.2, "Power"),  # Outside of both.
-])
+@pytest.mark.parametrize(
+    "code, x, y, expected",
+    [
+        (f"PieChart{THREE}", 0.5, 0, "Chairs: 50"),
+        (f"PieChart{THREE}", -0.5, 0.2, "Lamps: 30"),
+        (f"PieChart{THREE}", -0.3, -0.5, "Tables: 20"),
+        (f'PieChart{THREE[:-1]}, "donut")', 0.8, 0, "Chairs: 50"),
+        (f'PieChart{THREE[:-1]}, "donut")', -0.78, 0.2, "Lamps: 30"),
+        (f'PieChart{THREE[:-1]}, "donut")', 0, 0, None),
+        (MANY, 0.3, -0.4, "B: 50"),  # More slices than colours.
+        (MANY, -0.08, -0.7, "D: 10"),
+        (f"RadialChart{THREE}", 0.05, -0.34, "Chairs: 50"),  # The largest is the inner ring.
+        (f"RadialChart{THREE}", 0.05, -0.8, "Tables: 20"),
+        (RADAR, 0.7, 0, "North, Power: 18"),
+        (RADAR, 0, 0.583, "South, Range: 15"),
+        (RADAR, -0.35, 0, "South, Price: 9"),
+        (RADAR, 0.9, 0.2, "Power"),  # Outside of both.
+    ],
+)
 def test_round_charts(page, client, code, x, y, expected):
     show(page, client, f"root = Card([c])\nc = {code}")
     svg = last(page).locator(".chart-box svg").first
@@ -230,10 +269,14 @@ def test_round_charts(page, client, code, x, y, expected):
 
 
 def test_stacked_bar_legend_and_area(page, client):
-    show(page, client, """root = Card([s, a, p])
+    show(
+        page,
+        client,
+        """root = Card([s, a, p])
 s = SingleStackedBarChart(["Lamps", "Chairs"], [30, 70])
 a = AreaChart(["Jan", "Feb", "Mar"], [Series("North", [12, 18, 14]), Series("South", [7, 11, 5])])
-p = PieChart(["Chair", "Chairs"], [30, 70])""")
+p = PieChart(["Chair", "Chairs"], [30, 70])""",
+    )
     charts = last(page).locator(".chart-box")
     heading = page.get_by_role("menu").get_by_role("heading").first
     middle_of(page, charts.nth(0).locator(".openui-segmented-bar-segment").nth(1))
@@ -241,7 +284,9 @@ p = PieChart(["Chair", "Chairs"], [30, 70])""")
     page.keyboard.press("Escape")
     line = charts.nth(1).locator("path.openui-area-chart-area-line").nth(1)
     line.scroll_into_view_if_needed()
-    at = line.evaluate("e => { const p = e.getPointAtLength(e.getTotalLength() / 2), m = e.getScreenCTM(); return [m.a * p.x + m.e, m.d * p.y + m.f] }")
+    at = line.evaluate(
+        "e => { const p = e.getPointAtLength(e.getTotalLength() / 2), m = e.getScreenCTM(); return [m.a * p.x + m.e, m.d * p.y + m.f] }"
+    )
     page.mouse.click(at[0], at[1] + 40, button="right")  # In the area, well below the line.
     expect(heading).to_have_text("South, Feb: 11")
     page.keyboard.press("Escape")
@@ -250,14 +295,18 @@ p = PieChart(["Chair", "Chairs"], [30, 70])""")
 
 
 def test_every_part_of_a_visual_reply_has_a_menu(page, client):
-    show(page, client, """root = Card([h, t, l, e, d, b])
+    show(
+        page,
+        client,
+        """root = Card([h, t, l, e, d, b])
 h = CardHeader("Big title", "Sub title")
 t = TextContent("Some plain words")
 l = ListBlock([l1])
 l1 = ListItem("Option A", "Details about A")
 e = EntityList([{left: "Height", right: "12 m"}, {left: "Width", right: "4 m"}])
 d = EditableTable("e", [{type: "text", key: "n", header: "Name"}, {type: "number", key: "p", header: "Price"}], [{id: "1", values: ["Lamp", 30]}])
-b = Buttons([Button("Press")])""")
+b = Buttons([Button("Press")])""",
+    )
     block, menu = last(page).locator(".openui-block"), page.get_by_role("menu")
     pick = lambda name: menu.get_by_role("menuitem", name=name).click()  # noqa: E731
     for text in ("Big title", "Some plain words", "Press"):
@@ -287,7 +336,10 @@ def test_buttons_of_long_code_stay_in_view(page, client):
 
     def past(target, by: int):
         """Scrolls until the start of it is this far above the view."""
-        target.evaluate("(e, by) => { const s = e.closest('.scroller'); s.scrollTop += e.getBoundingClientRect().top - s.getBoundingClientRect().top + by }", by)
+        target.evaluate(
+            "(e, by) => { const s = e.closest('.scroller'); s.scrollTop += e.getBoundingClientRect().top - s.getBoundingClientRect().top + by }",
+            by,
+        )
         page.wait_for_timeout(200)
 
     past(block, 900)
@@ -321,7 +373,11 @@ def test_buttons_of_long_code_stay_in_view(page, client):
 
 def test_table_menus(page, client):
     names = ", ".join(f'"item {i}"' for i in range(14))
-    show(page, client, f'root = Card([t])\nt = Table([Col("Name", [{names}]), Col("Price", [{", ".join(str(i) for i in range(14))}])])')
+    show(
+        page,
+        client,
+        f'root = Card([t])\nt = Table([Col("Name", [{names}]), Col("Price", [{", ".join(str(i) for i in range(14))}])])',
+    )
     cell = last(page).get_by_role("cell", name="item 3")
     cell.click(button="right")
     page.screenshot(path=SHOTS / "table-menu.png")
@@ -330,7 +386,11 @@ def test_table_menus(page, client):
     cell.click(button="right")
     page.get_by_role("menuitem", name="Copy column “Name”").click()
     assert pasted(page).split("\n")[-1] == "item 13"  # Also what is on the other pages.
-    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": "| A | B |\n|---|---|\n| 1 | two |"}})
+    client.call(
+        "PATCH",
+        f"/api/messages/{last(page).get_attribute('data-message-id')}",
+        {"texts": {"0": "| A | B |\n|---|---|\n| 1 | two |"}},
+    )
     last(page).get_by_role("cell", name="two").click(button="right")
     page.get_by_role("menuitem", name="Copy all data").click()
     assert pasted(page) == "A\tB\n1\ttwo"
@@ -342,7 +402,9 @@ def test_the_thinking_preview_always_shows_the_newest(page, client):
     say(page, "slow, with long thoughts")
     box = page.locator(".thinking.peek .fold-body")
     expect(box).to_contain_text("Thought 5.", timeout=15000)
-    page.wait_for_function("() => { const e = document.querySelector('.thinking.peek .fold-body'); return e && e.scrollHeight > e.clientHeight + 20; }")
+    page.wait_for_function(
+        "() => { const e = document.querySelector('.thinking.peek .fold-body'); return e && e.scrollHeight > e.clientHeight + 20; }"
+    )
     box.hover()
     page.mouse.wheel(0, -400)
     box.evaluate("e => { e.scrollTop = 0; }")
@@ -357,7 +419,11 @@ def test_long_lines_of_code_wrap_until_turned_off(page, client):
 
     say(page, "hello")
     finished(page, "You said")
-    client.call("PATCH", f"/api/messages/{last(page).get_attribute('data-message-id')}", {"texts": {"0": "```python\nprint('" + "a long line " * 60 + "')\n```\n\n```text\n" + "b" * 900 + "\n```"}})
+    client.call(
+        "PATCH",
+        f"/api/messages/{last(page).get_attribute('data-message-id')}",
+        {"texts": {"0": "```python\nprint('" + "a long line " * 60 + "')\n```\n\n```text\n" + "b" * 900 + "\n```"}},
+    )
     blocks = page.locator(".code-block pre")
     expect(blocks).to_have_count(2)
     wide = "all => all.map(e => e.scrollWidth > e.clientWidth + 1)"

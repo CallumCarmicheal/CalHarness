@@ -69,7 +69,9 @@ class Presence:
     """Whether somebody is there in a session, as its windows say. Only the server counts, so that a closed browser or a computer that sleeps is away too."""
 
     active: float = 0.0  # The last key, pointer or touch.
-    windows: dict[str, tuple[str | None, float]] = field(default_factory=dict)  # The workspace each one is in, and when it was heard.
+    windows: dict[str, tuple[str | None, float]] = field(
+        default_factory=dict
+    )  # The workspace each one is in, and when it was heard.
     inside: dict[str, float] = field(default_factory=dict)  # By workspace: when the last window left it.
     open: float = 0.0  # When the last window of all went.
 
@@ -99,7 +101,16 @@ class Presence:
     def last(self, workspace: str | None = None) -> float:
         """When a window was open last, or in this workspace."""
         now = time.time()
-        return max([self.inside.get(workspace, 0) if workspace else self.open, *(min(now, heard + SILENT) for place, heard in self.windows.values() if not workspace or place == workspace)])
+        return max(
+            [
+                self.inside.get(workspace, 0) if workspace else self.open,
+                *(
+                    min(now, heard + SILENT)
+                    for place, heard in self.windows.values()
+                    if not workspace or place == workspace
+                ),
+            ]
+        )
 
 
 @dataclass
@@ -138,10 +149,38 @@ def acting(who: Who | None):
 
 # --- passwords ------------------------------------------------------------
 
+
 def browser_of(agent: str) -> str:
-    """"Chrome on Windows", as far as a browser says what it is."""
-    name = next((n for mark, n in (("Edg", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari")) if mark in agent), "")
-    on = next((n for mark, n in (("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Windows", "Windows"), ("Mac OS", "Mac"), ("Linux", "Linux")) if mark in agent), "")
+    """ "Chrome on Windows", as far as a browser says what it is."""
+    name = next(
+        (
+            n
+            for mark, n in (
+                ("Edg", "Edge"),
+                ("OPR/", "Opera"),
+                ("Firefox/", "Firefox"),
+                ("Chrome/", "Chrome"),
+                ("Safari/", "Safari"),
+            )
+            if mark in agent
+        ),
+        "",
+    )
+    on = next(
+        (
+            n
+            for mark, n in (
+                ("Android", "Android"),
+                ("iPhone", "iPhone"),
+                ("iPad", "iPad"),
+                ("Windows", "Windows"),
+                ("Mac OS", "Mac"),
+                ("Linux", "Linux"),
+            )
+            if mark in agent
+        ),
+        "",
+    )
     return f"{name} on {on}" if name and on else name or on
 
 
@@ -178,7 +217,9 @@ def matches(password: Any, kept: str | None) -> bool:
         given = _bytes(password)
         return len(given) <= 72 and bcrypt.checkpw(given, kept.encode())
     salt, expected = kept.split(":")
-    return hmac.compare_digest(hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex(), expected)
+    return hmac.compare_digest(
+        hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex(), expected
+    )
 
 
 class Tries:
@@ -199,10 +240,14 @@ class Tries:
             self.wrong.pop(what, None)
             return
         count = self.wrong.get(what, (0, 0.0))[0] + 1
-        self.wrong[what] = (count, time.monotonic() + (min(self.MOST, 2 ** (count - self.FREE)) if count >= self.FREE else 0))
+        self.wrong[what] = (
+            count,
+            time.monotonic() + (min(self.MOST, 2 ** (count - self.FREE)) if count >= self.FREE else 0),
+        )
 
 
 # --- who may do what ------------------------------------------------------
+
 
 class Access:
     """What one user may do, as it is in the database now. The one place that decides it."""
@@ -211,7 +256,10 @@ class Access:
         self.c, self.who, me = c, who, who.id if who else ""
         self.workspaces = {r["id"]: dict(r) for r in c.execute("SELECT * FROM workspaces")}
         self.folders = {r["id"]: dict(r) for r in c.execute("SELECT * FROM folders")}
-        self.shared = {(r["kind"], r["target"]): LEVELS[r["level"]] for r in c.execute("SELECT kind, target, level FROM shares WHERE user_id = ?", (me,))}
+        self.shared = {
+            (r["kind"], r["target"]): LEVELS[r["level"]]
+            for r in c.execute("SELECT kind, target, level FROM shares WHERE user_id = ?", (me,))
+        }
         self.me = me
 
     def locked(self, workspace: str) -> bool:
@@ -222,12 +270,20 @@ class Access:
         if given is None or time.time() < given or any(left <= 0 for left, _ in self._left(w, given)):
             return True
         there = self.who.presence
-        return bool(w["lock_left"]) and time.time() - max(given, there.last(workspace)) >= GRACE or bool(w["lock_closed"]) and time.time() - max(given, there.last()) >= GRACE
+        return (
+            bool(w["lock_left"])
+            and time.time() - max(given, there.last(workspace)) >= GRACE
+            or bool(w["lock_closed"])
+            and time.time() - max(given, there.last()) >= GRACE
+        )
 
     def _left(self, w: dict[str, Any], given: float) -> list[tuple[float, str]]:
         """The seconds until it locks, by each of the times that are set."""
         now = time.time()
-        return [*([(given + w["relock"] * 3600 - now, "time")] if w["relock"] else []), *([(max(given, self.who.presence.active) + w["lock_away"] * 60 - now, "away")] if w["lock_away"] else [])]
+        return [
+            *([(given + w["relock"] * 3600 - now, "time")] if w["relock"] else []),
+            *([(max(given, self.who.presence.active) + w["lock_away"] * 60 - now, "away")] if w["lock_away"] else []),
+        ]
 
     def workspace(self, id: str) -> int:
         if id == f"all:{self.me}" and self.me:  # What they have in "All workspaces", see library.ROOT.
@@ -254,8 +310,16 @@ class Access:
             if self.who.looking:
                 return 0
             return OWN if (chat["made_by"] or (workspace or {}).get("user_id")) == self.me else 0
-        best = max(self.workspace(chat["workspace_id"]), self.folder(chat["folder_id"]), self.shared.get(("chat", chat["id"]), 0))
-        if best < FULL and chat["parent_id"] and (above := self.c.execute("SELECT * FROM chats WHERE id = ?", (chat["parent_id"],)).fetchone()):
+        best = max(
+            self.workspace(chat["workspace_id"]),
+            self.folder(chat["folder_id"]),
+            self.shared.get(("chat", chat["id"]), 0),
+        )
+        if (
+            best < FULL
+            and chat["parent_id"]
+            and (above := self.c.execute("SELECT * FROM chats WHERE id = ?", (chat["parent_id"],)).fetchone())
+        ):
             best = max(best, self.chat(dict(above)))
         return best
 
@@ -269,27 +333,63 @@ class Access:
         if not level:
             return None
         whole = self.workspace(chat["workspace_id"])
-        return {**chat, "level": self._named(level), "folder_id": chat["folder_id"] if whole or self.folder(chat["folder_id"]) else None, "mount_id": chat["mount_id"] if whole else None}
+        return {
+            **chat,
+            "level": self._named(level),
+            "folder_id": chat["folder_id"] if whole or self.folder(chat["folder_id"]) else None,
+            "mount_id": chat["mount_id"] if whole else None,
+        }
 
     def all(self, chats: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return [shown for chat in chats if (shown := self.seen(chat))]
 
     def listed(self) -> list[dict[str, Any]]:
         """The workspaces this user has a part in, with only what they may see of them."""
-        chats = {r["workspace_id"] for r in self.c.execute("SELECT workspace_id FROM chats c JOIN shares s ON s.kind = 'chat' AND s.target = c.id WHERE s.user_id = ?", (self.me,))}
+        chats = {
+            r["workspace_id"]
+            for r in self.c.execute(
+                "SELECT workspace_id FROM chats c JOIN shares s ON s.kind = 'chat' AND s.target = c.id WHERE s.user_id = ?",
+                (self.me,),
+            )
+        }
         owners, out = {r["id"]: r["name"] for r in self.c.execute("SELECT id, name FROM users")}, []
-        looks = {r["workspace_id"]: r["appearance"] for r in self.c.execute("SELECT workspace_id, appearance FROM workspace_looks WHERE user_id = ?", (self.me,))}
-        for w in sorted(self.workspaces.values(), key=lambda w: (w["user_id"] != self.me, w["position"], w["created_at"])):
+        looks = {
+            r["workspace_id"]: r["appearance"]
+            for r in self.c.execute(
+                "SELECT workspace_id, appearance FROM workspace_looks WHERE user_id = ?", (self.me,)
+            )
+        }
+        for w in sorted(
+            self.workspaces.values(), key=lambda w: (w["user_id"] != self.me, w["position"], w["created_at"])
+        ):
             level = self.workspace(w["id"])
             folders = [f for f in self.folders.values() if f["workspace_id"] == w["id"] and self.folder(f["id"])]
             if not level and not folders and w["id"] not in chats:
                 continue
-            shown = {k: bool(v) if k in ("lock_left", "lock_closed") else v for k, v in w.items() if k not in ("password", "user_id")}
-            left = min(self._left(w, self.who.unlocked[w["id"]]), default=None) if w["password"] and not self.locked(w["id"]) else None
-            row = {**shown, "level": self._named(level), "owner": None if w["user_id"] == self.me else owners.get(w["user_id"], "?"), "has_password": bool(w["password"]), "locked": self.locked(w["id"]), "mounts": [], "folders": [], "defaults": json.loads(w["defaults"]) if w["defaults"] else {},
-                   "look": json.loads(looks[w["id"]]) if w["id"] in looks and not self.locked(w["id"]) else None,
-                   # For the page, which closes it then by itself. What counts is `locked`.
-                   "locks_in": max(0, round(left[0])) if left else None, "locks_by": left[1] if left else None}
+            shown = {
+                k: bool(v) if k in ("lock_left", "lock_closed") else v
+                for k, v in w.items()
+                if k not in ("password", "user_id")
+            }
+            left = (
+                min(self._left(w, self.who.unlocked[w["id"]]), default=None)
+                if w["password"] and not self.locked(w["id"])
+                else None
+            )
+            row = {
+                **shown,
+                "level": self._named(level),
+                "owner": None if w["user_id"] == self.me else owners.get(w["user_id"], "?"),
+                "has_password": bool(w["password"]),
+                "locked": self.locked(w["id"]),
+                "mounts": [],
+                "folders": [],
+                "defaults": json.loads(w["defaults"]) if w["defaults"] else {},
+                "look": json.loads(looks[w["id"]]) if w["id"] in looks and not self.locked(w["id"]) else None,
+                # For the page, which closes it then by itself. What counts is `locked`.
+                "locks_in": max(0, round(left[0])) if left else None,
+                "locks_by": left[1] if left else None,
+            }
             if row["locked"] or w["user_id"] != self.me:
                 del row["shared_library"], row["knowledge_off"]  # Only its owner has a Library there.
             else:
@@ -298,8 +398,25 @@ class Access:
                 row["system_prompt"], row["defaults"] = None, {}
             else:
                 ids = {f["id"] for f in folders}
-                row["folders"] = [{**f, "level": self._named(self.folder(f["id"])), "parent_id": f["parent_id"] if f["parent_id"] in ids else None, "mount_id": f["mount_id"] if level else None} for f in sorted(folders, key=lambda f: f["position"])]
-                row["mounts"] = [dict(m) for m in self.c.execute("SELECT * FROM mounts WHERE workspace_id = ? ORDER BY position", (w["id"],))] if level else []
+                row["folders"] = [
+                    {
+                        **f,
+                        "level": self._named(self.folder(f["id"])),
+                        "parent_id": f["parent_id"] if f["parent_id"] in ids else None,
+                        "mount_id": f["mount_id"] if level else None,
+                    }
+                    for f in sorted(folders, key=lambda f: f["position"])
+                ]
+                row["mounts"] = (
+                    [
+                        dict(m)
+                        for m in self.c.execute(
+                            "SELECT * FROM mounts WHERE workspace_id = ? ORDER BY position", (w["id"],)
+                        )
+                    ]
+                    if level
+                    else []
+                )
                 if level < FULL:
                     row["system_prompt"], row["defaults"] = None, {}
                 for place in (*row["mounts"], *row["folders"]):
@@ -338,7 +455,13 @@ class Access:
         if self.locked(workspace) and not locked:
             raise Locked("This workspace has a password. Open it first.")
         if has < level:
-            raise Forbidden({INTERACT: "You can only read this.", FULL: "You can use this, but not change it.", OWN: "Only the owner can do this."}[level])
+            raise Forbidden(
+                {
+                    INTERACT: "You can only read this.",
+                    FULL: "You can use this, but not change it.",
+                    OWN: "Only the owner can do this.",
+                }[level]
+            )
         return has
 
     def home(self) -> str:
@@ -351,79 +474,260 @@ class Access:
 
 # Every route. "library": only the owner of the workspace the item is in, or that ?workspace= names. "open": also without signing in. "user": anyone signed in; what they get is filtered where it is made. "admin" and "computer": see above.
 # Otherwise what the id in the address is, and the level it takes.
-_C, _M, _Q, _W, _F = "/api/chats/{id}", "/api/messages/{id}", "/api/queue/{id}", "/api/workspaces/{id}", "/api/folders/{id}"
+_C, _M, _Q, _W, _F = (
+    "/api/chats/{id}",
+    "/api/messages/{id}",
+    "/api/queue/{id}",
+    "/api/workspaces/{id}",
+    "/api/folders/{id}",
+)
 RULES: dict[tuple[str, str], Any] = {
-    ("GET", "/"): "open", ("GET", "/live"): "open", ("GET", "/{path:path}"): "open",
-    ("GET", "/api/me"): "open", ("POST", "/api/setup"): "open",  # Only until there is an account, and with the code.
+    ("GET", "/"): "open",
+    ("GET", "/live"): "open",
+    ("GET", "/{path:path}"): "open",
+    ("GET", "/api/me"): "open",
+    ("POST", "/api/setup"): "open",  # Only until there is an account, and with the code.
     ("POST", "/api/session/ticket"): "open",  # Only with the ticket of the start.
-    ("POST", "/api/invite"): "open", ("POST", "/api/invite/use"): "open", ("POST", "/api/register"): "open",  # With the key of an invite, or while an administrator allows it. See invites.py.
-    ("GET", "/api/invites"): "admin", ("POST", "/api/invites"): "admin", ("POST", "/api/invites/{id}/renew"): "admin", ("DELETE", "/api/invites/{id}"): "admin",
-    ("POST", "/api/session"): "open", ("DELETE", "/api/session"): "user", ("POST", "/api/session/park"): "user", ("POST", "/api/session/resume"): "open",  # Only with the cookie of that user.
-    ("GET", "/api/sessions"): "user", ("DELETE", "/api/sessions/{id}"): "user",
-    ("GET", "/api/admin"): "admin", ("GET", "/api/admin/settings"): "admin", ("PATCH", "/api/admin/settings"): "admin", ("DELETE", "/api/users/{id}/sessions/{session}"): "admin", ("POST", "/api/users/{id}/look"): "admin", ("DELETE", "/api/session/look"): "looking",  # The one thing to do while looking as somebody else.
-    ("GET", "/api/users"): "user", ("POST", "/api/users"): "admin", ("PATCH", "/api/users/{id}"): "user", ("DELETE", "/api/users/{id}"): "admin",
-    ("GET", "/api/shares/{kind}/{id}"): ("", OWN), ("PUT", "/api/shares/{kind}/{id}"): ("", OWN),
-    ("GET", "/view/{chat}/{message}/{block}"): "open", ("GET", "/s/{token}"): "open", ("GET", "/calharness.crt"): "open", ("GET", "/api/https"): "user", ("GET", "/api/s/{token}"): "open", ("POST", "/api/s/{token}"): "open",  # What the link needs is asked in links.py.
-    ("GET", "/api/s/{token}/media/{name}"): "open", ("GET", "/api/s/{token}/picture/{at}"): "open", ("GET", "/api/s/{token}/sealed/{name}"): "open", ("GET", "/api/s/{token}/file"): "open",
-    ("GET", "/api/tasks"): "user", ("POST", "/api/tasks"): "user", ("GET", f"{_C}/agents"): ("chat", READ),
-    ("GET", "/api/links"): "user", ("GET", "/api/links/news"): "user", ("GET", "/api/links/{token}/visits"): "user", ("POST", "/api/links/{token}/seen"): "user", ("POST", "/api/links"): "user", ("PATCH", "/api/links/{token}"): "user", ("DELETE", "/api/links/{token}"): "user", ("POST", "/api/links/{token}/proxy"): "computer", ("POST", "/api/links/{token}/public"): "computer",  # It starts a program and opens a way in.
+    ("POST", "/api/invite"): "open",
+    ("POST", "/api/invite/use"): "open",
+    (
+        "POST",
+        "/api/register",
+    ): "open",  # With the key of an invite, or while an administrator allows it. See invites.py.
+    ("GET", "/api/invites"): "admin",
+    ("POST", "/api/invites"): "admin",
+    ("POST", "/api/invites/{id}/renew"): "admin",
+    ("DELETE", "/api/invites/{id}"): "admin",
+    ("POST", "/api/session"): "open",
+    ("DELETE", "/api/session"): "user",
+    ("POST", "/api/session/park"): "user",
+    ("POST", "/api/session/resume"): "open",  # Only with the cookie of that user.
+    ("GET", "/api/sessions"): "user",
+    ("DELETE", "/api/sessions/{id}"): "user",
+    ("GET", "/api/admin"): "admin",
+    ("GET", "/api/admin/settings"): "admin",
+    ("PATCH", "/api/admin/settings"): "admin",
+    ("DELETE", "/api/users/{id}/sessions/{session}"): "admin",
+    ("POST", "/api/users/{id}/look"): "admin",
+    ("DELETE", "/api/session/look"): "looking",  # The one thing to do while looking as somebody else.
+    ("GET", "/api/users"): "user",
+    ("POST", "/api/users"): "admin",
+    ("PATCH", "/api/users/{id}"): "user",
+    ("DELETE", "/api/users/{id}"): "admin",
+    ("GET", "/api/shares/{kind}/{id}"): ("", OWN),
+    ("PUT", "/api/shares/{kind}/{id}"): ("", OWN),
+    ("GET", "/view/{chat}/{message}/{block}"): "open",
+    ("GET", "/s/{token}"): "open",
+    ("GET", "/calharness.crt"): "open",
+    ("GET", "/api/https"): "user",
+    ("GET", "/api/s/{token}"): "open",
+    ("POST", "/api/s/{token}"): "open",  # What the link needs is asked in links.py.
+    ("GET", "/api/s/{token}/media/{name}"): "open",
+    ("GET", "/api/s/{token}/picture/{at}"): "open",
+    ("GET", "/api/s/{token}/sealed/{name}"): "open",
+    ("GET", "/api/s/{token}/file"): "open",
+    ("GET", "/api/tasks"): "user",
+    ("POST", "/api/tasks"): "user",
+    ("GET", f"{_C}/agents"): ("chat", READ),
+    ("GET", "/api/links"): "user",
+    ("GET", "/api/links/news"): "user",
+    ("GET", "/api/links/{token}/visits"): "user",
+    ("POST", "/api/links/{token}/seen"): "user",
+    ("POST", "/api/links"): "user",
+    ("PATCH", "/api/links/{token}"): "user",
+    ("DELETE", "/api/links/{token}"): "user",
+    ("POST", "/api/links/{token}/proxy"): "computer",
+    ("POST", "/api/links/{token}/public"): "computer",  # It starts a program and opens a way in.
     ("POST", f"{_C}/copy.{{kind}}"): ("chat", READ),
-    ("POST", f"{_C}/memories"): ("chat", INTERACT), ("PATCH", f"{_C}/memories/{{number}}"): ("chat", INTERACT), ("DELETE", f"{_C}/memories/{{number}}"): ("chat", INTERACT),
-    ("GET", "/api/status"): "user", ("GET", "/api/variables"): "user", ("GET", "/api/about"): "user", ("POST", "/api/restart"): "admin", ("GET", "/api/unfinished"): "user", ("POST", "/api/unfinished"): "computer",
-    ("POST", "/api/models/load"): "user", ("POST", "/api/models/unload"): "user",  # See Models._may.
-    ("GET", "/api/settings"): "user", ("PATCH", "/api/settings"): "user", ("POST", "/api/judge/try"): "admin",
-    ("GET", "/api/workspaces"): "user", ("POST", "/api/workspaces"): "user", ("PATCH", _W): ("workspace", FULL), ("DELETE", _W): ("workspace", OWN), ("GET", f"{_W}/holds"): ("workspace", OWN),
-    ("PUT", f"{_W}/password"): ("workspace", OWN), ("PUT", f"{_W}/relock"): ("workspace", OWN), ("PUT", f"{_W}/autolock"): ("workspace", OWN), ("POST", "/api/session/here"): "user",
-    ("GET", f"{_W}/drafts"): ("workspace", READ), ("PUT", f"{_W}/drafts"): ("workspace", "locked"),  # What was typed last is kept, also when it just locked.
+    ("POST", f"{_C}/memories"): ("chat", INTERACT),
+    ("PATCH", f"{_C}/memories/{{number}}"): ("chat", INTERACT),
+    ("DELETE", f"{_C}/memories/{{number}}"): ("chat", INTERACT),
+    ("GET", "/api/status"): "user",
+    ("GET", "/api/variables"): "user",
+    ("GET", "/api/about"): "user",
+    ("POST", "/api/restart"): "admin",
+    ("GET", "/api/unfinished"): "user",
+    ("POST", "/api/unfinished"): "computer",
+    ("POST", "/api/models/load"): "user",
+    ("POST", "/api/models/unload"): "user",  # See Models._may.
+    ("GET", "/api/settings"): "user",
+    ("PATCH", "/api/settings"): "user",
+    ("POST", "/api/judge/try"): "admin",
+    ("GET", "/api/workspaces"): "user",
+    ("POST", "/api/workspaces"): "user",
+    ("PATCH", _W): ("workspace", FULL),
+    ("DELETE", _W): ("workspace", OWN),
+    ("GET", f"{_W}/holds"): ("workspace", OWN),
+    ("PUT", f"{_W}/password"): ("workspace", OWN),
+    ("PUT", f"{_W}/relock"): ("workspace", OWN),
+    ("PUT", f"{_W}/autolock"): ("workspace", OWN),
+    ("POST", "/api/session/here"): "user",
+    ("GET", f"{_W}/drafts"): ("workspace", READ),
+    ("PUT", f"{_W}/drafts"): ("workspace", "locked"),  # What was typed last is kept, also when it just locked.
     ("PUT", f"{_W}/look"): ("workspace", READ),  # Only how it is for oneself.
-    ("POST", f"{_W}/unlock"): ("workspace", "locked"), ("POST", f"{_W}/lock"): ("workspace", "locked"),
-    ("POST", f"{_W}/mounts"): ("workspace", OWN, "computer"), ("POST", f"{_W}/folders"): "user",
-    ("PATCH", "/api/mounts/{id}"): ("mount", OWN, "computer"), ("DELETE", "/api/mounts/{id}"): ("mount", OWN), ("POST", "/api/mounts/{id}/open"): ("mount", READ, "computer"),
-    ("GET", "/api/browse"): "computer", ("PATCH", _F): ("folder", FULL), ("DELETE", _F): ("folder", FULL),
-    ("GET", "/api/chats"): "user", ("POST", "/api/chats"): "user", ("POST", "/api/chats/import"): "user", ("POST", "/api/chats/import/picture"): "user", ("POST", "/api/chats/convert"): "user",
-    ("GET", _C): ("chat", READ), ("PATCH", _C): ("chat", FULL), ("DELETE", _C): ("chat", FULL), ("GET", f"{_C}/events"): ("chat", READ),
-    ("POST", f"{_C}/aside"): ("chat", INTERACT), ("POST", f"{_C}/keep"): ("chat", FULL), ("GET", f"{_C}/context"): ("chat", READ), ("GET", f"{_C}/card"): ("chat", READ),
-    ("GET", f"{_C}/size"): ("chat", READ), ("GET", f"{_C}/export.{{kind}}"): ("chat", READ), ("GET", f"{_C}/export"): ("chat", READ), ("POST", f"{_C}/export"): ("chat", READ), ("POST", f"{_C}/send"): ("chat", INTERACT),
-    ("POST", f"{_C}/suggest-title"): ("chat", FULL), ("POST", f"{_C}/compact"): ("chat", FULL), ("DELETE", f"{_C}/compact"): ("chat", FULL),
-    ("POST", f"{_C}/post-process"): ("chat", FULL), ("DELETE", f"{_C}/post-process"): ("chat", FULL), ("POST", f"{_C}/stop"): ("chat", INTERACT),
-    ("POST", f"{_C}/approve"): ("chat", INTERACT), ("POST", f"{_C}/command"): ("chat", INTERACT, "computer"), ("PATCH", f"{_C}/queue"): ("chat", INTERACT), ("PUT", f"{_C}/plan"): ("chat", INTERACT),
-    ("PUT", f"{_C}/goal"): ("chat", INTERACT), ("PATCH", f"{_C}/goal"): ("chat", INTERACT), ("DELETE", f"{_C}/goal"): ("chat", INTERACT),
-    ("GET", f"{_C}/rewrite"): ("chat", READ), ("POST", f"{_C}/rewrite"): ("chat", FULL), ("PATCH", f"{_C}/rewrite"): ("chat", FULL), ("DELETE", f"{_C}/rewrite"): ("chat", FULL), ("POST", f"{_C}/rewrite/apply"): ("chat", FULL),
-    ("PATCH", _Q): ("queue", INTERACT), ("DELETE", _Q): ("queue", INTERACT), ("POST", f"{_Q}/send"): ("queue", INTERACT),
-    ("PATCH", _M): ("message", INTERACT), ("DELETE", _M): ("message", FULL), ("PUT", f"{_M}/pin"): ("message", INTERACT), ("PUT", f"{_M}/whole"): ("message", INTERACT),
-    ("PATCH", f"{_M}/compact"): ("message", FULL), ("DELETE", f"{_M}/compact"): ("message", FULL), ("POST", f"{_M}/plugin"): ("message", INTERACT, "computer"), ("POST", f"{_M}/think"): ("message", INTERACT), ("POST", f"{_M}/pictures"): ("message", INTERACT), ("POST", f"{_M}/extras/{{extra}}/again"): ("message", INTERACT, "computer"), ("POST", f"{_M}/extras/{{extra}}/stop"): ("message", INTERACT, "computer"),
-    ("PATCH", f"{_M}/extras/{{extra}}"): ("message", INTERACT), ("DELETE", f"{_M}/extras/{{extra}}"): ("message", INTERACT), ("DELETE", f"{_M}/extras/{{extra}}/pictures/{{name}}"): ("message", FULL), ("POST", f"{_M}/summarise"): ("message", INTERACT), ("PUT", f"{_M}/form-state"): ("message", INTERACT),
-    ("POST", f"{_M}/regenerate"): ("message", INTERACT), ("POST", f"{_M}/continue"): ("message", INTERACT), ("POST", f"{_M}/undo-continue"): ("message", INTERACT),
-    ("POST", f"{_M}/files"): ("message", FULL, "computer"), ("GET", "/api/file-changes"): "admin", ("DELETE", "/api/file-changes"): "admin",
-    ("GET", f"{_C}/pages/{{plugin}}/{{page}}"): ("chat", READ), ("PATCH", f"{_C}/pages/{{plugin}}/{{page}}"): ("chat", INTERACT), ("POST", f"{_C}/pages/{{plugin}}/{{page}}/press"): ("chat", INTERACT, "computer"),
-    ("GET", f"{_W}/pages/{{plugin}}/{{page}}"): ("workspace", READ), ("PATCH", f"{_W}/pages/{{plugin}}/{{page}}"): ("workspace", INTERACT), ("POST", f"{_W}/pages/{{plugin}}/{{page}}/press"): ("workspace", INTERACT, "computer"),
-    ("GET", f"{_C}/pictures"): ("chat", READ), ("GET", f"{_W}/pictures"): "user",
-    ("GET", f"{_C}/made"): ("chat", READ), ("GET", f"{_W}/made"): "user",  # Only of the chats they see.
-    ("GET", f"{_C}/project"): ("chat", READ), ("POST", f"{_C}/project"): ("chat", FULL, "computer"),
-    ("POST", f"{_M}/activate"): ("message", INTERACT), ("POST", f"{_M}/branch"): ("message", FULL),
-    ("GET", "/api/search"): "user", ("POST", "/api/attachments"): "user", ("DELETE", "/api/attachments/{name}"): "user",
-    ("GET", "/api/library/disk/{name}"): "admin", ("GET", f"{_C}/files"): ("chat", FULL),
-    ("GET", "/api/compress"): "admin", ("POST", "/api/compress"): "admin", ("DELETE", "/api/compress"): "admin",
-    ("GET", "/api/media/{name}/file"): "user", ("POST", "/api/media/{name}/compress"): "user",  # The second only for what is all their own, see compress.is_theirs.
+    ("POST", f"{_W}/unlock"): ("workspace", "locked"),
+    ("POST", f"{_W}/lock"): ("workspace", "locked"),
+    ("POST", f"{_W}/mounts"): ("workspace", OWN, "computer"),
+    ("POST", f"{_W}/folders"): "user",
+    ("PATCH", "/api/mounts/{id}"): ("mount", OWN, "computer"),
+    ("DELETE", "/api/mounts/{id}"): ("mount", OWN),
+    ("POST", "/api/mounts/{id}/open"): ("mount", READ, "computer"),
+    ("GET", "/api/browse"): "computer",
+    ("PATCH", _F): ("folder", FULL),
+    ("DELETE", _F): ("folder", FULL),
+    ("GET", "/api/chats"): "user",
+    ("POST", "/api/chats"): "user",
+    ("POST", "/api/chats/import"): "user",
+    ("POST", "/api/chats/import/picture"): "user",
+    ("POST", "/api/chats/convert"): "user",
+    ("GET", _C): ("chat", READ),
+    ("PATCH", _C): ("chat", FULL),
+    ("DELETE", _C): ("chat", FULL),
+    ("GET", f"{_C}/events"): ("chat", READ),
+    ("POST", f"{_C}/aside"): ("chat", INTERACT),
+    ("POST", f"{_C}/keep"): ("chat", FULL),
+    ("GET", f"{_C}/context"): ("chat", READ),
+    ("GET", f"{_C}/card"): ("chat", READ),
+    ("GET", f"{_C}/size"): ("chat", READ),
+    ("GET", f"{_C}/export.{{kind}}"): ("chat", READ),
+    ("GET", f"{_C}/export"): ("chat", READ),
+    ("POST", f"{_C}/export"): ("chat", READ),
+    ("POST", f"{_C}/send"): ("chat", INTERACT),
+    ("POST", f"{_C}/suggest-title"): ("chat", FULL),
+    ("POST", f"{_C}/compact"): ("chat", FULL),
+    ("DELETE", f"{_C}/compact"): ("chat", FULL),
+    ("POST", f"{_C}/post-process"): ("chat", FULL),
+    ("DELETE", f"{_C}/post-process"): ("chat", FULL),
+    ("POST", f"{_C}/stop"): ("chat", INTERACT),
+    ("POST", f"{_C}/approve"): ("chat", INTERACT),
+    ("POST", f"{_C}/command"): ("chat", INTERACT, "computer"),
+    ("PATCH", f"{_C}/queue"): ("chat", INTERACT),
+    ("PUT", f"{_C}/plan"): ("chat", INTERACT),
+    ("PUT", f"{_C}/goal"): ("chat", INTERACT),
+    ("PATCH", f"{_C}/goal"): ("chat", INTERACT),
+    ("DELETE", f"{_C}/goal"): ("chat", INTERACT),
+    ("GET", f"{_C}/rewrite"): ("chat", READ),
+    ("POST", f"{_C}/rewrite"): ("chat", FULL),
+    ("PATCH", f"{_C}/rewrite"): ("chat", FULL),
+    ("DELETE", f"{_C}/rewrite"): ("chat", FULL),
+    ("POST", f"{_C}/rewrite/apply"): ("chat", FULL),
+    ("PATCH", _Q): ("queue", INTERACT),
+    ("DELETE", _Q): ("queue", INTERACT),
+    ("POST", f"{_Q}/send"): ("queue", INTERACT),
+    ("PATCH", _M): ("message", INTERACT),
+    ("DELETE", _M): ("message", FULL),
+    ("PUT", f"{_M}/pin"): ("message", INTERACT),
+    ("PUT", f"{_M}/whole"): ("message", INTERACT),
+    ("PATCH", f"{_M}/compact"): ("message", FULL),
+    ("DELETE", f"{_M}/compact"): ("message", FULL),
+    ("POST", f"{_M}/plugin"): ("message", INTERACT, "computer"),
+    ("POST", f"{_M}/think"): ("message", INTERACT),
+    ("POST", f"{_M}/pictures"): ("message", INTERACT),
+    ("POST", f"{_M}/extras/{{extra}}/again"): ("message", INTERACT, "computer"),
+    ("POST", f"{_M}/extras/{{extra}}/stop"): ("message", INTERACT, "computer"),
+    ("PATCH", f"{_M}/extras/{{extra}}"): ("message", INTERACT),
+    ("DELETE", f"{_M}/extras/{{extra}}"): ("message", INTERACT),
+    ("DELETE", f"{_M}/extras/{{extra}}/pictures/{{name}}"): ("message", FULL),
+    ("POST", f"{_M}/summarise"): ("message", INTERACT),
+    ("PUT", f"{_M}/form-state"): ("message", INTERACT),
+    ("POST", f"{_M}/regenerate"): ("message", INTERACT),
+    ("POST", f"{_M}/continue"): ("message", INTERACT),
+    ("POST", f"{_M}/undo-continue"): ("message", INTERACT),
+    ("POST", f"{_M}/files"): ("message", FULL, "computer"),
+    ("GET", "/api/file-changes"): "admin",
+    ("DELETE", "/api/file-changes"): "admin",
+    ("GET", f"{_C}/pages/{{plugin}}/{{page}}"): ("chat", READ),
+    ("PATCH", f"{_C}/pages/{{plugin}}/{{page}}"): ("chat", INTERACT),
+    ("POST", f"{_C}/pages/{{plugin}}/{{page}}/press"): ("chat", INTERACT, "computer"),
+    ("GET", f"{_W}/pages/{{plugin}}/{{page}}"): ("workspace", READ),
+    ("PATCH", f"{_W}/pages/{{plugin}}/{{page}}"): ("workspace", INTERACT),
+    ("POST", f"{_W}/pages/{{plugin}}/{{page}}/press"): ("workspace", INTERACT, "computer"),
+    ("GET", f"{_C}/pictures"): ("chat", READ),
+    ("GET", f"{_W}/pictures"): "user",
+    ("GET", f"{_C}/made"): ("chat", READ),
+    ("GET", f"{_W}/made"): "user",  # Only of the chats they see.
+    ("GET", f"{_C}/project"): ("chat", READ),
+    ("POST", f"{_C}/project"): ("chat", FULL, "computer"),
+    ("POST", f"{_M}/activate"): ("message", INTERACT),
+    ("POST", f"{_M}/branch"): ("message", FULL),
+    ("GET", "/api/search"): "user",
+    ("POST", "/api/attachments"): "user",
+    ("DELETE", "/api/attachments/{name}"): "user",
+    ("GET", "/api/library/disk/{name}"): "admin",
+    ("GET", f"{_C}/files"): ("chat", FULL),
+    ("GET", "/api/compress"): "admin",
+    ("POST", "/api/compress"): "admin",
+    ("DELETE", "/api/compress"): "admin",
+    ("GET", "/api/media/{name}/file"): "user",
+    (
+        "POST",
+        "/api/media/{name}/compress",
+    ): "user",  # The second only for what is all their own, see compress.is_theirs.
     ("GET", "/api/media/{name}/small"): "user",  # As the next.
     ("GET", "/api/media/{name}"): "user",  # And only what they may see, see pictures_for.
     ("GET", "/api/local-image"): "computer",
-    ("GET", "/api/servers"): "user", ("POST", "/api/servers"): "admin", ("GET", "/api/servers/import"): "admin", ("POST", "/api/servers/import"): "admin",
-    ("PUT", "/api/servers/{name}"): "admin", ("PATCH", "/api/servers/{name}"): "admin", ("DELETE", "/api/servers/{name}"): "admin", ("POST", "/api/servers/{name}/restart"): "admin",
-    ("PUT", "/api/permissions"): "admin", ("GET", "/api/monitor/events"): "admin",
-    ("GET", "/api/texts"): "admin", ("GET", "/api/texts/{source}/desk"): "admin", ("POST", "/api/texts/{source}/improve"): "admin", ("POST", "/api/texts/{source}/desk"): "admin", ("GET", "/api/texts/{source}"): "admin", ("PUT", "/api/texts/{source}"): "admin", ("POST", "/api/texts/{source}"): "admin",
-    ("GET", "/api/plugins"): "user", ("POST", "/api/plugins/reload"): "admin", ("PATCH", "/api/plugins/{id}"): "admin", ("GET", "/api/plugins/{id}/ui/{file}"): "user",
-    ("GET", f"{_M}/panels"): ("message", READ), ("PATCH", f"{_M}/panels/{{panel}}"): ("message", INTERACT), ("POST", f"{_M}/panels/{{panel}}/press"): ("message", INTERACT, "computer"),
-    ("GET", "/api/plugins/{id}/choices"): "admin", ("POST", "/api/plugins/{id}/read"): "admin", ("GET", f"{_M}/progress"): ("message", READ),
-    **{(m, p): "library" for m, p in (
-        ("GET", "/api/library"), ("POST", "/api/library"), ("GET", "/api/library/names"), ("GET", "/api/library/pictures"), ("GET", "/api/library/search"), ("GET", "/api/library/uses"), ("GET", "/api/library/unused"), ("GET", "/api/library/disk"), ("POST", "/api/library/disk"), ("POST", "/api/library/remove"),
-        ("POST", "/api/library/folders"), ("PATCH", "/api/library/folders"), ("DELETE", "/api/library/folders"), ("PUT", "/api/library/knowledge"), ("POST", "/api/library/knowledge/suggest"), ("PUT", "/api/library/order"), ("POST", "/api/library/move"), ("POST", "/api/library/copy"),
-        ("GET", "/api/library/describing"), ("POST", "/api/library/{id}/describe"),
-        ("GET", "/api/library/{id}"), ("PATCH", "/api/library/{id}"), ("DELETE", "/api/library/{id}"), ("POST", "/api/library/{id}/attach"), ("GET", "/api/library/{id}/file"))},
+    ("GET", "/api/servers"): "user",
+    ("POST", "/api/servers"): "admin",
+    ("GET", "/api/servers/import"): "admin",
+    ("POST", "/api/servers/import"): "admin",
+    ("PUT", "/api/servers/{name}"): "admin",
+    ("PATCH", "/api/servers/{name}"): "admin",
+    ("DELETE", "/api/servers/{name}"): "admin",
+    ("POST", "/api/servers/{name}/restart"): "admin",
+    ("PUT", "/api/permissions"): "admin",
+    ("GET", "/api/monitor/events"): "admin",
+    ("GET", "/api/texts"): "admin",
+    ("GET", "/api/texts/{source}/desk"): "admin",
+    ("POST", "/api/texts/{source}/improve"): "admin",
+    ("POST", "/api/texts/{source}/desk"): "admin",
+    ("GET", "/api/texts/{source}"): "admin",
+    ("PUT", "/api/texts/{source}"): "admin",
+    ("POST", "/api/texts/{source}"): "admin",
+    ("GET", "/api/plugins"): "user",
+    ("POST", "/api/plugins/reload"): "admin",
+    ("PATCH", "/api/plugins/{id}"): "admin",
+    ("GET", "/api/plugins/{id}/ui/{file}"): "user",
+    ("GET", f"{_M}/panels"): ("message", READ),
+    ("PATCH", f"{_M}/panels/{{panel}}"): ("message", INTERACT),
+    ("POST", f"{_M}/panels/{{panel}}/press"): ("message", INTERACT, "computer"),
+    ("GET", "/api/plugins/{id}/choices"): "admin",
+    ("POST", "/api/plugins/{id}/read"): "admin",
+    ("GET", f"{_M}/progress"): ("message", READ),
+    **{
+        (m, p): "library"
+        for m, p in (
+            ("GET", "/api/library"),
+            ("POST", "/api/library"),
+            ("GET", "/api/library/names"),
+            ("GET", "/api/library/pictures"),
+            ("GET", "/api/library/search"),
+            ("GET", "/api/library/uses"),
+            ("GET", "/api/library/unused"),
+            ("GET", "/api/library/disk"),
+            ("POST", "/api/library/disk"),
+            ("POST", "/api/library/remove"),
+            ("POST", "/api/library/folders"),
+            ("PATCH", "/api/library/folders"),
+            ("DELETE", "/api/library/folders"),
+            ("PUT", "/api/library/knowledge"),
+            ("POST", "/api/library/knowledge/suggest"),
+            ("PUT", "/api/library/order"),
+            ("POST", "/api/library/move"),
+            ("POST", "/api/library/copy"),
+            ("GET", "/api/library/describing"),
+            ("POST", "/api/library/{id}/describe"),
+            ("GET", "/api/library/{id}"),
+            ("PATCH", "/api/library/{id}"),
+            ("DELETE", "/api/library/{id}"),
+            ("POST", "/api/library/{id}/attach"),
+            ("GET", "/api/library/{id}/file"),
+        )
+    },
 }
 
 
 # --- the users themselves -------------------------------------------------
+
 
 def _name(value: Any) -> str:
     name = " ".join(value.split()) if isinstance(value, str) else ""
@@ -449,7 +753,9 @@ def _free_name(c: Conn, name: Any, but: str = "") -> str:
 def _free_email(c: Conn, email: Any, but: str = "") -> str:
     email = email.strip() if isinstance(email, str) else ""
     if len(email) > 200 or not re.fullmatch(r"[^\s@]+@[^\s@]+", email):
-        raise Invalid("Give an email address, such as sam@example.com. It is only used to sign in here, and nothing is sent to it.")
+        raise Invalid(
+            "Give an email address, such as sam@example.com. It is only used to sign in here, and nothing is sent to it."
+        )
     if c.execute("SELECT 1 FROM users WHERE email = ? AND id != ?", (email, but)).fetchone():
         raise Invalid("There is a user with this email already")
     return email
@@ -457,14 +763,23 @@ def _free_email(c: Conn, email: Any, but: str = "") -> str:
 
 def add(c: Conn, name: Any, email: Any, password: str, computer: bool) -> str:
     id = store.new_id()
-    c.execute("INSERT INTO users(id, name, email, password, computer, created_at) VALUES (?, ?, ?, ?, ?, ?)", (id, _free_name(c, name), _free_email(c, email), password, int(computer), store.now()))
-    c.execute("INSERT INTO workspaces(id, name, position, created_at, user_id) VALUES (?, 'Home', (SELECT max(position) + 1 FROM workspaces), ?, ?)", (store.new_id(), store.now(), id))
+    c.execute(
+        "INSERT INTO users(id, name, email, password, computer, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (id, _free_name(c, name), _free_email(c, email), password, int(computer), store.now()),
+    )
+    c.execute(
+        "INSERT INTO workspaces(id, name, position, created_at, user_id) VALUES (?, 'Home', (SELECT max(position) + 1 FROM workspaces), ?, ?)",
+        (store.new_id(), store.now(), id),
+    )
     return id
 
 
 def _keeps_admin(c: Conn, id: str) -> None:
     """Somebody must be left who can run the app."""
-    if _user(c, id)["admin"] and not c.execute("SELECT 1 FROM users WHERE admin AND NOT off AND id != ?", (id,)).fetchone():
+    if (
+        _user(c, id)["admin"]
+        and not c.execute("SELECT 1 FROM users WHERE admin AND NOT off AND id != ?", (id,)).fetchone()
+    ):
         raise Invalid("This is the last administrator. Make somebody else one first.")
 
 
@@ -476,31 +791,63 @@ def remove(c: Conn, id: str, to: str = FIRST) -> None:
     if id == to:
         raise Invalid("Another administrator has to remove you")
     _keeps_admin(c, id)
-    library.give_up(c, id, c.execute("SELECT id FROM workspaces WHERE user_id = ? ORDER BY position, created_at", (id,)).fetchone()["id"])
-    c.execute("UPDATE workspaces SET user_id = ?, password = NULL, name = name || ' (' || ? || ')' WHERE user_id = ?", (to, user["name"], id))
-    for table, column in (("shares", "user_id"), ("sessions", "user_id"), ("links", "user_id"), ("looks", "user_id"), ("user_settings", "user_id"), ("invites", "user_id"), ("invites", "by_id"), ("users", "id")):
+    library.give_up(
+        c,
+        id,
+        c.execute("SELECT id FROM workspaces WHERE user_id = ? ORDER BY position, created_at", (id,)).fetchone()["id"],
+    )
+    c.execute(
+        "UPDATE workspaces SET user_id = ?, password = NULL, name = name || ' (' || ? || ')' WHERE user_id = ?",
+        (to, user["name"], id),
+    )
+    for table, column in (
+        ("shares", "user_id"),
+        ("sessions", "user_id"),
+        ("links", "user_id"),
+        ("looks", "user_id"),
+        ("user_settings", "user_id"),
+        ("invites", "user_id"),
+        ("invites", "by_id"),
+        ("users", "id"),
+    ):
         c.execute(f"DELETE FROM {table} WHERE {column} = ?", (id,))
-    c.execute("DELETE FROM shares WHERE user_id = ? AND kind = 'workspace' AND target IN (SELECT id FROM workspaces WHERE user_id = ?)", (to, to))
+    c.execute(
+        "DELETE FROM shares WHERE user_id = ? AND kind = 'workspace' AND target IN (SELECT id FROM workspaces WHERE user_id = ?)",
+        (to, to),
+    )
 
 
 def looks_at(c: Conn, id: str) -> list[dict[str, Any]]:
     """When an administrator looked at CalHarness as this user. One that was never ended was over when its time was up."""
-    return [{"by": r["by_name"], "started_at": r["started_at"], "ended_at": r["ended_at"] or (over if (over := r["started_at"] + LOOK_LIMIT) < store.now() else None)}
-            for r in c.execute("SELECT * FROM looks WHERE user_id = ? ORDER BY started_at DESC LIMIT 50", (id,))]
+    return [
+        {
+            "by": r["by_name"],
+            "started_at": r["started_at"],
+            "ended_at": r["ended_at"] or (over if (over := r["started_at"] + LOOK_LIMIT) < store.now() else None),
+        }
+        for r in c.execute("SELECT * FROM looks WHERE user_id = ? ORDER BY started_at DESC LIMIT 50", (id,))
+    ]
 
 
 def usage(c: Conn) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """What each user has, by whose workspace it is in. A picture in two places counts once for each user."""
     rows = [dict(r) for r in c.execute("SELECT * FROM users ORDER BY created_at")]
-    used = {r["id"]: {"workspaces": 0, "chats": 0, "messages": 0, "files": 0, "sessions": [], "looks": looks_at(c, r["id"])} for r in rows}
+    used = {
+        r["id"]: {"workspaces": 0, "chats": 0, "messages": 0, "files": 0, "sessions": [], "looks": looks_at(c, r["id"])}
+        for r in rows
+    }
     sizes = {r["id"]: {"text": {"chats": 0, "library": 0}, "names": set()} for r in rows}
     for r in c.execute("SELECT user_id, count(*) AS n FROM workspaces GROUP BY user_id"):
         used[r["user_id"]]["workspaces"] = r["n"]
-    for r in c.execute("SELECT w.user_id, count(*) AS n FROM chats c JOIN workspaces w ON w.id = c.workspace_id GROUP BY w.user_id"):
+    for r in c.execute(
+        "SELECT w.user_id, count(*) AS n FROM chats c JOIN workspaces w ON w.id = c.workspace_id GROUP BY w.user_id"
+    ):
         used[r["user_id"]]["chats"] = r["n"]
     whose = "FROM messages m JOIN chats c ON c.id = m.chat_id JOIN workspaces w ON w.id = c.workspace_id"
     text = "m.parts || coalesce(m.undo, '') || coalesce(m.extras, '')"
-    for r in c.execute(f"SELECT w.user_id, count(*) AS n, sum(length(CAST({text} AS BLOB))) AS size {whose} GROUP BY w.user_id"):
+    for r in c.execute(
+        f"SELECT w.user_id, count(*) AS n, sum(length(CAST({text} AS BLOB))) AS size {whose} GROUP BY w.user_id"
+    ):
         used[r["user_id"]]["messages"], sizes[r["user_id"]]["text"]["chats"] = r["n"], r["size"]
     for r in c.execute(f"SELECT w.user_id, {text} AS text {whose} WHERE text LIKE '%/api/media/%'"):
         sizes[r["user_id"]]["names"] |= media.names_in(r["text"])
@@ -514,7 +861,14 @@ def usage(c: Conn) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]
             sizes[r["user_id"]]["text"]["library"] += r["size"]
     for r in c.execute("SELECT * FROM sessions ORDER BY used_at DESC"):
         if r["user_id"] in used:
-            used[r["user_id"]]["sessions"].append({"id": r["key"][:SHORT], "browser": r["browser"], "created_at": r["created_at"], "used_at": r["used_at"]})
+            used[r["user_id"]]["sessions"].append(
+                {
+                    "id": r["key"][:SHORT],
+                    "browser": r["browser"],
+                    "created_at": r["created_at"],
+                    "used_at": r["used_at"],
+                }
+            )
     return rows, used, sizes
 
 
@@ -529,10 +883,21 @@ def _sizes(folder: Path) -> tuple[int, dict[str, int]]:
 
 def shares_of(c: Conn, kind: str, target: str) -> list[dict[str, Any]]:
     """Every other user, and what they were given here."""
-    workspace = target if kind == "workspace" else c.execute(f"SELECT workspace_id FROM {kind}s WHERE id = ?", (target,)).fetchone()["workspace_id"]
+    workspace = (
+        target
+        if kind == "workspace"
+        else c.execute(f"SELECT workspace_id FROM {kind}s WHERE id = ?", (target,)).fetchone()["workspace_id"]
+    )
     owner = c.execute("SELECT user_id FROM workspaces WHERE id = ?", (workspace,)).fetchone()["user_id"]
-    given = {r["user_id"]: r["level"] for r in c.execute("SELECT * FROM shares WHERE kind = ? AND target = ?", (kind, target))}
-    return [{"id": r["id"], "name": r["name"], "level": given.get(r["id"])} for r in c.execute("SELECT id, name FROM users ORDER BY created_at") if r["id"] != owner]
+    given = {
+        r["user_id"]: r["level"]
+        for r in c.execute("SELECT * FROM shares WHERE kind = ? AND target = ?", (kind, target))
+    }
+    return [
+        {"id": r["id"], "name": r["name"], "level": given.get(r["id"])}
+        for r in c.execute("SELECT id, name FROM users ORDER BY created_at")
+        if r["id"] != owner
+    ]
 
 
 def share(c: Conn, kind: str, target: str, user: Any, level: Any) -> None:
@@ -541,7 +906,10 @@ def share(c: Conn, kind: str, target: str, user: Any, level: Any) -> None:
     if level is None:
         c.execute("DELETE FROM shares WHERE kind = ? AND target = ? AND user_id = ?", (kind, target, user))
     elif level in ("read", "interact", "full"):
-        c.execute("INSERT OR REPLACE INTO shares(kind, target, user_id, level) VALUES (?, ?, ?, ?)", (kind, target, user, level))
+        c.execute(
+            "INSERT OR REPLACE INTO shares(kind, target, user_id, level) VALUES (?, ?, ?, ?)",
+            (kind, target, user, level),
+        )
     else:
         raise Invalid("A level is read, interact or full")
 
@@ -558,11 +926,17 @@ class Users:
     """Knows who is there, and checks each request."""
 
     def __init__(self, db, body_of, port: int, folders: dict[str, Path] | None = None, auto: str | None = None):
-        self.db, self.body_of, self.folders = db, body_of, folders or {}  # Where the pictures and the Library are, to say how large they are.
+        self.db, self.body_of, self.folders = (
+            db,
+            body_of,
+            folders or {},
+        )  # Where the pictures and the Library are, to say how large they are.
         self.cookie = f"calharness_{port}"  # Cookies do not tell ports apart.
         self.rows: dict[str, dict[str, Any]] = {}
         self.sessions: dict[str, str] = {}
-        self.looks: dict[str, dict[str, Any]] = {}  # By session: as whom its administrator looks around. Gone after a restart.
+        self.looks: dict[
+            str, dict[str, Any]
+        ] = {}  # By session: as whom its administrator looks around. Gone after a restart.
         self.used: dict[str, int] = {}  # When each session was last used, as it is in the database.
         self.unlocked: dict[str, dict[str, float]] = {}
         self.presence: dict[str, Presence] = {}
@@ -570,20 +944,34 @@ class Users:
         self.fresh = True  # See new_here.
         self.auto = auto  # Whom the page that opens at the start is signed in as: 1 is the first user, 2 the second, or an id, email or name. None: nobody. Empty: the first user.
         self.ticket = ("", 0.0)  # Its hash, and until when it counts.
-        self.code = "-".join("".join(secrets.choice(LETTERS) for _ in range(4)) for _ in range(3))  # For the first account. Only shown in the window of CalHarness.
+        self.code = "-".join(
+            "".join(secrets.choice(LETTERS) for _ in range(4)) for _ in range(3)
+        )  # For the first account. Only shown in the window of CalHarness.
 
     async def load(self) -> None:
         def read(c: Conn):
             c.execute("DELETE FROM sessions WHERE created_at < ?", (store.now() - SESSION_DAYS * 86_400_000,))
-            return {r["id"]: dict(r) for r in c.execute("SELECT * FROM users ORDER BY created_at")}, [dict(r) for r in c.execute("SELECT * FROM sessions")]
+            return {r["id"]: dict(r) for r in c.execute("SELECT * FROM users ORDER BY created_at")}, [
+                dict(r) for r in c.execute("SELECT * FROM sessions")
+            ]
+
         self.rows, sessions = await self.db.run(read)
-        self.sessions, self.used = {r["key"]: r["user_id"] for r in sessions}, {r["key"]: r["used_at"] for r in sessions}
+        self.sessions, self.used = (
+            {r["key"]: r["user_id"] for r in sessions},
+            {r["key"]: r["used_at"] for r in sessions},
+        )
         self.fresh = self.fresh and self.unclaimed
 
     async def new_here(self) -> bool:
         """Nothing was set or written yet, so the page starts with the welcome."""
         if self.fresh:
-            self.fresh = await self.db.run(lambda c: not c.execute("SELECT 1 FROM settings WHERE key NOT IN ('library_filled', 'library_made', 'library_facts', 'library_described', 'cut_off_marked') AND key NOT LIKE 'server_known:%' UNION ALL SELECT 1 FROM user_settings UNION ALL SELECT 1 FROM chats LIMIT 1").fetchone())
+            self.fresh = await self.db.run(
+                lambda c: (
+                    not c.execute(
+                        "SELECT 1 FROM settings WHERE key NOT IN ('library_filled', 'library_made', 'library_facts', 'library_described', 'cut_off_marked') AND key NOT LIKE 'server_known:%' UNION ALL SELECT 1 FROM user_settings UNION ALL SELECT 1 FROM chats LIMIT 1"
+                    ).fetchone()
+                )
+            )
         return self.fresh
 
     @property
@@ -600,29 +988,49 @@ class Users:
         if self.auto is None:
             return None
         if self.auto.isdecimal() and len(self.auto) < 6:
-            return next(iter([*self.rows.values()][max(int(self.auto), 1) - 1:]), None)  # They are in the order they were added. 0 is the first one too.
+            return next(
+                iter([*self.rows.values()][max(int(self.auto), 1) - 1 :]), None
+            )  # They are in the order they were added. 0 is the first one too.
         return self.rows.get(self.auto) or self._called(self.auto) if self.auto else self.rows[FIRST]
 
     def _called(self, login: str) -> dict[str, Any] | None:
         """By the email, or else the name."""
         login = login.strip().lower()[:200]
-        return next((r for r in self.rows.values() if login and (r["email"] or "").lower() == login), None) or next((r for r in self.rows.values() if login and r["name"].lower() == login), None)
+        return next((r for r in self.rows.values() if login and (r["email"] or "").lower() == login), None) or next(
+            (r for r in self.rows.values() if login and r["name"].lower() == login), None
+        )
 
     def who(self, id: str | None, key: str = "") -> Who | None:
         row = self.rows.get(id or "")
-        return Who(row["id"], row["name"], bool(row["admin"]), bool(row["admin"] or row["computer"]), key, self.unlocked.setdefault(key, {}), self.presence.setdefault(key, Presence())) if row else None
+        return (
+            Who(
+                row["id"],
+                row["name"],
+                bool(row["admin"]),
+                bool(row["admin"] or row["computer"]),
+                key,
+                self.unlocked.setdefault(key, {}),
+                self.presence.setdefault(key, Presence()),
+            )
+            if row
+            else None
+        )
 
     def of_request(self, request: Request) -> Who | None:
         key = _key(request.cookies.get(self.cookie, ""))
         if key in self.sessions and (look := self._look(key)):
             row = self.rows[look["user"]]
-            return Who(row["id"], row["name"], False, False, key, {}, looking=look["by"])  # No rights over the app, and what has a password stays closed.
+            return Who(
+                row["id"], row["name"], False, False, key, {}, looking=look["by"]
+            )  # No rights over the app, and what has a password stays closed.
         return self.who(self.sessions.get(key), key)
 
     def _look(self, key: str) -> dict[str, Any] | None:
         look = self.looks.get(key)
         by = self.rows.get(self.sessions.get(key, ""))
-        return look if look and look["until"] > store.now() and look["user"] in self.rows and by and by["admin"] else None
+        return (
+            look if look and look["until"] > store.now() and look["user"] in self.rows and by and by["admin"] else None
+        )
 
     def still(self, who: Who | None) -> bool:
         """Whether a page that has been open for a while may go on."""
@@ -645,6 +1053,7 @@ class Users:
         async def handle(request: Request) -> Response:
             await self.check(request, RULES[request.method if request.method != "HEAD" else "GET", path])
             return await endpoint(request)
+
         return handle
 
     async def check(self, request: Request, rule: Any) -> None:
@@ -667,18 +1076,30 @@ class Users:
             return
         if rule in ("admin", "computer"):
             if not getattr(who, rule):
-                raise Forbidden("Only the person who runs CalHarness can do this." if rule == "admin" else "You may not use the files and programs of this computer. The person who runs CalHarness can allow it.")
+                raise Forbidden(
+                    "Only the person who runs CalHarness can do this."
+                    if rule == "admin"
+                    else "You may not use the files and programs of this computer. The person who runs CalHarness can allow it."
+                )
             return
         if rule == "library":
-            request.state.shelf = await self.db.run(self._shelf, who, request.path_params.get("id"), request.query_params.get("workspace"))
+            request.state.shelf = await self.db.run(
+                self._shelf, who, request.path_params.get("id"), request.query_params.get("workspace")
+            )
             return
         kind, level, *more = rule
         if more and not who.computer:
-            raise Forbidden("You may not use the programs of this computer. The person who runs CalHarness can allow it.")
+            raise Forbidden(
+                "You may not use the programs of this computer. The person who runs CalHarness can allow it."
+            )
         kind = kind or request.path_params["kind"]
         if kind not in (*KINDS, "message", "queue", "mount"):
             raise NotFound("Not found")
-        await self.db.run(lambda c: Access(c, who).need(kind, request.path_params["id"], READ if level == "locked" else level, level == "locked"))
+        await self.db.run(
+            lambda c: Access(c, who).need(
+                kind, request.path_params["id"], READ if level == "locked" else level, level == "locked"
+            )
+        )
 
     @staticmethod
     def _note_use(c: Conn, who: Who) -> None:
@@ -694,7 +1115,12 @@ class Users:
             workspace = row["workspace_id"] if row else ""
             if access.workspace(workspace) != OWN:
                 raise NotFound(f"There is nothing called {item} in the Library")
-            if workspace.startswith("all:") and access.workspace(given or "") == OWN and not access.locked(given) and access.workspaces.get(given, {}).get("shared_library"):
+            if (
+                workspace.startswith("all:")
+                and access.workspace(given or "") == OWN
+                and not access.locked(given)
+                and access.workspaces.get(given, {}).get("shared_library")
+            ):
                 workspace = given  # So that it can be moved into this one.
         workspace = workspace or access.home()
         access.need("workspace", workspace, OWN)
@@ -703,7 +1129,13 @@ class Users:
     # --- routes ---
 
     def _shown(self, row: dict[str, Any]) -> dict[str, Any]:
-        return {"id": row["id"], "name": row["name"], "admin": bool(row["admin"]), "computer": bool(row["admin"] or row["computer"]), "has_password": bool(row["password"])}
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "admin": bool(row["admin"]),
+            "computer": bool(row["admin"] or row["computer"]),
+            "has_password": bool(row["password"]),
+        }
 
     def _whole(self, row: dict[str, Any]) -> dict[str, Any]:
         """The email is for the user and for whoever runs the app."""
@@ -713,7 +1145,19 @@ class Users:
     async def me(self, request: Request) -> Response:
         who = current()
         # Who uses this computer is nobody's business before they signed in.
-        return JSONResponse({"user": {**self._whole(self.rows[who.id]), "auto_login": bool(self.rows[who.id]["auto_login"])} if who else None, "looking": {"by": who.looking, "until": self.looks[who.key]["until"]} if who and who.looking else None, "setup": self.unclaimed, "new": await self.new_here(), "register": not self.unclaimed and await self.db.run(lambda c: store.get_settings(c)["registration"] is True), "waiting": self._waiting(request)})
+        return JSONResponse(
+            {
+                "user": {**self._whole(self.rows[who.id]), "auto_login": bool(self.rows[who.id]["auto_login"])}
+                if who
+                else None,
+                "looking": {"by": who.looking, "until": self.looks[who.key]["until"]} if who and who.looking else None,
+                "setup": self.unclaimed,
+                "new": await self.new_here(),
+                "register": not self.unclaimed
+                and await self.db.run(lambda c: store.get_settings(c)["registration"] is True),
+                "waiting": self._waiting(request),
+            }
+        )
 
     async def setup(self, request: Request) -> Response:
         """The first account. The code shows that it is made by whoever runs CalHarness."""
@@ -721,14 +1165,21 @@ class Users:
         if not self.unclaimed:
             raise Forbidden("CalHarness is set up already.")
         self.tries.check("setup")
-        right = hmac.compare_digest(re.sub(r"[^A-Z0-9]", "", str(body.get("code") or "").upper()).encode(), self.code.replace("-", "").encode())
+        right = hmac.compare_digest(
+            re.sub(r"[^A-Z0-9]", "", str(body.get("code") or "").upper()).encode(), self.code.replace("-", "").encode()
+        )
         self.tries.note("setup", right)
         if not right:
-            raise Forbidden("This is not the code. It stands in the window of CalHarness, and is another one after each start.")
+            raise Forbidden(
+                "This is not the code. It stands in the window of CalHarness, and is another one after each start."
+            )
         password = await asyncio.to_thread(hashed, body.get("password"), ACCOUNT)
 
         def work(c: Conn) -> None:
-            c.execute("UPDATE users SET name = ?, email = ?, password = ? WHERE id = ?", (_free_name(c, body.get("name"), FIRST), _free_email(c, body.get("email"), FIRST), password, FIRST))
+            c.execute(
+                "UPDATE users SET name = ?, email = ?, password = ? WHERE id = ?",
+                (_free_name(c, body.get("name"), FIRST), _free_email(c, body.get("email"), FIRST), password, FIRST),
+            )
             store.put_value(c, "set_up", True)
 
         await self.db.run(work)
@@ -737,7 +1188,15 @@ class Users:
 
     async def _open_session(self, request: Request, id: str, response: Response) -> Response:
         token, now, browser = secrets.token_urlsafe(32), store.now(), browser_of(request.headers.get("user-agent", ""))
-        await self.db.run(lambda c: c.execute("INSERT INTO sessions(key, user_id, created_at, browser, used_at) VALUES (?, ?, ?, ?, ?)", (_key(token), id, now, browser, now)) and None)
+        await self.db.run(
+            lambda c: (
+                c.execute(
+                    "INSERT INTO sessions(key, user_id, created_at, browser, used_at) VALUES (?, ?, ?, ?, ?)",
+                    (_key(token), id, now, browser, now),
+                )
+                and None
+            )
+        )
         await self.db.run(lambda c: c.execute("UPDATE users SET seen_at = ? WHERE id = ?", (now, id)) and None)
         self.sessions[_key(token)], self.used[_key(token)] = id, now
         if self._parked(request, id):  # Signed in anew, so the one that waited is not needed any more.
@@ -764,7 +1223,11 @@ class Users:
         return bool(token) and self.sessions.get(_key(token)) == id
 
     def _waiting(self, request: Request) -> list[dict[str, Any]]:
-        return [{"id": r["id"], "name": r["name"], "login": r["email"] or r["name"]} for r in self.rows.values() if self._parked(request, r["id"])]
+        return [
+            {"id": r["id"], "name": r["name"], "login": r["email"] or r["name"]}
+            for r in self.rows.values()
+            if self._parked(request, r["id"])
+        ]
 
     async def park(self, request: Request) -> Response:
         who, response = current(), JSONResponse({"ok": True})
@@ -790,10 +1253,35 @@ class Users:
         who = current()
         if request.method == "DELETE":
             id = request.path_params["id"]
-            await self._end([k for k, user in self.sessions.items() if user == who.id and k != who.key and (id == "others" or k[:SHORT] == id)])
-        rows = await self.db.run(lambda c: [dict(r) for r in c.execute("SELECT * FROM sessions WHERE user_id = ? ORDER BY used_at DESC", (who.id,))])
-        return JSONResponse({"sessions": [{"id": r["key"][:SHORT], "browser": r["browser"], "created_at": r["created_at"], "used_at": self.used.get(r["key"], r["used_at"]), "here": r["key"] == who.key} for r in rows],
-                             "looks": await self.db.run(lambda c: looks_at(c, who.id) if store.get_settings(c)["show_looks"] else [])})
+            await self._end(
+                [
+                    k
+                    for k, user in self.sessions.items()
+                    if user == who.id and k != who.key and (id == "others" or k[:SHORT] == id)
+                ]
+            )
+        rows = await self.db.run(
+            lambda c: [
+                dict(r) for r in c.execute("SELECT * FROM sessions WHERE user_id = ? ORDER BY used_at DESC", (who.id,))
+            ]
+        )
+        return JSONResponse(
+            {
+                "sessions": [
+                    {
+                        "id": r["key"][:SHORT],
+                        "browser": r["browser"],
+                        "created_at": r["created_at"],
+                        "used_at": self.used.get(r["key"], r["used_at"]),
+                        "here": r["key"] == who.key,
+                    }
+                    for r in rows
+                ],
+                "looks": await self.db.run(
+                    lambda c: looks_at(c, who.id) if store.get_settings(c)["show_looks"] else []
+                ),
+            }
+        )
 
     async def _verify(self, what: str, password: Any, kept: str | None) -> None:
         self.tries.check(what)
@@ -807,7 +1295,11 @@ class Users:
         if not is_old(kept) or not isinstance(password, str) or len(_bytes(password)) > 72:
             return kept
         new = await asyncio.to_thread(hashed, password)
-        await self.db.run(lambda c: c.execute(f"UPDATE {table} SET password = ? WHERE id = ? AND password = ?", (new, id, kept)) and None)
+        await self.db.run(
+            lambda c: (
+                c.execute(f"UPDATE {table} SET password = ? WHERE id = ? AND password = ?", (new, id, kept)) and None
+            )
+        )
         return new
 
     async def sign_in(self, request: Request) -> Response:
@@ -817,7 +1309,13 @@ class Users:
         row = self._called(login)
         what = f"user {row['id'] if row else login}"
         self.tries.check(what)
-        right = await asyncio.to_thread(matches, body.get("password"), row["password"] if row and row["password"] else NOBODY) and row is not None and bool(row["password"])
+        right = (
+            await asyncio.to_thread(
+                matches, body.get("password"), row["password"] if row and row["password"] else NOBODY
+            )
+            and row is not None
+            and bool(row["password"])
+        )
         self.tries.note(what, right)
         if not right:
             raise Forbidden("The email or the password is not right.")
@@ -912,15 +1410,48 @@ class Users:
         rows, used, sizes = await self.db.run(usage)
         whole = {name: await asyncio.to_thread(_sizes, self.folders[name]) for name in ("media", "library")}
         media = whole["media"][1]
-        users = [{
-            **self._whole(r), "off": bool(r["off"]), "first": r["id"] == FIRST, "created_at": r["created_at"], "seen_at": max((self.used.get(k, 0) for k, u in self.sessions.items() if u == r["id"]), default=0) or r["seen_at"],
-            **used[r["id"]], "storage": {**sizes[r["id"]]["text"], "pictures": sum(media.get(n, 0) for n in sizes[r["id"]]["names"])},
-        } for r in rows]
-        return JSONResponse({"users": users, "storage": {"database": await asyncio.to_thread(lambda: sum(f.stat().st_size for f in self.db.path.parent.glob(f"{self.db.path.name}*") if f.name in (self.db.path.name, f"{self.db.path.name}-wal"))), "pictures": whole["media"][0], "library": whole["library"][0]}})
+        users = [
+            {
+                **self._whole(r),
+                "off": bool(r["off"]),
+                "first": r["id"] == FIRST,
+                "created_at": r["created_at"],
+                "seen_at": max((self.used.get(k, 0) for k, u in self.sessions.items() if u == r["id"]), default=0)
+                or r["seen_at"],
+                **used[r["id"]],
+                "storage": {
+                    **sizes[r["id"]]["text"],
+                    "pictures": sum(media.get(n, 0) for n in sizes[r["id"]]["names"]),
+                },
+            }
+            for r in rows
+        ]
+        return JSONResponse(
+            {
+                "users": users,
+                "storage": {
+                    "database": await asyncio.to_thread(
+                        lambda: sum(
+                            f.stat().st_size
+                            for f in self.db.path.parent.glob(f"{self.db.path.name}*")
+                            if f.name in (self.db.path.name, f"{self.db.path.name}-wal")
+                        )
+                    ),
+                    "pictures": whole["media"][0],
+                    "library": whole["library"][0],
+                },
+            }
+        )
 
     async def end_session(self, request: Request) -> Response:
         id, short, who = request.path_params["id"], request.path_params["session"], current()
-        await self._end([k for k, user in self.sessions.items() if user == id and k != who.key and (short == "all" or k[:SHORT] == short)])
+        await self._end(
+            [
+                k
+                for k, user in self.sessions.items()
+                if user == id and k != who.key and (short == "all" or k[:SHORT] == short)
+            ]
+        )
         return await self.overview(request)
 
     async def look(self, request: Request) -> Response:
@@ -932,7 +1463,14 @@ class Users:
             raise Forbidden("Administrators cannot look at CalHarness as each other.")
         await self._verify(f"user {who.id}", body.get("password"), self.rows[who.id]["password"])
         now = store.now()
-        log = await self.db.run(lambda c: c.execute("INSERT INTO looks(user_id, by_id, by_name, started_at) VALUES (?, ?, ?, ?)", (id, who.id, who.name, now)).lastrowid)
+        log = await self.db.run(
+            lambda c: (
+                c.execute(
+                    "INSERT INTO looks(user_id, by_id, by_name, started_at) VALUES (?, ?, ?, ?)",
+                    (id, who.id, who.name, now),
+                ).lastrowid
+            )
+        )
         self.looks[who.key] = {"user": id, "by": who.name, "until": now + LOOK_LIMIT, "log": log}
         return JSONResponse({"ok": True})
 
@@ -942,7 +1480,14 @@ class Users:
 
     async def _end_look(self, key: str) -> None:
         if look := self.looks.pop(key, None):
-            await self.db.run(lambda c: c.execute("UPDATE looks SET ended_at = ? WHERE id = ?", (min(store.now(), look["until"]), look["log"])) and None)
+            await self.db.run(
+                lambda c: (
+                    c.execute(
+                        "UPDATE looks SET ended_at = ? WHERE id = ?", (min(store.now(), look["until"]), look["log"])
+                    )
+                    and None
+                )
+            )
 
     async def shares(self, request: Request) -> Response:
         kind, target = request.path_params["kind"], request.path_params["id"]
@@ -953,7 +1498,9 @@ class Users:
 
     async def set_lock(self, request: Request) -> Response:
         body, id = await self.body_of(request), request.path_params["id"]
-        kept = (await self.db.run(lambda c: c.execute("SELECT password FROM workspaces WHERE id = ?", (id,)).fetchone()))["password"]
+        kept = (
+            await self.db.run(lambda c: c.execute("SELECT password FROM workspaces WHERE id = ?", (id,)).fetchone())
+        )["password"]
         await self._verify(f"workspace {id}", body.get("current"), kept)
         new = await asyncio.to_thread(hashed, body["password"]) if body.get("password") else None
         await self.db.run(lambda c: c.execute("UPDATE workspaces SET password = ? WHERE id = ?", (new, id)) and None)
@@ -968,7 +1515,11 @@ class Users:
         hours = (await self.body_of(request)).get("hours")
         if hours is not None and (type(hours) is not int or not 1 <= hours <= 8760):
             raise Invalid("hours is a whole number from 1 to 8760, or null")
-        await self.db.run(lambda c: c.execute("UPDATE workspaces SET relock = ? WHERE id = ?", (hours, request.path_params["id"])) and None)
+        await self.db.run(
+            lambda c: (
+                c.execute("UPDATE workspaces SET relock = ? WHERE id = ?", (hours, request.path_params["id"])) and None
+            )
+        )
         return JSONResponse({"ok": True})
 
     async def autolock(self, request: Request) -> Response:
@@ -982,7 +1533,15 @@ class Users:
         await self.db.run(self._settle, current())
         for there in self.presence.values():
             there.active = there.open = there.inside[id] = time.time()
-        await self.db.run(lambda c: c.execute("UPDATE workspaces SET lock_away = ?, lock_left = ?, lock_closed = ? WHERE id = ?", (away, left, closed, id)) and None)
+        await self.db.run(
+            lambda c: (
+                c.execute(
+                    "UPDATE workspaces SET lock_away = ?, lock_left = ?, lock_closed = ? WHERE id = ?",
+                    (away, left, closed, id),
+                )
+                and None
+            )
+        )
         return JSONResponse({"ok": True})
 
     @staticmethod
@@ -996,7 +1555,11 @@ class Users:
         """A window says where it is and whether somebody is there. The answer is what is open for this session."""
         body, who = await self.body_of(request), current()
         window, place = body.get("window"), body.get("workspace")
-        if not isinstance(window, str) or not 0 < len(window) <= 40 or not (place is None or isinstance(place, str) and len(place) <= 40):
+        if (
+            not isinstance(window, str)
+            or not 0 < len(window) <= 40
+            or not (place is None or isinstance(place, str) and len(place) <= 40)
+        ):
             raise Invalid("window is a short name, and workspace an id or null")
         if len(who.presence.windows) >= 200 and window not in who.presence.windows:
             raise Invalid("Too many windows")
@@ -1004,9 +1567,13 @@ class Users:
         left = who.presence.hear(window, place, body.get("active") is True, body.get("gone") is True)
 
         def settle(c: Conn) -> None:
-            if left in who.unlocked and c.execute("SELECT 1 FROM workspaces WHERE id = ? AND lock_left", (left,)).fetchone():
+            if (
+                left in who.unlocked
+                and c.execute("SELECT 1 FROM workspaces WHERE id = ? AND lock_left", (left,)).fetchone()
+            ):
                 who.unlocked.pop(left, None)  # At once, as there is no page to wait for that is only loaded anew.
             self._settle(c, who)
+
         await self.db.run(settle)
         return JSONResponse({"open": sorted(who.unlocked)})
 
@@ -1014,19 +1581,42 @@ class Users:
         """What this user began to write in the chats of a workspace with a password."""
         id, me = request.path_params["id"], current().id
         if request.method == "GET":
-            rows = await self.db.run(lambda c: [dict(r) for r in c.execute(
-                "SELECT d.chat_id AS chat, d.text, d.files FROM drafts d LEFT JOIN chats c ON c.id = d.chat_id WHERE d.user_id = ? AND coalesce(c.workspace_id, d.workspace_id) = ?", (me, id))])
+            rows = await self.db.run(
+                lambda c: [
+                    dict(r)
+                    for r in c.execute(
+                        "SELECT d.chat_id AS chat, d.text, d.files FROM drafts d LEFT JOIN chats c ON c.id = d.chat_id WHERE d.user_id = ? AND coalesce(c.workspace_id, d.workspace_id) = ?",
+                        (me, id),
+                    )
+                ]
+            )
             return JSONResponse({"drafts": [{**r, "files": json.loads(r["files"])} for r in rows]})
         body = await self.body_of(request)
         chat, text, files = body.get("chat"), body.get("text"), body.get("files")
         kept = json.dumps(files, ensure_ascii=False)
-        if not (chat is None or isinstance(chat, str)) or not isinstance(text, str) or len(text) > 2_000_000 or not isinstance(files, list) or len(kept) > 200_000:
+        if (
+            not (chat is None or isinstance(chat, str))
+            or not isinstance(text, str)
+            or len(text) > 2_000_000
+            or not isinstance(files, list)
+            or len(kept) > 200_000
+        ):
             raise Invalid("A draft has a text and a list of files")
 
         def save(c: Conn) -> None:
-            c.execute("DELETE FROM drafts WHERE user_id = ? AND (chat_id = ? OR ? IS NULL AND chat_id IS NULL AND workspace_id = ?)", (me, chat, chat, id))
-            if (text or files) and (chat is None or c.execute("SELECT 1 FROM chats WHERE id = ? AND workspace_id = ?", (chat, id)).fetchone()):
-                c.execute("INSERT INTO drafts(user_id, workspace_id, chat_id, text, files) VALUES (?, ?, ?, ?, ?)", (me, id, chat, text, kept))
+            c.execute(
+                "DELETE FROM drafts WHERE user_id = ? AND (chat_id = ? OR ? IS NULL AND chat_id IS NULL AND workspace_id = ?)",
+                (me, chat, chat, id),
+            )
+            if (text or files) and (
+                chat is None
+                or c.execute("SELECT 1 FROM chats WHERE id = ? AND workspace_id = ?", (chat, id)).fetchone()
+            ):
+                c.execute(
+                    "INSERT INTO drafts(user_id, workspace_id, chat_id, text, files) VALUES (?, ?, ?, ?, ?)",
+                    (me, id, chat, text, kept),
+                )
+
         await self.db.run(save)
         return JSONResponse({"ok": True})
 
@@ -1037,14 +1627,26 @@ class Users:
         if look is not None and not isinstance(look, dict) or len(text) > 200_000:
             raise Invalid("look is the appearance settings, or null")
         if look is None:
-            await self.db.run(lambda c: c.execute("DELETE FROM workspace_looks WHERE user_id = ? AND workspace_id = ?", key) and None)
+            await self.db.run(
+                lambda c: c.execute("DELETE FROM workspace_looks WHERE user_id = ? AND workspace_id = ?", key) and None
+            )
         else:
-            await self.db.run(lambda c: c.execute("INSERT OR REPLACE INTO workspace_looks(user_id, workspace_id, appearance) VALUES (?, ?, ?)", (*key, text)) and None)
+            await self.db.run(
+                lambda c: (
+                    c.execute(
+                        "INSERT OR REPLACE INTO workspace_looks(user_id, workspace_id, appearance) VALUES (?, ?, ?)",
+                        (*key, text),
+                    )
+                    and None
+                )
+            )
         return JSONResponse({"ok": True})
 
     async def unlock(self, request: Request) -> Response:
         body, id = await self.body_of(request), request.path_params["id"]
-        kept = (await self.db.run(lambda c: c.execute("SELECT password FROM workspaces WHERE id = ?", (id,)).fetchone()))["password"]
+        kept = (
+            await self.db.run(lambda c: c.execute("SELECT password FROM workspaces WHERE id = ?", (id,)).fetchone())
+        )["password"]
         await self._verify(f"workspace {id}", body.get("password"), kept)
         await self._renew("workspaces", id, body.get("password"), kept)
         current().unlocked[id] = time.time()
@@ -1061,15 +1663,33 @@ class Users:
 
     def routes(self) -> list[Route]:
         return [
-            Route("/api/me", self.me), Route("/api/setup", self.setup, methods=["POST"]), Route("/api/session", self.sign_in, methods=["POST"]), Route("/api/session", self.sign_out, methods=["DELETE"]),
-            Route("/api/session/ticket", self.use_ticket, methods=["POST"]), Route("/api/session/park", self.park, methods=["POST"]), Route("/api/session/resume", self.resume, methods=["POST"]), Route("/api/sessions", self.signed_in), Route("/api/sessions/{id}", self.signed_in, methods=["DELETE"]),
-            Route("/api/admin", self.overview), Route("/api/users/{id}/sessions/{session}", self.end_session, methods=["DELETE"]),
-            Route("/api/users/{id}/look", self.look, methods=["POST"]), Route("/api/session/look", self.end_look, methods=["DELETE"]),
-            Route("/api/users", self.list), Route("/api/users", self.add, methods=["POST"]),
-            Route("/api/users/{id}", self.change, methods=["PATCH"]), Route("/api/users/{id}", self.remove, methods=["DELETE"]),
-            Route("/api/shares/{kind}/{id}", self.shares), Route("/api/shares/{kind}/{id}", self.shares, methods=["PUT"]),
-            Route("/api/workspaces/{id}/password", self.set_lock, methods=["PUT"]), Route("/api/workspaces/{id}/relock", self.relock, methods=["PUT"]), Route("/api/workspaces/{id}/autolock", self.autolock, methods=["PUT"]),
-            Route("/api/session/here", self.here, methods=["POST"]), Route("/api/workspaces/{id}/drafts", self.drafts), Route("/api/workspaces/{id}/drafts", self.drafts, methods=["PUT"]), Route("/api/workspaces/{id}/look", self.place_look, methods=["PUT"]), Route("/api/workspaces/{id}/unlock", self.unlock, methods=["POST"]),
+            Route("/api/me", self.me),
+            Route("/api/setup", self.setup, methods=["POST"]),
+            Route("/api/session", self.sign_in, methods=["POST"]),
+            Route("/api/session", self.sign_out, methods=["DELETE"]),
+            Route("/api/session/ticket", self.use_ticket, methods=["POST"]),
+            Route("/api/session/park", self.park, methods=["POST"]),
+            Route("/api/session/resume", self.resume, methods=["POST"]),
+            Route("/api/sessions", self.signed_in),
+            Route("/api/sessions/{id}", self.signed_in, methods=["DELETE"]),
+            Route("/api/admin", self.overview),
+            Route("/api/users/{id}/sessions/{session}", self.end_session, methods=["DELETE"]),
+            Route("/api/users/{id}/look", self.look, methods=["POST"]),
+            Route("/api/session/look", self.end_look, methods=["DELETE"]),
+            Route("/api/users", self.list),
+            Route("/api/users", self.add, methods=["POST"]),
+            Route("/api/users/{id}", self.change, methods=["PATCH"]),
+            Route("/api/users/{id}", self.remove, methods=["DELETE"]),
+            Route("/api/shares/{kind}/{id}", self.shares),
+            Route("/api/shares/{kind}/{id}", self.shares, methods=["PUT"]),
+            Route("/api/workspaces/{id}/password", self.set_lock, methods=["PUT"]),
+            Route("/api/workspaces/{id}/relock", self.relock, methods=["PUT"]),
+            Route("/api/workspaces/{id}/autolock", self.autolock, methods=["PUT"]),
+            Route("/api/session/here", self.here, methods=["POST"]),
+            Route("/api/workspaces/{id}/drafts", self.drafts),
+            Route("/api/workspaces/{id}/drafts", self.drafts, methods=["PUT"]),
+            Route("/api/workspaces/{id}/look", self.place_look, methods=["PUT"]),
+            Route("/api/workspaces/{id}/unlock", self.unlock, methods=["POST"]),
             Route("/api/workspaces/{id}/lock", self.lock, methods=["POST"]),
         ]
 

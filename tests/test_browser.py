@@ -33,7 +33,14 @@ def page(browser, client):
     page.set_default_timeout(8000)
     outside, problems = [], []
     page.on("request", lambda r: None if r.url.startswith((client.base, "data:", "blob:")) else outside.append(r.url))
-    page.on("console", lambda m: problems.append(f"{m.text} {m.location.get('url', '')}") if m.type == "error" and "400 (Bad Request)" not in m.text and "423 (Locked)" not in m.text else None)  # A refusal the user is shown.
+    page.on(
+        "console",
+        lambda m: (
+            problems.append(f"{m.text} {m.location.get('url', '')}")
+            if m.type == "error" and "400 (Bad Request)" not in m.text and "423 (Locked)" not in m.text
+            else None
+        ),
+    )  # A refusal the user is shown.
     page.on("pageerror", lambda e: problems.append(str(e)))
     page.problems, page.outside = problems, outside
     page.goto(client.base)
@@ -49,13 +56,17 @@ def enter(context, client, login=MAIL):
     """Signs a browser in, with a session of its own."""
     own = Client(int(client.base.rsplit(":", 1)[1]))
     own.call("POST", "/api/session", {"login": login, "password": PASSWORD})
-    context.add_cookies([{"name": name, "value": value, "url": client.base} for name, value in own.http.cookies.items()])
+    context.add_cookies(
+        [{"name": name, "value": value, "url": client.base} for name, value in own.http.cookies.items()]
+    )
 
 
 def choose_model(page, name: str):
     page.get_by_role("button", name="Model: ").click()
     page.get_by_role("combobox", name="Search models").fill(name)
-    expect(page.get_by_role("option").filter(has_text=name).first).to_be_visible()  # The models may still be on their way.
+    expect(
+        page.get_by_role("option").filter(has_text=name).first
+    ).to_be_visible()  # The models may still be on their way.
     page.keyboard.press("Enter")
 
 
@@ -191,12 +202,16 @@ def test_deleting_one_message_or_all_after_it(page):
     expect(page.locator("article")).to_have_count(5)
     remove(2)
     ask.get_by_text("Also delete everything after it").click()
-    expect(ask.get_by_role("alert")).to_contain_text("This deletes this message and everything after it, in every version.")
+    expect(ask.get_by_role("alert")).to_contain_text(
+        "This deletes this message and everything after it, in every version."
+    )
     page.wait_for_timeout(400)
     page.screenshot(path=SHOTS / "delete-after.png")
     ask.get_by_role("button", name="Delete everything…").click()
     sure = page.get_by_role("dialog", name="Really delete 3 messages?")
-    expect(sure.get_by_role("button", name="Yes, delete 3 messages")).not_to_be_focused()  # Enter alone deletes nothing.
+    expect(
+        sure.get_by_role("button", name="Yes, delete 3 messages")
+    ).not_to_be_focused()  # Enter alone deletes nothing.
     page.screenshot(path=SHOTS / "delete-sure.png")
     sure.get_by_role("button", name="Go back").click()
     expect(ask.get_by_role("switch")).to_be_checked()
@@ -209,7 +224,7 @@ def test_deleting_one_message_or_all_after_it(page):
 
 
 def test_raw_html_and_bad_links_are_inert(page):
-    say(page, '<img src=x onerror=alert(1)> [bad](javascript:alert(1)) <script>alert(2)</script>')
+    say(page, "<img src=x onerror=alert(1)> [bad](javascript:alert(1)) <script>alert(2)</script>")
     finished(page, "onerror")
     assert last(page).locator("img, script").count() == 0
     assert not re.search("javascript", last(page).locator("a").first.get_attribute("href") or "")
@@ -257,7 +272,9 @@ def test_errors_and_settings(page, client):
     dialog = page.get_by_role("dialog", name="Settings")
     dialog.get_by_role("radio", name="Chat", exact=True).check()
     dialog.get_by_role("radio", name="Defaults").check()
-    page.get_by_role("dialog", name="Settings").get_by_role("spinbutton", name="Temperature").scroll_into_view_if_needed()
+    page.get_by_role("dialog", name="Settings").get_by_role(
+        "spinbutton", name="Temperature"
+    ).scroll_into_view_if_needed()
     page.screenshot(path=SHOTS / "sampling-window.png")
     dialog.get_by_role("radio", name="General", exact=True).check()
     page.get_by_label(re.compile("^Address(?! of)")).fill("http://127.0.0.1:9/v1")

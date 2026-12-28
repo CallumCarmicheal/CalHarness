@@ -1,4 +1,5 @@
 """Stands in for cloudflared: says what it was started with, and writes what the real one writes."""
+
 import json
 import os
 import sys

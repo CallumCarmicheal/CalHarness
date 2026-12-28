@@ -30,19 +30,26 @@ class EngineLog:
             f.writelines(f"[{datetime.now():%Y-%m-%d %H:%M:%S}][DEBUG] 172.07.1 I slot {line}\n" for line in lines)
 
     def start(self, id: int, reused: int = 0) -> None:
-        self.write(f"launch_slot_: id  1 | task {id} | processing task, is_child = 0", f"  operator(): id  1 | task {id} | cached n_tokens = {reused}, memory_seq_rm [{reused}, end)")
+        self.write(
+            f"launch_slot_: id  1 | task {id} | processing task, is_child = 0",
+            f"  operator(): id  1 | task {id} | cached n_tokens = {reused}, memory_seq_rm [{reused}, end)",
+        )
 
     def progress(self, id: int, read: int, part: float, speed: float) -> None:
-        self.write(f"print_timing: id  1 | task {id} | prompt processing, n_tokens =   {read}, progress = {part:.2f}, t =   3.11 s / {speed:.2f} tokens per second",
-                   f"  operator(): id  1 | task {id} | cached n_tokens = {read}, memory_seq_rm [{read}, end)")
+        self.write(
+            f"print_timing: id  1 | task {id} | prompt processing, n_tokens =   {read}, progress = {part:.2f}, t =   3.11 s / {speed:.2f} tokens per second",
+            f"  operator(): id  1 | task {id} | cached n_tokens = {read}, memory_seq_rm [{read}, end)",
+        )
 
     def end(self, id: int, total: int, read: int, output: int) -> None:
-        self.write(f"init_sampler: id  1 | task {id} | init sampler, took 0.75 ms, tokens: text = 9, total = {total}",
-                   f"print_timing: id  1 | task {id} | prompt eval time =    1000.00 ms /    {read} tokens (   12.88 ms per token,    {read:.2f} tokens per second)",
-                   f"print_timing: id  1 | task {id} |        eval time =    2000.00 ms /    {output} tokens (   76.86 ms per token,    {output / 2:.2f} tokens per second)",
-                   f"print_timing: id  1 | task {id} |       total time =    3000.00 ms /   {read + output} tokens",
-                   f"print_timing: id  1 | task {id} | draft acceptance = 0.75000 (   30 accepted /    40 generated), mean len =  2.59",
-                   f"     release: id  1 | task {id} | stop processing: n_tokens = {total + output}, truncated = 0")
+        self.write(
+            f"init_sampler: id  1 | task {id} | init sampler, took 0.75 ms, tokens: text = 9, total = {total}",
+            f"print_timing: id  1 | task {id} | prompt eval time =    1000.00 ms /    {read} tokens (   12.88 ms per token,    {read:.2f} tokens per second)",
+            f"print_timing: id  1 | task {id} |        eval time =    2000.00 ms /    {output} tokens (   76.86 ms per token,    {output / 2:.2f} tokens per second)",
+            f"print_timing: id  1 | task {id} |       total time =    3000.00 ms /   {read + output} tokens",
+            f"print_timing: id  1 | task {id} | draft acceptance = 0.75000 (   30 accepted /    40 generated), mean len =  2.59",
+            f"     release: id  1 | task {id} | stop processing: n_tokens = {total + output}, truncated = 0",
+        )
 
 
 def test_log_reader(tmp_path):
@@ -51,11 +58,25 @@ def test_log_reader(tmp_path):
     log.start(5, reused=1000)
     log.progress(5, 3000, 0.30, 500)
     assert reader.poll() == []
-    assert reader.active[5].reading() == {"read": 3000, "total": 10000, "reused": 1000, "speed": 500.0, "seconds_left": 14.0}
+    assert reader.active[5].reading() == {
+        "read": 3000,
+        "total": 10000,
+        "reused": 1000,
+        "speed": 500.0,
+        "seconds_left": 14.0,
+    }
     log.end(5, 10100, 9100, 90)
     log.write("print_timing: id  1 | task 99 | a line about nothing known")
     [task] = reader.poll()
-    assert (task.total, task.reused, task.output, task.speed, task.seconds, task.accepted, task.drafted) == (10100, 1000, 90, 45.0, 3.0, 30, 40)
+    assert (task.total, task.reused, task.output, task.speed, task.seconds, task.accepted, task.drafted) == (
+        10100,
+        1000,
+        90,
+        45.0,
+        3.0,
+        30,
+        40,
+    )
     assert not reader.active and reader.poll() == []
     # A line that is only half there is read when the rest comes.
     with log.file.open("a") as f:
@@ -70,7 +91,9 @@ def test_log_reader(tmp_path):
 
 def test_programs_are_counted_with_what_they_started():
     # In a virtual environment on Windows this is a small program that starts the real Python.
-    started = subprocess.Popen([sys.executable, "-c", "import time; print(1, flush=True); time.sleep(60)"], stdout=subprocess.PIPE)
+    started = subprocess.Popen(
+        [sys.executable, "-c", "import time; print(1, flush=True); time.sleep(60)"], stdout=subprocess.PIPE
+    )
     try:
         started.stdout.readline()
         table = Reader().table()
@@ -78,7 +101,11 @@ def test_programs_are_counted_with_what_they_started():
         assert started.pid in found and sum(p.ram for p in found.values()) > 1_000_000
         folder = str(Path(sys.executable).parent)
         assert found.keys() <= {p.pid for p in table.find(folder=folder)}
-        assert not table.find(folder="") and not table.find(folder=folder + "-other") and not table.find(names=["no such program"])
+        assert (
+            not table.find(folder="")
+            and not table.find(folder=folder + "-other")
+            and not table.find(names=["no such program"])
+        )
     finally:
         for pid in found:
             psutil.Process(pid).kill()
@@ -87,14 +114,28 @@ def test_programs_are_counted_with_what_they_started():
 
 def test_programs_share_nothing():
     mb = 1024 * 1024
-    table = Table([Process(1, 0, "studio.exe", "", 900 * mb, 1), Process(2, 1, "engine.exe", "", 5000 * mb, 2), Process(3, 0, "browser.exe", "", 300 * mb, 1),
-                   Process(4, 0, "tiny.exe", "", mb, 1), Process(5, 2, "reused.exe", "", 0, 1)])
-    shown = grouped(table, [Program("Studio", table.find(names=["Studio.EXE"])), Program("Engine", table.find(names=["engine.exe"]))])
-    assert [(p["name"], p["known"], (p["vram"] or 0) // mb, p["count"]) for p in shown] == \
-        [("Studio", True, 5900, 2), ("Engine", True, 0, 0), ("browser", False, 300, 1), ("Smaller programs", False, 1, 1)]
+    table = Table(
+        [
+            Process(1, 0, "studio.exe", "", 900 * mb, 1),
+            Process(2, 1, "engine.exe", "", 5000 * mb, 2),
+            Process(3, 0, "browser.exe", "", 300 * mb, 1),
+            Process(4, 0, "tiny.exe", "", mb, 1),
+            Process(5, 2, "reused.exe", "", 0, 1),
+        ]
+    )
+    shown = grouped(
+        table,
+        [Program("Studio", table.find(names=["Studio.EXE"])), Program("Engine", table.find(names=["engine.exe"]))],
+    )
+    assert [(p["name"], p["known"], (p["vram"] or 0) // mb, p["count"]) for p in shown] == [
+        ("Studio", True, 5900, 2),
+        ("Engine", True, 0, 0),
+        ("browser", False, 300, 1),
+        ("Smaller programs", False, 1, 1),
+    ]
 
 
-METER = '''
+METER = """
 import time
 from server.plugins import Look, Reading
 
@@ -104,22 +145,36 @@ def monitor(look: Look) -> Reading:
     if look.settings["how"] == "slow":
         time.sleep(4)
     return Reading([look.program("Meter", names=("no such program",))], {"Waiting": 3}, "All is well")
-'''
+"""
 
 
 def test_a_plugin_adds_to_the_monitor(client, tmp_path):
     folder = tmp_path / "plugins" / "meter"
     folder.mkdir(parents=True)
-    (folder / "plugin.json").write_text(json.dumps({"name": "The meter", "settings": [{"key": "how", "label": "How", "type": "text", "default": ""}]}), encoding="utf-8")
+    (folder / "plugin.json").write_text(
+        json.dumps({"name": "The meter", "settings": [{"key": "how", "label": "How", "type": "text", "default": ""}]}),
+        encoding="utf-8",
+    )
     (folder / "plugin.py").write_text(METER, encoding="utf-8")
     client.call("POST", "/api/plugins/reload")
     named = lambda event: {p["name"]: p for p in event.get("programs") or []}  # noqa: E731
-    first = named(watch(client, lambda e: "LM Studio" in named(e)))  # Without one that runs here, it is there once the fake has answered.
+    first = named(
+        watch(client, lambda e: "LM Studio" in named(e))
+    )  # Without one that runs here, it is there once the fake has answered.
     assert first["LM Studio"]["known"] and first["CalHarness"]["ram"] > 0 and "Meter" not in first
     listed = client.call("PATCH", "/api/plugins/meter", {"enabled": True})["plugins"]
     assert next(p for p in listed if p["id"] == "meter")["ready"]
     event = watch(client, lambda e: "Meter" in named(e))
-    assert named(event)["Meter"] | {} == {"name": "Meter", "known": True, "vram": None, "ram": 0, "count": 0, "processes": [], "data": {"Waiting": 3}, "note": "All is well"}
+    assert named(event)["Meter"] | {} == {
+        "name": "Meter",
+        "known": True,
+        "vram": None,
+        "ram": 0,
+        "count": 0,
+        "processes": [],
+        "data": {"Waiting": 3},
+        "note": "All is well",
+    }
     assert event["point"]["programs"]["Meter"] == [None, 0]
     # One that fails or takes long says so, and the others are still measured.
     for how, said in (("fail", "could not measure: ValueError"), ("slow", "takes long")):
@@ -156,10 +211,18 @@ def test_progress_reaches_the_chat_and_the_table(client, tmp_path):
     log.progress(70, 40000, 0.5, 900)
     log.start(71, reused=100)
     log.progress(71, 1024, 0.5, 512)
-    for _ in client.events(chat, lambda e: e.get("reading") or e["type"] == "state" and e["messages"][-1].get("reading")):
+    for _ in client.events(
+        chat, lambda e: e.get("reading") or e["type"] == "state" and e["messages"][-1].get("reading")
+    ):
         pass
     # Someone who opens the chat now sees it too.
-    assert client.state(chat)["messages"][-1]["reading"] == {"read": 1024, "total": 2048, "reused": 100, "speed": 512.0, "seconds_left": 2.0}
+    assert client.state(chat)["messages"][-1]["reading"] == {
+        "read": 1024,
+        "total": 2048,
+        "reused": 100,
+        "speed": 512.0,
+        "seconds_left": 2.0,
+    }
     event = watch(client, lambda e: any(r["what"] is None for r in e["running"]) and e["state"] == "reading")
     assert event["point"]["read"] >= 900
     assert sorted(str(r["what"]) for r in event["running"]) == ["None", "Reply"]
@@ -170,7 +233,13 @@ def test_progress_reaches_the_chat_and_the_table(client, tmp_path):
     event = watch(client, lambda e: len(e.get("rows", [])) == 2 and all(r["reused"] is not None for r in e["rows"]))
     own = next(r for r in event["rows"] if r["what"] == "Reply")
     other = next(r for r in event["rows"] if r["what"] is None)
-    assert (own["prompt"], own["reused"], own["speed"], own["status"], own["model"]) == (prompt, 100, 30.0, "done", "fake-good")
+    assert (own["prompt"], own["reused"], own["speed"], own["status"], own["model"]) == (
+        prompt,
+        100,
+        30.0,
+        "done",
+        "fake-good",
+    )
     assert (other["prompt"], other["reused"], other["output"]) == (80000, 0, 10)
     assert "lighthouse" not in json.dumps(event)  # Numbers only, never what was written.
 
@@ -220,7 +289,9 @@ def test_electricity_is_measured_and_kept(client, start_app):
     took = time.monotonic() - started
     event = watch(client, lambda e: len(e.get("rows", [])) == 3)
     assert sum(r["wh"] for r in event["rows"][:2]) <= took * 0.1 + 0.01
-    total = lambda energy: {k: sum(d[k] for d in energy.values()) for k in ("requests", "tokens", "wh")}  # Two days when this runs at midnight.
+    total = lambda energy: {
+        k: sum(d[k] for d in energy.values()) for k in ("requests", "tokens", "wh")
+    }  # Two days when this runs at midnight.
     day = total(event["energy"])
     assert day["requests"] == 3 and day["tokens"] > 0 and abs(day["wh"] - sum(r["wh"] for r in event["rows"])) < 0.001
     client.served.stop()

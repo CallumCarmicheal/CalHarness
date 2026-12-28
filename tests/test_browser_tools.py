@@ -20,7 +20,10 @@ def tools(client, page):
 
 def test_approval_card_survives_reload_and_runs(tools, client):
     page = tools
-    say(page, 'call fake__echo {"text": "hi <b>there</b>"} >> fake__echo {"text": "again"} >> fake__fail {"reason": "no luck"}')
+    say(
+        page,
+        'call fake__echo {"text": "hi <b>there</b>"} >> fake__echo {"text": "again"} >> fake__fail {"reason": "no luck"}',
+    )
     card = page.get_by_role("region", name="Allow echo?")
     expect(card).to_contain_text("hi <b>there</b>")
     page.screenshot(path=SHOTS / "approval-light.png")
@@ -95,7 +98,9 @@ def test_servers_can_be_managed(page, client):
     dialog = page.get_by_role("dialog", name="Settings").locator("[data-section=Tools]")
     page.get_by_role("navigation", name="Settings sections").get_by_role("button", name="Tools", exact=True).click()
     dialog.get_by_role("button", name="Add a server").click()
-    dialog.get_by_label("Paste a command, an address or JSON").fill(json.dumps({"mcpServers": {"fake": config(), "bad": {"command": "no-such-program"}}}))
+    dialog.get_by_label("Paste a command, an address or JSON").fill(
+        json.dumps({"mcpServers": {"fake": config(), "bad": {"command": "no-such-program"}}})
+    )
     dialog.get_by_role("button", name="Add", exact=True).click()
     fake, bad = dialog.locator("[data-server=fake]"), dialog.locator("[data-server=bad]")
     expect(fake.locator("header")).to_contain_text("Ready", timeout=20000)

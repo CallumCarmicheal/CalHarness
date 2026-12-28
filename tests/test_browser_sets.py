@@ -9,8 +9,10 @@ from .test_browser_palette import palette
 from .test_browser_plugin_ui import PRESETS, forge_on, fresh  # noqa: F401
 from .test_plugins import chance, forge  # noqa: F401
 
-PROMPT = ("best quality, highres, a blue racing car parked on a wet harbour quay, three quarter front view, low camera angle, 35mm lens, glossy paint with crisp reflections of the warehouse lamps, "
-          "the blue racing car casts a long soft shadow over the cobblestones, old brick warehouses with green shutters, moored fishing boats, distant lighthouse, early morning, soft golden sunlight, film grain")
+PROMPT = (
+    "best quality, highres, a blue racing car parked on a wet harbour quay, three quarter front view, low camera angle, 35mm lens, glossy paint with crisp reflections of the warehouse lamps, "
+    "the blue racing car casts a long soft shadow over the cobblestones, old brick warehouses with green shutters, moored fishing boats, distant lighthouse, early morning, soft golden sunlight, film grain"
+)
 BLOCK = f"""show me
 ```forgeui
 <id>various-vehicles</id>
@@ -26,7 +28,9 @@ BLOCK = f"""show me
 
 
 def test_a_card_with_sets(page, client, forge_on, forge):  # noqa: F811
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
+    )
     forge.app.state.requests.clear()
     fresh(page)
     say(page, BLOCK)
@@ -46,14 +50,20 @@ def test_a_card_with_sets(page, client, forge_on, forge):  # noqa: F811
     expect(side.locator("img[alt^=Made]")).to_have_count(4, timeout=9000)
     expect(side.get_by_role("alert")).to_be_visible()
     sent = {r["prompt"].split(", ")[-1] + str(r["width"]): r for r in forge.app.state.requests}
-    assert len(forge.app.state.requests) == 4 and len({r["seed"] for r in sent.values()}) == 1 and sum(r.get("n_iter", 1) for r in forge.app.state.requests) == 5
+    assert (
+        len(forge.app.state.requests) == 4
+        and len({r["seed"] for r in sent.values()}) == 1
+        and sum(r.get("n_iter", 1) for r in forge.app.state.requests) == 5
+    )
     page.wait_for_timeout(400)
     card.scroll_into_view_if_needed()
     page.screenshot(path=SHOTS / "forge-sets-made.png")
     side.scroll_into_view_if_needed()
     page.screenshot(path=SHOTS / "forge-sets-side.png")
     # No empty bands around a picture that is wider than its column.
-    assert page.evaluate("() => [...document.querySelectorAll('.forge-side img[alt^=Made]')].every((i) => Math.abs(i.clientWidth / i.clientHeight - i.naturalWidth / i.naturalHeight) < 0.05)")
+    assert page.evaluate(
+        "() => [...document.querySelectorAll('.forge-side img[alt^=Made]')].every((i) => Math.abs(i.clientWidth / i.clientHeight - i.naturalWidth / i.naturalHeight) < 0.05)"
+    )
     # Everything in the card starts at one edge.
     left = "(s) => Math.round(document.querySelector(s).getBoundingClientRect().left)"
     assert len({page.evaluate(left, s) for s in (".forge-tabs", ".forge-side", ".forge-all")}) == 1
@@ -62,7 +72,9 @@ def test_a_card_with_sets(page, client, forge_on, forge):  # noqa: F811
     page.screenshot(path=SHOTS / "forge-sets-dark.png")
     page.emulate_media(color_scheme="light")
     # Only what failed, only some, only one.
-    count = lambda n: page.wait_for_function(f"() => document.querySelectorAll('.forge-side section.extra').length === {n}")  # noqa: E731
+    count = lambda n: page.wait_for_function(
+        f"() => document.querySelectorAll('.forge-side section.extra').length === {n}"
+    )  # noqa: E731
     card.get_by_role("button", name="Only the one that failed").click()
     count(5)
     tabs.get_by_label("Make Fails too").uncheck()
@@ -92,9 +104,22 @@ def test_a_card_with_sets(page, client, forge_on, forge):  # noqa: F811
 
 
 def test_the_model_makes_sets(page, client, forge_on, forge):  # noqa: F811
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
+    )
     fresh(page)
-    say(page, "call plugin_forge__generate_image " + json.dumps({"id": "cars", "title": "Cars", "positive": PROMPT, "sets": [{}, {"replace": {"blue racing car": "red bike"}}, {"title": "Wide", "size": "16:9"}]}))
+    say(
+        page,
+        "call plugin_forge__generate_image "
+        + json.dumps(
+            {
+                "id": "cars",
+                "title": "Cars",
+                "positive": PROMPT,
+                "sets": [{}, {"replace": {"blue racing car": "red bike"}}, {"title": "Wide", "size": "16:9"}],
+            }
+        ),
+    )
     ask = page.get_by_role("region", name="Allow generate_image?")
     expect(ask).to_contain_text("Make 3 images “Cars”?")
     page.wait_for_timeout(300)
@@ -107,7 +132,9 @@ def test_the_model_makes_sets(page, client, forge_on, forge):  # noqa: F811
 
 
 def test_taking_out_and_saying_what_should_be_different(page, client, forge_on, forge, fake):  # noqa: F811
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
+    )
     fresh(page)
     say(page, BLOCK)
     card = page.get_by_role("region", name="Various vehicles", exact=True)
@@ -149,7 +176,9 @@ def test_taking_out_and_saying_what_should_be_different(page, client, forge_on, 
     expect(tab("Yellow bike")).to_have_attribute("aria-pressed", "true", timeout=9000)
     expect(boxes).to_have_count(4)
     expect(boxes.last).to_have_accessible_name("Make Yellow bike too")
-    expect(card.get_by_role("region", name="Various vehicles, Yellow bike").locator(".forge-text").first).to_have_text("a yellow bike in the rain")
+    expect(card.get_by_role("region", name="Various vehicles, Yellow bike").locator(".forge-text").first).to_have_text(
+        "a yellow bike in the rain"
+    )
     sent = str(fake.app.state.requests[-1]["messages"])
     assert "a red bike in the rain" in sent and "moonlight" in sent and "Selected: 2" in sent and "Fails" not in sent
     assert page.locator("article.message").count() == messages  # Nothing of it stands in the chat.
@@ -190,10 +219,12 @@ def test_taking_out_and_saying_what_should_be_different(page, client, forge_on, 
 
 
 def test_two_pictures_side_by_side(page, client, forge_on, forge):  # noqa: F811
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
+    )
     forge.app.state.varied = True
     fresh(page)
-    say(page, BLOCK.replace("<set>{\"title\": \"Fails\", \"add\": \"refuse\"}</set>\n", ""))
+    say(page, BLOCK.replace('<set>{"title": "Fails", "add": "refuse"}</set>\n', ""))
     card = page.get_by_role("region", name="Various vehicles", exact=True)
     card.get_by_role("button", name="Generate all 3").click()
     images = card.locator(".forge-side img[alt^=Made]")
@@ -217,7 +248,10 @@ def test_two_pictures_side_by_side(page, client, forge_on, forge):  # noqa: F811
     for _ in range(4):
         page.mouse.wheel(0, -300)
     page.wait_for_timeout(200)
-    inside = lambda: [(round((b["x"] - h["x"]) / b["width"], 2), round((b["y"] - h["y"]) / b["height"], 2), round(b["width"])) for b, h in zip(boxes(), [halves.nth(i).bounding_box() for i in (0, 1)])]  # noqa: E731
+    inside = lambda: [
+        (round((b["x"] - h["x"]) / b["width"], 2), round((b["y"] - h["y"]) / b["height"], 2), round(b["width"]))
+        for b, h in zip(boxes(), [halves.nth(i).bounding_box() for i in (0, 1)])
+    ]  # noqa: E731
     one, two = inside()
     assert one[2] > left["width"] * 1.5 and all(abs(a - b) <= 0.02 for a, b in zip(one[:2], two[:2])), (one, two)
     under = (right["x"] + right["width"] / 4 - boxes()[1]["x"]) / boxes()[1]["width"]
@@ -245,13 +279,17 @@ def test_two_pictures_side_by_side(page, client, forge_on, forge):  # noqa: F811
 
 
 def test_going_on_from_one_and_finishing_it(page, client, forge_on, forge):  # noqa: F811
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
+    )
     forge.app.state.requests.clear()
     forge.app.state.varied = True
     fresh(page)
-    say(page, BLOCK.replace("<set>{\"title\": \"Fails\", \"add\": \"refuse\"}</set>\n", ""))
+    say(page, BLOCK.replace('<set>{"title": "Fails", "add": "refuse"}</set>\n', ""))
     card = page.get_by_role("region", name="Various vehicles", exact=True)
-    card.get_by_role("group", name="Sets of Various vehicles").get_by_role("button", name="Red bike", exact=True).click()
+    card.get_by_role("group", name="Sets of Various vehicles").get_by_role(
+        "button", name="Red bike", exact=True
+    ).click()
     one = card.get_by_role("region", name="Various vehicles, Red bike")
     one.get_by_label("Hires for").select_option("off")
     one.get_by_label("Batches for").fill("3")
@@ -269,7 +307,12 @@ def test_going_on_from_one_and_finishing_it(page, client, forge_on, forge):  # n
     second.get_by_role("button", name="Finish this one: picture 2").click()
     expect(images).to_have_count(4, timeout=9000)
     finer = forge.app.state.requests[-1]
-    assert finer["enable_hr"] and "enable_hr" not in draft and finer["seed"] == draft["seed"] + 1 and finer["prompt"] == draft["prompt"]
+    assert (
+        finer["enable_hr"]
+        and "enable_hr" not in draft
+        and finer["seed"] == draft["seed"] + 1
+        and finer["prompt"] == draft["prompt"]
+    )
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "forge-finished.png")
     expect(card.get_by_role("button", name="Finish this one")).to_have_count(3)  # Not at the finished one.
@@ -281,7 +324,9 @@ def test_going_on_from_one_and_finishing_it(page, client, forge_on, forge):  # n
     large.get_by_role("button", name="Go on from this one").click()
     expect(large).to_have_count(0)
     new = page.locator(".forge-prompt").last
-    expect(new.get_by_label("Size for Various vehicles, Red bike", exact=True)).to_have_value("")  # It is that of the preset.
+    expect(new.get_by_label("Size for Various vehicles, Red bike", exact=True)).to_have_value(
+        ""
+    )  # It is that of the preset.
     expect(new.get_by_label("Seed for")).to_have_value(str(draft["seed"] + 2))
     expect(new.locator(".forge-text")).to_contain_text("a red bike parked on a wet harbour quay")
     page.wait_for_timeout(500)
@@ -294,10 +339,18 @@ def test_going_on_from_one_and_finishing_it(page, client, forge_on, forge):  # n
 
 
 def test_saved_sets_and_every_combination(page, client, forge_on, forge):  # noqa: F811
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
+    )
     forge.app.state.requests.clear()
     fresh(page)
-    say(page, BLOCK.replace("<set>{\"title\": \"Fails\", \"add\": \"refuse\"}</set>", '<set>{"title": "Green truck", "replace": {"blue racing car": "green truck"}}</set>\n<set>{"title": "Snow", "add": "deep snow"}</set>'))
+    say(
+        page,
+        BLOCK.replace(
+            '<set>{"title": "Fails", "add": "refuse"}</set>',
+            '<set>{"title": "Green truck", "replace": {"blue racing car": "green truck"}}</set>\n<set>{"title": "Snow", "add": "deep snow"}</set>',
+        ),
+    )
     card = page.get_by_role("region", name="Various vehicles", exact=True)
     tabs = card.get_by_role("group", name="Sets of Various vehicles")
     more, item = tabs.get_by_role("button", name="More for sets"), lambda name: page.get_by_role("menuitem", name=name)
@@ -307,7 +360,10 @@ def test_saved_sets_and_every_combination(page, client, forge_on, forge):  # noq
     page.screenshot(path=SHOTS / "forge-sets-more.png")
     item("Combine sets").click()
     panel = card.get_by_role("group", name="Combine sets")
-    first, second = panel.get_by_role("group", name="Each of", exact=True), panel.get_by_role("group", name="with each of")
+    first, second = (
+        panel.get_by_role("group", name="Each of", exact=True),
+        panel.get_by_role("group", name="with each of"),
+    )
     expect(first.get_by_role("button", pressed=True)).to_have_text(["Red bike", "Green truck"])
     expect(second.get_by_role("button", pressed=True)).to_have_text(["At night", "Snow"])
     page.wait_for_timeout(300)
@@ -325,7 +381,15 @@ def test_saved_sets_and_every_combination(page, client, forge_on, forge):  # noq
     card.get_by_role("button", name="Generate 5 of 9").click()
     expect(card.locator(".forge-side img[alt^=Made]")).to_have_count(5, timeout=9000)
     prompts = [r["prompt"] for r in forge.app.state.requests]
-    assert sorted(("red bike" in p, "green truck" in p, "night" in p, "deep snow" in p) for p in prompts) == sorted([(False,) * 4, (True, False, True, False), (True, False, False, True), (False, True, True, False), (False, True, False, True)])
+    assert sorted(("red bike" in p, "green truck" in p, "night" in p, "deep snow" in p) for p in prompts) == sorted(
+        [
+            (False,) * 4,
+            (True, False, True, False),
+            (True, False, False, True),
+            (False, True, True, False),
+            (False, True, False, True),
+        ]
+    )
     # Some are saved, and used with another prompt, which gets sets by hand.
     for name in ("As it is", "Red bike + At night", "Red bike + Snow", "Green truck + At night", "Green truck + Snow"):
         tabs.get_by_label(f"Make {name} too", exact=True).uncheck()
@@ -337,8 +401,13 @@ def test_saved_sets_and_every_combination(page, client, forge_on, forge):  # noq
     page.screenshot(path=SHOTS / "forge-sets-keep.png")
     page.keyboard.press("Enter")
     expect(card.get_by_label("Name of these sets")).to_have_count(0)
-    [kept] = client.call("GET", "/api/plugins")["plugins"][[p["id"] for p in client.call("GET", "/api/plugins")["plugins"]].index("forge")]["values"]["saved_sets"]
-    assert kept["name"] == "Weathers" and [json.loads(line)["title"] for line in kept["sets"].splitlines()] == ["At night", "Snow"]
+    [kept] = client.call("GET", "/api/plugins")["plugins"][
+        [p["id"] for p in client.call("GET", "/api/plugins")["plugins"]].index("forge")
+    ]["values"]["saved_sets"]
+    assert kept["name"] == "Weathers" and [json.loads(line)["title"] for line in kept["sets"].splitlines()] == [
+        "At night",
+        "Snow",
+    ]
     say(page, "another\n```forgeui\n<title>Fox</title>\n<positive>\na red fox, early morning\n</positive>\n```")
     fox = page.get_by_role("region", name="Fox", exact=True)
     fox.get_by_label("Hires for Fox").select_option("off")
@@ -359,9 +428,11 @@ def test_saved_sets_and_every_combination(page, client, forge_on, forge):  # noq
 
 
 def test_all_blocks_are_folded_from_the_palette(page, client, forge_on, forge):  # noqa: F811
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
+    )
     fresh(page)
-    say(page, BLOCK.replace("<set>{\"title\": \"Fails\", \"add\": \"refuse\"}</set>\n", ""))
+    say(page, BLOCK.replace('<set>{"title": "Fails", "add": "refuse"}</set>\n', ""))
     sets = page.get_by_role("region", name="Various vehicles", exact=True)
     sets.get_by_role("button", name="Generate all 3").click()
     expect(sets.locator("img[alt^=Made]")).to_have_count(3, timeout=9000)
@@ -420,10 +491,17 @@ KLEIN = {"id": "k", "name": "Klein 4B", "kind": "Flux.2 Klein", "width": 1024, "
 
 
 def test_edits_with_sets(page, client, forge_on, forge):  # noqa: F811
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": [*PRESETS, KLEIN]}})
+    client.call(
+        "PATCH",
+        "/api/plugins/forge",
+        {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": [*PRESETS, KLEIN]}},
+    )
     fresh(page)
     for name in ("Fox", "Owl"):
-        say(page, f"one\n```forgeui\n<id>{name.lower()}</id>\n<title>{name}</title>\n<positive>\na {name.lower()} in snow\n</positive>\n```")
+        say(
+            page,
+            f"one\n```forgeui\n<id>{name.lower()}</id>\n<title>{name}</title>\n<positive>\na {name.lower()} in snow\n</positive>\n```",
+        )
         one = page.get_by_role("region", name=name, exact=True)
         one.get_by_role("button", name="Generate", exact=True).click()
         expect(one.locator("img[alt^=Made]")).to_have_count(1, timeout=9000)
@@ -447,12 +525,18 @@ Change the fur to deep red. Keep everything else as it is.
     card.scroll_into_view_if_needed()
     page.screenshot(path=SHOTS / "forge-edit-sets.png")
     tabs.get_by_role("button", name="Green", exact=True).click()
-    expect(card.get_by_label("Instruction for Coat, Green")).to_have_value("Change the fur to dark green. Keep everything else as it is.")
+    expect(card.get_by_label("Instruction for Coat, Green")).to_have_value(
+        "Change the fur to dark green. Keep everything else as it is."
+    )
     card.get_by_role("button", name="Edit all 3").click()
     side = card.locator(".forge-side")
     expect(side.locator("img[alt^=Made]")).to_have_count(3, timeout=9000)
     sent = forge.app.state.requests
-    assert len(sent) == 3 and len({r["seed"] for r in sent}) == 1 and sorted("dark green" in r["prompt"] for r in sent) == [False, False, True]
+    assert (
+        len(sent) == 3
+        and len({r["seed"] for r in sent}) == 1
+        and sorted("dark green" in r["prompt"] for r in sent) == [False, False, True]
+    )
     assert [(r["width"], r["height"]) for r in sent if "dark green" in r["prompt"]] == [(1024, 1024)]
     page.wait_for_timeout(400)
     side.scroll_into_view_if_needed()
@@ -475,14 +559,26 @@ Change the fur to deep red. Keep everything else as it is.
 
 
 def test_one_edit_becomes_several(page, client, forge_on, forge):  # noqa: F811
-    kept = {"id": "s1", "name": "Colours", "for": "Edits", "sets": '{"title": "Blue", "instruction": "Make the fur blue."}\n{"title": "Pink", "instruction": "Make the fur pink."}'}
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": [*PRESETS, KLEIN], "saved_sets": [kept]}})
+    kept = {
+        "id": "s1",
+        "name": "Colours",
+        "for": "Edits",
+        "sets": '{"title": "Blue", "instruction": "Make the fur blue."}\n{"title": "Pink", "instruction": "Make the fur pink."}',
+    }
+    client.call(
+        "PATCH",
+        "/api/plugins/forge",
+        {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": [*PRESETS, KLEIN], "saved_sets": [kept]}},
+    )
     fresh(page)
     say(page, "one\n```forgeui\n<id>fox</id>\n<title>Fox</title>\n<positive>\na fox in snow\n</positive>\n```")
     page.get_by_role("region", name="Fox", exact=True).get_by_role("button", name="Generate", exact=True).click()
     expect(page.locator("img[alt^=Made]")).to_have_count(1, timeout=9000)
     forge.app.state.requests.clear()
-    say(page, "now\n```forgeedit\n<title>Coat</title>\n<picture>#forge:fox-1.1</picture>\n<edit>\nPut snow on it.\n</edit>\n```")
+    say(
+        page,
+        "now\n```forgeedit\n<title>Coat</title>\n<picture>#forge:fox-1.1</picture>\n<edit>\nPut snow on it.\n</edit>\n```",
+    )
     card = page.get_by_role("region", name="Coat", exact=True)
     card.get_by_label("Seed for Coat").fill("77")
     card.get_by_role("button", name="Several edits of this picture").click()
@@ -495,17 +591,36 @@ def test_one_edit_becomes_several(page, client, forge_on, forge):  # noqa: F811
     page.screenshot(path=SHOTS / "forge-edit-grown.png")
     card.get_by_role("button", name="Edit all 3").click()
     expect(card.locator(".forge-side img[alt^=Made]")).to_have_count(3, timeout=9000)
-    assert sorted(r["prompt"].splitlines()[0] for r in forge.app.state.requests) == ["Make the fur blue.", "Make the fur pink.", "Put snow on it."] and {r["seed"] for r in forge.app.state.requests} == {77}
+    assert sorted(r["prompt"].splitlines()[0] for r in forge.app.state.requests) == [
+        "Make the fur blue.",
+        "Make the fur pink.",
+        "Put snow on it.",
+    ] and {r["seed"] for r in forge.app.state.requests} == {77}
 
 
 def test_the_model_edits_with_sets(page, client, forge_on, forge):  # noqa: F811
-    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": [*PRESETS, KLEIN]}})
+    client.call(
+        "PATCH",
+        "/api/plugins/forge",
+        {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": [*PRESETS, KLEIN]}},
+    )
     fresh(page)
     say(page, "one\n```forgeui\n<id>fox</id>\n<title>Fox</title>\n<positive>\na fox in snow\n</positive>\n```")
     fox = page.get_by_role("region", name="Fox", exact=True)
     fox.get_by_role("button", name="Generate", exact=True).click()
     expect(fox.locator("img[alt^=Made]")).to_have_count(1, timeout=9000)
-    say(page, "call plugin_forge__edit_image " + json.dumps({"title": "Coat", "pictures": ["latest"], "instruction": "Change the fur to deep red.", "sets": [{"title": "Red"}, {"replace": {"deep red": "dark green"}}]}))
+    say(
+        page,
+        "call plugin_forge__edit_image "
+        + json.dumps(
+            {
+                "title": "Coat",
+                "pictures": ["latest"],
+                "instruction": "Change the fur to deep red.",
+                "sets": [{"title": "Red"}, {"replace": {"deep red": "dark green"}}],
+            }
+        ),
+    )
     ask = page.get_by_role("region", name="Allow edit_image?")
     expect(ask).to_contain_text("Make 2 edited pictures “Coat”?")
     page.wait_for_timeout(300)

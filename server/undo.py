@@ -47,24 +47,32 @@ def difference(source: bytes, target: bytes) -> bytes:
     end = 0
     while end < min(len(a), len(b)) - start and a[-1 - end] == b[-1 - end]:
         end += 1
-    mid_a, mid_b = a[start:len(a) - end], b[start:len(b) - end]
+    mid_a, mid_b = a[start : len(a) - end], b[start : len(b) - end]
     if len(mid_a) + len(mid_b) > FINE:
         spots = [(0, len(mid_a), 0, len(mid_b))]
     else:
-        spots = [(i, j, k, m) for tag, i, j, k, m in difflib.SequenceMatcher(None, mid_a, mid_b, autojunk=False).get_opcodes() if tag != "equal"]
-    head = json.dumps([[start + i, start + j, sum(map(len, mid_b[k:m])) + max(0, m - k - 1), m - k] for i, j, k, m in spots]).encode()
-    return zlib.compress(struct.pack("<I", len(head)) + head + b"".join(b"\n".join(mid_b[k:m]) for _, _, k, m in spots), 9)
+        spots = [
+            (i, j, k, m)
+            for tag, i, j, k, m in difflib.SequenceMatcher(None, mid_a, mid_b, autojunk=False).get_opcodes()
+            if tag != "equal"
+        ]
+    head = json.dumps(
+        [[start + i, start + j, sum(map(len, mid_b[k:m])) + max(0, m - k - 1), m - k] for i, j, k, m in spots]
+    ).encode()
+    return zlib.compress(
+        struct.pack("<I", len(head)) + head + b"".join(b"\n".join(mid_b[k:m]) for _, _, k, m in spots), 9
+    )
 
 
 def patched(source: bytes, change: bytes) -> bytes:
     raw = zlib.decompress(change)
     size = struct.unpack("<I", raw[:4])[0]
-    spots, at = json.loads(raw[4:4 + size]), 4 + size
+    spots, at = json.loads(raw[4 : 4 + size]), 4 + size
     a, out, cursor = _lines(source), [], 0
     for i, j, length, count in spots:
         out += a[cursor:i]
         if count:
-            out += _lines(raw[at:at + length])
+            out += _lines(raw[at : at + length])
         at += length
         cursor = j
     return b"\n".join(out + a[cursor:])
@@ -84,7 +92,10 @@ class Done:
 def prepare(changes: list[Done], mark) -> list[tuple]:
     """Blocking. The rows, without where they belong. Apart from `keep`, because comparing must not hold up the database."""
     backs = [None if d.before is None else difference(d.after or b"", d.before) for d in changes]
-    return [(d.path, d.shown, d.came_from, mark(d.before), mark(d.after), back, len(back or b"")) for d, back in zip(changes, backs)]
+    return [
+        (d.path, d.shown, d.came_from, mark(d.before), mark(d.after), back, len(back or b""))
+        for d, back in zip(changes, backs)
+    ]
 
 
 def keep(c: Conn, chat_id: str, message_id: str, call_id: str, prepared: list[tuple], limit: int) -> list[int]:
@@ -95,12 +106,16 @@ def keep(c: Conn, chat_id: str, message_id: str, call_id: str, prepared: list[tu
     for row in prepared:
         if row[-1] > min(MOST, limit):
             continue
-        rows.append(c.execute(
-            "INSERT INTO file_changes(chat_id, message_id, call_id, path, shown, came_from, before_mark, after_mark, change, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (chat_id, message_id, call_id, *row),
-        ).lastrowid)
+        rows.append(
+            c.execute(
+                "INSERT INTO file_changes(chat_id, message_id, call_id, path, shown, came_from, before_mark, after_mark, change, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (chat_id, message_id, call_id, *row),
+            ).lastrowid
+        )
     total = c.execute("SELECT coalesce(sum(size), 0) FROM file_changes").fetchone()[0]
-    while total > limit and (oldest := c.execute("SELECT seq, size FROM file_changes WHERE size > 0 ORDER BY seq LIMIT 1").fetchone()):
+    while total > limit and (
+        oldest := c.execute("SELECT seq, size FROM file_changes WHERE size > 0 ORDER BY seq LIMIT 1").fetchone()
+    ):
         c.execute("DELETE FROM file_changes WHERE seq = ?", (oldest["seq"],))
         total -= oldest["size"]
     return rows
@@ -112,7 +127,12 @@ def forget(c: Conn, rows: list[int]) -> None:
 
 def _agents(messages: list[dict[str, Any]]) -> dict[str, str]:
     """The chats of agents, and the message that started each."""
-    return {p["data"]["chat"]["id"]: m["id"] for m in messages for p in m["parts"] if p["type"] == "tool" and isinstance(p.get("data"), dict) and (p["data"].get("chat") or {}).get("agent")}
+    return {
+        p["data"]["chat"]["id"]: m["id"]
+        for m in messages
+        for p in m["parts"]
+        if p["type"] == "tool" and isinstance(p.get("data"), dict) and (p["data"].get("chat") or {}).get("agent")
+    }
 
 
 def shown(c: Conn, chat_id: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -120,8 +140,16 @@ def shown(c: Conn, chat_id: str, messages: list[dict[str, Any]]) -> list[dict[st
     agents = _agents(messages)
     marks = ", ".join("?" * (1 + len(agents)))
     return [
-        {"message_id": agents.get(r["chat_id"], r["message_id"]), "call_id": r["call_id"] if r["chat_id"] == chat_id else None, "path": r["shown"], "undone": bool(r["undone"])}
-        for r in c.execute(f"SELECT chat_id, message_id, call_id, shown, undone FROM file_changes WHERE chat_id IN ({marks}) ORDER BY seq", (chat_id, *agents))
+        {
+            "message_id": agents.get(r["chat_id"], r["message_id"]),
+            "call_id": r["call_id"] if r["chat_id"] == chat_id else None,
+            "path": r["shown"],
+            "undone": bool(r["undone"]),
+        }
+        for r in c.execute(
+            f"SELECT chat_id, message_id, call_id, shown, undone FROM file_changes WHERE chat_id IN ({marks}) ORDER BY seq",
+            (chat_id, *agents),
+        )
     ]
 
 
@@ -130,11 +158,26 @@ def chosen(c: Conn, message_id: str, call_id: str | None, below: bool, undone: b
     message = store.get_message(c, message_id)
     ids = {message_id}
     if below:
-        ids = {r["id"] for r in c.execute(
-            "WITH RECURSIVE down(id) AS (SELECT ? UNION ALL SELECT m.id FROM messages m JOIN down ON m.parent_id = down.id) SELECT id FROM down", (message_id,))}
-    agents = set(_agents([m for m in store.list_messages(c, message["chat_id"]) if m["id"] in ids])) if not call_id else set()
-    rows = c.execute(f"SELECT * FROM file_changes WHERE undone = ? ORDER BY seq {'ASC' if undone else 'DESC'}", (int(undone),)).fetchall()
-    return [dict(r) for r in rows if (r["message_id"] in ids or r["chat_id"] in agents) and (not call_id or r["call_id"] == call_id)]
+        ids = {
+            r["id"]
+            for r in c.execute(
+                "WITH RECURSIVE down(id) AS (SELECT ? UNION ALL SELECT m.id FROM messages m JOIN down ON m.parent_id = down.id) SELECT id FROM down",
+                (message_id,),
+            )
+        }
+    agents = (
+        set(_agents([m for m in store.list_messages(c, message["chat_id"]) if m["id"] in ids]))
+        if not call_id
+        else set()
+    )
+    rows = c.execute(
+        f"SELECT * FROM file_changes WHERE undone = ? ORDER BY seq {'ASC' if undone else 'DESC'}", (int(undone),)
+    ).fetchall()
+    return [
+        dict(r)
+        for r in rows
+        if (r["message_id"] in ids or r["chat_id"] in agents) and (not call_id or r["call_id"] == call_id)
+    ]
 
 
 class _Files:
@@ -213,7 +256,11 @@ def go(rows: list[dict[str, Any]], mark, look_only: bool) -> tuple[dict[str, Any
             expected, wanted = (r["after_mark"], r["before_mark"]) if back else (r["before_mark"], r["after_mark"])
             data = files.get(here)
             other = files.get(there) if there != here else None
-            why = next((left[p] for p in (here, there) if p in left), None) or files.wrong.get(here) or files.wrong.get(there)
+            why = (
+                next((left[p] for p in (here, there) if p in left), None)
+                or files.wrong.get(here)
+                or files.wrong.get(there)
+            )
             if not why and mark(data) != expected:
                 why = "it is not there any more" if data is None else "it has been changed again since"
             if not why and other is not None:
@@ -235,15 +282,33 @@ def go(rows: list[dict[str, Any]], mark, look_only: bool) -> tuple[dict[str, Any
             files.now[there] = new
             # The way back again takes the place of the one that was used.
             again = None if data is None else difference(new or b"", data)
-            after.append({"seq": r["seq"], "undone": int(back), "change": again if len(again or b"") <= MOST else None, "size": len(again or b"") if len(again or b"") <= MOST else 0, "lost": len(again or b"") > MOST})
+            after.append(
+                {
+                    "seq": r["seq"],
+                    "undone": int(back),
+                    "change": again if len(again or b"") <= MOST else None,
+                    "size": len(again or b"") if len(again or b"") <= MOST else 0,
+                    "lost": len(again or b"") > MOST,
+                }
+            )
         names = {r["path"]: r["shown"] for r in rows}
         changed = [p for p in files.now if files.now[p] != files.first[p]]
         if not look_only:
             write_all(files.first, files.now)
         what = lambda p: "deleted" if files.now[p] is None else "comes back" if files.first[p] is None else "changed"  # noqa: E731
         return {
-            "files": sorted(({"path": names.get(p) or Path(p).as_posix(), "what": what(p)} for p in changed), key=lambda f: f["path"].lower()),
-            "left": sorted(({"path": names.get(p) or left.get(f"shown {p}") or Path(p).as_posix(), "why": why} for p, why in left.items() if not p.startswith("shown ") and p in names), key=lambda f: f["path"].lower()),
+            "files": sorted(
+                ({"path": names.get(p) or Path(p).as_posix(), "what": what(p)} for p in changed),
+                key=lambda f: f["path"].lower(),
+            ),
+            "left": sorted(
+                (
+                    {"path": names.get(p) or left.get(f"shown {p}") or Path(p).as_posix(), "why": why}
+                    for p, why in left.items()
+                    if not p.startswith("shown ") and p in names
+                ),
+                key=lambda f: f["path"].lower(),
+            ),
         }, after
 
 
@@ -252,7 +317,10 @@ def settle(c: Conn, rows: list[dict[str, Any]]) -> None:
         if r["lost"]:
             c.execute("DELETE FROM file_changes WHERE seq = ?", (r["seq"],))
         else:
-            c.execute("UPDATE file_changes SET undone = ?, change = ?, size = ? WHERE seq = ?", (r["undone"], r["change"], r["size"], r["seq"]))
+            c.execute(
+                "UPDATE file_changes SET undone = ?, change = ?, size = ? WHERE seq = ?",
+                (r["undone"], r["change"], r["size"], r["seq"]),
+            )
 
 
 def forget_all(c: Conn) -> None:

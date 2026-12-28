@@ -17,13 +17,21 @@ from .marks import blocks
 SILENT = {"debugInfoBlock", "requestConfirmToolCall", "toolStatus"}
 SHOWN = 4000  # Characters of something we do not know.
 SAMPLING = {
-    "temperature": "temperature", "topPSampling": "top_p", "topKSampling": "top_k", "minPSampling": "min_p", "repeatPenalty": "repeat_penalty",
+    "temperature": "temperature",
+    "topPSampling": "top_p",
+    "topKSampling": "top_k",
+    "minPSampling": "min_p",
+    "repeatPenalty": "repeat_penalty",
 }
 
 
 def is_one(data: dict[str, Any]) -> bool:
     messages = data.get("messages")
-    return "format" not in data and isinstance(messages, list) and all(isinstance(m, dict) and isinstance(m.get("versions"), list) for m in messages)
+    return (
+        "format" not in data
+        and isinstance(messages, list)
+        and all(isinstance(m, dict) and isinstance(m.get("versions"), list) for m in messages)
+    )
 
 
 def _dict(value: Any) -> dict[str, Any]:
@@ -52,7 +60,10 @@ class _Reader:
         self.missing[f"part of a kind CalHarness does not know ({kind[:60]})"] += 1
         text = json.dumps(item, ensure_ascii=False, indent=1)
         fence = "`" * max(4, 1 + max((len(run) for run in re.findall("`+", text)), default=0))
-        return {"type": "text", "text": f"*From LM Studio: {kind[:60]}*\n\n{fence}json\n{text[:SHOWN]}{'…' if len(text) > SHOWN else ''}\n{fence}"}
+        return {
+            "type": "text",
+            "text": f"*From LM Studio: {kind[:60]}*\n\n{fence}json\n{text[:SHOWN]}{'…' if len(text) > SHOWN else ''}\n{fence}",
+        }
 
     def _plain(self, item: dict[str, Any]) -> dict[str, str]:
         if item.get("type") == "text":
@@ -64,7 +75,9 @@ class _Reader:
         return self._unknown(item)
 
     def question(self, version: dict[str, Any]) -> list[dict[str, Any]]:
-        content = _list(version.get("content")) or [c for s in _list(version.get("steps")) for c in _list(s.get("content"))]
+        content = _list(version.get("content")) or [
+            c for s in _list(version.get("steps")) for c in _list(s.get("content"))
+        ]
         return [self._plain(c) for c in content]
 
     def _result(self, content: Any) -> str:
@@ -115,20 +128,40 @@ class _Reader:
         for step in steps:
             self._outcome(step, calls)
         stats = _dict(info.get("stats"))
-        numbers = {"prompt_tokens": stats.get("promptTokensCount"), "completion_tokens": stats.get("predictedTokensCount"), "tokens_per_second": stats.get("tokensPerSecond")}
-        usage = {k: round(v, 1) if k == "tokens_per_second" else int(v) for k, v in numbers.items() if type(v) in (int, float) and 0 <= v < 1e12}
+        numbers = {
+            "prompt_tokens": stats.get("promptTokensCount"),
+            "completion_tokens": stats.get("predictedTokensCount"),
+            "tokens_per_second": stats.get("tokensPerSecond"),
+        }
+        usage = {
+            k: round(v, 1) if k == "tokens_per_second" else int(v)
+            for k, v in numbers.items()
+            if type(v) in (int, float) and 0 <= v < 1e12
+        }
         stopped = stats.get("stopReason") == "userStopped"
         return {
-            "parts": parts, "status": "stopped" if stopped else "done", "usage": usage or None,
-            "model": _str(info.get("identifier")) or _str(info.get("indexedModelIdentifier")) or _str(_dict(version.get("senderInfo")).get("senderName")) or None,
+            "parts": parts,
+            "status": "stopped" if stopped else "done",
+            "usage": usage or None,
+            "model": _str(info.get("identifier"))
+            or _str(info.get("indexedModelIdentifier"))
+            or _str(_dict(version.get("senderInfo")).get("senderName"))
+            or None,
         }
 
     @staticmethod
     def _call(item: dict[str, Any], round_: int, id: str) -> dict[str, Any]:
         args, name = _dict(item.get("parameters")), _str(item.get("name")) or "tool"
         return {
-            "type": "tool", "call_id": id, "name": re.sub(r"[^\w-]", "_", name)[:64], "tool": name[:100], "server": _str(item.get("pluginIdentifier"))[:100],
-            "args": args, "input": args, "step": round_, "status": "cancelled",
+            "type": "tool",
+            "call_id": id,
+            "name": re.sub(r"[^\w-]", "_", name)[:64],
+            "tool": name[:100],
+            "server": _str(item.get("pluginIdentifier"))[:100],
+            "args": args,
+            "input": args,
+            "step": round_,
+            "status": "cancelled",
         }
 
     @staticmethod
@@ -145,7 +178,9 @@ class _Reader:
                 call["result"] = status["error"]
             if type(status.get("timeMs")) in (int, float):
                 call["seconds"] = round(status["timeMs"] / 1000, 2)
-        if step.get("type") == "requestConfirmToolCall" and (call := calls.get(_dict(step.get("request")).get("callId"))):
+        if step.get("type") == "requestConfirmToolCall" and (
+            call := calls.get(_dict(step.get("request")).get("callId"))
+        ):
             answer = _dict(_dict(step.get("response")).get("result"))
             given = answer.get("toolArgsOverride")
             if answer.get("type") == "deny":
@@ -174,13 +209,25 @@ def convert(data: dict[str, Any], format: str, version: int) -> tuple[dict[str, 
     for number, message in enumerate(data["messages"]):
         versions = _list(message["versions"])
         selected = message.get("currentlySelected")
-        chosen, here = versions[selected] if type(selected) is int and 0 <= selected < len(versions) else versions[-1] if versions else None, []
+        chosen, here = (
+            versions[selected]
+            if type(selected) is int and 0 <= selected < len(versions)
+            else versions[-1]
+            if versions
+            else None,
+            [],
+        )
         for index, one in enumerate(versions):
             role = one.get("role")
             if role not in ("user", "assistant"):
                 reader.missing[f"message with the role “{_str(role)[:30]}”"] += 1
                 continue
-            row = {"id": f"{number}-{index}", "parent_id": above["id"] if above else None, "role": role, "created_at": made + number}
+            row = {
+                "id": f"{number}-{index}",
+                "parent_id": above["id"] if above else None,
+                "role": role,
+                "created_at": made + number,
+            }
             rows.append(row | ({"parts": reader.question(one)} if role == "user" else reader.reply(one, row["id"])))
             here.append((one, rows[-1]))
         if here:
@@ -192,7 +239,9 @@ def convert(data: dict[str, Any], format: str, version: int) -> tuple[dict[str, 
     title = " ".join((_str(data.get("name")) or first).split())
     chat = {
         "unnamed": not _str(data.get("name")).strip(),
-        "title": title if len(title) <= 80 else title[:79] + "…", "system_prompt": _str(data.get("systemPrompt")).strip() or None, "sampling": _sampling(data),
+        "title": title if len(title) <= 80 else title[:79] + "…",
+        "system_prompt": _str(data.get("systemPrompt")).strip() or None,
+        "sampling": _sampling(data),
     }
     missing = [f"{n} × {what}" if n > 1 else what for what, n in reader.missing.items()]
     return {"format": format, "version": version, "chat": chat, "messages": rows, "active": active}, missing

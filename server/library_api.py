@@ -33,11 +33,21 @@ async def _nobody() -> None:
 
 
 class LibraryApi:
-    def __init__(self, db: Database, config: Config, body_of: Body, tidy: Callable[..., Any], describer: describing.Describer):
+    def __init__(
+        self, db: Database, config: Config, body_of: Body, tidy: Callable[..., Any], describer: describing.Describer
+    ):
         self.describer = describer
         self.changed: Callable[[], Awaitable[None]] = _nobody  # Set by the app: chats may have this text in full.
-        self.in_use: Callable[[], Awaitable[set[str]]]  # The names of all pictures that something still needs. Set by the app.
-        self.db, self.folder, self.media_dir, self.body_of, self.tidy = db, config.library_dir, config.media_dir, body_of, tidy
+        self.in_use: Callable[
+            [], Awaitable[set[str]]
+        ]  # The names of all pictures that something still needs. Set by the app.
+        self.db, self.folder, self.media_dir, self.body_of, self.tidy = (
+            db,
+            config.library_dir,
+            config.media_dir,
+            body_of,
+            tidy,
+        )
 
     async def _on(self, request: Request, work: Callable[..., Any], *args: Any, **more: Any) -> Any:
         def there(c):
@@ -47,28 +57,59 @@ class LibraryApi:
         return await self.db.run(there)
 
     def _titles(self, c, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        titles = {r["id"]: r["title"] for r in c.execute("SELECT id, title FROM chats WHERE id IN (SELECT chat_id FROM library_items)")}
+        titles = {
+            r["id"]: r["title"]
+            for r in c.execute("SELECT id, title FROM chats WHERE id IN (SELECT chat_id FROM library_items)")
+        }
         # What is in "All workspaces" is seen without the password of the workspace it came from, so it does not say where that was.
-        shut = {r["id"] for r in c.execute("SELECT c.id FROM chats c JOIN workspaces w ON w.id = c.workspace_id WHERE w.password IS NOT NULL")}
-        return [{**i, "chat_id": None, "chat_title": None} if i["chat_id"] in shut and library.in_shared(i["path"]) else {**i, "chat_title": titles.get(i["chat_id"])} for i in items]
+        shut = {
+            r["id"]
+            for r in c.execute(
+                "SELECT c.id FROM chats c JOIN workspaces w ON w.id = c.workspace_id WHERE w.password IS NOT NULL"
+            )
+        }
+        return [
+            {**i, "chat_id": None, "chat_title": None}
+            if i["chat_id"] in shut and library.in_shared(i["path"])
+            else {**i, "chat_title": titles.get(i["chat_id"])}
+            for i in items
+        ]
 
     async def all(self, request: Request) -> Response:
         def read(c):
-            items = [{**i, "made": {"partial": True} if (i["made"] or {}).get("partial") else None} for i in library.listed(c)]  # The rest is on its own page.
+            items = [
+                {**i, "made": {"partial": True} if (i["made"] or {}).get("partial") else None}
+                for i in library.listed(c)
+            ]  # The rest is on its own page.
             folders = library.folders(c)
             if c.shared and library.ROOT not in folders:  # Also while it is empty, or nobody could put something there.
                 folders.insert(0, library.ROOT)
-            return {"items": self._titles(c, items), "folders": folders, "knowledge": knowledge.bases(c), "shared": bool(c.shared)}
+            return {
+                "items": self._titles(c, items),
+                "folders": folders,
+                "knowledge": knowledge.bases(c),
+                "shared": bool(c.shared),
+            }
 
         told = await self._on(request, read)
         smaller = await asyncio.to_thread(media.compressed, self.media_dir)
-        return JSONResponse({**told, "items": [{**i, "compressed": True} if i["url"] and i["url"].removeprefix("/api/media/") in smaller else i for i in told["items"]]})
+        return JSONResponse(
+            {
+                **told,
+                "items": [
+                    {**i, "compressed": True} if i["url"] and i["url"].removeprefix("/api/media/") in smaller else i
+                    for i in told["items"]
+                ],
+            }
+        )
 
     async def pictures(self, request: Request) -> Response:
         """Only the pictures, newest first, see gallery.py."""
         words, limit = gallery.asked(request.query_params)
         found = await self._on(request, lambda c: gallery.of_library(c, self._titles(c, library.listed(c)), words))
-        return JSONResponse(await asyncio.to_thread(gallery.page, self.media_dir, found, limit), headers={"Cache-Control": "no-store"})
+        return JSONResponse(
+            await asyncio.to_thread(gallery.page, self.media_dir, found, limit), headers={"Cache-Control": "no-store"}
+        )
 
     async def names(self, request: Request) -> Response:
         """What can be named in a message, with the id it is kept by."""
@@ -80,7 +121,12 @@ class LibraryApi:
             raise HTTPException(400, "q is required")
         items = await self._on(request, library.listed)
         found, more = await asyncio.to_thread(library.search, self.folder, items, words, most=200)
-        return JSONResponse({"found": [{"id": f["item"]["id"], "places": f["places"], "lines": f["lines"][:3]} for f in found], "more": more})
+        return JSONResponse(
+            {
+                "found": [{"id": f["item"]["id"], "places": f["places"], "lines": f["lines"][:3]} for f in found],
+                "more": more,
+            }
+        )
 
     async def _shown(self, request: Request, id: str, version: str = "") -> dict[str, Any]:
         def read(c):
@@ -91,12 +137,19 @@ class LibraryApi:
         wanted = version or item["version"]
         if wanted not in [v["id"] for v in item["history"]]:
             raise store.NotFound("There is no such version")
-        if item["url"] and media.is_smaller((media.find(self.media_dir, item["url"].removeprefix("/api/media/")) or (self.media_dir,))[0]):
+        if item["url"] and media.is_smaller(
+            (media.find(self.media_dir, item["url"].removeprefix("/api/media/")) or (self.media_dir,))[0]
+        ):
             item["compressed"] = True
-        return {**item, "text": await asyncio.to_thread(library.read, self.folder, wanted) if item["kind"] == "text" else None}
+        return {
+            **item,
+            "text": await asyncio.to_thread(library.read, self.folder, wanted) if item["kind"] == "text" else None,
+        }
 
     async def one(self, request: Request) -> Response:
-        return JSONResponse(await self._shown(request, request.path_params["id"], request.query_params.get("version", "")))
+        return JSONResponse(
+            await self._shown(request, request.path_params["id"], request.query_params.get("version", ""))
+        )
 
     async def download(self, request: Request) -> Response:
         item = await self._shown(request, request.path_params["id"], request.query_params.get("version", ""))
@@ -104,7 +157,11 @@ class LibraryApi:
         if item["kind"] == "image" and (found := media.find(self.media_dir, item["url"].removeprefix("/api/media/"))):
             name = media.saved_as(name, found[0])
         # Never shown as a page of this app, whatever is in it.
-        headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
+        headers = {
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        }
         if item["kind"] == "text":
             return Response(item["text"].encode(), media_type="application/octet-stream", headers=headers)
         if not (found := media.find(self.media_dir, item["url"].removeprefix("/api/media/"))):
@@ -117,7 +174,9 @@ class LibraryApi:
         name, folder = str(body.get("name") or ""), library.clean_path(body.get("folder") or "", empty=True)
         if "text" in body:
             path, about = f"{folder}/{name}", str(body.get("about") or "")
-            return JSONResponse(await self._on(request, library.add, self.folder, path, text=body["text"], about=about), status_code=201)
+            return JSONResponse(
+                await self._on(request, library.add, self.folder, path, text=body["text"], about=about), status_code=201
+            )
         part = await asyncio.to_thread(attachments.receive, self.media_dir, name, str(body.get("data") or ""))
         path = f"{folder}/{part['name']}"
         if part["type"] == "file":
@@ -158,7 +217,9 @@ class LibraryApi:
         ids = set(_names(body, "ids"))
 
         def work(c):
-            return usage.drop(c, [i["id"] for i in library.listed(c) if i["id"] in ids], body.get("unused") is True)  # One may be gone since the list was made.
+            return usage.drop(
+                c, [i["id"] for i in library.listed(c) if i["id"] in ids], body.get("unused") is True
+            )  # One may be gone since the list was made.
 
         versions, names, count = await self._on(request, work)
         await self.forget(versions, names)
@@ -176,8 +237,15 @@ class LibraryApi:
     def _told(c, used: dict[str, set[str]]) -> dict[str, Any]:
         """The chats of each item, with their titles. Those that this user cannot open now are only counted."""
         titles = usage.titles(c, users.Access(c, users.current()), set().union(*used.values()))
-        return {"uses": {i: seen for i, chats in used.items() if (seen := sorted(chats & titles.keys(), key=lambda id: titles[id].lower()))},
-                "hidden": {i: n for i, chats in used.items() if (n := len(chats - titles.keys()))}, "chats": titles}
+        return {
+            "uses": {
+                i: seen
+                for i, chats in used.items()
+                if (seen := sorted(chats & titles.keys(), key=lambda id: titles[id].lower()))
+            },
+            "hidden": {i: n for i, chats in used.items() if (n := len(chats - titles.keys()))},
+            "chats": titles,
+        }
 
     async def uses(self, request: Request) -> Response:
         who = users.current()  # The database is another thread.
@@ -207,7 +275,9 @@ class LibraryApi:
         return await self.db.run(work)
 
     async def _strays(self) -> list[dict[str, Any]]:
-        return await asyncio.to_thread(usage.strays, self.folder, self.media_dir, await self.db.run(usage.versions), await self.in_use())
+        return await asyncio.to_thread(
+            usage.strays, self.folder, self.media_dir, await self.db.run(usage.versions), await self.in_use()
+        )
 
     async def _alone(self) -> bool:
         """Whether there is only one user. A file that nothing knows has no owner, so with more of them nobody is shown what is in it."""
@@ -221,24 +291,43 @@ class LibraryApi:
             wanted, items = set(_names(body, "files", empty=True)), _names(body, "items", empty=True)
             if wanted and not admin:
                 raise HTTPException(403, "Only an administrator can delete these files")
-            here = [f for f in await self._strays() if f["name"] in wanted] if wanted else []  # Something may need one of them by now.
+            here = (
+                [f for f in await self._strays() if f["name"] in wanted] if wanted else []
+            )  # Something may need one of them by now.
             await self.forget([f["name"] for f in here if f["kind"] == "text"], set())
-            await asyncio.to_thread(media.remove, self.media_dir, {f["name"] for f in here if f["kind"] == "image"}, time.time() - usage.FRESH)
+            await asyncio.to_thread(
+                media.remove,
+                self.media_dir,
+                {f["name"] for f in here if f["kind"] == "image"},
+                time.time() - usage.FRESH,
+            )
             gone = {i["id"] for i in await self._missing(request)}
             versions, names, count = await self._on(request, usage.drop, [i for i in items if i in gone])
             await self.forget(versions, names)
             return JSONResponse({"removed": len(here) + count})
-        return JSONResponse({"strays": await self._strays() if admin else [], "missing": [{**i, "keep": ""} for i in await self._missing(request)], "view": admin and await self._alone(), "all": admin})
+        return JSONResponse(
+            {
+                "strays": await self._strays() if admin else [],
+                "missing": [{**i, "keep": ""} for i in await self._missing(request)],
+                "view": admin and await self._alone(),
+                "all": admin,
+            }
+        )
 
     async def _missing(self, request: Request) -> list[dict[str, Any]]:
-        return await asyncio.to_thread(usage.missing, self.folder, self.media_dir, await self._on(request, library.listed))
+        return await asyncio.to_thread(
+            usage.missing, self.folder, self.media_dir, await self._on(request, library.listed)
+        )
 
     async def stray(self, request: Request) -> Response:
         name = request.path_params["name"]
         if not await self._alone() or not (found := next((f for f in await self._strays() if f["name"] == name), None)):
             raise HTTPException(404, "Not found")
         if found["kind"] == "text":
-            return JSONResponse({"text": await asyncio.to_thread(usage.start_of, self.folder, name)}, headers={"Cache-Control": "no-store"})
+            return JSONResponse(
+                {"text": await asyncio.to_thread(usage.start_of, self.folder, name)},
+                headers={"Cache-Control": "no-store"},
+            )
         path, kind = media.find(self.media_dir, name)
         return FileResponse(path, media_type=kind, headers={"Cache-Control": "no-store"})
 
@@ -267,7 +356,13 @@ class LibraryApi:
         def work(c):
             to = str(body.get("to") or "")
             users.Access(c, who).need("workspace", to, users.OWN)
-            return library.transfer(c, to, item=str(body.get("id") or ""), folder=str(body.get("folder") or ""), number=body.get("clash") == "number")
+            return library.transfer(
+                c,
+                to,
+                item=str(body.get("id") or ""),
+                folder=str(body.get("folder") or ""),
+                number=body.get("clash") == "number",
+            )
 
         return JSONResponse({"moved": await self._on(request, work)})
 
@@ -302,21 +397,34 @@ class LibraryApi:
         """What a Knowledge Base is about, written by the model from the list of what is in it. Nothing is saved."""
         body = await self.body_of(request)
         try:
-            return JSONResponse({"about": await self.describer.of_folder(request.state.shelf, str(body.get("path") or ""))})
+            return JSONResponse(
+                {"about": await self.describer.of_folder(request.state.shelf, str(body.get("path") or ""))}
+            )
         except TimeoutError:
             raise HTTPException(504, "The model took too long.") from None
 
     async def mark(self, request: Request) -> Response:
         """Makes a folder a Knowledge Base, or an ordinary folder again."""
         body = await self.body_of(request)
-        await self._on(request, knowledge.mark, body.get("path"), body.get("on") is not False, body.get("about"), body.get("listed"))
+        await self._on(
+            request,
+            knowledge.mark,
+            body.get("path"),
+            body.get("on") is not False,
+            body.get("about"),
+            body.get("listed"),
+        )
         return JSONResponse({"ok": True})
 
     async def attach(self, request: Request) -> Response:
         """The item as a file for a message. It keeps its id, so that both are known to be the same."""
         item = await self._shown(request, request.path_params["id"])
         name = PurePosixPath(item["path"]).name
-        part = {"type": "file", "name": name, "text": item["text"]} if item["kind"] == "text" else {"type": "image", "name": name, "url": item["url"]}
+        part = (
+            {"type": "file", "name": name, "text": item["text"]}
+            if item["kind"] == "text"
+            else {"type": "image", "name": name, "url": item["url"]}
+        )
         return JSONResponse({**part, "id": item["id"]})
 
     def routes(self) -> list[Route]:

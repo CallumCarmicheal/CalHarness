@@ -39,7 +39,9 @@ def test_only_what_was_seen_is_changed(client, project):
     # Someone else changes it: the model is told what, and can go on with that.
     (project / "new.txt").write_bytes(b"zero\none\n2\n3\n")
     told = result(client, "write", path="new.txt", text="mine")
-    assert "Nothing was written" in told and "+zero" in told and (project / "new.txt").read_bytes() == b"zero\none\n2\n3\n"
+    assert (
+        "Nothing was written" in told and "+zero" in told and (project / "new.txt").read_bytes() == b"zero\none\n2\n3\n"
+    )
     assert "Changed" in result(client, "edit", path="new.txt", find="zero", replace="0")
     # A part of a file is enough to change that part, but not to replace all of it.
     result(client, "read", path="src/main.py", from_line=2, lines=1)
@@ -54,31 +56,67 @@ def test_another_branch_has_not_seen_it(client, project):
     policy(client, "edit")
     result(client, "read", path="notes.txt")
     first = path_of(client.state(client.chat))[0]
-    client.call("PATCH", f"/api/messages/{first['id']}", {"texts": {"0": call("files__edit", path="notes.txt", find="a ", replace="the ")}, "regenerate": True})
+    client.call(
+        "PATCH",
+        f"/api/messages/{first['id']}",
+        {"texts": {"0": call("files__edit", path="notes.txt", find="a ", replace="the ")}, "regenerate": True},
+    )
     client.wait(client.chat)
-    assert "have not read" in last(client)["parts"][0]["result"] and (project / "notes.txt").read_bytes() == b"a treasure\n"
+    assert (
+        "have not read" in last(client)["parts"][0]["result"]
+        and (project / "notes.txt").read_bytes() == b"a treasure\n"
+    )
 
 
 def test_a_patch_is_whole_or_nothing(client, project):
     policy(client, "patch")
     result(client, "read", path="notes.txt")
     result(client, "read", path="src/main.py")
-    both = ["*** Update File: Project/notes.txt", "-a treasure", "+a map", "*** Update File: Project/src/main.py", " def hello():", "-    return 'no'", "+    return 'x'"]
+    both = [
+        "*** Update File: Project/notes.txt",
+        "-a treasure",
+        "+a map",
+        "*** Update File: Project/src/main.py",
+        " def hello():",
+        "-    return 'no'",
+        "+    return 'x'",
+    ]
     told = result(client, "patch", patch=patch_text(*both))
-    assert "does not fit" in told and "Nothing was changed" in told and (project / "notes.txt").read_bytes() == b"a treasure\n"
+    assert (
+        "does not fit" in told
+        and "Nothing was changed" in told
+        and (project / "notes.txt").read_bytes() == b"a treasure\n"
+    )
     both[5] = "-    return 'hi'"
     told = result(client, "patch", patch=patch_text(*both, "*** Add File: Project/deep/new.txt", "+hello"))
     part = last(client)["parts"][0]
-    assert "Created Project/deep/new.txt" in told and part["data"]["path"] == "3 files" and "=== Project/notes.txt" in part["data"]["diff"]
-    assert (project / "src/main.py").read_bytes() == b"def hello():\r\n    return 'x'\r\n" and (project / "deep/new.txt").read_bytes() == b"hello\n"
+    assert (
+        "Created Project/deep/new.txt" in told
+        and part["data"]["path"] == "3 files"
+        and "=== Project/notes.txt" in part["data"]["diff"]
+    )
+    assert (project / "src/main.py").read_bytes() == b"def hello():\r\n    return 'x'\r\n" and (
+        project / "deep/new.txt"
+    ).read_bytes() == b"hello\n"
     # To delete is always asked about, and so is a file that matters.
     part = ask_of(client, "patch", patch=patch_text("*** Delete File: Project/notes.txt"))
     assert part["ask"]["text"] == "Delete Project/notes.txt?" and part["ask"]["always"] is False
     end(client, part)
     assert not (project / "notes.txt").exists()
     # Moved, and known under its new name.
-    assert "Moved Project/src/main.py to Project/src/start.py" in result(client, "patch", patch=patch_text("*** Update File: Project/src/main.py", "*** Move to: Project/src/start.py", "-    return 'x'", "+    return 'y'"))
-    assert not (project / "src/main.py").exists() and "Changed" in result(client, "patch", patch=patch_text("*** Update File: Project/src/start.py", "-    return 'y'", "+    return 'z'"))
+    assert "Moved Project/src/main.py to Project/src/start.py" in result(
+        client,
+        "patch",
+        patch=patch_text(
+            "*** Update File: Project/src/main.py",
+            "*** Move to: Project/src/start.py",
+            "-    return 'x'",
+            "+    return 'y'",
+        ),
+    )
+    assert not (project / "src/main.py").exists() and "Changed" in result(
+        client, "patch", patch=patch_text("*** Update File: Project/src/start.py", "-    return 'y'", "+    return 'z'")
+    )
     assert "Error" in result(client, "patch", patch=patch_text("*** Add File: ../out.txt", "+x"))
 
 
@@ -99,15 +137,33 @@ def test_back_and_again(client, project):
     was = (project / "src/main.py").read_bytes()
     result(client, "edit", path="src/main.py", find="'hi'", replace="'ho'")
     one = last(client)
-    result(client, "patch", patch=patch_text("*** Update File: Project/src/main.py", "-    return 'ho'", "+    return 'hey'", "*** Add File: Project/more.txt", "+x"))
+    result(
+        client,
+        "patch",
+        patch=patch_text(
+            "*** Update File: Project/src/main.py",
+            "-    return 'ho'",
+            "+    return 'hey'",
+            "*** Add File: Project/more.txt",
+            "+x",
+        ),
+    )
     two, now = last(client), (project / "src/main.py").read_bytes()
-    assert [c["path"] for c in client.state(client.chat)["changes"]] == ["Project/src/main.py", "Project/src/main.py", "Project/more.txt"]
+    assert [c["path"] for c in client.state(client.chat)["changes"]] == [
+        "Project/src/main.py",
+        "Project/src/main.py",
+        "Project/more.txt",
+    ]
     # The first change alone cannot go: the second came after it.
     told = client.call("POST", f"/api/messages/{one['id']}/files", {})
     assert told == {"files": [], "left": [{"path": "Project/src/main.py", "why": "it has been changed again since"}]}
     # To look changes nothing.
     told = client.call("POST", f"/api/messages/{one['id']}/files", {"below": True, "look": True})
-    assert told["files"] == [{"path": "Project/more.txt", "what": "deleted"}, {"path": "Project/src/main.py", "what": "changed"}] and (project / "more.txt").exists()
+    assert (
+        told["files"]
+        == [{"path": "Project/more.txt", "what": "deleted"}, {"path": "Project/src/main.py", "what": "changed"}]
+        and (project / "more.txt").exists()
+    )
     client.call("POST", f"/api/messages/{one['id']}/files", {"below": True})
     assert (project / "src/main.py").read_bytes() == was and not (project / "more.txt").exists()
     assert all(c["undone"] for c in client.state(client.chat)["changes"])
@@ -118,7 +174,11 @@ def test_back_and_again(client, project):
     # What someone else changed since is left alone, the rest goes back.
     (project / "more.txt").write_text("precious")
     told = client.call("POST", f"/api/messages/{two['id']}/files", {"call_id": two["parts"][0]["call_id"]})
-    assert [f["path"] for f in told["left"]] == ["Project/more.txt"] and (project / "more.txt").read_text() == "precious" and b"'ho'" in (project / "src/main.py").read_bytes()
+    assert (
+        [f["path"] for f in told["left"]] == ["Project/more.txt"]
+        and (project / "more.txt").read_text() == "precious"
+        and b"'ho'" in (project / "src/main.py").read_bytes()
+    )
     # They go with the chat, or all at once.
     assert rows(client) == 3
     client.call("DELETE", f"/api/chats/{client.chat}")
@@ -129,11 +189,30 @@ def test_a_move_and_a_deletion_go_back(client, project):
     undo_on(client)
     result(client, "read", path="notes.txt")
     result(client, "read", path="src/main.py")
-    end(client, ask_of(client, "patch", patch=patch_text("*** Delete File: Project/notes.txt", "*** Update File: Project/src/main.py", "*** Move to: Project/m.py", "-    return 'hi'", "+    return 1")))
+    end(
+        client,
+        ask_of(
+            client,
+            "patch",
+            patch=patch_text(
+                "*** Delete File: Project/notes.txt",
+                "*** Update File: Project/src/main.py",
+                "*** Move to: Project/m.py",
+                "-    return 'hi'",
+                "+    return 1",
+            ),
+        ),
+    )
     id, was = last(client)["id"], b"def hello():\r\n    return 'hi'\r\n"
-    assert not (project / "notes.txt").exists() and (project / "m.py").exists() and not (project / "src/main.py").exists()
+    assert (
+        not (project / "notes.txt").exists() and (project / "m.py").exists() and not (project / "src/main.py").exists()
+    )
     client.call("POST", f"/api/messages/{id}/files", {})
-    assert (project / "notes.txt").read_bytes() == b"a treasure\n" and (project / "src/main.py").read_bytes() == was and not (project / "m.py").exists()
+    assert (
+        (project / "notes.txt").read_bytes() == b"a treasure\n"
+        and (project / "src/main.py").read_bytes() == was
+        and not (project / "m.py").exists()
+    )
     client.call("POST", f"/api/messages/{id}/files", {"again": True})
     assert not (project / "notes.txt").exists() and (project / "m.py").read_bytes() == was.replace(b"'hi'", b"1")
 
@@ -160,7 +239,12 @@ def test_what_the_project_says(client, project, requests):
     (project / "CLAUDE.md").write_text("Not this one.")
     client.send(client.chat, "hello")
     system = requests[-1]["messages"][0]["content"]
-    assert "## Project instructions" in system and "Use tabs." in system and "Not this one" not in system and "Project/AGENTS.md" in system
+    assert (
+        "## Project instructions" in system
+        and "Use tabs." in system
+        and "Not this one" not in system
+        and "Project/AGENTS.md" in system
+    )
     # A change in the middle of the chat changes nothing by itself.
     (project / "AGENTS.md").write_text("Use spaces.")
     client.send(client.chat, "again")
@@ -209,7 +293,9 @@ def test_a_chat_that_moves_follows_the_new_project(client, project, requests, tm
     (other / "CLAUDE.md").write_text("Use commas.")
     second = make(client, "workspaces/default/mounts", {"path": str(other), "access": "r"})
     client.send(client.chat, "hello")
-    client.call("PATCH", f"/api/chats/{client.chat}", {"workspace_id": "default", "mount_id": second, "folder_id": None})
+    client.call(
+        "PATCH", f"/api/chats/{client.chat}", {"workspace_id": "default", "mount_id": second, "folder_id": None}
+    )
     client.send(client.chat, "again")
     system = requests[-1]["messages"][0]["content"]
     assert "Use commas." in system and "Use tabs." not in system

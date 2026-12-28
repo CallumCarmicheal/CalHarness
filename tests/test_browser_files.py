@@ -18,7 +18,9 @@ def file(name: str, data: bytes, kind: str = "") -> dict:
 
 
 def test_attach_by_button_paste_and_drop(page, client, requests):
-    page.get_by_label("Files to attach").set_input_files([file("cat.png", PNG, "image/png"), file("notes.txt", b"some notes", "text/plain")])
+    page.get_by_label("Files to attach").set_input_files(
+        [file("cat.png", PNG, "image/png"), file("notes.txt", b"some notes", "text/plain")]
+    )
     waiting = page.locator(".composer .attachments li")
     expect(waiting).to_have_count(2)
     # A very large photo arrives smaller. A PNG stays as it is, as a generator can have hidden the prompt in its pixels.
@@ -33,13 +35,18 @@ def test_attach_by_button_paste_and_drop(page, client, requests):
         }
     }""")
     expect(waiting).to_have_count(4)
-    sizes = sorted(waiting.nth(n).locator("img").evaluate("e => e.decode().then(() => [e.naturalWidth, e.naturalHeight])") for n in (2, 3))
+    sizes = sorted(
+        waiting.nth(n).locator("img").evaluate("e => e.decode().then(() => [e.naturalWidth, e.naturalHeight])")
+        for n in (2, 3)
+    )
     assert sizes == [[2048, 1024], [3000, 1500]]
     page.screenshot(path=SHOTS / "attach-draft.png")
     with page.expect_request(lambda r: r.method == "DELETE" and "/api/attachments/" in r.url):
         waiting.nth(3).get_by_role("button", name="Remove").click()
     expect(waiting).to_have_count(3)
-    assert client.http.get(waiting.nth(2).locator("img").get_attribute("src")).status_code == 200  # The other one is the same image.
+    assert (
+        client.http.get(waiting.nth(2).locator("img").get_attribute("src")).status_code == 200
+    )  # The other one is the same image.
     page.reload()
     choose_model(page, "fake-good")
     expect(waiting).to_have_count(3)
@@ -89,7 +96,9 @@ def test_export_and_import(page, client):
     assert json.loads(path.read_text(encoding="utf-8"))["format"] == "calharness-chat"
     old = page.url
     page.get_by_label("Chat file to import").set_input_files(path)
-    page.get_by_role("dialog", name="Import a chat from CalHarness").get_by_role("button", name="Import", exact=True).click()
+    page.get_by_role("dialog", name="Import a chat from CalHarness").get_by_role(
+        "button", name="Import", exact=True
+    ).click()
     page.wait_for_function("old => location.href !== old", arg=old)
     expect(last(page)).to_contain_text("You said: hello export")
     page.get_by_label("Chat file to import").set_input_files([file("x.json", b"nope")])

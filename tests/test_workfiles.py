@@ -77,8 +77,11 @@ def test_the_tools_stay_the_same(client, project, requests):
     def start():
         client.send(client.chat, "x")
         return requests[-1].get("tools", []), requests[-1]["messages"][0]
+
     tools, system = start()
-    assert [t["function"]["name"] for t in tools] == [f"files__{n}" for n in ("edit", "list", "patch", "read", "run", "search", "write")] and "- Project (this chat belongs to it): " in system["content"]
+    assert [t["function"]["name"] for t in tools] == [
+        f"files__{n}" for n in ("edit", "list", "patch", "read", "run", "search", "write")
+    ] and "- Project (this chat belongs to it): " in system["content"]
     for letters in ("", "x", "rwx"):
         allow(client, letters)
         assert start() == (tools, system)
@@ -95,9 +98,20 @@ def test_a_mount_gives_its_chats_their_flags(client, project):
     assert access(client, other) == {client.mount: "r"}
     # Elsewhere a chat starts with nothing, and what was chosen before the first message counts.
     assert access(client, client.new_chat()) == {}
-    assert client.call("POST", "/api/chats", {"access": {client.mount: "r"}}, expect=201)["access"] == {client.mount: "r"}
-    assert client.call("POST", "/api/chats", {"mount_id": client.mount, "access": {client.mount: ""}}, expect=201)["access"] == {client.mount: ""}
-    for wrong, status in (({"nope": "r"}, 404), ({client.mount: "all"}, 400), ({client.mount: None}, 400), ("r", 400), ({"//server/x": "r"}, 400), ({str(project / "nope"): "r"}, 400)):
+    assert client.call("POST", "/api/chats", {"access": {client.mount: "r"}}, expect=201)["access"] == {
+        client.mount: "r"
+    }
+    assert client.call("POST", "/api/chats", {"mount_id": client.mount, "access": {client.mount: ""}}, expect=201)[
+        "access"
+    ] == {client.mount: ""}
+    for wrong, status in (
+        ({"nope": "r"}, 404),
+        ({client.mount: "all"}, 400),
+        ({client.mount: None}, 400),
+        ("r", 400),
+        ({"//server/x": "r"}, 400),
+        ({str(project / "nope"): "r"}, 400),
+    ):
         client.call("PATCH", f"/api/chats/{other}", {"access": wrong}, expect=status)
         client.call("POST", "/api/chats", {"access": wrong}, expect=status)
 
@@ -125,14 +139,21 @@ def test_moving_changes_what_a_chat_may(client, project):
 def test_a_chat_outside_asks(client, project):
     client.chat = client.new_chat()
     part = ask_of(client, "read", path="Project/notes.txt")
-    assert part["ask"]["text"] == "This chat may not read in Project yet." and [o["value"] for o in part["ask"]["controls"][0]["options"]] == ["once", "chat"] and not part["ask"]["always"]
+    assert (
+        part["ask"]["text"] == "This chat may not read in Project yet."
+        and [o["value"] for o in part["ask"]["controls"][0]["options"]] == ["once", "chat"]
+        and not part["ask"]["always"]
+    )
     assert "treasure" in end(client, part)["result"] and access(client) == {}  # Only this time.
     assert end(client, ask_of(client, "read", path="Project/notes.txt"), "deny")["status"] == "denied"
     end(client, ask_of(client, "read", path="Project/notes.txt"), access="chat")
     assert access(client) == {client.mount: "r"} and "treasure" in result(client, "read", path="Project/notes.txt")
     # Each flag is asked for by itself, together with what would change.
     part = ask_of(client, "write", path="Project/new.txt", text="made")
-    assert part["ask"]["text"] == "This chat may not write in Project yet. Create Project/new.txt?" and part["ask"]["kind"] == "change"
+    assert (
+        part["ask"]["text"] == "This chat may not write in Project yet. Create Project/new.txt?"
+        and part["ask"]["kind"] == "change"
+    )
     end(client, part, access="chat")
     assert (project / "new.txt").read_text() == "made" and access(client) == {client.mount: "rw"}
     # A tool that may always run asks for a folder all the same, and a judge is not asked.
@@ -160,7 +181,9 @@ def test_a_folder_that_is_no_mount(client, project):
     assert part["ask"]["keep"]["opens"] == here and "elsewhere" in end(client, part, access="chat")["result"]
     assert access(client) == {client.mount: "rw", here: "r"}
     # Now it is one of the folders that can be named, but only in this chat.
-    assert "elsewhere" in result(client, "read", path="Other/a.txt") and "Other/a.txt" in result(client, "search", text="elsewhere")
+    assert "elsewhere" in result(client, "read", path="Other/a.txt") and "Other/a.txt" in result(
+        client, "search", text="elsewhere"
+    )
     listed = result(client, "list")
     assert "Project/" in listed and "Other/" in listed
     part = ask_of(client, "write", path="Other/deep/new/b.txt", text="x")
@@ -184,7 +207,11 @@ def test_an_agent_cannot_open_more(client, project):
     allow(client, "")
     client.send(client.chat, call("chats__run_agent", task=call("files__read", path="Project/notes.txt")), wait=False)
     from .test_compaction import wait_for
-    child = wait_for(lambda: next((c["id"] for c in client.call("GET", "/api/chats") if c["parent_id"] == client.chat), None), "the agent")
+
+    child = wait_for(
+        lambda: next((c["id"] for c in client.call("GET", "/api/chats") if c["parent_id"] == client.chat), None),
+        "the agent",
+    )
     part = waiting(client, child)
     assert part["ask"]["controls"] == []
     answer(client, child, part, "once")
@@ -208,13 +235,25 @@ def test_nothing_outside(tmp_path, project):
         subprocess.run(["cmd", "/c", "mklink", "/J", str(links[0]), str(tmp_path)], check=True, capture_output=True)
     else:
         links[0].symlink_to(tmp_path)
-    for path in ("Project/../outside.txt", "../outside.txt", str(tmp_path / "outside.txt"), "Project/way/outside.txt", str(project / "way" / "outside.txt"), "//server/x", "\\\\server\\x", "a\0b", "/etc/passwd/../x"):
+    for path in (
+        "Project/../outside.txt",
+        "../outside.txt",
+        str(tmp_path / "outside.txt"),
+        "Project/way/outside.txt",
+        str(project / "way" / "outside.txt"),
+        "//server/x",
+        "\\\\server\\x",
+        "a\0b",
+        "/etc/passwd/../x",
+    ):
         with pytest.raises(ToolError):
             files.read_file(here, {"path": path}, 9000)
         with pytest.raises(ToolError):
             files.write_file(here, "write", {"path": path, "text": "x"}, None)
     assert (tmp_path / "outside.txt").read_text() == "not yours"
-    assert "not yours" not in files.search_files(here, {"text": "yours"}, 9000).text and "outside" not in files.list_files(here, {"levels": 5})
+    assert "not yours" not in files.search_files(
+        here, {"text": "yours"}, 9000
+    ).text and "outside" not in files.list_files(here, {"levels": 5})
     if WINDOWS:
         for path in ("notes.txt:hidden", "nul", "CON.txt", "notes.txt.", "src /x"):
             with pytest.raises(ToolError):
@@ -228,7 +267,11 @@ def test_a_change_is_shown_first(client, project):
     end(client, ask_of(client, "read", path="Project/.env"))
     client.send(client.chat, call("files__edit", path="Project/src/main.py", find="'hi'", replace="'ho'"), wait=False)
     part = waiting(client, client.chat)
-    assert part["ask"]["kind"] == "change" and "-    return 'hi'\n+    return 'ho'" in part["ask"]["diff"] and b"'hi'" in (project / "src/main.py").read_bytes()
+    assert (
+        part["ask"]["kind"] == "change"
+        and "-    return 'hi'\n+    return 'ho'" in part["ask"]["diff"]
+        and b"'hi'" in (project / "src/main.py").read_bytes()
+    )
     answer(client, client.chat, part, "always")
     client.wait(client.chat)
     assert (project / "src/main.py").read_bytes() == b"def hello():\r\n    return 'ho'\r\n"
@@ -240,7 +283,11 @@ def test_a_change_is_shown_first(client, project):
     answer(client, client.chat, part, "deny")
     client.wait(client.chat)
     assert (project / ".env").read_text() == "KEY=treasure\n"
-    for args, why in (({"find": "nope", "replace": ""}, "not in"), ({"find": "e", "replace": ""}, "times"), ({"find": "", "replace": "x"}, "empty")):
+    for args, why in (
+        ({"find": "nope", "replace": ""}, "not in"),
+        ({"find": "e", "replace": ""}, "times"),
+        ({"find": "", "replace": "x"}, "empty"),
+    ):
         assert why in result(client, "edit", path="Project/src/main.py", **args)
 
 
@@ -252,7 +299,10 @@ def test_a_file_that_changed_meanwhile(client, project):
     (project / "notes.txt").write_text("someone else")
     answer(client, client.chat, part, "once")
     client.wait(client.chat)
-    assert "something else changed it" in path_of(client.state(client.chat))[-1]["parts"][0]["result"] and (project / "notes.txt").read_text() == "someone else"
+    assert (
+        "something else changed it" in path_of(client.state(client.chat))[-1]["parts"][0]["result"]
+        and (project / "notes.txt").read_text() == "someone else"
+    )
 
 
 def test_a_secret_is_asked_about(client, project):
@@ -266,9 +316,19 @@ def test_a_secret_is_asked_about(client, project):
 
 def test_encodings_stay(project):
     here = mounts(project)
-    for data, after in ((b"\xef\xbb\xbfa\r\nb", b"\xef\xbb\xbfa\r\nc"), ("ä\nb".encode("utf-16"), "ä\nc".encode("utf-16")), (b"\xe4\nb", b"\xe4\nc")):
+    for data, after in (
+        (b"\xef\xbb\xbfa\r\nb", b"\xef\xbb\xbfa\r\nc"),
+        ("ä\nb".encode("utf-16"), "ä\nc".encode("utf-16")),
+        (b"\xe4\nb", b"\xe4\nc"),
+    ):
         (project / "x.txt").write_bytes(data)
-        files.write_file(here, "edit", {"path": "x.txt", "find": "b", "replace": "c"}, None, [files.read_file(here, {"path": "x.txt"}, 9000).data])
+        files.write_file(
+            here,
+            "edit",
+            {"path": "x.txt", "find": "b", "replace": "c"},
+            None,
+            [files.read_file(here, {"path": "x.txt"}, 9000).data],
+        )
         assert (project / "x.txt").read_bytes() == after
     assert not list(project.glob("*.tmp"))
 
@@ -278,7 +338,11 @@ def test_a_command(client, project):
     ask_first(client, "run")
     client.send(client.chat, call("files__run", command="echo hello; exit 3", path="Project/src"), wait=False)
     part = waiting(client, client.chat)
-    assert part["ask"]["kind"] == "command" and part["ask"]["code"] == "echo hello; exit 3" and part["ask"]["always"] is True
+    assert (
+        part["ask"]["kind"] == "command"
+        and part["ask"]["code"] == "echo hello; exit 3"
+        and part["ask"]["always"] is True
+    )
     answer(client, client.chat, part, "once")
     client.wait(client.chat)
     part = path_of(client.state(client.chat))[-1]["parts"][0]
@@ -290,13 +354,19 @@ def test_the_flags_of_a_mount_are_a_yes(client, project):
     allow(client, "rwx")
     assert "Created" in result(client, "write", path="new.txt", text="one")
     assert "Changed" in result(client, "edit", path="new.txt", find="one", replace="two")
-    assert "Changed" in result(client, "patch", patch="*** Begin Patch\n*** Update File: Project/new.txt\n-two\n+three\n*** End Patch")
+    assert "Changed" in result(
+        client, "patch", patch="*** Begin Patch\n*** Update File: Project/new.txt\n-two\n+three\n*** End Patch"
+    )
     assert "hello" in result(client, "run", command="echo hello")
     for name, args, said in (
         ("run", {"command": "Remove-Item new.txt"}, "deletes something"),
         ("run", {"command": "git push"}, "publishes"),
         ("write", {"path": "Project/.git/config", "text": "x"}, "run or trust"),
-        ("patch", {"patch": "*** Begin Patch\n*** Delete File: Project/new.txt\n*** End Patch"}, "Delete Project/new.txt?"),
+        (
+            "patch",
+            {"patch": "*** Begin Patch\n*** Delete File: Project/new.txt\n*** End Patch"},
+            "Delete Project/new.txt?",
+        ),
     ):
         part = ask_of(client, name, **args)
         assert said in part["ask"]["text"] and part["ask"]["always"] is False, name
@@ -324,7 +394,11 @@ def test_a_command_ends(project):
     started = time.monotonic()
     out = asyncio.run(files.run_command(place, f"{leave}\necho done", 60))
     assert "Exit code 0" in out.text and "done" in out.text and time.monotonic() - started < 7
-    out = asyncio.run(files.run_command(place, "1..60000 | % { 'x' * 20 }" if WINDOWS else "yes xxxxxxxxxxxxxxxxxxxx | head -60000", 60))
+    out = asyncio.run(
+        files.run_command(
+            place, "1..60000 | % { 'x' * 20 }" if WINDOWS else "yes xxxxxxxxxxxxxxxxxxxx | head -60000", 60
+        )
+    )
     assert "bytes left out" in out.text and len(out.text) < files.KEPT + 500
 
 
@@ -353,7 +427,13 @@ def test_nobody_is_asked_for_nothing(client, project):
 def test_two_edits_of_one_file_at_once(client, project):
     ask_first(client, "edit")
     result(client, "read", path="notes.txt")
-    client.send(client.chat, call("files__edit", path="notes.txt", find="a ", replace="the ") + " ;; " + call("files__edit", path="notes.txt", find="treasure", replace="map").removeprefix("call "), wait=False)
+    client.send(
+        client.chat,
+        call("files__edit", path="notes.txt", find="a ", replace="the ")
+        + " ;; "
+        + call("files__edit", path="notes.txt", find="treasure", replace="map").removeprefix("call "),
+        wait=False,
+    )
     waiting(client, client.chat)
     for part in [p for p in path_of(client.state(client.chat))[-1]["parts"] if p["type"] == "tool"]:
         answer(client, client.chat, part, "once")

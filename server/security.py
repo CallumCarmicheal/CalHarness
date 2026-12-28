@@ -12,27 +12,39 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 def content_security_policy(remote_images: bool) -> str:
     images = "'self' data: blob:" + (" https: http:" if remote_images else "")
-    return "; ".join([
-        "default-src 'self'",
-        "script-src 'self'",
-        "style-src 'self' 'unsafe-inline'",  # OpenUI components set inline styles.
-        f"img-src {images}",
-        "font-src 'self' data:",
-        "connect-src 'self'",
-        "frame-src 'self'",
-        "object-src 'none'",
-        "base-uri 'none'",
-        "form-action 'none'",
-        "frame-ancestors 'none'",
-    ])
+    return "; ".join(
+        [
+            "default-src 'self'",
+            "script-src 'self'",
+            "style-src 'self' 'unsafe-inline'",  # OpenUI components set inline styles.
+            f"img-src {images}",
+            "font-src 'self' data:",
+            "connect-src 'self'",
+            "frame-src 'self'",
+            "object-src 'none'",
+            "base-uri 'none'",
+            "form-action 'none'",
+            "frame-ancestors 'none'",
+        ]
+    )
 
 
 # For what the model wrote itself. Without an origin it cannot reach the chats, and it may load nothing, from here or elsewhere. That it cannot
 # be led to another address, with something of the chat in it, is up to the policy of the page around it: frames may only show this app.
-LIVE = "; ".join([
-    "sandbox allow-scripts", "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'", "img-src data: blob:", "font-src data:",
-    "media-src data: blob:", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'self'",
-])
+LIVE = "; ".join(
+    [
+        "sandbox allow-scripts",
+        "default-src 'none'",
+        "script-src 'unsafe-inline'",
+        "style-src 'unsafe-inline'",
+        "img-src data: blob:",
+        "font-src data:",
+        "media-src data: blob:",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "frame-ancestors 'self'",
+    ]
+)
 
 
 def secure(headers: MutableHeaders) -> None:
@@ -59,8 +71,14 @@ class OwnPages:
         if headers.get("sec-fetch-site") == "cross-site" and headers.get("sec-fetch-mode") != "navigate":
             return 403, "Cross-site request refused"
         if method not in ("GET", "HEAD"):
-            if headers.get("origin", "").lower() not in (f"http://{host}", f"https://{host}"):  # Which of the two only a proxy in front of it knows.
-                return 403, f"This page is at {headers.get('origin') or 'an unknown address'}, but the request was for {host or 'none'}. A proxy in front of CalHarness has to pass on the Host header."
+            if headers.get("origin", "").lower() not in (
+                f"http://{host}",
+                f"https://{host}",
+            ):  # Which of the two only a proxy in front of it knows.
+                return (
+                    403,
+                    f"This page is at {headers.get('origin') or 'an unknown address'}, but the request was for {host or 'none'}. A proxy in front of CalHarness has to pass on the Host header.",
+                )
             if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
                 return 415, "Send application/json"
         return None
@@ -105,12 +123,19 @@ class ToHttps:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         reached = (scope.get("server") or ("",))[0]
-        if scope["type"] != "http" or scope["scheme"] == "https" or reached.startswith("127.") or scope["path"] == CERTIFICATE:
+        if (
+            scope["type"] != "http"
+            or scope["scheme"] == "https"
+            or reached.startswith("127.")
+            or scope["path"] == CERTIFICATE
+        ):
             return await self.app(scope, receive, send)
         host = Headers(scope=scope).get("host", "")
         name = host.rsplit(":", 1)[0] if re.fullmatch(r"[\w.-]+(:\d+)?", host) else reached
         query = f"?{scope['query_string'].decode('latin-1')}" if scope["query_string"] else ""
-        await RedirectResponse(f"https://{name}:{self.port}{scope['raw_path'].decode('latin-1').split('?')[0]}{query}", 307)(scope, receive, send)
+        await RedirectResponse(
+            f"https://{name}:{self.port}{scope['raw_path'].decode('latin-1').split('?')[0]}{query}", 307
+        )(scope, receive, send)
 
 
 CERTIFICATE = "/calharness.crt"

@@ -19,8 +19,13 @@ def raw(tmp_path) -> bytes:
 
 def test_every_table_is_shared_or_in_memory(tmp_path):
     """A new table has to be put on one side, or temporary chats would write to the disk or miss a setting."""
+
     def names(c):
-        return {r["name"] for r in c.execute("SELECT name FROM main.sqlite_master WHERE type = 'table'") if not r["name"].startswith(("sqlite_", "message_search_", "knowledge_sections_"))}
+        return {
+            r["name"]
+            for r in c.execute("SELECT name FROM main.sqlite_master WHERE type = 'table'")
+            if not r["name"].startswith(("sqlite_", "message_search_", "knowledge_sections_"))
+        }
 
     async def look():
         base = db.Database(tmp_path / "chat.db")
@@ -31,7 +36,19 @@ def test_every_table_is_shared_or_in_memory(tmp_path):
             await base.close()
 
     saved, memory = asyncio.run(look())
-    assert saved - memory == set(db.SHARED) and memory == {"chats", "chat_work", "messages", "queue", "message_search", "file_changes", "project_notes", "picture_numbers", "chat_pages", "rewrite_items", "memories"}
+    assert saved - memory == set(db.SHARED) and memory == {
+        "chats",
+        "chat_work",
+        "messages",
+        "queue",
+        "message_search",
+        "file_changes",
+        "project_notes",
+        "picture_numbers",
+        "chat_pages",
+        "rewrite_items",
+        "memories",
+    }
 
 
 def test_a_temporary_chat_leaves_nothing(client, tmp_path):
@@ -78,7 +95,9 @@ def test_a_temporary_chat_can_be_kept(client):
     before = client.state(chat)
     client.call("POST", f"/api/chats/{chat}/keep", {})
     after = client.state(chat)
-    assert [m["id"] for m in after["messages"]] == [m["id"] for m in before["messages"]] and after["messages"][0]["parts"] == before["messages"][0]["parts"]
+    assert [m["id"] for m in after["messages"]] == [m["id"] for m in before["messages"]] and after["messages"][0][
+        "parts"
+    ] == before["messages"][0]["parts"]
     assert (after["chat"]["title"], after["chat"]["temporary"]) == ("zebra crossing", "")
     assert client.call("GET", "/api/search?q=zebra")
     client.call("POST", f"/api/chats/{chat}/keep", {}, expect=400)
@@ -98,13 +117,20 @@ def test_a_question_on_the_side(client, tmp_path):
     client.wait(aside["id"])
     state = client.state(aside["id"])
     path = path_of(state)
-    assert (state["chat"]["temporary"], state["chat"]["origin"]) == ("aside", chat) and state["chat"]["starts_after"] == path[1]["id"]
+    assert (state["chat"]["temporary"], state["chat"]["origin"]) == ("aside", chat) and state["chat"][
+        "starts_after"
+    ] == path[1]["id"]
     assert [text_of(m) for m in path] == ["hello", "You said: hello", "zebra?", "You said: zebra?"]
     assert path[2]["parts"][0] == {"type": "context", "text": temporary.NOTE, "quiet": True}
     client.send(aside["id"], "and this?")
     assert [p["type"] for p in path_of(client.state(aside["id"]))[-2]["parts"]] == ["text"]  # The note is said once.
-    client.call("DELETE", f"/api/messages/{client.state(aside['id'])['chat']['starts_after']}")  # The copy in the aside. It begins after the one before now.
-    assert client.state(aside["id"])["chat"]["starts_after"] == path_of(client.state(aside["id"]))[0]["id"] and len(path_of(client.state(chat))) == 2
+    client.call(
+        "DELETE", f"/api/messages/{client.state(aside['id'])['chat']['starts_after']}"
+    )  # The copy in the aside. It begins after the one before now.
+    assert (
+        client.state(aside["id"])["chat"]["starts_after"] == path_of(client.state(aside["id"]))[0]["id"]
+        and len(path_of(client.state(chat))) == 2
+    )
     assert client.state(chat)["messages"] == before["messages"]
     assert [c["id"] for c in client.call("GET", "/api/chats")] == [chat] and b"zebra" not in raw(tmp_path)
     client.call("DELETE", f"/api/chats/{chat}")
@@ -121,7 +147,11 @@ def test_asking_on_the_side_while_a_reply_is_written(client):
     aside = client.call("POST", f"/api/chats/{chat}/aside", {"text": "what is it about?"})["id"]
     client.wait(aside)
     path = path_of(client.state(aside))
-    assert len(text_of(path[1])) >= 20 and path[1]["status"] == "stopped" and text_of(path[3]) == "You said: what is it about?"
+    assert (
+        len(text_of(path[1])) >= 20
+        and path[1]["status"] == "stopped"
+        and text_of(path[3]) == "You said: what is it about?"
+    )
     assert client.state(chat)["running"]
     client.call("POST", f"/api/chats/{chat}/stop", {})
 

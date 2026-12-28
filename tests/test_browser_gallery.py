@@ -15,7 +15,12 @@ SIZES = [(360, 480), (800, 300), (480, 480), (300, 520), (640, 400), (360, 480),
 
 def fill(client):
     for n, size in enumerate(SIZES):
-        put(client, f"Picture {n}.png", drawn(size, seed=n, parameters=SAID.replace("cliff", f"cliff number{n}")), "Cars" if n % 2 else "")
+        put(
+            client,
+            f"Picture {n}.png",
+            drawn(size, seed=n, parameters=SAID.replace("cliff", f"cliff number{n}")),
+            "Cars" if n % 2 else "",
+        )
     until = time.time() + 15  # Their prompts are read in the background, and the search looks there.
     while not all(i["made"] for i in client.call("GET", "/api/library/pictures")["items"]) and time.time() < until:
         time.sleep(0.2)
@@ -167,7 +172,13 @@ def test_swiping_on_a_phone(phone, client):  # noqa: F811
     box.get_by_role("button", name="More", exact=True).tap()
     phone.wait_for_timeout(300)
     phone.screenshot(path=SHOTS / "viewer-info-390.png")
-    assert min(b.bounding_box()["height"] for b in box.locator(".picture-tools button:visible, .picture-tools a:visible").all()) >= 42
+    assert (
+        min(
+            b.bounding_box()["height"]
+            for b in box.locator(".picture-tools button:visible, .picture-tools a:visible").all()
+        )
+        >= 42
+    )
     swipe(-160)
     expect(box.get_by_role("region", name="Prompt")).to_contain_text("cliff number3")
     box.get_by_role("button", name="About this picture").tap()

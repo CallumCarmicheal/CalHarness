@@ -102,7 +102,11 @@ def test_many_agents(chats, client):
     expect(row).to_have_count(0)
     pill.click()
     side.get_by_role("button", name="See all 5").click()
-    view, button, peek = page.get_by_role("complementary", name="Sub-agents"), page.get_by_role("button", name="Sub-agents (5)"), page.get_by_role("region", name="Recent sub-agents")
+    view, button, peek = (
+        page.get_by_role("complementary", name="Sub-agents"),
+        page.get_by_role("button", name="Sub-agents (5)"),
+        page.get_by_role("region", name="Recent sub-agents"),
+    )
     expect(view.get_by_role("list", name="Sub-agents").get_by_role("listitem")).to_have_count(5)
     expect(view).to_contain_text("Done")
     page.wait_for_timeout(300)

@@ -47,16 +47,24 @@ folder is not part of any version, so it stays. The program only listens on this
 def run(*command: str, cwd: Path = ROOT) -> str:
     if command[0] == "pnpm" and os.environ.get("PNPM"):  # As publish.bat found it.
         command = " ".join([os.environ["PNPM"], *command[1:]])
-    done = subprocess.run(command, cwd=cwd, capture_output=True, text=True, encoding="utf-8", shell=sys.platform == "win32")
+    done = subprocess.run(
+        command, cwd=cwd, capture_output=True, text=True, encoding="utf-8", shell=sys.platform == "win32"
+    )
     if done.returncode:
-        raise SystemExit(f"{command if isinstance(command, str) else ' '.join(command)} failed:\n{done.stdout}{done.stderr}")
+        raise SystemExit(
+            f"{command if isinstance(command, str) else ' '.join(command)} failed:\n{done.stdout}{done.stderr}"
+        )
     return done.stdout
 
 
 def files() -> list[str]:
     if not (ROOT / "web/dist/index.html").is_file():
         raise SystemExit("The page is not built. Run publish.bat, or pnpm build in web.")
-    server = [p.relative_to(ROOT).as_posix() for p in (ROOT / "server").rglob("*") if p.is_file() and "__pycache__" not in p.parts and p.name != "release.json"]
+    server = [
+        p.relative_to(ROOT).as_posix()
+        for p in (ROOT / "server").rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts and p.name != "release.json"
+    ]
     page = [p.relative_to(ROOT).as_posix() for p in (ROOT / "web/dist").rglob("*") if p.is_file()]
     # Only plugins that belong to CalHarness. Others in this folder are yours.
     plugins = [f for f in run("git", "ls-files", "plugins").splitlines() if (ROOT / f).is_file()]
@@ -66,20 +74,47 @@ def files() -> list[str]:
 def licences() -> str:
     """The licences of what is built into the page ask to be passed on with it."""
     out = ["CalHarness contains these packages in web/dist.\n"]
-    for name, packages in sorted(json.loads(run("pnpm", "licenses", "list", "--prod", "--json", cwd=ROOT / "web")).items()):
+    for name, packages in sorted(
+        json.loads(run("pnpm", "licenses", "list", "--prod", "--json", cwd=ROOT / "web")).items()
+    ):
         for package in sorted(packages, key=lambda p: p["name"]):
-            out.append(f"{'-' * 70}\n{package['name']} {', '.join(package['versions'])}: {name}\n{package.get('homepage') or ''}\n")
-            text = next((f for path in package["paths"] for f in sorted(Path(path).glob("[Ll][Ii][Cc][Ee][Nn][CcSs][Ee]*")) if f.is_file()), None)
-            out.append(text.read_text("utf-8", "replace").strip() + "\n" if text else "(The package comes without a licence text.)\n")
+            out.append(
+                f"{'-' * 70}\n{package['name']} {', '.join(package['versions'])}: {name}\n{package.get('homepage') or ''}\n"
+            )
+            text = next(
+                (
+                    f
+                    for path in package["paths"]
+                    for f in sorted(Path(path).glob("[Ll][Ii][Cc][Ee][Nn][CcSs][Ee]*"))
+                    if f.is_file()
+                ),
+                None,
+            )
+            out.append(
+                text.read_text("utf-8", "replace").strip() + "\n"
+                if text
+                else "(The package comes without a licence text.)\n"
+            )
     return "\n".join(out)
 
 
 def personal(contents: dict[str, bytes]) -> list[str]:
     """Where a name, a mail address or a folder of whoever builds this stands in the files."""
     user, found = getpass.getuser(), []
-    words = [str(Path.home()), Path.home().as_posix(), f"Users\\{user}", f"Users/{user}", f"/home/{user}", str(ROOT), ROOT.as_posix()]
+    words = [
+        str(Path.home()),
+        Path.home().as_posix(),
+        f"Users\\{user}",
+        f"Users/{user}",
+        f"/home/{user}",
+        str(ROOT),
+        ROOT.as_posix(),
+    ]
     mail = subprocess.run(["git", "config", "user.email"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    pattern = re.compile("|".join(re.escape(w.replace("\\", s)) for w in [*words, *([mail] if mail else [])] for s in ("\\", "\\\\")), re.I)
+    pattern = re.compile(
+        "|".join(re.escape(w.replace("\\", s)) for w in [*words, *([mail] if mail else [])] for s in ("\\", "\\\\")),
+        re.I,
+    )
     for name, data in contents.items():
         if hit := pattern.search(data.decode("utf-8", "replace")):
             found.append(f"{name}: {hit[0]}")
@@ -96,7 +131,9 @@ def main() -> None:
     contents = {name: (ROOT / name).read_bytes() for name in files()}
     contents["README.txt"] = README.format(version=f"{version} ({commit})").replace("\n", "\r\n").encode()
     contents["THIRD-PARTY-LICENCES.txt"] = licences().encode()
-    contents["server/release.json"] = json.dumps({"version": version, "commit": commit, "changed": known["changed"], "date": built}, indent=2).encode()
+    contents["server/release.json"] = json.dumps(
+        {"version": version, "commit": commit, "changed": known["changed"], "date": built}, indent=2
+    ).encode()
     if found := personal(contents):
         raise SystemExit("Nothing was written, because these files hold something personal:\n  " + "\n  ".join(found))
     # "changed" keeps the hash honest: the commit alone would not give the same files.

@@ -41,6 +41,7 @@ SECONDS = 6  # For a search through everything.
 
 # --- whose ----------------------------------------------------------------
 
+
 @contextmanager
 def on(c: Conn, workspace: str, shared: bool = True) -> Iterator[None]:
     """What happens in here is about the Library of this workspace, or of every one with "*". `shared`: also what is in ROOT."""
@@ -71,7 +72,9 @@ def may(c: Conn, path: str) -> str:
     if in_shared(path) and not c.shared:
         raise Invalid(f"“{ROOT}” is turned off in this workspace")
     if path == ROOT:
-        raise Invalid(f"“{ROOT}” is there in every workspace, so it cannot be changed and nothing else can have this name")
+        raise Invalid(
+            f"“{ROOT}” is there in every workspace, so it cannot be changed and nothing else can have this name"
+        )
     if not in_shared(path) and c.shelf == c.shared:
         raise Invalid("Open it in a workspace first, to put it there")
     return path
@@ -114,6 +117,7 @@ def _known(c: Conn, id: str, chat_id: str) -> bool:
 
 # --- names ----------------------------------------------------------------
 
+
 def clean_path(path: Any, empty: bool = False) -> str:
     if not isinstance(path, str):
         raise Invalid("A name must be text")
@@ -129,7 +133,12 @@ def clean_path(path: Any, empty: bool = False) -> str:
 
 
 def _taken(c: Conn, path: str, besides: str = "") -> bool:
-    return bool(c.execute("SELECT 1 FROM library_items WHERE on_shelf(workspace_id) AND path = ? COLLATE NOCASE AND id <> ?", (path, besides)).fetchone())
+    return bool(
+        c.execute(
+            "SELECT 1 FROM library_items WHERE on_shelf(workspace_id) AND path = ? COLLATE NOCASE AND id <> ?",
+            (path, besides),
+        ).fetchone()
+    )
 
 
 def _free(c: Conn, path: str, besides: str = "") -> str:
@@ -164,7 +173,9 @@ def find(c: Conn, item: Any) -> dict[str, Any]:
     wanted = str(item or "").strip()
     row = c.execute(f"{COLUMNS} WHERE on_shelf(i.workspace_id) AND i.id = ?", (wanted,)).fetchone()
     if not row and wanted:
-        row = c.execute(f"{COLUMNS} WHERE on_shelf(i.workspace_id) AND i.path = ? COLLATE NOCASE", (clean_path(wanted),)).fetchone()
+        row = c.execute(
+            f"{COLUMNS} WHERE on_shelf(i.workspace_id) AND i.path = ? COLLATE NOCASE", (clean_path(wanted),)
+        ).fetchone()
     if not row:
         raise NotFound(f"There is nothing called {wanted} in the Library")
     return _item(row)
@@ -172,11 +183,17 @@ def find(c: Conn, item: Any) -> dict[str, Any]:
 
 def _order(c: Conn) -> Any:
     """A key to sort paths by: what was put in an order by hand comes first in its folder, the rest by name."""
-    places = {(r["folder"].lower(), r["name"].lower()): r["position"] for r in c.execute("SELECT * FROM library_order WHERE on_shelf(workspace_id)")}
+    places = {
+        (r["folder"].lower(), r["name"].lower()): r["position"]
+        for r in c.execute("SELECT * FROM library_order WHERE on_shelf(workspace_id)")
+    }
 
     def key(path: str) -> list[tuple[float, str]]:
         parts = path.lower().split("/")
-        return [(-1.0 if i == 0 and part == ROOT.lower() else places.get(("/".join(parts[:i]), part), float("inf")), part) for i, part in enumerate(parts)]
+        return [
+            (-1.0 if i == 0 and part == ROOT.lower() else places.get(("/".join(parts[:i]), part), float("inf")), part)
+            for i, part in enumerate(parts)
+        ]
 
     return key
 
@@ -190,7 +207,9 @@ def listed(c: Conn, folder: str = "") -> list[dict[str, Any]]:
 
 def folders(c: Conn) -> list[str]:
     """All of them, also the empty ones."""
-    out = {r["path"].lower(): r["path"] for r in c.execute("SELECT path FROM library_folders WHERE on_shelf(workspace_id)")}
+    out = {
+        r["path"].lower(): r["path"] for r in c.execute("SELECT path FROM library_folders WHERE on_shelf(workspace_id)")
+    }
     for row in c.execute("SELECT path FROM library_items WHERE on_shelf(workspace_id)"):
         for parent in PurePosixPath(row["path"]).parents:
             if str(parent) != ".":
@@ -205,13 +224,21 @@ def folders(c: Conn) -> list[str]:
 def _give_ids(c: Conn, path: str, itself: bool = False) -> None:
     """Every folder on the way to this path has an id from the start, so that nothing has to be written when one is only looked at."""
     for folder in ([path] if itself else []) + [str(p) for p in PurePosixPath(path).parents if str(p) != "."]:
-        if not c.execute("SELECT 1 FROM library_places WHERE workspace_id = spot(path) AND path = ?", (folder,)).fetchone():
-            c.execute("INSERT INTO library_places(id, workspace_id, path) VALUES (?1, spot(?2), ?2)", (uuid.uuid4().hex[:12], folder))
+        if not c.execute(
+            "SELECT 1 FROM library_places WHERE workspace_id = spot(path) AND path = ?", (folder,)
+        ).fetchone():
+            c.execute(
+                "INSERT INTO library_places(id, workspace_id, path) VALUES (?1, spot(?2), ?2)",
+                (uuid.uuid4().hex[:12], folder),
+            )
 
 
 def place_ids(c: Conn) -> dict[str, str]:
     """The id of each folder, by its path in small letters. Also of folders that are gone."""
-    return {r["path"].lower(): r["id"] for r in c.execute("SELECT id, path FROM library_places WHERE on_shelf(workspace_id) ORDER BY rowid DESC")}
+    return {
+        r["path"].lower(): r["id"]
+        for r in c.execute("SELECT id, path FROM library_places WHERE on_shelf(workspace_id) ORDER BY rowid DESC")
+    }
 
 
 def place(c: Conn, id: str) -> str | None:
@@ -223,8 +250,14 @@ def place(c: Conn, id: str) -> str | None:
 def inside(c: Conn, folder: str) -> tuple[list[tuple[str, int]], list[dict[str, Any]]]:
     """What a folder shows when it is opened: the folders in it, each with how many items it holds, and its own items."""
     items, depth = listed(c, folder), len(folder.split("/")) if folder else 0
-    here = [f for f in folders(c) if len(f.split("/")) == depth + 1 and (not folder or f.lower().startswith(folder.lower() + "/"))]
-    return [(f, sum(i["path"].lower().startswith(f.lower() + "/") for i in items)) for f in here], [i for i in items if len(i["path"].split("/")) == depth + 1]
+    here = [
+        f
+        for f in folders(c)
+        if len(f.split("/")) == depth + 1 and (not folder or f.lower().startswith(folder.lower() + "/"))
+    ]
+    return [(f, sum(i["path"].lower().startswith(f.lower() + "/") for i in items)) for f in here], [
+        i for i in items if len(i["path"].split("/")) == depth + 1
+    ]
 
 
 def arrange(c: Conn, folder: str, names: list[Any]) -> list[str]:
@@ -236,7 +269,15 @@ def arrange(c: Conn, folder: str, names: list[Any]) -> list[str]:
     first: list[str] = []
     for given in names:
         name = str(given).strip().rstrip("/")
-        found = known.get(name) or known.get(name.lower()) or (known.get(PurePosixPath(name).name.lower()) if "/" in name and str(PurePosixPath(name).parent).lower() == folder.lower() else None)
+        found = (
+            known.get(name)
+            or known.get(name.lower())
+            or (
+                known.get(PurePosixPath(name).name.lower())
+                if "/" in name and str(PurePosixPath(name).parent).lower() == folder.lower()
+                else None
+            )
+        )
         if not found:
             raise NotFound(f"There is nothing called {name} in {folder or 'the top folder'}")
         if found not in first:
@@ -246,21 +287,34 @@ def arrange(c: Conn, folder: str, names: list[Any]) -> list[str]:
     c.execute("DELETE FROM library_order WHERE workspace_id = spot(folder) AND folder = ?", (folder,))
     out = [*first, *(n for n in there if n not in first)] if first else sorted(there, key=str.lower)
     if first:
-        c.executemany("INSERT INTO library_order(workspace_id, folder, name, position) VALUES (spot(?1), ?1, ?2, ?3)", [(folder, name, n) for n, name in enumerate(out)])
+        c.executemany(
+            "INSERT INTO library_order(workspace_id, folder, name, position) VALUES (spot(?1), ?1, ?2, ?3)",
+            [(folder, name, n) for n, name in enumerate(out)],
+        )
     return out
 
 
 def _moved_in_order(c: Conn, old: str, new: str) -> None:
     """Under a new name it keeps its place. In another folder it has none yet."""
-    (was, name), (at, now_) = (("" if (p := str(PurePosixPath(x).parent)) == "." else p, PurePosixPath(x).name) for x in (old, new))
+    (was, name), (at, now_) = (
+        ("" if (p := str(PurePosixPath(x).parent)) == "." else p, PurePosixPath(x).name) for x in (old, new)
+    )
     if was.lower() == at.lower():
-        c.execute("UPDATE OR REPLACE library_order SET name = ? WHERE workspace_id = spot(folder) AND folder = ? AND name = ?", (now_, was, name))
+        c.execute(
+            "UPDATE OR REPLACE library_order SET name = ? WHERE workspace_id = spot(folder) AND folder = ? AND name = ?",
+            (now_, was, name),
+        )
     else:
-        c.execute("DELETE FROM library_order WHERE workspace_id = spot(folder) AND folder = ? AND name = ?", (was, name))
+        c.execute(
+            "DELETE FROM library_order WHERE workspace_id = spot(folder) AND folder = ? AND name = ?", (was, name)
+        )
 
 
 def versions(c: Conn, id: str) -> list[dict[str, Any]]:
-    return [{k: r[k] for k in ("id", "size", "by", "created_at")} for r in c.execute("SELECT * FROM library_versions WHERE item_id = ? ORDER BY seq DESC", (id,))]
+    return [
+        {k: r[k] for k in ("id", "size", "by", "created_at")}
+        for r in c.execute("SELECT * FROM library_versions WHERE item_id = ? ORDER BY seq DESC", (id,))
+    ]
 
 
 def has(folder: Path, version: str) -> bool:
@@ -282,6 +336,7 @@ def read(folder: Path, version: str) -> str:
 
 # --- writing --------------------------------------------------------------
 
+
 def _keep(c: Conn, folder: Path, item: str, text: str | None, media: str | None, size: int, by: str) -> None:
     version = uuid.uuid4().hex
     if text is not None:
@@ -290,8 +345,10 @@ def _keep(c: Conn, folder: Path, item: str, text: str | None, media: str | None,
         part = path.with_suffix(".part")
         part.write_bytes(gzip.compress(text.encode(), 6))
         part.replace(path)
-    c.execute("INSERT INTO library_versions(id, item_id, media, size, start, by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-              (version, item, media, size, " ".join((text or "")[:START * 3].split())[:START], by, now()))
+    c.execute(
+        "INSERT INTO library_versions(id, item_id, media, size, start, by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (version, item, media, size, " ".join((text or "")[: START * 3].split())[:START], by, now()),
+    )
 
 
 def _checked(text: Any) -> str:
@@ -306,15 +363,28 @@ def _about(about: Any) -> str:
     return " ".join(str(about or "").split())[:ABOUT]
 
 
-def add(c: Conn, folder: Path, path: str, *, text: str | None = None, media: str | None = None, size: int = 0, about: Any = "", origin: str = "user",
-        chat_id: str | None = None, id: str | None = None) -> dict[str, Any]:
+def add(
+    c: Conn,
+    folder: Path,
+    path: str,
+    *,
+    text: str | None = None,
+    media: str | None = None,
+    size: int = 0,
+    about: Any = "",
+    origin: str = "user",
+    chat_id: str | None = None,
+    id: str | None = None,
+) -> dict[str, Any]:
     """A new item. When its name is taken, it gets a number."""
     path, id, at = _free(c, may(c, clean_path(path))), id or uuid.uuid4().hex[:12], now()
     if text is not None:
         text = _checked(text)
         size = len(text)
-    c.execute("INSERT INTO library_items(workspace_id, id, path, kind, about, origin, chat_id, created_at, updated_at) VALUES (spot(?2), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-              (id, path, "text" if text is not None else "image", _about(about), origin, chat_id, at, at))
+    c.execute(
+        "INSERT INTO library_items(workspace_id, id, path, kind, about, origin, chat_id, created_at, updated_at) VALUES (spot(?2), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        (id, path, "text" if text is not None else "image", _about(about), origin, chat_id, at, at),
+    )
     _give_ids(c, path)
     _keep(c, folder, id, text, media, size, "model" if origin == "model" else "user")
     return find(c, id)
@@ -400,17 +470,36 @@ def copy(c: Conn, files: Path, to: str, *, item: str = "", folder: str = "") -> 
         folder = may(c, known_folder(c, folder))
         if in_folder(to, folder):
             raise Invalid("A folder cannot be copied into itself")
-        todo = [(i, to + i["path"][len(folder):]) for i in listed(c, folder)]
+        todo = [(i, to + i["path"][len(folder) :]) for i in listed(c, folder)]
         where, values = _below(folder)
-        for row in c.execute(f"SELECT path FROM library_folders WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, folder)).fetchall():
-            make_folder(c, to + row["path"][len(folder):])
-        for row in c.execute(f"SELECT * FROM knowledge WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, folder)).fetchall():
-            c.execute("INSERT OR IGNORE INTO knowledge(workspace_id, path, about, listed, created_at) VALUES (spot(?1), ?1, ?2, ?3, ?4)", (to + row["path"][len(folder):], row["about"], row["listed"], now()))
+        for row in c.execute(
+            f"SELECT path FROM library_folders WHERE workspace_id = spot(path) AND ({where} OR path = ?)",
+            (*values, folder),
+        ).fetchall():
+            make_folder(c, to + row["path"][len(folder) :])
+        for row in c.execute(
+            f"SELECT * FROM knowledge WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, folder)
+        ).fetchall():
+            c.execute(
+                "INSERT OR IGNORE INTO knowledge(workspace_id, path, about, listed, created_at) VALUES (spot(?1), ?1, ?2, ?3, ?4)",
+                (to + row["path"][len(folder) :], row["about"], row["listed"], now()),
+            )
     for old, path in todo:
-        new = add(c, files, path, text=read(files, old["version"]) if old["kind"] == "text" else None, media=old["url"].removeprefix("/api/media/") if old["url"] else None, size=old["size"], about=old["about"], origin=old["origin"])
+        new = add(
+            c,
+            files,
+            path,
+            text=read(files, old["version"]) if old["kind"] == "text" else None,
+            media=old["url"].removeprefix("/api/media/") if old["url"] else None,
+            size=old["size"],
+            about=old["about"],
+            origin=old["origin"],
+        )
         # Not its chat: that may be in a workspace with a password, and what a chat takes along when it is deleted is only its own.
-        c.execute("UPDATE library_items SET (summary, tags, made, always) = (SELECT summary, tags, made, always FROM library_items WHERE id = ?), summary_of = ? WHERE id = ?",
-                  (old["id"], new["version"] if old["summary_of"] == old["version"] else None, new["id"]))
+        c.execute(
+            "UPDATE library_items SET (summary, tags, made, always) = (SELECT summary, tags, made, always FROM library_items WHERE id = ?), summary_of = ? WHERE id = ?",
+            (old["id"], new["version"] if old["summary_of"] == old["version"] else None, new["id"]),
+        )
     return len(todo)
 
 
@@ -421,11 +510,17 @@ def in_folder(path: str, folder: str) -> bool:
 
 def _still_off(c: Conn, old: str, new: str) -> None:
     """A Knowledge Base that a workspace does not use stays off under its new name."""
-    for w in c.execute("SELECT id, knowledge_off FROM workspaces WHERE knowledge_off IS NOT NULL AND user_id = ?", (owner_of(c, c.shared),)).fetchall():
+    for w in c.execute(
+        "SELECT id, knowledge_off FROM workspaces WHERE knowledge_off IS NOT NULL AND user_id = ?",
+        (owner_of(c, c.shared),),
+    ).fetchall():
         paths = json.loads(w["knowledge_off"])
-        after = [new + p[len(old):] if in_folder(p, old) else p for p in paths]
+        after = [new + p[len(old) :] if in_folder(p, old) else p for p in paths]
         if (after := [p for p in after if in_shared(p)]) != paths:  # In a workspace of its own it is used again.
-            c.execute("UPDATE workspaces SET knowledge_off = ? WHERE id = ?", (json.dumps(after, ensure_ascii=False) if after else None, w["id"]))
+            c.execute(
+                "UPDATE workspaces SET knowledge_off = ? WHERE id = ?",
+                (json.dumps(after, ensure_ascii=False) if after else None, w["id"]),
+            )
 
 
 def move_folder(c: Conn, path: str, to: str, merge: bool = False) -> str:
@@ -434,10 +529,12 @@ def move_folder(c: Conn, path: str, to: str, merge: bool = False) -> str:
     may(c, to)
     if (to + "/").lower().startswith((path + "/").lower()) and to.lower() != path.lower():
         raise Invalid("A folder cannot be moved into itself")
-    moved = [(i["id"], to + i["path"][len(path):]) for i in listed(c, path)]
+    moved = [(i["id"], to + i["path"][len(path) :]) for i in listed(c, path)]
     ids = {id for id, _ in moved}
     for _, new in moved:
-        row = c.execute("SELECT id FROM library_items WHERE on_shelf(workspace_id) AND path = ? COLLATE NOCASE", (new,)).fetchone()
+        row = c.execute(
+            "SELECT id FROM library_items WHERE on_shelf(workspace_id) AND path = ? COLLATE NOCASE", (new,)
+        ).fetchone()
         if row and row["id"] not in ids and not merge:
             raise Invalid(f"There is already something called {new}")
     clean_path(max((new for _, new in moved), key=len, default=to))
@@ -447,22 +544,49 @@ def move_folder(c: Conn, path: str, to: str, merge: bool = False) -> str:
     _moved_in_order(c, path, to)
     for row in c.execute("SELECT DISTINCT folder FROM library_order WHERE on_shelf(workspace_id)").fetchall():
         if (row["folder"] + "/").lower().startswith((path + "/").lower()):
-            c.execute("UPDATE OR REPLACE library_order SET folder = ?1, workspace_id = spot(?1) WHERE workspace_id = spot(folder) AND folder = ?2", (to + row["folder"][len(path):], row["folder"]))
+            c.execute(
+                "UPDATE OR REPLACE library_order SET folder = ?1, workspace_id = spot(?1) WHERE workspace_id = spot(folder) AND folder = ?2",
+                (to + row["folder"][len(path) :], row["folder"]),
+            )
     where, values = _below(path)
-    c.execute(f"UPDATE library_places SET path = ? || substr(path, ?), workspace_id = spot(?) WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (to, len(path) + 1, to, *values, path))
+    c.execute(
+        f"UPDATE library_places SET path = ? || substr(path, ?), workspace_id = spot(?) WHERE workspace_id = spot(path) AND ({where} OR path = ?)",
+        (to, len(path) + 1, to, *values, path),
+    )
     _give_ids(c, to, itself=True)
-    for row in c.execute(f"SELECT path FROM library_folders WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, path)).fetchall():
+    for row in c.execute(
+        f"SELECT path FROM library_folders WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, path)
+    ).fetchall():
         c.execute("DELETE FROM library_folders WHERE workspace_id = spot(path) AND path = ?", (row["path"],))
-        c.execute("INSERT OR IGNORE INTO library_folders(workspace_id, path) VALUES (spot(?1), ?1)", (to + row["path"][len(path):],))
-    for row in c.execute(f"SELECT path FROM knowledge WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, path)).fetchall():
-        if not c.execute("UPDATE OR IGNORE knowledge SET path = ?1, workspace_id = spot(?1) WHERE workspace_id = spot(path) AND path = ?2", (to + row["path"][len(path):], row["path"])).rowcount:
-            c.execute("DELETE FROM knowledge WHERE workspace_id = spot(path) AND path = ?", (row["path"],))  # The one that was there keeps what it says.
+        c.execute(
+            "INSERT OR IGNORE INTO library_folders(workspace_id, path) VALUES (spot(?1), ?1)",
+            (to + row["path"][len(path) :],),
+        )
+    for row in c.execute(
+        f"SELECT path FROM knowledge WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, path)
+    ).fetchall():
+        if not c.execute(
+            "UPDATE OR IGNORE knowledge SET path = ?1, workspace_id = spot(?1) WHERE workspace_id = spot(path) AND path = ?2",
+            (to + row["path"][len(path) :], row["path"]),
+        ).rowcount:
+            c.execute(
+                "DELETE FROM knowledge WHERE workspace_id = spot(path) AND path = ?", (row["path"],)
+            )  # The one that was there keeps what it says.
     if in_shared(path):
         _still_off(c, path, to)
     return to
 
 
-def transfer(c: Conn, to: str, *, item: str = "", folder: str = "", everything: bool = False, into: str = "", number: bool = False) -> int:
+def transfer(
+    c: Conn,
+    to: str,
+    *,
+    item: str = "",
+    folder: str = "",
+    everything: bool = False,
+    into: str = "",
+    number: bool = False,
+) -> int:
     """Puts an item, a folder or all there is into the Library of another workspace. Names that are taken there get a number.
     What was in ROOT is not there any more, so its path begins after that.
     `into`: everything goes into this folder there. `number`: a folder whose name is taken there gets a number, and is not merged with the other one."""
@@ -484,10 +608,18 @@ def transfer(c: Conn, to: str, *, item: str = "", folder: str = "", everything: 
             _still_off(c, folder, "")
         clean_path(max((before + i["path"][skip:] for i in items), key=len, default="x"))
         where, values = _below(folder)
-        c.execute(f"UPDATE library_places SET workspace_id = ?, path = ? || substr(path, ?) WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (to, before, skip + 1, *values, folder))
+        c.execute(
+            f"UPDATE library_places SET workspace_id = ?, path = ? || substr(path, ?) WHERE workspace_id = spot(path) AND ({where} OR path = ?)",
+            (to, before, skip + 1, *values, folder),
+        )
         for table in ("library_folders", "knowledge"):
-            c.execute(f"UPDATE OR IGNORE {table} SET workspace_id = ?, path = ? || substr(path, ?) WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (to, before, skip + 1, *values, folder))
-            c.execute(f"DELETE FROM {table} WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, folder))
+            c.execute(
+                f"UPDATE OR IGNORE {table} SET workspace_id = ?, path = ? || substr(path, ?) WHERE workspace_id = spot(path) AND ({where} OR path = ?)",
+                (to, before, skip + 1, *values, folder),
+            )
+            c.execute(
+                f"DELETE FROM {table} WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, folder)
+            )
     for one in items:
         with on(c, to):
             path = before + one["path"][skip:]
@@ -510,6 +642,7 @@ def give_up(c: Conn, user: str, workspace: str) -> None:
 
 # --- for good -------------------------------------------------------------
 
+
 def drop_folder(c: Conn, path: str) -> list[str]:
     """Forgets a folder with those in it, and returns the ids of what is in them, for `usage.drop`."""
     path = may(c, known_folder(c, path))
@@ -523,13 +656,21 @@ def remove(c: Conn, ids: list[str]) -> list[str]:
     """Returns the versions whose files can go, for `clean_up` once this is saved."""
     out = []
     for id in ids:
-        out += [r["id"] for r in c.execute("SELECT id FROM library_versions WHERE item_id = ? AND media IS NULL", (id,))]
+        out += [
+            r["id"] for r in c.execute("SELECT id FROM library_versions WHERE item_id = ? AND media IS NULL", (id,))
+        ]
         c.execute("DELETE FROM library_items WHERE id = ?", (id,))
         c.execute("DELETE FROM links WHERE kind = 'file' AND target = ?", (id,))
-        for table in ("library_drafts", "knowledge_indexed", "knowledge_sections"):  # What was written about it or taken from it.
+        for table in (
+            "library_drafts",
+            "knowledge_indexed",
+            "knowledge_sections",
+        ):  # What was written about it or taken from it.
             c.execute(f"DELETE FROM {table} WHERE item_id = ?", (id,))
     if ids:
-        c.execute("DELETE FROM picture_info WHERE media NOT IN (SELECT media FROM library_versions WHERE media IS NOT NULL)")
+        c.execute(
+            "DELETE FROM picture_info WHERE media NOT IN (SELECT media FROM library_versions WHERE media IS NOT NULL)"
+        )
     return out
 
 
@@ -539,6 +680,7 @@ def clean_up(folder: Path, gone: list[str]) -> None:
 
 
 # --- files of messages ----------------------------------------------------
+
 
 def _files_in(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [p for p in parts if p.get("type") in ("file", "image") and p.get("id")]
@@ -557,11 +699,22 @@ def plain(text: Any) -> str:
 
 def _facts(extra: dict[str, Any], prompt: str) -> str:
     """How a picture was made, to keep beside it. Its chat can be deleted."""
-    kept = {k: extra[k] for k in ("plugin", "title", "label", "data", "seconds", "tag", "partial", "stopped") if extra.get(k)}
+    kept = {
+        k: extra[k]
+        for k in ("plugin", "title", "label", "data", "seconds", "tag", "partial", "stopped")
+        if extra.get(k)
+    }
     if extra.get("from"):
         kept["from"] = [{"tag": p["tag"]} for p in extra["from"]]
     known = prompt.strip() in map(str, (extra.get("data") or {}).values())
-    return json.dumps({**kept, **({"prompt": prompt.strip()[:20_000]} if prompt.strip() and not known else {}), **({"note": extra["note"]} if extra.get("partial") and extra.get("note") else {})}, ensure_ascii=False)
+    return json.dumps(
+        {
+            **kept,
+            **({"prompt": prompt.strip()[:20_000]} if prompt.strip() and not known else {}),
+            **({"note": extra["note"]} if extra.get("partial") and extra.get("note") else {}),
+        },
+        ensure_ascii=False,
+    )
 
 
 def note_facts(c: Conn) -> None:
@@ -569,15 +722,28 @@ def note_facts(c: Conn) -> None:
     for row in c.execute("SELECT extras FROM messages WHERE extras IS NOT NULL").fetchall():
         for extra in json.loads(row["extras"]) or []:
             for url in extra["images"] if tags.usable(extra) else []:
-                c.execute("UPDATE library_items SET made = ? WHERE made IS NULL AND id IN (SELECT item_id FROM library_versions WHERE media = ?)", (_facts(extra, ""), url.removeprefix("/api/media/")))
+                c.execute(
+                    "UPDATE library_items SET made = ? WHERE made IS NULL AND id IN (SELECT item_id FROM library_versions WHERE media = ?)",
+                    (_facts(extra, ""), url.removeprefix("/api/media/")),
+                )
 
 
 def how_made(item: dict[str, Any]) -> str:
     """The same in words, for the model."""
     if not (made := item.get("made")):
         return ""
-    by = f"Its file says that it was made with {made.get('title')}" + (", worked out from a graph of nodes, so it can be incomplete" if made.get("graph") else "") if made.get("read") else f"Made with {made.get('title') or 'a plugin'}"
-    said = [f"{by}.", tags.unfinished(made), *tags.facts(made), f"Its prompt:\n{made['prompt']}" if made.get("prompt") else ""]
+    by = (
+        f"Its file says that it was made with {made.get('title')}"
+        + (", worked out from a graph of nodes, so it can be incomplete" if made.get("graph") else "")
+        if made.get("read")
+        else f"Made with {made.get('title') or 'a plugin'}"
+    )
+    said = [
+        f"{by}.",
+        tags.unfinished(made),
+        *tags.facts(made),
+        f"Its prompt:\n{made['prompt']}" if made.get("prompt") else "",
+    ]
     return "\n".join(line for line in said if line)
 
 
@@ -585,8 +751,10 @@ def made_of(c: Conn, chat_id: str, urls: list[str]) -> dict[str, dict[str, Any]]
     """What the Library of this chat's workspace keeps of how these pictures were made."""
     if not urls:
         return {}
-    rows = c.execute("""SELECT v.media, i.made FROM library_items i JOIN library_versions v ON v.item_id = i.id WHERE v.media IN (SELECT value FROM json_each(?)) AND i.workspace_id IN (?, ?) AND i.made IS NOT NULL ORDER BY v.seq DESC""",
-                     (json.dumps([url.removeprefix("/api/media/") for url in urls]), *both(c, place_of(c, chat_id))))
+    rows = c.execute(
+        """SELECT v.media, i.made FROM library_items i JOIN library_versions v ON v.item_id = i.id WHERE v.media IN (SELECT value FROM json_each(?)) AND i.workspace_id IN (?, ?) AND i.made IS NOT NULL ORDER BY v.seq DESC""",
+        (json.dumps([url.removeprefix("/api/media/") for url in urls]), *both(c, place_of(c, chat_id))),
+    )
     return {f"/api/media/{r['media']}": json.loads(r["made"]) for r in rows}
 
 
@@ -600,25 +768,64 @@ def file_made(c: Conn, folder: Path, media_dir: Path, chat_id: str, extra: dict[
             name_, there = url.removeprefix("/api/media/"), media.find(media_dir, url.removeprefix("/api/media/"))
             if there and not _with_picture(c, name_):
                 name = (plain(extra.get("label")) or "Picture") + (" (not finished)" if extra.get("partial") else "")
-                item = add(c, folder, f"{(extra.get('plugin') or 'generated').capitalize()}/{name}{PurePosixPath(name_).suffix}", media=name_, size=there[0].stat().st_size, chat_id=chat_id)
+                item = add(
+                    c,
+                    folder,
+                    f"{(extra.get('plugin') or 'generated').capitalize()}/{name}{PurePosixPath(name_).suffix}",
+                    media=name_,
+                    size=there[0].stat().st_size,
+                    chat_id=chat_id,
+                )
                 # One that was stopped halfway is not worth describing.
-                c.execute("UPDATE library_items SET made = ?, summary_of = ? WHERE id = ?", (_facts(extra, prompt), item["version"] if extra.get("partial") else None, item["id"]))
+                c.execute(
+                    "UPDATE library_items SET made = ?, summary_of = ? WHERE id = ?",
+                    (_facts(extra, prompt), item["version"] if extra.get("partial") else None, item["id"]),
+                )
 
 
 def drop_prompts(c: Conn) -> None:
     """Made pictures once had their prompt as the line about them, and so were never described. What the user wrote there stays."""
     said: dict[str, str] = {}
-    for row in c.execute("SELECT id, chat_id, path, about, made FROM library_items WHERE made IS NOT NULL AND summary = ''").fetchall():
+    for row in c.execute(
+        "SELECT id, chat_id, path, about, made FROM library_items WHERE made IS NOT NULL AND summary = ''"
+    ).fetchall():
         made, about = json.loads(row["made"]), row["about"]
         name = PurePosixPath(row["path"]).stem
-        known = {_about(x) for x in (made.get("prompt"), made.get("label"), plain(made.get("label")), name, f"{plain(made.get('label'))} (not finished)", *(made.get("data") or {}).values()) if x}
-        if about and about not in known and not made.get("prompt") and row["chat_id"]:  # From before the prompt was kept. It stands in its chat.
+        known = {
+            _about(x)
+            for x in (
+                made.get("prompt"),
+                made.get("label"),
+                plain(made.get("label")),
+                name,
+                f"{plain(made.get('label'))} (not finished)",
+                *(made.get("data") or {}).values(),
+            )
+            if x
+        }
+        if (
+            about and about not in known and not made.get("prompt") and row["chat_id"]
+        ):  # From before the prompt was kept. It stands in its chat.
             if row["chat_id"] not in said:
-                parts = (p for r in c.execute("SELECT parts FROM messages WHERE chat_id = ?", (row["chat_id"],)) for p in json.loads(r["parts"]) or [])
-                said[row["chat_id"]] = _about_all(json.dumps([p.get("text") or p.get("args") or "" for p in parts], ensure_ascii=False))
+                parts = (
+                    p
+                    for r in c.execute("SELECT parts FROM messages WHERE chat_id = ?", (row["chat_id"],))
+                    for p in json.loads(r["parts"]) or []
+                )
+                said[row["chat_id"]] = _about_all(
+                    json.dumps([p.get("text") or p.get("args") or "" for p in parts], ensure_ascii=False)
+                )
             if _about_all(json.dumps(about, ensure_ascii=False)[1:-1]) in said[row["chat_id"]]:
                 made["prompt"], known = about, {about}
-        c.execute("UPDATE library_items SET about = ?, made = ?, summary_of = CASE WHEN ? THEN summary_of END WHERE id = ?", ("" if about in known else about, json.dumps(made, ensure_ascii=False), bool(made.get("partial")), row["id"]))
+        c.execute(
+            "UPDATE library_items SET about = ?, made = ?, summary_of = CASE WHEN ? THEN summary_of END WHERE id = ?",
+            (
+                "" if about in known else about,
+                json.dumps(made, ensure_ascii=False),
+                bool(made.get("partial")),
+                row["id"],
+            ),
+        )
 
 
 def _about_all(text: str) -> str:
@@ -626,22 +833,36 @@ def _about_all(text: str) -> str:
 
 
 def file_all_made(c: Conn, folder: Path, media_dir: Path, chat_id: str | None = None) -> None:
-    for row in c.execute("SELECT chat_id, extras FROM messages WHERE extras IS NOT NULL AND (?1 IS NULL OR chat_id = ?1) ORDER BY seq", (chat_id,)).fetchall():
+    for row in c.execute(
+        "SELECT chat_id, extras FROM messages WHERE extras IS NOT NULL AND (?1 IS NULL OR chat_id = ?1) ORDER BY seq",
+        (chat_id,),
+    ).fetchall():
         for extra in json.loads(row["extras"]) or []:
             if tags.usable(extra) and extra["images"]:
                 file_made(c, folder, media_dir, row["chat_id"], extra)
 
 
 def _with_picture(c: Conn, name: str) -> list[dict[str, Any]]:
-    return [dict(r) for r in c.execute("SELECT i.id, i.chat_id FROM library_items i WHERE on_shelf(i.workspace_id) AND EXISTS (SELECT 1 FROM library_versions v WHERE v.item_id = i.id AND v.media = ?)", (name,))]
+    return [
+        dict(r)
+        for r in c.execute(
+            "SELECT i.id, i.chat_id FROM library_items i WHERE on_shelf(i.workspace_id) AND EXISTS (SELECT 1 FROM library_versions v WHERE v.item_id = i.id AND v.media = ?)",
+            (name,),
+        )
+    ]
 
 
 def remove_pictures(c: Conn, chat_id: str, urls: set[str], user: str) -> list[str]:
     """For good. Someone who is not the owner of the Library only reaches what came from this chat."""
     place = place_of(c, chat_id)
-    ids = [r["id"] for url in urls for r in c.execute(
-        "SELECT DISTINCT i.id FROM library_items i JOIN library_versions v ON v.item_id = i.id WHERE i.workspace_id IN (?, ?) AND v.media = ? AND (i.chat_id = ? OR ?)",
-        (*both(c, place), url.removeprefix("/api/media/"), chat_id, owner_of(c, place) == user))]
+    ids = [
+        r["id"]
+        for url in urls
+        for r in c.execute(
+            "SELECT DISTINCT i.id FROM library_items i JOIN library_versions v ON v.item_id = i.id WHERE i.workspace_id IN (?, ?) AND v.media = ? AND (i.chat_id = ? OR ?)",
+            (*both(c, place), url.removeprefix("/api/media/"), chat_id, owner_of(c, place) == user),
+        )
+    ]
     return remove(c, ids)
 
 
@@ -656,9 +877,28 @@ def _adopt(c: Conn, folder: Path, media_dir: Path, parts: list[dict[str, Any]], 
             continue
         name = plain(part.get("name"))
         if part["type"] == "file":
-            add(c, folder, f"{ATTACHED}/{name or 'Text.txt'}", text=part["text"][:TEXT_LIMIT], origin="attached", chat_id=chat_id, id=part["id"])
-        elif isinstance(part.get("url"), str) and (there := media.find(media_dir, own := part["url"].removeprefix("/api/media/"))):
-            add(c, folder, f"{ATTACHED}/{name or 'Image' + PurePosixPath(own).suffix}", media=own, size=there[0].stat().st_size, origin="attached", chat_id=chat_id, id=part["id"])
+            add(
+                c,
+                folder,
+                f"{ATTACHED}/{name or 'Text.txt'}",
+                text=part["text"][:TEXT_LIMIT],
+                origin="attached",
+                chat_id=chat_id,
+                id=part["id"],
+            )
+        elif isinstance(part.get("url"), str) and (
+            there := media.find(media_dir, own := part["url"].removeprefix("/api/media/"))
+        ):
+            add(
+                c,
+                folder,
+                f"{ATTACHED}/{name or 'Image' + PurePosixPath(own).suffix}",
+                media=own,
+                size=there[0].stat().st_size,
+                origin="attached",
+                chat_id=chat_id,
+                id=part["id"],
+            )
 
 
 def set_always(c: Conn, id: str, on: Any) -> None:
@@ -678,7 +918,11 @@ def shortened(c: Conn, parts: list[dict[str, Any]], chat_id: str) -> list[dict[s
 def whole(c: Conn, folder: Path, parts: list[dict[str, Any]], chat_id: str) -> None:
     """Puts the texts back that were shortened, for a file that has to stand alone."""
     for part in parts:
-        if part.get("type") == "file" and part.get("size") and (text := text_of(c, folder, part["id"], chat_id)) is not None:
+        if (
+            part.get("type") == "file"
+            and part.get("size")
+            and (text := text_of(c, folder, part["id"], chat_id)) is not None
+        ):
             part["text"] = text
             del part["size"]
 
@@ -696,7 +940,10 @@ def text_of(c: Conn, folder: Path, id: str, chat_id: str) -> str | None:
 
 def adopt_chat(c: Conn, folder: Path, media_dir: Path, chat_id: str | None = None) -> None:
     """The files of a chat that came as a whole, or of every chat there is."""
-    rows = c.execute("SELECT id, chat_id, parts FROM messages WHERE role = 'user' AND (?1 IS NULL OR chat_id = ?1) AND parts LIKE '%\"id\"%' ORDER BY seq", (chat_id,)).fetchall()
+    rows = c.execute(
+        "SELECT id, chat_id, parts FROM messages WHERE role = 'user' AND (?1 IS NULL OR chat_id = ?1) AND parts LIKE '%\"id\"%' ORDER BY seq",
+        (chat_id,),
+    ).fetchall()
     for row in rows:
         parts = json.loads(row["parts"])
         adopt(c, folder, media_dir, parts, row["chat_id"])
@@ -707,7 +954,10 @@ def adopt_chat(c: Conn, folder: Path, media_dir: Path, chat_id: str | None = Non
 
 
 def ids_of_chat(c: Conn, chat_id: str) -> set[str]:
-    rows = c.execute("SELECT parts FROM messages WHERE chat_id = ?1 AND role = 'user' UNION ALL SELECT attachments FROM queue WHERE chat_id = ?1", (chat_id,))
+    rows = c.execute(
+        "SELECT parts FROM messages WHERE chat_id = ?1 AND role = 'user' UNION ALL SELECT attachments FROM queue WHERE chat_id = ?1",
+        (chat_id,),
+    )
     return {p["id"] for row in rows for p in _files_in(json.loads(row["parts"]))}
 
 
@@ -716,15 +966,26 @@ def unwanted(c: Conn, ids: set[str]) -> list[str]:
     out = []
     for id in ids:
         row = c.execute(f"{COLUMNS} WHERE i.id = ? AND i.origin = 'attached'", (id,)).fetchone()
-        if row and row["versions"] == 1 and row["path"].startswith(ATTACHED + "/") and not row["about"] and not c.execute(
-                "SELECT 1 FROM messages WHERE instr(parts, ?1) UNION ALL SELECT 1 FROM queue WHERE instr(attachments, ?1) LIMIT 1", (id,)).fetchone():
+        if (
+            row
+            and row["versions"] == 1
+            and row["path"].startswith(ATTACHED + "/")
+            and not row["about"]
+            and not c.execute(
+                "SELECT 1 FROM messages WHERE instr(parts, ?1) UNION ALL SELECT 1 FROM queue WHERE instr(attachments, ?1) LIMIT 1",
+                (id,),
+            ).fetchone()
+        ):
             out.append(id)
     return out
 
 
 # --- search ---------------------------------------------------------------
 
-def search(folder: Path, items: list[dict[str, Any]], words: str, pattern: bool = False, around: int = 0, most: int = 40) -> tuple[list[dict[str, Any]], bool]:
+
+def search(
+    folder: Path, items: list[dict[str, Any]], words: str, pattern: bool = False, around: int = 0, most: int = 40
+) -> tuple[list[dict[str, Any]], bool]:
     """Lines with this text, or that match this pattern, and items with it in their name or description. Not on the database's
     thread. Also says whether there may be more."""
     try:
@@ -733,7 +994,16 @@ def search(folder: Path, items: list[dict[str, Any]], words: str, pattern: bool 
         raise Invalid(f"This pattern cannot be read: {error}") from None
     end, out, count = time.monotonic() + SECONDS, [], 0
     for item in items:
-        named, lines, places = bool(wanted.search(f"{item['path']}\n{item['about']}\n{item['summary']}\n{item['tags']}\n{(item['made'] or {}).get('prompt') or ''}", timeout=1)), [], 0
+        named, lines, places = (
+            bool(
+                wanted.search(
+                    f"{item['path']}\n{item['about']}\n{item['summary']}\n{item['tags']}\n{(item['made'] or {}).get('prompt') or ''}",
+                    timeout=1,
+                )
+            ),
+            [],
+            0,
+        )
         if item["kind"] == "text":
             try:
                 text = read(folder, item["version"]).split("\n")
@@ -749,10 +1019,14 @@ def search(folder: Path, items: list[dict[str, Any]], words: str, pattern: bool 
                         return out + ([{"item": item, "lines": lines, "places": places}] if lines else []), True
                     count, places = count + 1, places + 1
                     for n in range(max(shown + 1, i - around), min(len(text), i + around + 1)):
-                        lines.append({"line": n + 1, "hit": n == i, "text": _cut(text[n], hit.start() if n == i else 0)})
+                        lines.append(
+                            {"line": n + 1, "hit": n == i, "text": _cut(text[n], hit.start() if n == i else 0)}
+                        )
                         shown = n
                     if (known := next((x for x in reversed(lines) if x["line"] == i + 1), None)) and not known["hit"]:
-                        known.update(hit=True, text=_cut(line, hit.start()))  # It was there already, as a line around the one before.
+                        known.update(
+                            hit=True, text=_cut(line, hit.start())
+                        )  # It was there already, as a line around the one before.
             except NotFound:
                 pass
             except TimeoutError:
@@ -764,4 +1038,4 @@ def search(folder: Path, items: list[dict[str, Any]], words: str, pattern: bool 
 
 def _cut(line: str, at: int, room: int = 300) -> str:
     start = max(0, at - 80) if len(line) > room else 0
-    return ("…" if start else "") + line[start:start + room] + ("…" if len(line) > start + room else "")
+    return ("…" if start else "") + line[start : start + room] + ("…" if len(line) > start + room else "")

@@ -52,7 +52,9 @@ def test_only_in_this_browser(page, client, browser):  # noqa: F811
     dialog.get_by_label("CSS").first.blur()
     page.wait_for_timeout(700)
     saved = client.call("GET", "/api/settings")["appearance"]
-    assert (saved["css"], saved["size"], saved["theme"]) == (".new{}", 13, "github") and "css" not in unquote(cookie(page)["value"])
+    assert (saved["css"], saved["size"], saved["theme"]) == (".new{}", 13, "github") and "css" not in unquote(
+        cookie(page)["value"]
+    )
     # And off again.
     settings_switch = dialog.get_by_role("switch", name="Different appearance on this device")
     settings_switch.scroll_into_view_if_needed()
@@ -67,8 +69,18 @@ def test_a_cookie_that_somebody_else_wrote(page, client):  # noqa: F811
     asked = []
     page.on("request", lambda r: asked.append(r.url) if not r.url.startswith((client.base, "data:", "blob:")) else None)
     page.evaluate("window.pwned = undefined")
-    bad = {"css": "body{background:url(https://evil.example/a)}", "accent": "red;}body{background:url(https://evil.example/b)}", "font": "custom", "size": "99px;}", "mode": "constructor", "width": 1e99,
-           "fontName": 'x"\r;}\fbody{background:url(https://evil.example/c)}</style><script>window.pwned=1</script>', "own": {"light": ["url(https://evil.example/d)"]}, "theme": "own", "__proto__": {"admin": True}}
+    bad = {
+        "css": "body{background:url(https://evil.example/a)}",
+        "accent": "red;}body{background:url(https://evil.example/b)}",
+        "font": "custom",
+        "size": "99px;}",
+        "mode": "constructor",
+        "width": 1e99,
+        "fontName": 'x"\r;}\fbody{background:url(https://evil.example/c)}</style><script>window.pwned=1</script>',
+        "own": {"light": ["url(https://evil.example/d)"]},
+        "theme": "own",
+        "__proto__": {"admin": True},
+    }
     name = f"calharness_look_{client.served.port}_first"
     for value in (quote(json.dumps(bad)), "%", "%7B", "x" * 4000):
         page.context.add_cookies([{"name": name, "value": value, "url": client.base}])
@@ -76,6 +88,10 @@ def test_a_cookie_that_somebody_else_wrote(page, client):  # noqa: F811
         expect(page.locator("#composer")).to_be_visible()
         page.wait_for_timeout(300)
         assert size(page) == "15px" and page.evaluate("[window.pwned, {}.admin]") == [None, None]
-        assert page.evaluate("getComputedStyle(document.body).backgroundImage") == "none" and "evil" not in page.evaluate("document.getElementById('own-css').textContent")
-        assert page.evaluate("document.getElementById('appearance').sheet.cssRules.length") == 1  # Nothing got out of its rule.
+        assert page.evaluate(
+            "getComputedStyle(document.body).backgroundImage"
+        ) == "none" and "evil" not in page.evaluate("document.getElementById('own-css').textContent")
+        assert (
+            page.evaluate("document.getElementById('appearance').sheet.cssRules.length") == 1
+        )  # Nothing got out of its rule.
     assert not asked

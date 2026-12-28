@@ -40,9 +40,15 @@ def test_ids_stay(client):
     assert set(first) == {"work", "work/2027", "work/2027/plan.md"} and all(i["base"] for i in first.values())
     client.call("PATCH", "/api/library/folders?workspace=default", {"path": "work", "to": "old/jobs"})
     second = names(client)
-    for before, after in (("work", "old/jobs"), ("work/2027", "old/jobs/2027"), ("work/2027/plan.md", "old/jobs/2027/plan.md")):
+    for before, after in (
+        ("work", "old/jobs"),
+        ("work/2027", "old/jobs/2027"),
+        ("work/2027/plan.md", "old/jobs/2027/plan.md"),
+    ):
         assert first[before]["id"] == second[after]["id"]
-    assert second["old"]["id"] not in {i["id"] for i in first.values()} and second["old/jobs/2027/plan.md"]["id"] == item
+    assert (
+        second["old"]["id"] not in {i["id"] for i in first.values()} and second["old/jobs/2027/plan.md"]["id"] == item
+    )
     # In another workspace too.
     other = client.call("POST", "/api/workspaces", {"name": "Other"})["id"]
     client.call("POST", "/api/library/move?workspace=default", {"folder": "old/jobs", "to": other})
@@ -57,7 +63,14 @@ def test_folders_from_before_get_ids():
         INSERT INTO library_items VALUES ('a', 'Work/one/two/file.md'), ('a', 'top.md'), ('b', 'work/file.md');""")
     c.executescript((Path(library.__file__).parent / "migrations" / "030_library_ids.sql").read_text(encoding="utf8"))
     rows = c.execute("SELECT workspace_id, lower(path), id FROM library_places").fetchall()
-    assert sorted(r[:2] for r in rows) == [("a", "empty"), ("a", "work"), ("a", "work/kb"), ("a", "work/one"), ("a", "work/one/two"), ("b", "work")]
+    assert sorted(r[:2] for r in rows) == [
+        ("a", "empty"),
+        ("a", "work"),
+        ("a", "work/kb"),
+        ("a", "work/one"),
+        ("a", "work/one/two"),
+        ("b", "work"),
+    ]
     assert len({r[2] for r in rows}) == 6 and all(len(r[2]) == 12 for r in rows)
 
 
@@ -67,7 +80,10 @@ def test_a_file_goes_with_the_message(ready):
     client.send(chat, f"When is it, see #lib:{item}?")
     state = client.state(chat)
     parts = state["messages"][0]["parts"]
-    assert [(p["type"], p.get("tag") or p.get("named")) for p in parts if p.get("tag") or p.get("named")] == [("context", f"lib:{item}"), ("file", f"lib:{item}")]
+    assert [(p["type"], p.get("tag") or p.get("named")) for p in parts if p.get("tag") or p.get("named")] == [
+        ("context", f"lib:{item}"),
+        ("file", f"lib:{item}"),
+    ]
     assert "The meeting is in May." in sent(client) and "“plan.md” in the Library" in sent(client)
     assert state["chat"]["title"] == "When is it, see #lib:plan.md?"
     # Named again, it is not sent a second time, unless it has changed.
@@ -131,7 +147,11 @@ def test_only_the_owner_can_name(ready):
 
 def test_a_picture_is_sent_once():
     part = {"type": "image", "url": "/api/media/a.png", "id": "x", "name": "a", "named": "lib:x"}
-    path = [{"role": "user", "parts": [part, {"type": "text", "text": "one"}]}, {"role": "assistant", "parts": [{"type": "text", "text": "ok"}]}, {"role": "user", "parts": [part, {"type": "text", "text": "two"}]}]
+    path = [
+        {"role": "user", "parts": [part, {"type": "text", "text": "one"}]},
+        {"role": "assistant", "parts": [{"type": "text", "text": "ok"}]},
+        {"role": "user", "parts": [part, {"type": "text", "text": "two"}]},
+    ]
     out = prompt.build_messages(path, "", load_image=lambda url, side: "data:x")
     assert json.dumps(out).count("data:x") == 1
     assert library_tags.LISTED

@@ -21,7 +21,14 @@ from .test_files import attach
 def begun(client) -> str:
     client.call("PATCH", "/api/servers/chats", {"enabled": True})
     chat = client.new_chat(title="The lamps")
-    client.send(chat, "look", attachments=[attach(client, f"{n}.png", png(c)) for n, c in (("red", (200, 0, 0)), ("blue", (0, 0, 200)), ("green", (0, 160, 0)))])
+    client.send(
+        chat,
+        "look",
+        attachments=[
+            attach(client, f"{n}.png", png(c))
+            for n, c in (("red", (200, 0, 0)), ("blue", (0, 0, 200)), ("green", (0, 160, 0)))
+        ],
+    )
     client.send(chat, 'call chats__run_agent {"task": "count them"}')
     client.send(chat, "think field")
     return chat
@@ -57,7 +64,10 @@ def test_choose_what_to_export_and_bring_it_back(page, client):  # noqa: F811
     path = saved.value.path()
     assert saved.value.suggested_filename == "The lamps.zip"
     with zipfile.ZipFile(path) as z:
-        assert len([n for n in z.namelist() if n.startswith("media/")]) == 2 and '"reasoning"' not in z.read("chat.json").decode()
+        assert (
+            len([n for n in z.namelist() if n.startswith("media/")]) == 2
+            and '"reasoning"' not in z.read("chat.json").decode()
+        )
         # The same, packed again by another program: in a folder, and compressed.
         with zipfile.ZipFile(path.with_suffix(".again"), "w", zipfile.ZIP_DEFLATED) as again:
             for n in z.namelist():
@@ -66,7 +76,9 @@ def test_choose_what_to_export_and_bring_it_back(page, client):  # noqa: F811
     page.goto(client.base)
     page.get_by_role("heading", name="What would you like to do?").wait_for()
     client.call("DELETE", f"/api/chats/{chat}")
-    page.get_by_label("Chat file to import").set_input_files([{"name": "x.zip", "mimeType": "application/zip", "buffer": path.with_suffix(".again").read_bytes()}])
+    page.get_by_label("Chat file to import").set_input_files(
+        [{"name": "x.zip", "mimeType": "application/zip", "buffer": path.with_suffix(".again").read_bytes()}]
+    )
     box = page.get_by_role("dialog", name="Import a chat from CalHarness")
     pictures = box.get_by_role("region", name="Pictures")
     expect(pictures.get_by_role("listitem")).to_have_count(2)
@@ -78,7 +90,11 @@ def test_choose_what_to_export_and_bring_it_back(page, client):  # noqa: F811
     expect(page.get_by_role("heading", name="The lamps", level=1)).to_be_visible()
     new = next(c for c in client.call("GET", "/api/chats") if not c["parent_id"])["id"]
     first = client.state(new)["messages"][0]["parts"]
-    assert [p.get("name") or p["text"] for p in first][:3] == ["red.png", "[Image missing from the file: blue.png]", "[Image missing from the file: green.png]"]
+    assert [p.get("name") or p["text"] for p in first][:3] == [
+        "red.png",
+        "[Image missing from the file: blue.png]",
+        "[Image missing from the file: green.png]",
+    ]
     assert len(client.call("GET", f"/api/chats/{new}/agents")) == 1
 
 

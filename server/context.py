@@ -117,14 +117,20 @@ def _basics(source: Source) -> str:
 def _more(source: Source) -> str:
     """How to get the rest, where the model may ask for it."""
     all = source.toolbox.all if source.toolbox else {}
-    return next((MORE.format(tool=name) for name, t in all.items() if (t.source, t.name) == (guides.ID, guides.READ)), "")
+    return next(
+        (MORE.format(tool=name) for name, t in all.items() if (t.source, t.name) == (guides.ID, guides.READ)), ""
+    )
 
 
 def _openui(source: Source) -> str:
     if source.ui_mode == "off":
         return ""
     more = _more(source)
-    return _prompt_file(source.settings["openui_prompt"]).replace("{{MODE}}", MODES[source.ui_mode]).replace("{{MORE}}\n\n", f"{more}\n\n" if more else "")
+    return (
+        _prompt_file(source.settings["openui_prompt"])
+        .replace("{{MODE}}", MODES[source.ui_mode])
+        .replace("{{MORE}}\n\n", f"{more}\n\n" if more else "")
+    )
 
 
 def _live(source: Source) -> str:
@@ -187,6 +193,7 @@ def changed_sections(old: dict[str, str], new: dict[str, str]) -> list[str]:
 
 # --- turn context ---------------------------------------------------------
 
+
 def time_fact(at: datetime) -> str:
     offset = at.strftime("%z")
     return f"Date and time: {at:%A} {at.day} {at:%B %Y, %H:%M} (UTC{offset[:3]}:{offset[3:5]})"
@@ -213,6 +220,7 @@ def _part(at: datetime) -> dict[str, Any]:
 
 # --- sizes ----------------------------------------------------------------
 
+
 def estimate_tokens(text: str) -> int:
     return round(len(text) / CHARS_PER_TOKEN)
 
@@ -236,10 +244,29 @@ def request_tokens(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
     return estimate_tokens(text) + images * IMAGE_TOKENS
 
 
-def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], total: int, thoughts: bool = False, articles: list[dict[str, Any]] = ()) -> list[dict[str, Any]]:
+def breakdown(
+    sections: list[Section],
+    tools: int,
+    path: list[dict[str, Any]],
+    total: int,
+    thoughts: bool = False,
+    articles: list[dict[str, Any]] = (),
+) -> list[dict[str, Any]]:
     """What fills a request, largest groups named as the user knows them. The parts add up to the total. Whole files are also listed one by one."""
-    names = {"user": "Your system prompt", "openui": "Visual instructions", "live": "Live HTML and SVG", "notes": "Notes from tool servers", "catalogue": "Tools", "plugins": "Plugins", "project": "Project instructions", "articles": WHOLE}
-    whole = [{"id": a["id"], "name": a["path"].rsplit("/", 1)[-1], "tokens": estimate_tokens(a["text"]), "always": True} for a in articles]
+    names = {
+        "user": "Your system prompt",
+        "openui": "Visual instructions",
+        "live": "Live HTML and SVG",
+        "notes": "Notes from tool servers",
+        "catalogue": "Tools",
+        "plugins": "Plugins",
+        "project": "Project instructions",
+        "articles": WHOLE,
+    }
+    whole = [
+        {"id": a["id"], "name": a["path"].rsplit("/", 1)[-1], "tokens": estimate_tokens(a["text"]), "always": True}
+        for a in articles
+    ]
     seen: set[tuple[Any, str]] = set()
     amounts: dict[str, float] = {}
 
@@ -262,24 +289,75 @@ def breakdown(sections: list[Section], tools: int, path: list[dict[str, Any]], t
             elif kind == "reasoning" and thoughts:
                 add("Thoughts", estimate_tokens(part["text"]))
             elif kind == "context":
-                add("Memories" if part.get("memories") else "Compaction" if part.get("notes") else "Pinned messages" if part.get("pins") else "System", estimate_tokens(part["text"]))
+                add(
+                    "Memories"
+                    if part.get("memories")
+                    else "Compaction"
+                    if part.get("notes")
+                    else "Pinned messages"
+                    if part.get("pins")
+                    else "System",
+                    estimate_tokens(part["text"]),
+                )
             elif kind == "file" and part.get("whole"):
                 if (same := (part.get("id"), part["text"])) not in seen:
                     seen.add(same)
                     add(WHOLE, tokens := estimate_tokens(part["text"]))
-                    whole.append({"id": part.get("id"), "message": part.get("message") or message.get("id"), "name": part["name"], "tokens": tokens, "keep": bool(part.get("keep"))})
+                    whole.append(
+                        {
+                            "id": part.get("id"),
+                            "message": part.get("message") or message.get("id"),
+                            "name": part["name"],
+                            "tokens": tokens,
+                            "keep": bool(part.get("keep")),
+                        }
+                    )
             elif kind == "file":
                 add("Files", estimate_tokens(part["text"]))
             elif kind == "image":
                 add("Images", IMAGE_TOKENS)
             elif kind == "tool":
-                add("Tool calls and results", estimate_tokens(json.dumps(part.get("args") or {}) + (part.get("result") or "")))
+                add(
+                    "Tool calls and results",
+                    estimate_tokens(json.dumps(part.get("args") or {}) + (part.get("result") or "")),
+                )
                 add("Images", IMAGE_TOKENS * len(part.get("images", [])))
-        add("Images", IMAGE_TOKENS * sum(len(e["images"]) for e in message.get("extras") or [] if e.get("shared", True) and not e.get("attached")))
-    order = ["Your system prompt", "App instructions", "Visual instructions", "Plugins", "Tools", "Notes from tool servers",
-             "Compaction", "Memories", "Pinned messages", "System", "Your messages", "Replies", "Thoughts", "Tool calls and results", WHOLE, "Files", "Images"]
+        add(
+            "Images",
+            IMAGE_TOKENS
+            * sum(
+                len(e["images"]) for e in message.get("extras") or [] if e.get("shared", True) and not e.get("attached")
+            ),
+        )
+    order = [
+        "Your system prompt",
+        "App instructions",
+        "Visual instructions",
+        "Plugins",
+        "Tools",
+        "Notes from tool servers",
+        "Compaction",
+        "Memories",
+        "Pinned messages",
+        "System",
+        "Your messages",
+        "Replies",
+        "Thoughts",
+        "Tool calls and results",
+        WHOLE,
+        "Files",
+        "Images",
+    ]
     factor = total / (sum(amounts.values()) or 1)
-    return [{"name": name, "tokens": round(amounts[name] * factor), **({"files": [{**f, "tokens": round(f["tokens"] * factor)} for f in whole]} if name == WHOLE else {})} for name in order if name in amounts]
+    return [
+        {
+            "name": name,
+            "tokens": round(amounts[name] * factor),
+            **({"files": [{**f, "tokens": round(f["tokens"] * factor)} for f in whole]} if name == WHOLE else {}),
+        }
+        for name in order
+        if name in amounts
+    ]
 
 
 SURE = 300  # A short prompt is mostly the frame around it. That says little about the text of a long file.
@@ -295,6 +373,7 @@ def scale(path: list[dict[str, Any]]) -> float:
 
 
 # --- making a long chat fit -----------------------------------------------
+
 
 def reply_room(context_length: int, max_tokens: Any) -> int:
     """What is kept free for the reply."""

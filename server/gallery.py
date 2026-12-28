@@ -70,37 +70,82 @@ def _matches(words: str, *texts: Any) -> bool:
 
 
 def _said(made: dict[str, Any] | None) -> str:
-    return " ".join(str(x) for x in ((made or {}).get("prompt"), (made or {}).get("label"), *((made or {}).get("data") or {}).values()) if x)
+    return " ".join(
+        str(x)
+        for x in ((made or {}).get("prompt"), (made or {}).get("label"), *((made or {}).get("data") or {}).values())
+        if x
+    )
 
 
 def of_chats(c: Conn, chats: list[dict[str, Any]], words: str) -> list[dict[str, Any]]:
     """What plugins made in these chats, newest first, each picture by itself."""
     out, prompts = [], {}
     if words:
-        for row in c.execute("SELECT v.media, i.made FROM library_items i JOIN library_versions v ON v.item_id = i.id WHERE i.made IS NOT NULL AND i.chat_id IN (SELECT value FROM json_each(?))", (store._dump([chat["id"] for chat in chats]),)):
+        for row in c.execute(
+            "SELECT v.media, i.made FROM library_items i JOIN library_versions v ON v.item_id = i.id WHERE i.made IS NOT NULL AND i.chat_id IN (SELECT value FROM json_each(?))",
+            (store._dump([chat["id"] for chat in chats]),),
+        ):
             prompts[f"/api/media/{row['media']}"] = row["made"]
     for extra in store.made(c, chats, 1_000_000)["items"]:
         if not tags.usable(extra):
             continue
         for n, url in enumerate(extra["images"]):
-            if words and not _matches(words, extra.get("label"), extra.get("tag"), extra["chat_title"], *(extra.get("data") or {}).values(), prompts.get(url)):
+            if words and not _matches(
+                words,
+                extra.get("label"),
+                extra.get("tag"),
+                extra["chat_title"],
+                *(extra.get("data") or {}).values(),
+                prompts.get(url),
+            ):
                 continue
-            out.append({
-                "url": url, "name": extra.get("label") or "Picture", "at": int(extra.get("started") or 0), "chat": {"id": extra["chat_id"], "title": extra["chat_title"]}, "folder": None, "item": None,
-                "message": extra["message"], "extra": extra["id"], "partial": bool(extra.get("partial")), "tag": extra.get("tag"), "number": n,
-                "made": {k: extra[k] for k in ("title", "label", "data", "seconds", "tag", "from", "note") if extra.get(k)},
-            })
+            out.append(
+                {
+                    "url": url,
+                    "name": extra.get("label") or "Picture",
+                    "at": int(extra.get("started") or 0),
+                    "chat": {"id": extra["chat_id"], "title": extra["chat_title"]},
+                    "folder": None,
+                    "item": None,
+                    "message": extra["message"],
+                    "extra": extra["id"],
+                    "partial": bool(extra.get("partial")),
+                    "tag": extra.get("tag"),
+                    "number": n,
+                    "made": {
+                        k: extra[k]
+                        for k in ("title", "label", "data", "seconds", "tag", "from", "note")
+                        if extra.get(k)
+                    },
+                }
+            )
     return out
 
 
 def of_library(c: Conn, items: list[dict[str, Any]], words: str) -> list[dict[str, Any]]:
     """`items` as the Library lists them, with the titles of their chats."""
-    return [{
-        "url": i["url"], "name": PurePosixPath(i["path"]).name, "at": i["created_at"], "chat": {"id": i["chat_id"], "title": i["chat_title"]} if i["chat_title"] is not None else None,
-        "folder": "" if (up := str(PurePosixPath(i["path"]).parent)) == "." else up, "item": i["id"], "message": None, "extra": None, "partial": bool((i["made"] or {}).get("partial")), "tag": None, "number": 0,
-        "made": i["made"], "about": i["about"] or i["summary"], "tags": i["tags"],
-    } for i in sorted(items, key=lambda i: i["created_at"], reverse=True) if i["kind"] == "image" and i["url"]
-        and (not words or _matches(words, i["path"], i["about"], i["summary"], i["tags"], _said(i["made"])))]
+    return [
+        {
+            "url": i["url"],
+            "name": PurePosixPath(i["path"]).name,
+            "at": i["created_at"],
+            "chat": {"id": i["chat_id"], "title": i["chat_title"]} if i["chat_title"] is not None else None,
+            "folder": "" if (up := str(PurePosixPath(i["path"]).parent)) == "." else up,
+            "item": i["id"],
+            "message": None,
+            "extra": None,
+            "partial": bool((i["made"] or {}).get("partial")),
+            "tag": None,
+            "number": 0,
+            "made": i["made"],
+            "about": i["about"] or i["summary"],
+            "tags": i["tags"],
+        }
+        for i in sorted(items, key=lambda i: i["created_at"], reverse=True)
+        if i["kind"] == "image"
+        and i["url"]
+        and (not words or _matches(words, i["path"], i["about"], i["summary"], i["tags"], _said(i["made"])))
+    ]
 
 
 def page(folder: Path, found: list[dict[str, Any]], limit: int) -> dict[str, Any]:

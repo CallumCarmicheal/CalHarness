@@ -48,7 +48,13 @@ class Call:
 
     def __init__(self, monitor: Monitor, what: str, body: dict[str, Any], notify: Callable[[dict], None] | None):
         Call.count += 1
-        self.id, self.monitor, self.what, self.model, self.notify = Call.count, monitor, what, str(body.get("model", "")), notify
+        self.id, self.monitor, self.what, self.model, self.notify = (
+            Call.count,
+            monitor,
+            what,
+            str(body.get("model", "")),
+            notify,
+        )
         self.size = request_tokens(body.get("messages", []), body.get("tools", []))
         self.started, self.since = time.time(), time.monotonic()
         self.first: float | None = None
@@ -75,7 +81,9 @@ class Call:
             self.first = self.first or time.monotonic()
             self.phase = {"text": "writing", "reasoning": "thinking", "tool": "calling a tool"}[kind]
             self.chunks += 1
-            self.chars += len(value) if isinstance(value, str) else len(str((value.get("function") or {}).get("arguments") or ""))
+            self.chars += (
+                len(value) if isinstance(value, str) else len(str((value.get("function") or {}).get("arguments") or ""))
+            )
             self.ticks.append((time.monotonic(), self.tokens))
 
     def hear(self, state: dict[str, Any]) -> None:
@@ -92,7 +100,11 @@ class Call:
         """Over the last two seconds."""
         now = time.monotonic()
         recent = [t for t in self.ticks if now - t[0] < 2]
-        return (recent[-1][1] - recent[0][1]) / (recent[-1][0] - recent[0][0]) if len(recent) > 2 and recent[-1][0] > recent[0][0] else None
+        return (
+            (recent[-1][1] - recent[0][1]) / (recent[-1][0] - recent[0][0])
+            if len(recent) > 2 and recent[-1][0] > recent[0][0]
+            else None
+        )
 
     def alike(self, tokens: int | None) -> bool:
         return bool(tokens) and abs(math.log(tokens / max(1, self.size))) < math.log(ALIKE)
@@ -110,7 +122,9 @@ class Monitor:
         self.version = 0
         self.save: Callable[[dict[str, Any]], Awaitable[None]] | None = None  # Set by the app.
         self._saving: set[asyncio.Task] = set()
-        self.energy: dict[str, dict[str, Any]] = {}  # Day -> {"wh", "requests", "tokens"}. Set by the app, as is the next one.
+        self.energy: dict[
+            str, dict[str, Any]
+        ] = {}  # Day -> {"wh", "requests", "tokens"}. Set by the app, as is the next one.
         self.save_energy: Callable[[str, float, int], Awaitable[None]] | None = None
         self._watts: float | None = None
         self._charged = 0.0  # Until when the power was counted.
@@ -143,14 +157,36 @@ class Monitor:
         if status == "error":
             self._last_error = now
         row = {
-            "id": f"own-{uuid.uuid4().hex[:12]}", "ended": now, "what": call.what, "model": call.model, "status": status, "prompt": usage.get("prompt_tokens"),
-            "output": usage.get("completion_tokens") or call.tokens, "reused": None, "read_speed": None, "seconds": round(time.monotonic() - call.since, 1),
-            "speed": round((call.tokens - 1) / (time.monotonic() - call.first), 1) if call.first and call.tokens > 2 and time.monotonic() > call.first + 0.05 else None,
-            "accepted": None, "drafted": None, "size": call.size, "logged": False,
+            "id": f"own-{uuid.uuid4().hex[:12]}",
+            "ended": now,
+            "what": call.what,
+            "model": call.model,
+            "status": status,
+            "prompt": usage.get("prompt_tokens"),
+            "output": usage.get("completion_tokens") or call.tokens,
+            "reused": None,
+            "read_speed": None,
+            "seconds": round(time.monotonic() - call.since, 1),
+            "speed": round((call.tokens - 1) / (time.monotonic() - call.first), 1)
+            if call.first and call.tokens > 2 and time.monotonic() > call.first + 0.05
+            else None,
+            "accepted": None,
+            "drafted": None,
+            "size": call.size,
+            "logged": False,
             "wh": round(call.joules / 3600, 5) if call.joules is not None else None,
         }
         if t := call.timings:
-            row = {**row, **{k: t[k] for k in ("prompt", "output", "reused", "read_speed", "speed", "accepted", "drafted") if k in t}, "prompt": row["prompt"] or t.get("prompt"), "logged": True}
+            row = {
+                **row,
+                **{
+                    k: t[k]
+                    for k in ("prompt", "output", "reused", "read_speed", "speed", "accepted", "drafted")
+                    if k in t
+                },
+                "prompt": row["prompt"] or t.get("prompt"),
+                "logged": True,
+            }
             self._just_read = t.get("read_speed", self._just_read)
         if row["wh"] is not None:
             self._count_energy(row["wh"], row["output"])
@@ -217,7 +253,11 @@ class Monitor:
 
     @staticmethod
     def _joined(own: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
-        found = {k: other[k] for k in ("prompt", "output", "reused", "read_speed", "speed", "accepted", "drafted") if other[k] is not None}
+        found = {
+            k: other[k]
+            for k in ("prompt", "output", "reused", "read_speed", "speed", "accepted", "drafted")
+            if other[k] is not None
+        }
         return {**own, **found, "logged": True, "log_id": other["id"]}
 
     # --- LM Studio's log --------------------------------------------------
@@ -226,7 +266,9 @@ class Monitor:
         if self.llm and self.llm.provider and not self.llm.can(LOG):
             return False  # Another program than LM Studio.
         host = urlsplit(self.settings.get("lmstudio_url", "")).hostname
-        return bool(self.log.folder and self.settings.get("monitor_log", True) and host in ("localhost", "127.0.0.1", "::1"))
+        return bool(
+            self.log.folder and self.settings.get("monitor_log", True) and host in ("localhost", "127.0.0.1", "::1")
+        )
 
     def told(self) -> dict[str, bool]:
         """What is known of the requests: how far a prompt is with its time left, and those of other apps."""
@@ -268,7 +310,11 @@ class Monitor:
         for task in self.log.active.values():
             if task.id in taken or not (task.reading() or task.exact):
                 continue
-            waiting = [c for c in self.calls.values() if not c.task and c.first is None and c.started - 2 < task.started + 1 and c.alike(task.total)]
+            waiting = [
+                c
+                for c in self.calls.values()
+                if not c.task and c.first is None and c.started - 2 < task.started + 1 and c.alike(task.total)
+            ]
             if waiting:
                 min(waiting, key=lambda c: abs(math.log(task.total / max(1, c.size)))).task = task
         for call in self.calls.values():
@@ -280,9 +326,22 @@ class Monitor:
         if task.read_speed and time.time() - task.ended < 10:
             self._just_read = task.read_speed
         row = {
-            "id": f"log-{task.id}-{int(task.ended)}", "ended": task.ended, "what": None, "model": "", "status": "stopped" if stopped else "done", "prompt": task.total,
-            "output": task.output, "reused": task.reused, "read_speed": task.read_speed, "seconds": round(task.seconds, 1) if task.seconds else None,
-            "speed": round(task.speed, 1) if task.speed else None, "accepted": task.accepted, "drafted": task.drafted, "size": 0, "logged": True, "wh": None,
+            "id": f"log-{task.id}-{int(task.ended)}",
+            "ended": task.ended,
+            "what": None,
+            "model": "",
+            "status": "stopped" if stopped else "done",
+            "prompt": task.total,
+            "output": task.output,
+            "reused": task.reused,
+            "read_speed": task.read_speed,
+            "seconds": round(task.seconds, 1) if task.seconds else None,
+            "speed": round(task.speed, 1) if task.speed else None,
+            "accepted": task.accepted,
+            "drafted": task.drafted,
+            "size": 0,
+            "logged": True,
+            "wh": None,
         }
         if any(row["id"] in (r["id"], r.get("log_id")) for r in self.rows):
             return  # Known from before the restart.
@@ -354,7 +413,10 @@ class Monitor:
                 extras: dict[str, dict[str, Any]] = {}
                 for name, reading in await asyncio.gather(*(self._ask_plugin(table, *p) for p in self.plugins())):
                     own += reading["programs"]
-                    extras[reading["programs"][0].name if reading["programs"] else name] = {"data": reading["data"], "note": reading["note"]}
+                    extras[reading["programs"][0].name if reading["programs"] else name] = {
+                        "data": reading["data"],
+                        "note": reading["note"],
+                    }
                 me = table.by_id.get(os.getpid())
                 own.append(Program("CalHarness", table.with_children([me] if me else [])))
                 shown = await asyncio.to_thread(grouped, table, own)
@@ -370,11 +432,17 @@ class Monitor:
     def _servers(self, table: Any) -> list[Program]:
         """The programs for models: the one in use, and others that run."""
         used = self.llm and self.llm.provider
-        found = [(k, Program(k.name, table.find(names=k.programs, folder=str(self.home or "") if LOG in k.features else ""))) for k in KINDS if k.programs]
+        found = [
+            (k, Program(k.name, table.find(names=k.programs, folder=str(self.home or "") if LOG in k.features else "")))
+            for k in KINDS
+            if k.programs
+        ]
         found.sort(key=lambda f: not isinstance(used, f[0]))
         return [p for k, p in found if p.processes or isinstance(used, k)]
 
-    async def _ask_plugin(self, table: Any, id: str, name: str, measure: Callable, settings: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    async def _ask_plugin(
+        self, table: Any, id: str, name: str, measure: Callable, settings: dict[str, Any]
+    ) -> tuple[str, dict[str, Any]]:
         """Its code can be anything, so it gets a thread of its own, and nothing waits long for it."""
         from .plugins import Look  # The plugins know nothing of the monitor, and the other way round.
 
@@ -390,7 +458,9 @@ class Monitor:
             found = work.result()
             return name, nothing if found is None else {
                 "programs": [p for p in found.programs if isinstance(p, Program)],
-                "data": {str(k): v for k, v in found.data.items() if isinstance(v, (str, int, float))}, "note": str(found.note)}
+                "data": {str(k): v for k, v in found.data.items() if isinstance(v, (str, int, float))},
+                "note": str(found.note),
+            }
         except Exception as error:
             log.warning("Plugin %s could not measure: %r", id, error)
             return name, {**nothing, "note": f"The plugin could not measure: {type(error).__name__}"}
@@ -402,7 +472,13 @@ class Monitor:
 
         def ask() -> list[dict[str, Any]]:
             flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-            done = subprocess.run([self.lms, "ps", "--json"], capture_output=True, timeout=5, creationflags=flags, stdin=subprocess.DEVNULL)
+            done = subprocess.run(
+                [self.lms, "ps", "--json"],
+                capture_output=True,
+                timeout=5,
+                creationflags=flags,
+                stdin=subprocess.DEVNULL,
+            )
             return json.loads(done.stdout)
 
         try:
@@ -416,17 +492,33 @@ class Monitor:
 
     def _now(self, hardware: dict[str, Any] | None) -> dict[str, Any]:
         at = time.monotonic()
-        running = [{
-            "what": c.what, "phase": c.phase, "tokens": c.tokens, "speed": c.speed(), "seconds": round(at - c.since, 1),
-            "reading": c.reading(), "prompt": c.told if c.first is not None else None,
-        } for c in self.calls.values()]
+        running = [
+            {
+                "what": c.what,
+                "phase": c.phase,
+                "tokens": c.tokens,
+                "speed": c.speed(),
+                "seconds": round(at - c.since, 1),
+                "reading": c.reading(),
+                "prompt": c.told if c.first is not None else None,
+            }
+            for c in self.calls.values()
+        ]
         # A short prompt is never matched, so what is left over is counted and not named.
         mine = {c.task.id for c in self.calls.values() if c.task}
         others = [t for t in self.log.active.values() if t.id not in mine] if self._reads_log() else []
         others = others[: max(0, len(self.log.active) - len(self.calls))]
-        running += [{
-            "what": None, "phase": "writing" if t.writing else "waiting", "tokens": None, "speed": None, "seconds": round(max(0.0, time.time() - t.started), 1), "reading": t.reading(),
-        } for t in others]
+        running += [
+            {
+                "what": None,
+                "phase": "writing" if t.writing else "waiting",
+                "tokens": None,
+                "speed": None,
+                "seconds": round(max(0.0, time.time() - t.started), 1),
+                "reading": t.reading(),
+            }
+            for t in others
+        ]
         if any(r["phase"] != "waiting" for r in running):
             state = "generating"
         elif running:
@@ -443,17 +535,33 @@ class Monitor:
             return sum(found) if found else None
 
         point = {
-            "at": time.time(), "speed": sum(speeds) if speeds else 0 if state != "generating" or self.calls else None,
+            "at": time.time(),
+            "speed": sum(speeds) if speeds else 0 if state != "generating" or self.calls else None,
             # A short prompt is read before the log says anything, so its speed only comes with its end.
             "read": sum(reads) if reads else self._just_read if self._just_read is not None else 0 if tells else None,
-            "load": [g["load"] for g in gpus], "memory": [g["memory"]["used"] if g["memory"] else None for g in gpus], "temperature": [g["temperature"] for g in gpus],
-            "power": total("power"), "pcie": sum((g["pcie"]["into"] or 0) for g in gpus) if gpus else None,
-            "cpu": hardware["cpu"]["load"] if hardware else None, "ram": hardware["ram"]["used"] if hardware else None,
+            "load": [g["load"] for g in gpus],
+            "memory": [g["memory"]["used"] if g["memory"] else None for g in gpus],
+            "temperature": [g["temperature"] for g in gpus],
+            "power": total("power"),
+            "pcie": sum((g["pcie"]["into"] or 0) for g in gpus) if gpus else None,
+            "cpu": hardware["cpu"]["load"] if hardware else None,
+            "ram": hardware["ram"]["used"] if hardware else None,
             "disk": hardware["disk"]["read"] if hardware and hardware["disk"] else None,
             "programs": {p["name"]: [p["vram"], p["ram"]] for p in self.programs or [] if p["known"]},
         }
-        return {"state": state, "running": running, "queued": self.queued, "hardware": hardware, "models": self.models,
-                "cache": self.log.cache if self._reads_log() else None, "log": tells, "others": self._reads_log(), "server": self.llm.about() if self.llm else None, "programs": self.programs, "point": point}
+        return {
+            "state": state,
+            "running": running,
+            "queued": self.queued,
+            "hardware": hardware,
+            "models": self.models,
+            "cache": self.log.cache if self._reads_log() else None,
+            "log": tells,
+            "others": self._reads_log(),
+            "server": self.llm.about() if self.llm else None,
+            "programs": self.programs,
+            "point": point,
+        }
 
     async def close(self) -> None:
         if self._saving:

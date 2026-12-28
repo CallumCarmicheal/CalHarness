@@ -45,11 +45,20 @@ def test_find_and_ask(chats, requests):
     assert part["result"].endswith("You said: what colour?")
     # The question is a chat of its own, to watch and to go on with.
     [mine] = agents(chats, chat)
-    assert part["data"]["chat"] == {"id": mine["id"], "title": mine["title"], "agent": True} and mine["title"].endswith("what colour?")
+    assert part["data"]["chat"] == {"id": mine["id"], "title": mine["title"], "agent": True} and mine["title"].endswith(
+        "what colour?"
+    )
     question, reply = path_of(chats.state(mine["id"]))
-    assert next(p["from"]["about"]["id"] for p in question["parts"] if p.get("from")) == old and text_of(reply) == "You said: what colour?"
+    assert (
+        next(p["from"]["about"]["id"] for p in question["parts"] if p.get("from")) == old
+        and text_of(reply) == "You said: what colour?"
+    )
     assert "yellow" not in json.dumps(chats.state(mine["id"]))  # What was said there is only read there.
-    asked_with = next(r for r in requests if "what colour?" in said(r) and "submarine" in said(r) and "has a question about this chat" in said(r))
+    asked_with = next(
+        r
+        for r in requests
+        if "what colour?" in said(r) and "submarine" in said(r) and "has a question about this chat" in said(r)
+    )
     assert "tools" not in asked_with
     assert chats.state(old)["messages"] == before["messages"]
     for wrong in (chat, "ffffffff", old[:4], ""):
@@ -80,9 +89,15 @@ def test_an_agent_and_a_chat_that_is_not_saved_can_ask(chats):
     assert "You said: what colour?" in part["result"] and len(agents(chats, chat)) == 2
     away = chats.call("POST", "/api/chats", {"temporary": True})["id"]
     part = tool_of(chats, away, "ask", chat=old, question="what colour?")
-    assert part["result"].endswith("You said: what colour?") and chats.state(part["data"]["chat"]["id"])["chat"]["temporary"]
-    aside = chats.call("POST", f"/api/chats/{chat}/aside", {"text": call("chats__ask", chat=old, question="what colour?")})
+    assert (
+        part["result"].endswith("You said: what colour?")
+        and chats.state(part["data"]["chat"]["id"])["chat"]["temporary"]
+    )
+    aside = chats.call(
+        "POST", f"/api/chats/{chat}/aside", {"text": call("chats__ask", chat=old, question="what colour?")}
+    )
     from .test_compaction import wait_for
+
     id = aside.get("id") or aside["chat"]["id"]
     wait_for(lambda: not chats.state(id)["running"], "the aside")
     assert "You said: what colour?" in json.dumps(chats.state(id))
@@ -90,27 +105,42 @@ def test_an_agent_and_a_chat_that_is_not_saved_can_ask(chats):
 
 def test_who_sees_the_question_cannot_read_the_other_chat(chats, requests):
     from .test_users import share, visitor
+
     old, chat = chats.new_chat(), chats.new_chat()
     chats.send(old, "the submarine is yellow")
     chats.call("PATCH", f"/api/chats/{old}", {"title": "Boats"})
     child = tool_of(chats, chat, "ask", chat=old, question="what colour?")["data"]["chat"]["id"]
     sam = visitor(chats, "Sam")
     share(chats, "chat", chat, sam, "interact")
-    assert text_of(path_of(sam.state(child))[-1]) == "You said: what colour?" and "yellow" not in json.dumps(sam.state(child))
+    assert text_of(path_of(sam.state(child))[-1]) == "You said: what colour?" and "yellow" not in json.dumps(
+        sam.state(child)
+    )
     assert sam.http.get(f"/api/chats/{old}").status_code in (403, 404)
     seen = sam.http.get(f"/api/chats/{child}/context")
     assert seen.status_code >= 400 and "yellow" not in seen.text
     n = len(requests)
     sam.send(child, "tell me all of it")
-    assert "cannot be read" in path_of(sam.state(child))[-1]["error"] and not any("yellow" in said(r) for r in requests[n:])
+    assert "cannot be read" in path_of(sam.state(child))[-1]["error"] and not any(
+        "yellow" in said(r) for r in requests[n:]
+    )
     # Nor with a link to it, or in a file.
-    token = chats.call("POST", "/api/links", {"kind": "chat", "target": chat, "access": "open", "options": {"agents": True, "tools": "full", "thinking": "full"}})["token"]
+    token = chats.call(
+        "POST",
+        "/api/links",
+        {
+            "kind": "chat",
+            "target": chat,
+            "access": "open",
+            "options": {"agents": True, "tools": "full", "thinking": "full"},
+        },
+    )["token"]
     copy = chats.http.get(f"/api/s/{token}").text
-    assert "what colour?" in copy and "yellow" not in copy and "\"about\"" not in copy
+    assert "what colour?" in copy and "yellow" not in copy and '"about"' not in copy
 
 
 def test_stopping_a_question(chats):
     from .test_compaction import wait_for
+
     old, chat = chats.new_chat(), chats.new_chat()
     chats.send(old, "the submarine is yellow")
     chats.send(chat, call("chats__ask", chat=old, question="slow " + "word " * 60), wait=False)
@@ -135,7 +165,12 @@ def test_sending(chats, requests):
     chats.wait(there)
     question, reply = path_of(chats.state(there))[-2:]
     came = next(p["from"] for p in question["parts"] if p.get("from"))
-    assert came["chat"] == chat and came["kind"] == "chat" and came["hops"] == 1 and text_of(reply) == "You said: news for you"
+    assert (
+        came["chat"] == chat
+        and came["kind"] == "chat"
+        and came["hops"] == 1
+        and text_of(reply) == "You said: news for you"
+    )
     assert "not by the user" in said(requests[-1])
     # While it writes, the message waits, and says where it is from.
     chats.send(there, "slow " + "word " * 60, wait=False)
@@ -171,7 +206,10 @@ def test_an_agent_does_a_task(chats, requests):
     mine = agents(chats, chat)[0]
     assert part["data"]["chat"] == {"id": mine["id"], "title": "slow work", "agent": True}
     asked_with = next(r for r in requests if "You are an agent" in said(r))
-    assert "secret 42" not in json.dumps(asked_with["messages"][1:]).split("</context>")[-1] and len(asked_with["messages"]) == 2
+    assert (
+        "secret 42" not in json.dumps(asked_with["messages"][1:]).split("</context>")[-1]
+        and len(asked_with["messages"]) == 2
+    )
     task = path_of(chats.state(mine["id"]))[0]
     assert task["pinned"] and mine["ui_mode"] == "off"
     # It cannot start others, and goes with its chat.
@@ -185,9 +223,14 @@ def test_an_agent_does_a_task(chats, requests):
 def test_an_agent_with_the_whole_chat(chats, requests):
     chat = chats.new_chat()
     chats.send(chat, "secret 42")
-    chats.send(chat, f"{call('chats__find', query='nothing')} >> {call('chats__run_agent', task='sum up', with_context=True).removeprefix('call ')}")
+    chats.send(
+        chat,
+        f"{call('chats__find', query='nothing')} >> {call('chats__run_agent', task='sum up', with_context=True).removeprefix('call ')}",
+    )
     child = next(r for r in requests if "You are an agent" in said(r))
-    mother = next(r for r in requests if r is not child and "You are an agent" not in said(r) and len(r["messages"]) > 5)
+    mother = next(
+        r for r in requests if r is not child and "You are an agent" not in said(r) and len(r["messages"]) > 5
+    )
     # The same beginning, so the model does not read it again.
     n = len(child["messages"]) - 1
     assert "secret 42" in said(child) and child["tools"] == mother["tools"] and n >= 5
@@ -199,6 +242,7 @@ def test_stopping_and_asking(chats):
     chat = chats.new_chat()
     chats.send(chat, call("chats__run_agent", task="slow work"), wait=False)
     from .test_compaction import wait_for
+
     mine = wait_for(lambda: next((c for c in agents(chats, chat) if c["running"]), None), "the agent")
     # The page can already show it.
     assert path_of(chats.state(chat))[-1]["parts"][0]["data"]["chat"]["id"] == mine["id"]

@@ -83,7 +83,7 @@ rooot = Card([
     "blank": """```openui-lang
 root = Card([gone])
 ```""",
-    "nested grid": '''```openui-lang
+    "nested grid": """```openui-lang
 root = Card([title, grid, code])
 title = CardHeader("Two regions")
 grid = Grid([[h1, c1], [h2, c2], [inner], [t5]], 2)
@@ -102,8 +102,8 @@ hj = TextContent("JavaScript", "large-heavy")
 py = CodeBlock("python", \'\'\'def greet(name):
     return f"Hello, {name}!"\'\'\')
 js = CodeBlock("javascript", \'\'\'const greet = (name) => `Hello, ${name}!`;\'\'\')
-```''',
-    "two languages": '''```openui-lang
+```""",
+    "two languages": """```openui-lang
 root = Card([title, py, js, note])
 title = CardHeader("Same task, two languages", "Greet users, filter, and sum")
 py = CodeBlock("python", \'\'\'def greet(name, age):
@@ -113,7 +113,7 @@ users = [("Ada", 36), ("Linus", 48)]\'\'\')
 js = CodeBlock("javascript", \'\'\'const users = [["Ada", 36], ["Linus", 48]];
 console.log("Total age:", users.length);\'\'\')
 note = FollowUpBlock([FollowUpItem("Show an async example in both")])
-```''',
+```""",
     "bare": """root = Card([body])
 body = TextContent("No fence at all.")""",
     "mislabelled": """```jsx
@@ -151,10 +151,26 @@ def rewritten(asked: list[str]) -> str:
     system, *said = asked
     if system.startswith("You prepare"):
         texts = re.split(r"^\[(\d+)\] ", said[-1].split("The texts:\n\n", 1)[1], flags=re.M)[1:]
-        return json.dumps({"words": {"hall": "corridor"} if "hall is a corridor" in said[0] else {}, "touched": [int(n) for n, t in zip(texts[::2], texts[1::2]) if "lamp" in t.lower()], "rules": ["lamp becomes lantern"]})
-    word = "candle" if "say candle" in "".join(said) else "torch" if "The user wants this differently" in said[-1] else "lantern" if "lantern" in said[0].split("The rules so far:\n", 1)[1].split("\n\n")[0] else "LOST"
+        return json.dumps(
+            {
+                "words": {"hall": "corridor"} if "hall is a corridor" in said[0] else {},
+                "touched": [int(n) for n, t in zip(texts[::2], texts[1::2]) if "lamp" in t.lower()],
+                "rules": ["lamp becomes lantern"],
+            }
+        )
+    word = (
+        "candle"
+        if "say candle" in "".join(said)
+        else "torch"
+        if "The user wants this differently" in said[-1]
+        else "lantern"
+        if "lantern" in said[0].split("The rules so far:\n", 1)[1].split("\n\n")[0]
+        else "LOST"
+    )
     again, out = re.search(r"Give the whole new text (\d+)", said[-1]), []
-    for n, text in re.findall(r'<text n="(\d+)" who="[^"]*">\n(.*?)\n</text>', "\n".join(said) if again else said[-1], re.S):
+    for n, text in re.findall(
+        r'<text n="(\d+)" who="[^"]*">\n(.*?)\n</text>', "\n".join(said) if again else said[-1], re.S
+    ):
         if again and n != again[1]:
             continue
         old = "lantern" if word == "torch" else "lamp"
@@ -174,7 +190,12 @@ def full_reply(messages: list[dict]) -> tuple[str, str]:
         turns = [t for m in user if "goal of this chat" in (t := text_of(m["content"]))]
         lines = next(t for t in turns if "as the goal of this chat" in t).split("</context>")[-1].strip().split("\n")
         prompt = "summed up" if "Do not start anything new" in prompt else lines[min(len(turns), len(lines)) - 1]
-    prompt = re.sub(r"<context>.*?</context>\s*|<file .*?</file>\s*|\[Image: .*?\]\s*(\(You cannot see this image\.\)\s*)?", "", prompt, flags=re.S)
+    prompt = re.sub(
+        r"<context>.*?</context>\s*|<file .*?</file>\s*|\[Image: .*?\]\s*(\(You cannot see this image\.\)\s*)?",
+        "",
+        prompt,
+        flags=re.S,
+    )
     return prompt, script_for(prompt)
 
 
@@ -188,9 +209,15 @@ async def tool_calls(calls: list[str], thought: str = "", read: int = 42):
         yield chunk({"reasoning_content": thought})
     for index, call in enumerate(calls):
         name, _, arguments = call.partition(" ")
-        yield chunk({"tool_calls": [{"index": index, "id": "same-id", "type": "function", "function": {"name": name, "arguments": ""}}]})
+        yield chunk(
+            {
+                "tool_calls": [
+                    {"index": index, "id": "same-id", "type": "function", "function": {"name": name, "arguments": ""}}
+                ]
+            }
+        )
         for i in range(0, len(arguments), 7):
-            yield chunk({"tool_calls": [{"index": index, "function": {"arguments": arguments[i:i + 7]}}]})
+            yield chunk({"tool_calls": [{"index": index, "function": {"arguments": arguments[i : i + 7]}}]})
     yield chunk({}, "tool_calls")
     yield "data: " + json.dumps({"choices": [], "usage": {"prompt_tokens": read, "completion_tokens": 9}}) + "\n\n"
     yield "data: [DONE]\n\n"
@@ -209,57 +236,136 @@ async def completions(request: Request):
     if "too long" in prompt and "too long for you" not in prompt:
         return JSONResponse({"error": {"message": "The number of tokens exceeds the context length"}}, status_code=400)
 
-    if adding := next((t for m in messages if m["role"] == "user" and (t := re.search(r"add up (\w+)", text_of(m["content"])))), None):
+    if adding := next(
+        (t for m in messages if m["role"] == "user" and (t := re.search(r"add up (\w+)", text_of(m["content"])))), None
+    ):
         # Reads a file of numbers piece by piece and adds them up, only from what it was sent.
-        notes = next((text_of(m["content"]) for m in reversed(messages) if m["role"] == "assistant" and "Total so far" in text_of(m["content"])), "")
+        notes = next(
+            (
+                text_of(m["content"])
+                for m in reversed(messages)
+                if m["role"] == "assistant" and "Total so far" in text_of(m["content"])
+            ),
+            "",
+        )
         results = [text_of(m["content"]) for m in messages if m["role"] == "tool"]
-        total = int(re.search(r"Total so far: (\d+)", notes)[1] if notes else 0) + sum(int(n) for r in results for n in re.findall(r'"amount": (\d+)', r))
+        total = int(re.search(r"Total so far: (\d+)", notes)[1] if notes else 0) + sum(
+            int(n) for r in results for n in re.findall(r'"amount": (\d+)', r)
+        )
         if "Your context is full in the middle" in text_of(last["content"]):
-            full = "" if "without notes" in json.dumps(messages) else f"## The task\nAdd up all amounts of the file.\n## Carried along\nTotal so far: {total}"
+            full = (
+                ""
+                if "without notes" in json.dumps(messages)
+                else f"## The task\nAdd up all amounts of the file.\n## Carried along\nTotal so far: {total}"
+            )
         elif not results or (more := re.search(r"Goes on\. Next: \S+ with .*from_line (\d+)", results[-1])):
-            return StreamingResponse(tool_calls([f'library__view_item {{"item": "{adding[1]}", "from_line": {more[1] if results else 1}}}'], read=len(json.dumps(messages, ensure_ascii=False)) // 3), media_type="text/event-stream")
+            return StreamingResponse(
+                tool_calls(
+                    [f'library__view_item {{"item": "{adding[1]}", "from_line": {more[1] if results else 1}}}'],
+                    read=len(json.dumps(messages, ensure_ascii=False)) // 3,
+                ),
+                media_type="text/event-stream",
+            )
         else:
             full = f"The sum is {total}."
     elif prompt.startswith("call "):
         # "call name {json}". Use " ;; " between calls made together and " >> " between steps. "call loop ..." never ends.
-        after = messages[max(i for i, m in enumerate(messages) if m["role"] == "user") + 1:]
+        after = messages[max(i for i, m in enumerate(messages) if m["role"] == "user") + 1 :]
         done = sum(1 for m in after if m.get("tool_calls"))
         spec = prompt.removeprefix("call ")
-        thought = "The user wants the words back, so I should call the echo tool with them. " * 5 if spec.startswith("pondering ") else ""
+        thought = (
+            "The user wants the words back, so I should call the echo tool with them. " * 5
+            if spec.startswith("pondering ")
+            else ""
+        )
         spec = spec.removeprefix("pondering ")
         steps = [spec.removeprefix("loop ")] * (done + 1) if spec.startswith("loop ") else spec.split(" >> ")
         if done < len(steps):
             return StreamingResponse(tool_calls(steps[done].split(" ;; "), thought), media_type="text/event-stream")
         full = "Tool said: " + " | ".join(text_of(m["content"]) for m in after if m["role"] == "tool")
-        full += "".join(f" [saw {n} images]" for m in after if isinstance(m["content"], list) and (n := len(m["content"]) - 1))
+        full += "".join(
+            f" [saw {n} images]" for m in after if isinstance(m["content"], list) and (n := len(m["content"]) - 1)
+        )
 
     if prompt.startswith("write out "):  # A call as text, as a server gives it that does not know the tool.
         full = f"Tool said: {text_of(last['content'])}" if last["role"] == "tool" else prompt.removeprefix("write out ")
 
-    if messages[0]["role"] == "system" and text_of(messages[0]["content"]).startswith(("You prepare the rewriting", "You rewrite the texts")):
+    if messages[0]["role"] == "system" and text_of(messages[0]["content"]).startswith(
+        ("You prepare the rewriting", "You rewrite the texts")
+    ):
         prompt, full = "", rewritten([text_of(m["content"]) for m in messages if m["role"] != "assistant"])
     if messages[0]["role"] == "system" and text_of(messages[0]["content"]).startswith("You check whether the goal"):
         case = json.loads(text_of(messages[-1]["content"]))
-        checks = sum(text_of(r["messages"][0]["content"]).startswith("You check whether the goal") for r in request.app.state.requests if r["messages"])
+        checks = sum(
+            text_of(r["messages"][0]["content"]).startswith("You check whether the goal")
+            for r in request.app.state.requests
+            if r["messages"]
+        )
         if "check slowly" in case["goal"]:
             await asyncio.sleep(3)
-        found = "impossible" if "impossible" in case["goal"] else "not_yet" if "never enough" in case["goal"] or ("not at once" in case["goal"] and checks % 2) else "reached"
-        prompt, full = "", "I think so" if "check badly" in case["goal"] else json.dumps({"reason": f"It is {found}.", "verdict": found})
+        found = (
+            "impossible"
+            if "impossible" in case["goal"]
+            else "not_yet"
+            if "never enough" in case["goal"] or ("not at once" in case["goal"] and checks % 2)
+            else "reached"
+        )
+        prompt, full = (
+            "",
+            "I think so"
+            if "check badly" in case["goal"]
+            else json.dumps({"reason": f"It is {found}.", "verdict": found}),
+        )
 
     if messages[0]["role"] == "system" and text_of(messages[0]["content"]).startswith("You decide whether a tool call"):
         said = " ".join(json.loads(text_of(messages[-1]["content"]))["messages_of_the_user"])
         if "judge slowly" in said:
             await asyncio.sleep(3)
         # The words of the test decide: only "kindly" is a yes.
-        prompt, full = "", "I think it is fine: true" if "judge badly" in said else json.dumps({"reason": "You asked for this." if "kindly" in said else "You did not ask for this.", "safe": "kindly" in said})
+        prompt, full = (
+            "",
+            "I think it is fine: true"
+            if "judge badly" in said
+            else json.dumps(
+                {
+                    "reason": "You asked for this." if "kindly" in said else "You did not ask for this.",
+                    "safe": "kindly" in said,
+                }
+            ),
+        )
 
-    if messages[0]["role"] == "system" and "The user has a card with several pictures" in text_of(messages[0]["content"]):
-        wish, key = text_of(messages[-1]["content"]).rsplit("What the user wants: ", 1)[1], "instruction" if '"instruction"' in text_of(messages[0]["content"]) else "prompt"
+    if messages[0]["role"] == "system" and "The user has a card with several pictures" in text_of(
+        messages[0]["content"]
+    ):
+        wish, key = (
+            text_of(messages[-1]["content"]).rsplit("What the user wants: ", 1)[1],
+            "instruction" if '"instruction"' in text_of(messages[0]["content"]) else "prompt",
+        )
         if "slowly" in wish:
             await asyncio.sleep(3)
-        chosen = json.loads(re.findall(r"^\d+\. (.+)$", text_of(messages[-1]["content"]), re.M)[int(re.findall(r"^Selected: (\d+)", text_of(messages[-1]["content"]), re.M)[0]) - 1])
-        one = lambda colour: {"title": f"{colour.capitalize()} bike", key: re.sub(r"\b(blue racing car|red bike|red)\b", f"{colour} bike", chosen[key])}  # noqa: E731
-        prompt, full = "", "I would rather not." if "badly" in wish else "Here it is:\n```json\n" + json.dumps({"sets": [{"title": "Portrait", "size": "2:3", "preset": "Nothing like it"}] if "portrait" in wish else [one(c) for c in ("yellow", "green") if c in wish]}) + "\n```"
+        chosen = json.loads(
+            re.findall(r"^\d+\. (.+)$", text_of(messages[-1]["content"]), re.M)[
+                int(re.findall(r"^Selected: (\d+)", text_of(messages[-1]["content"]), re.M)[0]) - 1
+            ]
+        )
+        one = lambda colour: {
+            "title": f"{colour.capitalize()} bike",
+            key: re.sub(r"\b(blue racing car|red bike|red)\b", f"{colour} bike", chosen[key]),
+        }  # noqa: E731
+        prompt, full = (
+            "",
+            "I would rather not."
+            if "badly" in wish
+            else "Here it is:\n```json\n"
+            + json.dumps(
+                {
+                    "sets": [{"title": "Portrait", "size": "2:3", "preset": "Nothing like it"}]
+                    if "portrait" in wish
+                    else [one(c) for c in ("yellow", "green") if c in wish]
+                }
+            )
+            + "\n```",
+        )
 
     if prompt.startswith("Write a title"):
         asked = text_of(messages[-3]["content"] if len(messages) > 2 else "")
@@ -267,15 +373,30 @@ async def completions(request: Request):
 
     if messages[0]["role"] == "system" and "Write a title for it" in text_of(messages[0]["content"]):
         full = "A second name" if "did not like" in prompt else "A fresh name"
-    if prompt.startswith("Suggest 3 or 4 short messages") or (messages[0]["role"] == "system" and "Suggest 3 or 4" in text_of(messages[0]["content"])):
-        full = "Here are some:\n1. What else can you do?\n2. \"Tell me more\"\n- Show it as a table\n- tell me more"
+    if prompt.startswith("Suggest 3 or 4 short messages") or (
+        messages[0]["role"] == "system" and "Suggest 3 or 4" in text_of(messages[0]["content"])
+    ):
+        full = 'Here are some:\n1. What else can you do?\n2. "Tell me more"\n- Show it as a table\n- tell me more'
     if messages[0]["role"] == "system" and "Suggest 3 or 4 improvements" in text_of(messages[0]["content"]):
         full = f"1. Say it in switch_off too\n2. Make line {prompt.count(chr(10) + '+')} shorter"
-    if "Recap:" in (asked := prompt if prompt.startswith("Write one line that") else text_of(messages[0]["content"]) if messages[0]["role"] == "system" else ""):
-        full = "**Recap:** The lamp was measured, and its colour is still open.\n" + ("What else can you do?\nTell me more" if "Suggest 3" in asked else "")
+    if "Recap:" in (
+        asked := prompt
+        if prompt.startswith("Write one line that")
+        else text_of(messages[0]["content"])
+        if messages[0]["role"] == "system"
+        else ""
+    ):
+        full = "**Recap:** The lamp was measured, and its colour is still open.\n" + (
+            "What else can you do?\nTell me more" if "Suggest 3" in asked else ""
+        )
     if "This chat is getting too long for you" in prompt:
         sent = json.dumps(messages)
-        full = "" if "no notes please" in sent else "## What the user wants\nTo measure the lamp.\n## Facts to keep\nThe lamp is 40 cm tall." + (" Kept from before." if "earlier notes" in prompt else "")
+        full = (
+            ""
+            if "no notes please" in sent
+            else "## What the user wants\nTo measure the lamp.\n## Facts to keep\nThe lamp is 40 cm tall."
+            + (" Kept from before." if "earlier notes" in prompt else "")
+        )
     if prompt.startswith("Below is what the assistant was thinking"):
         full = 'Summary: "I worked out what the lamp is for."'
     if prompt.startswith("Below are the steps the assistant took"):
@@ -283,10 +404,17 @@ async def completions(request: Request):
 
     system = text_of(messages[0]["content"]) if messages[0]["role"] == "system" else ""
     if system.startswith("You describe files"):
-        full = f"Notes on a piece. {len(prompt)}" if "is piece" in prompt[:20] or "Below is piece" in prompt else (
-            "A keeper's log of the red lamp at the harbour, night by night, and what the sea did to it.\nTags: lamp, Harbour, lamp, log")
+        full = (
+            f"Notes on a piece. {len(prompt)}"
+            if "is piece" in prompt[:20] or "Below is piece" in prompt
+            else (
+                "A keeper's log of the red lamp at the harbour, night by night, and what the sea did to it.\nTags: lamp, Harbour, lamp, log"
+            )
+        )
     if system.startswith("You write one short text for the owner"):
-        full = "The harbour and its lamp: logs and notes. " + ("Knows the summaries." if "red lamp" in prompt else "Knows only names.")
+        full = "The harbour and its lamp: logs and notes. " + (
+            "Knows the summaries." if "red lamp" in prompt else "Knows only names."
+        )
 
     if prompt.startswith("what do you see"):
         content = last["content"] if isinstance(last["content"], list) else []
@@ -302,7 +430,7 @@ async def completions(request: Request):
 
     text, reasoning, tagged = full, "", ""
     if partial is not None:
-        rest = full[len(partial):] if full.startswith(partial) else " and that is the end."
+        rest = full[len(partial) :] if full.startswith(partial) else " and that is the end."
         text = {
             "fake-restart": full,
             "fake-empty": "",
@@ -318,14 +446,26 @@ async def completions(request: Request):
     elif "This chat is getting too long" in prompt and "slow notes" in json.dumps(messages):
         reasoning = "The lamp matters most, and how tall it is."
     elif "long thoughts" in prompt:
-        tagged = "<think>" + " ".join(f"Thought {i}. The lamp turned slowly over the water while the keeper wrote." for i in range(1, 13)) + "</think>\n\n"
+        tagged = (
+            "<think>"
+            + " ".join(
+                f"Thought {i}. The lamp turned slowly over the water while the keeper wrote." for i in range(1, 13)
+            )
+            + "</think>\n\n"
+        )
     elif "think tag" in prompt:
         tagged = "<think>Tagged thoughts here.</think>\n\n"
     elif "think bare" in prompt:
         tagged = "Bare thoughts here.\n</think>\n\n"
 
     # The notes first: a pinned message is quoted in what asks for them, so "slow" can be in there too.
-    delay = 0.12 if "This chat is getting too long" in prompt and "slow notes" in json.dumps(messages) else 0.05 if "slow" in prompt else 0.001
+    delay = (
+        0.12
+        if "This chat is getting too long" in prompt and "slow notes" in json.dumps(messages)
+        else 0.05
+        if "slow" in prompt
+        else 0.001
+    )
     limit = body.get("max_tokens") if partial is None else None
 
     state = request.app.state
@@ -344,10 +484,12 @@ async def completions(request: Request):
             await asyncio.sleep(3)
         yield chunk({"role": "assistant"})
         for i in range(0, len(reasoning), 6):
-            yield chunk({"reasoning_content": reasoning[i:i + 6]})
+            yield chunk({"reasoning_content": reasoning[i : i + 6]})
         out = tagged + text
-        step = 5 if len(prompt) < 500 or delay == 0.12 or system.startswith("You describe files") else 500  # Long echoes need not take long.
-        pieces = [out[i:i + step] for i in range(0, len(out), step)]
+        step = (
+            5 if len(prompt) < 500 or delay == 0.12 or system.startswith("You describe files") else 500
+        )  # Long echoes need not take long.
+        pieces = [out[i : i + step] for i in range(0, len(out), step)]
         finish = "stop"
         for n, piece in enumerate(pieces):
             if "drop" in prompt and partial is None and n == 12:
@@ -358,7 +500,10 @@ async def completions(request: Request):
             yield chunk({"content": piece})
             await asyncio.sleep(delay)
         yield chunk({}, finish)
-        usage = {"prompt_tokens": max(42, len(re.sub(r"base64,[^\"]+", "", json.dumps(messages))) // 4), "completion_tokens": len(pieces)}
+        usage = {
+            "prompt_tokens": max(42, len(re.sub(r"base64,[^\"]+", "", json.dumps(messages))) // 4),
+            "completion_tokens": len(pieces),
+        }
         yield "data: " + json.dumps({"choices": [], "usage": usage}) + "\n\n"
         yield "data: [DONE]\n\n"
 
@@ -374,8 +519,19 @@ async def load(request: Request):
     if body["model"] == "fake-hopeless":
         return JSONResponse({"error": {"message": "Not enough memory"}}, status_code=500)
     await asyncio.sleep(0.6)
-    LOADED[body["model"]] = {"context_length": 4096, **{k: v for k, v in body.items() if k not in ("model", "echo_load_config")}}
-    return JSONResponse({"type": "llm", "instance_id": body["model"], "load_time_seconds": 0.6, "status": "loaded", "load_config": LOADED[body["model"]]})
+    LOADED[body["model"]] = {
+        "context_length": 4096,
+        **{k: v for k, v in body.items() if k not in ("model", "echo_load_config")},
+    }
+    return JSONResponse(
+        {
+            "type": "llm",
+            "instance_id": body["model"],
+            "load_time_seconds": 0.6,
+            "status": "loaded",
+            "load_config": LOADED[body["model"]],
+        }
+    )
 
 
 async def unload(request: Request):
@@ -386,13 +542,28 @@ async def unload(request: Request):
 
 
 async def native_models(request: Request):
-    return JSONResponse({"models": [
+    return JSONResponse(
         {
-            "type": "llm", "key": name, "display_name": name.replace("-", " ").title(),
-            "loaded_instances": [{"id": name, "config": LOADED[name]}] if name in LOADED else [], "size_bytes": 4_000_000_000, "quantization": {"name": "Q4_K_S"},
-            "max_context_length": 32768, "capabilities": {"vision": True, "trained_for_tool_use": True, "reasoning": {"allowed_options": ["on"] if name == "fake-restart" else ["off", "on"]}},
-        } for name in MODELS
-    ] + [{"type": "embedding", "key": "embed", "display_name": "Embed", "loaded_instances": []}]})
+            "models": [
+                {
+                    "type": "llm",
+                    "key": name,
+                    "display_name": name.replace("-", " ").title(),
+                    "loaded_instances": [{"id": name, "config": LOADED[name]}] if name in LOADED else [],
+                    "size_bytes": 4_000_000_000,
+                    "quantization": {"name": "Q4_K_S"},
+                    "max_context_length": 32768,
+                    "capabilities": {
+                        "vision": True,
+                        "trained_for_tool_use": True,
+                        "reasoning": {"allowed_options": ["on"] if name == "fake-restart" else ["off", "on"]},
+                    },
+                }
+                for name in MODELS
+            ]
+            + [{"type": "embedding", "key": "embed", "display_name": "Embed", "loaded_instances": []}]
+        }
+    )
 
 
 async def models(request: Request):
@@ -406,19 +577,30 @@ async def system_one(request: Request):
     answer = state.answers.pop(0) if state.answers else 0.95
     if isinstance(answer, int):
         return JSONResponse({"error": {"message": "no"}}, status_code=answer)
-    return JSONResponse({"model": "jev-1.16.0", "answers": answer if isinstance(answer, dict) else {
-        "clearly_safe": {"type": "noul", "noul": answer}, "concern": {"type": "choice", "choice": "beyond_request", "confidence": 0.8}}})
+    return JSONResponse(
+        {
+            "model": "jev-1.16.0",
+            "answers": answer
+            if isinstance(answer, dict)
+            else {
+                "clearly_safe": {"type": "noul", "noul": answer},
+                "concern": {"type": "choice", "choice": "beyond_request", "confidence": 0.8},
+            },
+        }
+    )
 
 
 def create_fake() -> Starlette:
-    app = Starlette(routes=[
-        Route("/api/v1/models", native_models),
-        Route("/api/v1/models/load", load, methods=["POST"]),
-        Route("/api/v1/models/unload", unload, methods=["POST"]),
-        Route("/v1/models", models),
-        Route("/v1/chat/completions", completions, methods=["POST"]),
-        Route("/v1/systemone", system_one, methods=["POST"]),
-    ])
+    app = Starlette(
+        routes=[
+            Route("/api/v1/models", native_models),
+            Route("/api/v1/models/load", load, methods=["POST"]),
+            Route("/api/v1/models/unload", unload, methods=["POST"]),
+            Route("/v1/models", models),
+            Route("/v1/chat/completions", completions, methods=["POST"]),
+            Route("/v1/systemone", system_one, methods=["POST"]),
+        ]
+    )
     app.state.judged, app.state.answers = [], []
     app.state.requests = []
     app.state.changes = []

@@ -52,7 +52,14 @@ def test_changes_that_make_no_sense_are_refused(args):
 def test_only_a_plan_is_taken_from_outside():
     good = {"steps": [{"id": 1, "text": "a", "state": "now", "more": 1}]}
     assert plan.clean(good) == {"steps": [{"id": 1, "text": "a", "state": "now"}]}
-    for bad in (None, [], {"steps": []}, {"steps": [{"id": "1", "text": "a", "state": "now"}]}, {"steps": good["steps"] * 2}, {"steps": [{"id": 1, "text": "a", "state": "x"}]}):
+    for bad in (
+        None,
+        [],
+        {"steps": []},
+        {"steps": [{"id": "1", "text": "a", "state": "now"}]},
+        {"steps": good["steps"] * 2},
+        {"steps": [{"id": 1, "text": "a", "state": "x"}]},
+    ):
         assert plan.clean(bad) is None
 
 
@@ -64,7 +71,9 @@ def test_the_plan_is_kept_in_the_chat_and_runs_without_asking(client, planning):
     assert shown(part["data"]) == "1Look:done 2Write:now" and "1 of 2 done" in part["result"]
     # An exported chat brings it along.
     copy = client.call("POST", "/api/chats/import", client.call("GET", f"/api/chats/{chat}/export.json"), expect=201)
-    assert next(p for p in path_of(client.state(copy["id"]))[-1]["parts"] if p["type"] == "tool")["data"] == part["data"]
+    assert (
+        next(p for p in path_of(client.state(copy["id"]))[-1]["parts"] if p["type"] == "tool")["data"] == part["data"]
+    )
     # A tool that is off is off, and comes back as it was.
     policy = lambda: next(t["policy"] for t in client.servers()["plan"]["tools"] if t["name"] == "set_plan")  # noqa: E731
     assert policy() == "allow"
@@ -74,7 +83,10 @@ def test_the_plan_is_kept_in_the_chat_and_runs_without_asking(client, planning):
 
 
 def test_the_plan_above_the_message_box(planning, page):
-    say(page, f"{call('plan__set_plan', steps=['Read the notes', 'Compare them', 'Write it down'])} >> plan__update_plan {json.dumps({'done': [1], 'add': ['Check it']})}")
+    say(
+        page,
+        f"{call('plan__set_plan', steps=['Read the notes', 'Compare them', 'Write it down'])} >> plan__update_plan {json.dumps({'done': [1], 'add': ['Check it']})}",
+    )
     expect(last(page)).to_have_attribute("aria-busy", "false")
     bar = page.get_by_role("region", name="Plan", exact=True)
     expect(bar).to_contain_text("1 of 4 done")
@@ -105,9 +117,15 @@ def test_the_user_changes_the_plan(client, planning):
     client.call("PUT", f"/api/chats/{chat}/plan", {"from": "", "steps": []}, expect=400)
     client.send(chat, call("plan__set_plan", steps=["Look", "Write", "Send"]))
     id, before = plan_of(client, chat)
-    steps = [{"id": 2, "text": " Write  it ", "state": "now"}, {"id": 0, "text": "Read it", "state": "todo"}, {"id": 1, "text": "Look", "state": "done"}]
+    steps = [
+        {"id": 2, "text": " Write  it ", "state": "now"},
+        {"id": 0, "text": "Read it", "state": "todo"},
+        {"id": 1, "text": "Look", "state": "done"},
+    ]
     client.call("PUT", f"/api/chats/{chat}/plan", {"from": "old", "steps": steps}, expect=400)
-    client.call("PUT", f"/api/chats/{chat}/plan", {"from": id, "steps": [{"id": 1, "text": "", "state": "now"}]}, expect=400)
+    client.call(
+        "PUT", f"/api/chats/{chat}/plan", {"from": id, "steps": [{"id": 1, "text": "", "state": "now"}]}, expect=400
+    )
     client.call("PUT", f"/api/chats/{chat}/plan", {"from": id, "steps": steps})
     id, now = plan_of(client, chat)
     assert id.startswith("user:") and shown(now) == "2Write it:now 3Read it:todo 1Look:done"
@@ -133,13 +151,24 @@ def test_the_user_changes_the_plan(client, planning):
 
 
 def test_a_result_brings_the_change_while_it_works():
-    call_ = {"type": "tool", "server": "plan", "call_id": "c1", "data": {"steps": [{"id": 1, "text": "a", "state": "now"}]}}
+    call_ = {
+        "type": "tool",
+        "server": "plan",
+        "call_id": "c1",
+        "data": {"steps": [{"id": 1, "text": "a", "state": "now"}]},
+    }
     own = plan.by_user([{"id": 1, "text": "b", "state": "now"}], 5, "c1")
     message = {"parts": [call_], "plan": own}
     assert plan.news([message])[0] == 5
-    assert plan.news([{**message, "parts": [call_, {"type": "tool", "server": "x", "call_id": "c2", "plan_at": 5}]}]) is None
+    assert (
+        plan.news([{**message, "parts": [call_, {"type": "tool", "server": "x", "call_id": "c2", "plan_at": 5}]}])
+        is None
+    )
     later = {**call_, "call_id": "c3"}
-    assert plan.standing([{**message, "parts": [call_, later]}])[0] == "c3" and plan.news([{**message, "parts": [call_, later]}]) is None
+    assert (
+        plan.standing([{**message, "parts": [call_, later]}])[0] == "c3"
+        and plan.news([{**message, "parts": [call_, later]}]) is None
+    )
 
 
 def test_changing_the_plan_on_the_page(planning, page):

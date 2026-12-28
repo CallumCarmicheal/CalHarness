@@ -43,6 +43,7 @@ def lacking(client, chat):
 
     async def slow(*_):
         import asyncio
+
         begun.append(True)
         await asyncio.sleep(60)
 
@@ -69,15 +70,20 @@ def test_what_was_cut_off_is_known_and_goes_on_by_itself(summing):  # noqa: F811
     client, work = summing, summing.served.app.state.api.agent.background
     chat = client.new_chat()
     lacking(client, chat)
-    task, = tasks(client, kind="chat")
-    assert task["state"] == "waiting" and task["what"] == "Summaries" and "quiet for a minute" in task["why"] and task["chat"]["id"] == chat
+    (task,) = tasks(client, kind="chat")
+    assert (
+        task["state"] == "waiting"
+        and task["what"] == "Summaries"
+        and "quiet for a minute" in task["why"]
+        and task["chat"]["id"] == chat
+    )
     assert client.call("GET", "/api/tasks?brief=1") == {"working": 0, "failed": 0}
     work.quiet = 0
     work.last = lambda: 0.0
     api_call(client.served.app.state.api, work.woken.set)
     until(lambda: path_of(client.state(chat))[-1]["parts"][0].get("worked"), "the summary")
     until(lambda: not tasks(client, kind="chat", state="waiting"))
-    done, = tasks(client, kind="chat", state="finished")
+    (done,) = tasks(client, kind="chat", state="finished")
     assert done["what"] == "Summaries" and done["chat"]["id"] == chat and done["seconds"] >= 0
 
 
@@ -87,7 +93,9 @@ def test_start_stop_and_leave_out(summing, requests):  # noqa: F811
     for id in (chat, other):
         lacking(client, id)
     do(client, f"chat:{chat}", "stop")  # It is put off, never lost.
-    assert [(i["state"], "10 quiet minutes" in i["why"]) for i in tasks(client, kind="chat") if i["chat"]["id"] == chat] == [("waiting", True)]
+    assert [
+        (i["state"], "10 quiet minutes" in i["why"]) for i in tasks(client, kind="chat") if i["chat"]["id"] == chat
+    ] == [("waiting", True)]
     do(client, f"chat:{other}", "drop")
     assert not [i for i in tasks(client) if i["chat"]["id"] == other]
     work.quiet, work.last = 0, time.monotonic
@@ -110,6 +118,7 @@ def test_stopped_while_it_runs(summing):  # noqa: F811
 
     async def slow(*_):
         import asyncio
+
         await asyncio.sleep(60)
 
     work._one = slow
@@ -148,6 +157,7 @@ def test_a_reply_elsewhere_comes_first(summing):  # noqa: F811
 
     async def slow(*a):
         import asyncio
+
         seen.append(a)
         await asyncio.sleep(2)  # Long enough to be seen while the computer is busy.
         await one(*a)
@@ -176,12 +186,17 @@ def test_one_thought_by_hand_however_short(summing, requests):  # noqa: F811
     parts = until(lambda: (p := path_of(client.state(chat))[-1]["parts"])[2].get("summary") and p, "the summary")
     assert not parts[0].get("summary") and not parts[0].get("worked")
     client.call("POST", f"/api/messages/{reply}/summarise", expect=202)
-    until(lambda: (p := path_of(client.state(chat))[-1]["parts"])[0].get("worked") and p[0].get("summary"), "all of them")
+    until(
+        lambda: (p := path_of(client.state(chat))[-1]["parts"])[0].get("worked") and p[0].get("summary"), "all of them"
+    )
 
 
 def test_files_of_the_library(client, api):
     client.call("PATCH", "/api/settings", {"library_summaries": True})
-    ids = [client.call("POST", "/api/library", {"name": f"{n}.md", "text": f"About {n}. " * 60})["id"] for n in ("lamps", "tables")]
+    ids = [
+        client.call("POST", "/api/library", {"name": f"{n}.md", "text": f"About {n}. " * 60})["id"]
+        for n in ("lamps", "tables")
+    ]
     waiting = tasks(client, kind="library")
     assert {i["item"] for i in waiting} == set(ids) and all("quiet minute" in i["why"] for i in waiting)
     do(client, f"library:{ids[1]}", "stop")
@@ -210,8 +225,13 @@ def test_agents_of_a_chat_and_a_link_with_them(client, requests):
     client.call("PUT", "/api/permissions", {"server": "chats", "tool": "run_agent", "policy": "allow"})
     chat = client.new_chat()
     client.send(chat, call("chats__run_agent", task="measure the lamp"))
-    agent, = client.call("GET", f"/api/chats/{chat}/agents")
-    assert agent["status"] == "done" and agent["title"] == "measure the lamp" and "measure the lamp" in agent["result"] and not agent["running"]
+    (agent,) = client.call("GET", f"/api/chats/{chat}/agents")
+    assert (
+        agent["status"] == "done"
+        and agent["title"] == "measure the lamp"
+        and "measure the lamp" in agent["result"]
+        and not agent["running"]
+    )
     made = client.call("POST", "/api/links", {"kind": "chat", "target": chat, "options": {}}, expect=201)
     copy = client.http.get(f"/api/s/{made['token']}").json()["copy"]
     assert copy["agents"] == [] and agent["id"] not in json.dumps(copy)

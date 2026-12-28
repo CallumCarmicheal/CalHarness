@@ -52,7 +52,11 @@ def test_monitor_page(page, client, tmp_path):
     expect(monitor.get_by_role("status")).to_contain_text("Reading")
     expect(monitor.locator(".state")).to_contain_text("Reading the prompt")
     pill, dot = monitor.get_by_role("status").bounding_box(), monitor.locator(".monitor-head .pill i").bounding_box()
-    assert pill["height"] < 40 and pill["width"] < 220 and abs(dot["y"] + dot["height"] / 2 - pill["y"] - pill["height"] / 2) < 2
+    assert (
+        pill["height"] < 40
+        and pill["width"] < 220
+        and abs(dot["y"] + dot["height"] / 2 - pill["y"] - pill["height"] / 2) < 2
+    )
     # What other programs ask looks different.
     log.start(90)
     log.progress(90, 40000, 0.5, 900)
@@ -134,7 +138,10 @@ def test_monitor_page(page, client, tmp_path):
 
 
 def away(page, minutes):
-    page.evaluate("m => { const all = JSON.parse(localStorage.seen); for (const s of Object.values(all)) s.at -= m * 60000; localStorage.seen = JSON.stringify(all); }", minutes)
+    page.evaluate(
+        "m => { const all = JSON.parse(localStorage.seen); for (const s of Object.values(all)) s.at -= m * 60000; localStorage.seen = JSON.stringify(all); }",
+        minutes,
+    )
 
 
 def test_line_above_what_is_new(page, client):

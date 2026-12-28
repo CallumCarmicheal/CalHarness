@@ -33,7 +33,44 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, certificate, chat_tools, compress, context, gallery, goals, invites, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, usage, users, variables, visits, whole, workspaces
+from . import (
+    attachments,
+    certificate,
+    chat_tools,
+    compress,
+    context,
+    gallery,
+    goals,
+    invites,
+    judge,
+    library,
+    library_tags,
+    links,
+    lmstudio_chat,
+    mcp_config,
+    media,
+    memories,
+    models,
+    outbox,
+    plan,
+    project,
+    public,
+    rewriting,
+    seen,
+    store,
+    tags,
+    tasks,
+    temporary,
+    text_desk,
+    transfer,
+    undo,
+    usage,
+    users,
+    variables,
+    visits,
+    whole,
+    workspaces,
+)
 from .agent import Agent, Busy
 from .cards import Cards, TooMuch
 from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config, about_start, listening
@@ -74,19 +111,43 @@ CHOICES = {
     "goal_check": ("model", "checked", "always"),
 }
 SAMPLING_RANGES = {
-    "temperature": (0, 2), "top_p": (0, 1), "repeat_penalty": (0, 2), "presence_penalty": (-2, 2), "frequency_penalty": (-2, 2),
-    "top_k": (0, 1000), "max_tokens": (1, 1_000_000), "seed": (0, 2**31 - 1),
+    "temperature": (0, 2),
+    "top_p": (0, 1),
+    "repeat_penalty": (0, 2),
+    "presence_penalty": (-2, 2),
+    "frequency_penalty": (-2, 2),
+    "top_k": (0, 1000),
+    "max_tokens": (1, 1_000_000),
+    "seed": (0, 2**31 - 1),
 }
 WHOLE = {"top_k", "max_tokens", "seed"}
 SAMPLING_TYPES = {"stop": (str, list)}  # The others are numbers.
-RANGES = {"max_steps": (1, 200), "goal_turns": (0, 1000), "goal_minutes": (0, 10_080), "tool_timeout": (1, 3600), "tool_result_limit": (1000, 1_000_000), "attach_limit": (attachments.START, attachments.TEXT_LIMIT), "summary_tokens": (500, 32_000), "summary_min": (0, 100_000), "monitor_seconds": (1, 10), "compact_at": (30, 95), "answer_limit": (0, 86_400), "undo_mb": (1, 1000), "library_idle": (1, 1440), "compress_after": (1, 8760), "compress_quality": (60, 100)}
+RANGES = {
+    "max_steps": (1, 200),
+    "goal_turns": (0, 1000),
+    "goal_minutes": (0, 10_080),
+    "tool_timeout": (1, 3600),
+    "tool_result_limit": (1000, 1_000_000),
+    "attach_limit": (attachments.START, attachments.TEXT_LIMIT),
+    "summary_tokens": (500, 32_000),
+    "summary_min": (0, 100_000),
+    "monitor_seconds": (1, 10),
+    "compact_at": (30, 95),
+    "answer_limit": (0, 86_400),
+    "undo_mb": (1, 1000),
+    "library_idle": (1, 1440),
+    "compress_after": (1, 8760),
+    "compress_quality": (60, 100),
+}
 
 
 def may_open(who: users.Who, access: Any, body: dict[str, Any]) -> None:
     """What a chat may do on this computer is only for those to change who may use it. Its owner may be the next one to write in it."""
     own = body.get("overrides") if isinstance(body.get("overrides"), dict) else {}
     if (access or "servers" in body or own.keys() & {"approval", "tool_policy"}) and not who.computer:
-        raise users.Forbidden("You may not use the files of this computer. The person who runs CalHarness can allow it.")
+        raise users.Forbidden(
+            "You may not use the files of this computer. The person who runs CalHarness can allow it."
+        )
 
 
 async def body_of(request: Request) -> dict[str, Any]:
@@ -131,7 +192,11 @@ def check_chat(body: dict[str, Any]) -> dict[str, Any]:
 def own_ways(body: dict[str, Any]) -> list[str]:
     """The settings that a chat is given for itself. Taking one away is always fine."""
     own = body.get("overrides") if isinstance(body.get("overrides"), dict) else {}
-    return [k for k, v in {**own, **{k: body.get(k) for k in ("system_prompt", "ui_mode", "sampling")}}.items() if v not in (None, {})]
+    return [
+        k
+        for k, v in {**own, **{k: body.get(k) for k in ("system_prompt", "ui_mode", "sampling")}}.items()
+        if v not in (None, {})
+    ]
 
 
 def _row_and_said(body: dict[str, Any]) -> tuple[str, str]:
@@ -158,16 +223,25 @@ class Api:
         self.agent = Agent(self.db, self.llm, self.sources, config.media_dir)
         self.describer = Describer(self.agent, config.library_dir, config.media_dir)
         self.llm.before, self.llm.after = self.describer.give_way, self.describer.touch
-        self.outbox = outbox.Outbox(self.agent, lambda c, chat_id, text, files, user: self._compose(c, chat_id, text, files, store.get_chat(c, chat_id)["active_leaf_id"], user=user))
+        self.outbox = outbox.Outbox(
+            self.agent,
+            lambda c, chat_id, text, files, user: self._compose(
+                c, chat_id, text, files, store.get_chat(c, chat_id)["active_leaf_id"], user=user
+            ),
+        )
         self.sources.builtin[chat_tools.ID] = chat_tools.ChatTools(self.agent, self.outbox)
         self.agent.queue_of, self.agent.after_reply = outbox.shown, self.after_reply
         self.goals = self.agent.goals = goals.Goals(self.agent)
         self.rewriter = rewriting.Rewriter(self.agent)
         home, lms = config.lm_home, "lms.exe" if sys.platform == "win32" else "lms"
-        self.monitor = self.llm.monitor = Monitor(home and home / "server-logs", home and home / "bin" / lms, self._loaded_models)
+        self.monitor = self.llm.monitor = Monitor(
+            home and home / "server-logs", home and home / "bin" / lms, self._loaded_models
+        )
         self._restarting: asyncio.Task | None = None  # Waits for the last picture.
         self.plugins = Plugins(self.db, config, self.agent.publish_state)
-        self.cards = Cards(self.plugins, lambda chat, system, text: self.agent.background.beside(chat, system, text), MAX_FORM_STATE)
+        self.cards = Cards(
+            self.plugins, lambda chat, system, text: self.agent.background.beside(chat, system, text), MAX_FORM_STATE
+        )
         self.pages = Pages(self.cards)
         self.plugins.texts = self.sources.texts
         self.monitor.home, self.monitor.plugins, self.monitor.llm = home, self.plugins.monitors, self.llm
@@ -175,7 +249,9 @@ class Api:
         self.plugins.sources = self.sources.builtin
         self.plugins.review, self.plugins.finished = self._review, self.outbox.go_on
         self.prompts = PicturePrompts(self.db, config.media_dir)
-        self.compressor = compress.Compressor(self.db, config.media_dir, lambda: time.monotonic() - self.describer.last, lambda: bool(self.agent.runs))
+        self.compressor = compress.Compressor(
+            self.db, config.media_dir, lambda: time.monotonic() - self.describer.last, lambda: bool(self.agent.runs)
+        )
         self.tasks = tasks.Tasks(self.db, self.agent, self.describer, self.plugins, body_of)
         self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
         self.library.changed = self._tell_chats
@@ -183,21 +259,41 @@ class Api:
         self.sources.builtin["library"].forget = self.library.forget
         self.workspaces = workspaces.WorkspacesApi(self.db, body_of, self._delete_chat, config.library_dir, self.tidy)
         self.models = models.Models(self.agent, body_of)
-        self.users = users.Users(self.db, body_of, config.port, {"media": config.media_dir, "library": config.library_dir}, config.auto_login)
+        self.users = users.Users(
+            self.db, body_of, config.port, {"media": config.media_dir, "library": config.library_dir}, config.auto_login
+        )
         self.outbox.who = lambda id: self.users.who(id or users.FIRST)
         self.sources.visible = self.pictures_for
         self.secured: certificate.Used | None = None  # With HTTPS. Set at the start.
-        self.links = links.Links(self.db, config, self.users, body_of, self.pictures_for, self.folders_of, self.scrubber, self.tidy, self.llm.called)
+        self.links = links.Links(
+            self.db,
+            config,
+            self.users,
+            body_of,
+            self.pictures_for,
+            self.folders_of,
+            self.scrubber,
+            self.tidy,
+            self.llm.called,
+        )
         self.links.public = self.public = public.Public(self.links, self.index, self.live, self.asset, config.data_dir)
         self.links.proxied = self.proxied = public.Proxied(self.links, self.index, self.live, self.asset, config)
-        self.uploads: dict[str, set[str]] = {}  # The pictures each user brought since the app started. They may not be in a message yet.
+        self.uploads: dict[
+            str, set[str]
+        ] = {}  # The pictures each user brought since the app started. They may not be in a message yet.
         self.seen: dict[tuple[str, str], tuple[float, str]] = {}
         self.drafts: Counter[str] = Counter()  # Images that were added to a message which is not sent yet.
 
     # --- files nothing uses any more --------------------------------------
 
     @asynccontextmanager
-    async def tidy(self, chat_id: str | None = None, names: set[str] = frozenset(), leaves_nothing: bool = False, files_stay: bool = False):
+    async def tidy(
+        self,
+        chat_id: str | None = None,
+        names: set[str] = frozenset(),
+        leaves_nothing: bool = False,
+        files_stay: bool = False,
+    ):
         """Whatever is taken out of this chat meanwhile, its images are deleted too, unless something else uses them.
         The name of a file comes from its content, so a fork or a second message with the same image shares it."""
         before = await self.db.run(media.names_of_chat, chat_id) if chat_id else set()
@@ -227,7 +323,11 @@ class Api:
 
     async def _forget_files(self, ids: set[str]) -> None:
         """Files in the Library that came with a message which is gone now, unless the user or the model did something with them."""
-        await asyncio.to_thread(library.clean_up, self.config.library_dir, await self.db.run(lambda c: library.remove(c, library.unwanted(c, ids))))
+        await asyncio.to_thread(
+            library.clean_up,
+            self.config.library_dir,
+            await self.db.run(lambda c: library.remove(c, library.unwanted(c, ids))),
+        )
 
     # --- status and settings ----------------------------------------------
 
@@ -235,8 +335,21 @@ class Api:
         settings = await self.db.run(store.get_settings)
         try:
             models = await self.agent.list_models(settings)
-            names = {id: n for id in {*self.llm.keys, *self.llm.rules} if (n := self.llm.rule(id).get("name"))}  # Also of models that a chat used once.
-            return JSONResponse({"connected": True, "models": models, "names": names, "error": None, "currency": currency(), "loading": self.models.loading, "server": self.llm.about(), "told": self.monitor.told()})
+            names = {
+                id: n for id in {*self.llm.keys, *self.llm.rules} if (n := self.llm.rule(id).get("name"))
+            }  # Also of models that a chat used once.
+            return JSONResponse(
+                {
+                    "connected": True,
+                    "models": models,
+                    "names": names,
+                    "error": None,
+                    "currency": currency(),
+                    "loading": self.models.loading,
+                    "server": self.llm.about(),
+                    "told": self.monitor.told(),
+                }
+            )
         except LLMError as error:
             return JSONResponse({"connected": False, "models": [], "error": str(error), "currency": currency()})
 
@@ -245,22 +358,52 @@ class Api:
         id = request.query_params.get("chat")
         chat = await self.db.run(store.get_chat, id) if id else None
         me = users.current().id  # The database is another thread.
-        model = (chat or {}).get("model") or (await self.db.run(lambda c: store.settings_for(c, id) if id else store.get_settings(c, me)))["default_model"] or next((m["id"] for m in self.agent.models.values() if m["loaded"]), "")
+        model = (
+            (chat or {}).get("model")
+            or (await self.db.run(lambda c: store.settings_for(c, id) if id else store.get_settings(c, me)))[
+                "default_model"
+            ]
+            or next((m["id"] for m in self.agent.models.values() if m["loaded"]), "")
+        )
         return JSONResponse(variables.listed(chat, model))
 
     async def about(self, request: Request) -> Response:
-        return JSONResponse({**await asyncio.to_thread(about), "data": str(self.config.data_dir), "started": self.started, "can_restart": callable(getattr(request.app.state, "restart", None))})
+        return JSONResponse(
+            {
+                **await asyncio.to_thread(about),
+                "data": str(self.config.data_dir),
+                "started": self.started,
+                "can_restart": callable(getattr(request.app.state, "restart", None)),
+            }
+        )
 
     async def certificate(self, request: Request) -> Response:
         """Of the authority a device has to trust, see certificate.py. Everyone who connects is shown it, so it is no secret. The key is one, and stays here."""
         if not self.secured or not self.secured.authority:
             raise HTTPException(404, "Not found")
-        return FileResponse(self.secured.authority, media_type="application/x-x509-ca-cert", filename="calharness.crt", headers={"Cache-Control": "no-store"})
+        return FileResponse(
+            self.secured.authority,
+            media_type="application/x-x509-ca-cert",
+            filename="calharness.crt",
+            headers={"Cache-Control": "no-store"},
+        )
 
     async def https(self, request: Request) -> Response:
         u = self.secured
-        at = [socket.gethostname().lower(), *in_network(self.config.https_host), *self.config.https_names] if self.config.https_host != "127.0.0.1" else ["localhost"]
-        return JSONResponse({"on": bool(u), "network": self.config.reached != "127.0.0.1", "own": bool(u and not u.authority), "fingerprint": u.fingerprint if u else "", "addresses": [f"https://{a}:{self.config.https_port}" for a in dict.fromkeys(at)] if u else []})
+        at = (
+            [socket.gethostname().lower(), *in_network(self.config.https_host), *self.config.https_names]
+            if self.config.https_host != "127.0.0.1"
+            else ["localhost"]
+        )
+        return JSONResponse(
+            {
+                "on": bool(u),
+                "network": self.config.reached != "127.0.0.1",
+                "own": bool(u and not u.authority),
+                "fingerprint": u.fingerprint if u else "",
+                "addresses": [f"https://{a}:{self.config.https_port}" for a in dict.fromkeys(at)] if u else [],
+            }
+        )
 
     async def restart(self, request: Request) -> Response:
         """Starts the server again with the code as it is now. The starter does it, see starter.py."""
@@ -300,6 +443,7 @@ class Api:
 
     async def _settings_of(self, who: users.Who) -> dict[str, Any]:
         """As the page of this user gets them. `fixed`: what they cannot change. `usual`: what counts for everyone, where they have something else and are not alone here."""
+
         def read(c):
             general = store.get_settings(c)
             return general, store.get_settings(c, who.id), store.fixed_for(c, who.id, general)
@@ -307,12 +451,25 @@ class Api:
         general, settings, fixed = await self.db.run(read)
         if who.id != users.FIRST and (own := self.users.rows[who.id]["appearance"]):
             settings["appearance"] = json.loads(own)
-        settings |= {"fixed": fixed, "usual": {k: general[k] for k in USER_LEVEL if general[k] != settings[k] and k not in fixed} if len(self.users.rows) > 1 else {}}
+        settings |= {
+            "fixed": fixed,
+            "usual": {k: general[k] for k in USER_LEVEL if general[k] != settings[k] and k not in fixed}
+            if len(self.users.rows) > 1
+            else {},
+        }
         if who.admin:
             return {**settings, **{k: mcp_config.MASK if settings[k] else "" for k in HIDDEN}}
         # Nothing about the computer of someone else. What is hidden does not show in the page, which still works by it, so only its text stays here.
         loads = {} if settings["load_by"] == "everyone" else {"load_options": {}}
-        return {**settings, **loads, **{k: DEFAULT_SETTINGS[k] for k in (*HIDDEN, *PRIVATE, *(["system_prompt"] if fixed.get("system_prompt") == "hidden" else []))}, "lmstudio_url": ""}
+        return {
+            **settings,
+            **loads,
+            **{
+                k: DEFAULT_SETTINGS[k]
+                for k in (*HIDDEN, *PRIVATE, *(["system_prompt"] if fixed.get("system_prompt") == "hidden" else []))
+            },
+            "lmstudio_url": "",
+        }
 
     async def get_settings(self, request: Request) -> Response:
         return JSONResponse(await self._settings_of(users.current()))
@@ -332,14 +489,20 @@ class Api:
             raise HTTPException(400, "A currency is three letters, such as EUR")
         check_settings(body)
         for key, value in (body.get("sampling") or {}).items() if isinstance(body.get("sampling"), dict) else ():
-            if key not in SAMPLING_KEYS or isinstance(value, bool) or not isinstance(value, SAMPLING_TYPES.get(key, (int, float))):
+            if (
+                key not in SAMPLING_KEYS
+                or isinstance(value, bool)
+                or not isinstance(value, SAMPLING_TYPES.get(key, (int, float)))
+            ):
                 raise HTTPException(400, f"Not a value for sampling: {key}")
         check_sampling(body.get("sampling"))
         if isinstance(folders := body.get("image_folders"), list):
             for folder in folders:
                 if not isinstance(folder, str) or not os.path.isabs(folder):
                     raise HTTPException(400, f"An image folder must be a full path: {folder}")
-        if isinstance(limits := body.get("answer_limits"), dict) and not all(type(v) is int and 0 <= v <= 86_400 for v in limits.values()):
+        if isinstance(limits := body.get("answer_limits"), dict) and not all(
+            type(v) is int and 0 <= v <= 86_400 for v in limits.values()
+        ):
             raise HTTPException(400, "The time to answer must be a whole number of seconds up to one day")
         if len(json.dumps(body.get("appearance"))) > 200_000:
             raise HTTPException(400, "The appearance settings are too large")
@@ -359,19 +522,49 @@ class Api:
             raise HTTPException(400, "How sure the judge must be is a number from 0.5 to 1")
         if "setting_access" in body:
             access = body["setting_access"]
-            if not isinstance(access, dict) or any(k not in USER_LEVEL or v not in ("see", "hidden") for k, v in access.items()):
-                raise HTTPException(400, "setting_access says for a setting of the users that they only see it, or that it is hidden")
+            if not isinstance(access, dict) or any(
+                k not in USER_LEVEL or v not in ("see", "hidden") for k, v in access.items()
+            ):
+                raise HTTPException(
+                    400, "setting_access says for a setting of the users that they only see it, or that it is hidden"
+                )
         if "model_rules" in body:
             rules = body["model_rules"]
-            if not isinstance(rules, dict) or len(rules) > 5000 or not all(isinstance(r, dict) and not r.keys() - {"name", "off"} and isinstance(r.get("name", ""), str) and len(r.get("name", "")) <= 100 and isinstance(r.get("off", False), bool) for r in rules.values()):
-                raise HTTPException(400, "model_rules has a name of up to 100 characters for a model, and whether it is off")
-            body["model_rules"] = {id: kept for id, r in rules.items() if (kept := {**({"name": n} if (n := " ".join(r.get("name", "").split())) else {}), **({"off": True} if r.get("off") else {})})}
+            if (
+                not isinstance(rules, dict)
+                or len(rules) > 5000
+                or not all(
+                    isinstance(r, dict)
+                    and not r.keys() - {"name", "off"}
+                    and isinstance(r.get("name", ""), str)
+                    and len(r.get("name", "")) <= 100
+                    and isinstance(r.get("off", False), bool)
+                    for r in rules.values()
+                )
+            ):
+                raise HTTPException(
+                    400, "model_rules has a name of up to 100 characters for a model, and whether it is off"
+                )
+            body["model_rules"] = {
+                id: kept
+                for id, r in rules.items()
+                if (
+                    kept := {
+                        **({"name": n} if (n := " ".join(r.get("name", "").split())) else {}),
+                        **({"off": True} if r.get("off") else {}),
+                    }
+                )
+            }
         return body
 
     async def _keep(self, values: dict[str, Any]) -> None:
         """For everyone."""
         settings = await self.db.run(store.set_settings, values)
-        self.llm.token, self.llm.rules, self.monitor.settings = settings["lmstudio_token"], settings["model_rules"], settings
+        self.llm.token, self.llm.rules, self.monitor.settings = (
+            settings["lmstudio_token"],
+            settings["model_rules"],
+            settings,
+        )
 
     async def patch_settings(self, request: Request) -> Response:
         """What belongs to each user is changed for whoever asks. None takes it back to what counts for everyone. The rest is for administrators."""
@@ -382,9 +575,14 @@ class Api:
         if body.keys() - {"appearance"} and not who.admin:
             raise users.Forbidden("Only the person who runs CalHarness can change this setting.")
         if own.get("approval") is not None and not who.computer:
-            raise users.Forbidden("You may not use the files of this computer. The person who runs CalHarness can allow it.")
+            raise users.Forbidden(
+                "You may not use the files of this computer. The person who runs CalHarness can allow it."
+            )
         body = await self._checked(body)
-        own = {**{k: None for k, v in own.items() if v is None}, **await self._checked({k: v for k, v in own.items() if v is not None})}
+        own = {
+            **{k: None for k, v in own.items() if v is None},
+            **await self._checked({k: v for k, v in own.items() if v is not None}),
+        }
         if "appearance" in body and who.id != users.FIRST:
             if not isinstance(body["appearance"], dict):
                 raise HTTPException(400, "Wrong type for appearance")
@@ -408,10 +606,20 @@ class Api:
             models, error = await self.llm.models(general["lmstudio_url"], every=True), None
         except LLMError as problem:
             models, error = [], str(problem)
-        return JSONResponse({
-            "settings": {k: general[k] for k in USER_LEVEL}, "mine": {k: mine[k] for k in USER_LEVEL}, "access": general["setting_access"], "load_by": general["load_by"],
-            "models": [{"key": m.get("key") or m["id"], "original": m["original"], "loaded": m["loaded"]} for m in {m.get("key") or m["id"]: m for m in models}.values()], "rules": general["model_rules"], "error": error,
-        })
+        return JSONResponse(
+            {
+                "settings": {k: general[k] for k in USER_LEVEL},
+                "mine": {k: mine[k] for k in USER_LEVEL},
+                "access": general["setting_access"],
+                "load_by": general["load_by"],
+                "models": [
+                    {"key": m.get("key") or m["id"], "original": m["original"], "loaded": m["loaded"]}
+                    for m in {m.get("key") or m["id"]: m for m in models}.values()
+                ],
+                "rules": general["model_rules"],
+                "error": error,
+            }
+        )
 
     async def try_judge(self, request: Request) -> Response:
         """A made-up harmless call, to see whether the server for auto-approve answers."""
@@ -430,10 +638,20 @@ class Api:
     async def list_chats(self, request: Request) -> Response:
         saved, in_memory = await self.db.run_both(store.list_chats)
         who = users.current()
-        chats = await self.db.run(lambda c: users.Access(c, who).all([*(chat for chat in in_memory if chat["temporary"] == "chat"), *saved]))
-        return JSONResponse([
-            {**c, "running": c["id"] in self.agent.runs, "needs_answer": bool((waits := self.agent.question(c["id"]))["waits_for"]), **waits} for c in chats
-        ])
+        chats = await self.db.run(
+            lambda c: users.Access(c, who).all([*(chat for chat in in_memory if chat["temporary"] == "chat"), *saved])
+        )
+        return JSONResponse(
+            [
+                {
+                    **c,
+                    "running": c["id"] in self.agent.runs,
+                    "needs_answer": bool((waits := self.agent.question(c["id"]))["waits_for"]),
+                    **waits,
+                }
+                for c in chats
+            ]
+        )
 
     async def create_chat(self, request: Request) -> Response:
         body = await body_of(request)
@@ -462,18 +680,25 @@ class Api:
         source, body = await self.agent.state(request.path_params["id"]), await body_of(request)
         text, files = await self._written(body)
         chat = source["chat"]
-        path = [next(m for m in source["messages"] if m["id"] == p["id"]) for p in await self.db.run(store.path_to, chat["active_leaf_id"])]
+        path = [
+            next(m for m in source["messages"] if m["id"] == p["id"])
+            for p in await self.db.run(store.path_to, chat["active_leaf_id"])
+        ]
         if not path:
             raise store.Invalid("This chat has no messages yet. Ask in the chat itself.")
         with unsaved():
             aside, who = await self.db.run(temporary.aside, chat, path), users.current()
-            await self.db.run(lambda c: c.execute("UPDATE chats SET made_by = ? WHERE id = ?", (who.id, aside["id"])) and None)
-            old = (await self.db.run(temporary.asides))[:-temporary.ASIDES]
+            await self.db.run(
+                lambda c: c.execute("UPDATE chats SET made_by = ? WHERE id = ?", (who.id, aside["id"])) and None
+            )
+            old = (await self.db.run(temporary.asides))[: -temporary.ASIDES]
             for id in old:
                 if id not in self.agent.runs:
                     await self._end_chat(id)
             async with self.agent.locks[aside["id"]]:
-                await self._begin(await self.db.run(self._compose, aside["id"], text, files, aside["active_leaf_id"], user=who.id))
+                await self._begin(
+                    await self.db.run(self._compose, aside["id"], text, files, aside["active_leaf_id"], user=who.id)
+                )
             return JSONResponse(aside, status_code=201)
 
     async def keep_chat(self, request: Request) -> Response:
@@ -484,7 +709,9 @@ class Api:
             if not await self.db.is_unsaved(chat_id):
                 raise store.Invalid("This chat is saved already")
             who = users.current()
-            await self.db.run(lambda c: workspaces.may_put(c, who, {k: store.get_chat(c, chat_id)[k] for k in workspaces.KEYS}))
+            await self.db.run(
+                lambda c: workspaces.may_put(c, who, {k: store.get_chat(c, chat_id)[k] for k in workspaces.KEYS})
+            )
             await self.agent.background.give_up(chat_id)
             self.agent.background.stop(chat_id)
             with unsaved():
@@ -583,33 +810,52 @@ class Api:
         asked, sections, left_out, path = await self._next_request(chat_id)
         tools, sent = asked.body.get("tools", []), await self.db.run(store.get_baseline, chat_id)
         # With the addresses the page can show in place of the image data.
-        messages = [m for m in asked.messages(left_out, len(asked.path), (lambda url, side: url) if asked.vision else no_images) if m["role"] != "system"]
+        messages = [
+            m
+            for m in asked.messages(left_out, len(asked.path), (lambda url, side: url) if asked.vision else no_images)
+            if m["role"] != "system"
+        ]
 
         def tokens(n: float) -> int:
             return round(n * asked.scale)
 
         length, answered = asked.context_length, any(m["role"] == "assistant" for m in path)
-        return JSONResponse({
-            "sections": [{"id": s.id, "title": s.title, "text": s.text, "tokens": tokens(context.estimate_tokens(s.text))} for s in sections],
-            "tools": [{**t, "tokens": tokens(size([t]))} for t in tools],
-            "tool_tokens": tokens(size(tools)) if tools else 0,
-            "messages": [{**m, "tokens": tokens(context.request_tokens([m], []))} for m in messages],
-            "message_tokens": tokens(context.request_tokens(messages, [])) if messages else 0,
-            "left_out": left_out,
-            "last_prompt_tokens": next((n for m in reversed(path) if (n := (m["usage"] or {}).get("prompt_tokens"))), None),
-            "context_length": length,
-            "room": context.reply_room(length, asked.body.get("max_tokens")) if length else None,
-            # What is no longer as it was sent last. The model reads everything from there again.
-            "changed": context.changed_sections(sent, context.fingerprint(sections, tools)) if sent is not None and answered else None,
-            "options": {k: v for k, v in asked.body.items() if k != "tools"},
-        })
+        return JSONResponse(
+            {
+                "sections": [
+                    {"id": s.id, "title": s.title, "text": s.text, "tokens": tokens(context.estimate_tokens(s.text))}
+                    for s in sections
+                ],
+                "tools": [{**t, "tokens": tokens(size([t]))} for t in tools],
+                "tool_tokens": tokens(size(tools)) if tools else 0,
+                "messages": [{**m, "tokens": tokens(context.request_tokens([m], []))} for m in messages],
+                "message_tokens": tokens(context.request_tokens(messages, [])) if messages else 0,
+                "left_out": left_out,
+                "last_prompt_tokens": next(
+                    (n for m in reversed(path) if (n := (m["usage"] or {}).get("prompt_tokens"))), None
+                ),
+                "context_length": length,
+                "room": context.reply_room(length, asked.body.get("max_tokens")) if length else None,
+                # What is no longer as it was sent last. The model reads everything from there again.
+                "changed": context.changed_sections(sent, context.fingerprint(sections, tools))
+                if sent is not None and answered
+                else None,
+                "options": {k: v for k, v in asked.body.items() if k != "tools"},
+            }
+        )
 
     async def chat_card(self, request: Request) -> Response:
         return JSONResponse(await self.db.run(store.chat_card, request.path_params["id"]))
 
     async def chat_agents(self, request: Request) -> Response:
         found = await self.db.run(tasks.agents, request.path_params["id"])
-        return JSONResponse([{**a, "running": a["id"] in self.agent.runs, "needs_answer": bool(self.agent.waits_for(a["id"]))} for a in found], headers={"Cache-Control": "no-store"})
+        return JSONResponse(
+            [
+                {**a, "running": a["id"] in self.agent.runs, "needs_answer": bool(self.agent.waits_for(a["id"]))}
+                for a in found
+            ],
+            headers={"Cache-Control": "no-store"},
+        )
 
     async def chat_size(self, request: Request) -> Response:
         """How full the context is, for the meter."""
@@ -617,17 +863,37 @@ class Api:
         tokens = context.request_tokens(asked.history, asked.body.get("tools", [])) * asked.scale
         length, tools = asked.context_length, asked.body.get("tools", [])
         usage = next((m["usage"] for m in reversed(path) if m["usage"]), None) or {}
-        return JSONResponse({
-            "tokens": round(tokens), "context_length": length, "left_out": left_out, "scale": asked.scale, "compact": asked.settings["compact"],
-            "groups": context.breakdown(sections, size(tools) if tools else 0, [{"role": "user", "parts": asked.lead(left_out)}, *asked.path[left_out:]], round(tokens), asked.settings["send_thoughts"] == "all", asked.articles),
-            "last": {k: usage.get(k) for k in ("prompt_tokens", "completion_tokens", "tokens_per_second", "time_to_first_token")},
-            "room": length - context.reply_room(length, asked.body.get("max_tokens")) if length else None,
-        })
+        return JSONResponse(
+            {
+                "tokens": round(tokens),
+                "context_length": length,
+                "left_out": left_out,
+                "scale": asked.scale,
+                "compact": asked.settings["compact"],
+                "groups": context.breakdown(
+                    sections,
+                    size(tools) if tools else 0,
+                    [{"role": "user", "parts": asked.lead(left_out)}, *asked.path[left_out:]],
+                    round(tokens),
+                    asked.settings["send_thoughts"] == "all",
+                    asked.articles,
+                ),
+                "last": {
+                    k: usage.get(k)
+                    for k in ("prompt_tokens", "completion_tokens", "tokens_per_second", "time_to_first_token")
+                },
+                "room": length - context.reply_room(length, asked.body.get("max_tokens")) if length else None,
+            }
+        )
 
     # --- search, files in and out -----------------------------------------
 
     async def search(self, request: Request) -> Response:
-        words, where, who = request.query_params.get("q", "")[:200], request.query_params.get("workspace", ""), users.current()
+        words, where, who = (
+            request.query_params.get("q", "")[:200],
+            request.query_params.get("workspace", ""),
+            users.current(),
+        )
 
         def work(c):
             access = users.Access(c, who)
@@ -637,7 +903,9 @@ class Api:
 
     async def attach(self, request: Request) -> Response:
         body = await body_of(request)
-        part = await asyncio.to_thread(attachments.receive, self.config.media_dir, text_of(body, "name"), str(body.get("data") or ""))
+        part = await asyncio.to_thread(
+            attachments.receive, self.config.media_dir, text_of(body, "name"), str(body.get("data") or "")
+        )
         self.drafts.update(names := media.names_in(part.get("url") or ""))
         self.uploads.setdefault(users.current().id, set()).update(names)
         return JSONResponse(part, status_code=201)
@@ -670,7 +938,9 @@ class Api:
 
         def read(c):
             access = users.Access(c, who)
-            return transfer.load(c, chat_id), [transfer.load(c, id) for id in chat_tools.children(c, chat_id) if access.seen(store.get_chat(c, id))]
+            return transfer.load(c, chat_id), [
+                transfer.load(c, id) for id in chat_tools.children(c, chat_id) if access.seen(store.get_chat(c, id))
+            ]
 
         (chat, messages, _), agents = await self.db.run(read)
         for one, its, _ in ((chat, messages, _), *agents):
@@ -682,22 +952,42 @@ class Api:
         chat_id, kind = request.path_params["id"], request.path_params["kind"]
         if kind == "json":
             data = await self._whole(chat_id)
-            return self._file(await asyncio.to_thread(lambda: transfer.to_json(data, transfer.pictures(data, self.config.media_dir))), data["chat"]["title"], "json", "application/json")
+            return self._file(
+                await asyncio.to_thread(lambda: transfer.to_json(data, transfer.pictures(data, self.config.media_dir))),
+                data["chat"]["title"],
+                "json",
+                "application/json",
+            )
         if kind != "md":
             raise HTTPException(404, "Not found")
         chat, _, path = await self.db.run(transfer.load, chat_id)
         await self.db.run(library.whole, self.config.library_dir, [p for m in path for p in m["parts"]], chat["id"])
-        return self._file(await asyncio.to_thread(transfer.to_markdown, chat, [{**m, "model": m["model"] and self.llm.called(m["model"])} for m in path], await self.scrubber()), chat["title"], "md", "text/markdown")
+        return self._file(
+            await asyncio.to_thread(
+                transfer.to_markdown,
+                chat,
+                [{**m, "model": m["model"] and self.llm.called(m["model"])} for m in path],
+                await self.scrubber(),
+            ),
+            chat["title"],
+            "md",
+            "text/markdown",
+        )
 
     @staticmethod
     def _file(content: Any, title: str, extension: str, kind: str, **headers: str) -> Response:
-        headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(transfer.file_name(title, extension))}", **headers}
+        headers = {
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(transfer.file_name(title, extension))}",
+            **headers,
+        }
         return (Response if isinstance(content, str) else StreamingResponse)(content, media_type=kind, headers=headers)
 
     async def show_export(self, request: Request) -> Response:
         """What an export would hold, to choose from: the file without its pictures, and how large those are."""
         data = await self._whole(request.path_params["id"])
-        sizes = await asyncio.to_thread(lambda: {n: p.stat().st_size for n, p in transfer.pictures(data, self.config.media_dir).items()})
+        sizes = await asyncio.to_thread(
+            lambda: {n: p.stat().st_size for n, p in transfer.pictures(data, self.config.media_dir).items()}
+        )
         return JSONResponse({"chat": data, "sizes": sizes}, headers={"Cache-Control": "no-store"})
 
     async def run_export(self, request: Request) -> Response:
@@ -748,7 +1038,9 @@ class Api:
             picture = base64.b64decode(str(body.get("data") or ""), validate=True)
         except ValueError:
             raise transfer.BadFile("An image in this file is damaged.") from None
-        if (kind := media.sniff(picture)) not in media.EXTENSIONS or not (url := await asyncio.to_thread(media.save, self.config.media_dir, picture, kind)):
+        if (kind := media.sniff(picture)) not in media.EXTENSIONS or not (
+            url := await asyncio.to_thread(media.save, self.config.media_dir, picture, kind)
+        ):
             raise transfer.BadFile("An image in this file is damaged.")
         self.uploads.setdefault(users.current().id, set()).update(names := media.names_in(url))
         return JSONResponse({"name": next(iter(names))}, status_code=201)
@@ -776,12 +1068,23 @@ class Api:
         named, inside = media.names_in(text), transfer.brought(data)
         apart = sum(found[0].stat().st_size for n in named - inside if (found := media.find(self.config.media_dir, n)))
         if (size := len(text.encode()) + apart) > MAX_IMPORT and not (anyway and who.admin):
-            raise HTTPException(413, f"This chat has {size / 1e6:.0f} MB, and more than {MAX_IMPORT / 1e6:.0f} MB " + ("is only imported when you tick “Import anyway”." if who.admin else "can only be imported by an administrator. Leave some pictures out."))
+            raise HTTPException(
+                413,
+                f"This chat has {size / 1e6:.0f} MB, and more than {MAX_IMPORT / 1e6:.0f} MB "
+                + (
+                    "is only imported when you tick “Import anyway”."
+                    if who.admin
+                    else "can only be imported by an administrator. Leave some pictures out."
+                ),
+            )
         if hidden := named - inside - await self.pictures_for(named):
             for name in hidden:
                 text = text.replace(f"/api/media/{name}", "/api/media/missing")
             data = json.loads(text)
-        return JSONResponse(await self.db.run(save, await asyncio.to_thread(transfer.read_file, data, self.config.media_dir)), status_code=201)
+        return JSONResponse(
+            await self.db.run(save, await asyncio.to_thread(transfer.read_file, data, self.config.media_dir)),
+            status_code=201,
+        )
 
     async def events(self, request: Request) -> Response:
         chat_id = request.path_params["id"]
@@ -807,7 +1110,11 @@ class Api:
 
     async def suggest_title(self, request: Request) -> Response:
         avoid = (await body_of(request)).get("avoid") or []
-        if not isinstance(avoid, list) or len(avoid) > 20 or not all(isinstance(t, str) and len(t) <= 200 for t in avoid):
+        if (
+            not isinstance(avoid, list)
+            or len(avoid) > 20
+            or not all(isinstance(t, str) and len(t) <= 200 for t in avoid)
+        ):
             raise HTTPException(400, "avoid must be a short list of titles")
         await self.db.run(store.get_chat, request.path_params["id"])
 
@@ -889,10 +1196,22 @@ class Api:
             goes_with = any(p["type"] == "made" for p in files)
             command = body.get("command")
             if command is not None:
-                return await self._write(chat_id, text, files, text_of(command if isinstance(command, dict) else {}, "plugin"), text_of(command, "command"), who.id)
+                return await self._write(
+                    chat_id,
+                    text,
+                    files,
+                    text_of(command if isinstance(command, dict) else {}, "plugin"),
+                    text_of(command, "command"),
+                    who.id,
+                )
             if body.get("queue") is True or goes_with:
+
                 def waits(c):
-                    return outbox.state_of(c, files) == "running" or not store.get_chat(c, chat_id)["queue_paused"] and bool(outbox.listed(c, chat_id))
+                    return (
+                        outbox.state_of(c, files) == "running"
+                        or not store.get_chat(c, chat_id)["queue_paused"]
+                        and bool(outbox.listed(c, chat_id))
+                    )
 
                 if chat_id in self.agent.runs or await self.db.run(waits):
                     await self.outbox.add(chat_id, text, files)
@@ -901,11 +1220,22 @@ class Api:
 
             def work(c):
                 parent = body["parent_id"] if "parent_id" in body else store.get_chat(c, chat_id)["active_leaf_id"]
-                return self._compose(c, chat_id, text, files, parent, extra if isinstance(extra, str) else "", store.quote(c, chat_id, body.get("about")), user=who.id)
+                return self._compose(
+                    c,
+                    chat_id,
+                    text,
+                    files,
+                    parent,
+                    extra if isinstance(extra, str) else "",
+                    store.quote(c, chat_id, body.get("about")),
+                    user=who.id,
+                )
 
             return await self._begin(await self.db.run(work))
 
-    async def _write(self, chat_id: str, text: str, files: list[dict[str, Any]], plugin: str, command: str, user: str) -> Response:
+    async def _write(
+        self, chat_id: str, text: str, files: list[dict[str, Any]], plugin: str, command: str, user: str
+    ) -> Response:
         """A message such as “/forge:gen a lighthouse”, which a plugin answers with a block at once. No model is asked."""
         self.agent.ensure_idle(chat_id)
 
@@ -947,13 +1277,27 @@ class Api:
         text = str(body.get("text") or "") if given else text_of(body, "text")
         if not isinstance(given, list) or len(given) > attachments.COUNT_LIMIT:
             raise HTTPException(400, f"A message can hold at most {attachments.COUNT_LIMIT} files")
-        made = [await self._made_part(chat_id, p) for p in given if isinstance(p, dict) and p.get("type") == "made" and not p.get("ref")]
-        files = [*made, *(attachments.clean(self.config.media_dir, part) for part in given if not (isinstance(part, dict) and part.get("type") == "made"))]
+        made = [
+            await self._made_part(chat_id, p)
+            for p in given
+            if isinstance(p, dict) and p.get("type") == "made" and not p.get("ref")
+        ]
+        files = [
+            *made,
+            *(
+                attachments.clean(self.config.media_dir, part)
+                for part in given
+                if not (isinstance(part, dict) and part.get("type") == "made")
+            ),
+        ]
         if (names := media.shown_in(files)) - await self.pictures_for(names):
             raise attachments.Rejected("An attachment is damaged. Remove it and add it again.")
         self._not_draft(names)
         waits = await self.db.run(tags.waits_for, chat_id, text) if chat_id else []
-        return text, [*files, *(w for w in waits if not any(f["type"] == "made" and f["extra"] == w["extra"] for f in files))]
+        return text, [
+            *files,
+            *(w for w in waits if not any(f["type"] == "made" and f["extra"] == w["extra"] for f in files)),
+        ]
 
     async def _made_part(self, chat_id: str | None, part: dict[str, Any]) -> dict[str, Any]:
         """Something a plugin made in this chat, or is still making."""
@@ -967,14 +1311,36 @@ class Api:
 
         return await self.db.run(work)
 
-    def _compose(self, c, chat_id: str, text: str, files: list[dict[str, Any]], parent: str | None, extra: str = "", about: dict[str, Any] | None = None, *, user: str) -> dict[str, Any]:
+    def _compose(
+        self,
+        c,
+        chat_id: str,
+        text: str,
+        files: list[dict[str, Any]],
+        parent: str | None,
+        extra: str = "",
+        about: dict[str, Any] | None = None,
+        *,
+        user: str,
+    ) -> dict[str, Any]:
         """Saves a message of the user and the empty reply to it."""
-        files = [q for p in files if not p.get("ref") for q in (store.attach_extra(c, p["message"], p["extra"]) if p["type"] == "made" else [p])]
+        files = [
+            q
+            for p in files
+            if not p.get("ref")
+            for q in (store.attach_extra(c, p["message"], p["extra"]) if p["type"] == "made" else [p])
+        ]
         parts = context.turn_context(store.settings_for(c, chat_id), store.path_to(c, parent))
         if news := plan.news(store.path_to(c, parent)):
             parts.append({"type": "context", "text": news[1], "plan_at": news[0], "quiet": True})
         if extra.strip() or about:
-            parts.append({"type": "context", "text": extra.strip() or f"This is about “{about['title']}”:\n{about['text']}", **({"about": about} if about else {})})
+            parts.append(
+                {
+                    "type": "context",
+                    "text": extra.strip() or f"This is about “{about['title']}”:\n{about['text']}",
+                    **({"about": about} if about else {}),
+                }
+            )
         chat = store.get_chat(c, chat_id)
         if chat["temporary"] == "aside" and parent == chat["starts_after"]:
             parts.append({"type": "context", "text": temporary.NOTE, "quiet": True})
@@ -984,8 +1350,25 @@ class Api:
             library.adopt(c, self.config.library_dir, self.config.media_dir, files, chat_id)
             files = library.shortened(c, files, chat_id)
         files = whole.stamp(c, self.config.library_dir, files, chat_id)
-        asked = store.add_message(c, chat_id, parent, "user", [*parts, *tags.parts(c, chat_id, text), *files, *([{"type": "text", "text": text}] if text.strip() else [])])
-        store.auto_title(c, chat_id, tags.readable(re.sub(r"^/\w+:\w+\s+(?=\S)", "", text), tags.titles([asked])) if text.strip() else files[0]["name"] or "Image")
+        asked = store.add_message(
+            c,
+            chat_id,
+            parent,
+            "user",
+            [
+                *parts,
+                *tags.parts(c, chat_id, text),
+                *files,
+                *([{"type": "text", "text": text}] if text.strip() else []),
+            ],
+        )
+        store.auto_title(
+            c,
+            chat_id,
+            tags.readable(re.sub(r"^/\w+:\w+\s+(?=\S)", "", text), tags.titles([asked]))
+            if text.strip()
+            else files[0]["name"] or "Image",
+        )
         return store.add_message(c, chat_id, asked["id"], "assistant", [], status="streaming")
 
     # --- the queue --------------------------------------------------------
@@ -997,7 +1380,13 @@ class Api:
     async def set_goal(self, request: Request) -> Response:
         chat_id, body, who = request.path_params["id"], await body_of(request), users.current()
         async with self.agent.locks[chat_id]:
-            await self.goals.set(chat_id, body.get("text"), lambda c, text: self._compose(c, chat_id, text, [], store.get_chat(c, chat_id)["active_leaf_id"], user=who.id))
+            await self.goals.set(
+                chat_id,
+                body.get("text"),
+                lambda c, text: self._compose(
+                    c, chat_id, text, [], store.get_chat(c, chat_id)["active_leaf_id"], user=who.id
+                ),
+            )
         return JSONResponse({"ok": True})
 
     async def change_goal(self, request: Request) -> Response:
@@ -1036,7 +1425,9 @@ class Api:
         chat_id, body = request.path_params["id"], await body_of(request)
         match body.get("action"):
             case "write":
-                await self.rewriter.write(chat_id, body.get("rules"), body.get("chosen"), body.get("words"), body.get("plain"))
+                await self.rewriter.write(
+                    chat_id, body.get("rules"), body.get("chosen"), body.get("words"), body.get("plain")
+                )
             case "again":
                 await self.rewriter.again(chat_id, body.get("n"), body.get("hint"))
             case "tell":
@@ -1104,7 +1495,9 @@ class Api:
 
     async def _queued_in(self, request: Request) -> str | None:
         """The chat of a queued message."""
-        row = await self.db.run(lambda c: c.execute("SELECT chat_id FROM queue WHERE id = ?", (request.path_params["id"],)).fetchone())
+        row = await self.db.run(
+            lambda c: c.execute("SELECT chat_id FROM queue WHERE id = ?", (request.path_params["id"],)).fetchone()
+        )
         return row and row["chat_id"]
 
     async def remove_queued(self, request: Request) -> Response:
@@ -1137,12 +1530,18 @@ class Api:
                 message = store.get_message(c, message_id)
                 parent = message["parent_id"] if message["role"] == "assistant" else message["id"]
                 if not parent or store.get_message(c, parent)["role"] != "user":
-                    raise store.Invalid("The message this one answered was deleted, so there is nothing to answer again. Write a new message instead.")
-                return store.add_message(c, chat_id, parent, "assistant", [], status="streaming", model=body.get("model"))
+                    raise store.Invalid(
+                        "The message this one answered was deleted, so there is nothing to answer again. Write a new message instead."
+                    )
+                return store.add_message(
+                    c, chat_id, parent, "assistant", [], status="streaming", model=body.get("model")
+                )
 
             return await self._begin(await self.db.run(work))
 
-    def _retagged(self, c, chat_id: str, message: dict[str, Any], parts: list[dict[str, Any]], user: str) -> list[dict[str, Any]]:
+    def _retagged(
+        self, c, chat_id: str, message: dict[str, Any], parts: list[dict[str, Any]], user: str
+    ) -> list[dict[str, Any]]:
         """After an edit, what the text names now goes with it. What it named before stays as it was sent."""
         text = "\n".join(p["text"] for p in parts if p["type"] == "text")
         if message["role"] != "user" or text == "\n".join(p["text"] for p in message["parts"] if p["type"] == "text"):
@@ -1200,7 +1599,9 @@ class Api:
         else:
             await self.db.run(memories.change, chat_id, number, text if request.method == "DELETE" else text or "")
         await self.agent.publish_state(chat_id)
-        return JSONResponse({"memories": await self.db.run(memories.shown, chat_id)}, status_code=201 if number is None else 200)
+        return JSONResponse(
+            {"memories": await self.db.run(memories.shown, chat_id)}, status_code=201 if number is None else 200
+        )
 
     async def pin(self, request: Request) -> Response:
         """A pinned message is always sent as it was. This can be changed at any time, also during a reply, which has its messages already."""
@@ -1219,7 +1620,16 @@ class Api:
         if any(f is not None and not isinstance(f, bool) for f in flags):
             raise HTTPException(400, "whole, keep and newest must be true or false")
         chat_id = await self._chat_of(message_id)
-        await self.db.run(whole.change, self.config.library_dir, message_id, text_of(body, "file"), who.id, flags[0], flags[1], bool(flags[2]))
+        await self.db.run(
+            whole.change,
+            self.config.library_dir,
+            message_id,
+            text_of(body, "file"),
+            who.id,
+            flags[0],
+            flags[1],
+            bool(flags[2]),
+        )
         await self.agent.publish_state(chat_id)
         return JSONResponse({"ok": True})
 
@@ -1286,7 +1696,9 @@ class Api:
         chat_id = await self._chat_of(id)
         async with self.agent.locks[chat_id], self.sources.builtin["files"].changing:
             self.agent.ensure_idle(chat_id)
-            rows = await self.db.run(undo.chosen, id, body.get("call_id"), body.get("below") is True, body.get("again") is True)
+            rows = await self.db.run(
+                undo.chosen, id, body.get("call_id"), body.get("below") is True, body.get("again") is True
+            )
             for agent in {r["chat_id"] for r in rows} - {chat_id}:
                 self.agent.ensure_idle(agent)
             if not rows:
@@ -1294,7 +1706,9 @@ class Api:
             try:
                 told, after = await asyncio.to_thread(undo.go, rows, seen.mark, body.get("look") is True)
             except OSError as error:
-                raise store.Invalid(f"The files could not be written: {error.strerror or error}. Nothing was changed.") from None
+                raise store.Invalid(
+                    f"The files could not be written: {error.strerror or error}. Nothing was changed."
+                ) from None
             if body.get("look") is not True:
                 await self.db.run(undo.settle, after)
         await self.agent.publish_state(chat_id)
@@ -1309,18 +1723,37 @@ class Api:
 
     async def _project(self, chat_id: str, read: bool) -> dict[str, Any]:
         """What the project says in this chat, and whether the file says something else by now."""
+
         def look(c):
             chat = store.get_chat(c, chat_id)
-            return chat, project.kept(c, chat_id), workspaces.mounts_of(c, chat), store.path_to(c, chat["active_leaf_id"]), store.settings_for(c, chat_id)
+            return (
+                chat,
+                project.kept(c, chat_id),
+                workspaces.mounts_of(c, chat),
+                store.path_to(c, chat["active_leaf_id"]),
+                store.settings_for(c, chat_id),
+            )
 
         chat, row, mounts, path, settings = await self.db.run(look)
-        found = await asyncio.to_thread(project.look, mounts, chat, (self.agent.models.get(chat["model"] or settings["default_model"]) or {}).get("context_length")) if users.current().computer else None
+        found = (
+            await asyncio.to_thread(
+                project.look,
+                mounts,
+                chat,
+                (self.agent.models.get(chat["model"] or settings["default_model"]) or {}).get("context_length"),
+            )
+            if users.current().computer
+            else None
+        )
         if read:
             await self.db.run(project.keep, chat_id, found, next((m["id"] for m in reversed(path) if m["compact"]), ""))
             row = found
         return {
-            "on": settings["project_notes"], "used": row["shown"] if row else None, "there": found["shown"] if found else None,
-            "changed": bool(found and (not row or row["mark"] != found["mark"])) or bool(row and row["text"] and not found and users.current().computer),
+            "on": settings["project_notes"],
+            "used": row["shown"] if row else None,
+            "there": found["shown"] if found else None,
+            "changed": bool(found and (not row or row["mark"] != found["mark"]))
+            or bool(row and row["text"] and not found and users.current().computer),
         }
 
     async def project(self, request: Request) -> Response:
@@ -1362,17 +1795,33 @@ class Api:
         if not isinstance(reason, str) or len(reason) > 2000:
             raise HTTPException(400, "The reason must be text of at most 2,000 characters")
         await self._may_decide(request.path_params["id"], body)
-        await self.agent.decide(request.path_params["id"], text_of(body, "call_id"), body["decision"], args, reason.strip(), body.get("answers"))
+        await self.agent.decide(
+            request.path_params["id"],
+            text_of(body, "call_id"),
+            body["decision"],
+            args,
+            reason.strip(),
+            body.get("answers"),
+        )
         return JSONResponse({"ok": True})
 
     async def _may_decide(self, chat_id: str, body: dict[str, Any]) -> None:
         """Anyone who may use the chat can say no, or yes once. What lasts is up to those who may change it, and the computer to those who may use it."""
-        who, decision, given = users.current(), body["decision"], body.get("answers") if isinstance(body.get("answers"), dict) else {}
+        who, decision, given = (
+            users.current(),
+            body["decision"],
+            body.get("answers") if isinstance(body.get("answers"), dict) else {},
+        )
         if decision in ("deny", "hold"):
             return
-        part = next((p for p in getattr(self.agent.runs.get(chat_id), "parts", []) if p.get("call_id") == body.get("call_id")), None)
+        part = next(
+            (p for p in getattr(self.agent.runs.get(chat_id), "parts", []) if p.get("call_id") == body.get("call_id")),
+            None,
+        )
         if part and not who.may_use(part["server"]):
-            raise users.Forbidden("You may not allow this, because it uses files or programs of this computer. You can only deny it.")
+            raise users.Forbidden(
+                "You may not allow this, because it uses files or programs of this computer. You can only deny it."
+            )
         lasting = given.get("access") if part and (part.get("ask") or {}).get("kind") != "question" else None
         lasting = lasting if isinstance(lasting, list) else [lasting]  # The page sends a list, also for one choice.
         if (decision in ("always", "always_server") or "always" in lasting) and not who.admin:
@@ -1385,7 +1834,14 @@ class Api:
     async def list_servers(self, request: Request) -> Response:
         found = await self.sources.describe()
         if not (who := users.current()).admin:  # Not how they are started.
-            found = {**found, "file": "", "problem": "", "servers": [{**s, "config": None, "output": "", "error": ""} for s in found["servers"] if who.may_use(s["id"])]}
+            found = {
+                **found,
+                "file": "",
+                "problem": "",
+                "servers": [
+                    {**s, "config": None, "output": "", "error": ""} for s in found["servers"] if who.may_use(s["id"])
+                ],
+            }
         return JSONResponse(found)
 
     async def add_servers(self, request: Request) -> Response:
@@ -1425,7 +1881,11 @@ class Api:
         if name not in self.sources.builtin:
             self._known_server(request)
         kinds = {"enabled": bool, "by_default": bool, "notes": bool, "loading": str}
-        if any(type(v) is not kinds.get(k) for k, v in body.items()) or body.get("loading", "auto") not in ("auto", "always", "demand"):
+        if any(type(v) is not kinds.get(k) for k, v in body.items()) or body.get("loading", "auto") not in (
+            "auto",
+            "always",
+            "demand",
+        ):
             raise HTTPException(400, "Unknown option")
         await self.db.run(store.set_server_options, name, body)
         await self.sources.host.sync()
@@ -1510,8 +1970,15 @@ class Api:
 
     def _telling(self) -> dict[str, tuple[str, str, dict[str, str]]]:
         """Everything that has such texts: (name, kind, texts)."""
-        plugins = {f"{PLUGIN_TOOLS}{p.id}": (p.name, "plugin", self.plugins.originals(p)) for p in self.plugins.all.values() if p.module}
-        return {**{id: (s.title, "server", self.sources.originals(id)) for id, s in self.sources.host.servers.items()}, **plugins}
+        plugins = {
+            f"{PLUGIN_TOOLS}{p.id}": (p.name, "plugin", self.plugins.originals(p))
+            for p in self.plugins.all.values()
+            if p.module
+        }
+        return {
+            **{id: (s.title, "server", self.sources.originals(id)) for id, s in self.sources.host.servers.items()},
+            **plugins,
+        }
 
     def _teller(self, request: Request) -> tuple[str, str, str, dict[str, str]]:
         id = request.path_params["source"]
@@ -1522,7 +1989,15 @@ class Api:
     async def changed_texts(self, request: Request) -> Response:
         """Where the user has own texts for an original that is another one now."""
         texts = self.sources.texts
-        return JSONResponse({"changed": [{"source": id, "name": name, "kind": kind, "count": n} for id, (name, kind, originals) in self._telling().items() if (n := texts.changed(id, originals))]})
+        return JSONResponse(
+            {
+                "changed": [
+                    {"source": id, "name": name, "kind": kind, "count": n}
+                    for id, (name, kind, originals) in self._telling().items()
+                    if (n := texts.changed(id, originals))
+                ]
+            }
+        )
 
     async def own_texts(self, request: Request) -> Response:
         id, name, kind, originals = self._teller(request)
@@ -1561,15 +2036,29 @@ class Api:
             if not await self.db.is_unsaved(chat_id):
                 raise store.Invalid("Only a temporary chat can work on these texts")
             if chat_id not in self.agent.desks.of:
-                quiet = {"servers": [], "ui_mode": "off", "system_prompt": text_desk.PROMPT.format(kind="plugin" if kind == "plugin" else "MCP server", name=name),
-                         "overrides": {"suggestions": False, "project_notes": False, "plugins": {p: {"enabled": False} for p in self.plugins.all}}}
+                quiet = {
+                    "servers": [],
+                    "ui_mode": "off",
+                    "system_prompt": text_desk.PROMPT.format(
+                        kind="plugin" if kind == "plugin" else "MCP server", name=name
+                    ),
+                    "overrides": {
+                        "suggestions": False,
+                        "project_notes": False,
+                        "plugins": {p: {"enabled": False} for p in self.plugins.all},
+                    },
+                }
                 await self.db.run(store.update_chat, chat_id, quiet)
             before = self.agent.desks.of.get(chat_id)
             own = {k: o for k, o in self.sources.texts.own.get(id, {}).items() if k in originals}
             saved = {k: {"how": o["how"], "text": o["text"]} for k, o in own.items() if o["how"]}
             bases = {k: o["base"] for k, o in own.items() if o["how"] and plain(o["base"]) != plain(originals[k])}
-            desk = text_desk.Desk(id, name, originals, saved, drafts, bases, {k: o.get("earlier", []) for k, o in own.items()})
-            if before and before.drafts == drafts and before.saved == saved and before.originals == originals:  # Nothing happened but the chat, so that can still be undone, and what was merged stays that.
+            desk = text_desk.Desk(
+                id, name, originals, saved, drafts, bases, {k: o.get("earlier", []) for k, o in own.items()}
+            )
+            if (
+                before and before.drafts == drafts and before.saved == saved and before.originals == originals
+            ):  # Nothing happened but the chat, so that can still be undone, and what was merged stays that.
                 desk.history, desk.settled = before.history, before.settled
             self.agent.desks.of[chat_id] = desk
         return JSONResponse({"drafts": drafts})
@@ -1583,13 +2072,32 @@ class Api:
         except ValueError:
             raise HTTPException(400, "drafts has how and text for each key") from None
         own = self.sources.texts.own.get(id, {})
-        now = {k: joined(drafts.get(k) or own.get(k) or {"how": "", "text": ""}, original) for k, original in originals.items()}
+        now = {
+            k: joined(drafts.get(k) or own.get(k) or {"how": "", "text": ""}, original)
+            for k, original in originals.items()
+        }
         diffs = {k: changes(original, now[k]) for k, original in originals.items() if now[k] != original}
-        diffs |= {f"{k}: what an update changed in the original since, which may be missing in the user's text": changes(own[k]["base"], originals[k]) for k in [*diffs] if k in own and own[k]["how"] == "replace" and plain(own[k]["base"]) != plain(originals[k])}
+        diffs |= {
+            f"{k}: what an update changed in the original since, which may be missing in the user's text": changes(
+                own[k]["base"], originals[k]
+            )
+            for k in [*diffs]
+            if k in own and own[k]["how"] == "replace" and plain(own[k]["base"]) != plain(originals[k])
+        }
         if not diffs:
             return JSONResponse({"suggestions": []})
         try:
-            return JSONResponse({"suggestions": await self.agent.background.improvements(text_of(body, "model"), "plugin" if kind == "plugin" else "MCP server", name, diffs, list(originals.values()))})
+            return JSONResponse(
+                {
+                    "suggestions": await self.agent.background.improvements(
+                        text_of(body, "model"),
+                        "plugin" if kind == "plugin" else "MCP server",
+                        name,
+                        diffs,
+                        list(originals.values()),
+                    )
+                }
+            )
         except TimeoutError:
             raise HTTPException(504, "The model took too long.") from None
 
@@ -1626,7 +2134,9 @@ class Api:
             if not whole:
                 return store.made(c, [store.get_chat(c, id)], limit)
             access = users.Access(c, who)
-            return store.made(c, access.all([chat for chat in store.list_chats(c) if chat["workspace_id"] == id]), limit)
+            return store.made(
+                c, access.all([chat for chat in store.list_chats(c) if chat["workspace_id"] == id]), limit
+            )
 
         return JSONResponse(await self.db.run(work), headers={"Cache-Control": "no-store"})
 
@@ -1636,10 +2146,17 @@ class Api:
         words, limit = gallery.asked(request.query_params)
 
         def work(c):
-            chats = users.Access(c, who).all([chat for chat in store.list_chats(c) if chat["workspace_id"] == id]) if whole else [store.get_chat(c, id)]
+            chats = (
+                users.Access(c, who).all([chat for chat in store.list_chats(c) if chat["workspace_id"] == id])
+                if whole
+                else [store.get_chat(c, id)]
+            )
             return gallery.of_chats(c, chats, words)
 
-        return JSONResponse(await asyncio.to_thread(gallery.page, self.config.media_dir, await self.db.run(work), limit), headers={"Cache-Control": "no-store"})
+        return JSONResponse(
+            await asyncio.to_thread(gallery.page, self.config.media_dir, await self.db.run(work), limit),
+            headers={"Cache-Control": "no-store"},
+        )
 
     async def share_extra(self, request: Request) -> Response:
         message_id, shared = request.path_params["id"], (await body_of(request)).get("shared")
@@ -1662,7 +2179,9 @@ class Api:
 
         def work(c):
             gone = store.drop_pictures(c, message_id, request.path_params["extra"], "" if name == "all" else name)
-            return gone, [] if store.get_chat(c, chat_id)["temporary"] else library.remove_pictures(c, chat_id, gone, who.id if who else "")
+            return gone, [] if store.get_chat(c, chat_id)["temporary"] else library.remove_pictures(
+                c, chat_id, gone, who.id if who else ""
+            )
 
         async with self.agent.locks[chat_id]:
             self.agent.ensure_idle(chat_id)
@@ -1689,7 +2208,16 @@ class Api:
 
         def work(c):
             access = users.Access(c, who)
-            return store.unfinished(c, [chat for chat in store.list_chats(c) if not access.locked(chat["workspace_id"]) and access.workspace(chat["workspace_id"]) == users.OWN and access.chat(chat)])
+            return store.unfinished(
+                c,
+                [
+                    chat
+                    for chat in store.list_chats(c)
+                    if not access.locked(chat["workspace_id"])
+                    and access.workspace(chat["workspace_id"]) == users.OWN
+                    and access.chat(chat)
+                ],
+            )
 
         return await self.db.run(work)
 
@@ -1716,12 +2244,30 @@ class Api:
 
     async def _review(self, chat_id: str, message_id: str, extra_ids: list[str], title: str, question: str) -> None:
         """Lets the model look at what a plugin just made, if the chat still ends there. Otherwise it goes with the next message. What was started together comes together."""
+
         def work(c):
             if store.get_chat(c, chat_id)["active_leaf_id"] != message_id:
                 return None
             made = [e for e in store.get_message(c, message_id)["extras"] or [] if e["id"] in extra_ids]
-            about = {"message": message_id, "title": made[0]["label"][:200] + (f" and {len(made) - 1} more" if len(made) > 1 else ""), "text": title} if made else None  # The pictures themselves are in the message.
-            user = store.add_message(c, chat_id, message_id, "user", [*(p for id in extra_ids for p in store.attach_extra(c, message_id, id)), {"type": "context", "text": question, "title": title, **({"about": about} if about else {})}])
+            about = (
+                {
+                    "message": message_id,
+                    "title": made[0]["label"][:200] + (f" and {len(made) - 1} more" if len(made) > 1 else ""),
+                    "text": title,
+                }
+                if made
+                else None
+            )  # The pictures themselves are in the message.
+            user = store.add_message(
+                c,
+                chat_id,
+                message_id,
+                "user",
+                [
+                    *(p for id in extra_ids for p in store.attach_extra(c, message_id, id)),
+                    {"type": "context", "text": question, "title": title, **({"about": about} if about else {})},
+                ],
+            )
             return store.add_message(c, chat_id, user["id"], "assistant", [], status="streaming")
 
         # A tool can start something that is finished before the reply that called it.
@@ -1749,19 +2295,42 @@ class Api:
             number = body.get("number", 1)
             if not isinstance(number, int) or isinstance(number, bool) or number < 1:
                 raise HTTPException(400, "number says which picture of the run")
-            return JSONResponse(await self.plugins.of_picture(request.path_params["id"], text_of(body, "plugin"), text_of(body, "action"), text_of(body, "of"), number), status_code=202)
+            return JSONResponse(
+                await self.plugins.of_picture(
+                    request.path_params["id"],
+                    text_of(body, "plugin"),
+                    text_of(body, "action"),
+                    text_of(body, "of"),
+                    number,
+                ),
+                status_code=202,
+            )
         if "source" in body:
             data = body.get("data") or {}
             text = text_of(body, "text")
             pictures = body.get("pictures") or []
-            if not isinstance(pictures, list) or len(pictures) > PICTURE_LIMIT or not all(isinstance(p, str) for p in pictures):
+            if (
+                not isinstance(pictures, list)
+                or len(pictures) > PICTURE_LIMIT
+                or not all(isinstance(p, str) for p in pictures)
+            ):
                 raise HTTPException(400, f"pictures are the ids of at most {PICTURE_LIMIT} pictures")
             if not isinstance(data, dict) or len(text) + len(json.dumps(data)) > attachments.TEXT_LIMIT:
                 raise HTTPException(400, "That is too much, or not of the right kind")
-            begun = await self.plugins.component(request.path_params["id"], text_of(body, "plugin"), text_of(body, "action"), text,
-                                         text_of(body, "title")[:200], text_of(body, "source")[:200], data, pictures)
+            begun = await self.plugins.component(
+                request.path_params["id"],
+                text_of(body, "plugin"),
+                text_of(body, "action"),
+                text,
+                text_of(body, "title")[:200],
+                text_of(body, "source")[:200],
+                data,
+                pictures,
+            )
             return JSONResponse(begun, status_code=202)
-        begun = await self.plugins.start(request.path_params["id"], *(text_of(body, k) for k in ("plugin", "action", "label", "text")))
+        begun = await self.plugins.start(
+            request.path_params["id"], *(text_of(body, k) for k in ("plugin", "action", "label", "text"))
+        )
         return JSONResponse(begun, status_code=202)
 
     async def plugin_think(self, request: Request) -> Response:
@@ -1770,7 +2339,10 @@ class Api:
         data = body.get("data")
         if not isinstance(data, dict) or len(json.dumps(data)) > attachments.TEXT_LIMIT:
             raise HTTPException(400, "That is too much, or not of the right kind")
-        return await self._while_there(request, self.plugins.think(request.path_params["id"], text_of(body, "plugin"), data, self.agent.background.beside))
+        return await self._while_there(
+            request,
+            self.plugins.think(request.path_params["id"], text_of(body, "plugin"), data, self.agent.background.beside),
+        )
 
     async def _while_there(self, request: Request, doing: Any) -> Response:
         """Stops the work when nobody waits for its answer any more."""
@@ -1791,11 +2363,18 @@ class Api:
 
     async def change_panel(self, request: Request) -> Response:
         body = await body_of(request)
-        return JSONResponse(await self.cards.change(request.path_params["id"], request.path_params["panel"], body.get("state")))
+        return JSONResponse(
+            await self.cards.change(request.path_params["id"], request.path_params["panel"], body.get("state"))
+        )
 
     async def press_panel(self, request: Request) -> Response:
         body = await body_of(request)
-        return await self._pressed(request, self.cards.press(request.path_params["id"], request.path_params["panel"], text_of(body, "action"), *_row_and_said(body)))
+        return await self._pressed(
+            request,
+            self.cards.press(
+                request.path_params["id"], request.path_params["panel"], text_of(body, "action"), *_row_and_said(body)
+            ),
+        )
 
     async def _pressed(self, request: Request, doing: Any) -> Response:
         answer = await self._while_there(request, doing)
@@ -1806,19 +2385,31 @@ class Api:
     @staticmethod
     def _which_page(request: Request) -> tuple[str, str, str, str]:
         """(chat or workspace, its id, the plugin, the page)."""
-        return "chat" if request.url.path.startswith("/api/chats/") else "workspace", *(request.path_params[k] for k in ("id", "plugin", "page"))
+        return "chat" if request.url.path.startswith("/api/chats/") else "workspace", *(
+            request.path_params[k] for k in ("id", "plugin", "page")
+        )
 
     async def page_of_plugin(self, request: Request) -> Response:
         """A page a plugin has for a chat or a workspace, as data. The steps below it are in `path`, once for each."""
-        return JSONResponse(await self.pages.show(*self._which_page(request), request.query_params.getlist("path")), headers={"Cache-Control": "no-store"})
+        return JSONResponse(
+            await self.pages.show(*self._which_page(request), request.query_params.getlist("path")),
+            headers={"Cache-Control": "no-store"},
+        )
 
     async def change_page(self, request: Request) -> Response:
         body = await body_of(request)
-        return JSONResponse(await self.pages.change(*self._which_page(request), body.get("path", []), body.get("state")))
+        return JSONResponse(
+            await self.pages.change(*self._which_page(request), body.get("path", []), body.get("state"))
+        )
 
     async def press_page(self, request: Request) -> Response:
         body = await body_of(request)
-        return await self._pressed(request, self.pages.press(*self._which_page(request), body.get("path", []), text_of(body, "action"), *_row_and_said(body)))
+        return await self._pressed(
+            request,
+            self.pages.press(
+                *self._which_page(request), body.get("path", []), text_of(body, "action"), *_row_and_said(body)
+            ),
+        )
 
     async def plugin_file(self, request: Request) -> Response:
         plugin = self.plugins.all.get(request.path_params["id"])
@@ -1826,7 +2417,9 @@ class Api:
         if not path:
             raise HTTPException(404, "Not found")
         kind = "text/javascript" if path.suffix == ".js" else "text/css"
-        return FileResponse(path, media_type=kind, headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+        return FileResponse(
+            path, media_type=kind, headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+        )
 
     async def media_file(self, request: Request) -> Response:
         """The picture, or with `/small` at the end one for a grid of them."""
@@ -1837,7 +2430,11 @@ class Api:
             raise HTTPException(404, "Not found")
         # Someone else in the same browser has another cookie, and so does not get it from what the browser kept.
         # One of a workspace with a password is not kept at all: it must be gone when that is locked again.
-        keep = {"Cache-Control": "no-store"} if behind[name] else {"Cache-Control": "private, max-age=31536000, immutable", "Vary": "Cookie"}
+        keep = (
+            {"Cache-Control": "no-store"}
+            if behind[name]
+            else {"Cache-Control": "private, max-age=31536000, immutable", "Vary": "Cookie"}
+        )
         if request.url.path.endswith("/small") and (less := await gallery.small(found[0])):
             return Response(less, media_type="image/webp", headers=keep)
         return FileResponse(found[0], media_type=found[1], headers=keep)
@@ -1845,17 +2442,27 @@ class Api:
     async def media_about(self, request: Request) -> Response:
         """How large the file is, whether it was compressed, and what it says of how it was made. `may`: whether this user can compress it."""
         name = request.path_params["name"]
-        if name not in await self.pictures_for({name}) or not (told := await asyncio.to_thread(compress.about, self.config.media_dir, name)):
+        if name not in await self.pictures_for({name}) or not (
+            told := await asyncio.to_thread(compress.about, self.config.media_dir, name)
+        ):
             raise HTTPException(404, "Not found")
-        return JSONResponse({**told, "may": name.endswith(".png") and not told["compressed"] and await compress.is_theirs(self.db, name),
-                             "made": await gallery.how_made(media.find(self.config.media_dir, name)[0])}, headers={"Cache-Control": "no-store"})
+        return JSONResponse(
+            {
+                **told,
+                "may": name.endswith(".png") and not told["compressed"] and await compress.is_theirs(self.db, name),
+                "made": await gallery.how_made(media.find(self.config.media_dir, name)[0]),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     async def compress_picture(self, request: Request) -> Response:
         name = request.path_params["name"]
         if name not in await self.pictures_for({name}):
             raise HTTPException(404, "Not found")
         if not await compress.is_theirs(self.db, name):
-            raise HTTPException(403, "You cannot compress this picture.")  # Not why, or they would learn that someone else has it.
+            raise HTTPException(
+                403, "You cannot compress this picture."
+            )  # Not why, or they would learn that someone else has it.
         try:
             before, after = await self.compressor.compress(name)
         except compress.Kept as why:
@@ -1883,9 +2490,15 @@ class Api:
             return {}
         known = {n: self.seen[who.id, n][1] for n in names if at - self.seen.get((who.id, n), (-1e9,))[0] < 20}
         found: dict[str, str] = {}
-        if known:  # Where it was seen may have got a password since, may be locked by now, or may be so for this session only.
+        if (
+            known
+        ):  # Where it was seen may have got a password since, may be locked by now, or may be so for this session only.
             access = await self.db.run(lambda c: users.Access(c, who))
-            found = {n: place if access.workspaces.get(place, {}).get("password") else "" for n, place in known.items() if not access.locked(place)}
+            found = {
+                n: place if access.workspaces.get(place, {}).get("password") else ""
+                for n, place in known.items()
+                if not access.locked(place)
+            }
 
         opened: set[str] = set()  # Workspaces that have a password, and are open.
 
@@ -1893,7 +2506,17 @@ class Api:
             """The workspace where they may see it, best one without a password, and whether it is somewhere that is locked."""
             access, behind, locked = users.Access(c, who), None, False
             password = lambda place: bool(access.workspaces.get(place, {}).get("password"))  # noqa: E731
-            places = [r["workspace_id"] for r in c.execute("SELECT DISTINCT i.workspace_id FROM library_versions v JOIN library_items i ON i.id = v.item_id WHERE v.media = ?", (name,))] if everywhere else []
+            places = (
+                [
+                    r["workspace_id"]
+                    for r in c.execute(
+                        "SELECT DISTINCT i.workspace_id FROM library_versions v JOIN library_items i ON i.id = v.item_id WHERE v.media = ?",
+                        (name,),
+                    )
+                ]
+                if everywhere
+                else []
+            )
             for place in places:
                 if access.workspace(place) != users.OWN:
                     continue
@@ -1904,12 +2527,17 @@ class Api:
                 else:
                     opened.add(behind := place)
             checked: dict[str, dict[str, Any] | None] = {}
-            for r in c.execute("SELECT chat_id, parts, extras FROM messages WHERE instr(parts, ?1) OR instr(coalesce(extras, ''), ?1)"
-                               " UNION ALL SELECT chat_id, attachments, NULL FROM queue WHERE instr(attachments, ?1)", (name,)):
+            for r in c.execute(
+                "SELECT chat_id, parts, extras FROM messages WHERE instr(parts, ?1) OR instr(coalesce(extras, ''), ?1)"
+                " UNION ALL SELECT chat_id, attachments, NULL FROM queue WHERE instr(attachments, ?1)",
+                (name,),
+            ):
                 if r["chat_id"] not in checked:
                     chat = store.get_chat(c, r["chat_id"])
                     checked[r["chat_id"]] = chat if access.chat(chat) else None
-                if (chat := checked[r["chat_id"]]) and name in media.shown_in(json.loads(r["parts"]), json.loads(r["extras"] or "null")):
+                if (chat := checked[r["chat_id"]]) and name in media.shown_in(
+                    json.loads(r["parts"]), json.loads(r["extras"] or "null")
+                ):
                     if access.locked(place := chat["workspace_id"]):
                         locked = True
                     elif not password(place):
@@ -1937,8 +2565,16 @@ class Api:
         if who is None:
             return []
         access = users.Access(c, who)
-        mine = [r["path"] for r in c.execute("SELECT * FROM mounts") if access.workspace(r["workspace_id"]) and "r" in r["access"] and (locked or not access.locked(r["workspace_id"]))]
-        for id, folders in store.get_value(c, "chat_folders", {}).items() if who.computer else ():  # Allowed for one chat of theirs.
+        mine = [
+            r["path"]
+            for r in c.execute("SELECT * FROM mounts")
+            if access.workspace(r["workspace_id"])
+            and "r" in r["access"]
+            and (locked or not access.locked(r["workspace_id"]))
+        ]
+        for id, folders in (
+            store.get_value(c, "chat_folders", {}).items() if who.computer else ()
+        ):  # Allowed for one chat of theirs.
             chat = c.execute("SELECT * FROM chats WHERE id = ?", (id,)).fetchone()
             if chat and access.chat(dict(chat)) == users.OWN and (locked or not access.locked(chat["workspace_id"])):
                 mine += folders
@@ -1959,16 +2595,25 @@ class Api:
         if not page.exists():
             return HTMLResponse("<h1>The web build is missing</h1><p>Run <code>pnpm build</code> in web/.</p>", 500)
         settings = await self.db.run(store.get_settings, who.id if (who := users.current()) else None)
-        return FileResponse(page, headers={
-            "Content-Security-Policy": content_security_policy(settings["load_remote_images"]),
-            "Cache-Control": "no-cache",
-        })
+        return FileResponse(
+            page,
+            headers={
+                "Content-Security-Policy": content_security_policy(settings["load_remote_images"]),
+                "Cache-Control": "no-cache",
+            },
+        )
 
     async def live(self, request: Request) -> Response:
         """The empty page that shows the model's own HTML and SVG."""
-        return FileResponse(ROOT / "server" / "live.html", media_type="text/html", headers={
-            "Content-Security-Policy": LIVE, "Cache-Control": "no-cache", "X-DNS-Prefetch-Control": "off",
-        })
+        return FileResponse(
+            ROOT / "server" / "live.html",
+            media_type="text/html",
+            headers={
+                "Content-Security-Policy": LIVE,
+                "Cache-Control": "no-cache",
+                "X-DNS-Prefetch-Control": "off",
+            },
+        )
 
     async def asset(self, request: Request) -> Response:
         root = self.config.web_dir.resolve()
@@ -1979,114 +2624,149 @@ class Api:
         return FileResponse(path, headers={"Cache-Control": cache})
 
     def routes(self) -> list[Route]:
-        return self.users.guard([
-            *self.users.routes(), *invites.Invites(self.users).routes(),
-            Route("/", self.index),
-            Route(CERTIFICATE, self.certificate), Route("/api/https", self.https), Route("/live", self.live), Route("/s/{token}", self.links.page(self.index)), Route("/view/{chat}/{message}/{block}", self.index), *self.links.routes(), *self.tasks.routes(),
-            Route("/api/status", self.status),
-            Route("/api/variables", self.list_variables),
-            *self.models.routes(),
-            *self.workspaces.routes(),
-            Route("/api/settings", self.get_settings),
-            Route("/api/admin/settings", self.admin_settings, methods=["GET", "PATCH"]),
-            Route("/api/settings", self.patch_settings, methods=["PATCH"]), Route("/api/judge/try", self.try_judge, methods=["POST"]),
-            Route("/api/chats", self.list_chats),
-            Route("/api/chats", self.create_chat, methods=["POST"]),
-            Route("/api/chats/import", self.import_chat, methods=["POST"]),
-            Route("/api/chats/import/picture", self.bring_picture, methods=["POST"]),
-            Route("/api/chats/convert", self.convert_chat, methods=["POST"]),
-            Route("/api/chats/{id}", self.get_chat),
-            Route("/api/chats/{id}", self.patch_chat, methods=["PATCH"]),
-            Route("/api/chats/{id}", self.delete_chat, methods=["DELETE"]),
-            Route("/api/chats/{id}/files", self.chat_files),
-            Route("/api/chats/{id}/events", self.events),
-            Route("/api/chats/{id}/aside", self.ask_aside, methods=["POST"]),
-            Route("/api/chats/{id}/keep", self.keep_chat, methods=["POST"]),
-            Route("/api/chats/{id}/context", self.chat_context),
-            Route("/api/chats/{id}/card", self.chat_card), Route("/api/chats/{id}/agents", self.chat_agents),
-            Route("/api/chats/{id}/size", self.chat_size),
-            Route("/api/chats/{id}/export.{kind}", self.export_chat),
-            Route("/api/chats/{id}/export", self.show_export),
-            Route("/api/chats/{id}/export", self.run_export, methods=["POST"]),
-            Route("/api/search", self.search),
-            Route("/api/attachments", self.attach, methods=["POST"]),
-            Route("/api/attachments/{name}", self.drop_attachment, methods=["DELETE"]),
-            Route("/api/chats/{id}/send", self.send, methods=["POST"]),
-            Route("/api/chats/{id}/memories", self.memory, methods=["POST"]), Route("/api/chats/{id}/memories/{number}", self.memory, methods=["PATCH", "DELETE"]),
-            Route("/api/chats/{id}/suggest-title", self.suggest_title, methods=["POST"]),
-            Route("/api/chats/{id}/compact", self.compact, methods=["POST"]),
-            Route("/api/chats/{id}/compact", self.stop_compact, methods=["DELETE"]),
-            Route("/api/chats/{id}/post-process", self.post_process, methods=["POST", "DELETE"]),
-            Route("/api/messages/{id}/pin", self.pin, methods=["PUT"]),
-            Route("/api/messages/{id}/whole", self.whole_file, methods=["PUT"]),
-            Route("/api/messages/{id}/compact", self.edit_compact, methods=["PATCH", "DELETE"]),
-            Route("/api/chats/{id}/stop", self.stop, methods=["POST"]),
-            Route("/api/chats/{id}/approve", self.approve, methods=["POST"]),
-            Route("/api/servers", self.list_servers),
-            Route("/api/servers", self.add_servers, methods=["POST"]),
-            Route("/api/servers/import", self.preview_import),
-            Route("/api/servers/import", self.run_import, methods=["POST"]),
-            Route("/api/servers/{name}", self.edit_server, methods=["PUT"]),
-            Route("/api/servers/{name}", self.server_options, methods=["PATCH"]),
-            Route("/api/servers/{name}", self.delete_server, methods=["DELETE"]),
-            Route("/api/servers/{name}/restart", self.restart_server, methods=["POST"]),
-            Route("/api/about", self.about),
-            Route("/api/restart", self.restart, methods=["POST"]),
-            Route("/api/permissions", self.set_permission, methods=["PUT"]),
-            Route("/api/chats/{id}/command", self.plugin_command, methods=["POST"]),
-            Route("/api/chats/{id}/goal", self.set_goal, methods=["PUT"]),
-            Route("/api/chats/{id}/goal", self.change_goal, methods=["PATCH"]),
-            Route("/api/chats/{id}/goal", self.clear_goal, methods=["DELETE"]),
-            Route("/api/chats/{id}/rewrite", self.get_rewrite), Route("/api/chats/{id}/rewrite", self.begin_rewrite, methods=["POST"]),
-            Route("/api/chats/{id}/rewrite", self.change_rewrite, methods=["PATCH"]), Route("/api/chats/{id}/rewrite", self.drop_rewrite, methods=["DELETE"]),
-            Route("/api/chats/{id}/rewrite/apply", self.apply_rewrite, methods=["POST"]),
-            Route("/api/chats/{id}/plan", self.change_plan, methods=["PUT"]),
-            Route("/api/chats/{id}/queue", self.pause_queue, methods=["PATCH"]),
-            Route("/api/queue/{id}", self.change_queued, methods=["PATCH"]),
-            Route("/api/queue/{id}", self.remove_queued, methods=["DELETE"]),
-            Route("/api/queue/{id}/send", self.send_queued, methods=["POST"]),
-            Route("/api/monitor/events", self.monitor_events),
-            Route("/api/plugins", self._plugins),
-            Route("/api/texts/{source}/improve", self.improve_texts, methods=["POST"]), Route("/api/texts/{source}/desk", self.text_desk, methods=["GET", "POST"]), Route("/api/texts", self.changed_texts), Route("/api/texts/{source}", self.own_texts), Route("/api/texts/{source}", self.save_text, methods=["PUT"]), Route("/api/texts/{source}", self.compare_text, methods=["POST"]),
-            Route("/api/plugins/reload", self.reload_plugins, methods=["POST"]),
-            Route("/api/plugins/{id}", self.change_plugin, methods=["PATCH"]),
-            Route("/api/plugins/{id}/ui/{file}", self.plugin_file),
-            Route("/api/plugins/{id}/choices", self.plugin_choices), Route("/api/plugins/{id}/read", self.plugin_read, methods=["POST"]),
-            *(route for of in ("chats", "workspaces") for route in (Route(f"/api/{of}/{{id}}/pages/{{plugin}}/{{page}}", self.page_of_plugin, methods=["GET"]), Route(f"/api/{of}/{{id}}/pages/{{plugin}}/{{page}}", self.change_page, methods=["PATCH"]),
-                                                                Route(f"/api/{of}/{{id}}/pages/{{plugin}}/{{page}}/press", self.press_page, methods=["POST"]))),
-            Route("/api/chats/{id}/made", self.made), Route("/api/workspaces/{id}/made", self.made),
-            Route("/api/chats/{id}/pictures", self.pictures), Route("/api/workspaces/{id}/pictures", self.pictures),
-            Route("/api/messages/{id}/progress", self.plugin_progress),
-            Route("/api/messages/{id}/panels", self.panels, methods=["GET"]), Route("/api/messages/{id}/panels/{panel}", self.change_panel, methods=["PATCH"]), Route("/api/messages/{id}/panels/{panel}/press", self.press_panel, methods=["POST"]),
-            Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]), Route("/api/messages/{id}/think", self.plugin_think, methods=["POST"]), Route("/api/messages/{id}/pictures", self.add_picture, methods=["POST"]),
-            Route("/api/messages/{id}/extras/{extra}/again", self.extra_again, methods=["POST"]),
-            Route("/api/unfinished", self.unfinished),
-            Route("/api/unfinished", self.finish_jobs, methods=["POST"]),
-            Route("/api/messages/{id}/extras/{extra}/stop", self.stop_extra, methods=["POST"]),
-            Route("/api/messages/{id}/extras/{extra}", self.share_extra, methods=["PATCH"]),
-            Route("/api/messages/{id}/extras/{extra}", self.drop_extra, methods=["DELETE"]),
-            Route("/api/messages/{id}/extras/{extra}/pictures/{name}", self.drop_pictures, methods=["DELETE"]),
-            Route("/api/media/{name}", self.media_file),
-            Route("/api/compress", self.compress_all, methods=["GET", "POST", "DELETE"]),
-            Route("/api/media/{name}/file", self.media_about),
-            Route("/api/media/{name}/small", self.media_file),
-            Route("/api/media/{name}/compress", self.compress_picture, methods=["POST"]),
-            Route("/api/messages/{id}", self.edit, methods=["PATCH"]),
-            Route("/api/messages/{id}", self.delete_message, methods=["DELETE"]),
-            Route("/api/messages/{id}/summarise", self.summarise, methods=["POST"]),
-            Route("/api/messages/{id}/form-state", self.form_state, methods=["PUT"]),
-            Route("/api/messages/{id}/regenerate", self.regenerate, methods=["POST"]),
-            Route("/api/messages/{id}/continue", self.resume, methods=["POST"]),
-            Route("/api/messages/{id}/undo-continue", self.undo_continue, methods=["POST"]),
-            Route("/api/messages/{id}/activate", self.activate, methods=["POST"]),
-            Route("/api/messages/{id}/files", self.undo_files, methods=["POST"]),
-            Route("/api/file-changes", self.file_changes), Route("/api/file-changes", self.forget_changes, methods=["DELETE"]),
-            Route("/api/chats/{id}/project", self.project), Route("/api/chats/{id}/project", self.read_project, methods=["POST"]),
-            Route("/api/messages/{id}/branch", self.branch, methods=["POST"]),
-            Route("/api/local-image", self.local_image),
-            *self.library.routes(),
-            Route("/{path:path}", self.asset),
-        ])
+        return self.users.guard(
+            [
+                *self.users.routes(),
+                *invites.Invites(self.users).routes(),
+                Route("/", self.index),
+                Route(CERTIFICATE, self.certificate),
+                Route("/api/https", self.https),
+                Route("/live", self.live),
+                Route("/s/{token}", self.links.page(self.index)),
+                Route("/view/{chat}/{message}/{block}", self.index),
+                *self.links.routes(),
+                *self.tasks.routes(),
+                Route("/api/status", self.status),
+                Route("/api/variables", self.list_variables),
+                *self.models.routes(),
+                *self.workspaces.routes(),
+                Route("/api/settings", self.get_settings),
+                Route("/api/admin/settings", self.admin_settings, methods=["GET", "PATCH"]),
+                Route("/api/settings", self.patch_settings, methods=["PATCH"]),
+                Route("/api/judge/try", self.try_judge, methods=["POST"]),
+                Route("/api/chats", self.list_chats),
+                Route("/api/chats", self.create_chat, methods=["POST"]),
+                Route("/api/chats/import", self.import_chat, methods=["POST"]),
+                Route("/api/chats/import/picture", self.bring_picture, methods=["POST"]),
+                Route("/api/chats/convert", self.convert_chat, methods=["POST"]),
+                Route("/api/chats/{id}", self.get_chat),
+                Route("/api/chats/{id}", self.patch_chat, methods=["PATCH"]),
+                Route("/api/chats/{id}", self.delete_chat, methods=["DELETE"]),
+                Route("/api/chats/{id}/files", self.chat_files),
+                Route("/api/chats/{id}/events", self.events),
+                Route("/api/chats/{id}/aside", self.ask_aside, methods=["POST"]),
+                Route("/api/chats/{id}/keep", self.keep_chat, methods=["POST"]),
+                Route("/api/chats/{id}/context", self.chat_context),
+                Route("/api/chats/{id}/card", self.chat_card),
+                Route("/api/chats/{id}/agents", self.chat_agents),
+                Route("/api/chats/{id}/size", self.chat_size),
+                Route("/api/chats/{id}/export.{kind}", self.export_chat),
+                Route("/api/chats/{id}/export", self.show_export),
+                Route("/api/chats/{id}/export", self.run_export, methods=["POST"]),
+                Route("/api/search", self.search),
+                Route("/api/attachments", self.attach, methods=["POST"]),
+                Route("/api/attachments/{name}", self.drop_attachment, methods=["DELETE"]),
+                Route("/api/chats/{id}/send", self.send, methods=["POST"]),
+                Route("/api/chats/{id}/memories", self.memory, methods=["POST"]),
+                Route("/api/chats/{id}/memories/{number}", self.memory, methods=["PATCH", "DELETE"]),
+                Route("/api/chats/{id}/suggest-title", self.suggest_title, methods=["POST"]),
+                Route("/api/chats/{id}/compact", self.compact, methods=["POST"]),
+                Route("/api/chats/{id}/compact", self.stop_compact, methods=["DELETE"]),
+                Route("/api/chats/{id}/post-process", self.post_process, methods=["POST", "DELETE"]),
+                Route("/api/messages/{id}/pin", self.pin, methods=["PUT"]),
+                Route("/api/messages/{id}/whole", self.whole_file, methods=["PUT"]),
+                Route("/api/messages/{id}/compact", self.edit_compact, methods=["PATCH", "DELETE"]),
+                Route("/api/chats/{id}/stop", self.stop, methods=["POST"]),
+                Route("/api/chats/{id}/approve", self.approve, methods=["POST"]),
+                Route("/api/servers", self.list_servers),
+                Route("/api/servers", self.add_servers, methods=["POST"]),
+                Route("/api/servers/import", self.preview_import),
+                Route("/api/servers/import", self.run_import, methods=["POST"]),
+                Route("/api/servers/{name}", self.edit_server, methods=["PUT"]),
+                Route("/api/servers/{name}", self.server_options, methods=["PATCH"]),
+                Route("/api/servers/{name}", self.delete_server, methods=["DELETE"]),
+                Route("/api/servers/{name}/restart", self.restart_server, methods=["POST"]),
+                Route("/api/about", self.about),
+                Route("/api/restart", self.restart, methods=["POST"]),
+                Route("/api/permissions", self.set_permission, methods=["PUT"]),
+                Route("/api/chats/{id}/command", self.plugin_command, methods=["POST"]),
+                Route("/api/chats/{id}/goal", self.set_goal, methods=["PUT"]),
+                Route("/api/chats/{id}/goal", self.change_goal, methods=["PATCH"]),
+                Route("/api/chats/{id}/goal", self.clear_goal, methods=["DELETE"]),
+                Route("/api/chats/{id}/rewrite", self.get_rewrite),
+                Route("/api/chats/{id}/rewrite", self.begin_rewrite, methods=["POST"]),
+                Route("/api/chats/{id}/rewrite", self.change_rewrite, methods=["PATCH"]),
+                Route("/api/chats/{id}/rewrite", self.drop_rewrite, methods=["DELETE"]),
+                Route("/api/chats/{id}/rewrite/apply", self.apply_rewrite, methods=["POST"]),
+                Route("/api/chats/{id}/plan", self.change_plan, methods=["PUT"]),
+                Route("/api/chats/{id}/queue", self.pause_queue, methods=["PATCH"]),
+                Route("/api/queue/{id}", self.change_queued, methods=["PATCH"]),
+                Route("/api/queue/{id}", self.remove_queued, methods=["DELETE"]),
+                Route("/api/queue/{id}/send", self.send_queued, methods=["POST"]),
+                Route("/api/monitor/events", self.monitor_events),
+                Route("/api/plugins", self._plugins),
+                Route("/api/texts/{source}/improve", self.improve_texts, methods=["POST"]),
+                Route("/api/texts/{source}/desk", self.text_desk, methods=["GET", "POST"]),
+                Route("/api/texts", self.changed_texts),
+                Route("/api/texts/{source}", self.own_texts),
+                Route("/api/texts/{source}", self.save_text, methods=["PUT"]),
+                Route("/api/texts/{source}", self.compare_text, methods=["POST"]),
+                Route("/api/plugins/reload", self.reload_plugins, methods=["POST"]),
+                Route("/api/plugins/{id}", self.change_plugin, methods=["PATCH"]),
+                Route("/api/plugins/{id}/ui/{file}", self.plugin_file),
+                Route("/api/plugins/{id}/choices", self.plugin_choices),
+                Route("/api/plugins/{id}/read", self.plugin_read, methods=["POST"]),
+                *(
+                    route
+                    for of in ("chats", "workspaces")
+                    for route in (
+                        Route(f"/api/{of}/{{id}}/pages/{{plugin}}/{{page}}", self.page_of_plugin, methods=["GET"]),
+                        Route(f"/api/{of}/{{id}}/pages/{{plugin}}/{{page}}", self.change_page, methods=["PATCH"]),
+                        Route(f"/api/{of}/{{id}}/pages/{{plugin}}/{{page}}/press", self.press_page, methods=["POST"]),
+                    )
+                ),
+                Route("/api/chats/{id}/made", self.made),
+                Route("/api/workspaces/{id}/made", self.made),
+                Route("/api/chats/{id}/pictures", self.pictures),
+                Route("/api/workspaces/{id}/pictures", self.pictures),
+                Route("/api/messages/{id}/progress", self.plugin_progress),
+                Route("/api/messages/{id}/panels", self.panels, methods=["GET"]),
+                Route("/api/messages/{id}/panels/{panel}", self.change_panel, methods=["PATCH"]),
+                Route("/api/messages/{id}/panels/{panel}/press", self.press_panel, methods=["POST"]),
+                Route("/api/messages/{id}/plugin", self.run_plugin, methods=["POST"]),
+                Route("/api/messages/{id}/think", self.plugin_think, methods=["POST"]),
+                Route("/api/messages/{id}/pictures", self.add_picture, methods=["POST"]),
+                Route("/api/messages/{id}/extras/{extra}/again", self.extra_again, methods=["POST"]),
+                Route("/api/unfinished", self.unfinished),
+                Route("/api/unfinished", self.finish_jobs, methods=["POST"]),
+                Route("/api/messages/{id}/extras/{extra}/stop", self.stop_extra, methods=["POST"]),
+                Route("/api/messages/{id}/extras/{extra}", self.share_extra, methods=["PATCH"]),
+                Route("/api/messages/{id}/extras/{extra}", self.drop_extra, methods=["DELETE"]),
+                Route("/api/messages/{id}/extras/{extra}/pictures/{name}", self.drop_pictures, methods=["DELETE"]),
+                Route("/api/media/{name}", self.media_file),
+                Route("/api/compress", self.compress_all, methods=["GET", "POST", "DELETE"]),
+                Route("/api/media/{name}/file", self.media_about),
+                Route("/api/media/{name}/small", self.media_file),
+                Route("/api/media/{name}/compress", self.compress_picture, methods=["POST"]),
+                Route("/api/messages/{id}", self.edit, methods=["PATCH"]),
+                Route("/api/messages/{id}", self.delete_message, methods=["DELETE"]),
+                Route("/api/messages/{id}/summarise", self.summarise, methods=["POST"]),
+                Route("/api/messages/{id}/form-state", self.form_state, methods=["PUT"]),
+                Route("/api/messages/{id}/regenerate", self.regenerate, methods=["POST"]),
+                Route("/api/messages/{id}/continue", self.resume, methods=["POST"]),
+                Route("/api/messages/{id}/undo-continue", self.undo_continue, methods=["POST"]),
+                Route("/api/messages/{id}/activate", self.activate, methods=["POST"]),
+                Route("/api/messages/{id}/files", self.undo_files, methods=["POST"]),
+                Route("/api/file-changes", self.file_changes),
+                Route("/api/file-changes", self.forget_changes, methods=["DELETE"]),
+                Route("/api/chats/{id}/project", self.project),
+                Route("/api/chats/{id}/project", self.read_project, methods=["POST"]),
+                Route("/api/messages/{id}/branch", self.branch, methods=["POST"]),
+                Route("/api/local-image", self.local_image),
+                *self.library.routes(),
+                Route("/{path:path}", self.asset),
+            ]
+        )
 
 
 class WhereItLives:
@@ -2182,6 +2862,7 @@ def create_app(config: Config) -> Starlette:
     def failure(status: int, text: str = ""):
         async def handle(request: Request, error: Exception) -> Response:
             return JSONResponse({"error": text or str(error)}, status_code=status)
+
         return handle
 
     async def http_error(request: Request, error: HTTPException) -> Response:
@@ -2189,10 +2870,26 @@ def create_app(config: Config) -> Starlette:
 
     app = Starlette(
         routes=api.routes(),
-        middleware=[Middleware(OwnPages), Middleware(users.WhoIsThere, users=api.users), Middleware(WhereItLives, db=api.db, touch=api.describer.touch)],
+        middleware=[
+            Middleware(OwnPages),
+            Middleware(users.WhoIsThere, users=api.users),
+            Middleware(WhereItLives, db=api.db, touch=api.describer.touch),
+        ],
         exception_handlers={
-            store.NotFound: failure(404), store.Invalid: failure(400), users.SignIn: failure(401, "Sign in first"), users.Forbidden: failure(403), users.Locked: failure(423), ConfigError: failure(400), PluginError: failure(400),
-            attachments.Rejected: failure(400), transfer.BadFile: failure(400), Busy: failure(409), NoReply: failure(409), TooMuch: failure(413), LLMError: failure(502), HTTPException: http_error,
+            store.NotFound: failure(404),
+            store.Invalid: failure(400),
+            users.SignIn: failure(401, "Sign in first"),
+            users.Forbidden: failure(403),
+            users.Locked: failure(423),
+            ConfigError: failure(400),
+            PluginError: failure(400),
+            attachments.Rejected: failure(400),
+            transfer.BadFile: failure(400),
+            Busy: failure(409),
+            NoReply: failure(409),
+            TooMuch: failure(413),
+            LLMError: failure(502),
+            HTTPException: http_error,
         },
         lifespan=lifespan,
         max_body_size=MAX_BODY,
@@ -2214,23 +2911,38 @@ def in_network(host: str) -> list[str]:
 
 def addresses(config: Config) -> list[tuple[str, str]]:
     """Every address the page can be opened at, and from where."""
+
     def of(scheme: str, host: str, port: int, more: list[str]) -> list[tuple[str, str]]:
-        names = [] if host == "127.0.0.1" else in_network(host) + ([socket.gethostname().lower()] if host == "0.0.0.0" else []) + more
+        names = (
+            []
+            if host == "127.0.0.1"
+            else in_network(host) + ([socket.gethostname().lower()] if host == "0.0.0.0" else []) + more
+        )
         return [(f"{scheme}://{name}:{port}", "your network") for name in dict.fromkeys(names)]
 
     here = [(f"http://127.0.0.1:{config.port}", "this computer"), (f"http://localhost:{config.port}", "this computer")]
     if config.https:  # Plain HTTP from the network is only sent there.
-        here += [(f"https://localhost:{config.https_port}", "this computer"), *of("https", config.https_host, config.https_port, config.https_names)]
+        here += [
+            (f"https://localhost:{config.https_port}", "this computer"),
+            *of("https", config.https_host, config.https_port, config.https_names),
+        ]
     else:
         here += of("http", config.host, config.port, [])
-    return here + ([(config.share_address, "shared links only, through your reverse proxy")] if config.share_address else [])
+    return here + (
+        [(config.share_address, "shared links only, through your reverse proxy")] if config.share_address else []
+    )
 
 
 def secured(config: Config) -> certificate.Used:
     if config.https_files:
         return certificate.Used(*config.https_files, None)
     # One for both ports. The name of the proxy is not in it: that is a public one, and each device would have to trust CalHarness again.
-    hosts = [h for h in ([config.https_host] if config.https else []) + ([config.share_host] if config.share_port and config.share_proxy_https else []) if h != "127.0.0.1"]
+    hosts = [
+        h
+        for h in ([config.https_host] if config.https else [])
+        + ([config.share_host] if config.share_port and config.share_proxy_https else [])
+        if h != "127.0.0.1"
+    ]
     addresses = list(dict.fromkeys(a for h in hosts for a in in_network(h)))
     return certificate.ready(config.https_dir, certificate.names("127.0.0.1", addresses, config.https_names))
 
@@ -2275,7 +2987,10 @@ class Server(uvicorn.Server):
 
     def welcome(self) -> None:
         if self.users and self.users.unclaimed:
-            print(f"\nThere is no account yet, and nobody gets in without one. Make yours at {self.url}/#setup={self.users.code}\nIf the page asks for the code: {self.users.code}\n", flush=True)
+            print(
+                f"\nThere is no account yet, and nobody gets in without one. Make yours at {self.url}/#setup={self.users.code}\nIf the page asks for the code: {self.users.code}\n",
+                flush=True,
+            )
             self.open_url = self.open_url and f"{self.url}/#setup={self.users.code}"
         elif self.users and self.users.auto is not None:
             row = self.users.auto_user()
@@ -2283,9 +2998,15 @@ class Server(uvicorn.Server):
                 self.open_url = f"{self.url}/#ticket={self.users.new_ticket()}"
                 print(f"The page that opens now is signed in as {row['name']} (CALHARNESS_AUTO_LOGIN).", flush=True)
             elif not row and (named := self.users.auto_named()) and not named["auto_login"]:
-                print(f"{named['name']} does not allow the auto-login (Settings, Your account), so the page asks for the password.", flush=True)
+                print(
+                    f"{named['name']} does not allow the auto-login (Settings, Your account), so the page asks for the password.",
+                    flush=True,
+                )
             elif not row:
-                print(f"CALHARNESS_AUTO_LOGIN_USER is {self.users.auto!r}, and there is nobody like that who can sign in, so the page asks.", flush=True)
+                print(
+                    f"CALHARNESS_AUTO_LOGIN_USER is {self.users.auto!r}, and there is nobody like that who can sign in, so the page asks.",
+                    flush=True,
+                )
         if self.open_url:
             webbrowser.open(self.open_url)
 
@@ -2311,6 +3032,7 @@ def main() -> None:
     config = Config()
     url = f"http://127.0.0.1:{config.port}"
     open_browser = "--open" in sys.argv[1:]
+
     def taken(port: int) -> bool:
         with socket.socket() as probe:
             return probe.connect_ex(("127.0.0.1", port)) == 0
@@ -2321,11 +3043,17 @@ def main() -> None:
             if open_browser:
                 webbrowser.open(url)
             return
-        sys.exit(f"Port {config.port} is used by another program. Set CALHARNESS_PORT in the .env file to a free port and try again.")
+        sys.exit(
+            f"Port {config.port} is used by another program. Set CALHARNESS_PORT in the .env file to a free port and try again."
+        )
     if config.https and taken(config.https_port):
-        sys.exit(f"Port {config.https_port} is used by another program. Set CALHARNESS_HTTPS_PORT in the .env file to a free port and try again.")
+        sys.exit(
+            f"Port {config.https_port} is used by another program. Set CALHARNESS_HTTPS_PORT in the .env file to a free port and try again."
+        )
     if config.share_port and taken(config.share_port):
-        sys.exit(f"Port {config.share_port} is used by another program. Set CALHARNESS_SHARE_PORT in the .env file to a free port and try again.")
+        sys.exit(
+            f"Port {config.share_port} is used by another program. Set CALHARNESS_SHARE_PORT in the .env file to a free port and try again."
+        )
     known = about()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")  # A folder can have letters that this terminal does not know.
@@ -2335,31 +3063,70 @@ def main() -> None:
     wide = max(len(address) for address, _ in open_at)
     print("\nOpen CalHarness at\n" + "\n".join(f"  {address:<{wide}}  {where}" for address, where in open_at))
     if config.reached == "127.0.0.1":
-        print(f"  Only this computer can open it. {'CALHARNESS_HTTPS_HOST=0.0.0.0' if config.https else 'CALHARNESS_HTTPS=1 with CALHARNESS_HTTPS_HOST=0.0.0.0'} in the .env file opens it to your network.")
-    print(f"\nClose this window or press Ctrl+C to stop{', Ctrl+R to restart' if '--keys' in sys.argv else ''}.", flush=True)
+        print(
+            f"  Only this computer can open it. {'CALHARNESS_HTTPS_HOST=0.0.0.0' if config.https else 'CALHARNESS_HTTPS=1 with CALHARNESS_HTTPS_HOST=0.0.0.0'} in the .env file opens it to your network."
+        )
+    print(
+        f"\nClose this window or press Ctrl+C to stop{', Ctrl+R to restart' if '--keys' in sys.argv else ''}.",
+        flush=True,
+    )
     app = create_app(config)
-    server = Server(uvicorn.Config(
-        ToHttps(app, config.https_port) if config.https else app, host=listening(config.host), port=config.port, proxy_headers=False,
-        log_level="warning", timeout_graceful_shutdown=2, server_header=False,
-    ))
+    server = Server(
+        uvicorn.Config(
+            ToHttps(app, config.https_port) if config.https else app,
+            host=listening(config.host),
+            port=config.port,
+            proxy_headers=False,
+            log_level="warning",
+            timeout_graceful_shutdown=2,
+            server_header=False,
+        )
+    )
     server.url, server.users = url, app.state.api.users
     if config.https:
         used = app.state.api.secured = secured(config)
-        server.https = Beside(uvicorn.Config(
-            app, host=listening(config.https_host), port=config.https_port, proxy_headers=False, ssl_certfile=used.cert, ssl_keyfile=used.key,
-            log_level="warning", timeout_graceful_shutdown=2, server_header=False, lifespan="off",
-        ))
+        server.https = Beside(
+            uvicorn.Config(
+                app,
+                host=listening(config.https_host),
+                port=config.https_port,
+                proxy_headers=False,
+                ssl_certfile=used.cert,
+                ssl_keyfile=used.key,
+                log_level="warning",
+                timeout_graceful_shutdown=2,
+                server_header=False,
+                lifespan="off",
+            )
+        )
         if used.authority:
-            from_ = f"http://{in_network(config.host)[0]}:{config.port}" if config.host != "127.0.0.1" or config.https_host == "127.0.0.1" else f"https://{in_network(config.https_host)[0]}:{config.https_port}"
-            print(f"{'This is new. ' if used.new else ''}Each device has to trust it once: open {from_}{CERTIFICATE} there{' and go past the warning' if from_.startswith('https') else ''}, or Settings, HTTPS. Its SHA-256 fingerprint is\n{used.fingerprint}", flush=True)
+            from_ = (
+                f"http://{in_network(config.host)[0]}:{config.port}"
+                if config.host != "127.0.0.1" or config.https_host == "127.0.0.1"
+                else f"https://{in_network(config.https_host)[0]}:{config.https_port}"
+            )
+            print(
+                f"{'This is new. ' if used.new else ''}Each device has to trust it once: open {from_}{CERTIFICATE} there{' and go past the warning' if from_.startswith('https') else ''}, or Settings, HTTPS. Its SHA-256 fingerprint is\n{used.fingerprint}",
+                flush=True,
+            )
     elif config.host != "127.0.0.1":
-        print("Your network gets plain HTTP: whoever can listen in on this network can read passwords and chats. Use it only where you trust everyone, or through a VPN, or set CALHARNESS_HTTPS=1.", flush=True)
+        print(
+            "Your network gets plain HTTP: whoever can listen in on this network can read passwords and chats. Use it only where you trust everyone, or through a VPN, or set CALHARNESS_HTTPS=1.",
+            flush=True,
+        )
     if config.share_address:
-        print(f"Your reverse proxy for shared links leads to http{'s' * config.share_proxy_https}://{config.share_host}:{config.share_port}", flush=True)
+        print(
+            f"Your reverse proxy for shared links leads to http{'s' * config.share_proxy_https}://{config.share_host}:{config.share_port}",
+            flush=True,
+        )
         if config.share_proxy_https and not config.https_files:
-            print(f"The proxy has to trust {config.https_dir / 'authority.crt'}, or not check the certificate.", flush=True)
+            print(
+                f"The proxy has to trust {config.https_dir / 'authority.crt'}, or not check the certificate.",
+                flush=True,
+            )
     server.open_url = url if open_browser else None
     if "--child" in sys.argv:
+
         def restart() -> None:
             server.again = server.should_exit = True
 

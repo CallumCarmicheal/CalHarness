@@ -1,4 +1,5 @@
 """The program around the server: starting again, and what happens when the new code cannot start."""
+
 import json
 import os
 import subprocess
@@ -81,7 +82,14 @@ def test_a_real_restart(tmp_path):
     """`python -m server` as start.bat runs it: the page asks, the same address answers with a new start, and closing the starter's server works."""
     port = free_port()
     env = {**os.environ, "CALHARNESS_PORT": str(port), "CALHARNESS_DATA": str(tmp_path / "data")}
-    program = subprocess.Popen([sys.executable, "-m", "server"], cwd=starter.ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    program = subprocess.Popen(
+        [sys.executable, "-m", "server"],
+        cwd=starter.ROOT,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
     client = Client(port)
 
     claimed(program, client)

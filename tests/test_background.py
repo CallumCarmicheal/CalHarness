@@ -103,7 +103,10 @@ def test_title_suggestion_saves_nothing(client, requests):
 
 
 def test_only_one_exchange_is_not_repeated():
-    path = [{"role": "user", "parts": [{"type": "text", "text": "hi"}]}, {"role": "assistant", "parts": [{"type": "text", "text": "x" * 9000}]}]
+    path = [
+        {"role": "user", "parts": [{"type": "text", "text": "hi"}]},
+        {"role": "assistant", "parts": [{"type": "text", "text": "x" * 9000}]},
+    ]
     asked = titles.ask_about(path, [])[-1]["content"]
     assert "Latest" not in asked and len(asked) < 2600
 
@@ -116,9 +119,16 @@ def test_runs_and_shorten():
     assert len(short) < 1900 and short.endswith("end")
 
 
-@pytest.mark.parametrize("text, expected", [
-    ("**Summary:** I looked.", "I looked."), ("“I looked.”", "I looked."), ("```x", None), ("  ", None), ("- I looked\n at it", "I looked at it"),
-])
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("**Summary:** I looked.", "I looked."),
+        ("“I looked.”", "I looked."),
+        ("```x", None),
+        ("  ", None),
+        ("- I looked\n at it", "I looked at it"),
+    ],
+)
 def test_clean(text, expected):
     assert summaries.clean(text, 100) == expected
 
@@ -134,7 +144,7 @@ def test_follow_ups_reuse_the_chat(client, requests):
     assert found == ["What else can you do?", "Tell me more", "Show it as a table"]
     first, asked = requests
     # Only the end may differ, or LM Studio reads the whole chat again.
-    assert asked["messages"][:len(first["messages"])] == first["messages"]
+    assert asked["messages"][: len(first["messages"])] == first["messages"]
     same = lambda r: {k: v for k, v in r.items() if k not in ("messages", "max_tokens")}  # noqa: E731
     assert same(asked) == same(first)
     client.send(chat, "next")
@@ -160,7 +170,9 @@ def test_follow_ups_are_asked_apart_from_a_chat_that_thinks(client, requests):
         assert time.time() < deadline
         time.sleep(0.02)
     asked = requests[-1]
-    assert asked["reasoning_effort"] == "none" and "You said: third" in str(asked) and "first question" not in str(asked)
+    assert (
+        asked["reasoning_effort"] == "none" and "You said: third" in str(asked) and "first question" not in str(asked)
+    )
 
 
 def recap_of(client, chat):
@@ -176,11 +188,17 @@ def test_recap_and_follow_ups_come_from_one_cached_request(client, requests):
     chat = client.new_chat("fake-restart")
     reply = client.send(chat, "hello")
     card = recap_of(client, chat)
-    assert card["recap"] == "The lamp was measured, and its colour is still open." and card["tokens"] > 0 and card["model"] == "fake-restart"
+    assert (
+        card["recap"] == "The lamp was measured, and its colour is still open."
+        and card["tokens"] > 0
+        and card["model"] == "fake-restart"
+    )
     assert client.state(chat)["messages"][-1]["suggestions"] == ["What else can you do?", "Tell me more"]
     first, asked = requests  # One request for both, and only its end is new.
-    assert asked["messages"][:len(first["messages"])] == first["messages"]
-    assert {k: v for k, v in asked.items() if k not in ("messages", "max_tokens")} == {k: v for k, v in first.items() if k not in ("messages", "max_tokens")}
+    assert asked["messages"][: len(first["messages"])] == first["messages"]
+    assert {k: v for k, v in asked.items() if k not in ("messages", "max_tokens")} == {
+        k: v for k, v in first.items() if k not in ("messages", "max_tokens")
+    }
     client.call("PATCH", f"/api/messages/{reply}", {"texts": {"0": "changed"}})
     card = client.call("GET", f"/api/chats/{chat}/card")
     assert card["recap"] is None and card["text"] == "changed"
@@ -206,12 +224,20 @@ def test_the_page_is_told_what_is_being_done(client):
     background, seen = client.served.app.state.api.agent.background, []
     show = background._show
     background._show = lambda chat, what: (seen.append(what), show(chat, what))[1]
-    client.call("PATCH", "/api/settings", {"smart_titles": True, "suggestions": True, "recaps": True, "summaries": True, "summary_min": 100})
+    client.call(
+        "PATCH",
+        "/api/settings",
+        {"smart_titles": True, "suggestions": True, "recaps": True, "summaries": True, "summary_min": 100},
+    )
     chat = client.call("POST", "/api/chats", {})["id"]
     client.send(chat, "long thoughts")
     end = time.time() + 15
     while ("Summarising thoughts" not in seen or background.tasks) and time.time() < end:
         time.sleep(0.05)
-    assert [w for i, w in enumerate(seen) if w and w not in seen[:i]] == ["Finding a title", "Thinking of what you could say next", "Summarising thoughts"]
+    assert [w for i, w in enumerate(seen) if w and w not in seen[:i]] == [
+        "Finding a title",
+        "Thinking of what you could say next",
+        "Summarising thoughts",
+    ]
     assert client.state(chat)["working"] is None
     assert not background.doing

@@ -72,7 +72,10 @@ def test_the_model_alone_or_a_check_each_time(client):
     state = until(client, set_goal(client, "Write one good line", "Another", goal_check="always"), "done")
     assert state["chat"]["goal"]["turns"] == 1
     blocked = call("goal__report_goal", state="blocked", evidence="I need the key.")
-    assert until(client, set_goal(client, blocked, goal_check="model"), "blocked")["chat"]["goal"]["said"] == "I need the key."
+    assert (
+        until(client, set_goal(client, blocked, goal_check="model"), "blocked")["chat"]["goal"]["said"]
+        == "I need the key."
+    )
 
 
 def test_what_halts_it(client):
@@ -119,10 +122,24 @@ def test_a_goal_needs_words_and_can_change(client):
 
 def test_what_a_check_sees():
     said = lambda text: {"id": "m" + text[:9], "role": "assistant", "parts": [{"type": "text", "text": text}]}  # noqa: E731
-    begins = {"role": "user", "parts": [{"type": "context", "text": "", "goal": "g", "begins": True}, {"type": "text", "text": "Do it"}]}
-    tool = {"id": "t", "role": "assistant", "parts": [{"type": "tool", "server": "x", "tool": "run", "input": {"a": 1}, "status": "done", "result": "y" * 9000}]}
+    begins = {
+        "role": "user",
+        "parts": [{"type": "context", "text": "", "goal": "g", "begins": True}, {"type": "text", "text": "Do it"}],
+    }
+    tool = {
+        "id": "t",
+        "role": "assistant",
+        "parts": [
+            {"type": "tool", "server": "x", "tool": "run", "input": {"a": 1}, "status": "done", "result": "y" * 9000}
+        ],
+    }
     work = goals.work_of([said("before"), begins, tool, said("after")], "g")
-    assert work[0] == {"the_user_wrote": "Do it"} and work[2] == {"reply": 3, "in_this_one_reply": ["Text: after"]} and len(work) == 3 and len(work[1]["in_this_one_reply"][0]) < 4200
+    assert (
+        work[0] == {"the_user_wrote": "Do it"}
+        and work[2] == {"reply": 3, "in_this_one_reply": ["Text: after"]}
+        and len(work) == 3
+        and len(work[1]["in_this_one_reply"][0]) < 4200
+    )
     assert len(json.dumps(goals.work_of([begins, *[said("z" * 3000)] * 20], "g"))) <= goals.SEEN * 1.1
     assert goals.read_answer('```json\n{"reason": "a  b", "verdict": "reached"}\n```') == ("reached", "a b")
     for bad in ("reached", "{}", '{"reason": "", "verdict": "yes"}', "[]"):

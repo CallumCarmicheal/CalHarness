@@ -25,18 +25,26 @@ def read_env(file: Path) -> dict[str, str]:
         lines = file.read_text("utf-8-sig").splitlines()
     except OSError:
         return {}
-    pairs = (line.strip().removeprefix("export ").partition("=") for line in lines if "=" in line and not line.lstrip().startswith("#"))
+    pairs = (
+        line.strip().removeprefix("export ").partition("=")
+        for line in lines
+        if "=" in line and not line.lstrip().startswith("#")
+    )
     return {key.strip(): value.strip().strip("\"'") for key, _, value in pairs}
 
 
 def env_file() -> Path:
     """The .env file: the one in the main folder, or in its place the one CALHARNESS_ENV names. With that, CalHarness can run a second time with data of its own."""
-    given = os.environ.get("CALHARNESS_ENV", "").strip().strip("\"")
+    given = os.environ.get("CALHARNESS_ENV", "").strip().strip('"')
     if not given:
         return ROOT / ".env"
     file = Path(given).expanduser()
-    if not file.is_absolute() or not file.is_file():  # Started with the usual settings instead, it would open the usual data.
-        raise SystemExit(f"CALHARNESS_ENV must be the full path of a .env file that is there, and it is {given!r}. The file may be empty.")
+    if (
+        not file.is_absolute() or not file.is_file()
+    ):  # Started with the usual settings instead, it would open the usual data.
+        raise SystemExit(
+            f"CALHARNESS_ENV must be the full path of a .env file that is there, and it is {given!r}. The file may be empty."
+        )
     return file
 
 
@@ -64,7 +72,9 @@ def origin(key: str) -> str:
     """Where a setting comes from, for the start."""
     here, there = os.environ.get(key), read_env(env_file()).get(key)
     if here:
-        return "set before the start" + (f", which counts more than {there} in the .env file" if there and there != here else "")
+        return "set before the start" + (
+            f", which counts more than {there} in the .env file" if there and there != here else ""
+        )
     return "from the .env file" if there else "the usual one"
 
 
@@ -73,19 +83,38 @@ def about_start(config: Config) -> list[str]:
     file, db = env_file(), config.db_path
     named = "CALHARNESS_ENV" if os.environ.get("CALHARNESS_ENV", "").strip() else "the usual one"
     rows = [
-        ("Program", str(ROOT)), ("Python", f"{platform.python_version()}, {sys.executable}"),
+        ("Program", str(ROOT)),
+        ("Python", f"{platform.python_version()}, {sys.executable}"),
         ("Settings", f"{file} ({named}{'' if file.is_file() else ', not there'})"),
         ("Data", f"{config.data_dir.resolve()} ({origin('CALHARNESS_DATA')})"),
     ]
     if db.is_file():
-        rows.append(("Database", f"{db.name}, {db.stat().st_size / 1e6:,.1f} MB, last changed {datetime.fromtimestamp(db.stat().st_mtime):%d %b %Y %H:%M}"))
+        rows.append(
+            (
+                "Database",
+                f"{db.name}, {db.stat().st_size / 1e6:,.1f} MB, last changed {datetime.fromtimestamp(db.stat().st_mtime):%d %b %Y %H:%M}",
+            )
+        )
     else:
         rows.append(("Database", f"There is no {db.name} in that folder, so this starts with a new and empty one."))
         with contextlib.suppress(OSError):
-            rows += [("", f"There is one in {p.parent}") for p in sorted(config.data_dir.resolve().parent.glob(f"*/{db.name}"))[:5]]
+            rows += [
+                ("", f"There is one in {p.parent}")
+                for p in sorted(config.data_dir.resolve().parent.glob(f"*/{db.name}"))[:5]
+            ]
     # Whom it signs in is nobody's business who sees this text.
-    given = {k: v for k, v in {**read_env(file), **{k: v for k, v in os.environ.items() if v}}.items() if k.startswith("CALHARNESS_") and v and k not in ("CALHARNESS_ENV", "CALHARNESS_DATA")}
-    rows += [(k, f"{'(not shown)' if k.startswith('CALHARNESS_AUTO_LOGIN_USER') else v} ({'set before the start' if k.startswith('CALHARNESS_AUTO_LOGIN_USER') and os.environ.get(k) else origin(k)}){f'. This is now {RENAMED[k]}: please change the line' if k in RENAMED else ''}") for k, v in sorted(given.items())]
+    given = {
+        k: v
+        for k, v in {**read_env(file), **{k: v for k, v in os.environ.items() if v}}.items()
+        if k.startswith("CALHARNESS_") and v and k not in ("CALHARNESS_ENV", "CALHARNESS_DATA")
+    }
+    rows += [
+        (
+            k,
+            f"{'(not shown)' if k.startswith('CALHARNESS_AUTO_LOGIN_USER') else v} ({'set before the start' if k.startswith('CALHARNESS_AUTO_LOGIN_USER') and os.environ.get(k) else origin(k)}){f'. This is now {RENAMED[k]}: please change the line' if k in RENAMED else ''}",
+        )
+        for k, v in sorted(given.items())
+    ]
     wide = max(len(name) for name, _ in rows)
     return [f"  {name:<{wide}}  {text}" for name, text in rows]
 
@@ -102,7 +131,9 @@ def address(key: str, usual: str = "127.0.0.1") -> str:
     try:
         return str(ipaddress.IPv4Address(given))
     except ValueError:
-        raise SystemExit(f"{key} must be an address such as 0.0.0.0 or 192.168.1.20, and it is {given!r}. See the .env file.") from None
+        raise SystemExit(
+            f"{key} must be an address such as 0.0.0.0 or 192.168.1.20, and it is {given!r}. See the .env file."
+        ) from None
 
 
 def host() -> str:
@@ -114,7 +145,9 @@ def https_host() -> str:
     """The same for HTTPS."""
     given = address("CALHARNESS_HTTPS_HOST", address("CALHARNESS_HOST"))
     if switch("CALHARNESS_HTTPS") and given == "127.0.0.1" and host() != given:
-        raise SystemExit("CALHARNESS_HTTPS_HOST is only this computer, and plain HTTP is open to the network, which is sent to HTTPS and would find nothing there. Set CALHARNESS_HTTPS_HOST to 0.0.0.0, or CALHARNESS_HTTP_HOST to 127.0.0.1. See the .env file.")
+        raise SystemExit(
+            "CALHARNESS_HTTPS_HOST is only this computer, and plain HTTP is open to the network, which is sent to HTTPS and would find nothing there. Set CALHARNESS_HTTPS_HOST to 0.0.0.0, or CALHARNESS_HTTP_HOST to 127.0.0.1. See the .env file."
+        )
     return given
 
 
@@ -126,7 +159,9 @@ def listening(host: str) -> str | list[str]:
 def https_port() -> int:
     given = env("CALHARNESS_HTTPS_PORT", str(port() + 1))
     if not given.isdigit() or not 0 < int(given) < 65536 or int(given) == port():
-        raise SystemExit(f"CALHARNESS_HTTPS_PORT must be a number from 1 to 65535 and another one than CALHARNESS_PORT, and it is {given!r}. See the .env file.")
+        raise SystemExit(
+            f"CALHARNESS_HTTPS_PORT must be a number from 1 to 65535 and another one than CALHARNESS_PORT, and it is {given!r}. See the .env file."
+        )
     return int(given)
 
 
@@ -134,10 +169,20 @@ def share_port() -> int | None:
     given = env("CALHARNESS_SHARE_PORT", "")
     if not given:
         return None
-    if not given.isdigit() or not 0 < int(given) < 65536 or int(given) == port() or switch("CALHARNESS_HTTPS") and int(given) == https_port():
-        raise SystemExit(f"CALHARNESS_SHARE_PORT must be a number from 1 to 65535 and another one than the other ports, and it is {given!r}. See the .env file.")
+    if (
+        not given.isdigit()
+        or not 0 < int(given) < 65536
+        or int(given) == port()
+        or switch("CALHARNESS_HTTPS")
+        and int(given) == https_port()
+    ):
+        raise SystemExit(
+            f"CALHARNESS_SHARE_PORT must be a number from 1 to 65535 and another one than the other ports, and it is {given!r}. See the .env file."
+        )
     if not share_url():
-        raise SystemExit("CALHARNESS_SHARE_PORT needs CALHARNESS_SHARE_URL, the address that your reverse proxy is reached by. See the .env file.")
+        raise SystemExit(
+            "CALHARNESS_SHARE_PORT needs CALHARNESS_SHARE_URL, the address that your reverse proxy is reached by. See the .env file."
+        )
     return int(given)
 
 
@@ -167,7 +212,9 @@ def share_domain() -> str:
     except UnicodeError:
         name = ""
     if not re.fullmatch(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?", name) or at and not (at.isdigit() and 0 < int(at) < 65536):
-        raise SystemExit(f"CALHARNESS_SHARE_URL must be an address such as https://share.example.com, and it is {given!r}. See the .env file.")
+        raise SystemExit(
+            f"CALHARNESS_SHARE_URL must be an address such as https://share.example.com, and it is {given!r}. See the .env file."
+        )
     return name if at in ("", "443" if share_https() else "80") else f"{name}:{at}"
 
 
@@ -177,7 +224,9 @@ def own_certificate() -> tuple[Path, Path] | None:
         return None
     paths = [place(p) for p in given if p]
     if len(paths) < 2 or not all(p.is_file() for p in paths):
-        raise SystemExit("CALHARNESS_HTTPS_CERT and CALHARNESS_HTTPS_KEY belong together, and both have to be files that are there. See the .env file.")
+        raise SystemExit(
+            "CALHARNESS_HTTPS_CERT and CALHARNESS_HTTPS_KEY belong together, and both have to be files that are there. See the .env file."
+        )
     return paths[0], paths[1]
 
 
@@ -196,20 +245,30 @@ class Config:
     # Everyone has to sign in, wherever they come from. See users.py.
     host: str = field(default_factory=host)
     # As whom the page is signed in that opens at the start. None: it asks. Empty: the first user.
-    auto_login: str | None = field(default_factory=lambda: env("CALHARNESS_AUTO_LOGIN_USER_ID", "") or env("CALHARNESS_AUTO_LOGIN_USER", "") if switch("CALHARNESS_AUTO_LOGIN") else None)
+    auto_login: str | None = field(
+        default_factory=lambda: (
+            env("CALHARNESS_AUTO_LOGIN_USER_ID", "") or env("CALHARNESS_AUTO_LOGIN_USER", "")
+            if switch("CALHARNESS_AUTO_LOGIN")
+            else None
+        )
+    )
 
     # HTTPS on a port of its own, see certificate.py. Plain HTTP is then only there for this computer.
     https: bool = field(default_factory=lambda: switch("CALHARNESS_HTTPS"))
     https_port: int = field(default_factory=https_port)
     https_host: str = field(default_factory=https_host)
-    https_names: list[str] = field(default_factory=lambda: [n.strip().lower() for n in env("CALHARNESS_HTTPS_NAMES", "").split(",") if n.strip()])
+    https_names: list[str] = field(
+        default_factory=lambda: [n.strip().lower() for n in env("CALHARNESS_HTTPS_NAMES", "").split(",") if n.strip()]
+    )
     https_files: tuple[Path, Path] | None = field(default_factory=own_certificate)
 
     # A listener for shared links alone, which a public reverse proxy leads to. See public.py.
     share_port: int | None = field(default_factory=share_port)
     share_host: str = field(default_factory=share_host)
     share_domain: str = field(default_factory=share_domain)
-    share_proxy_https: bool = field(default_factory=lambda: switch("CALHARNESS_SHARE_PROXY_HTTPS", env("CALHARNESS_SHARE_USE_HTTPS", "0")))  # From the proxy to this port, for one on another computer.
+    share_proxy_https: bool = field(
+        default_factory=lambda: switch("CALHARNESS_SHARE_PROXY_HTTPS", env("CALHARNESS_SHARE_USE_HTTPS", "0"))
+    )  # From the proxy to this port, for one on another computer.
     share_https: bool = field(default_factory=share_https)  # As the proxy is reached from outside.
 
     # LM Studio's folder, for its log and its command. None turns both off.
@@ -319,10 +378,33 @@ DEFAULT_SETTINGS = {
 # What there is once for the whole server, and only administrators change. Every other setting belongs to each user:
 # what is in the table `settings` is then only the default, see store.get_settings.
 SERVER_LEVEL = {
-    "lmstudio_url", "lmstudio_token", "load_options", "model_rules", "load_by", "setting_access",
-    "delete_unused_files", "library_summaries", "library_idle", "compress_pictures", "compress_after", "compress_quality", "image_folders", "undo_mb", "answer_limits",
-    "judge_url", "judge_key", "judge_model", "judge_threshold", "judge_llm", "judge_rules",
-    "registration", "show_looks", "monitor_log", "monitor_seconds", "energy_price", "energy_currency",
+    "lmstudio_url",
+    "lmstudio_token",
+    "load_options",
+    "model_rules",
+    "load_by",
+    "setting_access",
+    "delete_unused_files",
+    "library_summaries",
+    "library_idle",
+    "compress_pictures",
+    "compress_after",
+    "compress_quality",
+    "image_folders",
+    "undo_mb",
+    "answer_limits",
+    "judge_url",
+    "judge_key",
+    "judge_model",
+    "judge_threshold",
+    "judge_llm",
+    "judge_rules",
+    "registration",
+    "show_looks",
+    "monitor_log",
+    "monitor_seconds",
+    "energy_price",
+    "energy_currency",
 }
 # These have ways of their own: the look is kept with the user, see Users.appearance.
 USER_LEVEL = DEFAULT_SETTINGS.keys() - SERVER_LEVEL - {"appearance"}
@@ -330,8 +412,28 @@ USER_LEVEL = DEFAULT_SETTINGS.keys() - SERVER_LEVEL - {"appearance"}
 # What a chat may set for itself, in `chats.overrides`. The system prompt, the model, visual replies and sampling
 # can differ too, but have columns of their own.
 CHAT_LEVEL = {
-    "openui_prompt", "live_html", "turn_context", "send_thoughts", "continue_mode", "suggestions", "summaries", "summary_model", "summary_tokens", "summary_min",
-    "compact", "compact_at",
-    "goal_turns", "goal_minutes", "goal_check", "goal_model",
-    "max_steps", "tool_timeout", "tool_result_limit", "attach_limit", "answer_limit", "approval", "undo_files", "project_notes",
+    "openui_prompt",
+    "live_html",
+    "turn_context",
+    "send_thoughts",
+    "continue_mode",
+    "suggestions",
+    "summaries",
+    "summary_model",
+    "summary_tokens",
+    "summary_min",
+    "compact",
+    "compact_at",
+    "goal_turns",
+    "goal_minutes",
+    "goal_check",
+    "goal_model",
+    "max_steps",
+    "tool_timeout",
+    "tool_result_limit",
+    "attach_limit",
+    "answer_limit",
+    "approval",
+    "undo_files",
+    "project_notes",
 }

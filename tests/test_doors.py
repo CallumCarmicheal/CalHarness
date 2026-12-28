@@ -27,7 +27,13 @@ def door(tmp_path):
         app = create_app(Config(data_dir=tmp_path, port=port, lm_home=tmp_path / "lm-studio", **config))
 
         async def served(scope, receive, send):
-            await app({**scope, **{end: (at, port) for end, at in seen.items() if end != "app"}} if scope["type"] == "http" else scope, receive, send)
+            await app(
+                {**scope, **{end: (at, port) for end, at in seen.items() if end != "app"}}
+                if scope["type"] == "http"
+                else scope,
+                receive,
+                send,
+            )
 
         running.append(Served(served, port))
         seen["app"] = app
@@ -43,7 +49,12 @@ def door(tmp_path):
 def ask(port, method="GET", path="/api/me", host=HERE, body=None, **headers):
     name = f"{host}:{port}"
     http = Client(port).http
-    return http.request(method, path, headers={"Host": name, "Origin": f"http://{name}", **{k.replace("_", "-"): v for k, v in headers.items()}}, **({"json": body or {}} if method != "GET" else {}))
+    return http.request(
+        method,
+        path,
+        headers={"Host": name, "Origin": f"http://{name}", **{k.replace("_", "-"): v for k, v in headers.items()}},
+        **({"json": body or {}} if method != "GET" else {}),
+    )
 
 
 def test_others_in_the_network_sign_in_like_everyone(door):
@@ -51,7 +62,9 @@ def test_others_in_the_network_sign_in_like_everyone(door):
     port, _ = start(host="0.0.0.0")
     seen.update(client=PHONE, server=DESK)
     for name in (DESK, "desk", "DESK.local", "chat.home.example"):
-        assert ask(port, host=name).json()["user"] is None and ask(port, path="/api/chats", host=name).status_code == 401
+        assert (
+            ask(port, host=name).json()["user"] is None and ask(port, path="/api/chats", host=name).status_code == 401
+        )
     entered = ask(port, "POST", "/api/session", DESK, {"login": MAIL, "password": PASSWORD})
     cookie = entered.headers["set-cookie"].split(";")[0]
     assert ask(port, path="/api/chats", host=DESK, Cookie=cookie).status_code == 200
@@ -90,7 +103,19 @@ def test_who_is_signed_in_at_the_start(door):
     sam = owner.call("POST", "/api/users", {"name": "Sam", "email": "sam@example.com", "password": PASSWORD})["id"]
     accounts = seen["app"].state.api.users
     owner.call("PATCH", "/api/users/first", {"name": "Someone new", "email": "new@example.com"})
-    for named, who in (("", "first"), ("sam", sam), ("SAM@example.com", sam), (MAIL, None), ("1", "first"), ("0", "first"), ("2", sam), (sam, sam), ("first", "first"), ("3", None), ("x", None)):
+    for named, who in (
+        ("", "first"),
+        ("sam", sam),
+        ("SAM@example.com", sam),
+        (MAIL, None),
+        ("1", "first"),
+        ("0", "first"),
+        ("2", sam),
+        (sam, sam),
+        ("first", "first"),
+        ("3", None),
+        ("x", None),
+    ):
         accounts.auto = named
         assert (accounts.auto_user() or {}).get("id") == who, named
     accounts.auto = None
@@ -105,9 +130,21 @@ def test_the_start_lists_every_address(monkeypatch, tmp_path):
     at = lambda **config: [a for a, _ in main.addresses(Config(data_dir=tmp_path, port=80, https_port=443, **config))]  # noqa: E731
     here = ["http://127.0.0.1:80", "http://localhost:80"]
     assert at(host=HERE) == here
-    assert at(host="0.0.0.0") == [*here, f"http://{DESK}:80", "http://10.0.0.2:80", "http://desk:80"] and at(host=DESK) == [*here, f"http://{DESK}:80"]
-    assert at(host="0.0.0.0", https=True, https_host="0.0.0.0", https_names=["chat.lan"]) == [*here, "https://localhost:443", f"https://{DESK}:443", "https://10.0.0.2:443", "https://desk:443", "https://chat.lan:443"]
-    assert at(host=HERE, share_port=8770, share_domain="share.example.com", share_https=True) == [*here, "https://share.example.com"]
+    assert at(host="0.0.0.0") == [*here, f"http://{DESK}:80", "http://10.0.0.2:80", "http://desk:80"] and at(
+        host=DESK
+    ) == [*here, f"http://{DESK}:80"]
+    assert at(host="0.0.0.0", https=True, https_host="0.0.0.0", https_names=["chat.lan"]) == [
+        *here,
+        "https://localhost:443",
+        f"https://{DESK}:443",
+        "https://10.0.0.2:443",
+        "https://desk:443",
+        "https://chat.lan:443",
+    ]
+    assert at(host=HERE, share_port=8770, share_domain="share.example.com", share_https=True) == [
+        *here,
+        "https://share.example.com",
+    ]
 
 
 def test_without_a_ticket_nobody_gets_in(door):
@@ -115,7 +152,10 @@ def test_without_a_ticket_nobody_gets_in(door):
     start, _ = door
     port, _ = start(auto_login="")
     for more in ({}, {"X_Forwarded_For": HERE}, {"Forwarded": "for=127.0.0.1"}):
-        assert ask(port, path="/api/chats", **more).status_code == 401 and ask(port, "POST", "/api/session/ticket", **more).status_code == 403
+        assert (
+            ask(port, path="/api/chats", **more).status_code == 401
+            and ask(port, "POST", "/api/session/ticket", **more).status_code == 403
+        )
 
 
 def test_the_env_file(monkeypatch, tmp_path):
@@ -125,9 +165,19 @@ def test_the_env_file(monkeypatch, tmp_path):
         return Config(data_dir=tmp_path)
 
     assert (config().host, listening(config().host), config().auto_login) == (HERE, HERE, None)
-    assert listening(config(HOST="0.0.0.0").host) == "0.0.0.0" and config(HOST="localhost").host == HERE and listening(config(HOST=DESK).host) == [HERE, DESK]
-    assert config(AUTO_LOGIN="1").auto_login == "" and config(AUTO_LOGIN="1", AUTO_LOGIN_USER="sam").auto_login == "sam" and config(AUTO_LOGIN_USER="sam").auto_login is None
-    assert config(AUTO_LOGIN="1", AUTO_LOGIN_USER="sam", AUTO_LOGIN_USER_ID="1").auto_login == "1"  # Two older names, which still count: this one and HOST.
+    assert (
+        listening(config(HOST="0.0.0.0").host) == "0.0.0.0"
+        and config(HOST="localhost").host == HERE
+        and listening(config(HOST=DESK).host) == [HERE, DESK]
+    )
+    assert (
+        config(AUTO_LOGIN="1").auto_login == ""
+        and config(AUTO_LOGIN="1", AUTO_LOGIN_USER="sam").auto_login == "sam"
+        and config(AUTO_LOGIN_USER="sam").auto_login is None
+    )
+    assert (
+        config(AUTO_LOGIN="1", AUTO_LOGIN_USER="sam", AUTO_LOGIN_USER_ID="1").auto_login == "1"
+    )  # Two older names, which still count: this one and HOST.
     for wrong in ({"HOST": "my-pc"}, {"AUTO_LOGIN": "sam"}):
         with pytest.raises(SystemExit):
             config(**wrong)
@@ -156,7 +206,13 @@ def test_the_pages_that_open_at_the_start(door, browser, tmp_path):  # noqa: F81
         page.goto("about:blank")
         page.goto(base)
         expect(page.get_by_role("heading", name="Your account")).to_be_visible()
-        for label, value in (("Code", "wrong"), ("Full name", "Sam Doe"), ("Email", "sam@example.com"), ("Password", PASSWORD), ("Password once more", PASSWORD)):
+        for label, value in (
+            ("Code", "wrong"),
+            ("Full name", "Sam Doe"),
+            ("Email", "sam@example.com"),
+            ("Password", PASSWORD),
+            ("Password once more", PASSWORD),
+        ):
             page.get_by_label(label, exact=label == "Password once more").first.fill(value)
         page.get_by_role("button", name="Create my account").click()
         expect(page.get_by_role("alert")).to_contain_text("not the code")
@@ -174,7 +230,11 @@ def test_only_the_user_allows_the_auto_login(door, capsys):
     port, owner = start(auto_login="sam@example.com")
     accounts = seen["app"].state.api.users
     sam = owner.call("POST", "/api/users", {"name": "Sam", "email": "sam@example.com", "password": PASSWORD})["id"]
-    cookie = ask(port, "POST", "/api/session/ticket", body={"ticket": accounts.new_ticket()}).headers["set-cookie"].split(";")[0]
+    cookie = (
+        ask(port, "POST", "/api/session/ticket", body={"ticket": accounts.new_ticket()})
+        .headers["set-cookie"]
+        .split(";")[0]
+    )
     assert ask(port, Cookie=cookie).json()["user"]["auto_login"] is True
     before = accounts.new_ticket()
     assert ask(port, "PATCH", f"/api/users/{sam}", body={"auto_login": False}, Cookie=cookie).status_code == 200
@@ -194,7 +254,9 @@ def test_copying_without_https(browser, client):  # noqa: F811
     """At an address of the network browsers give no clipboard. The page falls back to the old way."""
     context = browser.new_context()
     context.add_init_script("Object.defineProperty(navigator, 'clipboard', {value: undefined})")
-    context.add_init_script("document.addEventListener('copy', () => { window.copied = document.activeElement.value; })")
+    context.add_init_script(
+        "document.addEventListener('copy', () => { window.copied = document.activeElement.value; })"
+    )
     enter(context, client)
     chat = client.new_chat()
     client.send(chat, "hello there")
@@ -213,12 +275,29 @@ def test_what_is_open_without_signing_in(door):
     start, seen = door
     port, _ = start()
     assert {route for route, rule in RULES.items() if rule == "open"} == {
-        ("GET", "/"), ("GET", "/live"), ("GET", "/{path:path}"), ("GET", "/view/{chat}/{message}/{block}"),  # The page, without anything of anyone.
-        ("GET", "/api/me"), ("POST", "/api/setup"), ("POST", "/api/session"), ("POST", "/api/session/ticket"), ("POST", "/api/session/resume"),
-        ("POST", "/api/invite"), ("POST", "/api/invite/use"),  # Only with 256 random bits, once and for 48 hours.
+        ("GET", "/"),
+        ("GET", "/live"),
+        ("GET", "/{path:path}"),
+        ("GET", "/view/{chat}/{message}/{block}"),  # The page, without anything of anyone.
+        ("GET", "/api/me"),
+        ("POST", "/api/setup"),
+        ("POST", "/api/session"),
+        ("POST", "/api/session/ticket"),
+        ("POST", "/api/session/resume"),
+        ("POST", "/api/invite"),
+        ("POST", "/api/invite/use"),  # Only with 256 random bits, once and for 48 hours.
         ("POST", "/api/register"),  # Off until an administrator allows it. Never more than an ordinary account.
-        ("GET", "/calharness.crt"),  # The certificate a device has to trust, without its key. Everyone who connects is shown it.
-        ("GET", "/s/{token}"), ("GET", "/api/s/{token}"), ("POST", "/api/s/{token}"), ("GET", "/api/s/{token}/media/{name}"), ("GET", "/api/s/{token}/picture/{at}"), ("GET", "/api/s/{token}/sealed/{name}"), ("GET", "/api/s/{token}/file"),  # links.py asks for what the link needs.
+        (
+            "GET",
+            "/calharness.crt",
+        ),  # The certificate a device has to trust, without its key. Everyone who connects is shown it.
+        ("GET", "/s/{token}"),
+        ("GET", "/api/s/{token}"),
+        ("POST", "/api/s/{token}"),
+        ("GET", "/api/s/{token}/media/{name}"),
+        ("GET", "/api/s/{token}/picture/{at}"),
+        ("GET", "/api/s/{token}/sealed/{name}"),
+        ("GET", "/api/s/{token}/file"),  # links.py asks for what the link needs.
     }
     # And really asked, each of them.
     for (method, path), rule in RULES.items():

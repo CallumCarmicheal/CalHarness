@@ -26,7 +26,16 @@ def strata():
 
 
 def use(client, server: Served) -> None:
-    client.call("PATCH", "/api/settings", {"lmstudio_url": f"http://127.0.0.1:{server.port}/v1", "smart_titles": False, "suggestions": False, "summaries": False})
+    client.call(
+        "PATCH",
+        "/api/settings",
+        {
+            "lmstudio_url": f"http://127.0.0.1:{server.port}/v1",
+            "smart_titles": False,
+            "suggestions": False,
+            "summaries": False,
+        },
+    )
 
 
 def ask(work):
@@ -42,14 +51,31 @@ def ask(work):
 
 def test_who_answers_is_found_out_and_what_it_can_do(client, strata):
     status = client.call("GET", "/api/status")
-    assert status["server"]["name"] == "LM Studio" and set(status["server"]["features"]) == {"load", "at_use", "log"} and "context_length" in status["server"]["load_options"]
+    assert (
+        status["server"]["name"] == "LM Studio"
+        and set(status["server"]["features"]) == {"load", "at_use", "log"}
+        and "context_length" in status["server"]["load_options"]
+    )
     use(client, strata())
     status = client.call("GET", "/api/status")
     assert status["server"] == {"id": "strata", "name": "Strata", "features": ["load", "timings"], "load_options": []}
     small, *rest = status["models"]
-    assert small["name"] == "Qwen 4 Small" and small["loaded"] and small["context_length"] == 262144 and small["vision"] and small["can_skip_thinking"]
-    assert small["instances"] == [{"id": "run-qwen4-small", "config": {"context_length": 262144, "parallel": 1, "vision": True}}] and small["details"]["engine"] == "Strata 0.1.84"
-    assert [(m["id"], m["loaded"], m["max_context_length"]) for m in rest] == [("hy4-large", False, 65536), ("broken", False, 8192)]  # Not the one that is only half there.
+    assert (
+        small["name"] == "Qwen 4 Small"
+        and small["loaded"]
+        and small["context_length"] == 262144
+        and small["vision"]
+        and small["can_skip_thinking"]
+    )
+    assert (
+        small["instances"]
+        == [{"id": "run-qwen4-small", "config": {"context_length": 262144, "parallel": 1, "vision": True}}]
+        and small["details"]["engine"] == "Strata 0.1.84"
+    )
+    assert [(m["id"], m["loaded"], m["max_context_length"]) for m in rest] == [
+        ("hy4-large", False, 65536),
+        ("broken", False, 8192),
+    ]  # Not the one that is only half there.
 
 
 def test_strata_with_nothing_loaded_is_still_strata(strata):
@@ -63,7 +89,9 @@ def test_strata_with_nothing_loaded_is_still_strata(strata):
         assert ask(look) == ("strata", [False] * 3 if how["app"] else [])
 
 
-@pytest.mark.parametrize("told, can", [(None, True), ({}, True), ({"can_disable": True}, True), ({"can_disable": False}, False), ("?", True)])
+@pytest.mark.parametrize(
+    "told, can", [(None, True), ({}, True), ({"can_disable": True}, True), ({"can_disable": False}, False), ("?", True)]
+)
 def test_whether_a_model_of_strata_can_answer_without_thinking(strata, told, can):
     server = strata()
     if told is not None:
@@ -81,7 +109,13 @@ def test_strata_without_its_app_has_one_model(strata):
 
     async def look(llm):
         [model] = await llm.models(url)
-        assert model["key"] == "qwen4-small" and model["loaded"] and llm.can(LOAD) and llm.can(TIMINGS) and not llm.can(LOG)
+        assert (
+            model["key"] == "qwen4-small"
+            and model["loaded"]
+            and llm.can(LOAD)
+            and llm.can(TIMINGS)
+            and not llm.can(LOG)
+        )
         await llm.unload(url, model["instances"][0]["id"])
         [model] = await llm.models(url)
         assert model["loaded"] is False and model["instances"] == []
@@ -109,20 +143,38 @@ def test_another_server_can_chat_and_nothing_else(client):
     from . import fake_lmstudio
 
     async def models(request):
-        return JSONResponse({"object": "list", "data": [{"id": "fake-good", "object": "model", "owned_by": "llamacpp", "meta": {"n_ctx_train": 4096}}, {"id": "nomic-embed"}]})
+        return JSONResponse(
+            {
+                "object": "list",
+                "data": [
+                    {"id": "fake-good", "object": "model", "owned_by": "llamacpp", "meta": {"n_ctx_train": 4096}},
+                    {"id": "nomic-embed"},
+                ],
+            }
+        )
 
-    app = Starlette(routes=[Route("/v1/models", models), Route("/v1/chat/completions", fake_lmstudio.completions, methods=["POST"])])
+    app = Starlette(
+        routes=[Route("/v1/models", models), Route("/v1/chat/completions", fake_lmstudio.completions, methods=["POST"])]
+    )
     app.state.requests, app.state.active, app.state.most_active = [], 0, 0
     server = Served(app, free_port())
     try:
         use(client, server)
         status = client.call("GET", "/api/status")
-        assert status["server"] == {"id": "standard", "name": "The model server", "features": [], "load_options": []} and [m["id"] for m in status["models"]] == ["fake-good"]
+        assert status["server"] == {
+            "id": "standard",
+            "name": "The model server",
+            "features": [],
+            "load_options": [],
+        } and [m["id"] for m in status["models"]] == ["fake-good"]
         assert status["told"] == {"timing": False, "others": False}
         chat = client.new_chat("")
         assert client.message(chat, client.send(chat, "Hi"))["status"] == "done"
         assert "return_progress" not in app.state.requests[-1]  # Nothing it might not know.
-        assert "cannot be loaded from here" in client.call("POST", "/api/models/load", {"model": "fake-good"}, expect=400)["error"]
+        assert (
+            "cannot be loaded from here"
+            in client.call("POST", "/api/models/load", {"model": "fake-good"}, expect=400)["error"]
+        )
     finally:
         server.stop()
     status = client.call("GET", "/api/status")
@@ -167,7 +219,11 @@ def test_a_chat_with_strata(client, strata):
     body = server.app.state.log[-1][1]
     assert body["return_progress"] is True and body["model"] == "qwen4-small"
     too_long = client.message(chat, client.send(chat, "This is too long"))
-    assert too_long["status"] == "error" and "no longer fits" in str(too_long["error"]) and "Strata said" in str(too_long["error"]), too_long
+    assert (
+        too_long["status"] == "error"
+        and "no longer fits" in str(too_long["error"])
+        and "Strata said" in str(too_long["error"])
+    ), too_long
     server.app.state.strata["loaded"] = []
     none = client.message(chat, client.send(chat, "Hi again"))
     assert none["status"] == "error" and "in Strata" in str(none["error"]), none
@@ -190,20 +246,36 @@ def test_how_far_the_prompt_was_read_and_how_fast_it_was(client, strata):
     while (state := client.state(chat))["running"]:
         if (m := client.message(chat, began)) and m.get("reading"):
             seen.append(m["reading"])
-    assert {"read": 2000, "total": 4000, "reused": 1000, "speed": 2000.0, "seconds_left": 1.0} in seen, (seen[:3], state)
+    assert {"read": 2000, "total": 4000, "reused": 1000, "speed": 2000.0, "seconds_left": 1.0} in seen, (
+        seen[:3],
+        state,
+    )
     row = client.served.app.state.api.monitor.rows[-1]
-    assert (row["prompt"], row["output"], row["reused"], row["read_speed"], row["speed"], row["drafted"], row["accepted"]) == (4000, 12, 1000, 2000.0, 88.5, 10, 7), row
+    assert (
+        row["prompt"],
+        row["output"],
+        row["reused"],
+        row["read_speed"],
+        row["speed"],
+        row["drafted"],
+        row["accepted"],
+    ) == (4000, 12, 1000, 2000.0, 88.5, 10, 7), row
 
 
 def test_loading_in_the_app_of_strata(client, strata):
     server = strata()
     use(client, server)
     client.call("GET", "/api/status")
-    client.call("POST", "/api/models/load", {"model": "hy4-large", "options": {"context_length": 4096}}, expect=400)  # It is loaded as it is set up there.
+    client.call(
+        "POST", "/api/models/load", {"model": "hy4-large", "options": {"context_length": 4096}}, expect=400
+    )  # It is loaded as it is set up there.
     client.call("POST", "/api/models/load", {"model": "half"}, expect=404)
     done = client.call("POST", "/api/models/load", {"model": "hy4-large", "unload": ["run-qwen4-small"]})
     assert done["id"] == "run-hy4-large"
-    assert [e for e in server.app.state.log if e[0] != "chat"] == [("unload", {"id": "run-qwen4-small"}), ("load", {"model": "hy4-large", "multiple": False})]
+    assert [e for e in server.app.state.log if e[0] != "chat"] == [
+        ("unload", {"id": "run-qwen4-small"}),
+        ("load", {"model": "hy4-large", "multiple": False}),
+    ]
     client.call("POST", "/api/models/load", {"model": "qwen4-small"})
     assert server.app.state.log[-1] == ("load", {"model": "qwen4-small", "multiple": True})
     assert {m["id"] for m in client.call("GET", "/api/status")["models"] if m["loaded"]} == {"hy4-large", "qwen4-small"}
@@ -216,7 +288,9 @@ def test_the_page_names_strata(page, client, strata):  # noqa: F811
     page.get_by_role("button", name="Model:").click()
     page.get_by_role("button", name="Load or unload models").click()
     dialog = page.get_by_role("dialog", name="Models in Strata")
-    dialog.get_by_role("region", name="Other models").get_by_role("listitem").filter(has_text="Hy4 Large").get_by_role("button", name="Load…").click()
+    dialog.get_by_role("region", name="Other models").get_by_role("listitem").filter(has_text="Hy4 Large").get_by_role(
+        "button", name="Load…"
+    ).click()
     form = dialog.get_by_role("form", name="Load Hy4 Large")
     expect(form).to_contain_text("as it is set up in Strata")
     expect(form.get_by_label("Context length")).to_have_count(0)
@@ -228,6 +302,7 @@ def test_the_page_names_strata(page, client, strata):  # noqa: F811
 
 def test_the_settings_say_what_the_server_adds(page, client, strata):  # noqa: F811
     from .test_browser_look import settings as opened
+
     dialog = opened(page, "Model server")
     line = dialog.locator(".server-extras")
     expect(line).to_contain_text("Enhanced features enabled: LM Studio discovered")
@@ -240,7 +315,9 @@ def test_the_settings_say_what_the_server_adds(page, client, strata):  # noqa: F
     at(f"http://127.0.0.1:{strata().port}/v1")
     expect(line).to_contain_text("Enhanced features enabled: Strata discovered", timeout=15000)
     expect(line).to_contain_text("Available: progress and time left while a prompt is read")
-    expect(line).to_contain_text("Not available with Strata: choosing the context length when loading, loading a model when a chat asks for it, requests of other apps")
+    expect(line).to_contain_text(
+        "Not available with Strata: choosing the context length when loading, loading a model when a chat asks for it, requests of other apps"
+    )
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "server-extras.png")
     at(f"http://127.0.0.1:{free_port()}/v1")
@@ -252,8 +329,25 @@ def test_the_monitor_only_has_speeds_of_the_model_in_use(page, client, strata): 
     use(client, strata())
     chat = client.new_chat()
     monitor = client.served.app.state.api.monitor
-    monitor.rows.append({"id": "old", "ended": 1, "what": "Reply", "model": "of-lm-studio", "status": "done", "prompt": 40_897, "reused": 40_595, "output": 9, "speed": 9.0, "read_speed": 228.0,
-                         "seconds": 1, "accepted": None, "drafted": None, "wh": None, "logged": True})
+    monitor.rows.append(
+        {
+            "id": "old",
+            "ended": 1,
+            "what": "Reply",
+            "model": "of-lm-studio",
+            "status": "done",
+            "prompt": 40_897,
+            "reused": 40_595,
+            "output": 9,
+            "speed": 9.0,
+            "read_speed": 228.0,
+            "seconds": 1,
+            "accepted": None,
+            "drafted": None,
+            "wh": None,
+            "logged": True,
+        }
+    )
     client.send(chat, "Hi")
     page.reload()
     tile = page.locator(".monitor [data-tile=read]")

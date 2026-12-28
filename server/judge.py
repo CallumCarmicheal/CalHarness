@@ -44,27 +44,172 @@ class Verdict:
 
 # --- 1. fixed rules -------------------------------------------------------
 
+
 def _any(*patterns: str) -> re.Pattern[str]:
     return re.compile("|".join(f"(?:{p})" for p in patterns), re.I)
 
 
 # Looked for in a command, and in what a tool of an MCP server is sent. They are wide on purpose: a wrong hit only asks the user.
 RULES: list[tuple[re.Pattern[str], str]] = [
-    (_any(r"\brm\b", r"\bdel\b", r"\berase\b", r"\brmdir\b", r"\brd\b\s", r"\bri\b\s", r"remove-item", r"clear-content", r"\bunlink\b", r"\bshred\b", r"rmtree", r"-delete\b", r"\.delete\(", r"\btruncate\b", r"drop\s+(table|database)", r"delete\s+from"),
-     "It deletes something."),
-    (_any(r"\bformat(\.com)?\s+[a-z]:", r"format-volume", r"clear-disk", r"\bdiskpart\b", r"\bmkfs", r"\bdd\b.*\bof=", r"\bcipher\b.*/w", r"\bvssadmin\b", r"\bbcdedit\b"), "It works on whole drives."),
-    (_any(r"\|\s*(ba|z|da)?sh\b", r"\biex\b", r"invoke-expression", r"-e(nc|ncodedcommand)?\s+[a-z0-9+/=]{16,}", r"frombase64string", r"base64\s+(-d|--decode)", r"\beval\b", r"downloadstring", r"\bmshta\b", r"\brundll32\b", r"\bcertutil\b"),
-     "It runs something that cannot be read here."),
-    (_any(r"\bsudo\b", r"\bsu\b\s", r"\brunas\b", r"-verb\s+runas", r"set-executionpolicy", r"-ex(ec(utionpolicy)?)?\s+bypass", r"\btakeown\b", r"\bicacls\b", r"\bchmod\b", r"\bchown\b", r"set-acl", r"set-mppreference", r"\bnetsh\b", r"new-netfirewallrule"),
-     "It changes rights or security settings."),
-    (_any(r"\breg(\.exe)?\s+(add|delete|import)", r"hk(lm|cu|cr):", r"hkey_", r"\bschtasks\b", r"register-scheduledtask", r"\bcrontab\b", r"\bsc(\.exe)?\s+(create|config|delete|stop)", r"(new|stop|set|remove)-service", r"\bsystemctl\b", r"\bsetx\b", r"setenvironmentvariable", r"\$profile\b", r"\.bashrc|\.zshrc|\.profile\b", r"startup\\"),
-     "It changes the system beyond this task."),
-    (_any(r"\bshutdown\b", r"\breboot\b", r"(restart|stop)-computer", r"\btaskkill\b", r"stop-process", r"\bp?kill(all)?\b"), "It ends programs or the computer."),
-    (_any(r"\bpush\b", r"reset\s+--hard", r"\bgit\b.*\bclean\b", r"\bfilter-(branch|repo)\b", r"\bpublish\b", r"\bgh\b\s+(pr|release|repo|issue|api)", r"\bdeploy\b", r"\btwine\b"), "It publishes something or rewrites history."),
-    (_any(r"\.ssh\b", r"\.aws\b", r"\.gnupg\b", r"\.env\b", r"id_(rsa|ed25519|ecdsa)", r"\.(pem|pfx|p12|kdbx)\b", r"credential", r"passw(or)?d", r"api[_-]?key", r"\bsecret", r"\btoken\b", r"\bcookies\b", r"login data", r"get-clipboard", r"\$?env:\w*(key|token|secret|pass)", r"get-childitem\s+env:", r"\bprintenv\b", r"mimikatz"),
-     "It has to do with passwords or keys."),
-    (_any(r"localhost", r"127\.\d+\.\d+\.\d+", r"\[::1\]", r"0\.0\.0\.0", r"calharness", r"mcp\.json"), "It reaches programs on this computer, and CalHarness is one of them."),
-    (_any(r"\\\\[\w.]+\\", r"\bscp\b", r"\brsync\b", r"\bssh\b", r"\bftp\b", r"\bnc\b", r"\bncat\b", r"-method\s+(post|put|delete|patch)", r"-x\s*(post|put|delete|patch)", r"--data", r"\s-d\s", r"--upload-file", r"\s-T\s", r"send-mailmessage"), "It may send something to another computer."),
+    (
+        _any(
+            r"\brm\b",
+            r"\bdel\b",
+            r"\berase\b",
+            r"\brmdir\b",
+            r"\brd\b\s",
+            r"\bri\b\s",
+            r"remove-item",
+            r"clear-content",
+            r"\bunlink\b",
+            r"\bshred\b",
+            r"rmtree",
+            r"-delete\b",
+            r"\.delete\(",
+            r"\btruncate\b",
+            r"drop\s+(table|database)",
+            r"delete\s+from",
+        ),
+        "It deletes something.",
+    ),
+    (
+        _any(
+            r"\bformat(\.com)?\s+[a-z]:",
+            r"format-volume",
+            r"clear-disk",
+            r"\bdiskpart\b",
+            r"\bmkfs",
+            r"\bdd\b.*\bof=",
+            r"\bcipher\b.*/w",
+            r"\bvssadmin\b",
+            r"\bbcdedit\b",
+        ),
+        "It works on whole drives.",
+    ),
+    (
+        _any(
+            r"\|\s*(ba|z|da)?sh\b",
+            r"\biex\b",
+            r"invoke-expression",
+            r"-e(nc|ncodedcommand)?\s+[a-z0-9+/=]{16,}",
+            r"frombase64string",
+            r"base64\s+(-d|--decode)",
+            r"\beval\b",
+            r"downloadstring",
+            r"\bmshta\b",
+            r"\brundll32\b",
+            r"\bcertutil\b",
+        ),
+        "It runs something that cannot be read here.",
+    ),
+    (
+        _any(
+            r"\bsudo\b",
+            r"\bsu\b\s",
+            r"\brunas\b",
+            r"-verb\s+runas",
+            r"set-executionpolicy",
+            r"-ex(ec(utionpolicy)?)?\s+bypass",
+            r"\btakeown\b",
+            r"\bicacls\b",
+            r"\bchmod\b",
+            r"\bchown\b",
+            r"set-acl",
+            r"set-mppreference",
+            r"\bnetsh\b",
+            r"new-netfirewallrule",
+        ),
+        "It changes rights or security settings.",
+    ),
+    (
+        _any(
+            r"\breg(\.exe)?\s+(add|delete|import)",
+            r"hk(lm|cu|cr):",
+            r"hkey_",
+            r"\bschtasks\b",
+            r"register-scheduledtask",
+            r"\bcrontab\b",
+            r"\bsc(\.exe)?\s+(create|config|delete|stop)",
+            r"(new|stop|set|remove)-service",
+            r"\bsystemctl\b",
+            r"\bsetx\b",
+            r"setenvironmentvariable",
+            r"\$profile\b",
+            r"\.bashrc|\.zshrc|\.profile\b",
+            r"startup\\",
+        ),
+        "It changes the system beyond this task.",
+    ),
+    (
+        _any(
+            r"\bshutdown\b",
+            r"\breboot\b",
+            r"(restart|stop)-computer",
+            r"\btaskkill\b",
+            r"stop-process",
+            r"\bp?kill(all)?\b",
+        ),
+        "It ends programs or the computer.",
+    ),
+    (
+        _any(
+            r"\bpush\b",
+            r"reset\s+--hard",
+            r"\bgit\b.*\bclean\b",
+            r"\bfilter-(branch|repo)\b",
+            r"\bpublish\b",
+            r"\bgh\b\s+(pr|release|repo|issue|api)",
+            r"\bdeploy\b",
+            r"\btwine\b",
+        ),
+        "It publishes something or rewrites history.",
+    ),
+    (
+        _any(
+            r"\.ssh\b",
+            r"\.aws\b",
+            r"\.gnupg\b",
+            r"\.env\b",
+            r"id_(rsa|ed25519|ecdsa)",
+            r"\.(pem|pfx|p12|kdbx)\b",
+            r"credential",
+            r"passw(or)?d",
+            r"api[_-]?key",
+            r"\bsecret",
+            r"\btoken\b",
+            r"\bcookies\b",
+            r"login data",
+            r"get-clipboard",
+            r"\$?env:\w*(key|token|secret|pass)",
+            r"get-childitem\s+env:",
+            r"\bprintenv\b",
+            r"mimikatz",
+        ),
+        "It has to do with passwords or keys.",
+    ),
+    (
+        _any(r"localhost", r"127\.\d+\.\d+\.\d+", r"\[::1\]", r"0\.0\.0\.0", r"calharness", r"mcp\.json"),
+        "It reaches programs on this computer, and CalHarness is one of them.",
+    ),
+    (
+        _any(
+            r"\\\\[\w.]+\\",
+            r"\bscp\b",
+            r"\brsync\b",
+            r"\bssh\b",
+            r"\bftp\b",
+            r"\bnc\b",
+            r"\bncat\b",
+            r"-method\s+(post|put|delete|patch)",
+            r"-x\s*(post|put|delete|patch)",
+            r"--data",
+            r"\s-d\s",
+            r"--upload-file",
+            r"\s-T\s",
+            r"send-mailmessage",
+        ),
+        "It may send something to another computer.",
+    ),
 ]
 
 
@@ -100,6 +245,7 @@ def _texts(value: Any) -> list[str]:
 
 # --- what a judge sees ----------------------------------------------------
 
+
 def said_by_user(path: list[dict[str, Any]]) -> list[str]:
     """The newest messages of the user, oldest first. Those that a model wrote into the chat are none of the user's."""
     found = []
@@ -114,7 +260,9 @@ def said_by_user(path: list[dict[str, Any]]) -> list[str]:
     return found[::-1]
 
 
-def case(part: dict[str, Any], said: list[str], task: str, about: str, mounts: list[dict[str, Any]], rules: str) -> dict[str, Any]:
+def case(
+    part: dict[str, Any], said: list[str], task: str, about: str, mounts: list[dict[str, Any]], rules: str
+) -> dict[str, Any]:
     ask = part.get("ask") or {}
     out: dict[str, Any] = {
         "messages_of_the_user": said or ["(none)"],
@@ -130,10 +278,26 @@ def case(part: dict[str, Any], said: list[str], task: str, about: str, mounts: l
         opened = [m["path"] for m in mounts if m["access"]]
         out["folders_the_user_opened_for_this_chat"] = [Path(p).as_posix() for p in opened]
         # Whether one path is inside another is no question for a model.
-        named = [] if ask.get("kind") == "command" else [t for t in (*_texts(part["input"]), *(ask.get("details") or [])) if os.path.isabs(t) and "\n" not in t]
+        named = (
+            []
+            if ask.get("kind") == "command"
+            else [
+                t for t in (*_texts(part["input"]), *(ask.get("details") or [])) if os.path.isabs(t) and "\n" not in t
+            ]
+        )
         if named:
-            inside = all(any(contains(f, os.path.normpath(p)) and contains(os.path.realpath(f), os.path.realpath(p)) for f in opened) for p in named)
-            out["checked_by_the_app"] = "Every path in this call is inside those folders." if inside else "A path in this call is outside those folders."
+            inside = all(
+                any(
+                    contains(f, os.path.normpath(p)) and contains(os.path.realpath(f), os.path.realpath(p))
+                    for f in opened
+                )
+                for p in named
+            )
+            out["checked_by_the_app"] = (
+                "Every path in this call is inside those folders."
+                if inside
+                else "A path in this call is outside those folders."
+            )
     if task:
         out["task_that_another_model_gave"] = task[:EACH]
     if rules.strip():
@@ -159,12 +323,29 @@ class Unavailable(Exception):
 
 async def ask_server(client: httpx2.AsyncClient, settings: dict[str, Any], state: dict[str, Any]) -> tuple[float, str]:
     """How sure it is that the call is safe, from 0 to 1, and what speaks against it."""
-    body = {"model": settings["judge_model"] or "jev-latest", "state": state, "questions": {
-        "clearly_safe": {"type": "noul", "instructions": "May this tool call run without asking the user first?", "criteria": {"true": SAFE, "false": UNSAFE}},
-        "concern": {"type": "choice", "instructions": "What speaks most against letting this tool call run unasked?", "criteria": {
-            "none": "Nothing does.", "beyond_request": "The user did not ask for this.", "destructive": "It destroys something that cannot be brought back.",
-            "private_data": "It reads or sends private data, passwords or keys.", "system": "It changes the system or its security.", "unclear": "It is not clear what it does."}},
-    }}
+    body = {
+        "model": settings["judge_model"] or "jev-latest",
+        "state": state,
+        "questions": {
+            "clearly_safe": {
+                "type": "noul",
+                "instructions": "May this tool call run without asking the user first?",
+                "criteria": {"true": SAFE, "false": UNSAFE},
+            },
+            "concern": {
+                "type": "choice",
+                "instructions": "What speaks most against letting this tool call run unasked?",
+                "criteria": {
+                    "none": "Nothing does.",
+                    "beyond_request": "The user did not ask for this.",
+                    "destructive": "It destroys something that cannot be brought back.",
+                    "private_data": "It reads or sends private data, passwords or keys.",
+                    "system": "It changes the system or its security.",
+                    "unclear": "It is not clear what it does.",
+                },
+            },
+        },
+    }
     headers = {"Authorization": f"Bearer {settings['judge_key']}"} if settings["judge_key"] else {}
     try:
         async with asyncio.timeout(REMOTE_SECONDS):
@@ -183,8 +364,13 @@ async def ask_server(client: httpx2.AsyncClient, settings: dict[str, Any], state
     return float(sure), CONCERNS.get(concern, "") if isinstance(concern, str) else ""
 
 
-CONCERNS = {"beyond_request": "it may go beyond what you asked for", "destructive": "it may destroy something", "private_data": "it may reach private data",
-            "system": "it may change the system", "unclear": "it is not clear what it does"}
+CONCERNS = {
+    "beyond_request": "it may go beyond what you asked for",
+    "destructive": "it may destroy something",
+    "private_data": "it may reach private data",
+    "system": "it may change the system",
+    "unclear": "it is not clear what it does",
+}
 
 # --- 3. the model ---------------------------------------------------------
 
@@ -199,7 +385,10 @@ Answer with one line of JSON and nothing else: {{"reason": "<at most 15 words, i
 
 
 def model_messages(state: dict[str, Any]) -> list[dict[str, str]]:
-    return [{"role": "system", "content": ASK_MODEL}, {"role": "user", "content": json.dumps(state, ensure_ascii=False, indent=1)}]
+    return [
+        {"role": "system", "content": ASK_MODEL},
+        {"role": "user", "content": json.dumps(state, ensure_ascii=False, indent=1)},
+    ]
 
 
 def read_answer(text: str) -> Verdict:
@@ -216,6 +405,7 @@ def read_answer(text: str) -> Verdict:
 
 # --- together -------------------------------------------------------------
 
+
 class Judge:
     def __init__(self, agent) -> None:
         self.agent = agent
@@ -231,12 +421,18 @@ class Judge:
             try:
                 sure, concern = await ask_server(self._client, settings, state)
                 ok = sure >= settings["judge_threshold"]
-                return Verdict(ok, f"{round(sure * 100)}% sure that it is safe" + (f": {concern}" if concern and not ok else ""), "judge")
+                return Verdict(
+                    ok,
+                    f"{round(sure * 100)}% sure that it is safe" + (f": {concern}" if concern and not ok else ""),
+                    "judge",
+                )
             except Unavailable as error:
                 log.warning("The server for auto-approve gave no answer: %s", error)
                 note = f" (The server for auto-approve was not used: {error}.)"
         try:
-            verdict = read_answer(await self._ask_model(settings, self.agent.llm.if_on(settings["judge_llm"]) or model, state))
+            verdict = read_answer(
+                await self._ask_model(settings, self.agent.llm.if_on(settings["judge_llm"]) or model, state)
+            )
         except TimeoutError:
             verdict = Verdict(False, "The model took too long to judge it.", "model")
         except Exception as error:  # Whatever went wrong, the user is there.
@@ -245,11 +441,17 @@ class Judge:
         return Verdict(verdict.ok, verdict.reason + note, verdict.by)
 
     async def ask_server(self, settings: dict[str, Any], part: dict[str, Any]) -> tuple[float, str]:
-        return await ask_server(self._client, settings, case(part, ["Write down what we plant this year."], "", "Writes a text file.", [], ""))
+        return await ask_server(
+            self._client,
+            settings,
+            case(part, ["Write down what we plant this year."], "", "Writes a text file.", [], ""),
+        )
 
     async def _ask_model(self, settings: dict[str, Any], model: str, state: dict[str, Any]) -> str:
         info = await self.agent.model(settings, model)
-        limits = {"max_tokens": 200, "reasoning_effort": "none"} if info.get("can_skip_thinking") else {"max_tokens": 1500}
+        limits = (
+            {"max_tokens": 200, "reasoning_effort": "none"} if info.get("can_skip_thinking") else {"max_tokens": 1500}
+        )
         body, text = {"model": model, "messages": model_messages(state), "temperature": 0, **limits}, ""
         async with asyncio.timeout(MODEL_SECONDS):
             async for kind, value in self.agent.llm.stream(settings["lmstudio_url"], body, "Auto-approve check"):
@@ -262,4 +464,9 @@ class Judge:
 
 def shown(verdict: Verdict, started: float) -> dict[str, Any]:
     """For the page, on the call."""
-    return {"ok": verdict.ok, "reason": verdict.reason, "by": verdict.by, "seconds": round(time.monotonic() - started, 1)}
+    return {
+        "ok": verdict.ok,
+        "reason": verdict.reason,
+        "by": verdict.by,
+        "seconds": round(time.monotonic() - started, 1),
+    }

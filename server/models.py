@@ -41,7 +41,10 @@ class Models:
         self.loading: dict[str, Any] | None = None  # What is loaded right now, and since when.
 
     def routes(self) -> list[Route]:
-        return [Route("/api/models/load", self.load, methods=["POST"]), Route("/api/models/unload", self.unload, methods=["POST"])]
+        return [
+            Route("/api/models/load", self.load, methods=["POST"]),
+            Route("/api/models/unload", self.unload, methods=["POST"]),
+        ]
 
     def _may(self, settings: dict[str, Any]) -> None:
         """It takes memory from everyone."""
@@ -63,7 +66,11 @@ class Models:
         llm = self.agent.llm
         if not llm.can(LOAD):
             raise store.Invalid(f"Models cannot be loaded from here in {llm.name}.")
-        key, chosen, first = body.get("model"), options(body.get("options") or {}, llm.provider.load_options), body.get("unload") or []
+        key, chosen, first = (
+            body.get("model"),
+            options(body.get("options") or {}, llm.provider.load_options),
+            body.get("unload") or [],
+        )
         if key not in known or known[key]["off"]:
             raise store.NotFound("There is no such model")
         there = {i["id"] for m in known.values() for i in m.get("instances") or []}
@@ -78,7 +85,11 @@ class Models:
                     if instance in there:
                         await self.agent.llm.unload(settings["lmstudio_url"], instance)
                 done = await llm.load(settings["lmstudio_url"], key, chosen, beside=bool(there - set(first)))
-                await self.db.run(lambda c: store.set_settings(c, {"load_options": {**store.get_settings(c)["load_options"], key: chosen}}))
+                await self.db.run(
+                    lambda c: store.set_settings(
+                        c, {"load_options": {**store.get_settings(c)["load_options"], key: chosen}}
+                    )
+                )
                 return done
             finally:
                 self.loading = None
@@ -86,13 +97,23 @@ class Models:
         # The model server goes on when the page is closed, and so does this.
         done = await asyncio.shield(asyncio.create_task(work()))
         await self.agent.list_models(settings)
-        return JSONResponse({"id": done.get("instance_id") or key, "seconds": done.get("load_time_seconds"), "config": done.get("load_config") or {}})
+        return JSONResponse(
+            {
+                "id": done.get("instance_id") or key,
+                "seconds": done.get("load_time_seconds"),
+                "config": done.get("load_config") or {},
+            }
+        )
 
     async def unload(self, request: Request) -> Response:
         instance = (await self.body_of(request)).get("id")
         settings = await self.db.run(store.get_settings)
         self._may(settings)
-        if not any(i["id"] == instance for m in await self.agent.list_models(settings, every=True) for i in m.get("instances") or []):
+        if not any(
+            i["id"] == instance
+            for m in await self.agent.list_models(settings, every=True)
+            for i in m.get("instances") or []
+        ):
             raise store.NotFound("This model is not loaded any more")
         self._idle()
         await self.agent.llm.unload(settings["lmstudio_url"], instance)

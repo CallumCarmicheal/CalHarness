@@ -42,7 +42,9 @@ def test_compress_in_the_viewer_and_the_library(page, client):
             offered += 1
             page.screenshot(path=SHOTS / "compress-menu.png")
             item.click()
-            page.wait_for_function("async (u) => (await (await fetch(u)).json()).compressed", arg=f"{other['url']}/file")
+            page.wait_for_function(
+                "async (u) => (await (await fetch(u)).json()).compressed", arg=f"{other['url']}/file"
+            )
         else:
             page.keyboard.press("Escape")
     assert offered == 1
@@ -54,7 +56,9 @@ def test_settings(page, client):
     page.set_viewport_size({"width": 1300, "height": 900})
     page.goto(client.base)
     page.get_by_role("button", name="Settings", exact=True).first.click()
-    switch = page.get_by_role("checkbox", name="Compress made pictures").or_(page.get_by_role("switch", name="Compress made pictures"))
+    switch = page.get_by_role("checkbox", name="Compress made pictures").or_(
+        page.get_by_role("switch", name="Compress made pictures")
+    )
     expect(switch).not_to_be_checked()
     expect(page.get_by_text("2 pictures still are PNGs")).to_be_visible()
     page.get_by_role("button", name="Compress them now").click()

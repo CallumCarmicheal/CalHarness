@@ -23,8 +23,14 @@ def clean(data: Any) -> dict[str, Any] | None:
     steps = data.get("steps") if isinstance(data, dict) else None
     if not isinstance(steps, list) or not 0 < len(steps) <= MOST:
         return None
-    good = [{"id": s["id"], "text": s["text"][:LONGEST], "state": s["state"]} for s in steps
-            if isinstance(s, dict) and type(s.get("id")) is int and isinstance(s.get("text"), str) and s.get("state") in STATES]
+    good = [
+        {"id": s["id"], "text": s["text"][:LONGEST], "state": s["state"]}
+        for s in steps
+        if isinstance(s, dict)
+        and type(s.get("id")) is int
+        and isinstance(s.get("text"), str)
+        and s.get("state") in STATES
+    ]
     return {"steps": good} if len(good) == len(steps) and len({s["id"] for s in good}) == len(good) else None
 
 
@@ -32,7 +38,9 @@ def told(plan: dict[str, Any]) -> str:
     steps = plan["steps"]
     done = sum(s["state"] == "done" for s in steps)
     marks = {"todo": "[ ]", "now": "[now]", "done": "[done]"}
-    return f"The plan, {done} of {len(steps)} done:\n" + "\n".join(f"{s['id']}. {marks[s['state']]} {s['text']}" for s in steps)
+    return f"The plan, {done} of {len(steps)} done:\n" + "\n".join(
+        f"{s['id']}. {marks[s['state']]} {s['text']}" for s in steps
+    )
 
 
 def by_user(given: Any, at: int, after: str) -> dict[str, Any]:
@@ -62,7 +70,14 @@ def kept(given: Any) -> dict[str, Any] | None:
 
 
 def last_call(message: dict[str, Any]) -> dict[str, Any] | None:
-    return next((p for p in reversed(message["parts"]) if p["type"] == "tool" and p.get("server") == ID and clean(p.get("data"))), None)
+    return next(
+        (
+            p
+            for p in reversed(message["parts"])
+            if p["type"] == "tool" and p.get("server") == ID and clean(p.get("data"))
+        ),
+        None,
+    )
 
 
 def standing(path: list[dict[str, Any]]) -> tuple[str, dict[str, Any]] | None:
@@ -84,15 +99,25 @@ def news(path: list[dict[str, Any]]) -> tuple[int, str] | None:
     if any(p.get("plan_at") == at for m in path for p in m["parts"]):
         return None
     if not now[1]["steps"]:
-        return at, "The user has thrown the plan away. Do not go on with it, and do not write it again unless they ask for it."
-    return at, f"The user has changed the plan. It is now as below, so go by this one, and do not put back what they took out.\n\n{told(now[1])}"
+        return (
+            at,
+            "The user has thrown the plan away. Do not go on with it, and do not write it again unless they ask for it.",
+        )
+    return (
+        at,
+        f"The user has changed the plan. It is now as below, so go by this one, and do not put back what they took out.\n\n{told(now[1])}",
+    )
 
 
 def _texts(given: Any, name: str) -> list[str]:
     given = [given] if isinstance(given, str) else given or []
     if not isinstance(given, list):
         raise ToolError(f"{name} must be a list of short texts.")
-    return [text[:LONGEST] for one in given if (text := " ".join(str(one.get("text", "") if isinstance(one, dict) else one).split()))]
+    return [
+        text[:LONGEST]
+        for one in given
+        if (text := " ".join(str(one.get("text", "") if isinstance(one, dict) else one).split()))
+    ]
 
 
 class Plan:
@@ -100,22 +125,59 @@ class Plan:
 
     def tools(self) -> list[Tool]:
         numbers = {"type": "array", "items": {"type": "integer"}}
-        return [Tool(self.id, "set_plan", (
-            "Write down the steps of a longer piece of work before you start it. The user sees them as a list that is ticked off as you go. "
-            "Use it for work with three or more steps, not for a question you can answer right away. It replaces the plan there was. The first step counts as started."
-        ), {"type": "object", "required": ["steps"], "properties": {
-            "steps": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MOST, "description": "Short and in order, such as \"Compare the two versions\""},
-        }}, free=True), Tool(self.id, "update_plan", (
-            "Keep the plan up to date. Tick off a step as soon as it is really done, before you go on with the next one, which then counts as started. "
-            "Add steps you find out about, and remove those that are not needed any more. A step keeps its number."
-        ), {"type": "object", "properties": {
-            "done": {**numbers, "description": "Numbers of the steps that are done"},
-            "start": {"type": "integer", "description": "Number of the step you work on now, if it is not simply the next one"},
-            "add": {"type": "array", "items": {"type": "string"}, "description": "New steps"},
-            "after": {"type": "integer", "description": "Number of the step the new ones come after. Default: at the end."},
-            "remove": {**numbers, "description": "Numbers of the steps to take off the list"},
-            "undo": {**numbers, "description": "Numbers of steps that were ticked off but are not done after all"},
-        }}, free=True)]
+        return [
+            Tool(
+                self.id,
+                "set_plan",
+                (
+                    "Write down the steps of a longer piece of work before you start it. The user sees them as a list that is ticked off as you go. "
+                    "Use it for work with three or more steps, not for a question you can answer right away. It replaces the plan there was. The first step counts as started."
+                ),
+                {
+                    "type": "object",
+                    "required": ["steps"],
+                    "properties": {
+                        "steps": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "minItems": 1,
+                            "maxItems": MOST,
+                            "description": 'Short and in order, such as "Compare the two versions"',
+                        },
+                    },
+                },
+                free=True,
+            ),
+            Tool(
+                self.id,
+                "update_plan",
+                (
+                    "Keep the plan up to date. Tick off a step as soon as it is really done, before you go on with the next one, which then counts as started. "
+                    "Add steps you find out about, and remove those that are not needed any more. A step keeps its number."
+                ),
+                {
+                    "type": "object",
+                    "properties": {
+                        "done": {**numbers, "description": "Numbers of the steps that are done"},
+                        "start": {
+                            "type": "integer",
+                            "description": "Number of the step you work on now, if it is not simply the next one",
+                        },
+                        "add": {"type": "array", "items": {"type": "string"}, "description": "New steps"},
+                        "after": {
+                            "type": "integer",
+                            "description": "Number of the step the new ones come after. Default: at the end.",
+                        },
+                        "remove": {**numbers, "description": "Numbers of the steps to take off the list"},
+                        "undo": {
+                            **numbers,
+                            "description": "Numbers of steps that were ticked off but are not done after all",
+                        },
+                    },
+                },
+                free=True,
+            ),
+        ]
 
     def notes(self) -> str:
         return ""

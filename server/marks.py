@@ -10,7 +10,13 @@ import re
 HEAD = "__LM_STUDIO_INTERNAL_LSEP_SYNTHETIC_REASONING_"
 MARK = re.compile(HEAD + r"(START|END)_[0-9a-f]+__")
 # The beginning of one at the end of what has arrived so far.
-BEGUN = re.compile("(?:" + "|".join(re.escape(HEAD[:n]) for n in range(len(HEAD), 0, -1)) + "|" + HEAD + r"(?:S(?:T(?:A(?:R(?:T)?)?)?)?|E(?:N(?:D)?)?|(?:START|END)_[0-9a-f]{0,80}_?))$")
+BEGUN = re.compile(
+    "(?:"
+    + "|".join(re.escape(HEAD[:n]) for n in range(len(HEAD), 0, -1))
+    + "|"
+    + HEAD
+    + r"(?:S(?:T(?:A(?:R(?:T)?)?)?)?|E(?:N(?:D)?)?|(?:START|END)_[0-9a-f]{0,80}_?))$"
+)
 
 
 class Marks:
@@ -28,14 +34,14 @@ class Marks:
         self.held = ""
         while found := MARK.search(text):
             out += self._emit(text[: found.start()])
-            text = text[found.end():]
+            text = text[found.end() :]
             if found[1] == "END" and kind == "text" and not self.thinking:
                 out.append(("retag", ""))
             else:
                 out.append(("break", ""))
             self.thinking, self.bare = kind == "text" and found[1] == "START", True
         if begun := BEGUN.search(text):
-            text, self.held = text[: begun.start()], text[begun.start():]
+            text, self.held = text[: begun.start()], text[begun.start() :]
         return out + self._emit(text)
 
     def _emit(self, text: str) -> list[tuple[str, str]]:

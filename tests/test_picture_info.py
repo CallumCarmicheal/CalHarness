@@ -29,11 +29,51 @@ def clip(text, up="4"):
 
 GRAPH = {
     "4": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "m.safetensors"}},
-    "10": {"class_type": "LoraLoader", "inputs": {"lora_name": "snow.safetensors", "strength_model": 0.7, "strength_clip": 0.7, "model": ["4", 0], "clip": ["4", 1]}},
-    "6": clip("a fox", "10"), "7": clip("blurry", "10"), "5": {"class_type": "EmptyLatentImage", "inputs": {"width": 512, "height": 768, "batch_size": 1}},
-    "3": {"class_type": "KSampler", "inputs": {"seed": 5, "steps": 20, "cfg": 7, "sampler_name": "euler", "scheduler": "normal", "denoise": 1, "model": ["10", 0], "positive": ["6", 0], "negative": ["7", 0], "latent_image": ["5", 0]}},
-    "11": {"class_type": "KSampler", "inputs": {"seed": 6, "steps": 8, "cfg": 7, "sampler_name": "euler", "scheduler": "normal", "denoise": 0.5, "model": ["10", 0], "positive": ["6", 0], "negative": ["7", 0], "latent_image": ["3", 0]}},
-    "8": {"class_type": "VAEDecode", "inputs": {"samples": ["11", 0], "vae": ["4", 2]}}, "9": {"class_type": "SaveImage", "inputs": {"images": ["8", 0], "filename_prefix": "x"}},
+    "10": {
+        "class_type": "LoraLoader",
+        "inputs": {
+            "lora_name": "snow.safetensors",
+            "strength_model": 0.7,
+            "strength_clip": 0.7,
+            "model": ["4", 0],
+            "clip": ["4", 1],
+        },
+    },
+    "6": clip("a fox", "10"),
+    "7": clip("blurry", "10"),
+    "5": {"class_type": "EmptyLatentImage", "inputs": {"width": 512, "height": 768, "batch_size": 1}},
+    "3": {
+        "class_type": "KSampler",
+        "inputs": {
+            "seed": 5,
+            "steps": 20,
+            "cfg": 7,
+            "sampler_name": "euler",
+            "scheduler": "normal",
+            "denoise": 1,
+            "model": ["10", 0],
+            "positive": ["6", 0],
+            "negative": ["7", 0],
+            "latent_image": ["5", 0],
+        },
+    },
+    "11": {
+        "class_type": "KSampler",
+        "inputs": {
+            "seed": 6,
+            "steps": 8,
+            "cfg": 7,
+            "sampler_name": "euler",
+            "scheduler": "normal",
+            "denoise": 0.5,
+            "model": ["10", 0],
+            "positive": ["6", 0],
+            "negative": ["7", 0],
+            "latent_image": ["3", 0],
+        },
+    },
+    "8": {"class_type": "VAEDecode", "inputs": {"samples": ["11", 0], "vae": ["4", 2]}},
+    "9": {"class_type": "SaveImage", "inputs": {"images": ["8", 0], "filename_prefix": "x"}},
 }
 
 
@@ -41,7 +81,7 @@ def png(path, size=(64, 48), mode="RGB", **text):
     info = PngImagePlugin.PngInfo()
     for key, value in text.items():
         info.add_text(key, value)
-    Image.new(mode, size, (9, 80, 120, 255)[:len(mode)]).save(path, "PNG", pnginfo=info)
+    Image.new(mode, size, (9, 80, 120, 255)[: len(mode)]).save(path, "PNG", pnginfo=info)
     return path
 
 
@@ -55,19 +95,36 @@ def hide(path, sign: str, text: str, size=(97, 83)):
     for x in range(size[0]):
         for y in range(size[1]):
             colours = list(pixels[x, y])
-            for c in ([3] if alpha else [0, 1, 2]):
+            for c in [3] if alpha else [0, 1, 2]:
                 if at < len(bits):
                     colours[c] = colours[c] & ~1 | int(bits[at])
                     at += 1
             pixels[x, y] = tuple(colours)
     assert at == len(bits)
-    image.save(path, "PNG" if str(path).endswith("png") else "WEBP", **({} if str(path).endswith("png") else {"lossless": True, "exact": True}))
+    image.save(
+        path,
+        "PNG" if str(path).endswith("png") else "WEBP",
+        **({} if str(path).endswith("png") else {"lossless": True, "exact": True}),
+    )
     return path
 
 
 def right(found):
-    assert found["program"] == "Forge Neo" and found["prompt"] == "a fox in the snow, <lora:winter:0.8>\nsecond line" and found["negative"] == "blurry, text"
-    assert {"Steps": "28", "Sampler": "DPM++ 2M", "CFG scale": "6.5", "Seed": "123456", "Size": "832x1216", "Model": "snowModel_v1", "ADetailer model": "face_yolov8n.pt", "LoRAs": "winter (0.8)"}.items() <= found["settings"].items()
+    assert (
+        found["program"] == "Forge Neo"
+        and found["prompt"] == "a fox in the snow, <lora:winter:0.8>\nsecond line"
+        and found["negative"] == "blurry, text"
+    )
+    assert {
+        "Steps": "28",
+        "Sampler": "DPM++ 2M",
+        "CFG scale": "6.5",
+        "Seed": "123456",
+        "Size": "832x1216",
+        "Model": "snowModel_v1",
+        "ADetailer model": "face_yolov8n.pt",
+        "LoRAs": "winter (0.8)",
+    }.items() <= found["settings"].items()
     assert found["raw"] == TEXT
 
 
@@ -88,21 +145,42 @@ def test_hidden_text(tmp_path, sign):
 
 
 def test_novelai(tmp_path):
-    comment = json.dumps({"prompt": "1girl, fox", "steps": 28, "scale": 5, "seed": 42, "sampler": "k_euler", "uc": "lowres"})
+    comment = json.dumps(
+        {"prompt": "1girl, fox", "steps": 28, "scale": 5, "seed": 42, "sampler": "k_euler", "uc": "lowres"}
+    )
     given = {"Software": "NovelAI", "Description": "1girl, fox", "Comment": comment, "Source": "NovelAI Diffusion V4"}
     for path in (png(tmp_path / "a.png", **given), hide(tmp_path / "b.png", "stealth_pngcomp", json.dumps(given))):
         found = picture_info.read(path)
-        assert (found["program"], found["prompt"], found["negative"], found["settings"]["Seed"], found["settings"]["Steps"]) == ("NovelAI", "1girl, fox", "lowres", "42", "28")
+        assert (
+            found["program"],
+            found["prompt"],
+            found["negative"],
+            found["settings"]["Seed"],
+            found["settings"]["Steps"],
+        ) == ("NovelAI", "1girl, fox", "lowres", "42", "28")
 
 
 def test_comfyui(tmp_path):
     found = picture_info.read(png(tmp_path / "a.png", prompt=json.dumps(GRAPH), workflow="{}"))
-    assert found["program"] == "ComfyUI" and found["graph"] and found["prompt"] == "a fox" and found["negative"] == "blurry"
-    assert found["settings"]["Model"] == "m.safetensors" and found["settings"]["Steps"] in ("20 / 8", "8 / 20") and found["settings"]["LoRAs"] == "snow.safetensors (0.7)"
+    assert (
+        found["program"] == "ComfyUI"
+        and found["graph"]
+        and found["prompt"] == "a fox"
+        and found["negative"] == "blurry"
+    )
+    assert (
+        found["settings"]["Model"] == "m.safetensors"
+        and found["settings"]["Steps"] in ("20 / 8", "8 / 20")
+        and found["settings"]["LoRAs"] == "snow.safetensors (0.7)"
+    )
     assert "worked out from its graph" in picture_info.words(found)
     # Only what the window looked like, nodes nobody knows, and broken ones.
     assert picture_info.read(png(tmp_path / "b.png", workflow=json.dumps({"nodes": []}))) is None
-    odd = {**GRAPH, "6": {"class_type": "MysteryText", "inputs": {"thing": ["99", 0]}}, "10": {"class_type": "Mystery", "inputs": {"a": ["10", 0]}}}
+    odd = {
+        **GRAPH,
+        "6": {"class_type": "MysteryText", "inputs": {"thing": ["99", 0]}},
+        "10": {"class_type": "Mystery", "inputs": {"a": ["10", 0]}},
+    }
     picture_info.read(png(tmp_path / "c.png", prompt=json.dumps(odd)))
     assert picture_info.read(png(tmp_path / "d.png", prompt="{broken")) is None
 
@@ -127,14 +205,19 @@ def test_nothing_damaged_and_far_too_much(tmp_path):
 
 
 def attach(client, path, name=""):
-    return client.call("POST", "/api/attachments", {"name": name or path.name, "data": base64.b64encode(path.read_bytes()).decode()})
+    return client.call(
+        "POST", "/api/attachments", {"name": name or path.name, "data": base64.b64encode(path.read_bytes()).decode()}
+    )
 
 
 def items(client, *names):
     """The Library, once these pictures were looked through."""
     deadline = time.time() + 15
     while True:
-        there = {i["path"].split("/")[-1]: client.call("GET", f"/api/library/{i['id']}") for i in client.call("GET", "/api/library")["items"]}
+        there = {
+            i["path"].split("/")[-1]: client.call("GET", f"/api/library/{i['id']}")
+            for i in client.call("GET", "/api/library")["items"]
+        }
         if all((there.get(n) or {}).get("made") for n in names):
             return there
         assert time.time() < deadline, there
@@ -152,10 +235,24 @@ def test_pictures_that_come_into_the_library(looks, tmp_path):
     client = looks
     time.sleep(0.3)
     chat = client.new_chat()
-    client.send(chat, "hello", attachments=[attach(client, png(tmp_path / "fox.png", parameters=TEXT)), attach(client, png(tmp_path / "none.png", Title="x")), attach(client, png(tmp_path / "graph.png", prompt=json.dumps(GRAPH)))])
+    client.send(
+        chat,
+        "hello",
+        attachments=[
+            attach(client, png(tmp_path / "fox.png", parameters=TEXT)),
+            attach(client, png(tmp_path / "none.png", Title="x")),
+            attach(client, png(tmp_path / "graph.png", prompt=json.dumps(GRAPH))),
+        ],
+    )
     there = items(client, "fox.png", "graph.png")
     made = there["fox.png"]["made"]
-    assert made["read"] and made["title"] == "Forge Neo" and made["prompt"].startswith("a fox in the snow") and made["data"]["Negative prompt"] == "blurry, text" and made["data"]["Seed"] == "123456"
+    assert (
+        made["read"]
+        and made["title"] == "Forge Neo"
+        and made["prompt"].startswith("a fox in the snow")
+        and made["data"]["Negative prompt"] == "blurry, text"
+        and made["data"]["Seed"] == "123456"
+    )
     assert there["graph.png"]["made"]["graph"] and there["none.png"]["made"] is None
     # A word of the prompt finds it.
     assert [f["id"] for f in client.call("GET", "/api/library/search?q=winter")["found"]] == [there["fox.png"]["id"]]
@@ -171,7 +268,9 @@ def test_the_tool(looks, requests, tmp_path):
     png(tmp_path / "secret.png", parameters="hidden thing\nSteps: 1, Sampler: x, CFG scale: 1, Seed: 1, Size: 8x8")
     client.call("PATCH", "/api/settings", {"image_folders": [str(folder)]})
     chat = client.new_chat()
-    client.send(chat, "hello", attachments=[attach(client, png(tmp_path / "graph.png", (30, 20), prompt=json.dumps(GRAPH)))])
+    client.send(
+        chat, "hello", attachments=[attach(client, png(tmp_path / "graph.png", (30, 20), prompt=json.dumps(GRAPH)))]
+    )
 
     def use(**args):
         message = client.send(chat, call("images__view_image_with_prompt", **args))
@@ -179,13 +278,21 @@ def test_the_tool(looks, requests, tmp_path):
         return part["result"], len(part.get("images") or [])
 
     text, pictures = use(paths=[str(folder / "fox.png"), "#img:1"])
-    assert "a fox in the snow, <lora:winter:0.8>\nsecond line" in text and "Negative prompt:\nblurry, text" in text and "Seed: 123456" in text and pictures == 2
+    assert (
+        "a fox in the snow, <lora:winter:0.8>\nsecond line" in text
+        and "Negative prompt:\nblurry, text" in text
+        and "Seed: 123456" in text
+        and pictures == 2
+    )
     assert "#img:1" in text and "m.safetensors" in text and "graph of nodes" in text
     text, pictures = use(paths=["#img:1"], picture=False)
     assert "a fox" in text and pictures == 0
     id = items(client, "graph.png")["graph.png"]["id"]
     assert "a fox" in use(paths=[f"#lib:{id}"])[0]
-    assert "no picture with this id" in use(paths=["#img:9"])[0] and "no picture with this id" in use(paths=["#lib:0a1b2c3d4e5f"])[0]
+    assert (
+        "no picture with this id" in use(paths=["#img:9"])[0]
+        and "no picture with this id" in use(paths=["#lib:0a1b2c3d4e5f"])[0]
+    )
     # Outside the folders it is asked, as with view_images.
     part = asked(client, chat, call("images__view_image_with_prompt", paths=[str(tmp_path / "secret.png")]))
     assert "hidden thing" not in json.dumps(part) and "not in a folder you allowed" in json.dumps(part)

@@ -1,4 +1,4 @@
-""""All workspaces": a folder of the Library that is there in every workspace of a user."""
+""" "All workspaces": a folder of the Library that is there in every workspace of a user."""
 
 from __future__ import annotations
 
@@ -38,7 +38,9 @@ def test_it_is_one_place_for_all_of_them(client):
     assert lib(client, "GET", "", a)["folders"] == ["All workspaces"]
     note = text(client, a, "style.md", "British English", "all workspaces/guides")
     text(client, a, "own.md")
-    assert paths(client, a) == ["All workspaces/guides/style.md", "own.md"] and paths(client, b) == ["All workspaces/guides/style.md"]
+    assert paths(client, a) == ["All workspaces/guides/style.md", "own.md"] and paths(client, b) == [
+        "All workspaces/guides/style.md"
+    ]
     lib(client, "PATCH", f"/{note['id']}", b, {"text": "American English"})
     assert client.call("GET", f"/api/library/{note['id']}")["text"] == "American English"
 
@@ -51,11 +53,15 @@ def test_it_is_one_place_for_all_of_them(client):
     lib(client, "PUT", "/knowledge", b, {"path": "mine", "about": "My things"})
     ids = {n["path"]: n["id"] for n in lib(client, "GET", "/names", b)["items"]}
     lib(client, "PATCH", "/folders", b, {"path": "mine", "to": "All workspaces/mine"})
-    assert lib(client, "GET", "", a)["knowledge"] == [{"path": "All workspaces/mine", "about": "My things", "listed": False}]
+    assert lib(client, "GET", "", a)["knowledge"] == [
+        {"path": "All workspaces/mine", "about": "My things", "listed": False}
+    ]
     assert {n["path"]: n["id"] for n in lib(client, "GET", "/names", a)["items"]}["All workspaces/mine"] == ids["mine"]
     text(client, a, "own.md", "taken", "mine")
     lib(client, "POST", "/move", a, {"folder": "All workspaces/mine", "to": a})
-    assert sorted(paths(client, a))[1:] == ["mine/own (2).md", "mine/own.md"] and [k["path"] for k in lib(client, "GET", "", a)["knowledge"]] == ["mine"]
+    assert sorted(paths(client, a))[1:] == ["mine/own (2).md", "mine/own.md"] and [
+        k["path"] for k in lib(client, "GET", "", a)["knowledge"]
+    ] == ["mine"]
     assert paths(client, b) == ["All workspaces/guides/style.md"]
 
     client.call("DELETE", f"/api/workspaces/{b}")
@@ -65,7 +71,12 @@ def test_it_is_one_place_for_all_of_them(client):
 def test_the_folder_itself_stays(client):
     a, _ = two(client)
     text(client, a, "x.md", folder="things")
-    for method, body in (("DELETE", {"path": "All workspaces"}), ("PATCH", {"path": "All workspaces", "to": "Other"}), ("PATCH", {"path": "things", "to": "all workspaces"}), ("POST", {"path": "All workspaces"})):
+    for method, body in (
+        ("DELETE", {"path": "All workspaces"}),
+        ("PATCH", {"path": "All workspaces", "to": "Other"}),
+        ("PATCH", {"path": "things", "to": "all workspaces"}),
+        ("POST", {"path": "All workspaces"}),
+    ):
         lib(client, method, "/folders", a, body, 400)
     lib(client, "POST", "", a, {"name": "All workspaces", "text": "x"}, 400)
     client.call("PATCH", f"/api/workspaces/{a}", {"shared_library": False})
@@ -116,10 +127,19 @@ def test_the_model_asks_before_it_writes_there(client):
     client.call("POST", f"/api/chats/{chat}/approve", {"call_id": asked["call_id"], "decision": "deny"})
     client.wait(chat)
     client.call("PATCH", "/api/settings", {"library_shared": "never"})
-    part = tool_parts(client.message(chat, client.send(chat, tool("edit_item", item="All workspaces/guide.md", find="40", replace="50"))))[0]
+    part = tool_parts(
+        client.message(
+            chat, client.send(chat, tool("edit_item", item="All workspaces/guide.md", find="40", replace="50"))
+        )
+    )[0]
     assert part["status"] == "error" and "does not let you" in part["result"]
     client.call("PATCH", "/api/settings", {"library_shared": "allow"})
-    assert tool_parts(client.message(chat, client.send(chat, tool("write_item", path="All workspaces/new.md", text="hi"))))[0]["status"] == "done"
+    assert (
+        tool_parts(
+            client.message(chat, client.send(chat, tool("write_item", path="All workspaces/new.md", text="hi")))
+        )[0]["status"]
+        == "done"
+    )
     assert "All workspaces/new.md" in paths(client, b)
 
 
@@ -141,7 +161,11 @@ def test_a_workspace_with_a_password(client):
     client.wait(chat)
     client.call("POST", f"/api/workspaces/{b}/lock")
     assert client.http.get(f"/api/library?workspace={b}").status_code >= 400
-    shown = client.http.get(f"/api/library?workspace={a}").text + client.http.get(f"/api/library/{item['id']}").text + client.http.get("/api/tasks").text
+    shown = (
+        client.http.get(f"/api/library?workspace={a}").text
+        + client.http.get(f"/api/library/{item['id']}").text
+        + client.http.get("/api/tasks").text
+    )
     assert "plan.txt" in shown and "Zebra" not in shown and chat not in shown
 
 
@@ -174,7 +198,12 @@ def test_copying(client):
     assert lib(client, "POST", "/copy", a, {"folder": "guides", "to": "All workspaces/guides"}) == {"copied": 1}
     there = lib(client, "GET", "", b)
     [copy] = there["items"]
-    assert copy["path"] == "All workspaces/guides/deep/a.md" and copy["id"] != note["id"] and copy["about"] == "On lamps" and copy["versions"] == 1
+    assert (
+        copy["path"] == "All workspaces/guides/deep/a.md"
+        and copy["id"] != note["id"]
+        and copy["about"] == "On lamps"
+        and copy["versions"] == 1
+    )
     assert there["knowledge"] == [{"path": "All workspaces/guides", "about": "Lamps", "listed": True}]
     assert len(lib(client, "GET", "", a)["knowledge"]) == 2
     # Each is on its own from now on.
@@ -184,7 +213,12 @@ def test_copying(client):
     lib(client, "POST", "/copy", a, {"folder": "guides", "to": "All workspaces/guides"})
     lib(client, "POST", "/copy", a, {"folder": "guides", "to": "All workspaces/guides", "clash": "merge"})
     lib(client, "POST", "/copy", b, {"id": copy["id"], "to": "a.md"})
-    assert sorted(paths(client, b)) == ["All workspaces/guides (2)/deep/a.md", "All workspaces/guides/deep/a (2).md", "All workspaces/guides/deep/a.md", "a.md"]
+    assert sorted(paths(client, b)) == [
+        "All workspaces/guides (2)/deep/a.md",
+        "All workspaces/guides/deep/a (2).md",
+        "All workspaces/guides/deep/a.md",
+        "a.md",
+    ]
     lib(client, "POST", "/copy", a, {"folder": "guides", "to": "guides/more"}, 400)
     lib(client, "POST", "/copy", a, {"folder": "guides", "to": "All workspaces"}, 400)
     lib(client, "POST", "/copy", b, {"id": note["id"], "to": "stolen.md"}, 404)
@@ -229,14 +263,19 @@ def test_a_knowledge_base_that_one_workspace_does_not_use(client, requests):
     def told(workspace: str) -> bool:
         chat = client.call("POST", "/api/chats", {"model": "fake-good", "workspace_id": workspace})["id"]
         client.send(chat, "hello")
-        return "About zebra lamps" in json.dumps(next(r for r in reversed(requests) if "hello" in json.dumps(r["messages"][-1])))
+        return "About zebra lamps" in json.dumps(
+            next(r for r in reversed(requests) if "hello" in json.dumps(r["messages"][-1]))
+        )
 
     assert told(a) and told(b)
     client.call("PATCH", f"/api/workspaces/{b}", {"knowledge_off": ["all workspaces/lamps", "own"]})
     assert told(a) and not told(b)
     lib(client, "PATCH", "/folders", a, {"path": "All workspaces/lamps", "to": "All workspaces/lights"})
     assert not told(b)
-    assert {w["id"]: w["knowledge_off"] for w in client.call("GET", "/api/workspaces")["workspaces"]} == {a: [], b: ["All workspaces/lights"]}
+    assert {w["id"]: w["knowledge_off"] for w in client.call("GET", "/api/workspaces")["workspaces"]} == {
+        a: [],
+        b: ["All workspaces/lights"],
+    }
     # Out of there it is an ordinary one again.
     lib(client, "POST", "/move", a, {"folder": "All workspaces/lights", "to": b})
     assert told(b) and not told(a)
@@ -270,7 +309,11 @@ def test_clashes_and_copies_in_the_page(page, client):  # noqa: F811
     page.get_by_role("menuitem", name="Move to All workspaces").click()
     ask.get_by_role("button", name="Merge").click()
     expect(more).to_have_count(0)
-    assert sorted(paths(client, b)) == ["All workspaces/guides (2)/a.md", "All workspaces/guides/a.md", "All workspaces/guides/b.md"]
+    assert sorted(paths(client, b)) == [
+        "All workspaces/guides (2)/a.md",
+        "All workspaces/guides/a.md",
+        "All workspaces/guides/b.md",
+    ]
     page.locator(".library-list > li").first.get_by_role("button").first.click()
     page.locator(".library-list > li", has_text="Knowledge Base").first.get_by_role("button").first.click()
     page.get_by_role("switch", name="Use it in Home").click()
@@ -286,13 +329,18 @@ def test_the_settings_of_a_workspace_and_removing_it(page, client):  # noqa: F81
     lib(client, "PUT", "/knowledge", b, {"path": "All workspaces/guides", "about": "x"})
     page.reload()
     page.locator(".workspace-button").click()
-    page.get_by_role("menuitemradio", name="Work").or_(page.get_by_role("menuitem", name="Work", exact=True)).first.click()
+    page.get_by_role("menuitemradio", name="Work").or_(
+        page.get_by_role("menuitem", name="Work", exact=True)
+    ).first.click()
     page.locator(".workspace-button").click()
     page.get_by_role("menuitem", name="Mounts and settings").click()
     box = page.get_by_role("dialog", name="Workspace")
     box.get_by_role("switch", name="guides").click()
     expect(box.get_by_role("switch", name="guides")).not_to_be_checked()
-    assert {w["id"]: w["knowledge_off"] for w in client.call("GET", "/api/workspaces")["workspaces"]} == {a: [], b: ["All workspaces/guides"]}
+    assert {w["id"]: w["knowledge_off"] for w in client.call("GET", "/api/workspaces")["workspaces"]} == {
+        a: [],
+        b: ["All workspaces/guides"],
+    }
     box.get_by_role("switch", name="guides").scroll_into_view_if_needed()
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "shared-settings.png")

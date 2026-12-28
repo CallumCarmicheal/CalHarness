@@ -10,7 +10,9 @@ from .test_workfiles import project  # noqa: F401
 def test_auto_approve(page, client, project):  # noqa: F811
     page.set_viewport_size({"width": 1500, "height": 950})
     client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
-    client.call("PUT", "/api/permissions", {"server": "files", "tool": "run", "policy": "ask"})  # The flag of the mount would be a yes.
+    client.call(
+        "PUT", "/api/permissions", {"server": "files", "tool": "run", "policy": "ask"}
+    )  # The flag of the mount would be a yes.
     page.goto(client.base)
     page.get_by_role("button", name="Tool calls: Ask me").click()
     page.get_by_role("menuitemradio", name="Auto-approve what is safe").click()

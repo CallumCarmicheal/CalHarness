@@ -30,9 +30,11 @@ def test_first_other_user(page, client):
     if not settings.count():
         page.get_by_role("button", name="Settings", exact=True).first.click()
     page.get_by_role("button", name="Your account", exact=True).click()
+
     def fill(box, name, email):
         for at, value in enumerate((name, email, PASSWORD, PASSWORD)):
             box.locator("input:not([type=radio]):not([type=checkbox])").nth(at).fill(value)
+
     page.get_by_role("button", name="Open the admin center").click()
     page.get_by_role("button", name="Add a user").click()
     box = page.get_by_role("dialog", name="Add a user")
@@ -99,10 +101,17 @@ def test_the_welcome(page, fake, tmp_path):
         page.screenshot(path=SHOTS / "welcome-you.png")
         page.get_by_role("button", name="Create my account").click()
         expect(page.get_by_role("alert")).to_have_text("Tell us your name.")
-        for label, value in (("Full name", "Sam Doe"), ("Email", "sam@example.com"), ("Password", PASSWORD), ("Password once more", PASSWORD)):
+        for label, value in (
+            ("Full name", "Sam Doe"),
+            ("Email", "sam@example.com"),
+            ("Password", PASSWORD),
+            ("Password once more", PASSWORD),
+        ):
             page.get_by_label(label, exact=label == "Password once more").first.fill(value)
         page.get_by_role("button", name="Create my account").click()
-        expect(page.get_by_role("status")).to_contain_text(re.compile("reachable|Connected"), timeout=15000)  # It has looked at the usual address, so nothing changes the field any more.
+        expect(page.get_by_role("status")).to_contain_text(
+            re.compile("reachable|Connected"), timeout=15000
+        )  # It has looked at the usual address, so nothing changes the field any more.
         page.get_by_label(re.compile("^Address")).fill(f"http://127.0.0.1:{fake.port}/v1")
         page.get_by_role("button", name="Check again").click()
         expect(page.get_by_role("status")).to_contain_text("Connected to LM Studio.")
@@ -385,13 +394,20 @@ def test_the_password_of_the_last_workspace(page, client):
     """Asked for when CalHarness opens, with a way out, and again when its time is over."""
     client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
     before = {w["id"] for w in client.call("GET", "/api/workspaces")["workspaces"]}
-    work = next(w["id"] for w in client.call("POST", "/api/workspaces", {"name": "Secure"}, expect=201)["workspaces"] if w["id"] not in before)
+    work = next(
+        w["id"]
+        for w in client.call("POST", "/api/workspaces", {"name": "Secure"}, expect=201)["workspaces"]
+        if w["id"] not in before
+    )
     chat = client.new_chat(workspace_id=work)
     client.send(chat, "a secret")
     client.call("PUT", f"/api/workspaces/{work}/password", {"password": "pw"})
     page.goto(client.base)
     page.reload()
-    side, asked = page.get_by_role("navigation", name="Chats"), page.get_by_role("heading", name="Secure has a password")
+    side, asked = (
+        page.get_by_role("navigation", name="Chats"),
+        page.get_by_role("heading", name="Secure has a password"),
+    )
     page.locator(".workspace-button").click()
     menu = page.get_by_role("menu", name="Workspaces")
     expect(menu.get_by_role("img", name="Locked with a password")).to_have_count(1)
@@ -451,7 +467,10 @@ def test_a_workspace_locks_by_itself(page, client, monkeypatch):
     page.set_viewport_size({"width": 1500, "height": 1000})
     page.goto(f"{client.base}/#/chat/{chat}")
     page.reload()
-    me = lambda path, method="GET", body=None: page.evaluate("([p, m, b]) => fetch('/api' + p, { method: m, headers: b ? { 'Content-Type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }).then(r => r.json())", [path, method, body])  # noqa: E731
+    me = lambda path, method="GET", body=None: page.evaluate(
+        "([p, m, b]) => fetch('/api' + p, { method: m, headers: b ? { 'Content-Type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }).then(r => r.json())",
+        [path, method, body],
+    )  # noqa: E731
     work = me("/workspaces")["workspaces"][0]["id"]
     me("/workspaces", "POST", {"name": "Other"})
     me(f"/workspaces/{work}/password", "PUT", {"password": "pw"})
@@ -462,7 +481,9 @@ def test_a_workspace_locks_by_itself(page, client, monkeypatch):
     page.get_by_role("switch", name="Lock when CalHarness is closed").check()
     page.get_by_role("switch", name="Lock when you leave it").check()
     expect(page.get_by_role("switch", name="Lock when CalHarness is closed")).to_have_count(0)  # Closing is leaving.
-    page.route("**/autolock", lambda route: (page.wait_for_timeout(400), route.continue_()))  # Saved only after the next thing was typed.
+    page.route(
+        "**/autolock", lambda route: (page.wait_for_timeout(400), route.continue_())
+    )  # Saved only after the next thing was typed.
     page.get_by_role("switch", name="Lock when you are away").check()
     minutes = page.get_by_label("Minutes away")
     minutes.fill("3")
@@ -482,7 +503,10 @@ def test_a_workspace_locks_by_itself(page, client, monkeypatch):
     page.get_by_role("button", name="Close", exact=True).first.click()
 
     # Loading it anew is not leaving. What is typed is kept, and not in the browser.
-    box, stored = page.locator("#composer"), lambda: page.evaluate("JSON.stringify(sessionStorage) + JSON.stringify(localStorage)")
+    box, stored = (
+        page.locator("#composer"),
+        lambda: page.evaluate("JSON.stringify(sessionStorage) + JSON.stringify(localStorage)"),
+    )
     box.fill("half a sentence")
     page.wait_for_timeout(1200)
     assert "half a" not in stored()

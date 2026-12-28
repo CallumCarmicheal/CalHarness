@@ -26,7 +26,9 @@ class ConfigError(Exception):
 
 def lm_studio_file() -> Path | None:
     home = Path.home()
-    return next((p for p in (home / ".lmstudio" / "mcp.json", home / ".cache" / "lm-studio" / "mcp.json") if p.is_file()), None)
+    return next(
+        (p for p in (home / ".lmstudio" / "mcp.json", home / ".cache" / "lm-studio" / "mcp.json") if p.is_file()), None
+    )
 
 
 def parse(text: str) -> Servers:
@@ -54,7 +56,9 @@ def check(name: str, config: Any) -> None:
         raise ConfigError(f"{name}: the url must start with http:// or https://")
     if command and not isinstance(command, str):
         raise ConfigError(f"{name}: command must be text")
-    if not isinstance(config.get("args", []), list) or not all(isinstance(a, (str, int, float)) for a in config.get("args", [])):
+    if not isinstance(config.get("args", []), list) or not all(
+        isinstance(a, (str, int, float)) for a in config.get("args", [])
+    ):
         raise ConfigError(f"{name}: args must be a list of text")
     for key in ("env", "headers"):
         values = config.get(key, {})
@@ -74,6 +78,7 @@ def write(path: Path, servers: Servers) -> None:
 
 
 # --- secrets --------------------------------------------------------------
+
 
 def _split(text: str) -> tuple[str, list[str]]:
     """The text with its secrets masked, and those secrets."""
@@ -122,7 +127,9 @@ def unmask(new: dict[str, Any], old: dict[str, Any]) -> dict[str, Any]:
             before = old.get(key, {})
             out[key] = {k: before.get(k, v) if v == MASK else v for k, v in new[key].items()}
     if isinstance(new.get("args"), list) and "args" in old:
-        waiting = [(text, original) for (text, secrets), original in zip(_masked_args(old["args"]), old["args"]) if secrets]
+        waiting = [
+            (text, original) for (text, secrets), original in zip(_masked_args(old["args"]), old["args"]) if secrets
+        ]
         out["args"] = []
         for arg in new["args"]:
             at = next((i for i, (text, _) in enumerate(waiting) if text == arg), None)

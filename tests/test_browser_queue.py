@@ -37,7 +37,9 @@ def test_queue(page, client):
     # Editing one, with a file added.
     bar.get_by_role("button", name="Edit: first").click()
     bar.get_by_label("Queued message", exact=True).fill("first question, better")
-    bar.get_by_label("Files for this queued message").set_input_files({"name": "note.txt", "mimeType": "text/plain", "buffer": b"some notes"})
+    bar.get_by_label("Files for this queued message").set_input_files(
+        {"name": "note.txt", "mimeType": "text/plain", "buffer": b"some notes"}
+    )
     expect(bar.locator(".file-name")).to_contain_text("note.txt")
     bar.get_by_role("button", name="Save").click()
     expect(items.nth(0)).to_contain_text("note.txt")

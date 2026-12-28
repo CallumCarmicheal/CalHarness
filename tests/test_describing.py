@@ -48,7 +48,10 @@ def ours(requests):
 
 
 def test_the_answer_is_read():
-    assert describing.read("**Summary:** A log.\n\n**Tags:** Lamp, sea;  lamp, \"Red light\".") == ("A log.", "lamp, sea, red light")
+    assert describing.read('**Summary:** A log.\n\n**Tags:** Lamp, sea;  lamp, "Red light".') == (
+        "A log.",
+        "lamp, sea, red light",
+    )
     assert describing.read("Only this.") == ("Only this.", "")
     assert len(describing.read("word " * 400)[0]) <= describing.SUMMARY + 1
 
@@ -63,7 +66,12 @@ def test_a_long_text_comes_in_pieces():
 def test_files_get_a_summary_when_all_is_quiet(quick, requests):
     log, short = add(quick, "log.md", LOG), add(quick, "short.md", "Hello.")
     done = until(lambda: (i := item(quick, log["id"]))["summary"] and i)
-    assert done["summary"].startswith("A keeper's log") and done["tags"] == "lamp, harbour, log" and done["summary_of"] == done["version"] and done["about"] == ""
+    assert (
+        done["summary"].startswith("A keeper's log")
+        and done["tags"] == "lamp, harbour, log"
+        and done["summary_of"] == done["version"]
+        and done["about"] == ""
+    )
     state = quick.call("GET", "/api/library/describing")
     assert state["left"] == 0 and item(quick, short["id"])["summary"] == ""
     assert [h["id"] for h in quick.call("GET", "/api/library/search?q=harbour")["found"]] == [log["id"]]
@@ -136,17 +144,23 @@ def test_a_knowledge_base_gets_its_text(client, requests):
     add(client, "log.md", LOG, "sea")
     add(client, "plan.md", "Build it.", "sea/deep")
     client.call("PUT", "/api/library/knowledge", {"path": "sea", "on": True})
-    assert client.call("POST", "/api/library/knowledge/suggest", {"path": "sea"})["about"] == "The harbour and its lamp: logs and notes. Knows only names."
+    assert (
+        client.call("POST", "/api/library/knowledge/suggest", {"path": "sea"})["about"]
+        == "The harbour and its lamp: logs and notes. Knows only names."
+    )
     sent = text_of(requests[-1]["messages"][1]["content"])
     assert "- log.md: starts with: The lamp was red" in sent and "- deep/plan.md" in sent
     client.call("POST", "/api/library/folders", {"path": "empty"})
-    assert "nothing to describe" in json.dumps(client.call("POST", "/api/library/knowledge/suggest", {"path": "empty"}, expect=400))
+    assert "nothing to describe" in json.dumps(
+        client.call("POST", "/api/library/knowledge/suggest", {"path": "empty"}, expect=400)
+    )
 
 
 def test_a_made_picture_is_described_from_what_is_seen(quick, requests):
     """Its prompt is no description, and is not shown to the model, which would copy it."""
     from server import library
     from server import media as files
+
     api = quick.served.app.state.api
     folder, media = api.config.library_dir, api.config.media_dir
     urls = {name: files.save(media, png((ord(name), 9, 9), (64, 40)), "image/png") for name in "abcd"}
@@ -156,7 +170,14 @@ def test_a_made_picture_is_described_from_what_is_seen(quick, requests):
 
     def fill(c):
         for name in ("a", "b", "c", "d"):
-            library.file_made(c, folder, media, chat, {"plugin": "forge", "label": f"Lamp {name}", "images": [urls[name]], "partial": name == "d"}, prompt)
+            library.file_made(
+                c,
+                folder,
+                media,
+                chat,
+                {"plugin": "forge", "label": f"Lamp {name}", "images": [urls[name]], "partial": name == "d"},
+                prompt,
+            )
         # As it was before: the prompt stood as the description. The user wrote one of them anew.
         c.execute("UPDATE library_items SET about = ?, summary_of = 'x'", (prompt,))
         c.execute("UPDATE library_items SET about = 'My lamp' WHERE path LIKE '%Lamp b%'")
@@ -167,8 +188,11 @@ def test_a_made_picture_is_described_from_what_is_seen(quick, requests):
         return await api.db.run(fill)
 
     import asyncio
+
     found = asyncio.run_coroutine_threadsafe(run(), api.describer.loop.get_loop()).result(10)
-    assert [found[n]["about"] for n in "abcd"] == ["", "My lamp", "", ""] and [found[n]["summary_of"] for n in "abcd"] == [None, None, None, "x"]
+    assert [found[n]["about"] for n in "abcd"] == ["", "My lamp", "", ""] and [
+        found[n]["summary_of"] for n in "abcd"
+    ] == [None, None, None, "x"]
     assert found["a"]["made"]["prompt"] == prompt
     assert len(quick.call("GET", "/api/library/search?q=masterpiece")["found"]) == 4  # It can still be found by it.
     count = len(ours(requests))

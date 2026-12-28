@@ -47,7 +47,18 @@ class Door(uvicorn.Server):
 
     def __init__(self, app: ASGIApp, port: int = 0, host: str = "127.0.0.1", used=None):
         files = {"ssl_certfile": used.cert, "ssl_keyfile": used.key} if used else {}
-        super().__init__(uvicorn.Config(app, **files, log_level="warning", lifespan="off", server_header=False, proxy_headers=False, limit_concurrency=200, timeout_graceful_shutdown=1))
+        super().__init__(
+            uvicorn.Config(
+                app,
+                **files,
+                log_level="warning",
+                lifespan="off",
+                server_header=False,
+                proxy_headers=False,
+                limit_concurrency=200,
+                timeout_graceful_shutdown=1,
+            )
+        )
         self.socket = socket.socket()
         try:
             self.socket.bind((host, port))
@@ -97,8 +108,15 @@ class OnlyShared:
             problem = 421
             if host and not self.told:
                 self.told = True
-                log.warning("Somebody asked for shared links as %r, and they are only given out as %r. A reverse proxy has to pass on the Host header, see .env.example.", headers.get("host", "")[:100], host)
-        elif scope["method"] not in ("GET", "HEAD") and (headers.get("origin", "").lower() != f"http{'s' * self.https}://{host}" or headers.get("content-type", "").split(";")[0].strip().lower() != "application/json"):
+                log.warning(
+                    "Somebody asked for shared links as %r, and they are only given out as %r. A reverse proxy has to pass on the Host header, see .env.example.",
+                    headers.get("host", "")[:100],
+                    host,
+                )
+        elif scope["method"] not in ("GET", "HEAD") and (
+            headers.get("origin", "").lower() != f"http{'s' * self.https}://{host}"
+            or headers.get("content-type", "").split(";")[0].strip().lower() != "application/json"
+        ):
             problem = 403
 
         async def guarded(message: Message) -> None:
@@ -110,39 +128,76 @@ class OnlyShared:
                     secure(out)
             await send(message)
 
-        with users.acting(None):  # The listener was started by a request of its owner, whose name must not stay on what comes in here.
-            await (JSONResponse({"error": "Not here"}, status_code=problem) if problem else self.app)(scope, receive, guarded)
+        with users.acting(
+            None
+        ):  # The listener was started by a request of its owner, whose name must not stay on what comes in here.
+            await (JSONResponse({"error": "Not here"}, status_code=problem) if problem else self.app)(
+                scope, receive, guarded
+            )
 
 
-def only_shared(links, page, live, asset, is_open: Callable[[str], Awaitable[bool]], host: Callable[[], str], https: bool = True) -> OnlyShared:
+def only_shared(
+    links, page, live, asset, is_open: Callable[[str], Awaitable[bool]], host: Callable[[], str], https: bool = True
+) -> OnlyShared:
     """The app of such a listener. `is_open` says which links it gives out."""
+
     def of(work) -> Callable:
         async def handle(request: Request) -> Response:
             if not await is_open(request.path_params["token"]):
                 raise store.NotFound(GONE)
             return await work(request)
+
         return handle
 
     async def failed(request: Request, error: Exception) -> Response:
-        status = error.status_code if isinstance(error, HTTPException) else 404 if isinstance(error, store.NotFound) else 403 if isinstance(error, users.Forbidden) else 400
-        return JSONResponse({"error": error.detail if isinstance(error, HTTPException) else str(error)}, status_code=status)
+        status = (
+            error.status_code
+            if isinstance(error, HTTPException)
+            else 404
+            if isinstance(error, store.NotFound)
+            else 403
+            if isinstance(error, users.Forbidden)
+            else 400
+        )
+        return JSONResponse(
+            {"error": error.detail if isinstance(error, HTTPException) else str(error)}, status_code=status
+        )
 
     at = "/api/s/{token}"
-    inner = Starlette(routes=[
-        Route("/s/{token}", of(links.page(page))), Route("/assets/{path:path}", _assets(asset)), Route("/icon.svg", _icon(asset)), Route("/live", live),  # The empty frame for what the model drew itself.
-        Route(at, of(links.show)), Route(at, of(links.enter), methods=["POST"]),
-        Route(f"{at}/media/{{name}}", of(links.media)), Route(f"{at}/picture/{{at}}", of(links.picture)), Route(f"{at}/sealed/{{name}}", of(links.sealed)), Route(f"{at}/file", of(links.download)),
-    ], exception_handlers={store.NotFound: failed, store.Invalid: failed, users.Forbidden: failed, HTTPException: failed}, max_body_size=10_000)
+    inner = Starlette(
+        routes=[
+            Route("/s/{token}", of(links.page(page))),
+            Route("/assets/{path:path}", _assets(asset)),
+            Route("/icon.svg", _icon(asset)),
+            Route("/live", live),  # The empty frame for what the model drew itself.
+            Route(at, of(links.show)),
+            Route(at, of(links.enter), methods=["POST"]),
+            Route(f"{at}/media/{{name}}", of(links.media)),
+            Route(f"{at}/picture/{{at}}", of(links.picture)),
+            Route(f"{at}/sealed/{{name}}", of(links.sealed)),
+            Route(f"{at}/file", of(links.download)),
+        ],
+        exception_handlers={
+            store.NotFound: failed,
+            store.Invalid: failed,
+            users.Forbidden: failed,
+            HTTPException: failed,
+        },
+        max_body_size=10_000,
+    )
     inner.state.outside = True
     return OnlyShared(inner, host, https)
 
 
 def _assets(asset) -> Callable:
     async def handle(request: Request) -> Response:
-        if not re.fullmatch(r"[\w-]+(\.[\w-]+)+", request.path_params["path"]):  # A name, and nothing that leads elsewhere.
+        if not re.fullmatch(
+            r"[\w-]+(\.[\w-]+)+", request.path_params["path"]
+        ):  # A name, and nothing that leads elsewhere.
             raise HTTPException(404, "Not found")
         request.path_params["path"] = f"assets/{request.path_params['path']}"
         return await asset(request)
+
     return handle
 
 
@@ -150,6 +205,7 @@ def _icon(asset) -> Callable:
     async def handle(request: Request) -> Response:
         request.path_params["path"] = "icon.svg"
         return await asset(request)
+
     return handle
 
 
@@ -159,6 +215,7 @@ def program() -> str | None:
         return found
     try:
         from pycloudflared.util import get_info
+
         path = get_info().executable
     except (ImportError, RuntimeError):
         return None
@@ -169,9 +226,12 @@ def fetch() -> str:
     """From Cloudflare's own releases on GitHub, about 60 MB."""
     try:
         from pycloudflared import util
+
         info = util.get_info()
     except ImportError:
-        raise NotOpen("The package pycloudflared is missing. Start CalHarness with start.bat, or install cloudflared yourself.")
+        raise NotOpen(
+            "The package pycloudflared is missing. Start CalHarness with start.bat, or install cloudflared yourself."
+        )
     except RuntimeError as error:
         raise NotOpen(f"There is no cloudflared for this computer: {error}")
     try:
@@ -189,6 +249,7 @@ def tied(pid: int):
     import win32api
     import win32con
     import win32job
+
     job = win32job.CreateJobObject(None, "")
     limits = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
     limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
@@ -201,7 +262,11 @@ def tied(pid: int):
 async def named(host: str) -> bool:
     """Whether the internet knows the name. Asked at Cloudflare itself, so that no name server on the way learns a no."""
     async with httpx2.AsyncClient(timeout=5, trust_env=False) as client:
-        answer = await client.get("https://cloudflare-dns.com/dns-query", params={"name": host, "type": "A"}, headers={"Accept": "application/dns-json"})
+        answer = await client.get(
+            "https://cloudflare-dns.com/dns-query",
+            params={"name": host, "type": "A"},
+            headers={"Accept": "application/dns-json"},
+        )
         return bool(answer.json().get("Answer"))
 
 
@@ -283,8 +348,19 @@ class Public:
             self.door = Door(self.app)
             await self.door.open()
             self.process = process = await asyncio.create_subprocess_exec(
-                *command, "tunnel", "--config", str(empty), "--no-autoupdate", "--url", f"http://127.0.0.1:{self.door.port}",
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env, **more)
+                *command,
+                "tunnel",
+                "--config",
+                str(empty),
+                "--no-autoupdate",
+                "--url",
+                f"http://127.0.0.1:{self.door.port}",
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                env=env,
+                **more,
+            )
             self.job = tied(process.pid)
             known: asyncio.Future[str] = asyncio.get_running_loop().create_future()
             self.tasks = [asyncio.create_task(self._read(process, known)), asyncio.create_task(self._watch())]
@@ -304,7 +380,9 @@ class Public:
         while line := await self._line(process):
             if not address and (found := ADDRESS.search(line)):
                 address = found[0]
-                asyncio.get_running_loop().call_later(10, lambda: known.done() or known.set_result(address))  # If it says it in other words than below.
+                asyncio.get_running_loop().call_later(
+                    10, lambda: known.done() or known.set_result(address)
+                )  # If it says it in other words than below.
             if " ERR " in line:
                 last = line.split(" ERR ", 1)[1].strip()[:300]
             if address and "Registered tunnel connection" in line and not known.done():
@@ -313,7 +391,9 @@ class Public:
         if not known.done():
             known.set_exception(NotOpen("Cloudflare opened no tunnel" + (f": {last}" if last else ".")))
         elif self.process is process:  # It ended by itself, so the addresses are dead.
-            log.warning("The tunnel to Cloudflare ended. Shared links are not reachable from outside any more. %s", last)
+            log.warning(
+                "The tunnel to Cloudflare ended. Shared links are not reachable from outside any more. %s", last
+            )
             self.host = ""
             self.tokens.clear()
 
@@ -340,7 +420,15 @@ class Public:
                 return
 
     async def _stop(self) -> None:
-        process, door, tasks, self.process, self.door, self.tasks, self.host = self.process, self.door, self.tasks, None, None, [], ""
+        process, door, tasks, self.process, self.door, self.tasks, self.host = (
+            self.process,
+            self.door,
+            self.tasks,
+            None,
+            None,
+            [],
+            "",
+        )
         self.trouble = ""
         self.tokens.clear()
         if process and process.returncode is None:
@@ -366,7 +454,12 @@ class Proxied:
         self.app = only_shared(links, page, live, asset, self._is_open, lambda: config.share_domain, config.share_https)
 
     async def _is_open(self, token: str) -> bool:
-        return await self.links.db.run(lambda c: c.execute("SELECT 1 FROM links WHERE token = ? AND proxied AND access = 'open'", (token,)).fetchone() is not None)
+        return await self.links.db.run(
+            lambda c: (
+                c.execute("SELECT 1 FROM links WHERE token = ? AND proxied AND access = 'open'", (token,)).fetchone()
+                is not None
+            )
+        )
 
     async def open(self, secured: Callable) -> None:
         """`secured` gives the certificate, for when the way from the proxy to here is HTTPS too."""
@@ -376,7 +469,12 @@ class Proxied:
         try:
             self.door = Door(self.app, self.config.share_port, self.config.share_host, used)
         except OSError as error:  # The rest works without it.
-            log.error("Shared links cannot be opened at %s: port %s could not be used (%s)", self.config.share_address, self.config.share_port, error)
+            log.error(
+                "Shared links cannot be opened at %s: port %s could not be used (%s)",
+                self.config.share_address,
+                self.config.share_port,
+                error,
+            )
             return
         await self.door.open()
 

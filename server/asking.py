@@ -56,7 +56,9 @@ class Call:
     answers: dict[str, Any] = field(default_factory=dict)
     room: Callable[[], int | None] | None = None  # About how many tokens still fit in the context, if that is known.
     tell: Callable[[Any], Awaitable[None]] | None = None  # Shows data for the page while the call still runs.
-    context: list[Any] = field(default_factory=list)  # The `data` of all results of this source that the model still has before it, oldest first.
+    context: list[Any] = field(
+        default_factory=list
+    )  # The `data` of all results of this source that the model still has before it, oldest first.
     message_id: str = ""  # The reply this call is in.
     call_id: str = ""
     page: int = 0  # The most letters of one piece of a text, or 0 for what the settings say.
@@ -83,7 +85,9 @@ def checked(ask: dict[str, Any], given: Any) -> dict[str, Any]:
         else:
             value = [value] if isinstance(value, str) else value or []
             known = {o["value"] for o in control["options"]}
-            if not isinstance(value, list) or not all(isinstance(v, str) and len(v) <= TEXT_LIMIT and (v in known or control["other"]) for v in value):
+            if not isinstance(value, list) or not all(
+                isinstance(v, str) and len(v) <= TEXT_LIMIT and (v in known or control["other"]) for v in value
+            ):
                 raise BadAnswer(f"That is not one of the choices for {name}")
             value = list(dict.fromkeys(v.strip() for v in value if v.strip()))
             if control["kind"] == "choice" and len(value) > 1:
@@ -100,4 +104,8 @@ def limit_for(settings: dict[str, Any], server: str, tool: str) -> int:
 
 
 def lasted(seconds: int) -> str:
-    return f"{seconds // 60} minute{'s' * (seconds != 60)}" if seconds >= 60 and seconds % 60 == 0 else f"{seconds} seconds"
+    return (
+        f"{seconds // 60} minute{'s' * (seconds != 60)}"
+        if seconds >= 60 and seconds % 60 == 0
+        else f"{seconds} seconds"
+    )

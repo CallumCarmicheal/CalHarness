@@ -38,15 +38,19 @@ CONTINUE_CASES = {
 OPENUI_CASES = {
     "table": "Compare Python, Go and Rust in a table: typing, first release year (as numbers), typical use.",
     "carousel": "Show these pictures as a carousel with captions: https://example.com/a.jpg (Harbour), "
-                "https://example.com/b.jpg (Forest), https://example.com/c.jpg (Desert).",
+    "https://example.com/b.jpg (Forest), https://example.com/c.jpg (Desert).",
     "form": "Ask me with a form what you need to know to recommend a laptop: budget, main use, screen size.",
     "chart and tabs": "Sample data is fine: show monthly sales for January to June in tabs, one with a bar chart and one with a table.",
     "plain question": "In one sentence, why is the sky blue?",
 }
-WEATHER = {"type": "function", "function": {
-    "name": "get_weather", "description": "Current weather for a city",
-    "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
-}}
+WEATHER = {
+    "type": "function",
+    "function": {
+        "name": "get_weather",
+        "description": "Current weather for a city",
+        "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
+    },
+}
 
 
 class Checker:
@@ -138,8 +142,12 @@ class Checker:
         tokens = (r["usage"] or {}).get("completion_tokens")
         writing = r["seconds"] - (r["first"] or 0)
         speed = f"{tokens / writing:.1f} tokens per second" if tokens and writing > 0 else "speed unknown"
-        self.result("Streaming", f"{'works' if r['text'] else 'NO TEXT'}, first token after {r['first'] or 0:.1f} s, {speed}")
-        self.result("Token usage in the stream", "reported" if r["usage"] else "NOT reported, so counts will be estimates")
+        self.result(
+            "Streaming", f"{'works' if r['text'] else 'NO TEXT'}, first token after {r['first'] or 0:.1f} s, {speed}"
+        )
+        self.result(
+            "Token usage in the stream", "reported" if r["usage"] else "NOT reported, so counts will be estimates"
+        )
         how = "none" if not r["reasoning"] else "closing tag only" if r["retag"] else "separated correctly"
         self.result("Reasoning", how)
 
@@ -156,9 +164,17 @@ class Checker:
         except (ValueError, KeyError, TypeError):
             return self.result("Tool calling", f"called {call['name']} with BAD arguments: {call['arguments'][:100]}")
         history += [
-            {"role": "assistant", "content": r["text"], "tool_calls": [{
-                "id": call["id"] or "call_1", "type": "function",
-                "function": {"name": call["name"], "arguments": call["arguments"]}}]},
+            {
+                "role": "assistant",
+                "content": r["text"],
+                "tool_calls": [
+                    {
+                        "id": call["id"] or "call_1",
+                        "type": "function",
+                        "function": {"name": call["name"], "arguments": call["arguments"]},
+                    }
+                ],
+            },
             {"role": "tool", "tool_call_id": call["id"] or "call_1", "content": '{"temperature_c": -7, "sky": "snow"}'},
         ]
         r = await self.ask(history, tools=[WEATHER])
@@ -201,7 +217,12 @@ class Checker:
             if verdict is None or verdict.kind == "ok":  # Judge again with all the text, to show the join.
                 verdict = judge(old, r["text"], True, method == "instruction")
             self.detail(f"--- {label} / {verdict.kind}\nOLD: {old}\nRAW: {r['text']}\nJOINED FROM: {verdict.text}")
-            meaning = {"ok": "continues", "empty": "NOTHING returned", "restart": "RESTARTED the reply", "wait": "unclear"}
+            meaning = {
+                "ok": "continues",
+                "empty": "NOTHING returned",
+                "restart": "RESTARTED the reply",
+                "wait": "unclear",
+            }
             line = f"{label}: {meaning[verdict.kind]}"
             if verdict.kind == "ok":
                 line += f"\n      …{old[-45:]}|{verdict.text[:60]}…".replace("\n", "⏎").replace("⏎", "\n", 1)
@@ -210,20 +231,27 @@ class Checker:
             return method, verdict.kind == "ok"
 
         starts = [c for c in await self.each(list(CONTINUE_CASES.items()), cut) if c]
-        cases = [(f"{name}, {method}", method, history, old)
-                 for name, history, old in starts for method in ("prefill", "instruction")]
+        cases = [
+            (f"{name}, {method}", method, history, old)
+            for name, history, old in starts
+            for method in ("prefill", "instruction")
+        ]
         good = [method for method, ok in filter(None, await self.each(cases, resume)) if ok]
         self.say("  Read the joins above: they should flow on, with no lost or doubled words.")
         prefill, told = good.count("prefill"), good.count("instruction")
         best = "neither" if not good else "prefill" if prefill >= told else "instruction"
-        self.result("Best Continue method", f"{best} (prefill {prefill}/{len(starts)}, instruction {told}/{len(starts)})")
+        self.result(
+            "Best Continue method", f"{best} (prefill {prefill}/{len(starts)}, instruction {told}/{len(starts)})"
+        )
 
     async def openui(self, system: str) -> None:
         self.say("\nOpenUI with the compact prompt")
 
         async def reply(case: tuple[str, str]) -> bool:
             name, prompt = case
-            r = await self.ask([{"role": "system", "content": system}, {"role": "user", "content": prompt}], max_tokens=6000)
+            r = await self.ask(
+                [{"role": "system", "content": system}, {"role": "user", "content": prompt}], max_tokens=6000
+            )
             blocks, notes = extract(r["text"])
             problems = [e for b in blocks for e in lint(b)]
             self.detail(f"--- {name}\n{r['text']}\nPROBLEMS: {problems} NOTES: {notes}")
@@ -252,7 +280,9 @@ class Checker:
                 try:
                     await step
                 except TimeoutError:
-                    self.result("Timed out", f"a reply took more than {TIMEOUT} s, so the rest of that part was skipped")
+                    self.result(
+                        "Timed out", f"a reply took more than {TIMEOUT} s, so the rest of that part was skipped"
+                    )
                 except LLMError as error:
                     if error.code == "unreachable":
                         raise
@@ -273,7 +303,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Check a real LM Studio model against CalHarness.")
     parser.add_argument("--url", default="http://localhost:1234/v1")
     parser.add_argument("--model", help="model id (default: the first loaded model)")
-    parser.add_argument("--parallel", type=int, default=PARALLEL, help=f"prompts to run at a time (default: {PARALLEL})")
+    parser.add_argument(
+        "--parallel", type=int, default=PARALLEL, help=f"prompts to run at a time (default: {PARALLEL})"
+    )
     args = parser.parse_args()
     if args.parallel < 1:
         parser.error("--parallel must be at least 1")

@@ -54,8 +54,15 @@ class Program:
     def shown(self) -> dict[str, Any]:
         vram = [p.vram for p in self.processes if p.vram is not None]
         most = sorted(self.processes, key=lambda p: (-(p.vram or 0), -p.ram))
-        return {"name": self.name, "vram": sum(vram) if vram else None, "ram": sum(p.ram for p in self.processes), "count": len(most),
-                "processes": [{"pid": p.pid, "name": p.name, "path": p.path, "vram": p.vram, "ram": p.ram} for p in most[:12]]}
+        return {
+            "name": self.name,
+            "vram": sum(vram) if vram else None,
+            "ram": sum(p.ram for p in self.processes),
+            "count": len(most),
+            "processes": [
+                {"pid": p.pid, "name": p.name, "path": p.path, "vram": p.vram, "ram": p.ram} for p in most[:12]
+            ],
+        }
 
 
 class _WindowsCounters:
@@ -80,10 +87,17 @@ class _WindowsCounters:
         self.pdh.PdhOpenQueryW.argtypes = [wintypes.LPCWSTR, ctypes.c_size_t, ctypes.POINTER(handle)]
         self.pdh.PdhAddEnglishCounterW.argtypes = [handle, wintypes.LPCWSTR, ctypes.c_size_t, ctypes.POINTER(handle)]
         self.pdh.PdhCollectQueryData.argtypes = [handle]
-        self.pdh.PdhGetFormattedCounterArrayW.argtypes = [handle, dword, ctypes.POINTER(dword), ctypes.POINTER(dword), ctypes.c_void_p]
+        self.pdh.PdhGetFormattedCounterArrayW.argtypes = [
+            handle,
+            dword,
+            ctypes.POINTER(dword),
+            ctypes.POINTER(dword),
+            ctypes.c_void_p,
+        ]
         self.query, self.counter = handle(), handle()
-        if self.pdh.PdhOpenQueryW(None, 0, ctypes.byref(self.query)) or \
-                self.pdh.PdhAddEnglishCounterW(self.query, r"\GPU Process Memory(*)\Local Usage", 0, ctypes.byref(self.counter)):
+        if self.pdh.PdhOpenQueryW(None, 0, ctypes.byref(self.query)) or self.pdh.PdhAddEnglishCounterW(
+            self.query, r"\GPU Process Memory(*)\Local Usage", 0, ctypes.byref(self.counter)
+        ):
             raise OSError("Windows has no counters for graphics memory")
         self.cards = self._nvidia()
 
@@ -117,7 +131,7 @@ class _WindowsCounters:
         if self.pdh.PdhGetFormattedCounterArrayW(self.counter, large, ctypes.byref(size), ctypes.byref(count), buffer):
             return {}
         rows = []
-        for item in ctypes.cast(buffer, ctypes.POINTER(self.Item))[:count.value]:
+        for item in ctypes.cast(buffer, ctypes.POINTER(self.Item))[: count.value]:
             match = INSTANCE.match(item.name or "")
             if match and item.value.status in (0, 1):
                 rows.append((int(match[1]), int(match[2], 16) << 32 | int(match[3], 16), item.value.value))
@@ -144,13 +158,26 @@ def _nvidia_read() -> dict[int, int]:
 def _running() -> list[tuple[int, int, str]]:
     """(number, parent, name) of every process. psutil would ask Windows for each parent on its own, which takes seconds."""
     if sys.platform != "win32":
-        return [(p.info["pid"], p.info["ppid"] or 0, p.info["name"] or "") for p in psutil.process_iter(["pid", "ppid", "name"])]
+        return [
+            (p.info["pid"], p.info["ppid"] or 0, p.info["name"] or "")
+            for p in psutil.process_iter(["pid", "ppid", "name"])
+        ]
     import ctypes
     from ctypes import wintypes
 
     class Entry(ctypes.Structure):
-        _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD), ("heap", ctypes.c_size_t), ("module", wintypes.DWORD),
-                    ("threads", wintypes.DWORD), ("parent", wintypes.DWORD), ("priority", ctypes.c_long), ("flags", wintypes.DWORD), ("name", ctypes.c_wchar * 260)]
+        _fields_ = [
+            ("size", wintypes.DWORD),
+            ("usage", wintypes.DWORD),
+            ("pid", wintypes.DWORD),
+            ("heap", ctypes.c_size_t),
+            ("module", wintypes.DWORD),
+            ("threads", wintypes.DWORD),
+            ("parent", wintypes.DWORD),
+            ("priority", ctypes.c_long),
+            ("flags", wintypes.DWORD),
+            ("name", ctypes.c_wchar * 260),
+        ]
 
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
@@ -183,8 +210,16 @@ def _path_and_start(pid: int) -> tuple[str, float]:
 
     # psutil has other ways to find a path when this one is refused, and those take seconds for all programs together.
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.OpenProcess.restype, kernel.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    kernel.OpenProcess.restype, kernel.OpenProcess.argtypes = (
+        wintypes.HANDLE,
+        [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD],
+    )
+    kernel.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
     kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
@@ -205,7 +240,9 @@ class Reader:
 
     def __init__(self) -> None:
         self._read: Any = None
-        self._known: dict[tuple[int, int, str], tuple[str, float]] = {}  # Path and start. Asking for them is the slow part.
+        self._known: dict[
+            tuple[int, int, str], tuple[str, float]
+        ] = {}  # Path and start. Asking for them is the slow part.
 
     def _memory(self) -> dict[int, int] | None:
         try:
@@ -235,7 +272,9 @@ class Table:
         self.children: dict[int, list[Process]] = {}
         for p in self.by_id.values():
             parent = self.by_id.get(p.parent)
-            if parent and parent.pid != p.pid and parent.started <= p.started:  # Windows gives old numbers to new programs.
+            if (
+                parent and parent.pid != p.pid and parent.started <= p.started
+            ):  # Windows gives old numbers to new programs.
                 self.children.setdefault(parent.pid, []).append(p)
 
     def with_children(self, first: Iterable[Process]) -> list[Process]:
@@ -250,13 +289,21 @@ class Table:
     def find(self, *, folder: str = "", names: Iterable[str] = (), port: int | None = None) -> list[Process]:
         """Programs that were started from a folder, have one of these names, or answer at a port of this computer. With all they started."""
         first, wanted = [], {n.lower() for n in names}
-        inside = os.path.join(os.path.normcase(os.path.abspath(folder.strip().strip('"'))), "") if folder.strip().strip('"') else None
+        inside = (
+            os.path.join(os.path.normcase(os.path.abspath(folder.strip().strip('"'))), "")
+            if folder.strip().strip('"')
+            else None
+        )
         for p in self.by_id.values():
             if p.name.lower() in wanted or (inside and p.path and os.path.normcase(p.path).startswith(inside)):
                 first.append(p)
         if port:
             try:
-                pids = {c.pid for c in psutil.net_connections("tcp") if c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == port}
+                pids = {
+                    c.pid
+                    for c in psutil.net_connections("tcp")
+                    if c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == port
+                }
             except (psutil.Error, OSError):
                 pids = set()
             first += [self.by_id[pid] for pid in pids if pid in self.by_id]
@@ -276,7 +323,13 @@ def grouped(table: Table, programs: list[Program]) -> list[dict[str, Any]]:
         if p.pid not in taken and p.vram:
             rest.setdefault(p.name, []).append(p)
     big = {name: found for name, found in rest.items() if sum(p.vram or 0 for p in found) >= OTHERS_FROM}
-    shown += sorted(({**Program(re.sub(r"\.exe$", "", name, flags=re.I), found).shown(), "known": False} for name, found in big.items()), key=lambda p: -p["vram"])
+    shown += sorted(
+        (
+            {**Program(re.sub(r"\.exe$", "", name, flags=re.I), found).shown(), "known": False}
+            for name, found in big.items()
+        ),
+        key=lambda p: -p["vram"],
+    )
     small = [p for name, found in rest.items() if name not in big for p in found]
     if small:
         shown.append({**Program("Smaller programs", small).shown(), "known": False})

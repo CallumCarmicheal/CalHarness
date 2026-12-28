@@ -53,7 +53,10 @@ def keep(c: sqlite3.Connection, chat_id: str, found: dict[str, str] | None, belo
     if not found:
         c.execute("DELETE FROM project_notes WHERE chat_id = ?", (chat_id,))
         return
-    c.execute("INSERT OR REPLACE INTO project_notes(chat_id, path, shown, mark, text, below) VALUES (?, ?, ?, ?, ?, ?)", (chat_id, *(found[k] for k in ("path", "shown", "mark", "text")), below))
+    c.execute(
+        "INSERT OR REPLACE INTO project_notes(chat_id, path, shown, mark, text, below) VALUES (?, ?, ?, ?, ?, ?)",
+        (chat_id, *(found[k] for k in ("path", "shown", "mark", "text")), below),
+    )
 
 
 def copy(c: sqlite3.Connection, source: str, target: str, below: str = "") -> None:
@@ -67,5 +70,6 @@ def copy(c: sqlite3.Connection, source: str, target: str, below: str = "") -> No
 
 
 def section(row: dict[str, Any] | None) -> str:
-    return f"## Project instructions\n\n{INTRO.format(shown=row['shown'])}\n\n{row['text']}" if row and row["text"] else ""
-
+    return (
+        f"## Project instructions\n\n{INTRO.format(shown=row['shown'])}\n\n{row['text']}" if row and row["text"] else ""
+    )

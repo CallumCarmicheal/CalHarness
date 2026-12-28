@@ -25,7 +25,10 @@ def pictures(client, tmp_path):
 
 
 def carousel(folder):
-    slides = "\n".join(f't{i} = TextContent("Picture {i}", "large-heavy")\ni{i} = Image("Girl {i}", "{folder}/{i}.png")\ns{i} = [t{i}, i{i}]' for i in range(3))
+    slides = "\n".join(
+        f't{i} = TextContent("Picture {i}", "large-heavy")\ni{i} = Image("Girl {i}", "{folder}/{i}.png")\ns{i} = [t{i}, i{i}]'
+        for i in range(3)
+    )
     return f"```openui\nroot = Card([c])\nc = Carousel([s0, s1, s2])\n{slides}\n```"
 
 
@@ -73,7 +76,11 @@ def test_a_picture_over_the_whole_window(page, client, pictures, requests):
     page.keyboard.press("Enter")
     expect(box).to_have_count(0)
     finished(page, "make her smile")
-    sent = next(r["messages"][-1]["content"] for r in reversed(requests) if "make her smile" in str(r["messages"][-1]["content"]))
+    sent = next(
+        r["messages"][-1]["content"]
+        for r in reversed(requests)
+        if "make her smile" in str(r["messages"][-1]["content"])
+    )
     assert any(p["type"] == "image_url" for p in sent) and "2.png" in str(sent)
     # Its own attachment opens the same way.
     page.locator("article.user .picture").last.click()
@@ -96,7 +103,7 @@ def test_pictures_in_a_live_block(page, client, pictures, tmp_path):
     (tmp_path / "private.png").write_bytes(png())
     code = f"""```html-live
 <img id="a" src="{pictures}/0.png" onerror="this.dataset.failed = 1" width="60">
-<img id="b" src="/api/local-image?path={quote(pictures + '/1.png', safe='')}" onerror="this.dataset.failed = 1" width="60">
+<img id="b" src="/api/local-image?path={quote(pictures + "/1.png", safe="")}" onerror="this.dataset.failed = 1" width="60">
 <div id="c" style="width: 60px; height: 60px; background: url('{pictures}/2.png') center / cover"></div>
 <style>#d {{ width: 60px; height: 60px; background-image: url({pictures}/0.png); }}</style><div id="d"></div>
 <div id="list"></div>
@@ -124,9 +131,13 @@ list.onclick = (e) => {{ big.src = e.target.src; }};
     assert frame.locator("#big").evaluate(drawn)
     page.screenshot(path=SHOTS / "live-pictures.png")
     # Not from a folder that was not opened, and nothing else from this app.
-    frame = show(page, client, f"""```html-live
-<img id="a" src="{(tmp_path / 'private.png').as_posix()}" onerror="this.dataset.failed = 1"><img id="b" src="/api/settings" onerror="this.dataset.failed = 1">
-```""")
+    frame = show(
+        page,
+        client,
+        f"""```html-live
+<img id="a" src="{(tmp_path / "private.png").as_posix()}" onerror="this.dataset.failed = 1"><img id="b" src="/api/settings" onerror="this.dataset.failed = 1">
+```""",
+    )
     expect(frame.locator("#a")).to_have_attribute("data-failed", "1")
     expect(frame.locator("#b")).to_have_attribute("data-failed", "1")
     expect(last(page).locator(".block-notice")).to_contain_text("Ask the model to fix it")

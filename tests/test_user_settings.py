@@ -44,22 +44,36 @@ def test_what_was_set_stays_and_becomes_the_first_users_own():
     for key, value in {"system_prompt": "Be brief.", "lmstudio_url": "http://x/v1", "max_steps": 7}.items():
         conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)", (key, json.dumps(value)))
     conn.executescript((ROOT / "server/migrations/047_user_settings.sql").read_text("utf-8"))
-    assert dict(conn.execute("SELECT key, value FROM user_settings WHERE user_id = 'first'")) == {"system_prompt": '"Be brief."', "max_steps": "7"}
-    assert conn.execute("SELECT count(*) FROM settings WHERE key IN ('system_prompt', 'lmstudio_url', 'max_steps')").fetchone()[0] == 3
+    assert dict(conn.execute("SELECT key, value FROM user_settings WHERE user_id = 'first'")) == {
+        "system_prompt": '"Be brief."',
+        "max_steps": "7",
+    }
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM settings WHERE key IN ('system_prompt', 'lmstudio_url', 'max_steps')"
+        ).fetchone()[0]
+        == 3
+    )
     text = (ROOT / "server/migrations/047_user_settings.sql").read_text("utf-8")
     assert set(re.findall(r"'(\w+)'", text)) - {"first"} == USER_LEVEL
 
 
 def test_each_user_has_their_own(client, requests):
-    assert client.call("PATCH", "/api/settings", {"system_prompt": "I am mine."})["usual"] == {}  # Alone there is nobody to differ from.
+    assert (
+        client.call("PATCH", "/api/settings", {"system_prompt": "I am mine."})["usual"] == {}
+    )  # Alone there is nobody to differ from.
     bob = visitor(client, "Bob")
     general(client, system_prompt="For everyone.")
-    assert settings(client)["system_prompt"] == "I am mine." and settings(client)["usual"] == {"system_prompt": "For everyone."}
+    assert settings(client)["system_prompt"] == "I am mine." and settings(client)["usual"] == {
+        "system_prompt": "For everyone."
+    }
     assert settings(bob)["system_prompt"] == "For everyone." and settings(bob)["usual"] == {}
     one, two = client.new_chat(), bob.new_chat()
     reply(client, one), reply(bob, two)
     assert "I am mine." in str(requests[-2]["messages"][0]) and "For everyone." in str(requests[-1]["messages"][0])
-    bob.call("PATCH", "/api/settings", {"system_prompt": "From Bob.", "sampling": {"temperature": 0.25}, "max_steps": 3})
+    bob.call(
+        "PATCH", "/api/settings", {"system_prompt": "From Bob.", "sampling": {"temperature": 0.25}, "max_steps": 3}
+    )
     # In a chat of Bob it is as Bob has it, whoever writes.
     share(bob, "chat", two, type("Me", (), {"id": "first"}), "interact")
     reply(client, two, "and I?")
@@ -83,7 +97,11 @@ def test_only_administrators_change_what_is_of_the_server(client):
         bob.call("PATCH", "/api/settings", {key: DEFAULT_SETTINGS[key]}, expect=403)
     for method in ("GET", "PATCH"):
         bob.call(method, "/api/admin/settings", expect=403)
-    client.call("PATCH", "/api/settings", {"lmstudio_token": "secret-one", "judge_key": "secret-two", "judge_rules": "secret-three", "image_folders": []})
+    client.call(
+        "PATCH",
+        "/api/settings",
+        {"lmstudio_token": "secret-one", "judge_key": "secret-two", "judge_rules": "secret-three", "image_folders": []},
+    )
     seen = str(settings(bob))
     assert "secret" not in seen and "••" not in seen and client.fake_url not in seen
     # Together with something that is Bob's, nothing of it counts.
@@ -100,21 +118,37 @@ def test_what_is_kept_for_everyone(client, requests):
     bob = visitor(client, "Bob")
     bob.call("PATCH", "/api/settings", {"system_prompt": "From Bob.", "max_steps": 3})
     chat = bob.new_chat(system_prompt="Of this chat.")
-    general(client, system_prompt="The rule here.", setting_access={"system_prompt": "hidden", "max_steps": "see", "sampling": "see"})
+    general(
+        client,
+        system_prompt="The rule here.",
+        setting_access={"system_prompt": "hidden", "max_steps": "see", "sampling": "see"},
+    )
     mine = settings(bob)
-    assert mine["fixed"] == {"system_prompt": "hidden", "max_steps": "see", "sampling": "see"} and mine["system_prompt"] == "" and mine["max_steps"] == DEFAULT_SETTINGS["max_steps"]
+    assert (
+        mine["fixed"] == {"system_prompt": "hidden", "max_steps": "see", "sampling": "see"}
+        and mine["system_prompt"] == ""
+        and mine["max_steps"] == DEFAULT_SETTINGS["max_steps"]
+    )
     assert "The rule here." not in str(mine)
     reply(bob, chat)
     assert "The rule here." in str(requests[-1]["messages"][0]) and "Of this chat." not in str(requests[-1])
     home = bob.call("GET", "/api/workspaces")["workspaces"][0]["id"]
-    for method, path, body in (("PATCH", "/api/settings", {"system_prompt": "x"}), ("PATCH", "/api/settings", {"max_steps": None}), ("PATCH", f"/api/chats/{chat}", {"system_prompt": "x"}),
-                               ("PATCH", f"/api/chats/{chat}", {"overrides": {"max_steps": 5}}), ("PATCH", f"/api/chats/{chat}", {"sampling": {"seed": 1}}), ("POST", "/api/chats", {"system_prompt": "x"}),
-                               ("PATCH", f"/api/workspaces/{home}", {"system_prompt": "x"})):
+    for method, path, body in (
+        ("PATCH", "/api/settings", {"system_prompt": "x"}),
+        ("PATCH", "/api/settings", {"max_steps": None}),
+        ("PATCH", f"/api/chats/{chat}", {"system_prompt": "x"}),
+        ("PATCH", f"/api/chats/{chat}", {"overrides": {"max_steps": 5}}),
+        ("PATCH", f"/api/chats/{chat}", {"sampling": {"seed": 1}}),
+        ("POST", "/api/chats", {"system_prompt": "x"}),
+        ("PATCH", f"/api/workspaces/{home}", {"system_prompt": "x"}),
+    ):
         assert "administrator" in bob.http.request(method, path, json=body).json()["error"], (method, path)
         bob.call(method, path, body, expect=400)
     bob.call("PATCH", f"/api/chats/{chat}", {"system_prompt": None, "title": "Fine"})  # Taking it away is.
     # Whoever runs the app is not bound by it.
-    assert settings(client)["fixed"] == {} and client.call("PATCH", "/api/settings", {"max_steps": 44})["max_steps"] == 44
+    assert (
+        settings(client)["fixed"] == {} and client.call("PATCH", "/api/settings", {"max_steps": 44})["max_steps"] == 44
+    )
     # What Bob had is there again once it is his.
     general(client, setting_access={})
     assert settings(bob)["system_prompt"] == "From Bob." and settings(bob)["max_steps"] == 3
@@ -132,11 +166,22 @@ def test_models_that_are_off_answer_nobody(client, requests):
         time.sleep(0.02)  # Its title.
     asked = len(requests)
     assert asked == 2
-    general(client, model_rules={"fake-restart": {"off": True}, "fake-empty": {"off": True}, "fake-overlap": {"off": True, "name": "Small one"}})
+    general(
+        client,
+        model_rules={
+            "fake-restart": {"off": True},
+            "fake-empty": {"off": True},
+            "fake-overlap": {"off": True, "name": "Small one"},
+        },
+    )
     for who in (bob, client):
-        assert not {"fake-restart", "fake-empty", "fake-overlap"} & {m["id"] for m in who.call("GET", "/api/status")["models"]}
+        assert not {"fake-restart", "fake-empty", "fake-overlap"} & {
+            m["id"] for m in who.call("GET", "/api/status")["models"]
+        }
     answer = reply(bob, chat, "again")
-    assert answer["status"] == "error" and "switched off by an administrator" in answer["error"] and len(requests) == asked
+    assert (
+        answer["status"] == "error" and "switched off by an administrator" in answer["error"] and len(requests) == asked
+    )
     # A chat that names none gets one that is there, and so do its title and its summaries.
     other = bob.new_chat()
     assert reply(bob, other)["model"] == "fake-good"
@@ -146,17 +191,26 @@ def test_models_that_are_off_answer_nobody(client, requests):
     assert {r["model"] for r in requests[asked:]} == {"fake-good"}
     # The administrator still finds it.
     there = client.call("GET", "/api/admin/settings")
-    assert "fake-restart" in {m["key"] for m in there["models"]} and there["rules"]["fake-overlap"] == {"name": "Small one", "off": True}
+    assert "fake-restart" in {m["key"] for m in there["models"]} and there["rules"]["fake-overlap"] == {
+        "name": "Small one",
+        "off": True,
+    }
 
 
 def test_names_for_models(client, requests):
     bob = visitor(client, "Bob")
     chat = bob.new_chat(model="fake-good")
     reply(bob, chat)
-    assert general(client, model_rules={"fake-good": {"name": "  The   good one "}, "fake-empty": {"name": ""}})["rules"] == {"fake-good": {"name": "The good one"}}
+    assert general(client, model_rules={"fake-good": {"name": "  The   good one "}, "fake-empty": {"name": ""}})[
+        "rules"
+    ] == {"fake-good": {"name": "The good one"}}
     status = bob.call("GET", "/api/status")
     model = next(m for m in status["models"] if m["id"] == "fake-good")
-    assert model["name"] == "The good one" and model["original"] != model["name"] and status["names"] == {"fake-good": "The good one"}
+    assert (
+        model["name"] == "The good one"
+        and model["original"] != model["name"]
+        and status["names"] == {"fake-good": "The good one"}
+    )
     reply(bob, chat, "more")
     assert requests[-1]["model"] == "fake-good"  # The server knows it by its id only.
     assert "## The good one" in bob.http.get(f"/api/chats/{chat}/export.md").text
@@ -224,7 +278,13 @@ def test_on_the_page(page, browser, client):  # noqa: F811
         dialog = two.get_by_role("dialog", name="Settings")
         expect(dialog.get_by_text("Load remote images")).to_be_visible()
         expect(dialog.get_by_role("button", name="Thinking and tool calls")).to_be_visible()
-        for server in ("Model server", "Image folders", "Delete files that nothing uses", "Address of a System One server", "Monitor"):
+        for server in (
+            "Model server",
+            "Image folders",
+            "Delete files that nothing uses",
+            "Address of a System One server",
+            "Monitor",
+        ):
             expect(dialog.get_by_text(server)).to_have_count(0)
         two.screenshot(path=SHOTS / "settings-of-bob.png")
         dialog.get_by_role("radio", name="Chat", exact=True).check()

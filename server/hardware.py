@@ -53,8 +53,10 @@ class Hardware:
             psutil.cpu_percent(None)
         ram = psutil.virtual_memory()
         return {
-            "gpus": self._gpus(), "cpu": {**self._cpu, "load": psutil.cpu_percent(None)},
-            "ram": {"used": ram.total - ram.available, "total": ram.total}, "disk": self._disk_speed(),
+            "gpus": self._gpus(),
+            "cpu": {**self._cpu, "load": psutil.cpu_percent(None)},
+            "ram": {"used": ram.total - ram.available, "total": ram.total},
+            "disk": self._disk_speed(),
         }
 
     def _disk_speed(self) -> dict[str, float] | None:
@@ -68,7 +70,10 @@ class Hardware:
         self._disk = now
         if not last or now[0] - last[0] < 0.2 or now[0] - last[0] > 30:
             return None
-        return {"read": max(0, now[1] - last[1]) / (now[0] - last[0]), "write": max(0, now[2] - last[2]) / (now[0] - last[0])}
+        return {
+            "read": max(0, now[1] - last[1]) / (now[0] - last[0]),
+            "write": max(0, now[2] - last[2]) / (now[0] - last[0]),
+        }
 
     def _found(self) -> list[Any]:
         with self._lock:
@@ -101,14 +106,28 @@ class Hardware:
             except (pynvml.NVMLError, OSError):
                 return None  # Not every card or driver answers everything.
 
-        name, memory, load = read(pynvml.nvmlDeviceGetName), read(pynvml.nvmlDeviceGetMemoryInfo), read(pynvml.nvmlDeviceGetUtilizationRates)
+        name, memory, load = (
+            read(pynvml.nvmlDeviceGetName),
+            read(pynvml.nvmlDeviceGetMemoryInfo),
+            read(pynvml.nvmlDeviceGetUtilizationRates),
+        )
         power, limit = read(pynvml.nvmlDeviceGetPowerUsage), read(pynvml.nvmlDeviceGetEnforcedPowerLimit)
-        into, out = read(pynvml.nvmlDeviceGetPcieThroughput, pynvml.NVML_PCIE_UTIL_RX_BYTES), read(pynvml.nvmlDeviceGetPcieThroughput, pynvml.NVML_PCIE_UTIL_TX_BYTES)
+        into, out = (
+            read(pynvml.nvmlDeviceGetPcieThroughput, pynvml.NVML_PCIE_UTIL_RX_BYTES),
+            read(pynvml.nvmlDeviceGetPcieThroughput, pynvml.NVML_PCIE_UTIL_TX_BYTES),
+        )
         return {
-            "name": name.decode() if isinstance(name, bytes) else name or "Graphics card", "load": load.gpu if load else None,
+            "name": name.decode() if isinstance(name, bytes) else name or "Graphics card",
+            "load": load.gpu if load else None,
             "memory": {"used": memory.used, "total": memory.total} if memory else None,
-            "temperature": read(pynvml.nvmlDeviceGetTemperature, pynvml.NVML_TEMPERATURE_GPU), "fan": read(pynvml.nvmlDeviceGetFanSpeed),
-            "power": power / 1000 if power is not None else None, "power_limit": limit / 1000 if limit else None,
-            "pcie": {"gen": read(pynvml.nvmlDeviceGetCurrPcieLinkGeneration), "lanes": read(pynvml.nvmlDeviceGetCurrPcieLinkWidth),
-                     "into": into * 1024 if into is not None else None, "out": out * 1024 if out is not None else None},
+            "temperature": read(pynvml.nvmlDeviceGetTemperature, pynvml.NVML_TEMPERATURE_GPU),
+            "fan": read(pynvml.nvmlDeviceGetFanSpeed),
+            "power": power / 1000 if power is not None else None,
+            "power_limit": limit / 1000 if limit else None,
+            "pcie": {
+                "gen": read(pynvml.nvmlDeviceGetCurrPcieLinkGeneration),
+                "lanes": read(pynvml.nvmlDeviceGetCurrPcieLinkWidth),
+                "into": into * 1024 if into is not None else None,
+                "out": out * 1024 if out is not None else None,
+            },
         }

@@ -9,9 +9,13 @@ import pytest
 from .test_plugins import forge, forged, reply_with, until  # noqa: F401
 from .test_users import share, visitor
 
-MANIFEST = {"name": "Pantry", "settings": [{"key": "jars", "label": "Jars", "type": "names", "default": ["Jam", "Salt"]}], "pages": [{"id": "jars", "label": "Jars", "of": "chat"}, {"id": "shelf", "label": "Shelf", "of": "workspace"}],
-            "ui": {"script": "ui.js", "components": ["Jar"], "actions": [{"id": "cook", "label": "Cook"}]}}
-CODE = '''
+MANIFEST = {
+    "name": "Pantry",
+    "settings": [{"key": "jars", "label": "Jars", "type": "names", "default": ["Jam", "Salt"]}],
+    "pages": [{"id": "jars", "label": "Jars", "of": "chat"}, {"id": "shelf", "label": "Shelf", "of": "workspace"}],
+    "ui": {"script": "ui.js", "components": ["Jar"], "actions": [{"id": "cook", "label": "Cook"}]},
+}
+CODE = """
 from server.plugins import Action, Element, Field, Page, Pressed, Result, Start
 
 async def run(job):
@@ -40,7 +44,7 @@ async def press_page(view, action):
     if action == "ask":
         return Pressed(note="none" if view.ask is None else await view.ask("Say hello", "hello"))
     return Pressed([Start("cook", "soup", "Soup")])
-'''
+"""
 
 
 @pytest.fixture
@@ -63,10 +67,21 @@ def test_a_page_its_steps_and_its_buttons(pantry):
     chat, message = reply_with(pantry, "Hello")
     url = f"/api/chats/{chat}/pages/pantry/jars"
     show = lambda *path, expect=None: pantry.call("GET", url + "?" + "&".join(f"path={p}" for p in path), expect=expect)  # noqa: E731
-    press = lambda action, expect=202, **more: pantry.call("POST", f"{url}/press", {"action": action, **more}, expect=expect)  # noqa: E731
-    assert next(p for p in pantry.call("GET", "/api/plugins")["plugins"] if p["id"] == "pantry")["pages"] == MANIFEST["pages"]
+    press = lambda action, expect=202, **more: pantry.call(
+        "POST", f"{url}/press", {"action": action, **more}, expect=expect
+    )  # noqa: E731
+    assert (
+        next(p for p in pantry.call("GET", "/api/plugins")["plugins"] if p["id"] == "pantry")["pages"]
+        == MANIFEST["pages"]
+    )
     page = show()["page"]
-    assert page["title"] == "Pantry" and rows(page)[0] == {"id": "Jam", "title": "Jam", "facts": {"Seen": 0}, "open": True, "actions": [{"id": "throw", "label": "Throw away", "danger": True}, {"id": "ask", "label": "Ask"}]}
+    assert page["title"] == "Pantry" and rows(page)[0] == {
+        "id": "Jam",
+        "title": "Jam",
+        "facts": {"Seen": 0},
+        "open": True,
+        "actions": [{"id": "throw", "label": "Throw away", "danger": True}, {"id": "ask", "label": "Ask"}],
+    }
     # What is changed there stays, and only that.
     assert pantry.call("PATCH", url, {"state": {"full": True}})["page"]["body"][0]["value"] is True
     press("look")
@@ -82,14 +97,28 @@ def test_a_page_its_steps_and_its_buttons(pantry):
     assert done["go"] == ["Salt", "lid"] and done["page"]["path"] == ["Salt", "lid"]
     done = press("throw", path=["Salt"])
     assert done["go"] == [] and [r["id"] for r in rows(done["page"])] == ["Jam"] and done["note"] == "Salt is gone"
-    assert "no such button" in press("throw", 400)["error"] and "no such button" in press("throw", 400, row="Salt")["error"] and "no such button" in press("look", 400, row="Jam")["error"]
+    assert (
+        "no such button" in press("throw", 400)["error"]
+        and "no such button" in press("throw", 400, row="Salt")["error"]
+        and "no such button" in press("look", 400, row="Jam")["error"]
+    )
     assert press("ask", row="Jam")["note"]
     done = press("throw", row="Jam")
-    assert next(e for e in done["page"]["body"] if e["kind"] == "rows") == {"kind": "rows", "rows": [], "empty": "No jars"}
+    assert next(e for e in done["page"]["body"] if e["kind"] == "rows") == {
+        "kind": "rows",
+        "rows": [],
+        "empty": "No jars",
+    }
     # What it starts goes below the last reply.
     assert press("cook")["started"][0]["tag"] == "pantry:soup-1"
     until(lambda: pantry.message(chat, message)["extras"][0]["status"] == "done")
-    assert press("cook", 202) and "finished reply" in pantry.call("POST", f"/api/chats/{pantry.new_chat()}/pages/pantry/jars/press", {"action": "cook"}, expect=409)["error"]
+    assert (
+        press("cook", 202)
+        and "finished reply"
+        in pantry.call(
+            "POST", f"/api/chats/{pantry.new_chat()}/pages/pantry/jars/press", {"action": "cook"}, expect=409
+        )["error"]
+    )
     pantry.call("GET", f"/api/chats/{chat}/pages/pantry/shelf", expect=404)  # That one is of a workspace.
     pantry.call("DELETE", f"/api/chats/{chat}")
     show(expect=404)
@@ -128,26 +157,58 @@ def test_a_temporary_chat_keeps_its_page(pantry):
 
 
 def test_the_saved_sets_of_forge(forged):  # noqa: F811
-    given = [{"id": "s1", "name": "Weathers", "for": "Prompts", "sets": '{"title": "Night", "replace": {"morning": "night", "sun": ""}, "size": "3:2"}\n{"title": "Snow", "add": "snow"}'},
-             {"id": "s2", "name": "Colours", "for": "Edits", "sets": '{"title": "Blue", "instruction": "Make it blue."}'}, {"id": "s3", "name": "Broken", "for": "Prompts", "sets": "nothing"}]
+    given = [
+        {
+            "id": "s1",
+            "name": "Weathers",
+            "for": "Prompts",
+            "sets": '{"title": "Night", "replace": {"morning": "night", "sun": ""}, "size": "3:2"}\n{"title": "Snow", "add": "snow"}',
+        },
+        {"id": "s2", "name": "Colours", "for": "Edits", "sets": '{"title": "Blue", "instruction": "Make it blue."}'},
+        {"id": "s3", "name": "Broken", "for": "Prompts", "sets": "nothing"},
+    ]
     forged.call("PATCH", "/api/plugins/forge", {"settings": {"saved_sets": given}})
     chat = forged.new_chat()
     url = f"/api/chats/{chat}/pages/forge/sets"
-    press = lambda action, expect=202, **more: forged.call("POST", f"{url}/press", {"action": action, **more}, expect=expect)  # noqa: E731
-    saved = lambda: next(p for p in forged.call("GET", "/api/plugins")["plugins"] if p["id"] == "forge")["values"]["saved_sets"]  # noqa: E731
+    press = lambda action, expect=202, **more: forged.call(
+        "POST", f"{url}/press", {"action": action, **more}, expect=expect
+    )  # noqa: E731
+    saved = lambda: next(p for p in forged.call("GET", "/api/plugins")["plugins"] if p["id"] == "forge")["values"][
+        "saved_sets"
+    ]  # noqa: E731
     page = forged.call("GET", url)["page"]
-    assert [(r["title"], r["about"], r["facts"]) for r in rows(page)] == [("Weathers", "Night, Snow", {"For": "Prompts", "Sets": 2}), ("Colours", "Blue", {"For": "Edits", "Sets": 1}), ("Broken", "", {"For": "Prompts", "Sets": 0})]
+    assert [(r["title"], r["about"], r["facts"]) for r in rows(page)] == [
+        ("Weathers", "Night, Snow", {"For": "Prompts", "Sets": 2}),
+        ("Colours", "Blue", {"For": "Edits", "Sets": 1}),
+        ("Broken", "", {"For": "Prompts", "Sets": 0}),
+    ]
     page = forged.call("GET", f"{url}?path=s1")["page"]
-    assert page["path"] == ["Weathers"] and rows(page)[0]["about"] == "morning → night, without sun, size: 3:2" and page["actions"][0]["main"]
-    assert "Generate with these sets (“Weathers”)" in (text := press("use", row="s1")["write"]) and '"add": "snow"' in text and press("use", 400, row="s3")
+    assert (
+        page["path"] == ["Weathers"]
+        and rows(page)[0]["about"] == "morning → night, without sun, size: 3:2"
+        and page["actions"][0]["main"]
+    )
+    assert (
+        "Generate with these sets (“Weathers”)" in (text := press("use", row="s1")["write"])
+        and '"add": "snow"' in text
+        and press("use", 400, row="s3")
+    )
     assert "already" not in press("rename", row="s2", said="Weathers")["note"]  # Those are edits.
     assert "already" in press("rename", 400, row="s3", said="Weathers")["error"]
     done = press("take_out", path=["s1"], row="0")
-    assert [r["title"] for r in rows(done["page"])] == ["Snow"] and rows(done["page"])[0]["actions"][0]["off"] and saved()[0]["sets"] == '{"title": "Snow", "add": "snow"}'
+    assert (
+        [r["title"] for r in rows(done["page"])] == ["Snow"]
+        and rows(done["page"])[0]["actions"][0]["off"]
+        and saved()[0]["sets"] == '{"title": "Snow", "add": "snow"}'
+    )
     done = press("delete", path=["s1"])
     assert done["go"] == [] and [s["id"] for s in saved()] == ["s2", "s3"]
     # Others can use them, and change nothing.
     ann = visitor(forged, "Ann", computer=True)
     share(forged, "chat", chat, ann, "interact")
-    assert {a["id"]: bool(a.get("off")) for a in rows(ann.call("GET", url)["page"])[0]["actions"]} == {"use": False, "rename": True, "delete": True}
+    assert {a["id"]: bool(a.get("off")) for a in rows(ann.call("GET", url)["page"])[0]["actions"]} == {
+        "use": False,
+        "rename": True,
+        "delete": True,
+    }
     ann.call("POST", f"{url}/press", {"action": "delete", "row": "s2"}, expect=400)

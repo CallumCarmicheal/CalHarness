@@ -38,9 +38,15 @@ def parts(client, chat) -> list[dict]:
 def test_everything_in_a_zip_file_and_back(client, tmp_path):
     chat = begun(client)
     shown = client.call("GET", f"/api/chats/{chat}/export")
-    assert len(shown["sizes"]) == 2 and "media" not in shown["chat"] and [a["chat"]["title"] for a in shown["chat"]["agents"]]
+    assert (
+        len(shown["sizes"]) == 2
+        and "media" not in shown["chat"]
+        and [a["chat"]["title"] for a in shown["chat"]["agents"]]
+    )
     answer = out(client, chat, pack=True)
-    assert answer.headers["content-disposition"].endswith("The%20lamps.zip") and int(answer.headers["content-length"]) == len(answer.content)
+    assert answer.headers["content-disposition"].endswith("The%20lamps.zip") and int(
+        answer.headers["content-length"]
+    ) == len(answer.content)
     with zipfile.ZipFile(io.BytesIO(answer.content)) as z:
         data = json.loads(z.read("chat.json"))
         pictures = {n: z.read(n) for n in z.namelist() if n.startswith("media/")}
@@ -74,7 +80,10 @@ def test_what_is_left_out_is_gone(client):
     assert not any(p["type"] == "reasoning" for m in data["messages"] for p in m["parts"])
     # The red picture is still on this computer, but it is not found again.
     new = client.call("POST", "/api/chats/import", data, expect=201)["id"]
-    assert [p.get("text", p.get("name")) for p in parts(client, new)][:2] == ["[Image missing from the file: red.png]", "blue.png"]
+    assert [p.get("text", p.get("name")) for p in parts(client, new)][:2] == [
+        "[Image missing from the file: red.png]",
+        "blue.png",
+    ]
     # The same choice when the whole file is imported.
     whole = client.call("GET", f"/api/chats/{chat}/export.json")
     same = client.call("POST", "/api/chats/import", {**whole, "left": left}, expect=201)["id"]
@@ -86,11 +95,29 @@ def test_what_is_left_out_is_gone(client):
 
 def test_pictures_of_plugins_keep_their_numbers():
     url = "/api/media/{}.png".format
-    row = {"id": "a", "parent_id": None, "parts": [{"type": "text", "text": "x"}], "extras": [
-        {"title": "Forge", "images": [url("1"), url("2"), url("3")], "from": [{"tag": "t", "label": "", "url": url("9")}]}, {"title": "Alone", "images": [url("2")]}]}
+    row = {
+        "id": "a",
+        "parent_id": None,
+        "parts": [{"type": "text", "text": "x"}],
+        "extras": [
+            {
+                "title": "Forge",
+                "images": [url("1"), url("2"), url("3")],
+                "from": [{"tag": "t", "label": "", "url": url("9")}],
+            },
+            {"title": "Alone", "images": [url("2")]},
+        ],
+    }
     data = {"messages": [row], "active": "a"}
     [m] = transfer.without(data, {"2.png", "9.png"})["messages"]
-    assert m["extras"] == [{"title": "Forge", "images": [url("1"), url("3")], "numbers": [1, 3], "from": [{"tag": "t", "label": "", "url": ""}]}]
+    assert m["extras"] == [
+        {
+            "title": "Forge",
+            "images": [url("1"), url("3")],
+            "numbers": [1, 3],
+            "from": [{"tag": "t", "label": "", "url": ""}],
+        }
+    ]
 
 
 def test_large_files_need_an_administrator(client, monkeypatch):
@@ -101,4 +128,7 @@ def test_large_files_need_an_administrator(client, monkeypatch):
     client.call("POST", "/api/chats/import", {**data, "anyway": True}, expect=201)
     assert "administrator" in bob.call("POST", "/api/chats/import", {**data, "anyway": True}, expect=413)["error"]
     client.call("POST", "/api/chats/import/picture", {"data": "bm9wZQ=="}, expect=400)
-    assert bob.http.get(f"/api/chats/{chat}/export").status_code == 404 and bob.http.post(f"/api/chats/{chat}/export", json={}).status_code == 404
+    assert (
+        bob.http.get(f"/api/chats/{chat}/export").status_code == 404
+        and bob.http.post(f"/api/chats/{chat}/export", json={}).status_code == 404
+    )

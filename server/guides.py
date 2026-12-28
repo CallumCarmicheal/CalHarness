@@ -35,7 +35,9 @@ Provider = Callable[[dict[str, Any], dict[str, Any]], list[Guide]]
 def _visual() -> list[Guide]:
     """Made by web/scripts/build-prompts.mjs: what the full instructions have and the compact ones do not."""
     made = json.loads((Path(__file__).with_name("prompts") / "openui-guides.json").read_text(encoding="utf-8"))
-    return [Guide(f"visual-{g['id']}", f"Visual replies: {g['about'][0].lower()}{g['about'][1:]}", g["text"]) for g in made]
+    return [
+        Guide(f"visual-{g['id']}", f"Visual replies: {g['about'][0].lower()}{g['about'][1:]}", g["text"]) for g in made
+    ]
 
 
 def visual(settings: dict[str, Any], chat: dict[str, Any]) -> list[Guide]:
@@ -61,9 +63,25 @@ class Guides:
         if not known:
             return []
         topics = "\n".join(f"- {g.id}: {g.about}" for g in known)
-        return [Tool(ID, READ, f"Read a detailed guide before you write something it is about. Ask for all you need at once. One that you still see in this chat need not be read again. Topics:\n{topics}", {
-            "type": "object", "required": ["topics"], "properties": {"topics": {"type": "array", "items": {"type": "string", "enum": [g.id for g in known]}, "description": "One or more topics"}},
-        }, free=True)]
+        return [
+            Tool(
+                ID,
+                READ,
+                f"Read a detailed guide before you write something it is about. Ask for all you need at once. One that you still see in this chat need not be read again. Topics:\n{topics}",
+                {
+                    "type": "object",
+                    "required": ["topics"],
+                    "properties": {
+                        "topics": {
+                            "type": "array",
+                            "items": {"type": "string", "enum": [g.id for g in known]},
+                            "description": "One or more topics",
+                        }
+                    },
+                },
+                free=True,
+            )
+        ]
 
     def notes(self) -> str:
         return ""
@@ -72,7 +90,15 @@ class Guides:
         here = await self.in_chat(await self.db.run(store.get_chat, call.chat_id))
         known, asked = {g.id: g for g in here.here or []}, call.args.get("topics")
         asked = [asked] if isinstance(asked, str) else asked
-        found = [known[t] for t in dict.fromkeys(asked) if t in known] if isinstance(asked, list) and all(isinstance(t, str) for t in asked) else []
+        found = (
+            [known[t] for t in dict.fromkeys(asked) if t in known]
+            if isinstance(asked, list) and all(isinstance(t, str) for t in asked)
+            else []
+        )
         if not found:
             raise ToolError(f"There is no such guide. Topics: {', '.join(known) or 'none in this chat'}.")
-        return ToolResult("\n\n".join(f"# {g.id}\n\n{g.text}" for g in found), whole=True, again=f"guide: {', '.join(g.id for g in found)}")
+        return ToolResult(
+            "\n\n".join(f"# {g.id}\n\n{g.text}" for g in found),
+            whole=True,
+            again=f"guide: {', '.join(g.id for g in found)}",
+        )

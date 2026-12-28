@@ -25,6 +25,7 @@ class Connection(sqlite3.Connection):
 
 def with_shelves(conn: sqlite3.Connection) -> sqlite3.Connection:
     """Gives the queries of the Library their functions."""
+
     def here() -> str:
         if not conn.shelf or conn.shelf == "*":
             raise RuntimeError("Say whose Library this is about")
@@ -38,6 +39,7 @@ def with_shelves(conn: sqlite3.Connection) -> sqlite3.Connection:
     def spot(path: str) -> str:
         """Where something with this path is kept. Nowhere when it cannot be here, see library.may."""
         from .library import in_shared
+
         return conn.shared or "" if in_shared(path) else here() if conn.shelf != conn.shared else ""
 
     conn.create_function("here", 0, here)
@@ -47,8 +49,38 @@ def with_shelves(conn: sqlite3.Connection) -> sqlite3.Connection:
 
 
 # Settings and the like. Chats that are not saved use the same ones as all others.
-SHARED = ("settings", "user_settings", "tool_permissions", "requests", "energy", "library_versions", "library_items", "library_folders", "library_places", "library_order", "library_drafts", "library_gone", "picture_info",
-          "knowledge", "knowledge_indexed", "knowledge_sections", "workspaces", "mounts", "folders", "users", "sessions", "shares", "link_visits", "link_days", "links", "looks", "workspace_looks", "workspace_pages", "drafts", "invites")
+SHARED = (
+    "settings",
+    "user_settings",
+    "tool_permissions",
+    "requests",
+    "energy",
+    "library_versions",
+    "library_items",
+    "library_folders",
+    "library_places",
+    "library_order",
+    "library_drafts",
+    "library_gone",
+    "picture_info",
+    "knowledge",
+    "knowledge_indexed",
+    "knowledge_sections",
+    "workspaces",
+    "mounts",
+    "folders",
+    "users",
+    "sessions",
+    "shares",
+    "link_visits",
+    "link_days",
+    "links",
+    "looks",
+    "workspace_looks",
+    "workspace_pages",
+    "drafts",
+    "invites",
+)
 # Whether the work at hand is about a chat that is only in memory. Tasks inherit it from the request that started them.
 _unsaved: ContextVar[bool] = ContextVar("unsaved", default=False)
 
@@ -178,7 +210,12 @@ class Database:
     async def is_unsaved(self, id: str) -> bool:
         """Whether this chat, message or queued message is only in memory."""
         with unsaved():
-            return await self.run(lambda c: any(c.execute(f"SELECT 1 FROM main.{table} WHERE id = ?", (id,)).fetchone() for table in ("chats", "messages", "queue")))
+            return await self.run(
+                lambda c: any(
+                    c.execute(f"SELECT 1 FROM main.{table} WHERE id = ?", (id,)).fetchone()
+                    for table in ("chats", "messages", "queue")
+                )
+            )
 
     async def close(self) -> None:
         if self._conn is not None:

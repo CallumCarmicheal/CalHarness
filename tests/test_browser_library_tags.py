@@ -13,7 +13,9 @@ def test_naming_files(page, client):
     client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
     plan = client.call("POST", "/api/library", {"name": "Plan for May.md", "text": "The meeting is in May."})["id"]
     client.call("POST", "/api/library", {"name": "style.md", "folder": "guides", "text": "# Style\nBe brief."})
-    client.call("POST", "/api/library", {"name": "sea.png", "data": base64.b64encode(png((60, 40, 90), (60, 40))).decode()})
+    client.call(
+        "POST", "/api/library", {"name": "sea.png", "data": base64.b64encode(png((60, 40, 90), (60, 40))).decode()}
+    )
     client.call("PUT", "/api/library/knowledge?workspace=default", {"path": "guides", "about": "How we write"})
     page.reload()
     box = page.locator("#composer")
@@ -58,7 +60,9 @@ def test_naming_files(page, client):
     # Editing shows names as well.
     asked.hover()
     asked.get_by_role("button", name="Edit").click()
-    expect(page.get_by_role("textbox", name="Message text")).to_have_value("Compare #lib:June.md #kb:guides and #lib:sea.png")
+    expect(page.get_by_role("textbox", name="Message text")).to_have_value(
+        "Compare #lib:June.md #kb:guides and #lib:sea.png"
+    )
     page.keyboard.press("Escape")
     # A press opens it: the Knowledge Base as a folder, the file as itself.
     asked.get_by_role("button", name="guides, open in the Library").click()

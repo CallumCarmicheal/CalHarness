@@ -27,13 +27,22 @@ def create(c: sqlite3.Connection, fields: dict[str, Any]) -> dict[str, Any]:
 def aside(c: sqlite3.Connection, source: dict[str, Any], path: list[dict[str, Any]]) -> dict[str, Any]:
     """A copy of the chat as it is now, so the model has it in its cache and knows all of it."""
     chat = store.copy_chat(c, source, path, f"{source['title']} (aside)")
-    c.execute("UPDATE chats SET temporary = 'aside', origin = ?, starts_after = ? WHERE id = ?", (source["id"], chat["active_leaf_id"], chat["id"]))
+    c.execute(
+        "UPDATE chats SET temporary = 'aside', origin = ?, starts_after = ? WHERE id = ?",
+        (source["id"], chat["active_leaf_id"], chat["id"]),
+    )
     return store.get_chat(c, chat["id"])
 
 
 def asides(c: sqlite3.Connection, origin: str | None = None) -> list[str]:
     """Oldest first, of one chat or of all."""
-    return [r["id"] for r in c.execute("SELECT id FROM chats WHERE temporary = 'aside' AND (? IS NULL OR origin = ?) ORDER BY rowid", (origin, origin))]
+    return [
+        r["id"]
+        for r in c.execute(
+            "SELECT id FROM chats WHERE temporary = 'aside' AND (? IS NULL OR origin = ?) ORDER BY rowid",
+            (origin, origin),
+        )
+    ]
 
 
 def all_ids(c: sqlite3.Connection) -> list[str]:
@@ -45,9 +54,13 @@ def keep(c: sqlite3.Connection, chat_id: str) -> None:
     chat = store.get_chat(c, chat_id)
 
     def move(table: str, where: str, leave_out: tuple[str, ...] = ()) -> None:
-        names = ", ".join(r["name"] for r in c.execute(f"PRAGMA disk.table_info({table})") if r["name"] not in leave_out)
+        names = ", ".join(
+            r["name"] for r in c.execute(f"PRAGMA disk.table_info({table})") if r["name"] not in leave_out
+        )
         order = " ORDER BY seq" if table == "messages" else ""
-        c.execute(f"INSERT INTO disk.{table}({names}) SELECT {names} FROM main.{table} WHERE {where} = ?{order}", (chat_id,))
+        c.execute(
+            f"INSERT INTO disk.{table}({names}) SELECT {names} FROM main.{table} WHERE {where} = ?{order}", (chat_id,)
+        )
 
     move("chats", "id")
     move("messages", "chat_id", ("seq",))
@@ -60,10 +73,15 @@ def keep(c: sqlite3.Connection, chat_id: str) -> None:
     move("memories", "chat_id")
     move("rewrite_items", "chat_id")
     if chat["title"] == TITLE:  # Named after its first question, and the model may still find a better one.
-        first = c.execute("SELECT parts FROM main.messages WHERE chat_id = ? ORDER BY seq LIMIT 1", (chat_id,)).fetchone()
+        first = c.execute(
+            "SELECT parts FROM main.messages WHERE chat_id = ? ORDER BY seq LIMIT 1", (chat_id,)
+        ).fetchone()
         text = " ".join(p["text"] for p in json.loads(first["parts"]) if p["type"] == "text") if first else ""
         title = " ".join(text.split())
-        c.execute("UPDATE disk.chats SET title = ?, title_auto = ? WHERE id = ?", (store.short_title(title) or "New chat", 2 if title else 1, chat_id))
+        c.execute(
+            "UPDATE disk.chats SET title = ?, title_auto = ? WHERE id = ?",
+            (store.short_title(title) or "New chat", 2 if title else 1, chat_id),
+        )
     c.execute("DELETE FROM main.chats WHERE id = ?", (chat_id,))
     for agent in c.execute("SELECT id FROM main.chats WHERE parent_id = ?", (chat_id,)).fetchall():
         keep(c, agent["id"])

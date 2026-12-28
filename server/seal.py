@@ -36,22 +36,31 @@ def _from_password(password: str, salt: bytes, cost: int) -> tuple[AESGCM, str]:
 
 
 def _agreed(shared: bytes, once: bytes, public: bytes) -> AESGCM:
-    return AESGCM(HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"calharness link" + once + public).derive(shared))
+    return AESGCM(
+        HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"calharness link" + once + public).derive(shared)
+    )
 
 
 def make(password: str) -> tuple[dict[str, Any], str]:
     """The lock, all of which can be kept beside what it locks, and the proof, of which only a hash is kept."""
     private, salt, nonce = X25519PrivateKey.generate(), os.urandom(16), os.urandom(12)
     key, proof = _from_password(password, salt, COST)
-    return {"v": VERSION, "salt": _out(salt), "cost": COST, "public": _out(private.public_key().public_bytes_raw()),
-            "private": _out(nonce + key.encrypt(nonce, private.private_bytes_raw(), None))}, proof
+    return {
+        "v": VERSION,
+        "salt": _out(salt),
+        "cost": COST,
+        "public": _out(private.public_key().public_bytes_raw()),
+        "private": _out(nonce + key.encrypt(nonce, private.private_bytes_raw(), None)),
+    }, proof
 
 
 def key(lock: dict[str, Any], password: str) -> bytes:
     """This and `open` are what the browser does. Here only the tests use them."""
     box = base64.b64decode(lock["private"])
     try:
-        return _from_password(password, base64.b64decode(lock["salt"]), lock["cost"])[0].decrypt(box[:12], box[12:], None)
+        return _from_password(password, base64.b64decode(lock["salt"]), lock["cost"])[0].decrypt(
+            box[:12], box[12:], None
+        )
     except InvalidTag:
         raise Closed from None
 
@@ -59,13 +68,19 @@ def key(lock: dict[str, Any], password: str) -> bytes:
 def close(lock: dict[str, Any], data: bytes) -> bytes:
     once, public, nonce = X25519PrivateKey.generate(), base64.b64decode(lock["public"]), os.urandom(12)
     mine = once.public_key().public_bytes_raw()
-    return mine + nonce + _agreed(once.exchange(X25519PublicKey.from_public_bytes(public)), mine, public).encrypt(nonce, data, None)
+    return (
+        mine
+        + nonce
+        + _agreed(once.exchange(X25519PublicKey.from_public_bytes(public)), mine, public).encrypt(nonce, data, None)
+    )
 
 
 def open(key: bytes, raw: bytes) -> bytes:
     private = X25519PrivateKey.from_private_bytes(key)
     once, nonce = raw[:32], raw[32:44]
     try:
-        return _agreed(private.exchange(X25519PublicKey.from_public_bytes(once)), once, private.public_key().public_bytes_raw()).decrypt(nonce, raw[44:], None)
+        return _agreed(
+            private.exchange(X25519PublicKey.from_public_bytes(once)), once, private.public_key().public_bytes_raw()
+        ).decrypt(nonce, raw[44:], None)
     except InvalidTag:
         raise Closed from None

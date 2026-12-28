@@ -22,7 +22,10 @@ from tests.conftest import Client, Served, free_port  # noqa: E402
 
 URL, WHOLE = "http://127.0.0.1:47831", 300_000
 INSTRUCTION = "The program Forge is now called Comfy, everywhere. And all C++ code becomes C#, with the names and the comments kept as far as C# allows."
-VERBS, NOUNS = "load resize blend encode sort cache measure split merge scan".split(), "Image Queue Palette Header Tile Sampler Report Folder Preset Mask".split()
+VERBS, NOUNS = (
+    "load resize blend encode sort cache measure split merge scan".split(),
+    "Image Queue Palette Header Tile Sampler Report Folder Preset Mask".split(),
+)
 
 
 def texts(seed: int = 5) -> list[tuple[str, str]]:
@@ -33,15 +36,25 @@ def texts(seed: int = 5) -> list[tuple[str, str]]:
 
     def code():
         f, t = name(), r.choice(NOUNS)
-        return (f"```cpp\n// Asks Forge for the {t.lower()} and keeps it.\nstd::vector<{t}> {f}(const std::string& path, int limit) {{\n    std::vector<{t}> found;\n    std::unordered_map<std::string, int> seen;\n"
-                f"    for (const auto& entry : std::filesystem::directory_iterator(path)) {{\n        if (static_cast<int>(found.size()) >= limit) break;\n        const auto key = entry.path().stem().string();\n"
-                f"        if (seen[key]++ > {r.randrange(1, 9)}) continue;\n        found.push_back({t}{{key, entry.file_size()}});\n    }}\n    std::sort(found.begin(), found.end(), [](const {t}& a, const {t}& b) {{ return a.size > b.size; }});\n    return found;\n}}\n```\n")
+        return (
+            f"```cpp\n// Asks Forge for the {t.lower()} and keeps it.\nstd::vector<{t}> {f}(const std::string& path, int limit) {{\n    std::vector<{t}> found;\n    std::unordered_map<std::string, int> seen;\n"
+            f"    for (const auto& entry : std::filesystem::directory_iterator(path)) {{\n        if (static_cast<int>(found.size()) >= limit) break;\n        const auto key = entry.path().stem().string();\n"
+            f"        if (seen[key]++ > {r.randrange(1, 9)}) continue;\n        found.push_back({t}{{key, entry.file_size()}});\n    }}\n    std::sort(found.begin(), found.end(), [](const {t}& a, const {t}& b) {{ return a.size > b.size; }});\n    return found;\n}}\n```\n"
+        )
 
     def prose(n, mention):
-        lines = [f"The {r.choice(NOUNS).lower()} is read once and then {r.choice(VERBS)}d in step {r.randrange(1, 40)}, which took {r.randrange(5, 900)} ms in the last run.",
-                 f"I would keep `{name()}` small, because the {r.choice(NOUNS).lower()} can be as large as {r.randrange(2, 64)} MB.", f"Whether {r.choice(NOUNS).lower()} {r.randrange(2, 90)} needs a second pass is still open.",
-                 f"Then the {r.choice(NOUNS).lower()} goes to the next step, and nothing waits for it."]
-        out = [r.choice(lines) + " " + (f"Forge answers after {r.randrange(1, 30)} s here. " if mention and k % 4 == 0 else "") for k in range(n)]
+        lines = [
+            f"The {r.choice(NOUNS).lower()} is read once and then {r.choice(VERBS)}d in step {r.randrange(1, 40)}, which took {r.randrange(5, 900)} ms in the last run.",
+            f"I would keep `{name()}` small, because the {r.choice(NOUNS).lower()} can be as large as {r.randrange(2, 64)} MB.",
+            f"Whether {r.choice(NOUNS).lower()} {r.randrange(2, 90)} needs a second pass is still open.",
+            f"Then the {r.choice(NOUNS).lower()} goes to the next step, and nothing waits for it.",
+        ]
+        out = [
+            r.choice(lines)
+            + " "
+            + (f"Forge answers after {r.randrange(1, 30)} s here. " if mention and k % 4 == 0 else "")
+            for k in range(n)
+        ]
         return "".join(o + ("\n\n" if k % 5 == 4 else "") for k, o in enumerate(out))
 
     for n in range(16):
@@ -49,7 +62,13 @@ def texts(seed: int = 5) -> list[tuple[str, str]]:
         out.append(("Thought", prose(26, n % 2 == 0)))
         if n % 3 == 1:
             out.append(("Summary", prose(3, n % 2 == 0)))
-        out.append(("Reply", prose(6, n % 2 == 0) + ("\n" + code() + "\n" + prose(3, True) + ("\n" + code() if n % 4 == 0 else "") if n % 2 == 0 else "")))
+        out.append(
+            (
+                "Reply",
+                prose(6, n % 2 == 0)
+                + ("\n" + code() + "\n" + prose(3, True) + ("\n" + code() if n % 4 == 0 else "") if n % 2 == 0 else ""),
+            )
+        )
     return out
 
 
@@ -69,10 +88,17 @@ def chat_of(c, made: list[tuple[str, str]], model: str) -> str:
 
 
 def main(most: float) -> None:
-    model = next(m["id"] for m in httpx2.get(f"{URL}/v1/models", timeout=5).json()["data"] if m.get("status", {}).get("value") == "loaded")
+    model = next(
+        m["id"]
+        for m in httpx2.get(f"{URL}/v1/models", timeout=5).json()["data"]
+        if m.get("status", {}).get("value") == "loaded"
+    )
     made = texts()
     size = sum(len(t) for _, t in made)
-    print(f"{model}\n{len(made)} texts, {size:,} characters, {sum('Forge' in t or '```cpp' in t for _, t in made)} touched", flush=True)
+    print(
+        f"{model}\n{len(made)} texts, {size:,} characters, {sum('Forge' in t or '```cpp' in t for _, t in made)} touched",
+        flush=True,
+    )
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         port = free_port()
         app = create_app(Config(data_dir=Path(folder), port=port, lm_home=None))
@@ -80,9 +106,16 @@ def main(most: float) -> None:
         try:
             api = app.state.api
             client.enter(api.users.code)
-            off = dict.fromkeys(("smart_titles", "suggestions", "recaps", "summaries", "library_summaries", "compact", "monitor_log"), False)
+            off = dict.fromkeys(
+                ("smart_titles", "suggestions", "recaps", "summaries", "library_summaries", "compact", "monitor_log"),
+                False,
+            )
             client.call("PATCH", "/api/settings", {"lmstudio_url": f"{URL}/v1", "default_model": model, **off})
-            db = store.connect(Path(folder) / "chat.db") if hasattr(store, "connect") else __import__("sqlite3").connect(Path(folder) / "chat.db", timeout=20)
+            db = (
+                store.connect(Path(folder) / "chat.db")
+                if hasattr(store, "connect")
+                else __import__("sqlite3").connect(Path(folder) / "chat.db", timeout=20)
+            )
             db.row_factory = __import__("sqlite3").Row
             with db:
                 chat = chat_of(db, made, model)
@@ -108,23 +141,49 @@ def main(most: float) -> None:
                         break
                     if time.monotonic() - said > 20:
                         said = time.monotonic()
-                        print(f"   {name}: {state['done']} of {state['total']}, {state['left']} s left as it says", flush=True)
+                        print(
+                            f"   {name}: {state['done']} of {state['total']}, {state['left']} s left as it says",
+                            flush=True,
+                        )
                     time.sleep(0.5)
                 took, mine = time.monotonic() - began, calls[first:]
-                print(f"== {name}: {took:.0f} s, {len(mine)} requests, {sum(c[2] for c in mine):,} characters written, {state['done']} of {state['total']} done{' (stopped, time was up)' if over else ''}{' PAUSED: ' + state['paused'] if state['paused'] else ''}\n"
-                      f"   300,000 characters: about {took / size * WHOLE / 60:.1f} minutes{', if the rest is as fast: ' + format(took / max(state['done'], 1) * state['total'] / size * WHOLE / 60, '.1f') if over else ''}", flush=True)
+                print(
+                    f"== {name}: {took:.0f} s, {len(mine)} requests, {sum(c[2] for c in mine):,} characters written, {state['done']} of {state['total']} done{' (stopped, time was up)' if over else ''}{' PAUSED: ' + state['paused'] if state['paused'] else ''}\n"
+                    f"   300,000 characters: about {took / size * WHOLE / 60:.1f} minutes{', if the rest is as fast: ' + format(took / max(state['done'], 1) * state['total'] / size * WHOLE / 60, '.1f') if over else ''}",
+                    flush=True,
+                )
                 return {**state, "over": over or bool(state["paused"])}
 
             fork = client.call("POST", f"/api/chats/{chat}/rewrite", {"instruction": INSTRUCTION})["id"]
             ready = until("ready", "looking through it")
-            print(f"   words: {ready['words']}\n   rules: {ready['rules'][:900]}\n   texts: { {s: sum(i['state'] == s for i in ready['items']) for s in ('touched', 'words', 'same')} }", flush=True)
+            print(
+                f"   words: {ready['words']}\n   rules: {ready['rules'][:900]}\n   texts: { {s: sum(i['state'] == s for i in ready['items']) for s in ('touched', 'words', 'same')} }",
+                flush=True,
+            )
             if not ready["over"]:
-                client.call("PATCH", f"/api/chats/{fork}/rewrite", {"action": "write", "rules": ready["rules"], "words": ready["words"], "chosen": [i["n"] for i in ready["items"] if i["state"] in ("touched", "words")]})
+                client.call(
+                    "PATCH",
+                    f"/api/chats/{fork}/rewrite",
+                    {
+                        "action": "write",
+                        "rules": ready["rules"],
+                        "words": ready["words"],
+                        "chosen": [i["n"] for i in ready["items"] if i["state"] in ("touched", "words")],
+                    },
+                )
                 review = until("review", "rewriting")
-                new = [r[0] for r in __import__("sqlite3").connect(Path(folder) / "chat.db").execute("SELECT coalesce(new, old) FROM rewrite_items WHERE chat_id = ?", (fork,))]
+                new = [
+                    r[0]
+                    for r in __import__("sqlite3")
+                    .connect(Path(folder) / "chat.db")
+                    .execute("SELECT coalesce(new, old) FROM rewrite_items WHERE chat_id = ?", (fork,))
+                ]
                 whole = "\n".join(new)
-                print(f"   states: { {s: sum(i['state'] == s for i in review['items']) for s in ('changed', 'same', 'failed', 'touched')} }, notes: {[i['note'] for i in review['items'] if i['note']][:5]}\n"
-                      f"   left over: Forge {len(re.findall(r'\bForge\b', whole))} times, C++ in {sum(bool(re.search('```cpp|std::', t)) for t in new)} texts", flush=True)
+                print(
+                    f"   states: { {s: sum(i['state'] == s for i in review['items']) for s in ('changed', 'same', 'failed', 'touched')} }, notes: {[i['note'] for i in review['items'] if i['note']][:5]}\n"
+                    f"   left over: Forge {len(re.findall(r'\bForge\b', whole))} times, C++ in {sum(bool(re.search('```cpp|std::', t)) for t in new)} texts",
+                    flush=True,
+                )
             client.call("DELETE", f"/api/chats/{fork}/rewrite")  # Nothing goes on at the model server.
         finally:
             served.stop()

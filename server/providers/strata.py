@@ -54,7 +54,20 @@ class Strata(Provider):
             return self._of_app(models, state)
         able = bool(((await self.look("/v1/status")) or {}).get("auto_load"))
         self.features = Strata.features if able else Strata.features - {LOAD}
-        return [{**m, "key": m["id"], "instances": [{"id": m["id"], "config": {"context_length": m["context_length"]}}] if m["loaded"] else []} for m in models] if able else models
+        return (
+            [
+                {
+                    **m,
+                    "key": m["id"],
+                    "instances": [{"id": m["id"], "config": {"context_length": m["context_length"]}}]
+                    if m["loaded"]
+                    else [],
+                }
+                for m in models
+            ]
+            if able
+            else models
+        )
 
     @staticmethod
     def _can_skip(entry: dict[str, Any]) -> bool:
@@ -67,7 +80,11 @@ class Strata(Provider):
 
     @staticmethod
     def _of_app(models: list[dict[str, Any]], state: dict[str, Any]) -> list[dict[str, Any]]:
-        installed = {m["model"]: m for m in (state.get("installed") or {}).get("models") or [] if isinstance(m, dict) and m.get("model")}
+        installed = {
+            m["model"]: m
+            for m in (state.get("installed") or {}).get("models") or []
+            if isinstance(m, dict) and m.get("model")
+        }
         running = {i.get("apiModelId"): i for i in state["instances"] if isinstance(i, dict) and i.get("id")}
         out = []
         for m in models:
@@ -75,15 +92,42 @@ class Strata(Provider):
                 file = installed.get(i.get("model")) or {}
                 size = file.get("custom_bytes") or file.get("diskBytes") or None
                 config = {"context_length": i.get("context"), "parallel": i.get("parallel"), "vision": i.get("vision")}
-                m = {**m, "key": i.get("model"), "instances": [{"id": i["id"], "config": config}], "size": size, "quantization": None, "max_context_length": m["context_length"],
-                     "details": {"engine": " ".join(["Strata", str(i.get("engineVersion") or "")]).strip(), "architecture": i.get("arch"), "size": size, "quantization": None, "config": config}}
+                m = {
+                    **m,
+                    "key": i.get("model"),
+                    "instances": [{"id": i["id"], "config": config}],
+                    "size": size,
+                    "quantization": None,
+                    "max_context_length": m["context_length"],
+                    "details": {
+                        "engine": " ".join(["Strata", str(i.get("engineVersion") or "")]).strip(),
+                        "architecture": i.get("arch"),
+                        "size": size,
+                        "quantization": None,
+                        "config": config,
+                    },
+                }
             out.append(m)
         busy = {i.get("model") for i in running.values()}
-        return out + [{
-            "id": key, "key": key, "name": file.get("display_name") or file.get("model_name") or key, "loaded": False, "instances": [], "context_length": None,
-            "max_context_length": file.get("context"), "vision": file.get("images") == "yes", "tools": None, "can_skip_thinking": True,
-            "size": file.get("custom_bytes") or file.get("diskBytes") or None, "quantization": None, "details": None,
-        } for key, file in installed.items() if key not in busy and file.get("ready") is not False]
+        return out + [
+            {
+                "id": key,
+                "key": key,
+                "name": file.get("display_name") or file.get("model_name") or key,
+                "loaded": False,
+                "instances": [],
+                "context_length": None,
+                "max_context_length": file.get("context"),
+                "vision": file.get("images") == "yes",
+                "tools": None,
+                "can_skip_thinking": True,
+                "size": file.get("custom_bytes") or file.get("diskBytes") or None,
+                "quantization": None,
+                "details": None,
+            }
+            for key, file in installed.items()
+            if key not in busy and file.get("ready") is not False
+        ]
 
     # --- loading ----------------------------------------------------------
 
@@ -105,16 +149,29 @@ class Strata(Provider):
             if not await self._native():
                 await self._ask("/v1/load", {"model": key}, "load")
                 return {"instance_id": key, "load_time_seconds": round(time.monotonic() - began, 1)}
-            job = (await self._ask(f"{APP}/operations", {"kind": "load", "args": {"model": key, "multiple": beside}}, "load")).get("id")
+            job = (
+                await self._ask(
+                    f"{APP}/operations", {"kind": "load", "args": {"model": key, "multiple": beside}}, "load"
+                )
+            ).get("id")
             while True:  # It answers at once and goes on by itself.
                 await asyncio.sleep(1)
                 now = next((j for j in (await self._native(fresh=True)).get("jobs") or [] if j.get("id") == job), None)
                 if now is None:
-                    raise LLMError("llm_error", "Strata does not know any more what became of loading this model. Look in its window.")
+                    raise LLMError(
+                        "llm_error",
+                        "Strata does not know any more what became of loading this model. Look in its window.",
+                    )
                 if now.get("state") == "done":
-                    return {"instance_id": (now.get("result") or {}).get("instanceId"), "load_time_seconds": round(time.monotonic() - began, 1)}
+                    return {
+                        "instance_id": (now.get("result") or {}).get("instanceId"),
+                        "load_time_seconds": round(time.monotonic() - began, 1),
+                    }
                 if now.get("state") != "running":
-                    raise LLMError("llm_error", f"Strata could not load the model: {now.get('error') or now.get('summary') or 'it was stopped there'}")
+                    raise LLMError(
+                        "llm_error",
+                        f"Strata could not load the model: {now.get('error') or now.get('summary') or 'it was stopped there'}",
+                    )
         except httpx2.HTTPError as error:
             raise self.unreachable() from error
 

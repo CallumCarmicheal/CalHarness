@@ -12,7 +12,8 @@ from .conftest import path_of, text_of
 from .test_asking import answer, asked, call, end
 from .test_library import attach
 
-LAMPS = """# Lamps
+LAMPS = (
+    """# Lamps
 
 About all lamps.
 
@@ -28,7 +29,9 @@ Never use vinegar on brass.
 
 ## Repairs
 Change the fuse first.
-""" + "\n\nMore about wiring." * 60
+"""
+    + "\n\nMore about wiring." * 60
+)
 
 
 @pytest.fixture
@@ -36,7 +39,10 @@ def kb(client):
     for own in ("library", "knowledge"):
         client.call("PATCH", f"/api/servers/{own}", {"enabled": True})
     client.call("PATCH", "/api/settings", {"ui_mode": "off"})
-    for name, text in (("lamps.md", LAMPS), ("bread.md", "---\nname: Baking bread\ndescription: \"How to bake\"\n---\nKnead the dough. 毎日パンを焼く。")):
+    for name, text in (
+        ("lamps.md", LAMPS),
+        ("bread.md", '---\nname: Baking bread\ndescription: "How to bake"\n---\nKnead the dough. 毎日パンを焼く。'),
+    ):
         client.call("POST", "/api/library", {"name": name, "folder": "house", "text": text})
     client.call("POST", "/api/library", {"name": "secret.md", "text": "vinegar, but not in the base"})
     return client
@@ -54,8 +60,14 @@ def names(request):
 
 def test_sections_and_titles():
     assert [h for h, _, _ in knowledge.sections(LAMPS)] == ["Lamps", "Cleaning", "Brass", "Repairs"]
-    assert knowledge.title_of("a/b c.txt", "no heading\n## small") == "b c" and knowledge.title_of("a.md", LAMPS) == "Lamps"
-    assert knowledge.front("---\nname: 'x'\n---\nrest") == ({"name": "x"}, "rest") and knowledge.front("--- a") == ({}, "--- a")
+    assert (
+        knowledge.title_of("a/b c.txt", "no heading\n## small") == "b c"
+        and knowledge.title_of("a.md", LAMPS) == "Lamps"
+    )
+    assert knowledge.front("---\nname: 'x'\n---\nrest") == ({"name": "x"}, "rest") and knowledge.front("--- a") == (
+        {},
+        "--- a",
+    )
     assert knowledge.sections("") == [] and max(map(len, knowledge._pieces("a" * 9000 + "\n\nb"))) <= 3700
 
 
@@ -67,10 +79,17 @@ def test_nothing_is_offered_until_a_folder_is_marked(kb, requests):
     kb.call("PUT", "/api/library/knowledge", {"path": "House", "about": "Lamps and bread"})
     kb.send(chat, "again")
     system = requests[-1]["messages"][0]["content"]
-    assert "knowledge__search" in names(requests[-1]) and "- house: Lamps and bread" in system and "Baking bread" not in system
+    assert (
+        "knowledge__search" in names(requests[-1])
+        and "- house: Lamps and bread" in system
+        and "Baking bread" not in system
+    )
     kb.call("PUT", "/api/library/knowledge", {"path": "house", "listed": True})
     kb.send(chat, "and again")
-    assert "- Baking bread (id " in requests[-1]["messages"][0]["content"] and "How to bake" in requests[-1]["messages"][0]["content"]
+    assert (
+        "- Baking bread (id " in requests[-1]["messages"][0]["content"]
+        and "How to bake" in requests[-1]["messages"][0]["content"]
+    )
     # One chat can do without it.
     kb.call("PATCH", f"/api/chats/{chat}", {"overrides": {"knowledge_off": ["house"]}})
     kb.send(chat, "last")
@@ -82,7 +101,14 @@ def test_searching(kb):
     kb.call("PUT", "/api/library/knowledge", {"path": "house"})
     chat = kb.new_chat()
     found = does(kb, chat, "knowledge__search", query="How do I clean brass with vinegar?")
-    assert found.startswith("Knowledge Base ") and ": Lamps (id " in found and "section \"Brass\"]" in found and "section Brass" in found and "secret" not in found and "bread" not in found.lower()
+    assert (
+        found.startswith("Knowledge Base ")
+        and ": Lamps (id " in found
+        and 'section "Brass"]' in found
+        and "section Brass" in found
+        and "secret" not in found
+        and "bread" not in found.lower()
+    )
     assert "Baking bread" in does(kb, chat, "knowledge__search", query="パン")
     assert "Nothing in" in does(kb, chat, "knowledge__search", query="submarine")
     assert "no Knowledge Base called x" in does(kb, chat, "knowledge__search", query="brass", base="x")
@@ -91,7 +117,9 @@ def test_searching(kb):
     kb.call("PATCH", f"/api/library/{lamps}", {"text": "# Lamps\nNow about submarines."})
     assert "submarines" in does(kb, chat, "knowledge__search", query="submarine")
     kb.call("PATCH", "/api/library/folders", {"path": "house", "to": "home/all"})
-    assert kb.call("GET", "/api/library")["knowledge"][0]["path"] == "home/all" and "submarines" in does(kb, chat, "knowledge__search", query="submarine", base="all")
+    assert kb.call("GET", "/api/library")["knowledge"][0]["path"] == "home/all" and "submarines" in does(
+        kb, chat, "knowledge__search", query="submarine", base="all"
+    )
     kb.call("DELETE", f"/api/library/{lamps}")
     assert "Nothing in" in does(kb, chat, "knowledge__search", query="submarine")
     # A chat that is not saved can read it too.
@@ -119,8 +147,17 @@ def test_opening_in_parts(kb, monkeypatch):
     assert "there is only room for" in does(kb, kb.new_chat(), "knowledge__open", article="bread", full=True)
 
 
-@pytest.mark.parametrize("name, args", [("write_item", {"path": "/house//new.md", "text": "x"}), ("write_item", {"path": "HOUSE\\lamps.md", "text": "x"}), ("edit_item", {"item": "house/lamps.md", "find": "fuse", "replace": "x"}),
-                                        ("move_item", {"item": "secret.md", "to": "house/"}), ("move_item", {"item": "secret.md", "to": "house"}), ("move_item", {"item": "house", "to": "x"})])
+@pytest.mark.parametrize(
+    "name, args",
+    [
+        ("write_item", {"path": "/house//new.md", "text": "x"}),
+        ("write_item", {"path": "HOUSE\\lamps.md", "text": "x"}),
+        ("edit_item", {"item": "house/lamps.md", "find": "fuse", "replace": "x"}),
+        ("move_item", {"item": "secret.md", "to": "house/"}),
+        ("move_item", {"item": "secret.md", "to": "house"}),
+        ("move_item", {"item": "house", "to": "x"}),
+    ],
+)
 def test_the_model_changes_it_only_with_a_yes(kb, name, args):
     kb.call("PUT", "/api/library/knowledge", {"path": "house"})
     before = [(i["path"], i["version"]) for i in kb.call("GET", "/api/library")["items"]]

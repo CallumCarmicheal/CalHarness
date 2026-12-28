@@ -10,7 +10,9 @@ from .test_browser import MAIL, SHOTS, browser, choose_model, enter, finished, l
 
 @pytest.fixture
 def phone(browser, client):  # noqa: F811
-    context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, color_scheme="dark")
+    context = browser.new_context(
+        viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, color_scheme="dark"
+    )
     enter(context, client)
     page = context.new_page()
     errors = []
@@ -25,7 +27,9 @@ def phone(browser, client):  # noqa: F811
 
 
 def finger(page, kind, *at):
-    page.touch.send("Input.dispatchTouchEvent", {"type": f"touch{kind}", "touchPoints": [{"x": x, "y": y} for x, y in at]})
+    page.touch.send(
+        "Input.dispatchTouchEvent", {"type": f"touch{kind}", "touchPoints": [{"x": x, "y": y} for x, y in at]}
+    )
 
 
 def middle(target):

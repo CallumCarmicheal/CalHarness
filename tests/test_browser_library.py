@@ -21,8 +21,11 @@ def lib(client, page):
 
 def test_what_the_model_writes_can_be_read_and_changed(lib, client):
     page = lib
-    say(page, f"{call('library__write_item', path='stories/harbour.md', text='# The harbour' + chr(10) * 2 + 'The lamp was red.', about='A short story')} >> library__edit_item "
-        '{"item": "stories/harbour.md", "find": "red", "replace": "blue"}')
+    say(
+        page,
+        f"{call('library__write_item', path='stories/harbour.md', text='# The harbour' + chr(10) * 2 + 'The lamp was red.', about='A short story')} >> library__edit_item "
+        '{"item": "stories/harbour.md", "find": "red", "replace": "blue"}',
+    )
     chip = last(page).get_by_role("button", name="harbour.md stories")
     expect(chip).to_have_count(1)
     chip.click()
@@ -62,10 +65,13 @@ def test_adding_finding_attaching_and_deleting(lib, client):
     panel.get_by_label("Name of the folder").fill("Lamps")
     page.keyboard.press("Enter")
     panel.get_by_role("button", name="Lamps Empty").click()
-    panel.get_by_label("Files for the Library").set_input_files([
-        {"name": "red.txt", "mimeType": "text/plain", "buffer": b"first line\nthe marmalade lamp\nlast"},
-        {"name": "dot.png", "mimeType": "image/png", "buffer": png()},
-        {"name": "x.py", "mimeType": "text/plain", "buffer": b"def lamp():\n    return 1\n"}])
+    panel.get_by_label("Files for the Library").set_input_files(
+        [
+            {"name": "red.txt", "mimeType": "text/plain", "buffer": b"first line\nthe marmalade lamp\nlast"},
+            {"name": "dot.png", "mimeType": "image/png", "buffer": png()},
+            {"name": "x.py", "mimeType": "text/plain", "buffer": b"def lamp():\n    return 1\n"},
+        ]
+    )
     rows = panel.get_by_role("list", name="Library").get_by_role("listitem")
     expect(rows).to_have_count(3)
     page.screenshot(path=SHOTS / "library.png")
@@ -122,7 +128,16 @@ def test_deleting_a_folder_always_asks(lib, client):
 def test_a_folder_becomes_a_knowledge_base(lib, client):
     page = lib
     client.call("PATCH", "/api/servers/knowledge", {"enabled": True})
-    client.call("POST", "/api/library", {"name": "lamp.md", "folder": "house", "text": "# Lamps\nNever clean brass with vinegar.", "about": "All about lamps"})
+    client.call(
+        "POST",
+        "/api/library",
+        {
+            "name": "lamp.md",
+            "folder": "house",
+            "text": "# Lamps\nNever clean brass with vinegar.",
+            "about": "All about lamps",
+        },
+    )
     say(page, "hello")
     finished(page, "You said: hello")
     page.get_by_role("button", name="Library", exact=True).click()
@@ -147,7 +162,11 @@ def test_a_folder_becomes_a_knowledge_base(lib, client):
 def test_order_summaries_and_the_text_of_a_knowledge_base(lib, client):
     page = lib
     for name in ("a.md", "b.md", "c.md"):
-        client.call("POST", "/api/library", {"name": name, "folder": "sea", "text": f"{name} " + "The lamp was red again. " * 20})
+        client.call(
+            "POST",
+            "/api/library",
+            {"name": name, "folder": "sea", "text": f"{name} " + "The lamp was red again. " * 20},
+        )
     client.call("POST", "/api/library", {"name": "loose.md", "text": "Hello."})
     page.get_by_role("button", name="Library", exact=True).click()
     panel = page.get_by_role("complementary", name="Library")
@@ -247,9 +266,17 @@ def test_the_header_stays_and_the_list_can_be_asked_for_again(lib, client):
     expect(panel.get_by_role("list", name="Found in the Library").get_by_role("listitem")).to_have_count(1)
     page.wait_for_timeout(350)
     page.screenshot(path=SHOTS / "library-searching.png")
-    box, turn = panel.get_by_label("Search the Library").bounding_box(), panel.get_by_role("button", name="Refresh the list").bounding_box()
-    assert box["x"] + box["width"] <= turn["x"] and turn["x"] + turn["width"] < panel.bounding_box()["x"] + panel.bounding_box()["width"]
-    assert panel.locator(".library-top").evaluate("e => getComputedStyle(e).backgroundColor") == panel.evaluate("e => getComputedStyle(e).backgroundColor")
+    box, turn = (
+        panel.get_by_label("Search the Library").bounding_box(),
+        panel.get_by_role("button", name="Refresh the list").bounding_box(),
+    )
+    assert (
+        box["x"] + box["width"] <= turn["x"]
+        and turn["x"] + turn["width"] < panel.bounding_box()["x"] + panel.bounding_box()["width"]
+    )
+    assert panel.locator(".library-top").evaluate("e => getComputedStyle(e).backgroundColor") == panel.evaluate(
+        "e => getComputedStyle(e).backgroundColor"
+    )
 
 
 def test_what_a_file_takes_of_the_context(lib, client):
@@ -267,4 +294,6 @@ def test_what_a_file_takes_of_the_context(lib, client):
     expect(big.locator(".much")).to_have_text("~4K tokens")  # More than a quarter of it.
     page.screenshot(path=SHOTS / "library-tokens.png")
     big.click()
-    expect(panel.locator(".library-facts")).to_contain_text(re.compile(r"14,800 characters · ~4K tokens, 49% of the context"))
+    expect(panel.locator(".library-facts")).to_contain_text(
+        re.compile(r"14,800 characters · ~4K tokens, 49% of the context")
+    )

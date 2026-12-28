@@ -22,7 +22,12 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("calharness")
 SECONDS = 90
-TICK, QUIET, LATER, REST = 10.0, 60.0, 600.0, 60.0  # Seconds between looks, without anything else before it goes on by itself, the same for what the user stopped, and after something failed.
+TICK, QUIET, LATER, REST = (
+    10.0,
+    60.0,
+    600.0,
+    60.0,
+)  # Seconds between looks, without anything else before it goes on by itself, the same for what the user stopped, and after something failed.
 TRIES = 3
 NOT_ITS_FAULT = ("no_model", "unreachable", "dropped")  # The model server is the matter then, not this work.
 FIRST = "CASE kind WHEN 'title' THEN 0 WHEN 'suggest' THEN 1 WHEN 'summaries' THEN 2 ELSE 3 END, created_at DESC"
@@ -31,8 +36,13 @@ FIRST = "CASE kind WHEN 'title' THEN 0 WHEN 'suggest' THEN 1 WHEN 'summaries' TH
 def note(c, chat_id: str, message_id: str, kind: str) -> None:
     """Writes down that this is still to do."""
     if kind in ("title", "suggest", "all"):  # Only the newest counts.
-        c.execute("DELETE FROM chat_work WHERE chat_id = ? AND kind = ? AND message_id <> ?", (chat_id, kind, message_id))
-    c.execute("INSERT INTO chat_work(message_id, kind, chat_id, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET later = 0", (message_id, kind, chat_id, store.now()))
+        c.execute(
+            "DELETE FROM chat_work WHERE chat_id = ? AND kind = ? AND message_id <> ?", (chat_id, kind, message_id)
+        )
+    c.execute(
+        "INSERT INTO chat_work(message_id, kind, chat_id, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET later = 0",
+        (message_id, kind, chat_id, store.now()),
+    )
 
 
 def left(c, chat_id: str | None = None) -> list[dict[str, Any]]:
@@ -109,7 +119,12 @@ class Background:
         except store.NotFound:
             return
         # Those that need the chat in the model's cache come first.
-        for kind, job in (("title", self._title), ("suggest", self._suggest), ("", self._compact), ("summaries", self._summaries)):
+        for kind, job in (
+            ("title", self._title),
+            ("suggest", self._suggest),
+            ("", self._compact),
+            ("summaries", self._summaries),
+        ):
             await self._do(chat_id, kind, message_id, job(chat_id, message_id), save=kind in ("title", "suggest"))
 
     async def _do(self, chat_id: str, kind: str, message_id: str, work, save: bool = True) -> bool:
@@ -130,7 +145,10 @@ class Background:
 
         def write(c):
             if problem:
-                c.execute("UPDATE chat_work SET tries = tries + ?, error = ? WHERE message_id = ? AND kind = ?", (int(counts), problem[:300], message_id, kind))
+                c.execute(
+                    "UPDATE chat_work SET tries = tries + ?, error = ? WHERE message_id = ? AND kind = ?",
+                    (int(counts), problem[:300], message_id, kind),
+                )
                 return True
             return c.execute("DELETE FROM chat_work WHERE message_id = ? AND kind = ?", (message_id, kind)).rowcount > 0
 
@@ -147,7 +165,9 @@ class Background:
         """Follow-ups, and a recap. Neither for one quick question."""
         if chat["temporary"] == "aside" or not path:
             return False, False
-        return bool(settings["suggestions"]) and suggestions.wanted(path[-1]), bool(settings["recaps"]) and not chat["temporary"] and suggestions.answered(path[-1])  # That is for the chat list.
+        return bool(settings["suggestions"]) and suggestions.wanted(path[-1]), bool(settings["recaps"]) and not chat[
+            "temporary"
+        ] and suggestions.answered(path[-1])  # That is for the chat list.
 
     def _note(self, c, chat_id: str, message_id: str) -> None:
         """What a chat needs after a new reply, with what earlier ones still lack."""
@@ -158,7 +178,7 @@ class Background:
         if any(self._wants_more(settings, chat, path)):
             note(c, chat_id, message_id, "suggest")
         if settings["summaries"]:
-            for message in [m for m in path if m["role"] == "assistant"][-summaries.MESSAGES:]:
+            for message in [m for m in path if m["role"] == "assistant"][-summaries.MESSAGES :]:
                 if summaries.missing(message, settings["summary_min"]):
                     note(c, chat_id, message["id"], "summaries")
 
@@ -166,13 +186,22 @@ class Background:
 
     async def start_now(self, chat_id: str) -> None:
         """The user does not want to wait for a quiet time."""
-        await self.db.run(lambda c: c.execute("UPDATE chat_work SET later = 0, tries = 0, error = '' WHERE chat_id = ?", (chat_id,)) and None)
+        await self.db.run(
+            lambda c: (
+                c.execute("UPDATE chat_work SET later = 0, tries = 0, error = '' WHERE chat_id = ?", (chat_id,))
+                and None
+            )
+        )
         self.asked = [*(i for i in self.asked if i != chat_id), chat_id]
         self.pause, self.why = 0.0, ""
         self.woken.set()
 
     def _busy(self) -> bool:
-        return bool(self.agent.runs or self.tasks or any(c.what != "Library summary" for c in self.agent.llm.monitor.calls.values()))  # Those give way.
+        return bool(
+            self.agent.runs
+            or self.tasks
+            or any(c.what != "Library summary" for c in self.agent.llm.monitor.calls.values())
+        )  # Those give way.
 
     async def _next(self) -> tuple[str, bool] | None:
         """The chat to go on with, and whether it is only in memory."""
@@ -192,7 +221,9 @@ class Background:
     async def _loop(self) -> None:
         while True:
             try:
-                await asyncio.wait_for(self.woken.wait(), min(self.tick, 1) if self.asked else self.tick)  # The user waits for that.
+                await asyncio.wait_for(
+                    self.woken.wait(), min(self.tick, 1) if self.asked else self.tick
+                )  # The user waits for that.
             except TimeoutError:
                 pass
             self.woken.clear()
@@ -218,10 +249,19 @@ class Background:
     async def loaded(self, settings: dict[str, Any], *wanted: str | None) -> dict[str, Any] | None:
         """A model that is loaded: the one for summaries, one of these, the usual one, or any."""
         there = [m for m in await self.agent.list_models(settings) if m["loaded"] is not False]
-        return next((m for id in (settings["summary_model"], *wanted, settings["default_model"]) for m in there if m["id"] == id), None) or (there[0] if there else None)
+        return next(
+            (
+                m
+                for id in (settings["summary_model"], *wanted, settings["default_model"])
+                for m in there
+                if m["id"] == id
+            ),
+            None,
+        ) or (there[0] if there else None)
 
     async def _resume(self, chat_id: str) -> bool:
         """Goes on with what a chat still lacks. False when it is better to wait."""
+
         def read(c):
             return store.settings_for(c, chat_id), open_(left(c, chat_id)), store.get_chat(c, chat_id)
 
@@ -296,7 +336,15 @@ class Background:
             return {"max_tokens": tokens, "reasoning_effort": "none"}
         return {"max_tokens": max(1500, tokens * 3)}
 
-    async def _ask(self, settings: dict[str, Any], model: str, messages: list[dict[str, str]], tokens: int, what: str, seconds: int = SECONDS) -> str:
+    async def _ask(
+        self,
+        settings: dict[str, Any],
+        model: str,
+        messages: list[dict[str, str]],
+        tokens: int,
+        what: str,
+        seconds: int = SECONDS,
+    ) -> str:
         body = {"model": model, "messages": messages, "temperature": 0.3, **await self._limits(settings, model, tokens)}
         text = ""
         async with asyncio.timeout(seconds):
@@ -306,20 +354,43 @@ class Background:
 
     async def beside(self, chat_id: str, system: str, text: str) -> str:
         """Asks the model of a chat something that has nothing to do with its messages. Nothing is saved."""
+
         def read(c):
             chat = store.get_chat(c, chat_id)
             return store.settings_for(c, chat_id), chat, store.path_to(c, chat["active_leaf_id"])
 
         settings, chat, path = await self.db.run(read)
-        model = await self.agent.right_model(settings, path, chat.get("model") or next((m["model"] for m in reversed(path) if m["model"]), None))
-        return await self._ask(settings, model, [{"role": "system", "content": system}, {"role": "user", "content": text}], 2000, "Plugin", 180)
+        model = await self.agent.right_model(
+            settings, path, chat.get("model") or next((m["model"] for m in reversed(path) if m["model"]), None)
+        )
+        return await self._ask(
+            settings,
+            model,
+            [{"role": "system", "content": system}, {"role": "user", "content": text}],
+            2000,
+            "Plugin",
+            180,
+        )
 
-    async def improvements(self, model: str, kind: str, name: str, diffs: dict[str, str], originals: list[str]) -> list[str]:
+    async def improvements(
+        self, model: str, kind: str, name: str, diffs: dict[str, str], originals: list[str]
+    ) -> list[str]:
         """What the user could ask for next, from what they have changed in the texts of a plugin or server."""
         settings = await self.db.run(store.get_settings)
-        return suggestions.improvements(await self._ask(settings, model, suggestions.about_changes(kind, name, diffs), 300, "Suggestions"), originals)
+        return suggestions.improvements(
+            await self._ask(settings, model, suggestions.about_changes(kind, name, diffs), 300, "Suggestions"),
+            originals,
+        )
 
-    async def _ask_about(self, settings: dict[str, Any], chat: dict[str, Any], path: list[dict[str, Any]], question: str, apart: list[dict[str, str]], what: str) -> str:
+    async def _ask_about(
+        self,
+        settings: dict[str, Any],
+        chat: dict[str, Any],
+        path: list[dict[str, Any]],
+        question: str,
+        apart: list[dict[str, str]],
+        what: str,
+    ) -> str:
         """Asks something about a chat, the cheapest way. Nothing is saved.
 
         If the chat runs without thinking, it is one more question at its end: the model has just read the rest.
@@ -329,10 +400,15 @@ class Background:
         """
         model = path[-1]["model"]
         request, _ = await self.agent.prepare(settings, chat, path, model)
-        if (await self.agent.model(settings, model)).get("can_skip_thinking") and request.body.get("reasoning_effort") != "none":
+        if (await self.agent.model(settings, model)).get("can_skip_thinking") and request.body.get(
+            "reasoning_effort"
+        ) != "none":
             return await self._ask(settings, model, apart, 200, what)
         await self.agent.fit(request, [])
-        body, text = {**request.body, "max_tokens": 1500, "messages": [*request.history, {"role": "user", "content": question}]}, ""
+        body, text = (
+            {**request.body, "max_tokens": 1500, "messages": [*request.history, {"role": "user", "content": question}]},
+            "",
+        )
         async with asyncio.timeout(SECONDS):
             async for kind, value in self.agent.llm.stream(request.url, body, what):
                 text += value if kind == "text" else ""
@@ -342,6 +418,7 @@ class Background:
 
     async def _title(self, chat_id: str, message_id: str, later: str = "") -> None:
         """`later` is the model for it when the chat is no longer the last thing its own model has read."""
+
         def read(c):
             settings, path = store.settings_for(c, chat_id), store.path_to(c, message_id)
             return settings, store.get_chat(c, chat_id), path, self._wants_title(c, settings, chat_id, path)
@@ -351,7 +428,13 @@ class Background:
             return
         self._show(chat_id, "Finding a title")
         apart = titles.ask_about(path, [])
-        if title := titles.clean(await (self._ask(settings, later, apart, 60, "Title") if later else self._ask_about(settings, chat, path, titles.ASK, apart, "Title"))):
+        if title := titles.clean(
+            await (
+                self._ask(settings, later, apart, 60, "Title")
+                if later
+                else self._ask_about(settings, chat, path, titles.ASK, apart, "Title")
+            )
+        ):
             await self.db.run(store.smart_title, chat_id, title)
             await self.agent.publish_state(chat_id)
 
@@ -366,17 +449,25 @@ class Background:
         self._show(chat_id, "Thinking of what you could say next" if follow_ups else "Writing a recap")
         what = suggestions.task(follow_ups, recap)
         name, apart = "Suggestions" if follow_ups else "Recap", suggestions.ask_about(path, what)
-        text = await (self._ask(settings, later, apart, 200, name) if later else self._ask_about(settings, chat, path, f"{what} {suggestions.END}", apart, name))
+        text = await (
+            self._ask(settings, later, apart, 200, name)
+            if later
+            else self._ask_about(settings, chat, path, f"{what} {suggestions.END}", apart, name)
+        )
         about, rest = suggestions.split(text)
         if recap and not follow_ups:
             about = about or summaries.clean(text, 320)
-        fields = {**({"recap": about} if recap and about else {}), **({"suggestions": found} if follow_ups and (found := suggestions.clean(rest)) else {})}
+        fields = {
+            **({"recap": about} if recap and about else {}),
+            **({"suggestions": found} if follow_ups and (found := suggestions.clean(rest)) else {}),
+        }
         if fields:
             await self.db.run(store.update_message, message_id, **fields)
             await self.agent.publish_state(chat_id)
 
     async def suggest_title(self, chat_id: str, avoid: list[str]) -> AsyncIterator[dict[str, Any]]:
         """Asks for a title in a chat of its own, and shows that chat while it goes. Nothing is saved."""
+
         def read(c):
             chat = store.get_chat(c, chat_id)
             return store.settings_for(c, chat_id), store.path_to(c, chat["active_leaf_id"])
@@ -385,10 +476,17 @@ class Background:
             settings, path = await self.db.run(read)
             if not path:
                 raise store.Invalid("This chat has no messages yet")
-            model = await self.agent.right_model(settings, path, settings["summary_model"] or next((m["model"] for m in reversed(path) if m["model"]), None))
+            model = await self.agent.right_model(
+                settings,
+                path,
+                settings["summary_model"] or next((m["model"] for m in reversed(path) if m["model"]), None),
+            )
             messages = titles.ask_about(path, avoid)
             yield {"type": "ask", "model": model, "messages": messages}
-            body, text = {"model": model, "messages": messages, "temperature": 0.7, **await self._limits(settings, model, 60)}, ""
+            body, text = (
+                {"model": model, "messages": messages, "temperature": 0.7, **await self._limits(settings, model, 60)},
+                "",
+            )
             async with asyncio.timeout(SECONDS):
                 async for kind, value in self.agent.llm.stream(settings["lmstudio_url"], body, "Title"):
                     if kind in ("text", "reasoning"):
@@ -407,6 +505,7 @@ class Background:
 
     async def catch_up(self, chat_id: str) -> None:
         """The title, recap and summaries that a chat from elsewhere never got, for all its replies."""
+
         def begin(c):
             if leaf := store.get_chat(c, chat_id)["active_leaf_id"]:
                 note(c, chat_id, leaf, "all")
@@ -433,7 +532,14 @@ class Background:
             await self._make_up(chat_id)
         except (LLMError, TimeoutError) as error:
             problem = str(error) or "The model took too long."
-            self.agent.publish(chat_id, {"type": "notice", "message_id": "", "text": f"Post-processing stopped. {error or 'The model took too long.'}"})
+            self.agent.publish(
+                chat_id,
+                {
+                    "type": "notice",
+                    "message_id": "",
+                    "text": f"Post-processing stopped. {error or 'The model took too long.'}",
+                },
+            )
         except store.NotFound:
             pass  # Deleted meanwhile.
         except Exception:
@@ -444,7 +550,10 @@ class Background:
 
         def write(c):
             if problem:
-                c.execute("UPDATE chat_work SET tries = ?, error = ? WHERE chat_id = ? AND kind = 'all'", (TRIES, problem[:300], chat_id))
+                c.execute(
+                    "UPDATE chat_work SET tries = ?, error = ? WHERE chat_id = ? AND kind = 'all'",
+                    (TRIES, problem[:300], chat_id),
+                )
             else:  # That was all there is.
                 c.execute("DELETE FROM chat_work WHERE chat_id = ? AND kind <> 'suggest'", (chat_id,))
 
@@ -458,7 +567,12 @@ class Background:
     async def _make_up(self, chat_id: str) -> None:
         def read(c):
             chat = store.get_chat(c, chat_id)
-            return store.settings_for(c, chat_id), store.list_messages(c, chat_id), store.path_to(c, chat["active_leaf_id"]), store.wants_title(c, chat_id)
+            return (
+                store.settings_for(c, chat_id),
+                store.list_messages(c, chat_id),
+                store.path_to(c, chat["active_leaf_id"]),
+                store.wants_title(c, chat_id),
+            )
 
         settings, messages, path, untitled = await self.db.run(read)
         shown, by_id = {m["id"] for m in path}, {m["id"]: m for m in messages}
@@ -475,12 +589,18 @@ class Background:
         settings = {**settings, "summary_model": model}
         if untitled:
             self._show(chat_id, "Finding a title")
-        if untitled and (title := titles.clean(await self._ask(settings, model, titles.ask_about(path, []), 60, "Title"))):
+        if untitled and (
+            title := titles.clean(await self._ask(settings, model, titles.ask_about(path, []), 60, "Title"))
+        ):
             await self.db.run(store.smart_title, chat_id, title)
             await self.agent.publish_state(chat_id)
         if path and suggestions.answered(path[-1]) and not path[-1]["recap"]:
             self._show(chat_id, "Writing a recap")
-            about, rest = suggestions.split(await self._ask(settings, model, suggestions.ask_about(path, suggestions.task(False, True)), 120, "Recap"))
+            about, rest = suggestions.split(
+                await self._ask(
+                    settings, model, suggestions.ask_about(path, suggestions.task(False, True)), 120, "Recap"
+                )
+            )
             if recap := about or summaries.clean(rest, 320):
                 await self.db.run(store.update_message, path[-1]["id"], recap=recap)
         for message in replies:
@@ -494,10 +614,16 @@ class Background:
             return await self._catch_up(chat_id)
 
         def read(c):
-            return store.settings_for(c, chat_id), [r for r in open_(left(c, chat_id)) if r["kind"] not in ("title", "suggest", "all")], [m["id"] for m in store.path_to(c, message_id)]
+            return (
+                store.settings_for(c, chat_id),
+                [r for r in open_(left(c, chat_id)) if r["kind"] not in ("title", "suggest", "all")],
+                [m["id"] for m in store.path_to(c, message_id)],
+            )
 
         settings, rows, path = await self.db.run(read)
-        for row in sorted(rows, key=lambda r: -path.index(r["message_id"]) if r["message_id"] in path else 1):  # The newest first.
+        for row in sorted(
+            rows, key=lambda r: -path.index(r["message_id"]) if r["message_id"] in path else 1
+        ):  # The newest first.
             await self._do(chat_id, row["kind"], row["message_id"], self._one(settings, row["message_id"], row["kind"]))
 
     @staticmethod
@@ -505,7 +631,14 @@ class Background:
         asked = next((m for m in reversed(path) if m["role"] == "user"), None)
         return "".join(p["text"] for p in asked["parts"] if p["type"] == "text") if asked else ""
 
-    async def _summarise(self, settings: dict[str, Any], message: dict[str, Any], question: str, only: int | None = None, any_length: bool = False) -> None:
+    async def _summarise(
+        self,
+        settings: dict[str, Any],
+        message: dict[str, Any],
+        question: str,
+        only: int | None = None,
+        any_length: bool = False,
+    ) -> None:
         """What is missing. `only` is one thought. What the user asks for by hand is made of any length."""
         model, parts = settings["summary_model"] or message["model"], message["parts"]
         if not model:
@@ -522,13 +655,20 @@ class Background:
 
         left = summaries.SECTIONS
         for index, part in enumerate(parts):
-            if part["type"] != "reasoning" or part.get("summary") or len(part["text"].strip()) <= (0 if any_length else settings["summary_min"]) or only not in (None, index):
+            if (
+                part["type"] != "reasoning"
+                or part.get("summary")
+                or len(part["text"].strip()) <= (0 if any_length else settings["summary_min"])
+                or only not in (None, index)
+            ):
                 continue
             if not left:
                 break
             left -= 1
             self._show(message["chat_id"], "Summarising thoughts")
-            text = await self._ask(settings, model, summaries.ask_thought(question, part["text"], budget), 120, "Summary")
+            text = await self._ask(
+                settings, model, summaries.ask_thought(question, part["text"], budget), 120, "Summary"
+            )
             if summary := summaries.clean(text, 400):
                 await save(index, summary=summary)
         for start, end in summaries.runs(parts) if only is None else ():
@@ -556,7 +696,14 @@ class Background:
 
         async def work() -> None:
             if not await self._do(chat_id, kind, message_id, self._one(settings, message_id, kind)):
-                self.agent.publish(chat_id, {"type": "notice", "message_id": message_id, "text": "No summary was made. The reason is under Tasks."})
+                self.agent.publish(
+                    chat_id,
+                    {
+                        "type": "notice",
+                        "message_id": message_id,
+                        "text": "No summary was made. The reason is under Tasks.",
+                    },
+                )
 
         await self.agent.publish_state(chat_id)
         self.stop(chat_id)

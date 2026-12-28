@@ -38,7 +38,12 @@ def said(message: dict[str, Any] | None) -> str:
 def ask_about(path: list[dict[str, Any]], avoid: list[str]) -> list[dict[str, str]]:
     """How the chat began and where it is now. Used when the user asks for a new title, perhaps long after the chat left the cache."""
     asked, answered = ([m for m in path if m["role"] == role] for role in ("user", "assistant"))
-    pieces = [("First message", asked[:1]), ("First reply", answered[:1]), ("Latest message", asked[1:][-1:]), ("Latest reply", answered[1:][-1:])]
+    pieces = [
+        ("First message", asked[:1]),
+        ("First reply", answered[:1]),
+        ("Latest message", asked[1:][-1:]),
+        ("Latest reply", answered[1:][-1:]),
+    ]
     body = "\n\n".join(f"## {name}\n\n{text}" for name, found in pieces if found and (text := said(found[0])))
     if avoid:
         body += "\n\nThe user did not like these titles, so write a different one: " + "; ".join(avoid)

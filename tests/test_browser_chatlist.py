@@ -35,7 +35,9 @@ def test_dragging_and_unmounting(page, client, project):  # noqa: F811
     client.call("PATCH", f"/api/chats/{client.chat}", {"title": "Neighbour"})
     page.reload()
     link("Seeds").drag_to(link("Neighbour"))
-    page.wait_for_function("id => fetch(`/api/chats/${id}`).then(r => r.json()).then(s => s.chat.folder_id === null)", arg=inside)
+    page.wait_for_function(
+        "id => fetch(`/api/chats/${id}`).then(r => r.json()).then(s => s.chat.folder_id === null)", arg=inside
+    )
     # Anywhere else too: out of the mount, and into it.
     where = "([id, mount, folder]) => fetch(`/api/chats/${id}`).then(r => r.json()).then(s => s.chat.mount_id === mount && !!s.chat.folder_id === folder)"
     link("Seeds").drag_to(link("Loose one"))
@@ -52,7 +54,9 @@ def test_dragging_and_unmounting(page, client, project):  # noqa: F811
     page.keyboard.press("Escape")
     link("Seeds").click(button="right")
     page.get_by_role("menuitem", name="Unmount").click()
-    page.wait_for_function("id => fetch(`/api/chats/${id}`).then(r => r.json()).then(s => s.chat.mount_id === null)", arg=inside)
+    page.wait_for_function(
+        "id => fetch(`/api/chats/${id}`).then(r => r.json()).then(s => s.chat.mount_id === null)", arg=inside
+    )
     assert client.state(inside)["chat"]["access"] == {}
     link("Seeds").click()
     expect(page.get_by_role("button", name="Access to mounts: Asks for access")).to_be_visible()
@@ -78,7 +82,9 @@ def test_the_list_by_last_use(page, client, project, tmp_path):  # noqa: F811
     client.call("DELETE", f"/api/chats/{client.chat}")
     with sqlite3.connect(tmp_path / "chat.db") as c:
         for name, ago in days.items():
-            c.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (int((time.time() - ago * 86400) * 1000), chats[name]))
+            c.execute(
+                "UPDATE chats SET updated_at = ? WHERE id = ?", (int((time.time() - ago * 86400) * 1000), chats[name])
+            )
     page.goto(client.base)
     side = page.get_by_role("navigation", name="Chats")
     expect(side.get_by_role("radio", name="Folders")).to_be_checked()

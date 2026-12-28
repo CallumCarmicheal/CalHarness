@@ -26,15 +26,45 @@ LONGEST = 16 * 1024 * 1024  # Of a text in a picture, unpacked. Those of real pr
 KEPT = 200_000  # Characters of each part that is kept.
 PIXELS = 60_000_000  # Hidden text is not looked for in larger ones, as all of it has to be unpacked.
 FILE = 200 * 1024 * 1024
-HIDDEN = {b"stealth_pnginfo": False, b"stealth_pngcomp": True, b"stealth_rgbinfo": False, b"stealth_rgbcomp": True}  # With what is packed.
+HIDDEN = {
+    b"stealth_pnginfo": False,
+    b"stealth_pngcomp": True,
+    b"stealth_rgbinfo": False,
+    b"stealth_rgbcomp": True,
+}  # With what is packed.
 BITS = bytes(48 + (n & 1) for n in range(256))  # Each byte becomes the digit of its lowest bit.
 # As the page and the model call them. Anything else keeps the name it had.
-NAMES = {"steps": "Steps", "cfg_scale": "CFG scale", "seed": "Seed", "scheduler": "Schedule type", "denoise": "Denoising strength"}
-SKIPPED = {"full_prompt", "full_negative_prompt", "prompt", "negative_prompt", "uc", "Lora hashes", "TI hashes", "Hashes", "Civitai resources", "Civitai metadata"}
+NAMES = {
+    "steps": "Steps",
+    "cfg_scale": "CFG scale",
+    "seed": "Seed",
+    "scheduler": "Schedule type",
+    "denoise": "Denoising strength",
+}
+SKIPPED = {
+    "full_prompt",
+    "full_negative_prompt",
+    "prompt",
+    "negative_prompt",
+    "uc",
+    "Lora hashes",
+    "TI hashes",
+    "Hashes",
+    "Civitai resources",
+    "Civitai metadata",
+}
 
 
 def _text(value: Any) -> str:
-    text = value if isinstance(value, str) else "" if value is None else json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value)
+    text = (
+        value
+        if isinstance(value, str)
+        else ""
+        if value is None
+        else json.dumps(value, ensure_ascii=False)
+        if isinstance(value, (dict, list))
+        else str(value)
+    )
     return text.replace("\0", "").strip()[:KEPT]
 
 
@@ -67,25 +97,29 @@ def _packed_too_much(path: Path) -> bool:
 def _bytes(bits: bytes) -> bytes:
     """Eight pixels or colours to a byte, the first one is the highest bit."""
     whole = len(bits) // 8
-    return int(bits[:whole * 8].translate(BITS), 2).to_bytes(whole, "big") if whole else b""
+    return int(bits[: whole * 8].translate(BITS), 2).to_bytes(whole, "big") if whole else b""
 
 
 def hidden(image: Image.Image) -> str:
     """The text in the lowest bits of the pixels, column by column: of the alpha channel, or of the colours."""
     if image.mode not in ("RGB", "RGBA") or image.width * image.height > PIXELS:
         return ""
-    for colours in (["RGBA", "RGB"] if image.mode == "RGBA" else ["RGB"]):
+    for colours in ["RGBA", "RGB"] if image.mode == "RGBA" else ["RGB"]:
         part = image.getchannel("A") if colours == "RGBA" else image.convert("RGB")
         each, columns = len(part.getbands()), part.transpose(Image.Transpose.TRANSPOSE)
         # Only the first rows are looked at before there is a sign.
-        head = _bytes(columns.crop((0, 0, columns.width, min(columns.height, 19 * 8 // (columns.width * each) + 1))).tobytes()[:19 * 8])
+        head = _bytes(
+            columns.crop((0, 0, columns.width, min(columns.height, 19 * 8 // (columns.width * each) + 1))).tobytes()[
+                : 19 * 8
+            ]
+        )
         packed = HIDDEN.get(head[:15])
         if packed is None or len(head) < 19 or (head[:11] == b"stealth_rgb") != (colours == "RGB"):
             continue
         length = struct.unpack(">I", head[15:19])[0]
         if length % 8 or not 0 < length <= min(LONGEST * 8, image.width * image.height * each - 19 * 8):
             continue
-        data = _bytes(columns.tobytes()[19 * 8:19 * 8 + length])
+        data = _bytes(columns.tobytes()[19 * 8 : 19 * 8 + length])
         try:
             if packed:
                 with gzip.GzipFile(fileobj=io.BytesIO(data)) as file:
@@ -105,10 +139,16 @@ def _of_text(text: str) -> Any:
         given = json.loads(text)
     except ValueError:
         given = None
-    for parser, what in ((NovelAIParser, given), (AUTOMATIC1111Parser, {"parameters": given.get("parameters", text) if isinstance(given, dict) else text})):
+    for parser, what in (
+        (NovelAIParser, given),
+        (AUTOMATIC1111Parser, {"parameters": given.get("parameters", text) if isinstance(given, dict) else text}),
+    ):
         try:
             if isinstance(what, dict) and (found := parser().parse(what)):
-                found.software, found.loras = found.software or detect_software(found), found.loras or get_loras(found) or None
+                found.software, found.loras = (
+                    found.software or detect_software(found),
+                    found.loras or get_loras(found) or None,
+                )
                 return found
         except Exception:  # noqa: BLE001 - it is not in this format
             continue
@@ -145,7 +185,10 @@ def _parts(found: Any) -> dict[str, Any] | None:
     if found.width and found.height and (found.samplers or found.metadata):
         add("Size", f"{found.width}x{found.height}")
     if found.loras:
-        add("LoRAs", ", ".join(l.name + (f" ({l.weight:g})" if isinstance(l.weight, (int, float)) else "") for l in found.loras))
+        add(
+            "LoRAs",
+            ", ".join(l.name + (f" ({l.weight:g})" if isinstance(l.weight, (int, float)) else "") for l in found.loras),
+        )
     graph = found.generator == "ComfyUI"
     for key, value in found.metadata.items():
         # In a graph these are whole nodes. They stay in the raw text.
@@ -155,8 +198,19 @@ def _parts(found: Any) -> dict[str, Any] | None:
     if not (prompt or negative or found.samplers):
         return None  # Only says that a machine made it.
     raw = found.raw_parameters
-    raw = raw["parameters"] if isinstance(raw.get("parameters"), str) else "\n".join(f"{k}: {_text(v)}" for k, v in raw.items() if isinstance(v, (str, dict, list)))
-    return {"program": found.software or str(found.generator), "prompt": prompt, "negative": negative, "settings": settings, "raw": raw.replace("\0", "")[:KEPT], **({"graph": True} if graph else {})}
+    raw = (
+        raw["parameters"]
+        if isinstance(raw.get("parameters"), str)
+        else "\n".join(f"{k}: {_text(v)}" for k, v in raw.items() if isinstance(v, (str, dict, list)))
+    )
+    return {
+        "program": found.software or str(found.generator),
+        "prompt": prompt,
+        "negative": negative,
+        "settings": settings,
+        "raw": raw.replace("\0", "")[:KEPT],
+        **({"graph": True} if graph else {}),
+    }
 
 
 OURS = b"CalHarness PNG texts\0"
@@ -173,7 +227,11 @@ def as_texts(secret: str) -> dict[str, str]:
         given = json.loads(secret)
     except ValueError:
         return {"parameters": secret}
-    return {k: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) for k, v in given.items()} if isinstance(given, dict) else {"parameters": secret}
+    return (
+        {k: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) for k, v in given.items()}
+        if isinstance(given, dict)
+        else {"parameters": secret}
+    )
 
 
 def _as_png(image: Image.Image) -> bytes | None:
@@ -181,7 +239,11 @@ def _as_png(image: Image.Image) -> bytes | None:
     comment = image.info.get("comment")
     if image.format != "JPEG" or not isinstance(comment, bytes) or not comment.startswith(OURS):
         return None
-    texts, info, out = json.loads(zlib.decompressobj().decompress(comment[len(OURS):], LONGEST)), PngInfo(), io.BytesIO()
+    texts, info, out = (
+        json.loads(zlib.decompressobj().decompress(comment[len(OURS) :], LONGEST)),
+        PngInfo(),
+        io.BytesIO(),
+    )
     for key, text in texts.items():
         info.add_itxt(key, text)
     Image.new("1", image.size).save(out, "PNG", pnginfo=info)
@@ -219,7 +281,9 @@ def _read(source: Path | bytes) -> dict[str, Any] | None:
         if found and (parts := _parts(found)):
             return parts
         with Image.open(io.BytesIO(source) if isinstance(source, bytes) else source) as image:
-            if image.format not in ("PNG", "WEBP") or image.width * image.height > PIXELS:  # Others change the lowest bits.
+            if (
+                image.format not in ("PNG", "WEBP") or image.width * image.height > PIXELS
+            ):  # Others change the lowest bits.
                 return None
             graph = image.info.get("prompt")
             text = "" if graph else hidden(image)
@@ -232,7 +296,12 @@ def _read(source: Path | bytes) -> dict[str, Any] | None:
 
 def words(found: dict[str, Any]) -> str:
     """For the model: all parts, the prompts word for word."""
-    lines = [f"Made with {found['program']}" + (", worked out from its graph of nodes, so it can be incomplete" if found.get("graph") else "") + ".", f"Prompt:\n{found['prompt'] or '(none)'}"]
+    lines = [
+        f"Made with {found['program']}"
+        + (", worked out from its graph of nodes, so it can be incomplete" if found.get("graph") else "")
+        + ".",
+        f"Prompt:\n{found['prompt'] or '(none)'}",
+    ]
     if found["negative"]:
         lines.append(f"Negative prompt:\n{found['negative']}")
     if found["settings"]:

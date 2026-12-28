@@ -10,7 +10,13 @@ from . import fake_lmstudio
 from .conftest import path_of
 from .test_compaction import LONG, settled, wait_for
 
-WORDS = "\n".join(f"Line {i}: the keeper wrote down the wind, the tide and the ships that passed at hour {i % 24}." for i in range(3400)) + "\nThe hidden word is pomegranate."
+WORDS = (
+    "\n".join(
+        f"Line {i}: the keeper wrote down the wind, the tide and the ships that passed at hour {i % 24}."
+        for i in range(3400)
+    )
+    + "\nThe hidden word is pomegranate."
+)
 ABOUT = len(WORDS) / 3.7  # Tokens. About 80,000.
 
 
@@ -35,7 +41,9 @@ def sent(client, at=-1):
     """All that the model got, as one text."""
     out = []
     for m in client.requests[at]["messages"]:
-        out.append(m["content"] if isinstance(m["content"], str) else "\n".join(p.get("text", "") for p in m["content"]))
+        out.append(
+            m["content"] if isinstance(m["content"], str) else "\n".join(p.get("text", "") for p in m["content"])
+        )
     return "\n".join(out)
 
 
@@ -70,18 +78,32 @@ def test_the_whole_file_goes_along_and_survives_two_compactions(roomy):
     settled(roomy, chat)
     assert sent(roomy).count(WORDS) == 1
     group = groups(roomy, chat)["Whole files"]
-    assert group["files"] == [{"id": part["id"], "message": message["id"], "name": "log.txt", "tokens": group["files"][0]["tokens"], "keep": True}]
+    assert group["files"] == [
+        {
+            "id": part["id"],
+            "message": message["id"],
+            "name": "log.txt",
+            "tokens": group["files"][0]["tokens"],
+            "keep": True,
+        }
+    ]
     assert group["tokens"] >= group["files"][0]["tokens"] * 0.99
 
     asked = []
     for turn in range(40):
         roomy.send(chat, f"turn {turn} {LONG * 2}")
         settled(roomy, chat)
-        asked += [i for i, r in enumerate(roomy.requests) if "too long for you" in json.dumps(r["messages"][-1]) and i not in asked]
+        asked += [
+            i
+            for i, r in enumerate(roomy.requests)
+            if "too long for you" in json.dumps(r["messages"][-1]) and i not in asked
+        ]
         if len(notes_in(roomy, chat)) == 2:
             break
-    assert len(notes_in(roomy, chat)) == 2 and turn > 6  # Not after every reply, though the file fills most of the context.
-    assert "the whole file \"log.txt\"" in sent(roomy, asked[0])  # The model is told that it stays.
+    assert (
+        len(notes_in(roomy, chat)) == 2 and turn > 6
+    )  # Not after every reply, though the file fills most of the context.
+    assert 'the whole file "log.txt"' in sent(roomy, asked[0])  # The model is told that it stays.
     roomy.send(chat, "What is the word?")
     text = sent(roomy)
     assert text.count(WORDS) == 1 and "turn 0 " not in text and "From message 1, kept whole" in text
@@ -113,7 +135,12 @@ def test_nothing_is_sent_when_it_does_not_fit(roomy):
     reply = path_of(settled(roomy, chat) and roomy.state(chat))[-1]
     assert reply["status"] == "error" and len(roomy.requests) == before
     said = json.dumps(reply["error"], ensure_ascii=False)
-    assert "whole_too_large" in said and "“log.txt” takes about" in said and "more than is free" in said and "nothing was sent" in said
+    assert (
+        "whole_too_large" in said
+        and "“log.txt” takes about" in said
+        and "more than is free" in said
+        and "nothing was sent" in said
+    )
     put(roomy, chat, whole=False)
     roomy.call("POST", f"/api/messages/{reply['id']}/regenerate", {})
     assert path_of(roomy.wait(chat) or roomy.state(chat))[-1]["status"] == "done"
@@ -147,8 +174,15 @@ def test_articles_that_every_chat_gets(roomy):
     assert "pomegranate" not in sent(roomy)  # It is in no Knowledge Base yet.
     roomy.call("PUT", "/api/library/knowledge", {"path": "House"})
     roomy.send(chat, "Hello again")
-    assert roomy.requests[-1]["messages"][0]["role"] == "system" and WORDS in roomy.requests[-1]["messages"][0]["content"]
-    assert groups(roomy, chat)["Whole files"]["files"][0] | {"tokens": 0} == {"id": item, "name": "rules.md", "always": True, "tokens": 0}
+    assert (
+        roomy.requests[-1]["messages"][0]["role"] == "system" and WORDS in roomy.requests[-1]["messages"][0]["content"]
+    )
+    assert groups(roomy, chat)["Whole files"]["files"][0] | {"tokens": 0} == {
+        "id": item,
+        "name": "rules.md",
+        "always": True,
+        "tokens": 0,
+    }
     roomy.call("PATCH", f"/api/chats/{chat}", {"overrides": {"knowledge_off": ["House"]}})
     roomy.send(chat, "Without it")
     assert "pomegranate" not in sent(roomy)
@@ -163,7 +197,12 @@ def test_a_message_that_waits_keeps_the_choice(roomy):
     chat = roomy.new_chat("fake-slow")
     roomy.send(chat, "slow", wait=False)
     mark = {"type": "whole", "id": item, "name": "log.md", "keep": True}
-    roomy.call("POST", f"/api/chats/{chat}/send", {"text": f"See #lib:{item}", "attachments": [mark], "queue": True}, expect=202)
+    roomy.call(
+        "POST",
+        f"/api/chats/{chat}/send",
+        {"text": f"See #lib:{item}", "attachments": [mark], "queue": True},
+        expect=202,
+    )
     [waiting] = roomy.state(chat)["queue"]
     assert waiting["attachments"] == [{**mark, "whole": True}]
     roomy.call("POST", f"/api/chats/{chat}/stop")

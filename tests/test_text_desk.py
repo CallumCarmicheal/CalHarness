@@ -23,7 +23,12 @@ FORGE = "Use Forge.\n```forgeui\n<positive>a fox</positive>\n```\nForge's ids ar
 
 @pytest.fixture
 def desk():
-    return Desk("s", "Forge", {"prompt": FORGE, "tool/make": "Make it with Forge.", "notes": "Be kind."}, {"notes": {"how": "after", "text": "Forge is slow."}})
+    return Desk(
+        "s",
+        "Forge",
+        {"prompt": FORGE, "tool/make": "Make it with Forge.", "notes": "Be kind."},
+        {"notes": {"how": "after", "text": "Forge is slow."}},
+    )
 
 
 def use(desk, tool, **args):
@@ -32,8 +37,14 @@ def use(desk, tool, **args):
 
 def test_replacing_everywhere(desk):
     done = use(desk, "replace_in_texts", find="Forge", replace="Comfy")
-    assert desk.now("prompt") == "Use Comfy.\n```forgeui\n<positive>a fox</positive>\n```\nComfy's ids are like #forge:fox. FORGE is loud."
-    assert desk.now("tool/make") == "Make it with Comfy." and desk.drafts["notes"] == {"how": "after", "text": "Comfy is slow."}  # The original stays below.
+    assert (
+        desk.now("prompt")
+        == "Use Comfy.\n```forgeui\n<positive>a fox</positive>\n```\nComfy's ids are like #forge:fox. FORGE is loud."
+    )
+    assert desk.now("tool/make") == "Make it with Comfy." and desk.drafts["notes"] == {
+        "how": "after",
+        "text": "Comfy is slow.",
+    }  # The original stays below.
     assert "prompt: 2×" in done.text and "```forgeui" in done.text and "#forge:fox" in done.text
     assert "@@ prompt @@" in done.data["diff"] and "+Make it with Comfy." in done.data["diff"]
     use(desk, "replace_in_texts", find="forge", replace="comfy", match_case=False, whole_words=False, keys=["prompt"])
@@ -48,16 +59,30 @@ def test_replacing_everywhere(desk):
 
 
 def test_the_other_tools(desk):
-    assert "tool/make" in use(desk, "list_texts").text and use(desk, "list_texts", find="forge").text.startswith("prompt: 5×")
-    assert use(desk, "read_text", key="notes").text == "Be kind.\n\nForge is slow." and use(desk, "read_text", key="notes", original=True).text == "Be kind."
+    assert "tool/make" in use(desk, "list_texts").text and use(desk, "list_texts", find="forge").text.startswith(
+        "prompt: 5×"
+    )
+    assert (
+        use(desk, "read_text", key="notes").text == "Be kind.\n\nForge is slow."
+        and use(desk, "read_text", key="notes", original=True).text == "Be kind."
+    )
     use(desk, "write_text", key="notes", text="First.", how="before")
     assert desk.now("notes") == "First.\n\nBe kind."
     use(desk, "write_text", key="notes", text="Other.")
     assert desk.now("notes") == "Other."
     use(desk, "use_version", keys=["notes"])
     assert desk.now("notes") == "Be kind." and "Nothing is different" in use(desk, "use_version", keys=["notes"]).text
-    for tool, args in (("read_text", {"key": "x"}), ("write_text", {"key": "notes", "text": " "}), ("write_text", {"key": "notes", "text": "x" * 200_001}), ("replace_in_texts", {"find": ""}),
-                       ("replace_in_texts", {"find": "Be kind.", "replace": "", "keys": ["notes"]}), ("use_version", {}), ("use_version", {"keys": ["notes"], "version": "earlier_3"}), ("read_text", {"key": "notes", "version": "x"}), ("replace_in_texts", {"find": "a", "replace": "b", "keys": ["nope"]})):
+    for tool, args in (
+        ("read_text", {"key": "x"}),
+        ("write_text", {"key": "notes", "text": " "}),
+        ("write_text", {"key": "notes", "text": "x" * 200_001}),
+        ("replace_in_texts", {"find": ""}),
+        ("replace_in_texts", {"find": "Be kind.", "replace": "", "keys": ["notes"]}),
+        ("use_version", {}),
+        ("use_version", {"keys": ["notes"], "version": "earlier_3"}),
+        ("read_text", {"key": "notes", "version": "x"}),
+        ("replace_in_texts", {"find": "a", "replace": "b", "keys": ["nope"]}),
+    ):
         with pytest.raises(ToolError):
             use(desk, tool, **args)
     desk.originals["notes"] = "\n".join(f"line {i}" for i in range(9000))
@@ -68,18 +93,34 @@ def test_the_other_tools(desk):
 
 def test_the_model_sees_what_is_changed(desk):
     first = use(desk, "show_changes")
-    assert first.text.startswith("1 of 3 texts.") and "## notes: something put after the original, saved" in first.text and "+Forge is slow." in first.text
+    assert (
+        first.text.startswith("1 of 3 texts.")
+        and "## notes: something put after the original, saved" in first.text
+        and "+Forge is slow." in first.text
+    )
     assert "is saved" in use(desk, "show_changes", what="unsaved").text
     use(desk, "replace_in_texts", find="Make it", replace="Draw it", keys=["tool/make"])
     unsaved = use(desk, "show_changes", what="unsaved")
-    assert "## tool/make: replaced by an own text, not saved yet\n" in unsaved.text and "-Make it with Forge.\n+Draw it with Forge." in unsaved.text and "notes" not in unsaved.text
-    assert "@@ tool/make: not saved yet @@" in unsaved.data["diff"] and "replaced by an own text, not saved yet" in use(desk, "list_texts").text
+    assert (
+        "## tool/make: replaced by an own text, not saved yet\n" in unsaved.text
+        and "-Make it with Forge.\n+Draw it with Forge." in unsaved.text
+        and "notes" not in unsaved.text
+    )
+    assert (
+        "@@ tool/make: not saved yet @@" in unsaved.data["diff"]
+        and "replaced by an own text, not saved yet" in use(desk, "list_texts").text
+    )
     use(desk, "use_version", keys=["notes"])
-    assert "## notes: back to the original, not saved yet\n" in use(desk, "show_changes", what="unsaved").text and "notes" not in use(desk, "show_changes").text
+    assert (
+        "## notes: back to the original, not saved yet\n" in use(desk, "show_changes", what="unsaved").text
+        and "notes" not in use(desk, "show_changes").text
+    )
     # Too much for one answer: the others are named.
     desk.drafts = {k: {"how": "replace", "text": "\n".join(f"{k} {i}" for i in range(4000))} for k in desk.originals}
     much = use(desk, "show_changes").text
-    assert much.startswith("3 of 3") and "call again with these keys: tool/make, notes" in much and "[It goes on." in much
+    assert (
+        much.startswith("3 of 3") and "call again with these keys: tool/make, notes" in much and "[It goes on." in much
+    )
     with pytest.raises(ToolError):
         use(desk, "show_changes", what="yesterday")
 
@@ -90,19 +131,45 @@ OLD = "Be brief.\nUse the lamp.\nSay please.\nEnd well."
 @pytest.fixture
 def three():
     """Texts whose originals were updated after the user wrote theirs."""
-    return Desk("s", "Lamps", {"clear": OLD.replace("End well.", "End very well."), "clash": OLD.replace("the lamp", "no lamp"), "calm": "Calm."},
-                {"clear": {"how": "replace", "text": OLD.replace("the lamp", "MY lamp")}, "clash": {"how": "replace", "text": OLD.replace("the lamp", "MY lamp")}},
-                bases={"clear": OLD, "clash": OLD}, earlier={"clear": [{"how": "after", "text": "Once more.", "at": 5}]})
+    return Desk(
+        "s",
+        "Lamps",
+        {
+            "clear": OLD.replace("End well.", "End very well."),
+            "clash": OLD.replace("the lamp", "no lamp"),
+            "calm": "Calm.",
+        },
+        {
+            "clear": {"how": "replace", "text": OLD.replace("the lamp", "MY lamp")},
+            "clash": {"how": "replace", "text": OLD.replace("the lamp", "MY lamp")},
+        },
+        bases={"clear": OLD, "clash": OLD},
+        earlier={"clear": [{"how": "after", "text": "Once more.", "at": 5}]},
+    )
 
 
 def test_three_versions(three):
     both = use(three, "show_changes").text
-    assert "calm" not in both and both.count("What the user changed:") == 2 and both.count("What the update changed in the original:") == 2
-    assert "-Use the lamp.\n+Use MY lamp." in both and "-End well.\n+End very well." in both and "saved, and its original was updated since" in both
-    assert "MY lamp" not in use(three, "show_changes", what="update").text and "very well" not in use(three, "show_changes", what="mine").text
+    assert (
+        "calm" not in both
+        and both.count("What the user changed:") == 2
+        and both.count("What the update changed in the original:") == 2
+    )
+    assert (
+        "-Use the lamp.\n+Use MY lamp." in both
+        and "-End well.\n+End very well." in both
+        and "saved, and its original was updated since" in both
+    )
+    assert (
+        "MY lamp" not in use(three, "show_changes", what="update").text
+        and "very well" not in use(three, "show_changes", what="mine").text
+    )
     places = use(three, "three_way", keys=["clear", "clash"]).text
     assert "Only the user changed this, at line 2" in places and "Only the update changed this, at line 4" in places
-    assert "Both changed this, differently, at line 2 of the old original\nold original:\n    Use the lamp.\nmine:\n    Use MY lamp.\nnew original:\n    Use no lamp." in places
+    assert (
+        "Both changed this, differently, at line 2 of the old original\nold original:\n    Use the lamp.\nmine:\n    Use MY lamp.\nnew original:\n    Use no lamp."
+        in places
+    )
     assert use(three, "read_text", key="clear", version="old_original").text == OLD
     assert "its original was updated since" in Texting(three).notes() and "calm" not in Texting(three).notes()
 
@@ -111,12 +178,18 @@ def test_merging_an_update(three):
     # A change by the way says that the update is still missing.
     assert "updated since" in use(three, "replace_in_texts", find="MY lamp", replace="OUR lamp", keys=["clear"]).text
     said = use(three, "merge_new_original")
-    assert three.now("clear") == "Be brief.\nUse OUR lamp.\nSay please.\nEnd very well." and "Merged, not saved yet: clear." in said.text
+    assert (
+        three.now("clear") == "Be brief.\nUse OUR lamp.\nSay please.\nEnd very well."
+        and "Merged, not saved yet: clear." in said.text
+    )
     assert "clash: left alone" in said.text and "MY lamp" in three.now("clash") and "@@ clear @@" in said.data["diff"]
     assert not three.updated("clear") and three.updated("clash")
     use(three, "merge_new_original", conflicts="new")
     assert "no lamp" in three.now("clash")
-    assert "nothing to merge" in use(three, "merge_new_original").text and "nothing to compare" in use(three, "three_way").text
+    assert (
+        "nothing to merge" in use(three, "merge_new_original").text
+        and "nothing to compare" in use(three, "three_way").text
+    )
     for expected in ("MY lamp",):
         use(three, "undo")
         assert expected in three.now("clash")
@@ -139,7 +212,11 @@ def test_an_update_reaches_the_chat(client, requests, tmp_path):
     client.call("POST", at, {"drafts": {}})
     requests.clear()
     client.send(chat, "call own_texts__merge_new_original {}")
-    assert "three versions" in requests[0]["messages"][0]["content"] and "- prompt: replaced by an own text, saved, and its original was updated since" in json.dumps(requests[0]["messages"], ensure_ascii=False)
+    assert "three versions" in requests[0]["messages"][0][
+        "content"
+    ] and "- prompt: replaced by an own text, saved, and its original was updated since" in json.dumps(
+        requests[0]["messages"], ensure_ascii=False
+    )
     drafts = client.call("GET", at)["drafts"]
     assert drafts["prompt"]["text"] == "Always.\nBe brief.\nUse MY lamp.\nSay please."
     client.call("POST", at, {"drafts": drafts})  # As the page does before the next message.
@@ -157,12 +234,32 @@ def test_a_chat_that_changes_only_drafts(client, requests, tmp_path):
     requests.clear()
     client.send(chat, 'call own_texts__replace_in_texts {"find": "lamp", "replace": "torch"}')
     body = requests[0]
-    assert {t["function"]["name"] for t in body["tools"]} == {f"own_texts__{n}" for n in ("list_texts", "read_text", "show_changes", "replace_in_texts", "three_way", "merge_new_original", "write_text", "use_version", "undo")}
-    assert "“Lamps”" in body["messages"][0]["content"] and "Use the lamp." not in body["messages"][0]["content"]  # It does not follow what it works on.
+    assert {t["function"]["name"] for t in body["tools"]} == {
+        f"own_texts__{n}"
+        for n in (
+            "list_texts",
+            "read_text",
+            "show_changes",
+            "replace_in_texts",
+            "three_way",
+            "merge_new_original",
+            "write_text",
+            "use_version",
+            "undo",
+        )
+    }
+    assert (
+        "“Lamps”" in body["messages"][0]["content"] and "Use the lamp." not in body["messages"][0]["content"]
+    )  # It does not follow what it works on.
     drafts = client.call("GET", at)["drafts"]
     assert drafts["prompt"] == {"how": "replace", "text": "A torch story.\n\nBe brief.\nUse the torch.\nSay please."}
-    assert drafts["tool/switch_on"]["text"] == "Turns a torch on.\n\nOnly one torch." and drafts["tool/switch_on/which"]["text"] == "Which torch."
-    assert rows(client)["prompt"]["result"] == "Be brief.\nUse the lamp.\nSay please."  # Nothing counts before it is saved.
+    assert (
+        drafts["tool/switch_on"]["text"] == "Turns a torch on.\n\nOnly one torch."
+        and drafts["tool/switch_on/which"]["text"] == "Which torch."
+    )
+    assert (
+        rows(client)["prompt"]["result"] == "Be brief.\nUse the lamp.\nSay please."
+    )  # Nothing counts before it is saved.
     # Neither a chat that is kept nor somebody else.
     client.call("POST", f"/api/texts/plugin-lamps/desk?chat={client.new_chat()}", {"drafts": {}}, expect=400)
     client.call("POST", at, {"drafts": {"prompt": "x"}}, expect=400)
@@ -184,10 +281,19 @@ def test_suggestions_come_from_the_changes(client, requests, tmp_path):
     assert client.call("POST", at, {"drafts": {}, "model": "fake-good"}) == {"suggestions": []}
     save(client, "tool/switch_on", "after", "Only one lamp.")
     requests.clear()
-    found = client.call("POST", at, {"drafts": {"prompt": {"how": "replace", "text": "Be brief.\nUse the torch.\nSay please."}}, "model": "fake-good"})
+    found = client.call(
+        "POST",
+        at,
+        {
+            "drafts": {"prompt": {"how": "replace", "text": "Be brief.\nUse the torch.\nSay please."}},
+            "model": "fake-good",
+        },
+    )
     assert found["suggestions"] == ["Say it in switch_off too", "Make line 3 shorter"]
     said = requests[0]["messages"][1]["content"]
-    assert "-Use the lamp.\n+Use the torch." in said and "+Only one lamp." in said and "switch_on/which" not in said  # Drafts and what is saved, and nothing that is as it came.
+    assert (
+        "-Use the lamp.\n+Use the torch." in said and "+Only one lamp." in said and "switch_on/which" not in said
+    )  # Drafts and what is saved, and nothing that is as it came.
     client.call("POST", at, {"drafts": {"prompt": 1}, "model": "fake-good"}, expect=400)
 
 
@@ -212,20 +318,29 @@ def test_side_by_side(page, client, tmp_path):  # noqa: F811
     ask = box.get_by_label("Tell the model what to change")
     expect(ask).to_have_value("Find and replace all mentions of Lamps with ")
     # Send is at the right edge of the box, also before there is a chat.
-    row, send = box.locator(".composer-row").bounding_box(), box.get_by_role("button", name="Send", exact=True).bounding_box()
+    row, send = (
+        box.locator(".composer-row").bounding_box(),
+        box.get_by_role("button", name="Send", exact=True).bounding_box(),
+    )
     assert abs(row["x"] + row["width"] - send["x"] - send["width"]) < 2
     page.screenshot(path=SHOTS / "text-desk-start.png")
-    page.evaluate("() => { Object.assign(document.documentElement.dataset, { backdrop: 'glow', composer: 'line', theme: 'dark', openuiTheme: 'dark' }); }")
+    page.evaluate(
+        "() => { Object.assign(document.documentElement.dataset, { backdrop: 'glow', composer: 'line', theme: 'dark', openuiTheme: 'dark' }); }"
+    )
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "text-desk-glow.png")
-    page.evaluate("() => { Object.assign(document.documentElement.dataset, { backdrop: 'none', composer: 'box', openuiTheme: 'light' }); }")
+    page.evaluate(
+        "() => { Object.assign(document.documentElement.dataset, { backdrop: 'none', composer: 'box', openuiTheme: 'light' }); }"
+    )
     ask.fill("call own_texts__replace_in_texts " + json.dumps({"find": "lamp", "replace": "torch"}))
     ask.press("Enter")
     field = box.get_by_role("textbox", name="Your text")
     expect(field).to_have_value("My torch.\n```lampui\n```")
     expect(box.get_by_role("status").filter(has_text="not saved")).to_contain_text("The model changed 5")
     better = box.get_by_role("region", name="Suggested messages")
-    expect(better.get_by_role("button")).to_have_text(["Say it in switch_off too", re.compile(r"Make line \d+ shorter")])
+    expect(better.get_by_role("button")).to_have_text(
+        ["Say it in switch_off too", re.compile(r"Make line \d+ shorter")]
+    )
     page.screenshot(path=SHOTS / "text-desk.png")
     # Back to what the user had typed.
     box.get_by_role("button", name="Take back what the model did").click()
@@ -245,7 +360,11 @@ def test_side_by_side(page, client, tmp_path):  # noqa: F811
     box.get_by_role("button", name="Save all").click()
     expect(box.locator(".own-save")).to_have_count(0)
     now = rows(client)
-    assert now["prompt"]["result"] == "Your candle." and "candle" in now["tool/switch_off"]["result"] and now["tool/switch_on/which"]["result"] == "Which candle."
+    assert (
+        now["prompt"]["result"] == "Your candle."
+        and "candle" in now["tool/switch_off"]["result"]
+        and now["tool/switch_on/which"]["result"] == "Which candle."
+    )
     # What was saved does not come back as a draft.
     box.get_by_role("button", name="Close").click()
     settings(page)

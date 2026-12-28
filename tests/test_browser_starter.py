@@ -1,4 +1,5 @@
 """The restart button, on a server that a starter runs."""
+
 import os
 import shutil
 import subprocess
@@ -20,8 +21,14 @@ from .test_starter import claimed
 
 def test_restart_button(browser, tmp_path):  # noqa: F811
     port = free_port()
-    program = subprocess.Popen([sys.executable, "-m", "server"], cwd=starter.ROOT, env={**os.environ, "CALHARNESS_PORT": str(port), "CALHARNESS_DATA": str(tmp_path / "data")},
-                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    program = subprocess.Popen(
+        [sys.executable, "-m", "server"],
+        cwd=starter.ROOT,
+        env={**os.environ, "CALHARNESS_PORT": str(port), "CALHARNESS_DATA": str(tmp_path / "data")},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
     client = claimed(program, Client(port))
 
     def about():
@@ -89,7 +96,9 @@ def test_open_pages_load_anew_after_a_restart(browser, tmp_path):  # noqa: F811
         idle.wait_for_timeout(500)
         served.stop()
         page = web / "index.html"
-        page.write_text(page.read_text("utf-8").replace('<div id="root">', '<i id="newer"></i><div id="root">'), "utf-8")
+        page.write_text(
+            page.read_text("utf-8").replace('<div id="root">', '<i id="newer"></i><div id="root">'), "utf-8"
+        )
         served = start()
         expect(idle.locator("#newer")).to_be_attached(timeout=15000)
         expect(idle.get_by_role("textbox", name="Message", exact=True)).to_have_value("Half a thought")

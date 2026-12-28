@@ -14,12 +14,31 @@ from .config import ROOT
 
 RELEASE = ROOT / "server" / "release.json"
 # What ends up in a release. The built page is left out, for it is made anew each time.
-PARTS = ["server", "plugins", "scripts", "web", ":!web/dist", "start.bat", "start.sh", "publish.bat", "requirements.txt", ".env.example", "docs/PLUGINS.md"]
+PARTS = [
+    "server",
+    "plugins",
+    "scripts",
+    "web",
+    ":!web/dist",
+    "start.bat",
+    "start.sh",
+    "publish.bat",
+    "requirements.txt",
+    ".env.example",
+    "docs/PLUGINS.md",
+]
 
 
 def _git(*command: str) -> str:
-    done = subprocess.run(["git", *command], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=10,
-                          creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
+    done = subprocess.run(
+        ["git", *command],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=10,
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    )
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
@@ -30,7 +49,11 @@ def from_git() -> dict[str, Any]:
         if not top or Path(top).resolve() != ROOT:
             return {}
         commit, _, date = _git("log", "-1", "--format=%h %cI").partition(" ")
-        return {"commit": commit, "date": date, "changed": bool(_git("status", "--porcelain", "--", *PARTS))} if commit else {}
+        return (
+            {"commit": commit, "date": date, "changed": bool(_git("status", "--porcelain", "--", *PARTS))}
+            if commit
+            else {}
+        )
     except (OSError, subprocess.TimeoutExpired):
         return {}
 

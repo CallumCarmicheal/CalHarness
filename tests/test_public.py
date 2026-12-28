@@ -73,7 +73,12 @@ def publish(client, token, on=True, expect=200):
 
 def outside(app, host=HOST) -> httpx2.Client:
     """Somebody on the internet. What cloudflared passes on comes from this computer, with the name of the address."""
-    return httpx2.Client(base_url=f"http://127.0.0.1:{app.state.api.public.door.port}", headers={"Host": host, "Origin": f"https://{host}", "Cf-Connecting-Ip": "203.0.113.9"}, timeout=10, trust_env=False)
+    return httpx2.Client(
+        base_url=f"http://127.0.0.1:{app.state.api.public.door.port}",
+        headers={"Host": host, "Origin": f"https://{host}", "Cf-Connecting-Ip": "203.0.113.9"},
+        timeout=10,
+        trust_env=False,
+    )
 
 
 def test_only_the_links_that_were_opened(app, client, chat, cloudflared):  # noqa: F811
@@ -83,19 +88,52 @@ def test_only_the_links_that_were_opened(app, client, chat, cloudflared):  # noq
     with outside(app) as web:
         assert web.get(f"/api/s/{one}").json()["copy"]["title"] == "A plan"
         page = web.get(f"/s/{one}")
-        assert page.status_code == 200 and "script-src 'self'" in page.headers["content-security-policy"] and "noindex" in page.headers["x-robots-tag"]
+        assert (
+            page.status_code == 200
+            and "script-src 'self'" in page.headers["content-security-policy"]
+            and "noindex" in page.headers["x-robots-tag"]
+        )
         script = page.text.split('src="/assets/')[1].split('"')[0]
         assert web.get(f"/assets/{script}").status_code == 200 and web.get("/icon.svg").status_code == 200
         assert "sandbox" in web.get("/live").headers["content-security-policy"]
-        for path in (f"/api/s/{two}", f"/s/{two}", "/s/other", "/", "/index.html", "/copy.html", "/api/me", "/api/chats", f"/api/chats/{chat}", "/api/links", "/api/settings", "/api/status", "/assets/../index.html",
-                     "/assets/%2e%2e/index.html", "/assets/..%2f..%2f..%2frequirements.txt", "/api/monitor/events", "/api/local-image?path=C:/x.png"):
+        for path in (
+            f"/api/s/{two}",
+            f"/s/{two}",
+            "/s/other",
+            "/",
+            "/index.html",
+            "/copy.html",
+            "/api/me",
+            "/api/chats",
+            f"/api/chats/{chat}",
+            "/api/links",
+            "/api/settings",
+            "/api/status",
+            "/assets/../index.html",
+            "/assets/%2e%2e/index.html",
+            "/assets/..%2f..%2f..%2frequirements.txt",
+            "/api/monitor/events",
+            "/api/local-image?path=C:/x.png",
+        ):
             assert web.get(path).status_code == 404, path
-        for method, path in (("POST", "/api/chats"), ("DELETE", f"/api/chats/{chat}"), ("DELETE", f"/api/links/{one}"), ("POST", f"/api/links/{two}/public"), ("POST", "/api/session"), ("PUT", f"/api/s/{one}")):
+        for method, path in (
+            ("POST", "/api/chats"),
+            ("DELETE", f"/api/chats/{chat}"),
+            ("DELETE", f"/api/links/{one}"),
+            ("POST", f"/api/links/{two}/public"),
+            ("POST", "/api/session"),
+            ("PUT", f"/api/s/{one}"),
+        ):
             assert web.request(method, path, json={"on": True}).status_code in (404, 405), path
         assert web.get(f"/api/s/{one}", headers={"Host": f"127.0.0.1:{client.served.port}"}).status_code == 421
         assert web.post(f"/api/s/{one}", json={}, headers={"Origin": "https://evil.example"}).status_code == 403
     started = cloudflared()
-    assert len(started) == 1 and started[0]["token"] is None and started[0]["args"][:3] == ["tunnel", "--config", str(app.state.api.config.data_dir / "cloudflared-empty.yml")]
+    assert (
+        len(started) == 1
+        and started[0]["token"] is None
+        and started[0]["args"][:3]
+        == ["tunnel", "--config", str(app.state.api.config.data_dir / "cloudflared-empty.yml")]
+    )
     # The second link uses the same address, and the way in is closed after the last one.
     publish(client, two)
     assert len(cloudflared()) == 1
@@ -116,7 +154,11 @@ def test_a_password_counts_also_when_the_owner_opened_it(app, client, chat, clou
         assert web.get(f"/api/s/{token}").json() == {"wants": "password"}
         assert web.post(f"/api/s/{token}", json={"password": "wrong"}).status_code == 403
         entered = web.post(f"/api/s/{token}", json={"password": "open sesame"})
-        assert entered.status_code == 200 and "; Secure" in entered.headers["set-cookie"] and "HttpOnly" in entered.headers["set-cookie"]
+        assert (
+            entered.status_code == 200
+            and "; Secure" in entered.headers["set-cookie"]
+            and "HttpOnly" in entered.headers["set-cookie"]
+        )
         cookie = entered.headers["set-cookie"].split(";")[0]
         assert "copy" in web.get(f"/api/s/{token}", headers={"Cookie": cookie}).json()
 
@@ -162,16 +204,31 @@ def wait(done, seconds=10):
 
 def test_all_of_it_through_a_tunnel_or_proxy_of_ones_own(client):
     """At the ordinary port, under whatever name, and with no more rights than anyone."""
-    headers = {"Host": "chat.example.com", "Origin": "https://chat.example.com", "X-Forwarded-For": "127.0.0.1", "Cf-Connecting-Ip": "203.0.113.9"}
+    headers = {
+        "Host": "chat.example.com",
+        "Origin": "https://chat.example.com",
+        "X-Forwarded-For": "127.0.0.1",
+        "Cf-Connecting-Ip": "203.0.113.9",
+    }
     with httpx2.Client(base_url=client.base, headers=headers, timeout=10, trust_env=False) as web:
-        assert web.get("/").status_code == 200 and web.get("/api/me").json()["user"] is None and web.get("/api/chats").status_code == 401
+        assert (
+            web.get("/").status_code == 200
+            and web.get("/api/me").json()["user"] is None
+            and web.get("/api/chats").status_code == 401
+        )
         entered = web.post("/api/session", json={"login": "me@example.com", "password": PASSWORD})
         assert entered.status_code == 200 and all("; Secure" in c for c in entered.headers.get_list("set-cookie"))
         cookie = {"Cookie": entered.headers["set-cookie"].split(";")[0]}
-        assert web.get("/api/settings", headers=cookie).status_code == 200 and web.post("/api/chats", json={}, headers=cookie).status_code < 300
+        assert (
+            web.get("/api/settings", headers=cookie).status_code == 200
+            and web.post("/api/chats", json={}, headers=cookie).status_code < 300
+        )
         assert web.post("/api/chats", json={}, headers={**cookie, "Origin": "https://evil.example"}).status_code == 403
         # One that does not pass on the name is told so.
-        assert "Host header" in web.post("/api/chats", json={}, headers={**cookie, "Host": "127.0.0.1:8765"}).json()["error"]
+        assert (
+            "Host header"
+            in web.post("/api/chats", json={}, headers={**cookie, "Host": "127.0.0.1:8765"}).json()["error"]
+        )
     # Without HTTPS a cookie that is Secure would never come back.
     plain = client.http.post("/api/session", json={"login": "me@example.com", "password": PASSWORD})
     assert plain.status_code == 200 and "Secure" not in plain.headers["set-cookie"]
@@ -185,14 +242,26 @@ def test_a_picture_behind_a_password_for_a_day(app, client, cloudflared, monkeyp
 
     def shared(colour, **more):
         id = client.new_chat()
-        client.send(id, "look", attachments=[client.call("POST", "/api/attachments", {"name": "a.png", "data": base64.b64encode(png(colour)).decode()})])
+        client.send(
+            id,
+            "look",
+            attachments=[
+                client.call(
+                    "POST", "/api/attachments", {"name": "a.png", "data": base64.b64encode(png(colour)).decode()}
+                )
+            ],
+        )
         of_folder = folder / f"{colour[0]}.png"  # And one of a folder, which gets a number.
         of_folder.write_bytes(png(colour))
         before = client.state(id)
-        change(tmp_path, before["chat"]["active_leaf_id"], [{"type": "text", "text": f"![x](<{of_folder.as_posix()}>)"}])
+        change(
+            tmp_path, before["chat"]["active_leaf_id"], [{"type": "text", "text": f"![x](<{of_folder.as_posix()}>)"}]
+        )
         token = link(client, id, **more)
         publish(client, token)
-        return token, next(p["url"] for m in before["messages"] for p in m["parts"] if p["type"] == "image").rsplit("/", 1)[1]
+        return token, next(p["url"] for m in before["messages"] for p in m["parts"] if p["type"] == "image").rsplit(
+            "/", 1
+        )[1]
 
     (closed, secret), (free, plain) = shared((1, 2, 3), password="tell nobody"), shared((4, 5, 6))
     links = app.state.api.links
@@ -200,17 +269,31 @@ def test_a_picture_behind_a_password_for_a_day(app, client, cloudflared, monkeyp
         assert app.state.api.public.door.port != client.served.port
         assert web.get(f"/api/s/{free}/media/{plain}").status_code == 200
         # Neither from its own link without the password, nor from another one, nor at its ordinary address.
-        for path in (f"/api/s/{closed}/media/{secret}", f"/api/s/{closed}/picture/0", f"/api/s/{free}/media/{secret}", f"/api/media/{secret}", f"/api/s/none/media/{secret}"):
+        for path in (
+            f"/api/s/{closed}/media/{secret}",
+            f"/api/s/{closed}/picture/0",
+            f"/api/s/{free}/media/{secret}",
+            f"/api/media/{secret}",
+            f"/api/s/none/media/{secret}",
+        ):
             assert web.get(path).status_code == 404, path
 
         def enter():
             entered = web.post(f"/api/s/{closed}", json={"password": "tell nobody"})
             given = entered.headers["set-cookie"]
-            assert "Max-Age=86400" in given and f"Path=/api/s/{closed}" in given and "HttpOnly" in given and "Secure" in given
+            assert (
+                "Max-Age=86400" in given
+                and f"Path=/api/s/{closed}" in given
+                and "HttpOnly" in given
+                and "Secure" in given
+            )
             return {"Cookie": given.split(";")[0]}
 
         def seen(cookie, token=closed):
-            both = {web.get(f"/api/s/{token}/{which}", headers=cookie).status_code for which in (f"media/{secret}", "picture/0" if token == closed else "picture/1")}
+            both = {
+                web.get(f"/api/s/{token}/{which}", headers=cookie).status_code
+                for which in (f"media/{secret}", "picture/0" if token == closed else "picture/1")
+            }
             assert len(both) == 1  # An address that was copied is asked the same as the page.
             return both.pop()
 

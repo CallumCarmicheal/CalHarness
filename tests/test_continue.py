@@ -23,12 +23,15 @@ def resume(client, chat: str, reply: str) -> dict:
     return client.message(chat, reply)
 
 
-@pytest.mark.parametrize("model, calls, remembered", [
-    ("fake-good", 1, "prefill"),
-    ("fake-overlap", 1, "prefill"),
-    ("fake-restart", 2, "instruction"),
-    ("fake-empty", 2, "instruction"),
-])
+@pytest.mark.parametrize(
+    "model, calls, remembered",
+    [
+        ("fake-good", 1, "prefill"),
+        ("fake-overlap", 1, "prefill"),
+        ("fake-restart", 2, "instruction"),
+        ("fake-empty", 2, "instruction"),
+    ],
+)
 def test_auto_continue(client, requests, model, calls, remembered):
     chat, reply, partial = cut_story(client, model)
     requests.clear()
@@ -110,17 +113,20 @@ def test_only_the_last_reply_can_be_continued(client):
     client.call("POST", f"/api/messages/{first}/continue", expect=400)
 
 
-@pytest.mark.parametrize("old, new, joined", [
-    ("The quick bro", "wn fox jumps", "The quick brown fox jumps"),            # inside a word
-    ("The quick", " brown fox", "The quick brown fox"),
-    ("The quick ", " brown fox", "The quick brown fox"),                       # space written twice
-    ("```python\ndef f():\n", "    return 1\n```", "```python\ndef f():\n    return 1\n```"),
-    ('root = Card([TextContent("Hel', 'lo there")])', 'root = Card([TextContent("Hello there")])'),
-    ("hel", "lo", "hello"),                                                    # one shared letter is chance
-    ("|---|---|", "---|---|\n| a |", "|---|---|---|---|\n| a |"),              # table borders repeat normally
-    ("and then the storm came", "the storm came over the hill", "and then the storm came over the hill"),
-    ("Hello", "Hello world", "Hello world"),
-])
+@pytest.mark.parametrize(
+    "old, new, joined",
+    [
+        ("The quick bro", "wn fox jumps", "The quick brown fox jumps"),  # inside a word
+        ("The quick", " brown fox", "The quick brown fox"),
+        ("The quick ", " brown fox", "The quick brown fox"),  # space written twice
+        ("```python\ndef f():\n", "    return 1\n```", "```python\ndef f():\n    return 1\n```"),
+        ('root = Card([TextContent("Hel', 'lo there")])', 'root = Card([TextContent("Hello there")])'),
+        ("hel", "lo", "hello"),  # one shared letter is chance
+        ("|---|---|", "---|---|\n| a |", "|---|---|---|---|\n| a |"),  # table borders repeat normally
+        ("and then the storm came", "the storm came over the hill", "and then the storm came over the hill"),
+        ("Hello", "Hello world", "Hello world"),
+    ],
+)
 def test_joining(old, new, joined):
     assert old + join(old, new) == joined
 
@@ -132,7 +138,12 @@ def test_judging():
     assert judge(old, "short", False, False).kind == "wait"
     assert judge(old, "short", True, False).text == "short"
     assert judge(old, old[:80], False, False).kind == "restart"
-    assert judge(old, "  Once upon a  time there was a small village by the sea and other wording entirely", False, False).kind == "restart"
+    assert (
+        judge(
+            old, "  Once upon a  time there was a small village by the sea and other wording entirely", False, False
+        ).kind
+        == "restart"
+    )
     # With no further method to try, a full repeat is trimmed instead.
     assert judge(old, old[:80], False, True).kind == "wait"
     assert judge(old, old + " The end.", True, True).text == " The end."

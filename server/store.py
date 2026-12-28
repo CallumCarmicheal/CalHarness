@@ -44,6 +44,7 @@ def _dump(value: Any) -> str:
 
 # --- settings -------------------------------------------------------------
 
+
 def get_settings(c: Conn, user: str | None = None) -> dict[str, Any]:
     """Of the server, or as they are for this user."""
     stored = {r["key"]: json.loads(r["value"]) for r in c.execute("SELECT key, value FROM settings")}
@@ -55,7 +56,10 @@ def get_settings(c: Conn, user: str | None = None) -> dict[str, Any]:
 
 
 def own_settings(c: Conn, user: str) -> dict[str, Any]:
-    return {r["key"]: json.loads(r["value"]) for r in c.execute("SELECT key, value FROM user_settings WHERE user_id = ?", (user,))}
+    return {
+        r["key"]: json.loads(r["value"])
+        for r in c.execute("SELECT key, value FROM user_settings WHERE user_id = ?", (user,))
+    }
 
 
 def fixed_for(c: Conn, user: str, settings: dict[str, Any] | None = None) -> dict[str, str]:
@@ -86,7 +90,10 @@ def set_own(c: Conn, user: str, values: dict[str, Any]) -> None:
             continue
         if type(value) is not type(DEFAULT_SETTINGS[key]):
             raise Invalid(f"Wrong type for setting: {key}")
-        c.execute("INSERT OR REPLACE INTO user_settings(user_id, key, value) VALUES (?, ?, ?)", (user, key, json.dumps(value, ensure_ascii=False)))
+        c.execute(
+            "INSERT OR REPLACE INTO user_settings(user_id, key, value) VALUES (?, ?, ?)",
+            (user, key, json.dumps(value, ensure_ascii=False)),
+        )
 
 
 def folders_above(c: Conn, id: str | None) -> list[dict[str, Any]]:
@@ -104,7 +111,10 @@ def settings_for(c: Conn, chat_id: str) -> dict[str, Any]:
     owner = owner_of_chat(c, chat)
     settings = get_settings(c, owner)
     fixed = fixed_for(c, owner, settings)
-    mount, workspace = (c.execute(f"SELECT system_prompt FROM {table} WHERE id = ?", (id,)).fetchall() for table, id in (("mounts", chat["mount_id"]), ("workspaces", chat["workspace_id"])))
+    mount, workspace = (
+        c.execute(f"SELECT system_prompt FROM {table} WHERE id = ?", (id,)).fetchall()
+        for table, id in (("mounts", chat["mount_id"]), ("workspaces", chat["workspace_id"]))
+    )
     for place in (*folders_above(c, chat["folder_id"]), *mount, *workspace):  # The nearest one that has a prompt.
         if place["system_prompt"] is not None and "system_prompt" not in fixed:
             settings["system_prompt"] = place["system_prompt"]
@@ -112,7 +122,11 @@ def settings_for(c: Conn, chat_id: str) -> dict[str, Any]:
     if chat["usual"].get("model"):
         settings["default_model"] = chat["usual"]["model"]
     settings = {**settings, **{k: v for k, v in chat["overrides"].items() if k in CHAT_LEVEL and k not in fixed}}
-    return {**settings, "sampling": {**settings["sampling"], **({} if "sampling" in fixed else chat["sampling"])}, "fixed": fixed}
+    return {
+        **settings,
+        "sampling": {**settings["sampling"], **({} if "sampling" in fixed else chat["sampling"])},
+        "fixed": fixed,
+    }
 
 
 def as_allowed(chat: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
@@ -144,15 +158,37 @@ def put_value(c: Conn, key: str, value: Any) -> None:
 
 # --- folders --------------------------------------------------------------
 
+
 def image_folders(c: Conn, chat_id: str | None = None) -> list[str]:
     """Those allowed in general and those the user allowed in this chat, or in any chat."""
     own = get_value(c, "chat_folders", {})
     # Mounts are allowed to the chats that may read in them.
     row = c.execute("SELECT workspace_id, access FROM chats WHERE id = ?", (chat_id,)).fetchone() if chat_id else None
     may = json.loads(row["access"]) if row else {}
-    mounts = {m["id"]: m for m in c.execute("SELECT * FROM mounts WHERE ?1 IS NULL OR workspace_id = ?1", (row["workspace_id"] if row else None,))}
-    mine = [mounts[id]["path"] if id in mounts else id for id, flags in may.items() if "r" in flags and (id in mounts or os.path.isabs(id))] if row else [m["path"] for m in mounts.values() if "r" in m["access"]]
-    return list(dict.fromkeys([*get_settings(c)["image_folders"], *mine, *(own.get(chat_id, []) if chat_id is not None else [f for some in own.values() for f in some])]))
+    mounts = {
+        m["id"]: m
+        for m in c.execute(
+            "SELECT * FROM mounts WHERE ?1 IS NULL OR workspace_id = ?1", (row["workspace_id"] if row else None,)
+        )
+    }
+    mine = (
+        [
+            mounts[id]["path"] if id in mounts else id
+            for id, flags in may.items()
+            if "r" in flags and (id in mounts or os.path.isabs(id))
+        ]
+        if row
+        else [m["path"] for m in mounts.values() if "r" in m["access"]]
+    )
+    return list(
+        dict.fromkeys(
+            [
+                *get_settings(c)["image_folders"],
+                *mine,
+                *(own.get(chat_id, []) if chat_id is not None else [f for some in own.values() for f in some]),
+            ]
+        )
+    )
 
 
 def allow_folders(c: Conn, chat_id: str, folders: list[str]) -> None:
@@ -172,6 +208,7 @@ def forget_folders(c: Conn) -> None:
 
 
 # --- tool sources ---------------------------------------------------------
+
 
 def server_options(c: Conn) -> dict[str, dict[str, Any]]:
     return get_value(c, "server_options", {})
@@ -199,16 +236,22 @@ def set_permission(c: Conn, server: str, tool: str, policy: str, default: str = 
     """Turning a tool off with "deny" remembers what it was. "on" brings that back."""
     if policy not in ("ask", "allow", "deny", "on"):
         raise Invalid("Unknown permission")
-    row = c.execute("SELECT policy, before FROM tool_permissions WHERE server = ? AND tool = ?", (server, tool)).fetchone()
+    row = c.execute(
+        "SELECT policy, before FROM tool_permissions WHERE server = ? AND tool = ?", (server, tool)
+    ).fetchone()
     now, before = (row["policy"], row["before"]) if row else (default, default)
     if policy == "on":
         policy = before if now == "deny" else now
     elif policy == "deny" and now != "deny":
         before = now
-    c.execute("INSERT OR REPLACE INTO tool_permissions(server, tool, policy, before) VALUES (?, ?, ?, ?)", (server, tool, policy, before))
+    c.execute(
+        "INSERT OR REPLACE INTO tool_permissions(server, tool, policy, before) VALUES (?, ?, ?, ?)",
+        (server, tool, policy, before),
+    )
 
 
 # --- chats ----------------------------------------------------------------
+
 
 def _chat(row: sqlite3.Row) -> dict[str, Any]:
     chat = dict(row)
@@ -306,7 +349,13 @@ def _overrides(old: dict[str, Any], changes: Any) -> dict[str, Any]:
         if key == "plugins":
             fits = value is None or isinstance(value, dict)
         elif key == "tool_policy":  # Server -> tool -> what counts in this chat, in place of the general choice.
-            fits = value is None or (isinstance(value, dict) and all(isinstance(v, dict) and all(p in ("ask", "allow", "deny", None) for p in v.values()) for v in value.values()))
+            fits = value is None or (
+                isinstance(value, dict)
+                and all(
+                    isinstance(v, dict) and all(p in ("ask", "allow", "deny", None) for p in v.values())
+                    for v in value.values()
+                )
+            )
         elif key == "knowledge_off":  # Folders of the Library that are a Knowledge Base, but not for this chat.
             fits = value is None or (isinstance(value, list) and all(isinstance(v, str) for v in value))
         elif key in CHAT_LEVEL:
@@ -372,6 +421,7 @@ def smart_title(c: Conn, chat_id: str, title: str) -> None:
 
 # --- messages -------------------------------------------------------------
 
+
 def _message(row: sqlite3.Row) -> dict[str, Any]:
     message = dict(row)
     for key in JSON_FIELDS:
@@ -392,8 +442,15 @@ def list_messages(c: Conn, chat_id: str) -> list[dict[str, Any]]:
 
 
 def add_message(
-    c: Conn, chat_id: str, parent_id: str | None, role: str, parts: list[dict], *,
-    status: str = "done", model: str | None = None, activate: bool = True,
+    c: Conn,
+    chat_id: str,
+    parent_id: str | None,
+    role: str,
+    parts: list[dict],
+    *,
+    status: str = "done",
+    model: str | None = None,
+    activate: bool = True,
 ) -> dict[str, Any]:
     if parent_id is not None and get_message(c, parent_id)["chat_id"] != chat_id:
         raise Invalid("The parent message belongs to another chat")
@@ -433,29 +490,54 @@ def put_extra(c: Conn, message_id: str, extra: dict[str, Any]) -> str:
     message = get_message(c, message_id)
     extras = message["extras"] or []
     known = next((e for e in extras if e["id"] == extra["id"]), None)
-    extra = {**extra, "tag": extra.get("tag") or (known or {}).get("tag") or tags.new(c, message["chat_id"], extra, extras)}
+    extra = {
+        **extra,
+        "tag": extra.get("tag") or (known or {}).get("tag") or tags.new(c, message["chat_id"], extra, extras),
+    }
     if known and known["status"] == "running" and extra["images"]:
         extra = tags.fitted(c, message["chat_id"], extra, tags.many_of(known))
-    update_message(c, message_id, extras=[extra if e["id"] == extra["id"] else e for e in extras] if known else [*extras, extra])
+    update_message(
+        c, message_id, extras=[extra if e["id"] == extra["id"] else e for e in extras] if known else [*extras, extra]
+    )
     return extra["tag"]
 
 
 def attach_extra(c: Conn, message_id: str, extra_id: str) -> list[dict[str, Any]]:
     """The pictures a plugin made, as parts of a message of the user. The first one says how they were made."""
     try:
-        extra = next((e for e in get_message(c, message_id)["extras"] or [] if e["id"] == extra_id and tags.usable(e) and e["images"]), None)
+        extra = next(
+            (
+                e
+                for e in get_message(c, message_id)["extras"] or []
+                if e["id"] == extra_id and tags.usable(e) and e["images"]
+            ),
+            None,
+        )
     except NotFound:
         extra = None
     if not extra:
         return []
     put_extra(c, message_id, {**extra, "shared": True, "attached": True})
     made = {"message": message_id, "extra": extra_id}
-    return [{"type": "image", "url": url, "name": extra["label"][:200], "id": new_id()[:12], "made": made, "tag": tags.of_images(extra)[i], **({"about": prompt.about(extra)} if not i else {})} for i, url in enumerate(extra["images"])]
+    return [
+        {
+            "type": "image",
+            "url": url,
+            "name": extra["label"][:200],
+            "id": new_id()[:12],
+            "made": made,
+            "tag": tags.of_images(extra)[i],
+            **({"about": prompt.about(extra)} if not i else {}),
+        }
+        for i, url in enumerate(extra["images"])
+    ]
 
 
 def share_extra(c: Conn, message_id: str, extra_id: str, shared: bool) -> None:
     """Whether the model gets to see what a plugin made."""
-    extra = next((e for e in get_message(c, message_id)["extras"] or [] if e["id"] == extra_id and tags.usable(e)), None)
+    extra = next(
+        (e for e in get_message(c, message_id)["extras"] or [] if e["id"] == extra_id and tags.usable(e)), None
+    )
     if not extra:
         raise NotFound("This result is not there")
     put_extra(c, message_id, {**extra, "shared": shared})
@@ -479,12 +561,25 @@ def drop_pictures(c: Conn, message_id: str, extra_id: str, name: str = "") -> se
         raise NotFound("This picture is not there any more")
     numbers = tags.numbers_of(extra)
     left = [(u, n) for u, n in zip(extra["images"], numbers, strict=True) if u not in gone]
-    new = {**{k: v for k, v in extra.items() if k != "sheet"}, "images": [u for u, _ in left], "numbers": [n for _, n in left]}
+    new = {
+        **{k: v for k, v in extra.items() if k != "sheet"},
+        "images": [u for u, _ in left],
+        "numbers": [n for _, n in left],
+    }
     gone |= {extra["sheet"]} if extra.get("sheet") else set()  # It shows the deleted one as well.
-    update_message(c, message_id, extras=[new if e["id"] == extra_id else e for e in message["extras"] if left or e["id"] != extra_id] or None)
-    for row in c.execute("SELECT id, extras FROM messages WHERE chat_id = ? AND instr(extras, '\"from\"')", (message["chat_id"],)).fetchall():
+    update_message(
+        c,
+        message_id,
+        extras=[new if e["id"] == extra_id else e for e in message["extras"] if left or e["id"] != extra_id] or None,
+    )
+    for row in c.execute(
+        "SELECT id, extras FROM messages WHERE chat_id = ? AND instr(extras, '\"from\"')", (message["chat_id"],)
+    ).fetchall():
         was = json.loads(row["extras"]) or []  # What was made from it stays, and only knows its name.
-        now_ = [{**e, "from": [{**p, "url": ""} if p.get("url") in gone else p for p in e["from"]]} if e.get("from") else e for e in was]
+        now_ = [
+            {**e, "from": [{**p, "url": ""} if p.get("url") in gone else p for p in e["from"]]} if e.get("from") else e
+            for e in was
+        ]
         if now_ != was:
             update_message(c, row["id"], extras=now_)
     for row in c.execute("SELECT id, parts, undo FROM messages WHERE chat_id = ?", (message["chat_id"],)).fetchall():
@@ -492,7 +587,11 @@ def drop_pictures(c: Conn, message_id: str, extra_id: str, name: str = "") -> se
             if not row[key] or not any(u in row[key] for u in gone):
                 continue
             was = json.loads(row[key])
-            now_ = prompt.without_pictures(was, gone) if key == "parts" else {**was, "parts": prompt.without_pictures(was["parts"], gone)}
+            now_ = (
+                prompt.without_pictures(was, gone)
+                if key == "parts"
+                else {**was, "parts": prompt.without_pictures(was["parts"], gone)}
+            )
             if now_ != was:
                 update_message(c, row["id"], **{key: now_})
     for row in c.execute("SELECT id, text, attachments FROM queue WHERE chat_id = ?", (message["chat_id"],)).fetchall():
@@ -520,18 +619,31 @@ def put_summary(c: Conn, message_id: str, index: int, seen: dict[str, Any], foun
 def drop_summaries(c: Conn, message_id: str, only: int | None = None) -> None:
     """All of a reply, or that of one thought."""
     parts = get_message(c, message_id)["parts"]
-    if only is not None and not (0 <= only < len(parts) and parts[only]["type"] == "reasoning" and parts[only]["text"].strip()):
+    if only is not None and not (
+        0 <= only < len(parts) and parts[only]["type"] == "reasoning" and parts[only]["text"].strip()
+    ):
         raise Invalid("There is no such thought in this reply")
     gone = ("summary", "worked") if only is None else ("summary",)
-    update_message(c, message_id, parts=[{k: v for k, v in p.items() if k not in gone} if only in (None, i) else p for i, p in enumerate(parts)])
+    update_message(
+        c,
+        message_id,
+        parts=[{k: v for k, v in p.items() if k not in gone} if only in (None, i) else p for i, p in enumerate(parts)],
+    )
 
 
 def ask_about_cut_off(c: Conn, since: int) -> None:
     """Once, for what a version cut off that did not mark it yet. Older ones than this were seen long ago."""
-    for row in c.execute("SELECT id, extras FROM messages WHERE extras LIKE '%CalHarness closed before this finished.%'").fetchall():
+    for row in c.execute(
+        "SELECT id, extras FROM messages WHERE extras LIKE '%CalHarness closed before this finished.%'"
+    ).fetchall():
         extras = json.loads(row["extras"]) or []
         for e in extras:
-            if e["status"] == "error" and e.get("again") and e["note"] == "CalHarness closed before this finished." and (e.get("started") or 0) >= since:
+            if (
+                e["status"] == "error"
+                and e.get("again")
+                and e["note"] == "CalHarness closed before this finished."
+                and (e.get("started") or 0) >= since
+            ):
                 e["closed"] = True
         c.execute("UPDATE messages SET extras = ? WHERE id = ?", (_dump(extras), row["id"]))
 
@@ -540,15 +652,31 @@ def unfinished(c: Conn, chats: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """What was cut off in these chats when CalHarness closed, as long as nobody decided about it. Oldest first."""
     named = {chat["id"]: chat["title"] for chat in chats}
     rows = c.execute("SELECT id, chat_id, extras FROM messages WHERE extras LIKE '%\"closed\"%'").fetchall()
-    found = [{"message": r["id"], "chat_id": r["chat_id"], "chat_title": named[r["chat_id"]], "id": e["id"], "label": e["label"], "started": e.get("started") or 0}
-             for r in rows if r["chat_id"] in named for e in json.loads(r["extras"]) or [] if e.get("closed") and e["status"] == "error" and e.get("again")]
+    found = [
+        {
+            "message": r["id"],
+            "chat_id": r["chat_id"],
+            "chat_title": named[r["chat_id"]],
+            "id": e["id"],
+            "label": e["label"],
+            "started": e.get("started") or 0,
+        }
+        for r in rows
+        if r["chat_id"] in named
+        for e in json.loads(r["extras"]) or []
+        if e.get("closed") and e["status"] == "error" and e.get("again")
+    ]
     return sorted(found, key=lambda e: e["started"])
 
 
 def leave_unfinished(c: Conn, message_id: str, extra_id: str) -> None:
     """It is not asked about any more. Its own button still makes it."""
     extras = get_message(c, message_id)["extras"] or []
-    update_message(c, message_id, extras=[{k: v for k, v in e.items() if k != "closed"} if e["id"] == extra_id else e for e in extras])
+    update_message(
+        c,
+        message_id,
+        extras=[{k: v for k, v in e.items() if k != "closed"} if e["id"] == extra_id else e for e in extras],
+    )
 
 
 def made(c: Conn, chats: list[dict[str, Any]], limit: int) -> dict[str, Any]:
@@ -556,7 +684,10 @@ def made(c: Conn, chats: list[dict[str, Any]], limit: int) -> dict[str, Any]:
     found = []
     for chat in chats:
         for row in c.execute("SELECT id, extras FROM messages WHERE chat_id = ? AND extras IS NOT NULL", (chat["id"],)):
-            found += [{**e, "message": row["id"], "chat_id": chat["id"], "chat_title": chat["title"]} for e in json.loads(row["extras"]) or []]
+            found += [
+                {**e, "message": row["id"], "chat_id": chat["id"], "chat_title": chat["title"]}
+                for e in json.loads(row["extras"]) or []
+            ]
     found.sort(key=lambda e: e.get("started") or 0, reverse=True)
     return {"items": found[:limit], "more": len(found) > limit}
 
@@ -564,7 +695,12 @@ def made(c: Conn, chats: list[dict[str, Any]], limit: int) -> dict[str, Any]:
 def settle_extras(extras: list[dict] | None, closed: bool = False) -> list[dict] | None:
     """`closed`: the user is asked once whether they are to be finished."""
     note = "CalHarness closed before this finished."
-    return [{**e, "status": "error", "note": note, **({"closed": True} if closed else {})} if e["status"] == "running" else e for e in extras or []] or None
+    return [
+        {**e, "status": "error", "note": note, **({"closed": True} if closed else {})}
+        if e["status"] == "running"
+        else e
+        for e in extras or []
+    ] or None
 
 
 def save_form_state(c: Conn, message_id: str, block: str, state: dict[str, Any]) -> None:
@@ -621,7 +757,8 @@ def settle(parts: list[dict]) -> list[dict]:
     """Closes tool calls that were waiting or running when a reply ended."""
     return [
         {**p, "status": "cancelled", "result": "This call was stopped before it finished."}
-        if p["type"] == "tool" and p["status"] in ("waiting", "approval", "running") else p
+        if p["type"] == "tool" and p["status"] in ("waiting", "approval", "running")
+        else p
         for p in parts
     ]
 
@@ -630,19 +767,38 @@ def quote(c: Conn, chat_id: str, about: Any) -> dict[str, str] | None:
     """The card in an earlier message that a new one is about, with the last picture made from it."""
     if not isinstance(about, dict):
         return None
-    given = {k: about[k].strip()[:most] for k, most in (("message", 64), ("title", 200), ("text", 400), ("source", 300), ("card", 300)) if isinstance(about.get(k), str)}
+    given = {
+        k: about[k].strip()[:most]
+        for k, most in (("message", 64), ("title", 200), ("text", 400), ("source", 300), ("card", 300))
+        if isinstance(about.get(k), str)
+    }
     if not given.get("message") or not given.get("title"):
         raise Invalid("What the message is about needs a message and a title")
     message = get_message(c, given["message"])
     if message["chat_id"] != chat_id:
         raise Invalid("What the message is about belongs to another chat")
-    made = [url for e in message["extras"] or [] if given.get("source") and e.get("source") == given["source"] and tags.usable(e) for url in e["images"]]
+    made = [
+        url
+        for e in message["extras"] or []
+        if given.get("source") and e.get("source") == given["source"] and tags.usable(e)
+        for url in e["images"]
+    ]
     return {"text": "", **given, **({"image": made[-1]} if made else {})}
 
 
 def relinked(parts: list[dict], ids: dict[str, str]) -> list[dict]:
     """Parts that point at other messages, in a copy where those have new ids."""
-    return [{**p, **{k: {**p[k], "message": ids.get(p[k]["message"], p[k]["message"])} for k in ("about", "made") if isinstance(p.get(k), dict) and "message" in p[k]}} for p in parts]
+    return [
+        {
+            **p,
+            **{
+                k: {**p[k], "message": ids.get(p[k]["message"], p[k]["message"])}
+                for k in ("about", "made")
+                if isinstance(p.get(k), dict) and "message" in p[k]
+            },
+        }
+        for p in parts
+    ]
 
 
 def edit_texts(message: dict[str, Any], texts: dict[str, str | None]) -> list[dict]:
@@ -693,7 +849,9 @@ def _edit_args(part: dict[str, Any], text: str) -> None:
     except ValueError:
         args = None
     if not isinstance(args, dict):
-        raise Invalid(f"What {part.get('tool') or part['name']} was called with must be a JSON object, such as {{\"name\": \"value\"}}")
+        raise Invalid(
+            f'What {part.get("tool") or part["name"]} was called with must be a JSON object, such as {{"name": "value"}}'
+        )
     if args == part.get("input", part.get("args")):
         return
     if part["name"] == "use_tool" and "input" in part:
@@ -709,16 +867,31 @@ def _edit_args(part: dict[str, Any], text: str) -> None:
 def _lift(c: Conn, message: dict[str, Any]) -> bool:
     """Hangs what is below a message onto the one above it, with all versions. False when nothing is below."""
     id, parent_id = message["id"], message["parent_id"]
-    below = [r["id"] for r in c.execute("SELECT id FROM messages WHERE parent_id = ? ORDER BY (id = (SELECT selected_child_id FROM messages WHERE id = ?)) DESC, seq DESC", (id, id))]
+    below = [
+        r["id"]
+        for r in c.execute(
+            "SELECT id FROM messages WHERE parent_id = ? ORDER BY (id = (SELECT selected_child_id FROM messages WHERE id = ?)) DESC, seq DESC",
+            (id, id),
+        )
+    ]
     if not below:
         return False
-    alone = c.execute("SELECT COUNT(*) FROM messages WHERE chat_id = ? AND parent_id IS ?", (message["chat_id"], parent_id)).fetchone()[0] == 1
-    if message["compact"] and alone:  # The notes stand for what is before, so the reply before this one keeps them. Other versions never had them.
+    alone = (
+        c.execute(
+            "SELECT COUNT(*) FROM messages WHERE chat_id = ? AND parent_id IS ?", (message["chat_id"], parent_id)
+        ).fetchone()[0]
+        == 1
+    )
+    if (
+        message["compact"] and alone
+    ):  # The notes stand for what is before, so the reply before this one keeps them. Other versions never had them.
         above = next((m for m in reversed(path_to(c, parent_id)) if m["role"] == "assistant"), None)
         if above and not above["compact"]:
             update_message(c, above["id"], compact=message["compact"])
     c.execute("UPDATE messages SET parent_id = ? WHERE parent_id = ?", (parent_id, id))
-    c.execute("UPDATE messages SET selected_child_id = ? WHERE id = ? AND selected_child_id = ?", (below[0], parent_id, id))
+    c.execute(
+        "UPDATE messages SET selected_child_id = ? WHERE id = ? AND selected_child_id = ?", (below[0], parent_id, id)
+    )
     if get_chat(c, message["chat_id"]).get("starts_after") == id:  # Only chats that are not saved have this.
         c.execute("UPDATE chats SET starts_after = ? WHERE id = ?", (parent_id, message["chat_id"]))
     return True
@@ -759,7 +932,9 @@ def branch_chat(c: Conn, message_id: str) -> dict[str, Any]:
     if not path:
         raise NotFound("Message not found")
     source = get_chat(c, path[0]["chat_id"])
-    return copy_chat(c, source, path, source["title"] if source["title"].endswith("(branch)") else f"{source['title']} (branch)")
+    return copy_chat(
+        c, source, path, source["title"] if source["title"].endswith("(branch)") else f"{source['title']} (branch)"
+    )
 
 
 def answered(c: Conn, chat: dict[str, Any]) -> list[dict[str, Any]]:
@@ -771,16 +946,41 @@ def answered(c: Conn, chat: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title: str) -> dict[str, Any]:
-    chat = create_chat(c, title=title, **{k: source[k] for k in ("system_prompt", "model", "ui_mode", "sampling", "servers", "overrides")})
+    chat = create_chat(
+        c,
+        title=title,
+        **{k: source[k] for k in ("system_prompt", "model", "ui_mode", "sampling", "servers", "overrides")},
+    )
     # It goes on where that one was, and the start of its prompt may hold the day it began.
-    c.execute("UPDATE chats SET created_at = ?, workspace_id = ?, mount_id = ?, folder_id = ?, access = ?, asks = ? WHERE id = ?", (*(source[k] for k in ("created_at", "workspace_id", "mount_id", "folder_id")), _dump(source["access"]), source.get("asks"), chat["id"]))
+    c.execute(
+        "UPDATE chats SET created_at = ?, workspace_id = ?, mount_id = ?, folder_id = ?, access = ?, asks = ? WHERE id = ?",
+        (
+            *(source[k] for k in ("created_at", "workspace_id", "mount_id", "folder_id")),
+            _dump(source["access"]),
+            source.get("asks"),
+            chat["id"],
+        ),
+    )
     parent, ids = None, {}
     for old in path:
         status = "stopped" if old["status"] == "streaming" else old["status"]
-        copy = add_message(c, chat["id"], parent, old["role"], relinked(settle(old["parts"]), ids), status=status, model=old["model"])
-        update_message(c, copy["id"], usage=old["usage"], form_state=old["form_state"], error=old["error"], extras=[e for e in old["extras"] or [] if tags.usable(e)] or None, compact=old["compact"], pinned=old["pinned"], plan=old["plan"])
+        copy = add_message(
+            c, chat["id"], parent, old["role"], relinked(settle(old["parts"]), ids), status=status, model=old["model"]
+        )
+        update_message(
+            c,
+            copy["id"],
+            usage=old["usage"],
+            form_state=old["form_state"],
+            error=old["error"],
+            extras=[e for e in old["extras"] or [] if tags.usable(e)] or None,
+            compact=old["compact"],
+            pinned=old["pinned"],
+            plan=old["plan"],
+        )
         parent = ids[old["id"]] = copy["id"]
     from . import memories  # It builds on this module.
+
     memories.copy(c, source["id"], chat["id"])
     project.copy(c, source["id"], chat["id"], next((m["id"] for m in reversed(path_to(c, parent)) if m["compact"]), ""))
     return get_chat(c, chat["id"])
@@ -788,7 +988,9 @@ def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title
 
 def save_request(c: Conn, row: dict[str, Any], keep: int) -> None:
     """Numbers of one request, for the monitor. Only the newest are kept."""
-    c.execute("INSERT OR REPLACE INTO requests(id, ended, data) VALUES (?, ?, ?)", (row["id"], row["ended"], _dump(row)))
+    c.execute(
+        "INSERT OR REPLACE INTO requests(id, ended, data) VALUES (?, ?, ?)", (row["id"], row["ended"], _dump(row))
+    )
     c.execute("DELETE FROM requests WHERE id NOT IN (SELECT id FROM requests ORDER BY ended DESC LIMIT ?)", (keep,))
 
 
@@ -797,8 +999,11 @@ def saved_requests(c: Conn) -> list[dict[str, Any]]:
 
 
 def add_energy(c: Conn, day: str, wh: float, tokens: int) -> None:
-    c.execute("INSERT INTO energy(day, wh, requests, tokens) VALUES (?, ?, 1, ?) ON CONFLICT(day) DO UPDATE SET"
-              " wh = wh + excluded.wh, requests = requests + 1, tokens = tokens + excluded.tokens", (day, wh, tokens))
+    c.execute(
+        "INSERT INTO energy(day, wh, requests, tokens) VALUES (?, ?, 1, ?) ON CONFLICT(day) DO UPDATE SET"
+        " wh = wh + excluded.wh, requests = requests + 1, tokens = tokens + excluded.tokens",
+        (day, wh, tokens),
+    )
 
 
 def energy(c: Conn) -> list[dict[str, Any]]:
@@ -810,10 +1015,17 @@ def mark_interrupted(c: Conn) -> int:
     for row in c.execute("SELECT id, parts FROM messages WHERE status = 'streaming'").fetchall():
         c.execute("UPDATE messages SET parts = ? WHERE id = ?", (_dump(settle(json.loads(row["parts"]))), row["id"]))
     for row in c.execute("SELECT id, extras FROM messages WHERE extras LIKE '%\"running\"%'").fetchall():
-        c.execute("UPDATE messages SET extras = ? WHERE id = ?", (_dump(settle_extras(json.loads(row["extras"]), closed=True)), row["id"]))
+        c.execute(
+            "UPDATE messages SET extras = ? WHERE id = ?",
+            (_dump(settle_extras(json.loads(row["extras"]), closed=True)), row["id"]),
+        )
     # The user decides whether a queue goes on after a restart.
     c.execute("UPDATE chats SET queue_paused = 'restart' WHERE queue_paused = '' AND id IN (SELECT chat_id FROM queue)")
     # Nor does a goal go on by itself: the app may have been closed to stop it.
-    c.execute("UPDATE chats SET goal = json_set(goal, '$.state', 'paused', '$.why', 'restart') WHERE goal IS NOT NULL AND json_extract(goal, '$.state') = 'on'")
-    c.execute("UPDATE chats SET rewrite = json_set(rewrite, '$.paused', 'restart') WHERE json_extract(rewrite, '$.phase') IN ('scan', 'work') AND json_extract(rewrite, '$.paused') = ''")
+    c.execute(
+        "UPDATE chats SET goal = json_set(goal, '$.state', 'paused', '$.why', 'restart') WHERE goal IS NOT NULL AND json_extract(goal, '$.state') = 'on'"
+    )
+    c.execute(
+        "UPDATE chats SET rewrite = json_set(rewrite, '$.paused', 'restart') WHERE json_extract(rewrite, '$.phase') IN ('scan', 'work') AND json_extract(rewrite, '$.paused') = ''"
+    )
     return c.execute("UPDATE messages SET status = 'interrupted' WHERE status = 'streaming'").rowcount

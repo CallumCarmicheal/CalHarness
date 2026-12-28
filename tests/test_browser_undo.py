@@ -26,7 +26,12 @@ def garden(client, tmp_path):
 def test_undo_in_the_page(page, client, garden):
     page.set_viewport_size({"width": 1400, "height": 900})
     chat = client.new_chat(mount_id=client.mount)
-    client.send(chat, call("files__read", path="plan.txt") + " >> " + call("files__edit", path="plan.txt", find="beans", replace="peas").removeprefix("call "))
+    client.send(
+        chat,
+        call("files__read", path="plan.txt")
+        + " >> "
+        + call("files__edit", path="plan.txt", find="beans", replace="peas").removeprefix("call "),
+    )
     client.send(chat, call("files__edit", path="plan.txt", find="roses", replace="tulips"))
     page.goto(f"{client.base}/#/chat/{chat}")
     lines = page.get_by_role("group", name="Changed files")
@@ -70,7 +75,9 @@ def test_the_card_says_where(page, client, garden):
     card = page.get_by_role("tooltip")
     expect(card).to_contain_text("Garden")
     expect(card).to_contain_text("Beds")
-    expect(card.locator(".where code")).to_have_text(str(garden).replace("\\", "/") if "/" in card.locator(".where code").inner_text() else str(garden))
+    expect(card.locator(".where code")).to_have_text(
+        str(garden).replace("\\", "/") if "/" in card.locator(".where code").inner_text() else str(garden)
+    )
     page.screenshot(path=SHOTS / "chat-card-place.png")
     side.get_by_role("button", name="about nothing", exact=True).hover()
     expect(card).to_contain_text("In no mount or folder")
@@ -85,7 +92,10 @@ def test_everything_can_be_dragged(page, client, garden):
     page.goto(client.base)
     side = page.get_by_role("navigation", name="Chats")
     button = lambda name: side.get_by_role("button", name=name, exact=True)  # noqa: E731
-    place = lambda: {f["name"]: (f["mount_id"], f["parent_id"]) for f in client.call("GET", "/api/workspaces")["workspaces"][0]["folders"]}  # noqa: E731
+    place = lambda: {
+        f["name"]: (f["mount_id"], f["parent_id"])
+        for f in client.call("GET", "/api/workspaces")["workspaces"][0]["folders"]
+    }  # noqa: E731
     expect(side.get_by_text("Nothing here yet")).to_be_visible()
     # A folder into another, and not into itself or what is in it.
     button("Beds").drag_to(button("Sheds"))

@@ -30,6 +30,7 @@ def size_of(data_url: str) -> tuple[int, int]:
 
 # --- titles ---------------------------------------------------------------
 
+
 def titled(client, chat, title) -> bool:
     deadline = time.time() + 5
     while client.state(chat)["chat"]["title"] != title and time.time() < deadline:
@@ -56,8 +57,10 @@ def test_title_asks_inside_a_chat_that_does_not_think(smart, requests):
     smart.send(chat, "why do cats purr")
     assert titled(smart, chat, "A smart name")
     reply, title = requests[-2:]
-    assert title["messages"][:len(reply["messages"])] == reply["messages"]  # So the model has read it already.
-    assert title["messages"][-1]["content"] == titles.ASK and "reasoning_effort" not in title  # That could change the start of the prompt.
+    assert title["messages"][: len(reply["messages"])] == reply["messages"]  # So the model has read it already.
+    assert (
+        title["messages"][-1]["content"] == titles.ASK and "reasoning_effort" not in title
+    )  # That could change the start of the prompt.
     smart.send(chat, "and dogs?")
     time.sleep(0.2)
     assert len(requests) == 3 and "Write a title" not in str(requests[-1])  # Once, and never part of the chat.
@@ -82,15 +85,26 @@ def test_a_new_message_goes_before_the_title(smart, requests):
     assert titled(smart, chat, "A smart name") and len(path_of(smart.state(chat))) == 6
 
 
-@pytest.mark.parametrize("answer, title", [
-    ("Why Cats Purr", "Why Cats Purr"), ('"Why Cats Purr."\n', "Why Cats Purr"), ("**Title: Cats**", "Cats"), ("「猫の話」", "猫の話"),
-    ("# Cats", "Cats"), ("", None), ("```openui-lang\nroot = Card([])", None), ("root = Card([])", None), ("word " * 40, None),
-])
+@pytest.mark.parametrize(
+    "answer, title",
+    [
+        ("Why Cats Purr", "Why Cats Purr"),
+        ('"Why Cats Purr."\n', "Why Cats Purr"),
+        ("**Title: Cats**", "Cats"),
+        ("「猫の話」", "猫の話"),
+        ("# Cats", "Cats"),
+        ("", None),
+        ("```openui-lang\nroot = Card([])", None),
+        ("root = Card([])", None),
+        ("word " * 40, None),
+    ],
+)
 def test_clean_title(answer, title):
     assert titles.clean(answer) == title
 
 
 # --- thinking -------------------------------------------------------------
+
 
 def test_thinking_time_is_kept(client):
     chat = client.new_chat()
@@ -102,6 +116,7 @@ def test_thinking_time_is_kept(client):
 
 
 # --- looking at images ----------------------------------------------------
+
 
 def test_scaling(tmp_path):
     def result(path, side=1024):
@@ -133,8 +148,17 @@ def test_view_images_only_opens_allowed_files(tmp_path):
     pics = tmp_path / "Pics"
     pics.mkdir()
     good, outside = picture(pics / "a b.jpg", (2000, 1000)), picture(tmp_path / "secret.png", (10, 10))
-    result = view_images([str(pics)], tmp_path / "media", {"paths": [good, outside, str(pics / "none.png"), "/api/media/../chat.db", r"\\evil\x.png"]})
-    assert len(result.images) == 1 and not result.error and result.text.startswith(f"Image 1: {good}\nNot shown: ") and result.text.count("Not shown") == 4
+    result = view_images(
+        [str(pics)],
+        tmp_path / "media",
+        {"paths": [good, outside, str(pics / "none.png"), "/api/media/../chat.db", r"\\evil\x.png"]},
+    )
+    assert (
+        len(result.images) == 1
+        and not result.error
+        and result.text.startswith(f"Image 1: {good}\nNot shown: ")
+        and result.text.count("Not shown") == 4
+    )
     assert view_images([str(pics)], tmp_path, {"paths": [outside]}).error
     many = view_images([str(pics)], tmp_path, {"paths": [good] * 7})
     assert len(many.images) == 5 and "first 5" in many.text
@@ -158,12 +182,15 @@ def test_the_model_sees_the_images(seeing, requests, tmp_path):
     message = seeing.message(chat, seeing.send(chat, "call images__view_images " + json.dumps({"paths": paths})))
     assert "[saw 2 images]" in text_of(message)
     content = requests[-1]["messages"][-1]["content"]
-    assert content[0]["text"].startswith("Image 1: ") and [size_of(p["image_url"]["url"])[0] for p in content[1:]] == [1024, 1024]
+    assert content[0]["text"].startswith("Image 1: ") and [size_of(p["image_url"]["url"])[0] for p in content[1:]] == [
+        1024,
+        1024,
+    ]
     part = tool_parts(message)[0]
     assert len(part["images"]) == 2 and "base64" not in json.dumps(message)
     # The next request repeats them exactly, so nothing is reread.
     seeing.send(chat, "thanks")
-    assert requests[-1]["messages"][:len(requests[-2]["messages"])] == requests[-2]["messages"]
+    assert requests[-1]["messages"][: len(requests[-2]["messages"])] == requests[-2]["messages"]
     assert "base64" not in seeing.http.get(f"/api/chats/{chat}/context").text
 
 
@@ -177,7 +204,10 @@ def test_not_offered_to_a_model_that_cannot_see(seeing, requests, monkeypatch):
     monkeypatch.setattr(llm, "models", blind)
     seeing.call("GET", "/api/status")
     seeing.send(seeing.new_chat(), "hello")
-    assert [t["function"]["name"] for t in requests[-1]["tools"]] == ["images__list_images", "images__view_image_with_prompt"]
+    assert [t["function"]["name"] for t in requests[-1]["tools"]] == [
+        "images__list_images",
+        "images__view_image_with_prompt",
+    ]
 
 
 def test_images_from_servers_are_seen_too(client, requests):

@@ -34,7 +34,9 @@ def read(c: Conn) -> dict[str, set[str]]:
         return chat
 
     out: dict[str, set[str]] = {}
-    for row in c.execute("SELECT chat_id, parts || coalesce(undo, '') || coalesce(extras, '') AS text FROM messages UNION ALL SELECT chat_id, attachments FROM queue"):
+    for row in c.execute(
+        "SELECT chat_id, parts || coalesce(undo, '') || coalesce(extras, '') AS text FROM messages UNION ALL SELECT chat_id, attachments FROM queue"
+    ):
         found = {a or b or d for a, b, d in USED.findall(row["text"] or "")}
         if found:
             chat = top(row["chat_id"])
@@ -71,7 +73,13 @@ def chosen(item: dict[str, Any], bases: list[dict[str, Any]]) -> str:
     if not item["chat_id"]:
         return "You added it to the Library"
     made = item["made"] or {}
-    home = library.ATTACHED if item["origin"] == "attached" else str(made["plugin"]).capitalize() if made.get("plugin") else ""
+    home = (
+        library.ATTACHED
+        if item["origin"] == "attached"
+        else str(made["plugin"]).capitalize()
+        if made.get("plugin")
+        else ""
+    )
     if home and not item["path"].lower().startswith(home.lower() + "/"):
         return "You moved it"
     if item["about"] and item["origin"] == "attached" or item["versions"] > 1 and item["by"] == "user":
@@ -103,7 +111,13 @@ def of_chat(c: Conn, chat_id: str) -> tuple[list[dict[str, Any]], list[dict[str,
 
 
 def _agents(c: Conn, chat_id: str) -> set[str]:
-    return {r["id"] for r in c.execute("WITH RECURSIVE below(id) AS (SELECT id FROM chats WHERE parent_id = ? UNION SELECT c.id FROM chats c JOIN below b ON c.parent_id = b.id) SELECT id FROM below", (chat_id,))}
+    return {
+        r["id"]
+        for r in c.execute(
+            "WITH RECURSIVE below(id) AS (SELECT id FROM chats WHERE parent_id = ? UNION SELECT c.id FROM chats c JOIN below b ON c.parent_id = b.id) SELECT id FROM below",
+            (chat_id,),
+        )
+    }
 
 
 def drop(c: Conn, ids: Iterable[str], only_unused: bool = False) -> tuple[list[str], set[str], int]:
@@ -120,11 +134,14 @@ def drop(c: Conn, ids: Iterable[str], only_unused: bool = False) -> tuple[list[s
 
 # --- the disk -------------------------------------------------------------
 
+
 def versions(c: Conn) -> set[str]:
     return {r["id"] for r in c.execute("SELECT id FROM library_versions WHERE media IS NULL")}
 
 
-def strays(library_dir: Path, media_dir: Path, known: set[str], used: set[str], age: float = FRESH) -> list[dict[str, Any]]:
+def strays(
+    library_dir: Path, media_dir: Path, known: set[str], used: set[str], age: float = FRESH
+) -> list[dict[str, Any]]:
     """Files of ours that nothing in the database knows. What has another name was put there by someone else, and is left out."""
     before, out = time.time() - age, []
 
@@ -148,8 +165,13 @@ def strays(library_dir: Path, media_dir: Path, known: set[str], used: set[str], 
 
 def missing(library_dir: Path, media_dir: Path, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Items whose file is not on the disk any more."""
+
     def there(item: dict[str, Any]) -> bool:
-        return media.find(media_dir, item["url"].removeprefix("/api/media/")) is not None if item["url"] else library.has(library_dir, item["version"])
+        return (
+            media.find(media_dir, item["url"].removeprefix("/api/media/")) is not None
+            if item["url"]
+            else library.has(library_dir, item["version"])
+        )
 
     return [i for i in items if not there(i)]
 

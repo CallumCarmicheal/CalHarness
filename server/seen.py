@@ -38,6 +38,7 @@ def text_of(m: str) -> str | None:
 
 # --- what a result says ---------------------------------------------------
 
+
 def read(path: Any, m: str, first: int, last: int, of: int) -> dict[str, Any]:
     return {"file": name(path), "mark": m[:16], "lines": [first, last, of]}
 

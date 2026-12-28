@@ -28,18 +28,28 @@ The user wants you to always have these articles of the Knowledge Base whole. Th
 
 # --- in a message ---------------------------------------------------------
 
+
 def _newest(c: Conn, id: str, place: str) -> str | None:
     """The version of an item that is there now, in this Library."""
-    row = c.execute("""SELECT v.id FROM library_versions v JOIN library_items i ON i.id = v.item_id
-        WHERE i.id = ? AND i.workspace_id IN (?, ?) AND i.kind = 'text' ORDER BY v.seq DESC LIMIT 1""", (id, *library.both(c, place))).fetchone()
+    row = c.execute(
+        """SELECT v.id FROM library_versions v JOIN library_items i ON i.id = v.item_id
+        WHERE i.id = ? AND i.workspace_id IN (?, ?) AND i.kind = 'text' ORDER BY v.seq DESC LIMIT 1""",
+        (id, *library.both(c, place)),
+    ).fetchone()
     return row and row["id"]
 
 
-def marked(files: list[dict[str, Any]], named: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def marked(
+    files: list[dict[str, Any]], named: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Files of a message without the marks for what its text names, and what is named with them."""
     marks = {p["id"]: p for p in files if p["type"] == "whole"}
     return [p for p in files if p["type"] != "whole"], [
-        {**p, "whole": True, **({"keep": True} if m.get("keep") else {})} if p["type"] == "file" and (m := marks.get(p.get("id"))) else p for p in named]
+        {**p, "whole": True, **({"keep": True} if m.get("keep") else {})}
+        if p["type"] == "file" and (m := marks.get(p.get("id")))
+        else p
+        for p in named
+    ]
 
 
 def stamp(c: Conn, folder: Path, parts: list[dict[str, Any]], chat_id: str) -> list[dict[str, Any]]:
@@ -62,10 +72,17 @@ def tell_newer(c: Conn, chat_id: str, messages: list[dict[str, Any]]) -> None:
         if m["role"] != "user" or not any(p.get("whole") and "version" in p for p in m["parts"]):
             continue
         place = place or library.place_of(c, chat_id)
-        m["parts"] = [{**p, "newer": True} if p.get("whole") and "version" in p and (now := _newest(c, p["id"], place)) and now != p["version"] else p for p in m["parts"]]
+        m["parts"] = [
+            {**p, "newer": True}
+            if p.get("whole") and "version" in p and (now := _newest(c, p["id"], place)) and now != p["version"]
+            else p
+            for p in m["parts"]
+        ]
 
 
-def change(c: Conn, folder: Path, message_id: str, id: str, user: str, whole: bool | None, keep: bool | None, newest: bool) -> None:
+def change(
+    c: Conn, folder: Path, message_id: str, id: str, user: str, whole: bool | None, keep: bool | None, newest: bool
+) -> None:
     """What the user chose for one file of a message that was sent."""
     message = store.get_message(c, message_id)
     chat_id = message["chat_id"]
@@ -82,29 +99,46 @@ def change(c: Conn, folder: Path, message_id: str, id: str, user: str, whole: bo
         if whole or keep:
             part["whole"] = True
         if newest or part.get("whole") and part.get("size"):
-            with library.on(c, library.open_to(c, chat_id, user)):  # Only the owner of a Library can bring in what is in it.
+            with library.on(
+                c, library.open_to(c, chat_id, user)
+            ):  # Only the owner of a Library can bring in what is in it.
                 item = library.find(c, id)
-                part = {k: v for k, v in part.items() if k != "size"} | {"text": library.read(folder, item["version"]), "version": item["version"]}
+                part = {k: v for k, v in part.items() if k != "size"} | {
+                    "text": library.read(folder, item["version"]),
+                    "version": item["version"],
+                }
             if not part.get("whole"):
                 part = library.shortened(c, [part], chat_id)[0]
         elif part.get("whole") and "version" not in part:
             part = stamp(c, folder, [part], chat_id)[0]
     if not part.get("keep"):
         part.pop("keep", None)
-    store.update_message(c, message_id, parts=[part if p["type"] == "file" and p.get("id") == id else p for p in message["parts"]])
+    store.update_message(
+        c, message_id, parts=[part if p["type"] == "file" and p.get("id") == id else p for p in message["parts"]]
+    )
 
 
 # --- in every chat --------------------------------------------------------
 
+
 def section(articles: list[dict[str, Any]]) -> str:
-    said = ["<article name=\"{}\" id=\"{}\">\n{}\n</article>".format(a["path"].replace('"', "'"), a["id"], a["text"]) for a in articles]
+    said = [
+        '<article name="{}" id="{}">\n{}\n</article>'.format(a["path"].replace('"', "'"), a["id"], a["text"])
+        for a in articles
+    ]
     return FULL + "\n\n".join(said) if said else ""
 
 
 # --- whether it fits ------------------------------------------------------
 
+
 def files_of(messages: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    return {f"{p.get('id')} {len(p['text'])}": p for m in messages for p in m["parts"] if p["type"] == "file" and p.get("whole")}
+    return {
+        f"{p.get('id')} {len(p['text'])}": p
+        for m in messages
+        for p in m["parts"]
+        if p["type"] == "file" and p.get("whole")
+    }
 
 
 def fixed(request: Request) -> float:
@@ -118,12 +152,25 @@ def check(request: Request, at: int, parts: list[dict[str, Any]]) -> None:
     length = request.context_length
     if not length:
         return
-    there = [*request.articles, *files_of([*(m for _, m in [*request.pins, *compaction.numbered(request.path[:at], request.covered)]), *request.path[at:]]).values()]
+    there = [
+        *request.articles,
+        *files_of(
+            [
+                *(m for _, m in [*request.pins, *compaction.numbered(request.path[:at], request.covered)]),
+                *request.path[at:],
+            ]
+        ).values(),
+    ]
     if not there:
         return
-    over = request.tokens(at, len(request.path), parts) - (length - context.reply_room(length, request.body.get("max_tokens")))
+    over = request.tokens(at, len(request.path), parts) - (
+        length - context.reply_room(length, request.body.get("max_tokens"))
+    )
     if over <= 0:
         return
     tokens = sum(context.estimate_tokens(p["text"]) for p in there) * request.scale
     what = f"“{attachments.title(there[0])}” takes" if len(there) == 1 else f"The {len(there)} whole files take"
-    raise LLMError("whole_too_large", f"{what} about {round(tokens):,} tokens, {round(over):,} more than is free. A whole file is never cut, so nothing was sent.")
+    raise LLMError(
+        "whole_too_large",
+        f"{what} about {round(tokens):,} tokens, {round(over):,} more than is free. A whole file is never cut, so nothing was sent.",
+    )

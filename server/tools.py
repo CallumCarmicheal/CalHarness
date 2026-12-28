@@ -91,7 +91,7 @@ def api_names(tools: Iterable[Tool]) -> dict[str, Tool]:
         name = f"{_slug(tool.source)}__{_slug(tool.name)}"
         if len(name) > NAME_LIMIT or name in out:
             tag = hashlib.sha256(f"{tool.source}\0{tool.name}".encode()).hexdigest()[:6]
-            name = f"{name[:NAME_LIMIT - 7]}_{tag}"
+            name = f"{name[: NAME_LIMIT - 7]}_{tag}"
         out[name] = tool
     return dict(sorted(out.items()))
 
@@ -109,19 +109,35 @@ def size(definitions: list[dict]) -> int:
 
 # --- on demand ------------------------------------------------------------
 
-DESCRIBE = {"type": "function", "function": {
-    "name": "describe_tools",
-    "description": "Get the full description and arguments of tools from the on-demand list. Do this before use_tool.",
-    "parameters": {"type": "object", "required": ["names"], "properties": {
-        "names": {"type": "array", "items": {"type": "string"}, "description": "Tool names from the list"}}},
-}}
-USE = {"type": "function", "function": {
-    "name": "use_tool",
-    "description": "Run a tool from the on-demand list. Call describe_tools first to learn its arguments.",
-    "parameters": {"type": "object", "required": ["name", "arguments"], "properties": {
-        "name": {"type": "string", "description": "Tool name from the list"},
-        "arguments": {"type": "object", "description": "The arguments that tool describes"}}},
-}}
+DESCRIBE = {
+    "type": "function",
+    "function": {
+        "name": "describe_tools",
+        "description": "Get the full description and arguments of tools from the on-demand list. Do this before use_tool.",
+        "parameters": {
+            "type": "object",
+            "required": ["names"],
+            "properties": {
+                "names": {"type": "array", "items": {"type": "string"}, "description": "Tool names from the list"}
+            },
+        },
+    },
+}
+USE = {
+    "type": "function",
+    "function": {
+        "name": "use_tool",
+        "description": "Run a tool from the on-demand list. Call describe_tools first to learn its arguments.",
+        "parameters": {
+            "type": "object",
+            "required": ["name", "arguments"],
+            "properties": {
+                "name": {"type": "string", "description": "Tool name from the list"},
+                "arguments": {"type": "object", "description": "The arguments that tool describes"},
+            },
+        },
+    },
+}
 
 
 @dataclass(frozen=True)
@@ -136,15 +152,39 @@ class SourceView:
 class Toolbox:
     """The tools of one chat, split into those sent in full and those listed by name."""
 
-    def __init__(self, sources: list[tuple[Source, Options]], denied: set[tuple[str, str]], context_length: int | None, vision: bool = True, texts: Texts | None = None):
-        chosen = [(s, o, [texts.tool(t) if texts else t for t in s.tools() if (s.id, t.name) not in denied and (vision or not t.needs_vision)]) for s, o in sources]
+    def __init__(
+        self,
+        sources: list[tuple[Source, Options]],
+        denied: set[tuple[str, str]],
+        context_length: int | None,
+        vision: bool = True,
+        texts: Texts | None = None,
+    ):
+        chosen = [
+            (
+                s,
+                o,
+                [
+                    texts.tool(t) if texts else t
+                    for t in s.tools()
+                    if (s.id, t.name) not in denied and (vision or not t.needs_vision)
+                ],
+            )
+            for s, o in sources
+        ]
         self.all = api_names(t for _, _, tools in chosen for t in tools)
         views = {}
         for source, options, tools in chosen:
             if tools:
                 names = {n: t for n, t in self.all.items() if t.source == source.id}
                 # Third-party text must not be able to close its own block and pose as the app.
-                notes = re.sub(r"</?\s*server", "", source.notes(), flags=re.I).strip()[:getattr(source, "notes_limit", NOTES_LIMIT)] if options.notes else ""
+                notes = (
+                    re.sub(r"</?\s*server", "", source.notes(), flags=re.I).strip()[
+                        : getattr(source, "notes_limit", NOTES_LIMIT)
+                    ]
+                    if options.notes
+                    else ""
+                )
                 if texts and options.notes:
                     notes = texts.of(source.id, "notes", notes)
                 views[source.id] = SourceView(source.id, source.title, notes, options.loading, names)
@@ -188,8 +228,13 @@ class Toolbox:
         out = []
         for name in names:
             tool = self.all.get(str(name))
-            out.append(definition(name, tool)["function"] if tool else {"name": str(name), "error": "There is no such tool."})
-        return json.dumps(out, ensure_ascii=False) + "\n\nRun one with use_tool: its name as `name`, and what its parameters ask for as `arguments`."
+            out.append(
+                definition(name, tool)["function"] if tool else {"name": str(name), "error": "There is no such tool."}
+            )
+        return (
+            json.dumps(out, ensure_ascii=False)
+            + "\n\nRun one with use_tool: its name as `name`, and what its parameters ask for as `arguments`."
+        )
 
     def resolve(self, name: str, args: dict[str, Any]) -> tuple[Tool, dict[str, Any]]:
         """The real tool and arguments behind a call, also when it went through use_tool."""
@@ -230,7 +275,7 @@ def written_calls(text: str, toolbox: Toolbox) -> tuple[str, list[dict[str, str]
             if not (call := _written(found, toolbox)):
                 break
             calls.append(call)
-            end = found.end() + len(text[found.end():]) - len(text[found.end():].lstrip())
+            end = found.end() + len(text[found.end() :]) - len(text[found.end() :].lstrip())
         if calls and end == len(text) and text[:at].count("```") % 2 == 0:
             return text[:at].rstrip(), calls
         at = text.find("<tool_call>", at + 1)
@@ -255,7 +300,9 @@ def _written(found: re.Match[str], toolbox: Toolbox) -> dict[str, str] | None:
     if not isinstance(args, dict) or not (known or toolbox.on_demand and name in ("use_tool", "describe_tools")):
         return None
     if not whole:
-        kinds = ((known.schema if known else (USE if name == "use_tool" else DESCRIBE)["function"]["parameters"]).get("properties") or {})
+        kinds = (known.schema if known else (USE if name == "use_tool" else DESCRIBE)["function"]["parameters"]).get(
+            "properties"
+        ) or {}
         args = {k: v if (kinds.get(k) or {}).get("type") == "string" else _value(v) for k, v in args.items()}
     return {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}
 

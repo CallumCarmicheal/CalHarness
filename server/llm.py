@@ -17,8 +17,15 @@ if TYPE_CHECKING:
 __all__ = ["LLM", "SAMPLING_KEYS", "LLMError", "ThinkSplitter", "classify_error"]
 
 SAMPLING_KEYS = {
-    "temperature", "top_p", "top_k", "max_tokens", "repeat_penalty",
-    "presence_penalty", "frequency_penalty", "seed", "stop",
+    "temperature",
+    "top_p",
+    "top_k",
+    "max_tokens",
+    "repeat_penalty",
+    "presence_penalty",
+    "frequency_penalty",
+    "seed",
+    "stop",
 }
 
 
@@ -29,7 +36,9 @@ class LLM:
         self.rules: dict[str, dict[str, Any]] = {}  # The setting `model_rules`.
         self.keys: dict[str, str] = {}  # What each model is known by there, by its id here.
         self.monitor: Monitor | None = None  # Set by the app.
-        self.before: Callable[[str], Awaitable[None]] | None = None  # Waited for before each request, with what it is for.
+        self.before: Callable[[str], Awaitable[None]] | None = (
+            None  # Waited for before each request, with what it is for.
+        )
         self.after: Callable[[], None] | None = None
         self.provider: Provider | None = None  # The one that answered last.
         self._client = httpx2.AsyncClient(timeout=httpx2.Timeout(None, connect=5.0), trust_env=False)
@@ -48,7 +57,11 @@ class LLM:
     def about(self) -> dict[str, Any] | None:
         """For the page, which shows only what the program can do."""
         p = self.provider
-        return {"id": p.id, "name": p.name, "features": sorted(p.features), "load_options": list(p.load_options)} if p else None
+        return (
+            {"id": p.id, "name": p.name, "features": sorted(p.features), "load_options": list(p.load_options)}
+            if p
+            else None
+        )
 
     def _known(self, url: str) -> Provider | None:
         p = self.provider
@@ -80,13 +93,21 @@ class LLM:
         """`every`: also those that are switched off."""
         found = await self._ask_models(url)
         self.keys = {m["id"]: m.get("key") or m["id"] for m in found}
-        return [{**m, "name": rule.get("name") or m["name"], "original": m["name"], "off": bool(rule.get("off"))} for m in found if not (rule := self.rule(m["id"])).get("off") or every]
+        return [
+            {**m, "name": rule.get("name") or m["name"], "original": m["name"], "off": bool(rule.get("off"))}
+            for m in found
+            if not (rule := self.rule(m["id"])).get("off") or every
+        ]
 
     async def _ask_models(self, url: str) -> list[dict[str, Any]]:
         known = self._known(url)
         kinds = [k for k in KINDS if not isinstance(known, k)]
         # The one from before is asked first. Any server speaks the standard, so that one comes last all the same: another may have taken its place.
-        asked = [*([known] if known and not isinstance(known, Standard) else []), *(k(self._client, url, self.token) for k in kinds), *([known] if isinstance(known, Standard) else [])]
+        asked = [
+            *([known] if known and not isinstance(known, Standard) else []),
+            *(k(self._client, url, self.token) for k in kinds),
+            *([known] if isinstance(known, Standard) else []),
+        ]
         try:
             for provider in asked:
                 if (models := await provider.models()) is not None:
@@ -108,8 +129,9 @@ class LLM:
     async def busy(self) -> bool:
         return self.provider is not None and await self.provider.busy()
 
-    async def stream(self, url: str, body: dict[str, Any], what: str = "Reply",
-                     on_reading: Callable[[dict], None] | None = None) -> AsyncIterator[tuple[str, Any]]:
+    async def stream(
+        self, url: str, body: dict[str, Any], what: str = "Reply", on_reading: Callable[[dict], None] | None = None
+    ) -> AsyncIterator[tuple[str, Any]]:
         """Yields (kind, value): reasoning, text, break, retag, tool, usage, finish. Seen by the monitor.
         `on_reading` hears how far the model is with the prompt, if that is known."""
         if self.is_off(str(body.get("model", ""))):

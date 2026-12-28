@@ -29,18 +29,30 @@ class View:
 
     label: str  # Of the block. "" for a component.
     text: str  # What stands in it, as the model wrote it.
-    state: dict[str, Any]  # What the user changed, by the names of `useSaved`: {"Fox: seed": "42"}. Check it, it comes from outside.
+    state: dict[
+        str, Any
+    ]  # What the user changed, by the names of `useSaved`: {"Fox: seed": "42"}. Check it, it comes from outside.
     settings: dict[str, Any]  # As they count in this chat.
-    pictures: list[dict[str, Any]] = field(default_factory=list)  # Of the chat, as in Wish.pictures, each also with `run`, the id of the result it belongs to, and `data`, the facts of that if this plugin made it.
-    made: list[dict[str, Any]] = field(default_factory=list)  # What this card started, oldest first, also what is running (`status`). `source` is as the card gave it.
-    choices: dict[str, list[str]] = field(default_factory=dict)  # The last answer of `choices`, or {}. Never waited for.
+    pictures: list[dict[str, Any]] = field(
+        default_factory=list
+    )  # Of the chat, as in Wish.pictures, each also with `run`, the id of the result it belongs to, and `data`, the facts of that if this plugin made it.
+    made: list[dict[str, Any]] = field(
+        default_factory=list
+    )  # What this card started, oldest first, also what is running (`status`). `source` is as the card gave it.
+    choices: dict[str, list[str]] = field(
+        default_factory=dict
+    )  # The last answer of `choices`, or {}. Never waited for.
     component: str = ""
     props: dict[str, Any] = field(default_factory=dict)
-    measure: Callable[[str], tuple[int, int] | None] = lambda tag: None  # Width and height of one of `pictures`, as it is shown.
+    measure: Callable[[str], tuple[int, int] | None] = lambda tag: (
+        None
+    )  # Width and height of one of `pictures`, as it is shown.
     may_save: bool = False  # Whether `Pressed.save` would be allowed, so that no button is offered that is refused.
     row: str = ""  # For `press`: the id of the row it was pressed at, see `rows` of Element.
     said: str = ""  # For `press`: what was typed for an action with `asks`.
-    ask: Callable[[str, str], Awaitable[str]] | None = None  # For `press`: the model of the chat, beside the chat. The same as in `think`.
+    ask: Callable[[str, str], Awaitable[str]] | None = (
+        None  # For `press`: the model of the chat, beside the chat. The same as in `think`.
+    )
 
 
 @dataclass
@@ -48,7 +60,9 @@ class PageView:
     """What `page` and `press_page` of a plugin get to know. What is not said here is as in View."""
 
     id: str  # Of plugin.json.
-    path: list[str]  # The steps below the page, [] for the page itself. They come from outside: check that they are there.
+    path: list[
+        str
+    ]  # The steps below the page, [] for the page itself. They come from outside: check that they are there.
     state: dict[str, Any]
     settings: dict[str, Any]
     pictures: list[dict[str, Any]] = field(default_factory=list)  # Of the chat, or [] for a workspace.
@@ -75,7 +89,9 @@ class Element:
     value: Any = None
     options: list[dict[str, str]] = field(default_factory=list)  # value, label, and maybe hint, group and off
     fold: bool = False  # Of a heading: what follows is closed at first.
-    rows: list[dict[str, Any]] = field(default_factory=list)  # id, title, and maybe about, facts, picture (tag, label, url), actions (`Action`s for this row) and open: choosing it goes one step further, to path + [id]. Only on a page.
+    rows: list[dict[str, Any]] = field(
+        default_factory=list
+    )  # id, title, and maybe about, facts, picture (tag, label, url), actions (`Action`s for this row) and open: choosing it goes one step further, to path + [id]. Only on a page.
     empty: str = ""  # What stands there without rows.
 
 
@@ -102,7 +118,9 @@ class Field:
     options: list[dict[str, str]] = field(default_factory=list)
     other: bool = False  # Of a choice: also something of the user's own.
     most: int = 0  # Of pictures.
-    empty: bool = False  # It can be emptied ("" is sent), which is not the same as going back to what the model wrote (null).
+    empty: bool = (
+        False  # It can be emptied ("" is sent), which is not the same as going back to what the model wrote (null).
+    )
     as_text: bool = False  # A number that the page keeps as text. Stays on the server.
 
 
@@ -137,7 +155,9 @@ class Pressed:
     """What comes of a button."""
 
     start: list[Any] = field(default_factory=list)  # `Start`s, as in Reply. The server starts them as the page does.
-    state: dict[str, Any] | Callable[[dict[str, Any]], dict[str, Any]] = field(default_factory=dict)  # Changes to the card. None takes a key away. A function gets the state as it is by then: for a `press` that took long, and what was changed meanwhile must stay.
+    state: dict[str, Any] | Callable[[dict[str, Any]], dict[str, Any]] = field(
+        default_factory=dict
+    )  # Changes to the card. None takes a key away. A function gets the state as it is by then: for a `press` that took long, and what was changed meanwhile must stay.
     write: str = ""  # Goes into the message box.
     send: tuple[str, str] | None = None  # (text, context): the client sends it as a message.
     save: dict[str, Any] = field(default_factory=dict)  # Settings of the plugin, for administrators only.
@@ -146,6 +166,7 @@ class Pressed:
 
 
 # --- what goes out ---------------------------------------------------------
+
 
 def _plain(one: Any, always: tuple[str, ...]) -> dict[str, Any]:
     """Without what is as usual, so that a card stays short."""
@@ -159,16 +180,27 @@ def _plain(one: Any, always: tuple[str, ...]) -> dict[str, Any]:
 
 
 def _options(options: Any, where: str) -> None:
-    if not isinstance(options, list) or not all(isinstance(o, dict) and isinstance(o.get("value"), str) and isinstance(o.get("label"), str) and all(isinstance(v, str) for v in o.values()) for o in options):
+    if not isinstance(options, list) or not all(
+        isinstance(o, dict)
+        and isinstance(o.get("value"), str)
+        and isinstance(o.get("label"), str)
+        and all(isinstance(v, str) for v in o.values())
+        for o in options
+    ):
         raise Wrong(f"the options of {where} need a value and a label, as text")
 
 
 def _element(e: Element) -> dict[str, Any]:
     if e.kind not in ELEMENTS or e.tone not in TONES:
         raise Wrong(f"there is no element “{e.kind}” with the tone “{e.tone}”")
-    if not all(len(m) == 3 and type(m[0]) is int and type(m[1]) is int and 0 <= m[0] < m[1] <= len(e.text) and m[2] in MARKS for m in e.marks):
+    if not all(
+        len(m) == 3 and type(m[0]) is int and type(m[1]) is int and 0 <= m[0] < m[1] <= len(e.text) and m[2] in MARKS
+        for m in e.marks
+    ):
         raise Wrong("a mark is [start, end, kind], inside of the text")
-    if not all(isinstance(p, dict) and all(isinstance(p.get(k), str) for k in ("tag", "label", "url")) for p in e.pictures):
+    if not all(
+        isinstance(p, dict) and all(isinstance(p.get(k), str) for k in ("tag", "label", "url")) for p in e.pictures
+    ):
         raise Wrong("a picture needs tag, label and url")
     if e.kind == "rows":
         return {**_plain(e, ("kind",)), "rows": [_row(r) for r in e.rows]}
@@ -180,13 +212,21 @@ def _element(e: Element) -> dict[str, Any]:
 
 
 def _row(row: Any) -> dict[str, Any]:
-    if not isinstance(row, dict) or not all(isinstance(row.get(k), str) and row[k] for k in ("id", "title")) or row.keys() - {"id", "title", "about", "facts", "picture", "open", "actions"}:
+    if (
+        not isinstance(row, dict)
+        or not all(isinstance(row.get(k), str) and row[k] for k in ("id", "title"))
+        or row.keys() - {"id", "title", "about", "facts", "picture", "open", "actions"}
+    ):
         raise Wrong("a row needs an id and a title")
     return {**row, "actions": _actions(row.get("actions") or [])}
 
 
 def _actions(actions: list[Action]) -> list[dict[str, Any]]:
-    if len({a.id for a in actions}) != len(actions) or not all(a.id and a.label for a in actions) or sum(a.main for a in actions) > 1:
+    if (
+        len({a.id for a in actions}) != len(actions)
+        or not all(a.id and a.label for a in actions)
+        or sum(a.main for a in actions) > 1
+    ):
         raise Wrong("each action needs a label and an id of its own, and only one is the main one")
     return [_plain(a, ("id", "label")) for a in actions]
 
@@ -213,7 +253,9 @@ def shaped(panel: Any) -> dict[str, Any]:
                 raise Wrong(f"there are two fields called “{one.name}”")
             seen.add(key)
         body.append(_field(one) if isinstance(one, Field) else _element(one))
-    rows = [r["id"] for one in body if one["kind"] == "rows" for r in one["rows"]]  # A field has `rows` too, as its height.
+    rows = [
+        r["id"] for one in body if one["kind"] == "rows" for r in one["rows"]
+    ]  # A field has `rows` too, as its height.
     if len(set(rows)) != len(rows) or len(rows) > MOST_ROWS:
         raise Wrong(f"each row needs an id of its own, and there are at most {MOST_ROWS}")
     out = {**_plain(panel, ("title",)), "body": body, "actions": _actions(panel.actions)}
@@ -225,6 +267,7 @@ def shaped(panel: Any) -> dict[str, Any]:
 
 
 # --- what comes in ---------------------------------------------------------
+
 
 def fields_of(panel: Panel) -> dict[tuple[str, str], Element | Field]:
     """What can be changed in a card, by name and part."""
@@ -257,7 +300,11 @@ def _checked(one: Element | Field, value: Any) -> Any:
         if not isinstance(value, str) or len(value) > LONGEST:
             raise Wrong(f"{label} needs one of its options")
         return _picked(one, value, label)
-    if not isinstance(value, list) or len(value) > (one.most or 100) or not all(isinstance(v, str) and len(v) <= LONGEST for v in value):
+    if (
+        not isinstance(value, list)
+        or len(value) > (one.most or 100)
+        or not all(isinstance(v, str) and len(v) <= LONGEST for v in value)
+    ):
         raise Wrong(f"{label} is a list" + (f" of at most {one.most}" if one.most else ""))
     return [_picked(one, v, label) for v in value] if kind == "choices" else value
 
@@ -294,9 +341,14 @@ def changes(panel: Panel, given: Any) -> dict[str, Any]:
 
 # --- the state, as the page keeps it ----------------------------------------
 
+
 def opened(kept: Any) -> dict[str, Any]:
     """The page keeps a value as {"value": …, "componentType": …}. Plugins never see that."""
-    return {k: v["value"] if isinstance(v, dict) and "value" in v else v for k, v in kept.items()} if isinstance(kept, dict) else {}
+    return (
+        {k: v["value"] if isinstance(v, dict) and "value" in v else v for k, v in kept.items()}
+        if isinstance(kept, dict)
+        else {}
+    )
 
 
 def changed(kept: Any, news: dict[str, Any] | Callable[[dict[str, Any]], dict[str, Any]]) -> dict[str, Any]:

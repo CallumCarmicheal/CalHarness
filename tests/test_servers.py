@@ -21,10 +21,20 @@ MASK = mcp_config.MASK
 
 # --- servers --------------------------------------------------------------
 
+
 def test_one_bad_server_does_not_affect_the_others(start_app, tmp_path):
-    (tmp_path / "mcp.json").write_text(json.dumps({"mcpServers": {
-        "missing": {"command": "no-such-program-here"}, "broken": config("broken"), "odd": {"command": 5}, "fake": config(),
-    }}))
+    (tmp_path / "mcp.json").write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "missing": {"command": "no-such-program-here"},
+                    "broken": config("broken"),
+                    "odd": {"command": 5},
+                    "fake": config(),
+                }
+            }
+        )
+    )
     started = time.time()
     client = start_app()
     assert time.time() - started < 5
@@ -70,7 +80,10 @@ def pid_of(client) -> int:
 
 def alive(pid: int) -> bool:
     if os.name == "nt":
-        return str(pid) in subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        return (
+            str(pid)
+            in subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        )
     return os.path.exists(f"/proc/{pid}")
 
 
@@ -91,7 +104,9 @@ def test_children_end_with_the_app_and_when_turned_off(start_app):
 
 def test_http_server(client):
     port = free_port()
-    process = subprocess.Popen([sys.executable, FAKE, "http", str(port)], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    process = subprocess.Popen(
+        [sys.executable, FAKE, "http", str(port)], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL
+    )
     try:
         add(client, web={"url": f"http://127.0.0.1:{port}/mcp", "headers": {"Authorization": f"Bearer {SECRET}"}})
         client.wait_server("web")
@@ -130,6 +145,7 @@ def test_removing_a_server_forgets_its_permissions(fake_server):
 
 # --- secrets and configuration --------------------------------------------
 
+
 def test_secrets_never_reach_the_browser(fake_server, tmp_path):
     client = fake_server
     text = client.http.get("/api/servers").text
@@ -147,8 +163,18 @@ def test_secrets_never_reach_the_browser(fake_server, tmp_path):
 
 def test_masking_args_and_urls():
     original = {
-        "command": "x", "args": ["--api-key", "abc12345", "--port", "80", "--token=zzz99999", "https://me:hunter22@host/?key=k1k2k3k4&q=1",
-                                 "--header", "Authorization: Bearer tok12345", "--verbose"],
+        "command": "x",
+        "args": [
+            "--api-key",
+            "abc12345",
+            "--port",
+            "80",
+            "--token=zzz99999",
+            "https://me:hunter22@host/?key=k1k2k3k4&q=1",
+            "--header",
+            "Authorization: Bearer tok12345",
+            "--verbose",
+        ],
         "url": "https://h/sse?api_key=topsecret1",
     }
     masked = mcp_config.mask(original)
@@ -161,8 +187,17 @@ def test_masking_args_and_urls():
 
 
 def test_adding_and_bad_configs(client, tmp_path):
-    for bad in ("{", "[]", "{}", '{"a": {}}', '{"a": {"command": "x", "url": "http://y"}}', '{"a": {"url": "file:///x"}}',
-                '{"images": {"command": "x"}}', '{"a/b": {"command": "x"}}', '{"a": {"command": "x", "args": "y"}}'):
+    for bad in (
+        "{",
+        "[]",
+        "{}",
+        '{"a": {}}',
+        '{"a": {"command": "x", "url": "http://y"}}',
+        '{"a": {"url": "file:///x"}}',
+        '{"images": {"command": "x"}}',
+        '{"a/b": {"command": "x"}}',
+        '{"a": {"command": "x", "args": "y"}}',
+    ):
         client.call("POST", "/api/servers", {"json": bad}, expect=400)
     assert not (tmp_path / "mcp.json").exists()
     add(client, off={**config(), "disabled": True})
@@ -180,7 +215,9 @@ def test_adding_and_bad_configs(client, tmp_path):
 def test_import_from_lm_studio(client, tmp_path, monkeypatch):
     home = tmp_path / "home"
     (home / ".lmstudio").mkdir(parents=True)
-    (home / ".lmstudio" / "mcp.json").write_text(json.dumps({"mcpServers": {"fake": config(), "other": {"url": "http://127.0.0.1:9/mcp"}}}))
+    (home / ".lmstudio" / "mcp.json").write_text(
+        json.dumps({"mcpServers": {"fake": config(), "other": {"url": "http://127.0.0.1:9/mcp"}}})
+    )
     monkeypatch.setattr(Path, "home", lambda: home)
     preview = client.http.get("/api/servers/import")
     assert SECRET not in preview.text and [p["name"] for p in preview.json()] == ["fake", "other"]

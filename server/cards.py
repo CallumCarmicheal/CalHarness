@@ -68,7 +68,15 @@ class Cards:
         return bool(who and who.admin)
 
     def _of(self, label: str, chat: dict[str, Any]) -> Plugin | None:
-        return next((p for p in self.plugins.all.values() if label.lower() in ((p.manifest.get("panels") or {}).get("labels") or []) and self.plugins.ready(p, chat)), None)
+        return next(
+            (
+                p
+                for p in self.plugins.all.values()
+                if label.lower() in ((p.manifest.get("panels") or {}).get("labels") or [])
+                and self.plugins.ready(p, chat)
+            ),
+            None,
+        )
 
     def _cards(self, message: dict[str, Any], chat: dict[str, Any]) -> list[Card]:
         if message["role"] != "assistant" or message["status"] == "streaming":
@@ -77,7 +85,11 @@ class Cards:
         for n, part in enumerate(message["parts"]):
             shown = (part.get("data") or {}).get("show") if part["type"] == "tool" else None
             if part["type"] == "text":
-                out += [Card(block_id(b.label, b.text), p, n, i, b.label, b.text) for i, b in enumerate(blocks_in(part["text"])) if (p := self._of(b.label, chat))]
+                out += [
+                    Card(block_id(b.label, b.text), p, n, i, b.label, b.text)
+                    for i, b in enumerate(blocks_in(part["text"]))
+                    if (p := self._of(b.label, chat))
+                ]
             elif isinstance(shown, dict) and (p := self._of(str(shown.get("label")), chat)):
                 out.append(Card(str(shown.get("id")), p, n, 0, str(shown["label"]), str(shown.get("text") or "")))
         return out[:MOST]
@@ -85,17 +97,45 @@ class Cards:
     def pictures_of(self, c, plugin: Plugin, chat_id: str) -> list[dict[str, Any]]:
         _, done, _, all_ = PluginTools(self.plugins, plugin).read(c, chat_id)
         own = {tag: e for e in done for tag in e["ids"]}
-        return [{**p, "run": own[p["tag"]]["tag"] if p["tag"] in own else p["tag"].partition(".")[0], "data": own[p["tag"]].get("data") or {} if p["tag"] in own else {}} for p in all_]
+        return [
+            {
+                **p,
+                "run": own[p["tag"]]["tag"] if p["tag"] in own else p["tag"].partition(".")[0],
+                "data": own[p["tag"]].get("data") or {} if p["tag"] in own else {},
+            }
+            for p in all_
+        ]
 
-    def _read(self, c, message_id: str, may_save: bool) -> tuple[dict[str, Any], dict[str, Any], list[tuple[Card, View]]]:
+    def _read(
+        self, c, message_id: str, may_save: bool
+    ) -> tuple[dict[str, Any], dict[str, Any], list[tuple[Card, View]]]:
         message = store.get_message(c, message_id)
         chat, out, there = store.get_chat(c, message["chat_id"]), [], {}
         for card in self._cards(message, chat):
             plugin = card.plugin
             if plugin.id not in there:
                 there[plugin.id] = self.pictures_of(c, plugin, chat["id"])
-            made = [{**e, "source": e["source"].removeprefix(card.scope)} for e in message["extras"] or [] if e["plugin"] == plugin.id and str(e.get("source") or "").startswith(card.scope)]
-            out.append((card, View(card.label, card.text, panels.opened((message["form_state"] or {}).get(card.id)), self.plugins.values(plugin, chat), there[plugin.id], made, self.plugins.lists.get(plugin.id, {}), measure=self.measure(there[plugin.id]), may_save=may_save)))
+            made = [
+                {**e, "source": e["source"].removeprefix(card.scope)}
+                for e in message["extras"] or []
+                if e["plugin"] == plugin.id and str(e.get("source") or "").startswith(card.scope)
+            ]
+            out.append(
+                (
+                    card,
+                    View(
+                        card.label,
+                        card.text,
+                        panels.opened((message["form_state"] or {}).get(card.id)),
+                        self.plugins.values(plugin, chat),
+                        there[plugin.id],
+                        made,
+                        self.plugins.lists.get(plugin.id, {}),
+                        measure=self.measure(there[plugin.id]),
+                        may_save=may_save,
+                    ),
+                )
+            )
         return message, chat, out
 
     async def _look(self, message_id: str) -> tuple[dict[str, Any], dict[str, Any], list[tuple[Card, View]]]:
@@ -164,8 +204,11 @@ class Cards:
         self.shape(panel)
         return message, chat, card, view, panel
 
-    async def _keep(self, message_id: str, id: str, news: dict[str, Any] | Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+    async def _keep(
+        self, message_id: str, id: str, news: dict[str, Any] | Callable[[dict[str, Any]], dict[str, Any]]
+    ) -> None:
         """Only what is named changes, whatever else was typed meanwhile."""
+
         def save(c):
             kept = (store.get_message(c, message_id)["form_state"] or {}).get(id)
             state = panels.changed(kept, news)
@@ -193,9 +236,25 @@ class Cards:
             await self._keep(message_id, id, result.state)
         if result.save:
             await self.plugins.change(card.plugin.id, {"settings": result.save})
-        return {"started": started, "write": result.write, "send": list(result.send) if result.send else None, "note": note, "panel": await self._now(message_id, id)}
+        return {
+            "started": started,
+            "write": result.write,
+            "send": list(result.send) if result.send else None,
+            "note": note,
+            "panel": await self._now(message_id, id),
+        }
 
-    async def pressed(self, plugin: Plugin, name: str, view: View | PageView, panel: Panel, action: str, row: str, said: str, chat_id: str | None) -> Pressed:
+    async def pressed(
+        self,
+        plugin: Plugin,
+        name: str,
+        view: View | PageView,
+        panel: Panel,
+        action: str,
+        row: str,
+        said: str,
+        chat_id: str | None,
+    ) -> Pressed:
         """The plugin works out what comes of it from the card as it is kept. The client cannot say more than which button it was."""
         rows = {r["id"]: r.get("actions") or [] for one in panel.body if one.kind == "rows" for r in one.rows}
         wanted = next((a for a in (rows.get(row, []) if row else panel.actions) if a.id == action), None)
@@ -208,7 +267,11 @@ class Cards:
         work = getattr(plugin.module, name, None)
         if not callable(work):
             raise PluginError(f"This plugin has no {name} function.")
-        view.row, view.said, view.ask = row, said, (lambda system, text: self.beside(chat_id, system, text)) if chat_id else None
+        view.row, view.said, view.ask = (
+            row,
+            said,
+            (lambda system, text: self.beside(chat_id, system, text)) if chat_id else None,
+        )
         if inspect.iscoroutinefunction(work):
             result = await work(view, action)
         else:
@@ -220,12 +283,25 @@ class Cards:
             raise PluginError("Only an administrator can change the settings of a plugin.")
         return result
 
-    async def start(self, message_id: str, plugin: Plugin, result: Pressed, scope: str) -> tuple[list[dict[str, Any]], str]:
+    async def start(
+        self, message_id: str, plugin: Plugin, result: Pressed, scope: str
+    ) -> tuple[list[dict[str, Any]], str]:
         """What was started, and the note."""
         started, refused, note = [], "", result.note
         for one in result.start:
             try:
-                started.append(await self.plugins.component(message_id, plugin.id, one.action, one.text, one.title[:200], scope + (one.source or one.title)[:200], one.data, one.pictures))
+                started.append(
+                    await self.plugins.component(
+                        message_id,
+                        plugin.id,
+                        one.action,
+                        one.text,
+                        one.title[:200],
+                        scope + (one.source or one.title)[:200],
+                        one.data,
+                        one.pictures,
+                    )
+                )
             except PluginError as error:  # The others can still be right, as on the page.
                 refused = refused or str(error)
         if refused and not started:

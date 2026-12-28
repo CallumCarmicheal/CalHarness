@@ -19,7 +19,19 @@ from .llm import SAMPLING_KEYS
 
 FORMAT, VERSION = "calharness-chat", 1
 CHAT_KEYS = ("title", "system_prompt", "model", "ui_mode", "sampling")
-MESSAGE_KEYS = ("id", "parent_id", "role", "parts", "model", "status", "error", "usage", "form_state", "selected_child_id", "created_at")
+MESSAGE_KEYS = (
+    "id",
+    "parent_id",
+    "role",
+    "parts",
+    "model",
+    "status",
+    "error",
+    "usage",
+    "form_state",
+    "selected_child_id",
+    "created_at",
+)
 MESSAGE_LIMIT = 50_000
 AGENT_LIMIT = 1000
 Scrub = Callable[[str], str]
@@ -51,39 +63,118 @@ def file_name(title: str, extension: str) -> str:
 
 # --- export ---------------------------------------------------------------
 
+
 def _extras(m: dict) -> list[dict]:
-    return [{k: e[k] for k in ("title", "label", "note", "images", "data", "seconds", "shared", "tag", "numbers", "partial", "stopped", "from") if k in e} for e in m["extras"] or [] if tags.usable(e)]
+    return [
+        {
+            k: e[k]
+            for k in (
+                "title",
+                "label",
+                "note",
+                "images",
+                "data",
+                "seconds",
+                "shared",
+                "tag",
+                "numbers",
+                "partial",
+                "stopped",
+                "from",
+            )
+            if k in e
+        }
+        for e in m["extras"] or []
+        if tags.usable(e)
+    ]
 
 
 def _read_sources(given: Any, folder: Path) -> list[dict]:
     """The pictures something was made from."""
-    fine = [p for p in given[:8] if isinstance(p, dict) and isinstance(p.get("tag"), str) and tags.TAG.fullmatch(f"#{p['tag']}")] if isinstance(given, list) else []
-    return [{"tag": p["tag"][:100], "label": _text(p.get("label"), 200) or "", "url": p["url"] if isinstance(p.get("url"), str) and media.find(folder, p["url"].removeprefix("/api/media/")) else ""} for p in fine]
+    fine = (
+        [
+            p
+            for p in given[:8]
+            if isinstance(p, dict) and isinstance(p.get("tag"), str) and tags.TAG.fullmatch(f"#{p['tag']}")
+        ]
+        if isinstance(given, list)
+        else []
+    )
+    return [
+        {
+            "tag": p["tag"][:100],
+            "label": _text(p.get("label"), 200) or "",
+            "url": p["url"]
+            if isinstance(p.get("url"), str) and media.find(folder, p["url"].removeprefix("/api/media/"))
+            else "",
+        }
+        for p in fine
+    ]
 
 
 def _read_extras(given: Any, folder: Path) -> list[dict] | None:
     out = []
     for e in given if isinstance(given, list) else []:
         if isinstance(e, dict) and isinstance(e.get("images"), list):
-            out.append({
-                "id": store.new_id(), "plugin": "", "status": "done", "title": _text(e.get("title"), 100) or "", "label": _text(e.get("label"), 100) or "",
-                "note": _text(e.get("note")) or "", "started": 0, "shared": e.get("shared") is not False,
-                "data": {k[:60]: v for k, v in list(e["data"].items())[:30] if type(v) in (int, float) or isinstance(v, str) and len(v) <= 500} if isinstance(e.get("data"), dict) else {},
-                **{k: True for k in ("partial", "stopped") if e.get(k) is True},
-                **({"from": source} if (source := _read_sources(e.get("from"), folder)) else {}),
-                **({"tag": e["tag"]} if isinstance(e.get("tag"), str) and tags.TAG.fullmatch(f"#{e['tag']}") else {}),
-                "seconds": e["seconds"] if type(e.get("seconds")) in (int, float) else None,
-                "images": (images := [u for u in e["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))]),
-                **({"numbers": e["numbers"]} if isinstance(e.get("numbers"), list) and len(e["numbers"]) == len(images) and all(type(n) is int and 0 < n < 1000 for n in e["numbers"]) else {}),
-            })
+            out.append(
+                {
+                    "id": store.new_id(),
+                    "plugin": "",
+                    "status": "done",
+                    "title": _text(e.get("title"), 100) or "",
+                    "label": _text(e.get("label"), 100) or "",
+                    "note": _text(e.get("note")) or "",
+                    "started": 0,
+                    "shared": e.get("shared") is not False,
+                    "data": {
+                        k[:60]: v
+                        for k, v in list(e["data"].items())[:30]
+                        if type(v) in (int, float) or isinstance(v, str) and len(v) <= 500
+                    }
+                    if isinstance(e.get("data"), dict)
+                    else {},
+                    **{k: True for k in ("partial", "stopped") if e.get(k) is True},
+                    **({"from": source} if (source := _read_sources(e.get("from"), folder)) else {}),
+                    **(
+                        {"tag": e["tag"]}
+                        if isinstance(e.get("tag"), str) and tags.TAG.fullmatch(f"#{e['tag']}")
+                        else {}
+                    ),
+                    "seconds": e["seconds"] if type(e.get("seconds")) in (int, float) else None,
+                    "images": (
+                        images := [
+                            u
+                            for u in e["images"]
+                            if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))
+                        ]
+                    ),
+                    **(
+                        {"numbers": e["numbers"]}
+                        if isinstance(e.get("numbers"), list)
+                        and len(e["numbers"]) == len(images)
+                        and all(type(n) is int and 0 < n < 1000 for n in e["numbers"])
+                        else {}
+                    ),
+                }
+            )
     return out or None
 
 
 def _read_compact(given: Any) -> dict | None:
     if not isinstance(given, dict) or not (text := (_text(given.get("text"), 100_000) or "").strip()):
         return None
-    numbers = {k: given[k] if type(given.get(k)) is int and given[k] >= 0 else 0 for k in ("at", "messages", "before", "after", "seconds")}
-    return {"text": text, "model": _text(given.get("model")) or "", "auto": given.get("auto") is True, "edited": given.get("edited") is True, "thought": _text(given.get("thought"), 200_000) or "", **numbers}
+    numbers = {
+        k: given[k] if type(given.get(k)) is int and given[k] >= 0 else 0
+        for k in ("at", "messages", "before", "after", "seconds")
+    }
+    return {
+        "text": text,
+        "model": _text(given.get("model")) or "",
+        "auto": given.get("auto") is True,
+        "edited": given.get("edited") is True,
+        "thought": _text(given.get("thought"), 200_000) or "",
+        **numbers,
+    }
 
 
 def _rows(messages: list[dict]) -> list[dict]:
@@ -107,14 +198,24 @@ def _rows(messages: list[dict]) -> list[dict]:
 
 def whole(chat: dict, messages: list[dict], agents: list[tuple[dict, list[dict]]], scrub: Scrub) -> dict[str, Any]:
     """A chat with its sub-agents, as it is written to a file. The pictures are only named."""
-    one = lambda c, all_: {"id": c["id"], "chat": {k: c[k] for k in CHAT_KEYS}, "active": c["active_leaf_id"], "messages": _rows(all_)}  # noqa: E731
+    one = lambda c, all_: {
+        "id": c["id"],
+        "chat": {k: c[k] for k in CHAT_KEYS},
+        "active": c["active_leaf_id"],
+        "messages": _rows(all_),
+    }  # noqa: E731
     body = _walk({**one(chat, messages), **({"agents": [one(*a) for a in agents]} if agents else {})}, scrub)
     return {"format": FORMAT, "version": VERSION, **body}
 
 
 def pictures(data: dict[str, Any], folder: Path) -> dict[str, Path]:
     """The files of all pictures that belong to these messages."""
-    names = {n for one in [data, *data.get("agents", [])] for m in one["messages"] for n in media.shown_in(m["parts"], m.get("extras"))}
+    names = {
+        n
+        for one in [data, *data.get("agents", [])]
+        for m in one["messages"]
+        for n in media.shown_in(m["parts"], m.get("extras"))
+    }
     return {n: found[0] for n in sorted(names) if (found := media.find(folder, n))}
 
 
@@ -132,7 +233,11 @@ def _own_names(data: dict[str, Any], files: dict[str, Path]) -> tuple[dict[str, 
 def to_json(data: dict[str, Any], files: dict[str, Path]) -> str:
     """One file of text, with the pictures as Base64."""
     data, files = _own_names(data, files)
-    return json.dumps({**data, "media": {n: base64.b64encode(p.read_bytes()).decode() for n, p in files.items()}}, ensure_ascii=False, indent=1)
+    return json.dumps(
+        {**data, "media": {n: base64.b64encode(p.read_bytes()).decode() for n, p in files.items()}},
+        ensure_ascii=False,
+        indent=1,
+    )
 
 
 def to_zip(data: dict[str, Any], files: dict[str, Path], out: IO[bytes]) -> None:
@@ -159,14 +264,30 @@ def _without_media(m: dict, left: Set[str]) -> dict:
     if not m.get("extras"):
         return {**m, "parts": parts}
     extras = [(e, fewer(e, "numbers")) for e in m["extras"]]
-    return {**m, "parts": parts, "extras": [
-        {**e, **({"from": [{**f, "url": ""} if gone(f.get("url")) else f for f in e["from"]]} if e.get("from") else {})}
-        for was, e in extras if e.get("images") or not was.get("images")]}
+    return {
+        **m,
+        "parts": parts,
+        "extras": [
+            {
+                **e,
+                **(
+                    {"from": [{**f, "url": ""} if gone(f.get("url")) else f for f in e["from"]]}
+                    if e.get("from")
+                    else {}
+                ),
+            }
+            for was, e in extras
+            if e.get("images") or not was.get("images")
+        ],
+    }
 
 
 def _without(one: dict, left: Set[str]) -> dict:
     all_ = {m["id"]: m for m in one["messages"]}
-    parts = {id: [] if id in left else [p for i, p in enumerate(m["parts"]) if f"{id}/{i}" not in left] for id, m in all_.items()}
+    parts = {
+        id: [] if id in left else [p for i, p in enumerate(m["parts"]) if f"{id}/{i}" not in left]
+        for id, m in all_.items()
+    }
     # One that was empty in the file stays. One that lost everything goes.
     kept = {id for id, m in all_.items() if id not in left and (not m["parts"] or parts[id])}
 
@@ -177,9 +298,23 @@ def _without(one: dict, left: Set[str]) -> dict:
             id = all_[id].get(key)
         return id if id in kept else None
 
-    return {**one, "active": follow(one.get("active"), "parent_id"), "messages": [
-        _without_media({**m, "parts": parts[id], "parent_id": follow(m.get("parent_id"), "parent_id"), "selected_child_id": follow(m.get("selected_child_id"), "selected_child_id")}, left)
-        for id, m in all_.items() if id in kept]}
+    return {
+        **one,
+        "active": follow(one.get("active"), "parent_id"),
+        "messages": [
+            _without_media(
+                {
+                    **m,
+                    "parts": parts[id],
+                    "parent_id": follow(m.get("parent_id"), "parent_id"),
+                    "selected_child_id": follow(m.get("selected_child_id"), "selected_child_id"),
+                },
+                left,
+            )
+            for id, m in all_.items()
+            if id in kept
+        ],
+    }
 
 
 def without(data: dict[str, Any], left: Set[str]) -> dict[str, Any]:
@@ -188,7 +323,9 @@ def without(data: dict[str, Any], left: Set[str]) -> dict[str, Any]:
     try:
         out = _without(data, left)
         if isinstance(data.get("agents"), list):
-            out["agents"] = [less for a in data["agents"] if a.get("id") not in left and (less := _without(a, left))["messages"]]
+            out["agents"] = [
+                less for a in data["agents"] if a.get("id") not in left and (less := _without(a, left))["messages"]
+            ]
         if isinstance(data.get("media"), dict):
             out["media"] = {n: file for n, file in data["media"].items() if n not in left}
         return out
@@ -215,16 +352,23 @@ def to_markdown(chat: dict, path: list[dict], scrub: Scrub) -> str:
             elif p["type"] == "file":
                 out.append(f"*File: {p['name']}*\n\n{fenced(p['text'])}")
             elif p["type"] == "tool":
-                out.append(f"*Tool: {p.get('tool') or p['name']}*\n\n{fenced(json.dumps(p.get('input', p['args']), indent=2, ensure_ascii=False), 'json')}")
+                out.append(
+                    f"*Tool: {p.get('tool') or p['name']}*\n\n{fenced(json.dumps(p.get('input', p['args']), indent=2, ensure_ascii=False), 'json')}"
+                )
                 if p.get("result"):
                     out.append(fenced(p["result"]))
         if m["compact"]:
             notes = tags.readable(m["compact"]["text"].strip(), names)
-            out.append("---\n\n**The chat was compacted here.** From this point the model had these notes in place of the messages above:\n\n" + "\n".join(f"> {line}".rstrip() for line in notes.split("\n")) + "\n\n---")
+            out.append(
+                "---\n\n**The chat was compacted here.** From this point the model had these notes in place of the messages above:\n\n"
+                + "\n".join(f"> {line}".rstrip() for line in notes.split("\n"))
+                + "\n\n---"
+            )
     return scrub("\n\n".join(out)) + "\n"
 
 
 # --- import ---------------------------------------------------------------
+
 
 def _text(value: Any, limit: int = 500) -> str | None:
     return value[:limit] if isinstance(value, str) else None
@@ -242,42 +386,80 @@ def _tool(p: dict, folder: Path) -> dict[str, Any]:
     if not all(isinstance(p.get(k), str) for k in ("call_id", "name")) or not isinstance(p.get("args"), dict):
         raise BadFile("A tool call in this file is damaged.")
     out = {
-        "type": "tool", "call_id": p["call_id"][:100], "name": p["name"][:100], "args": p["args"],
+        "type": "tool",
+        "call_id": p["call_id"][:100],
+        "name": p["name"][:100],
+        "args": p["args"],
         "step": p["step"] if type(p.get("step")) is int else 1,
         "status": p["status"] if p.get("status") in ("done", "error", "denied", "cancelled") else "cancelled",
         "result": p["result"] if isinstance(p.get("result"), str) else "This call did not finish.",
     }
-    for key, kind in (("server", str), ("tool", str), ("original", str), ("raw", str), ("input", dict), ("full_length", int), ("changed", bool), ("plan_at", int)):
+    for key, kind in (
+        ("server", str),
+        ("tool", str),
+        ("original", str),
+        ("raw", str),
+        ("input", dict),
+        ("full_length", int),
+        ("changed", bool),
+        ("plan_at", int),
+    ):
         if type(p.get(key)) is kind:
             out[key] = p[key]
     if isinstance(p.get("seconds"), (int, float)):
         out["seconds"] = p["seconds"]
-    if isinstance(notes := p.get("so_far"), dict) and all(isinstance(notes.get(k), str) and notes[k] for k in ("text", "facts")):
-        out["so_far"] = {"text": notes["text"], "facts": notes["facts"], **{k: notes[k] for k, kind in (("model", str), ("at", int)) if type(notes.get(k)) is kind}}
+    if isinstance(notes := p.get("so_far"), dict) and all(
+        isinstance(notes.get(k), str) and notes[k] for k in ("text", "facts")
+    ):
+        out["so_far"] = {
+            "text": notes["text"],
+            "facts": notes["facts"],
+            **{k: notes[k] for k, kind in (("model", str), ("at", int)) if type(notes.get(k)) is kind},
+        }
     if out.get("server") == plan.ID and (kept := plan.clean(p.get("data"))):
         out["data"] = kept
     elif agent := _agent((p.get("data") or {}).get("chat") if isinstance(p.get("data"), dict) else None, "id"):
         out["data"] = {"chat": {**agent, "agent": True}}
     out.update(_summaries(p))
     if isinstance(p.get("images"), list):
-        out["images"] = [u for u in p["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))]
+        out["images"] = [
+            u for u in p["images"] if isinstance(u, str) and media.find(folder, u.removeprefix("/api/media/"))
+        ]
     return out
 
 
 def _agent(at: Any, key: str) -> dict[str, Any]:
     """The other chat of a call that started a sub-agent, or of its task. `save` puts in the new id, if that chat came along."""
-    return {key: at[key], "title": (_text(at.get("title")) or "")} if isinstance(at, dict) and isinstance(at.get(key), str) and (at.get("agent") is True or at.get("kind") == "agent") else {}
+    return (
+        {key: at[key], "title": (_text(at.get("title")) or "")}
+        if isinstance(at, dict)
+        and isinstance(at.get(key), str)
+        and (at.get("agent") is True or at.get("kind") == "agent")
+        else {}
+    )
 
 
 def _about(about: Any) -> dict[str, Any]:
     """The card a message is about. Its picture stays behind, as an address from outside is not to be trusted."""
     if not isinstance(about, dict) or not all(isinstance(about.get(k), str) for k in ("message", "title", "text")):
         return {}
-    return {"about": {"message": about["message"][:64], "title": about["title"][:200], "text": about["text"][:400], **({"card": about["card"][:300]} if isinstance(about.get("card"), str) else {})}}
+    return {
+        "about": {
+            "message": about["message"][:64],
+            "title": about["title"][:200],
+            "text": about["text"][:400],
+            **({"card": about["card"][:300]} if isinstance(about.get("card"), str) else {}),
+        }
+    }
 
 
 def _library_tag(tag: Any) -> bool:
-    return isinstance(tag, str) and len(tag) < 80 and tag.startswith(("lib:", "kb:")) and bool(tags.TAG.fullmatch(f"#{tag}"))
+    return (
+        isinstance(tag, str)
+        and len(tag) < 80
+        and tag.startswith(("lib:", "kb:"))
+        and bool(tags.TAG.fullmatch(f"#{tag}"))
+    )
 
 
 def _named(p: dict[str, Any], folder: Path) -> dict[str, Any]:
@@ -285,7 +467,12 @@ def _named(p: dict[str, Any], folder: Path) -> dict[str, Any]:
     images, ids = p.get("images"), p.get("ids")
     if _library_tag(tag := p.get("tag")) and isinstance(p.get("about"), dict):
         return {"tag": tag}
-    if not isinstance(p.get("tag"), str) or not isinstance(p.get("about"), dict) or not isinstance(images, list) or not isinstance(ids, list):
+    if (
+        not isinstance(p.get("tag"), str)
+        or not isinstance(p.get("about"), dict)
+        or not isinstance(images, list)
+        or not isinstance(ids, list)
+    ):
         return {}
     kept = []
     for url, tag in zip(images[:64], ids, strict=False):
@@ -301,16 +488,35 @@ def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
     if kind == "text" and isinstance(p.get("text"), str):
         return {"type": "text", "text": p["text"]}
     if role == "assistant" and kind == "reasoning" and isinstance(p.get("text"), str):
-        return {"type": "reasoning", "text": p["text"], **({"seconds": p["seconds"]} if isinstance(p.get("seconds"), (int, float)) else {}), **_summaries(p)}
+        return {
+            "type": "reasoning",
+            "text": p["text"],
+            **({"seconds": p["seconds"]} if isinstance(p.get("seconds"), (int, float)) else {}),
+            **_summaries(p),
+        }
     if role == "assistant" and kind == "tool":
         return _tool(p, folder)
     if role == "user" and kind == "context" and isinstance(p.get("text"), str):
-        return {"type": "context", "text": p["text"], **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}), **{k: True for k in ("quiet", "gone") if p.get(k) is True}, **_about(p.get("about")), **_named(p, folder),
-                **({"from": {**task, "kind": "agent", "hops": 1}} if (task := _agent(p.get("from"), "chat")) else {})}
+        return {
+            "type": "context",
+            "text": p["text"],
+            **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}),
+            **{k: True for k in ("quiet", "gone") if p.get(k) is True},
+            **_about(p.get("about")),
+            **_named(p, folder),
+            **({"from": {**task, "kind": "agent", "hops": 1}} if (task := _agent(p.get("from"), "chat")) else {}),
+        }
     if role == "user" and kind == "image":
         try:
-            own = p["tag"] if isinstance(p.get("tag"), str) and re.fullmatch(rf"{tags.IMAGE}:\d{{1,6}}", p["tag"]) else None
-            return {**attachments.clean(folder, p), **({"named": p["named"]} if _library_tag(p.get("named")) else {"tag": own} if own else {})}
+            own = (
+                p["tag"]
+                if isinstance(p.get("tag"), str) and re.fullmatch(rf"{tags.IMAGE}:\d{{1,6}}", p["tag"])
+                else None
+            )
+            return {
+                **attachments.clean(folder, p),
+                **({"named": p["named"]} if _library_tag(p.get("named")) else {"tag": own} if own else {}),
+            }
         except attachments.Rejected:
             return {"type": "text", "text": f"[Image missing from the file: {_text(p.get('name'), 200) or 'unnamed'}]"}
     if role == "user" and kind == "file":
@@ -319,8 +525,12 @@ def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
 
 
 USAGE = {
-    "prompt_tokens": int, "completion_tokens": int, "estimated": bool, "tokens_per_second": (int, float),
-    "finish_reason": str, "prompt_estimate": int,
+    "prompt_tokens": int,
+    "completion_tokens": int,
+    "estimated": bool,
+    "tokens_per_second": (int, float),
+    "finish_reason": str,
+    "prompt_estimate": int,
 }
 
 
@@ -347,7 +557,12 @@ def read_file(data: dict[str, Any], folder: Path) -> list[Read]:
     if data.get("version") != VERSION:
         raise BadFile("This chat was exported by a different version of CalHarness.")
     files, agents = data.get("media", {}), data.get("agents", [])
-    if not isinstance(files, dict) or not isinstance(agents, list) or len(agents) > AGENT_LIMIT or not all(isinstance(a, dict) for a in agents):
+    if (
+        not isinstance(files, dict)
+        or not isinstance(agents, list)
+        or len(agents) > AGENT_LIMIT
+        or not all(isinstance(a, dict) for a in agents)
+    ):
         raise BadFile("This file is damaged.")
     for encoded in files.values():
         try:
@@ -368,23 +583,38 @@ def _read_chat(data: dict[str, Any], folder: Path) -> Read:
     messages = []
     for row in rows:
         ok = isinstance(row, dict) and row.get("role") in ("user", "assistant") and isinstance(row.get("id"), str)
-        if not ok or row["id"] in seen or not isinstance(row.get("parts"), list) or row.get("parent_id") not in (None, *seen):
+        if (
+            not ok
+            or row["id"] in seen
+            or not isinstance(row.get("parts"), list)
+            or row.get("parent_id") not in (None, *seen)
+        ):
             raise BadFile("The messages in this file do not fit together.")
         seen[row["id"]] = row["role"]
         usage, forms, created = row.get("usage"), row.get("form_state"), row.get("created_at")
-        messages.append({
-            "id": row["id"], "parent_id": row.get("parent_id"), "role": row["role"],
-            "parts": [_part(p, row["role"], folder) for p in row["parts"]],
-            "model": _text(row.get("model")), "error": _text(row.get("error"), 2000),
-            "status": row["status"] if row.get("status") in ("done", "stopped", "interrupted", "error") else "done",
-            "usage": {k: usage[k] for k, kind in USAGE.items() if isinstance(usage.get(k), kind)} if isinstance(usage, dict) else None,
-            "extras": _read_extras(row.get("extras"), folder) if row["role"] == "assistant" else None,
-            "compact": _read_compact(row.get("compact")) if row["role"] == "assistant" else None,
-            "pinned": row.get("pinned") is True, "plan": plan.kept(row.get("plan")),
-            "form_state": {k: v for k, v in forms.items() if isinstance(v, dict)} if isinstance(forms, dict) else None,
-            "selected_child_id": row.get("selected_child_id"),
-            "created_at": created if type(created) is int and 0 < created < 10**14 else int(time.time() * 1000),
-        })
+        messages.append(
+            {
+                "id": row["id"],
+                "parent_id": row.get("parent_id"),
+                "role": row["role"],
+                "parts": [_part(p, row["role"], folder) for p in row["parts"]],
+                "model": _text(row.get("model")),
+                "error": _text(row.get("error"), 2000),
+                "status": row["status"] if row.get("status") in ("done", "stopped", "interrupted", "error") else "done",
+                "usage": {k: usage[k] for k, kind in USAGE.items() if isinstance(usage.get(k), kind)}
+                if isinstance(usage, dict)
+                else None,
+                "extras": _read_extras(row.get("extras"), folder) if row["role"] == "assistant" else None,
+                "compact": _read_compact(row.get("compact")) if row["role"] == "assistant" else None,
+                "pinned": row.get("pinned") is True,
+                "plan": plan.kept(row.get("plan")),
+                "form_state": {k: v for k, v in forms.items() if isinstance(v, dict)}
+                if isinstance(forms, dict)
+                else None,
+                "selected_child_id": row.get("selected_child_id"),
+                "created_at": created if type(created) is int and 0 < created < 10**14 else int(time.time() * 1000),
+            }
+        )
     sampling = chat.get("sampling") if isinstance(chat.get("sampling"), dict) else {}
     fields = {
         "unnamed": chat.get("unnamed") is True,
@@ -394,7 +624,12 @@ def _read_chat(data: dict[str, Any], folder: Path) -> Read:
         "ui_mode": chat.get("ui_mode") if chat.get("ui_mode") in ("auto", "always", "off") else None,
         "sampling": {k: v for k, v in sampling.items() if k in SAMPLING_KEYS and type(v) in (int, float)},
     }
-    return data["id"] if isinstance(data.get("id"), str) else "", fields, messages, data.get("active") if isinstance(data.get("active"), str) else None
+    return (
+        data["id"] if isinstance(data.get("id"), str) else "",
+        fields,
+        messages,
+        data.get("active") if isinstance(data.get("active"), str) else None,
+    )
 
 
 def _rejoined(parts: list[dict], chats: dict[str, str]) -> list[dict]:
@@ -402,9 +637,17 @@ def _rejoined(parts: list[dict], chats: dict[str, str]) -> list[dict]:
     out = []
     for p in parts:
         if p["type"] == "tool" and (at := (p.get("data") or {}).get("chat")):
-            p = {**p, "data": {"chat": {**at, "id": chats[at["id"]]}}} if at["id"] in chats else {k: v for k, v in p.items() if k != "data"}
+            p = (
+                {**p, "data": {"chat": {**at, "id": chats[at["id"]]}}}
+                if at["id"] in chats
+                else {k: v for k, v in p.items() if k != "data"}
+            )
         elif p["type"] == "context" and (at := p.get("from")):
-            p = {**p, "from": {**at, "chat": chats[at["chat"]]}} if at["chat"] in chats else {k: v for k, v in p.items() if k != "from"}
+            p = (
+                {**p, "from": {**at, "chat": chats[at["chat"]]}}
+                if at["chat"] in chats
+                else {k: v for k, v in p.items() if k != "from"}
+            )
         out.append(p)
     return out
 
@@ -425,8 +668,19 @@ def save(c: sqlite3.Connection, read: list[Read]) -> list[str]:
     for id, (_, _, messages, active) in zip(made, read, strict=True):
         ids = {m["id"]: store.new_id() for m in messages}
         for m in messages:
-            store.insert_message(c, {**m, "parts": _rejoined(store.relinked(m["parts"], ids), chats), "id": ids[m["id"]], "chat_id": id, "parent_id": ids.get(m["parent_id"]),
-                                     "selected_child_id": ids.get(m["selected_child_id"]) if isinstance(m["selected_child_id"], str) else None})
+            store.insert_message(
+                c,
+                {
+                    **m,
+                    "parts": _rejoined(store.relinked(m["parts"], ids), chats),
+                    "id": ids[m["id"]],
+                    "chat_id": id,
+                    "parent_id": ids.get(m["parent_id"]),
+                    "selected_child_id": ids.get(m["selected_child_id"])
+                    if isinstance(m["selected_child_id"], str)
+                    else None,
+                },
+            )
         leaf = ids.get(active) or (ids[messages[-1]["id"]] if messages else None)
         c.execute("UPDATE chats SET active_leaf_id = ? WHERE id = ?", (leaf, id))
     return made

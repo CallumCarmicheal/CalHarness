@@ -30,8 +30,13 @@ LATEST = 4  # Messages, when the chat itself is not sent.
 
 
 def ask_about(path: list[dict[str, Any]], what: str) -> list[dict[str, str]]:
-    body = "\n\n".join(f"## {'User' if m['role'] == 'user' else 'Assistant'}\n\n{text}" for m in path[-LATEST:] if (text := said(m)))
-    return [{"role": "system", "content": f"Below is the end of a chat between a user and an assistant. {what}"}, {"role": "user", "content": body}]
+    body = "\n\n".join(
+        f"## {'User' if m['role'] == 'user' else 'Assistant'}\n\n{text}" for m in path[-LATEST:] if (text := said(m))
+    )
+    return [
+        {"role": "system", "content": f"Below is the end of a chat between a user and an assistant. {what}"},
+        {"role": "user", "content": body},
+    ]
 
 
 IMPROVE = (
@@ -48,14 +53,30 @@ DIFF = 16_000  # Characters of it.
 def about_changes(kind: str, name: str, diffs: dict[str, str]) -> list[dict[str, str]]:
     """What to ask for improvements of changed texts. Each text gets its share of the room."""
     share = DIFF // max(1, len(diffs))
-    body = "\n\n".join(f"## {key}\n\n{diff[:share]}{' […]' if len(diff) > share else ''}" for key, diff in diffs.items())
+    body = "\n\n".join(
+        f"## {key}\n\n{diff[:share]}{' […]' if len(diff) > share else ''}" for key, diff in diffs.items()
+    )
     return [{"role": "system", "content": IMPROVE.format(kind=kind, name=name)}, {"role": "user", "content": body}]
 
 
 def improvements(text: str, originals: list[str]) -> list[str]:
     """The suggestions in an answer, without those about a word that a program reads. Models want to rename the label of a block whatever they are told."""
-    kept = {word.lower() for original in originals for found in re.findall(r"^\s*```([\w-]+)|</?([\w-]+)>", original, re.MULTILINE) for word in found if word}
-    return [s for s in clean(text.replace("```", "")) if not any(re.search(rf"(?<![\w-]){re.escape(word)}(?![\w-])", s, re.IGNORECASE) for word in kept if f"<{word}>" in s.lower() or len(word) > 5)]
+    kept = {
+        word.lower()
+        for original in originals
+        for found in re.findall(r"^\s*```([\w-]+)|</?([\w-]+)>", original, re.MULTILINE)
+        for word in found
+        if word
+    }
+    return [
+        s
+        for s in clean(text.replace("```", ""))
+        if not any(
+            re.search(rf"(?<![\w-]){re.escape(word)}(?![\w-])", s, re.IGNORECASE)
+            for word in kept
+            if f"<{word}>" in s.lower() or len(word) > 5
+        )
+    ]
 
 
 def wanted(message: dict[str, Any]) -> bool:
@@ -73,7 +94,7 @@ def split(text: str) -> tuple[str | None, str]:
     lines = text.splitlines()
     for i, line in enumerate(lines):
         if found := re.match(r"^\W*recap\W*:\W*(.*)", line, re.I):
-            rest = lines[i + 1:]
+            rest = lines[i + 1 :]
             # Sometimes the sentence is on the line below.
             return one_line(found[1] or (rest.pop(0) if rest else ""), 320), "\n".join(rest)
     return None, text
@@ -84,7 +105,7 @@ def clean(text: str) -> list[str]:
         return []
     found: list[str] = []
     for line in text.splitlines():
-        line = re.sub(r"^\s*(?:[-*•–]|\d+[.)])\s*", "", line).strip().strip("\"“”*").strip()
+        line = re.sub(r"^\s*(?:[-*•–]|\d+[.)])\s*", "", line).strip().strip('"“”*').strip()
         # A line that ends in a colon introduces the list.
         if line and len(line) <= 140 and not line.endswith(":") and line.lower() not in (f.lower() for f in found):
             found.append(line)

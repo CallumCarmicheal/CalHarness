@@ -31,8 +31,9 @@ class Served:
 
     def __init__(self, app, port: int):
         self.app, self.port = app, port
-        self.server = uvicorn.Server(uvicorn.Config(
-            app, host="127.0.0.1", port=port, log_level="critical", timeout_graceful_shutdown=1))
+        self.server = uvicorn.Server(
+            uvicorn.Config(app, host="127.0.0.1", port=port, log_level="critical", timeout_graceful_shutdown=1)
+        )
         self.thread = threading.Thread(target=self.server.run, daemon=True)
         self.thread.start()
         deadline = time.time() + 15
@@ -155,14 +156,20 @@ def start_app(tmp_path, fake):
             client.call("PATCH", "/api/servers/user", {"enabled": False})
             for own in ("guides", "plan", "memory", "library", "knowledge", "chats", "files"):
                 client.call("PATCH", f"/api/servers/{own}", {"enabled": False})
-        client.call("PATCH", "/api/admin/settings", {  # For every user, not only the first.
-            "smart_titles": False,
-            "suggestions": False, "recaps": False,
-            "summaries": False, "compact": False,
-            "lmstudio_url": client.fake_url,
-            # Most tests check the bare chat. Tests about OpenUI or context turn these on.
-            **({"ui_mode": "off", "turn_context": False} if not running[:-1] else {}),
-        })
+        client.call(
+            "PATCH",
+            "/api/admin/settings",
+            {  # For every user, not only the first.
+                "smart_titles": False,
+                "suggestions": False,
+                "recaps": False,
+                "summaries": False,
+                "compact": False,
+                "lmstudio_url": client.fake_url,
+                # Most tests check the bare chat. Tests about OpenUI or context turn these on.
+                **({"ui_mode": "off", "turn_context": False} if not running[:-1] else {}),
+            },
+        )
         return client
 
     yield start

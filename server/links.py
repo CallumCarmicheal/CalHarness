@@ -39,13 +39,26 @@ class Over(NotFound):
 
 
 class Links:
-    def __init__(self, db, config, people: users.Users, body_of: Callable[[Request], Awaitable[dict[str, Any]]], pictures_for, folders_of, scrubber, tidy, called: Callable[[str], str] = str):
+    def __init__(
+        self,
+        db,
+        config,
+        people: users.Users,
+        body_of: Callable[[Request], Awaitable[dict[str, Any]]],
+        pictures_for,
+        folders_of,
+        scrubber,
+        tidy,
+        called: Callable[[str], str] = str,
+    ):
         self.db, self.config, self.users, self.body_of = db, config, people, body_of
         self.pictures_for, self.folders_of, self.scrubber, self.tidy = pictures_for, folders_of, scrubber, tidy
         self.called = called  # The name of a model.
         self.proxied = None  # The port for a proxy of the user's own, also there.
         self.public = None  # The temporary addresses, see public.py. Set by the app.
-        self.opened: dict[str, dict[str, int]] = {}  # Link -> the hash of the cookie of each who gave its password, and until when that counts. Kept nowhere else.
+        self.opened: dict[
+            str, dict[str, int]
+        ] = {}  # Link -> the hash of the cookie of each who gave its password, and until when that counts. Kept nowhere else.
         self.visits = visits.Visits(db, people)
         self.making = 0  # How many links are being written. Their locked pictures are there before the link is.
 
@@ -56,21 +69,39 @@ class Links:
         who = users.current()
         chat, messages, path = await self.db.run(transfer.load, chat_id)
         # They belong to the chat, so whoever may read it may read them.
-        agents = [await self.db.run(transfer.load, agent) for agent in await self.db.run(chat_tools.children, chat_id)] if options["agents"] else []
+        agents = (
+            [await self.db.run(transfer.load, agent) for agent in await self.db.run(chat_tools.children, chat_id)]
+            if options["agents"]
+            else []
+        )
         if options["raw"]:
             for of, all_, its in [(chat, messages, path), *agents]:
-                await self.db.run(library.whole, self.config.library_dir, [p for m in [*all_, *its] for p in m["parts"]], of["id"])
-        for m in {id(m): m for all_, its in [(messages, path), *((a[1], a[2]) for a in agents)] for m in [*all_, *its] if m["model"]}.values():
+                await self.db.run(
+                    library.whole, self.config.library_dir, [p for m in [*all_, *its] for p in m["parts"]], of["id"]
+                )
+        for m in {
+            id(m): m
+            for all_, its in [(messages, path), *((a[1], a[2]) for a in agents)]
+            for m in [*all_, *its]
+            if m["model"]
+        }.values():
             m["model"] = self.called(m["model"])
         scrub = await self.scrubber()
         copy = await asyncio.to_thread(copies.make, chat, messages, path, options, scrub, agents)
         copy["media"] = sorted(await self.pictures_for(set(copy["media"])))
-        copy["pictures"] = await asyncio.to_thread(copies.allowed, copy["pictures"], await self.db.run(self.folders_of, who))
+        copy["pictures"] = await asyncio.to_thread(
+            copies.allowed, copy["pictures"], await self.db.run(self.folders_of, who)
+        )
         return copy
 
     async def look(self, user: str, chat: str) -> Any:
         """The colours and fonts of whoever shares it, as they have them where the chat is. Their own CSS stays theirs."""
-        there = await self.db.run(lambda c: c.execute("SELECT l.appearance FROM workspace_looks l JOIN chats c ON c.workspace_id = l.workspace_id WHERE l.user_id = ? AND c.id = ?", (user, chat)).fetchone())
+        there = await self.db.run(
+            lambda c: c.execute(
+                "SELECT l.appearance FROM workspace_looks l JOIN chats c ON c.workspace_id = l.workspace_id WHERE l.user_id = ? AND c.id = ?",
+                (user, chat),
+            ).fetchone()
+        )
         own = there["appearance"] if there else self.users.rows.get(user, {}).get("appearance")
         look = json.loads(own) if own else (await self.db.run(store.get_settings))["appearance"]
         return {k: v for k, v in (look or {}).items() if k not in ("css", "colours")}
@@ -82,13 +113,31 @@ class Links:
             raise HTTPException(404, "Not found")
         body, who = await self.body_of(request), users.current()
         if kind == "json":  # For the preview in the page, which has the pictures already.
-            return JSONResponse({"copy": {"kind": "chat", **await self.copy(id, copies.options(body.get("options"))), "given": {}, "look": await self.look(who.id, id)}}, headers={"Cache-Control": "no-store"})
+            return JSONResponse(
+                {
+                    "copy": {
+                        "kind": "chat",
+                        **await self.copy(id, copies.options(body.get("options"))),
+                        "given": {},
+                        "look": await self.look(who.id, id),
+                    }
+                },
+                headers={"Cache-Control": "no-store"},
+            )
         template = self.config.web_dir / "copy.html"
         if not template.is_file():
             raise HTTPException(500, "The web build is missing its page for copies. Run pnpm build in web/.")
         copy = await self.copy(id, copies.options(body.get("options")))
-        settings, folders, look = await self.db.run(store.get_settings, who.id), await self.db.run(self.folders_of, who), await self.look(who.id, id)
-        page = await asyncio.to_thread(lambda: copies.to_html(template.read_text("utf-8"), copy, self.config.media_dir, folders, look, settings["load_remote_images"]))
+        settings, folders, look = (
+            await self.db.run(store.get_settings, who.id),
+            await self.db.run(self.folders_of, who),
+            await self.look(who.id, id),
+        )
+        page = await asyncio.to_thread(
+            lambda: copies.to_html(
+                template.read_text("utf-8"), copy, self.config.media_dir, folders, look, settings["load_remote_images"]
+            )
+        )
         if kind == "pdf":
             try:
                 data, type_ = await pdf.of(page), "application/pdf"
@@ -97,7 +146,9 @@ class Links:
         else:
             data, type_ = page.encode(), "text/html"
         name = transfer.file_name(copy["title"], kind)
-        return Response(data, media_type=type_, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+        return Response(
+            data, media_type=type_, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"}
+        )
 
     # --- for the owner ---
 
@@ -129,14 +180,38 @@ class Links:
         """A new copy, as it goes into the database."""
         copy = await self.copy(chat_id, options)
         if not lock:
-            return {"options": json.dumps(options), "data": json.dumps(copy, ensure_ascii=False), "seal": None, "about": None}
-        given, size = await asyncio.to_thread(self._locked, lock, copy.pop("media"), copy.pop("pictures"), await self.db.run(self.folders_of, users.current()))
-        about = {"messages": len(copy["messages"]), "agents": len(copy["agents"]), "files": [g["name"] for g in given.values()], "size": size}
+            return {
+                "options": json.dumps(options),
+                "data": json.dumps(copy, ensure_ascii=False),
+                "seal": None,
+                "about": None,
+            }
+        given, size = await asyncio.to_thread(
+            self._locked,
+            lock,
+            copy.pop("media"),
+            copy.pop("pictures"),
+            await self.db.run(self.folders_of, users.current()),
+        )
+        about = {
+            "messages": len(copy["messages"]),
+            "agents": len(copy["agents"]),
+            "files": [g["name"] for g in given.values()],
+            "size": size,
+        }
         text = json.dumps({"kind": "chat", **copy, "given": given}, ensure_ascii=False)
-        return {"options": json.dumps(options), "data": base64.b64encode(await asyncio.to_thread(seal.close, lock, text.encode())).decode(), "seal": json.dumps(lock), "about": json.dumps(about)}
+        return {
+            "options": json.dumps(options),
+            "data": base64.b64encode(await asyncio.to_thread(seal.close, lock, text.encode())).decode(),
+            "seal": json.dumps(lock),
+            "about": json.dumps(about),
+        }
 
-    def _locked(self, lock: dict[str, Any], names: list[str], paths: list[str], folders: list[str]) -> tuple[dict[str, dict[str, Any]], int]:
+    def _locked(
+        self, lock: dict[str, Any], names: list[str], paths: list[str], folders: list[str]
+    ) -> tuple[dict[str, dict[str, Any]], int]:
         """Each picture as a locked file of its own: where the chat has it -> what the page needs to fetch and show it. And how large they are together."""
+
         def all_():
             for name in names:
                 if found := media.find(self.config.media_dir, name):
@@ -175,11 +250,19 @@ class Links:
         there = {p.name for p in folder.iterdir()} if not self.making and folder.is_dir() else set()
         if not there:
             return
-        used = await self.db.run(lambda c: {n for r in c.execute("SELECT about FROM links WHERE about IS NOT NULL") for n in json.loads(r["about"]).get("files", [])})
+        used = await self.db.run(
+            lambda c: {
+                n
+                for r in c.execute("SELECT about FROM links WHERE about IS NOT NULL")
+                for n in json.loads(r["about"]).get("files", [])
+            }
+        )
         for name in there - used:
             await asyncio.to_thread((folder / name).unlink, True)
 
-    async def _lock(self, body: dict[str, Any], kind: str, before: sqlite3.Row | None) -> tuple[dict[str, Any] | None, str | None]:
+    async def _lock(
+        self, body: dict[str, Any], kind: str, before: sqlite3.Row | None
+    ) -> tuple[dict[str, Any] | None, str | None]:
         """The lock for the copy, if it is to be encrypted, and the proof of a new password. A new password makes a new lock."""
         sealed = bool(before and before["seal"])
         if not body.get("sealed", sealed) or body.get("password", "") is None:
@@ -198,17 +281,47 @@ class Links:
             raise Invalid(f"A password to encrypt with needs at least {seal.LEAST} characters")
         return await asyncio.to_thread(seal.make, body["password"])
 
-    def _listed(self, c: Conn, who: users.Who, kind: str | None = None, target: str | None = None) -> list[dict[str, Any]]:
-        rows = c.execute("SELECT l.*, (SELECT sum(count) FROM link_days d WHERE d.token = l.token AND d.kind = 'open') AS opened, (SELECT max(last_at) FROM link_visits v WHERE v.token = l.token AND v.kind = 'open') AS opened_at, coalesce(ch.title, i.path) AS name, coalesce(ch.workspace_id, i.workspace_id) AS place FROM links l LEFT JOIN chats ch ON l.kind = 'chat' AND ch.id = l.target"
-                         " LEFT JOIN library_items i ON l.kind = 'file' AND i.id = l.target"
-                         " WHERE l.user_id = ?1 AND (?2 IS NULL OR l.kind = ?2 AND l.target = ?3) ORDER BY l.created_at DESC", (who.id, kind, target))
+    def _listed(
+        self, c: Conn, who: users.Who, kind: str | None = None, target: str | None = None
+    ) -> list[dict[str, Any]]:
+        rows = c.execute(
+            "SELECT l.*, (SELECT sum(count) FROM link_days d WHERE d.token = l.token AND d.kind = 'open') AS opened, (SELECT max(last_at) FROM link_visits v WHERE v.token = l.token AND v.kind = 'open') AS opened_at, coalesce(ch.title, i.path) AS name, coalesce(ch.workspace_id, i.workspace_id) AS place FROM links l LEFT JOIN chats ch ON l.kind = 'chat' AND ch.id = l.target"
+            " LEFT JOIN library_items i ON l.kind = 'file' AND i.id = l.target"
+            " WHERE l.user_id = ?1 AND (?2 IS NULL OR l.kind = ?2 AND l.target = ?3) ORDER BY l.created_at DESC",
+            (who.id, kind, target),
+        )
         access = users.Access(c, who)
-        return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at")}, "name": f"Something in “{access.workspaces[r['place']]['name']}”, which is locked" if access.locked(r["place"]) else r["name"], "locked": bool(r["password"]), "opened": r["opened"] or 0, "opened_at": r["opened_at"], "tell": bool(r["tell"]), "public": (address := self.public.address(r["token"])), "trouble": self.public.trouble if address else "", "at_proxy": f"{self.proxied.address}/s/{r['token']}" if self.proxied.address and r["proxied"] else None, "options": json.loads(r["options"]),
-                 "sealed": bool(r["seal"]), "agents": (has := self._has(r))["agents"], "over": bool(r["expires_at"] and r["expires_at"] < store.now()), "messages": has["messages"], "size": has["size"]} for r in rows]
+        return [
+            {
+                **{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at")},
+                "name": f"Something in “{access.workspaces[r['place']]['name']}”, which is locked"
+                if access.locked(r["place"])
+                else r["name"],
+                "locked": bool(r["password"]),
+                "opened": r["opened"] or 0,
+                "opened_at": r["opened_at"],
+                "tell": bool(r["tell"]),
+                "public": (address := self.public.address(r["token"])),
+                "trouble": self.public.trouble if address else "",
+                "at_proxy": f"{self.proxied.address}/s/{r['token']}" if self.proxied.address and r["proxied"] else None,
+                "options": json.loads(r["options"]),
+                "sealed": bool(r["seal"]),
+                "agents": (has := self._has(r))["agents"],
+                "over": bool(r["expires_at"] and r["expires_at"] < store.now()),
+                "messages": has["messages"],
+                "size": has["size"],
+            }
+            for r in rows
+        ]
 
     async def list(self, request: Request) -> Response:
         q = request.query_params
-        return JSONResponse({"links": await self.db.run(self._listed, users.current(), q.get("kind"), q.get("target")), "proxy": self.proxied.address if users.current().computer else None})
+        return JSONResponse(
+            {
+                "links": await self.db.run(self._listed, users.current(), q.get("kind"), q.get("target")),
+                "proxy": self.proxied.address if users.current().computer else None,
+            }
+        )
 
     async def _fields(self, body: dict[str, Any], before: sqlite3.Row | None, proof: str | None) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -246,12 +359,38 @@ class Links:
         async with self._swept():
             return await self._add(who, kind, target, options, fields, lock)
 
-    async def _add(self, who: users.Who, kind: str, target: str, options: dict[str, Any], fields: dict[str, Any], lock: dict[str, Any] | None) -> Response:
+    async def _add(
+        self,
+        who: users.Who,
+        kind: str,
+        target: str,
+        options: dict[str, Any],
+        fields: dict[str, Any],
+        lock: dict[str, Any] | None,
+    ) -> Response:
         data = await self._kept(target, options, lock) if kind == "chat" else {"options": json.dumps(options)}
         now = store.now()
-        row = {"token": secrets.token_urlsafe(18), "kind": kind, "target": target, "user_id": who.id, **data, "created_at": now, "updated_at": now, **fields}
-        await self.db.run(lambda c: c.execute(f"INSERT INTO links({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values())) and None)
-        return JSONResponse({"token": row["token"], "links": await self.db.run(self._listed, who, kind, target)}, status_code=201)
+        row = {
+            "token": secrets.token_urlsafe(18),
+            "kind": kind,
+            "target": target,
+            "user_id": who.id,
+            **data,
+            "created_at": now,
+            "updated_at": now,
+            **fields,
+        }
+        await self.db.run(
+            lambda c: (
+                c.execute(
+                    f"INSERT INTO links({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values())
+                )
+                and None
+            )
+        )
+        return JSONResponse(
+            {"token": row["token"], "links": await self.db.run(self._listed, who, kind, target)}, status_code=201
+        )
 
     async def _own(self, request: Request) -> sqlite3.Row:
         token = request.path_params["token"]
@@ -268,13 +407,25 @@ class Links:
     async def _change(self, row: sqlite3.Row, body: dict[str, Any], who: users.Who) -> Response:
         lock, proof = await self._lock(body, row["kind"], row)
         fields = await self._fields(body, row, proof)
-        relocked = lock != (json.loads(row["seal"]) if row["seal"] else None)  # Then it has to be a new copy: nobody here can read the old one.
+        relocked = lock != (
+            json.loads(row["seal"]) if row["seal"] else None
+        )  # Then it has to be a new copy: nobody here can read the old one.
         if row["kind"] == "chat" and (relocked or "options" in body or body.get("update") is True):
             await self.db.run(self._need, who, "chat", row["target"])
-            options = copies.options(body.get("options", {"notes": False, **json.loads(row["options"])}))  # A link from before notes could be shown keeps them out.
+            options = copies.options(
+                body.get("options", {"notes": False, **json.loads(row["options"])})
+            )  # A link from before notes could be shown keeps them out.
             fields |= {**await self._kept(row["target"], options, lock), "updated_at": store.now()}
         async with self.tidy(names=media.names_in(row["about"] or row["data"] or "")):
-            await self.db.run(lambda c: c.execute(f"UPDATE links SET {', '.join(f'{k} = ?' for k in fields)} WHERE token = ?", (*fields.values(), row["token"])) and None)
+            await self.db.run(
+                lambda c: (
+                    c.execute(
+                        f"UPDATE links SET {', '.join(f'{k} = ?' for k in fields)} WHERE token = ?",
+                        (*fields.values(), row["token"]),
+                    )
+                    and None
+                )
+            )
         if fields["access"] == "login":
             await self.public.remove(row["token"])
             await self._proxy(row["token"], False)
@@ -303,7 +454,9 @@ class Links:
         row = await self._own(request)
         now = store.now()
         await self.visits.write()  # Or one that is written next would count as looked at.
-        await self.db.run(lambda c: c.execute("UPDATE links SET seen_at = ? WHERE token = ?", (now, row["token"])) and None)
+        await self.db.run(
+            lambda c: c.execute("UPDATE links SET seen_at = ? WHERE token = ?", (now, row["token"])) and None
+        )
         return JSONResponse({"news": await self.db.run(self.visits.news, users.current())})
 
     async def _proxy(self, token: str, on: bool) -> None:
@@ -318,7 +471,9 @@ class Links:
             if not self.proxied.address:
                 raise Invalid("No reverse proxy is set up. See CALHARNESS_SHARE_PORT in .env.example.")
             if row["access"] == "login":
-                raise Invalid("Nobody can sign in at the public address. Let anyone with the link open it. It can still have a password.")
+                raise Invalid(
+                    "Nobody can sign in at the public address. Let anyone with the link open it. It can still have a password."
+                )
         else:
             self.opened.pop(row["token"], None)
         await self._proxy(row["token"], body["on"])
@@ -331,7 +486,9 @@ class Links:
             raise Invalid("on is true or false")
         if body["on"]:
             if row["access"] == "login":
-                raise Invalid("Nobody can sign in at the temporary address. Let anyone with the link open it. It can still have a password.")
+                raise Invalid(
+                    "Nobody can sign in at the temporary address. Let anyone with the link open it. It can still have a password."
+                )
             await self._there(row["token"])
             if body.get("again") is True and self.public.address(row["token"]):
                 await self.public.again()
@@ -344,7 +501,11 @@ class Links:
 
     def _forget(self) -> None:
         """Those whose day is over."""
-        self.opened = {t: left for t, all_ in self.opened.items() if (left := {k: kept for k, kept in all_.items() if kept > store.now()})}
+        self.opened = {
+            t: left
+            for t, all_ in self.opened.items()
+            if (left := {k: kept for k, kept in all_.items() if kept > store.now()})
+        }
 
     # --- for whoever has the address ---
 
@@ -382,7 +543,14 @@ class Links:
             return "login"
         if not link["password"]:
             return ""
-        return "" if self.opened.get(link["token"], {}).get(users._key(request.cookies.get(self._cookie(link["token"]), "")), 0) > store.now() else "password"
+        return (
+            ""
+            if self.opened.get(link["token"], {}).get(
+                users._key(request.cookies.get(self._cookie(link["token"]), "")), 0
+            )
+            > store.now()
+            else "password"
+        )
 
     @staticmethod
     def _read(link: dict[str, Any]) -> dict[str, Any]:
@@ -397,10 +565,12 @@ class Links:
 
     def page(self, index) -> Callable[[Request], Awaitable[Response]]:
         """The page of a link, which asks for what is in it by itself. A program that makes a card for a message gets no further than this."""
+
         async def handle(request: Request) -> Response:
             if self.visits.is_card(request):
                 self.visits.note(request, request.path_params["token"], None, "preview")
             return await index(request)
+
         return handle
 
     async def show(self, request: Request) -> Response:
@@ -413,21 +583,46 @@ class Links:
             lock = json.loads(link["seal"]) if link["seal"] and wants == "password" else {}
             if lock and lock.get("v") != seal.VERSION:
                 raise NotFound(OLD)
-            return JSONResponse({"wants": wants, **({"lock": {k: lock[k] for k in ("salt", "cost")}} if lock else {})}, headers={"Cache-Control": "no-store"})  # Not even what it is about.
+            return JSONResponse(
+                {"wants": wants, **({"lock": {k: lock[k] for k in ("salt", "cost")}} if lock else {})},
+                headers={"Cache-Control": "no-store"},
+            )  # Not even what it is about.
         self.visits.note(request, link["token"], link["user_id"], "open")
         if link["seal"]:
             lock = {k: v for k, v in json.loads(link["seal"]).items() if k in ("salt", "cost", "private")}
-            return JSONResponse({"sealed": {"lock": lock, "data": link["data"], "look": await self.look(link["user_id"], link["target"])}}, headers={"Cache-Control": "no-store"})
+            return JSONResponse(
+                {
+                    "sealed": {
+                        "lock": lock,
+                        "data": link["data"],
+                        "look": await self.look(link["user_id"], link["target"]),
+                    }
+                },
+                headers={"Cache-Control": "no-store"},
+            )
         at = f"/api/s/{link['token']}"
         if link["kind"] == "file":
             item, picture = link["item"], link["item"]["kind"] == "image"
-            shown = {"kind": "file", "title": item["path"].rsplit("/", 1)[-1], "at": item["updated_at"], "given": {}, "image": f"{at}/file" if picture else None,
-                     "text": None if picture else await asyncio.to_thread(library.read, self.config.library_dir, item["version"])}
+            shown = {
+                "kind": "file",
+                "title": item["path"].rsplit("/", 1)[-1],
+                "at": item["updated_at"],
+                "given": {},
+                "image": f"{at}/file" if picture else None,
+                "text": None
+                if picture
+                else await asyncio.to_thread(library.read, self.config.library_dir, item["version"]),
+            }
         else:
             data = self._read(link)
-            given = {f"/api/media/{n}": f"{at}/media/{n}" for n in data.pop("media")} | {copies.plain(p): f"{at}/picture/{i}" for i, p in enumerate(data.pop("pictures"))}
+            given = {f"/api/media/{n}": f"{at}/media/{n}" for n in data.pop("media")} | {
+                copies.plain(p): f"{at}/picture/{i}" for i, p in enumerate(data.pop("pictures"))
+            }
             shown = {"kind": "chat", **data, "given": given}
-        return JSONResponse({"copy": {**shown, "look": await self.look(link["user_id"], link["target"])}}, headers={"Cache-Control": "no-store"})
+        return JSONResponse(
+            {"copy": {**shown, "look": await self.look(link["user_id"], link["target"])}},
+            headers={"Cache-Control": "no-store"},
+        )
 
     async def enter(self, request: Request) -> Response:
         """Takes the password, or for an encrypted link the proof that the browser made from it."""
@@ -444,9 +639,13 @@ class Links:
             raise
         now, key = store.now(), secrets.token_urlsafe(24)
         self._forget()
-        self.opened.setdefault(token, {})[users._key(key)] = now + DAY  # A day for each visitor, however long the link itself is there.
+        self.opened.setdefault(token, {})[users._key(key)] = (
+            now + DAY
+        )  # A day for each visitor, however long the link itself is there.
         asyncio.get_running_loop().call_later(DAY / 1000 + 1, self._forget)
-        response.set_cookie(self._cookie(token), key, max_age=DAY // 1000, httponly=True, samesite="strict", path=f"/api/s/{token}")
+        response.set_cookie(
+            self._cookie(token), key, max_age=DAY // 1000, httponly=True, samesite="strict", path=f"/api/s/{token}"
+        )
         return response
 
     async def media(self, request: Request) -> Response:
@@ -460,7 +659,11 @@ class Links:
         """A picture of an encrypted link, as locked as it is kept."""
         link, name = await self._open(request), request.path_params["name"]
         path = self.config.shared_dir / name
-        if name not in json.loads(link["about"] or "{}").get("files", []) or not re.fullmatch(r"[0-9a-f]+", name) or not path.is_file():
+        if (
+            name not in json.loads(link["about"] or "{}").get("files", [])
+            or not re.fullmatch(r"[0-9a-f]+", name)
+            or not path.is_file()
+        ):
             raise NotFound("Not found")
         return FileResponse(path, media_type="application/octet-stream", headers={"Cache-Control": "private, no-cache"})
 
@@ -470,7 +673,9 @@ class Links:
         named = self._read(link)["pictures"]
         if not at.isdigit() or int(at) >= len(named):
             raise NotFound("Not found")
-        folders = await self.db.run(self.folders_of, self.users.who(link["user_id"]), True)  # They chose to share it, and nobody gives the password of the workspace here
+        folders = await self.db.run(
+            self.folders_of, self.users.who(link["user_id"]), True
+        )  # They chose to share it, and nobody gives the password of the workspace here
         try:
             path, kind = await asyncio.to_thread(find_image, copies.real(named[int(at)]), folders)
         except Refused:
@@ -484,22 +689,38 @@ class Links:
         item = link["item"]
         if request.headers.get("sec-fetch-dest") != "image":  # The page shows a picture with the same address.
             self.visits.note(request, link["token"], link["user_id"], "download")
-        named = lambda name: {"Content-Disposition": f"{'inline' if item['kind'] == 'image' else 'attachment'}; filename*=UTF-8''{quote(name)}", "Cache-Control": "private, no-cache"}  # noqa: E731
+        named = lambda name: {
+            "Content-Disposition": f"{'inline' if item['kind'] == 'image' else 'attachment'}; filename*=UTF-8''{quote(name)}",
+            "Cache-Control": "private, no-cache",
+        }  # noqa: E731
         name = named(own := item["path"].rsplit("/", 1)[-1])
         if item["kind"] == "image":
             if not (found := media.find(self.config.media_dir, item["url"].removeprefix("/api/media/"))):
                 raise NotFound("Not found")
             name = named(media.saved_as(own, found[0]))
             return FileResponse(found[0], media_type=found[1], headers=name)
-        return Response(await asyncio.to_thread(library.read, self.config.library_dir, item["version"]), media_type="text/plain", headers=name)
+        return Response(
+            await asyncio.to_thread(library.read, self.config.library_dir, item["version"]),
+            media_type="text/plain",
+            headers=name,
+        )
 
     def routes(self) -> list[Route]:
         return [
-            Route("/api/links", self.list), Route("/api/links", self.add, methods=["POST"]),
-            Route("/api/links/news", self.news), Route("/api/links/{token}/visits", self.visited), Route("/api/links/{token}/seen", self.seen, methods=["POST"]),
-            Route("/api/links/{token}", self.change, methods=["PATCH"]), Route("/api/links/{token}", self.remove, methods=["DELETE"]),
-            Route("/api/links/{token}/public", self.publish, methods=["POST"]), Route("/api/links/{token}/proxy", self.at_proxy, methods=["POST"]),
+            Route("/api/links", self.list),
+            Route("/api/links", self.add, methods=["POST"]),
+            Route("/api/links/news", self.news),
+            Route("/api/links/{token}/visits", self.visited),
+            Route("/api/links/{token}/seen", self.seen, methods=["POST"]),
+            Route("/api/links/{token}", self.change, methods=["PATCH"]),
+            Route("/api/links/{token}", self.remove, methods=["DELETE"]),
+            Route("/api/links/{token}/public", self.publish, methods=["POST"]),
+            Route("/api/links/{token}/proxy", self.at_proxy, methods=["POST"]),
             Route("/api/chats/{id}/copy.{kind}", self.file, methods=["POST"]),
-            Route("/api/s/{token}", self.show), Route("/api/s/{token}", self.enter, methods=["POST"]),
-            Route("/api/s/{token}/media/{name}", self.media), Route("/api/s/{token}/picture/{at}", self.picture), Route("/api/s/{token}/sealed/{name}", self.sealed), Route("/api/s/{token}/file", self.download),
+            Route("/api/s/{token}", self.show),
+            Route("/api/s/{token}", self.enter, methods=["POST"]),
+            Route("/api/s/{token}/media/{name}", self.media),
+            Route("/api/s/{token}/picture/{at}", self.picture),
+            Route("/api/s/{token}/sealed/{name}", self.sealed),
+            Route("/api/s/{token}/file", self.download),
         ]

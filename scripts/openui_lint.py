@@ -10,11 +10,15 @@ import re
 from pathlib import Path
 
 COMPONENTS = json.loads(
-    (Path(__file__).parent.parent / "server" / "prompts" / "openui-components.json").read_text(encoding="utf-8"))
+    (Path(__file__).parent.parent / "server" / "prompts" / "openui-components.json").read_text(encoding="utf-8")
+)
 STEPS = {"@ToAssistant", "@OpenUrl", "@Set", "@Reset", "@Run"}
-TOKEN = re.compile(r"""\s+|(?P<string>'''.*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')"""
-                   r"|(?P<number>-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"
-                   r"|(?P<name>[@$]?[A-Za-z_]\w*)|(?P<mark>[\[\](){},:=])|(?P<bad>.)", re.S)
+TOKEN = re.compile(
+    r"""\s+|(?P<string>'''.*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')"""
+    r"|(?P<number>-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"
+    r"|(?P<name>[@$]?[A-Za-z_]\w*)|(?P<mark>[\[\](){},:=])|(?P<bad>.)",
+    re.S,
+)
 FENCE = re.compile(r"```[ \t]*([\w-]*)[ \t]*\n(.*?)(?:```|\Z)", re.S)
 
 

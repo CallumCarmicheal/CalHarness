@@ -45,12 +45,23 @@ def waiting(client, chat):
     from .test_compaction import wait_for
 
     def look():
-        return next((p for m in client.state(chat)["messages"] for p in m["parts"] if p["type"] == "tool" and p["status"] == "approval" and client.state(chat)["running"]), None)
+        return next(
+            (
+                p
+                for m in client.state(chat)["messages"]
+                for p in m["parts"]
+                if p["type"] == "tool" and p["status"] == "approval" and client.state(chat)["running"]
+            ),
+            None,
+        )
+
     return wait_for(look, "a question")
 
 
 def answer(client, chat, part, decision="once", expect=200, **more):
-    return client.call("POST", f"/api/chats/{chat}/approve", {"call_id": part["call_id"], "decision": decision, **more}, expect=expect)
+    return client.call(
+        "POST", f"/api/chats/{chat}/approve", {"call_id": part["call_id"], "decision": decision, **more}, expect=expect
+    )
 
 
 def end(client, chat) -> str:
@@ -65,7 +76,9 @@ def allow(client, tool):
 def test_a_folder_outside_the_list_is_asked_about_even_when_the_tool_is_allowed(client, folders, requests):
     allow(client, "list_images")
     chat, out = client.new_chat(), str(folders / "out")
-    assert "a.png" in (client.send(chat, call("images__list_images")), end(client, chat))[1]  # Inside the list nothing is asked.
+    assert (
+        "a.png" in (client.send(chat, call("images__list_images")), end(client, chat))[1]
+    )  # Inside the list nothing is asked.
     part = asked(client, chat, call("images__list_images", folder=out))
     assert part["allowed"] and part["ask"]["details"] == [(folders / "out").as_posix()]
     answer(client, chat, part, answers={"access": ["somewhere"]}, expect=400)
@@ -98,13 +111,16 @@ def test_only_what_was_asked_about_is_opened(client, folders):
     # The user changes the folder to another one that is not allowed either, so that one has to be asked about.
     answer(client, chat, part, args={"folder": str(folders / "out")}, answers={"access": ["once"]})
     from .test_compaction import wait_for
+
     again = wait_for(lambda: (now := waiting(client, chat))["ask"]["details"] != part["ask"]["details"] and now)
     assert again["ask"]["details"] == [(folders / "out").as_posix()]
     answer(client, chat, again, "deny")
     assert "did not allow" in end(client, chat)
 
 
-@pytest.mark.parametrize("folder", ["\\\\server\\share", "//server/share", "\\\\?\\C:\\Windows", "relative", "C:/not/there", ""])
+@pytest.mark.parametrize(
+    "folder", ["\\\\server\\share", "//server/share", "\\\\?\\C:\\Windows", "relative", "C:/not/there", ""]
+)
 def test_some_folders_are_refused_without_a_question(folders, folder):
     from server.builtin import outside
 
@@ -115,10 +131,17 @@ def test_some_folders_are_refused_without_a_question(folders, folder):
 def test_always_allow_does_not_answer_for_other_folders(client, folders):
     client.call("PUT", "/api/permissions", {"server": "images", "tool": "list_images", "policy": "ask"})
     chat = client.new_chat()
-    part = asked(client, chat, call("images__list_images") + " >> " + call("images__list_images", folder=str(folders / "out")).removeprefix("call "))
+    part = asked(
+        client,
+        chat,
+        call("images__list_images")
+        + " >> "
+        + call("images__list_images", folder=str(folders / "out")).removeprefix("call "),
+    )
     assert "ask" not in part
     answer(client, chat, part, "always")
     from .test_compaction import wait_for
+
     other = wait_for(lambda: (now := waiting(client, chat))["call_id"] != part["call_id"] and now)
     assert other["ask"]["kind"] == "access"
     answer(client, chat, other, "deny")
@@ -142,6 +165,7 @@ def test_the_time_to_answer(client, folders):
     part = asked(client, chat, out)
     answer(client, chat, part, "hold")
     import time
+
     time.sleep(1.3)
     assert "until" not in (part := waiting(client, chat))
     answer(client, chat, part, answers={"access": ["once"]})
@@ -174,8 +198,28 @@ def test_the_model_asks_the_user(client):
 
 
 def test_answers_fit_their_controls():
-    ask = {"controls": [{"id": "s", "kind": "switch", "label": "Deep", "options": [], "other": False, "default": True, "required": True},
-                        {"id": "c", "kind": "choice", "label": "Which", "options": [{"value": "a", "label": "A"}], "other": False, "default": "a", "required": True}]}
+    ask = {
+        "controls": [
+            {
+                "id": "s",
+                "kind": "switch",
+                "label": "Deep",
+                "options": [],
+                "other": False,
+                "default": True,
+                "required": True,
+            },
+            {
+                "id": "c",
+                "kind": "choice",
+                "label": "Which",
+                "options": [{"value": "a", "label": "A"}],
+                "other": False,
+                "default": "a",
+                "required": True,
+            },
+        ]
+    }
     assert checked(ask, None) == {"s": True, "c": ["a"]}
     for bad in ({"s": "yes"}, {"c": ["b"]}, {"c": []}, {"c": {"a": 1}}):
         with pytest.raises(BadAnswer):
@@ -184,8 +228,13 @@ def test_answers_fit_their_controls():
 
 def test_the_env_file(tmp_path, monkeypatch):
     file = tmp_path / ".env"
-    file.write_text('\ufeff# CALHARNESS_PORT=1\nexport CALHARNESS_PORT = "9001"\nCALHARNESS_DATA=elsewhere\nnonsense\n', "utf-8")
-    assert read_env(file) == {"CALHARNESS_PORT": "9001", "CALHARNESS_DATA": "elsewhere"} and read_env(tmp_path / "none") == {}
+    file.write_text(
+        '\ufeff# CALHARNESS_PORT=1\nexport CALHARNESS_PORT = "9001"\nCALHARNESS_DATA=elsewhere\nnonsense\n', "utf-8"
+    )
+    assert (
+        read_env(file) == {"CALHARNESS_PORT": "9001", "CALHARNESS_DATA": "elsewhere"}
+        and read_env(tmp_path / "none") == {}
+    )
     monkeypatch.setattr("server.config.ROOT", tmp_path)
     monkeypatch.delenv("CALHARNESS_PORT", raising=False)
     monkeypatch.delenv("CALHARNESS_DATA", raising=False)
@@ -209,7 +258,11 @@ def test_the_env_file(tmp_path, monkeypatch):
 
 def test_the_example_has_every_setting_once():
     root = Path(__file__).parent.parent
-    lines = [line.partition("=")[0].lstrip("#") for line in (root / ".env.example").read_text("utf-8").splitlines() if re.match("#?CALHARNESS_", line)]
+    lines = [
+        line.partition("=")[0].lstrip("#")
+        for line in (root / ".env.example").read_text("utf-8").splitlines()
+        if re.match("#?CALHARNESS_", line)
+    ]
     read = set(re.findall(r'"(CALHARNESS_[A-Z_]+)"', (root / "server" / "config.py").read_text("utf-8")))
     assert len(lines) == len(set(lines)) and set(lines) == read - {"CALHARNESS_ENV", *RENAMED}
 
@@ -218,7 +271,9 @@ def test_the_start_says_where_everything_comes_from(tmp_path, monkeypatch):
     for key in [k for k in os.environ if k.startswith("CALHARNESS_")]:
         monkeypatch.delenv(key)
     file = tmp_path / ".env"
-    file.write_text("CALHARNESS_PORT=9001\nCALHARNESS_DATA=data\nCALHARNESS_HOST=127.0.0.1\nCALHARNESS_AUTO_LOGIN_USER=someone@example.com\n")
+    file.write_text(
+        "CALHARNESS_PORT=9001\nCALHARNESS_DATA=data\nCALHARNESS_HOST=127.0.0.1\nCALHARNESS_AUTO_LOGIN_USER=someone@example.com\n"
+    )
     monkeypatch.setenv("CALHARNESS_ENV", str(file))
     monkeypatch.setenv("CALHARNESS_PORT", "9002")
     (tmp_path / "data.old").mkdir()
@@ -239,9 +294,25 @@ def test_a_release_has_no_data_and_notices_personal_things():
 
     names = publish.files()
     assert "server/asking.py" in names and "web/dist/index.html" in names and "start.bat" in names
-    assert not [n for n in names if n.split("/")[0] in ("data", "tests", "test-output", ".venv") or n.endswith((".env", ".db")) or "__pycache__" in n]
+    assert not [
+        n
+        for n in names
+        if n.split("/")[0] in ("data", "tests", "test-output", ".venv")
+        or n.endswith((".env", ".db"))
+        or "__pycache__" in n
+    ]
     home = os.path.expanduser("~")
-    assert publish.personal({"a.txt": f"at {home}\\x".encode(), "b.json": json.dumps(home).encode(), "c.txt": b"fine", "CalHarness/data/chat.db": b""}).__len__() >= 3
+    assert (
+        publish.personal(
+            {
+                "a.txt": f"at {home}\\x".encode(),
+                "b.json": json.dumps(home).encode(),
+                "c.txt": b"fine",
+                "CalHarness/data/chat.db": b"",
+            }
+        ).__len__()
+        >= 3
+    )
     assert subprocess.run([sys.executable, "-c", "import scripts.publish"], cwd=publish.ROOT).returncode == 0
 
 

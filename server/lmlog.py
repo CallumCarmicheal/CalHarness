@@ -18,9 +18,13 @@ STAMP = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]")
 SLOT = re.compile(r"\bslot +[\w()]+: id +(\d+) \| task (\d+) \| +(.*)")
 CACHE = re.compile(r"cache state: (\d+) prompts, ([\d.]+) MiB \(limits: ([\d.]+) MiB")
 CACHED = re.compile(r"cached n_tokens = (\d+)")
-PROGRESS = re.compile(r"prompt processing, n_tokens = +(\d+), progress = ([\d.]+), t = +([\d.]+) s / +([\d.]+) tokens per second")
+PROGRESS = re.compile(
+    r"prompt processing, n_tokens = +(\d+), progress = ([\d.]+), t = +([\d.]+) s / +([\d.]+) tokens per second"
+)
 READY = re.compile(r"init sampler.* total = (\d+)")
-TIMING = re.compile(r"^(prompt eval|eval|total) time = +([\d.]+) ms / +(\d+) tokens(?:.*, +([\d.]+) tokens per second)?")
+TIMING = re.compile(
+    r"^(prompt eval|eval|total) time = +([\d.]+) ms / +(\d+) tokens(?:.*, +([\d.]+) tokens per second)?"
+)
 DRAFT = re.compile(r"draft acceptance = [\d.]+ \( *(\d+) accepted / +(\d+) generated")
 
 
@@ -48,7 +52,13 @@ class Task:
         if self.writing or not self.read_speed or not self.total:
             return None
         left = max(0, self.total - self.read)
-        return {"read": self.read, "total": self.total, "reused": self.reused or 0, "speed": self.read_speed, "seconds_left": round(left / self.read_speed, 1)}
+        return {
+            "read": self.read,
+            "total": self.total,
+            "reused": self.reused or 0,
+            "speed": self.read_speed,
+            "seconds_left": round(left / self.read_speed, 1),
+        }
 
 
 class LogReader:
@@ -95,7 +105,11 @@ class LogReader:
             except ValueError:
                 pass
         if found := CACHE.search(line):
-            self.cache = {"prompts": int(found[1]), "used": float(found[2]) * 1024 * 1024, "limit": float(found[3]) * 1024 * 1024}
+            self.cache = {
+                "prompts": int(found[1]),
+                "used": float(found[2]) * 1024 * 1024,
+                "limit": float(found[3]) * 1024 * 1024,
+            }
             return None
         if not (found := SLOT.search(line)):
             return None

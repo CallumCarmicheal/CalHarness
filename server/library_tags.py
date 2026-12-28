@@ -18,31 +18,59 @@ LISTED = 30
 def _folder(c: sqlite3.Connection, tag: str, path: str, chat: dict[str, Any]) -> str:
     base = next((b for b in knowledge.for_chat(c, chat) if b["path"].lower() == path.lower()), None)
     if base:
-        return f"#{tag} is the Knowledge Base “{base['path']}”" + (f", about: {base['about']}" if base["about"] else "") + f". The user wants you to use it for this, so search it first (base: {base['path']})."
+        return (
+            f"#{tag} is the Knowledge Base “{base['path']}”"
+            + (f", about: {base['about']}" if base["about"] else "")
+            + f". The user wants you to use it for this, so search it first (base: {base['path']})."
+        )
     items = library.listed(c, path)
     lines = [f"- {i['path']} (id {i['id']})" for i in items[:LISTED]]
     if len(items) > LISTED:
         lines.append(f"- and {len(items) - LISTED} more")
-    return f"#{tag} is the folder “{path}” in the Library. " + ("It holds these, which you can read by their id with the tools of the Library:\n" + "\n".join(lines) if items else "It is empty.")
+    return f"#{tag} is the folder “{path}” in the Library. " + (
+        "It holds these, which you can read by their id with the tools of the Library:\n" + "\n".join(lines)
+        if items
+        else "It is empty."
+    )
 
 
 def _one(c: sqlite3.Connection, folder: Path, chat: dict[str, Any], tag: str) -> list[dict[str, Any]]:
     id = tag.split(":")[1]
 
     def said(title: str, text: str) -> dict[str, Any]:
-        return {"type": "context", "text": text, "tag": tag, "about": {"message": "", "title": title[:200], "text": f"#{tag}"}}
+        return {
+            "type": "context",
+            "text": text,
+            "tag": tag,
+            "about": {"message": "", "title": title[:200], "text": f"#{tag}"},
+        }
 
     row = c.execute(f"{library.COLUMNS} WHERE on_shelf(i.workspace_id) AND i.id = ?", (id,)).fetchone()
     if not row:
         path = library.place(c, id)
-        return [said(PurePosixPath(path).name, _folder(c, tag, path, chat))] if path else [said("", f"#{tag} is something that is not in the Library any more.")]
+        return (
+            [said(PurePosixPath(path).name, _folder(c, tag, path, chat))]
+            if path
+            else [said("", f"#{tag} is something that is not in the Library any more.")]
+        )
     item = library._item(row)
     name = PurePosixPath(item["path"]).name
     try:
-        part = {"type": "image", "url": item["url"]} if item["kind"] == "image" else {"type": "file", "text": library.read(folder, item["version"])}
+        part = (
+            {"type": "image", "url": item["url"]}
+            if item["kind"] == "image"
+            else {"type": "file", "text": library.read(folder, item["version"])}
+        )
     except store.NotFound:
         return [said(name, f"#{tag} is “{item['path']}” in the Library, but its file is missing or damaged.")]
-    return [said(name, f"#{tag} is “{item['path']}” in the Library, as it is now. Its id: {id}." + (f"\n{how}" if (how := library.how_made(item)) else "")), {**part, "name": name, "id": id, "named": tag}]
+    return [
+        said(
+            name,
+            f"#{tag} is “{item['path']}” in the Library, as it is now. Its id: {id}."
+            + (f"\n{how}" if (how := library.how_made(item)) else ""),
+        ),
+        {**part, "name": name, "id": id, "named": tag},
+    ]
 
 
 def parts(c: sqlite3.Connection, folder: Path, chat_id: str, text: str, user: str) -> list[dict[str, Any]]:
@@ -62,7 +90,25 @@ def names(c: sqlite3.Connection) -> dict[str, Any]:
     """Everything that can be named, for the page."""
     marked = knowledge.bases(c)
     known = {b["path"].lower() for b in marked}
-    items = [{**{k: i[k] for k in ("id", "path", "kind", "url", "size", "updated_at")}, "base": bool(knowledge.of(i["path"], marked))} for i in library.listed(c)]
+    items = [
+        {
+            **{k: i[k] for k in ("id", "path", "kind", "url", "size", "updated_at")},
+            "base": bool(knowledge.of(i["path"], marked)),
+        }
+        for i in library.listed(c)
+    ]
     ids = library.place_ids(c)
-    places = [{"id": id, "path": f, "kind": "folder", "url": None, "size": 0, "updated_at": 0, "base": f.lower() in known or bool(knowledge.of(f, marked))} for f in library.folders(c) if (id := ids.get(f.lower()))]
+    places = [
+        {
+            "id": id,
+            "path": f,
+            "kind": "folder",
+            "url": None,
+            "size": 0,
+            "updated_at": 0,
+            "base": f.lower() in known or bool(knowledge.of(f, marked)),
+        }
+        for f in library.folders(c)
+        if (id := ids.get(f.lower()))
+    ]
     return {"items": [*places, *items]}

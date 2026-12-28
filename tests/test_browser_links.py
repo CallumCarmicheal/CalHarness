@@ -17,7 +17,13 @@ BLOCK = 'root = Card([title, chart])\ntitle = CardHeader("Lamps", "By height")\n
 
 def prepared(page, client, tmp_path, text):
     chat = client.new_chat()
-    client.send(chat, "hello", attachments=[client.call("POST", "/api/attachments", {"name": "a.png", "data": base64.b64encode(png()).decode()})])
+    client.send(
+        chat,
+        "hello",
+        attachments=[
+            client.call("POST", "/api/attachments", {"name": "a.png", "data": base64.b64encode(png()).decode()})
+        ],
+    )
     client.call("PATCH", f"/api/chats/{chat}", {"title": "The lamps"})
     change(tmp_path, client.state(chat)["chat"]["active_leaf_id"], [*PARTS[:2], {"type": "text", "text": text}])
     return chat
@@ -114,8 +120,21 @@ def test_an_encrypted_chat_is_opened_in_the_browser(page, client, tmp_path):
     chat = prepared(page, client, tmp_path, "x")
     url = next(p["url"] for p in client.state(chat)["messages"][0]["parts"] if p["type"] == "image")
     block = f'root = Card([one])\none = ImageBlock("{url}", "In a block")'
-    change(tmp_path, client.state(chat)["chat"]["active_leaf_id"], [{"type": "text", "text": f"SECRET-WORD\n\n![In the text]({url})\n\n```openui\n{block}\n```\n" + "\n\nlong" * 120 + f"\n\n![Far below]({url})"}])
-    token = client.call("POST", "/api/links", {"kind": "chat", "target": chat, "sealed": True, "password": "läuft nobody"})["token"]
+    change(
+        tmp_path,
+        client.state(chat)["chat"]["active_leaf_id"],
+        [
+            {
+                "type": "text",
+                "text": f"SECRET-WORD\n\n![In the text]({url})\n\n```openui\n{block}\n```\n"
+                + "\n\nlong" * 120
+                + f"\n\n![Far below]({url})",
+            }
+        ],
+    )
+    token = client.call(
+        "POST", "/api/links", {"kind": "chat", "target": chat, "sealed": True, "password": "läuft nobody"}
+    )["token"]
     visitor(client, "Bob")
     page.context.clear_cookies()
     sent, got = [], []
@@ -131,7 +150,11 @@ def test_an_encrypted_chat_is_opened_in_the_browser(page, client, tmp_path):
     page.get_by_role("button", name="Open").click()
     expect(page.get_by_role("heading", name="The lamps")).to_be_visible()
     real = "async (e) => { await e.decode(); return [e.src.slice(0, 22), e.naturalWidth]; }"
-    for img in (page.locator(".attachments img"), page.get_by_alt_text("In the text"), page.locator(".openui-block img").first):
+    for img in (
+        page.locator(".attachments img"),
+        page.get_by_alt_text("In the text"),
+        page.locator(".openui-block img").first,
+    ):
         expect(img).to_have_attribute("src", re.compile("^data:image/png;base64,"))
         assert img.evaluate(real) == ["data:image/png;base64,", 120]
     page.wait_for_timeout(300)
@@ -193,7 +216,9 @@ def test_a_random_password_and_a_link_that_has_it(page, client, tmp_path):
         page.goto("about:blank")
         page.goto(address)
         expect(page.get_by_role("heading", name="The lamps")).to_be_visible()
-        assert page.url == address.split("#")[0] and password not in page.evaluate("JSON.stringify({...sessionStorage, ...localStorage}) + document.cookie")
+        assert page.url == address.split("#")[0] and password not in page.evaluate(
+            "JSON.stringify({...sessionStorage, ...localStorage}) + document.cookie"
+        )
         assert not any(password in url for _, url, _ in sent)
         assert any(password in body for _, _, body in sent) is not sealed  # An encrypted one does not send it at all.
         sent.clear()
@@ -223,7 +248,9 @@ def test_one_summary_and_an_encrypted_copy(page, client, tmp_path):
     expect(seen.get_by_role("region", name="Thinking")).to_be_visible()
     box.get_by_role("switch", name="Ask for a password").click()
     box.get_by_role("switch", name="Encrypt the shared copy").click()
-    pick = lambda group, name: box.get_by_role("group", name=group, exact=True).get_by_role("radio", name=name, exact=True).click()  # noqa: E731
+    pick = lambda group, name: (
+        box.get_by_role("group", name=group, exact=True).get_by_role("radio", name=name, exact=True).click()
+    )  # noqa: E731
     pick("Thinking", "Summary")
     expect(seen.locator(".worked-line")).to_contain_text("SECRET-GIST")
     expect(box).to_contain_text("The gist, without the rambling.")
@@ -263,7 +290,13 @@ def test_one_summary_and_an_encrypted_copy(page, client, tmp_path):
     one_line()
     # What was thought, as one sentence each, one by one or in a batch that opens.
     for work in ("each", "batched"):
-        out.write_text(client.http.post(f"/api/chats/{chat}/copy.html", json={"options": {"work": work, "thinking": "summary", "tools": "summaries"}}).text, "utf-8")
+        out.write_text(
+            client.http.post(
+                f"/api/chats/{chat}/copy.html",
+                json={"options": {"work": work, "thinking": "summary", "tools": "summaries"}},
+            ).text,
+            "utf-8",
+        )
         page.goto(out.as_uri())
         reply = page.locator("article").last
         if work == "batched":
@@ -294,6 +327,7 @@ def test_the_exported_file_needs_nothing_else(page, client, tmp_path):
         page.get_by_role("button", name="Export as PDF").click()
     got.value.save_as(SHOTS / "export.pdf")
     from pypdf import PdfReader
+
     text = " ".join("\n".join(p.extract_text() for p in PdfReader(SHOTS / "export.pdf").pages).split())
     assert "Red Blue" in text and "Polygon" in text  # Not one above the other: the chart knows its width.
     client.served.stop()  # It works by itself.
@@ -384,8 +418,21 @@ def test_a_link_for_the_whole_internet(page, client, app, cloudflared, tmp_path)
     def through(route):
         request = route.request
         asked.append(request.url.removeprefix(f"https://{HOST}"))
-        answer = web.request(request.method, asked[-1], content=request.post_data, headers={k: v for k, v in request.headers.items() if k in ("origin", "content-type", "accept")})
-        route.fulfill(status=answer.status_code, body=answer.content, headers={k: v for k, v in answer.headers.items() if k not in ("content-encoding", "content-length", "transfer-encoding")})
+        answer = web.request(
+            request.method,
+            asked[-1],
+            content=request.post_data,
+            headers={k: v for k, v in request.headers.items() if k in ("origin", "content-type", "accept")},
+        )
+        route.fulfill(
+            status=answer.status_code,
+            body=answer.content,
+            headers={
+                k: v
+                for k, v in answer.headers.items()
+                if k not in ("content-encoding", "content-length", "transfer-encoding")
+            },
+        )
 
     page.route(f"https://{HOST}/**", through)
     page.goto(address)

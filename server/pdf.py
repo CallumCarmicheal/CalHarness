@@ -11,7 +11,11 @@ import tempfile
 from pathlib import Path
 
 NAMES = ("microsoft-edge", "msedge", "google-chrome", "google-chrome-stable", "chrome", "chromium", "chromium-browser")
-PLACES = ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe", "Chromium/Application/chrome.exe")
+PLACES = (
+    "Microsoft/Edge/Application/msedge.exe",
+    "Google/Chrome/Application/chrome.exe",
+    "Chromium/Application/chrome.exe",
+)
 TIME = 120
 
 
@@ -38,12 +42,30 @@ def _print(program: str, page: str) -> bytes:
         source, target = Path(folder, "chat.html"), Path(folder, "chat.pdf")
         source.write_text(page, "utf-8")
         flags = [
-            "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--disable-background-networking",
-            "--disable-component-update", "--no-pdf-header-footer", "--virtual-time-budget=20000", f"--user-data-dir={Path(folder, 'profile')}", f"--print-to-pdf={target}",
+            "--headless=new",
+            "--disable-gpu",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-extensions",
+            "--disable-sync",
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--no-pdf-header-footer",
+            "--virtual-time-budget=20000",
+            f"--user-data-dir={Path(folder, 'profile')}",
+            f"--print-to-pdf={target}",
         ]
         more = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
         try:
-            subprocess.run([program, *flags, f"{source.as_uri()}#print"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=TIME, check=False, **more)
+            subprocess.run(
+                [program, *flags, f"{source.as_uri()}#print"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=TIME,
+                check=False,
+                **more,
+            )
         except subprocess.TimeoutExpired:
             raise NoBrowser("The browser took too long to print this chat. Export it as HTML and print that.") from None
         if not target.is_file():
@@ -53,5 +75,7 @@ def _print(program: str, page: str) -> bytes:
 
 async def of(page: str) -> bytes:
     if not (program := browser()):
-        raise NoBrowser("A PDF is printed with Edge, Chrome or Chromium, and none was found. Export the chat as HTML and print that.")
+        raise NoBrowser(
+            "A PDF is printed with Edge, Chrome or Chromium, and none was found. Export the chat as HTML and print that."
+        )
     return await asyncio.to_thread(_print, program, page)

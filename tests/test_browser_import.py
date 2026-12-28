@@ -65,8 +65,10 @@ def test_paste_and_several_at_once(page, client, conversation):  # noqa: F811
     expect(page.locator(".composer .attachments")).to_contain_text("data.json")
     page.evaluate(PASTE, json.dumps(conversation))
     page.wait_for_selector("dialog[open]")
-    page.evaluate("""([a, b]) => { const input = document.querySelector('input[aria-label="Chat file to import"]'); const d = new DataTransfer(); d.items.add(new File([b], "b.json")); input.files = d.files; input.dispatchEvent(new Event("change", { bubbles: true })); }""",
-                  ["", json.dumps({**conversation, "name": "The second one"})])
+    page.evaluate(
+        """([a, b]) => { const input = document.querySelector('input[aria-label="Chat file to import"]'); const d = new DataTransfer(); d.items.add(new File([b], "b.json")); input.files = d.files; input.dispatchEvent(new Event("change", { bubbles: true })); }""",
+        ["", json.dumps({**conversation, "name": "The second one"})],
+    )
     expect(box.get_by_role("tab")).to_have_count(2)
     box.get_by_label("Post process").uncheck()
     box.get_by_role("button", name="Import 2 chats").click()
