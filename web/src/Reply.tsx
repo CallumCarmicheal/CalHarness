@@ -28,7 +28,8 @@ export const Reply = memo(function Reply({
     actions: MessageActions;
     panel: string | null;
     plugins: Plugin[];
-    /** The reader saw this many characters before they went away. */ newAt?: number;
+    /** The reader saw this many characters before they went away. */
+    newAt?: number;
 }) {
     const segments = useMemo(() => splitReply(text), [text]);
 

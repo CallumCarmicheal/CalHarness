@@ -12,10 +12,12 @@ interface Task {
     state: "running" | "waiting" | "failed" | "out" | "finished";
     what: string;
     why?: string;
-    /** What can be done with it. */ can: ("start" | "stop" | "drop")[];
+    /** What can be done with it. */
+    can: ("start" | "stop" | "drop")[];
     chat?: { id: string; title: string; agent: boolean };
     message?: string;
-    /** Of a file in the Library. */ item?: string;
+    /** Of a file in the Library. */
+    item?: string;
     path?: string;
     workspace?: string;
     done?: number;
@@ -28,8 +30,10 @@ interface Task {
 
 interface All {
     items: Task[];
-    /** Files of the Library that are not listed. */ more: number;
-    /** Summaries of the Library are turned off. */ off: boolean;
+    /** Files of the Library that are not listed. */
+    more: number;
+    /** Summaries of the Library are turned off. */
+    off: boolean;
 }
 
 const ICONS: Record<Task["kind"], IconName> = {

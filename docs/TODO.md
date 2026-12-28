@@ -760,11 +760,15 @@ So that people can read and maintain it, not only an LLM. After the features abo
 - [ ] For each: is it used, is its name and its text clear, is the default right, does it stand where one looks for it, are two of them the same? Taking one out or renaming it is put to the user first, and what is saved must keep working.
 **The code**
 - [ ] A look at all of it first, with a list of what is found, by weight. The user sees that before anything large is changed.
-- [ ] Tools that check it by themselves, of which there are none today: a formatter and a linter for Python and for TypeScript, and types for Python. In one step of their own, so that the change of layout does not hide other changes.
-- [ ] Shorter lines. Hundreds are longer than 160 characters, most in `plugins/forge/plugin.py`, `plugins/forge/ui.js` and `App.tsx`: several statements in one line, long conditions, whole components in one expression.
-- [ ] Large files by topic: `server/app.py` (2,400 lines, all routes), `App.tsx` (1,200, nearly all state of the page), `styles.css` (2,600), `plugins/forge/ui.js` (1,100), `server/agent.py` (1,000).
+- [x] Formatters, linters and a finder for duplicates run with one command (28 Dec 2026, see "Code style" in WORKING.md).
+- [ ] **What is there twice**: about 33 places, 0.36 % (`run.py --copies`). The largest: `ModelPicker.tsx` and `NamePicker.tsx`, `forge/ui.js` 1918 and 2383, `forge/plugin.py` 2386 and 2793, `Sharing.tsx` 673 and 700, `Notes.tsx`. Bring them together where they mean the same thing.
+- [ ] `react/exhaustive-deps` is off: 65 effects of the page leave something out of their list. Some mean it, some could show old values. Look at each, then turn it on.
+- [ ] Types for Python (a type checker), and `any` in the four files that deal with OpenUI and plugins.
+- [ ] Long conditions, nested `? :` and whole components in one expression are laid out over many lines now, but still have to be taken apart by hand.
+- [ ] `styles.css` and `ui.css` are not formatted yet: one rule is one line there. One rule over several lines would make about 9,000 lines of it.
+- [ ] Large files by topic: `App.tsx` (4,400 lines, nearly all state of the page), `plugins/forge/plugin.py` (4,900), `plugins/forge/ui.js` (4,000), `server/app.py` (3,100, all routes), `styles.css` (2,600), `server/agent.py` (1,300).
 - [ ] Names that say what a thing is. No single letters beyond a line or two, and the same word for the same thing in server, page and docs.
-- [ ] What is there twice, what nothing uses, errors that are swallowed, packages that are old or have known holes.
+- [ ] What is there twice, what nothing uses, packages that are old or have known holes.
 - [ ] A short way in for developers: how it is built, where things are, how to run and test it. `docs/WORKING.md` is written for whoever builds with an LLM.
 **How**
 - [ ] In small steps that change nothing one can see, each with the whole suite, never mixed with a feature. Released migrations stay as they are. The worktree `tui` is merged or told first, or it has to take in every moved file.

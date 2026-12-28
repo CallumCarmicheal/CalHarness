@@ -18,7 +18,8 @@ export function SectionNav({
     brief = false
 }: {
     motion: boolean;
-    /** Only the parts, where the sections have a list of their own. */ brief?: boolean;
+    /** Only the parts, where the sections have a list of their own. */
+    brief?: boolean;
 }) {
     const nav = useRef<HTMLElement>(null);
     const [stops, setStops] = useState<Stop[]>([]);

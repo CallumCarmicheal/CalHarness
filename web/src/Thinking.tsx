@@ -39,7 +39,8 @@ export function Thinking({
     summary?: string;
     live: boolean;
     look: Appearance["thinking"];
-    /** Missing in a copy, and while the reply is written. */ onSummarise?: () => Promise<boolean>;
+    /** Missing in a copy, and while the reply is written. */
+    onSummarise?: () => Promise<boolean>;
 }) {
     const [chosen, setChosen] = useState<boolean | null>(useContext(OpenContext) || null);
     const open = chosen ?? look === "open";
@@ -147,7 +148,8 @@ export function Thinking({
                     className="fold-body"
                     title={peek ? "Click to read all of it" : undefined}
                     onClick={peek ? () => setChosen(true) : undefined}
-                    /* Marking text or a focused link could still move it. */ onScroll={
+                    /* Marking text or a focused link could still move it. */
+                    onScroll={
                         peek
                             ? (e) => {
                                   e.currentTarget.scrollTop = e.currentTarget.scrollHeight;

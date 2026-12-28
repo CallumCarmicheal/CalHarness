@@ -17,7 +17,8 @@ interface Item {
     kind: "thought" | "tool";
     name: string;
     text: string;
-    /** In one line, while it is folded. */ short: string;
+    /** In one line, while it is folded. */
+    short: string;
 }
 
 interface Row {

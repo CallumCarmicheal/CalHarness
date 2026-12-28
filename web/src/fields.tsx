@@ -58,8 +58,10 @@ export function Area({ value, onSave, ...rest }: Text & Omit<ComponentPropsWitho
 export interface NumberRange {
     min: number;
     max: number;
-    /** For the arrow keys and the bar. */ step?: number;
-    /** No decimals. */ whole?: boolean;
+    /** For the arrow keys and the bar. */
+    step?: number;
+    /** No decimals. */
+    whole?: boolean;
 }
 
 /** The nearest number that is allowed. */
@@ -70,11 +72,10 @@ export function within(value: number, { min, max, whole }: NumberRange): number 
 type NumberBoxProps = NumberRange & {
     value: number | undefined;
     onSave: (value: number | undefined) => void;
-    /** An empty box means no value. Otherwise it goes back to the last one. */ optional?: boolean;
-    /** This box is one half of a size, and "960x1680" was pasted into it. */ onSize?: (
-        width: number,
-        height: number
-    ) => void;
+    /** An empty box means no value. Otherwise it goes back to the last one. */
+    optional?: boolean;
+    /** This box is one half of a size, and "960x1680" was pasted into it. */
+    onSize?: (width: number, height: number) => void;
 } & Omit<ComponentPropsWithoutRef<"input">, "value" | "min" | "max" | "step" | "type">;
 
 /** Takes only numbers. One outside the range becomes the nearest that is allowed. Saves when the reader is done. */
@@ -173,9 +174,11 @@ export function Dial({
 }: NumberRange & {
     label: string;
     hint?: string;
-    /** Show the bar. */ bar?: boolean;
+    /** Show the bar. */
+    bar?: boolean;
     value: number | undefined;
-    /** Where the bar stands while there is no value. */ rest?: number;
+    /** Where the bar stands while there is no value. */
+    rest?: number;
     placeholder?: string;
     optional?: boolean;
     onSave: (value: number | undefined) => void;

@@ -47,7 +47,8 @@ const isMain = (r: RequestRow) => r.what !== null && !["Title", "Suggestions", "
 type Live = Omit<MonitorState, "energy"> & {
     points: MonitorPoint[];
     rows: RequestRow[];
-    /** Null when the server is from before it was measured. */ energy: Energy | null;
+    /** Null when the server is from before it was measured. */
+    energy: Energy | null;
 };
 
 /** What the user pays for electricity. */
@@ -90,7 +91,8 @@ interface Series {
     points: MonitorPoint[];
     of: (p: MonitorPoint) => number | null;
     show: (value: number) => string;
-    /** Without it the scale fits the highest value. */ max?: number;
+    /** Without it the scale fits the highest value. */
+    max?: number;
 }
 
 /** The last minutes as a line. Pointing at it tells the value of that moment. */
@@ -162,7 +164,8 @@ type Tile = Series & {
     big?: (v: number) => string;
     unit: string;
     sub?: ReactNode;
-    /** Said when there is no number. */ none?: string;
+    /** Said when there is no number. */
+    none?: string;
 };
 
 function TileCard({ tall, ...t }: Tile & { tall: boolean }) {
@@ -562,7 +565,8 @@ interface Held {
     name: string;
     bytes: number;
     tone: string;
-    /** The rows of the table it stands for. */ of: string[];
+    /** The rows of the table it stands for. */
+    of: string[];
     note?: string;
 }
 
@@ -1095,7 +1099,8 @@ export function MonitorPage({
 }: {
     onPrice: () => void;
     settings: Settings | null;
-    /** Shows the hidden chat list. */ onChats?: () => void;
+    /** Shows the hidden chat list. */
+    onChats?: () => void;
 }) {
     const { live, online } = useMonitor();
 

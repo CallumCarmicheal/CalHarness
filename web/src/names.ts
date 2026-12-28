@@ -1,10 +1,12 @@
 // Names a program gives, such as the files of models: how they are shown, found and compared.
 
 export interface NameParts {
-    /** Without its folder, ending and hash. */ name: string;
+    /** Without its folder, ending and hash. */
+    name: string;
     folder: string;
     hash: string;
-    /** The kind of file, such as fp16. */ kinds: string[];
+    /** The kind of file, such as fp16. */
+    kinds: string[];
 }
 
 const KIND = /(?<![a-z0-9])(fp32|fp16|bf16|fp8|fp4|int8|int4|nf4|q\d(?:_[a-z0-9]+)*|gguf)(?![a-z0-9])/gi;

@@ -4,7 +4,8 @@ import { useCallback, useSyncExternalStore } from "react";
 export type What = "blocks" | "pictures";
 
 interface Order {
-    /** Null: each as it was left. */ folded: boolean | null;
+    /** Null: each as it was left. */
+    folded: boolean | null;
     n: number;
 }
 

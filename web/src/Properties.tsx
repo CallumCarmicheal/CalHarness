@@ -22,9 +22,11 @@ export function PropertiesDialog({
     onClose
 }: {
     workspace: Workspace;
-    /** Of the mount or the folder. */ id: string;
+    /** Of the mount or the folder. */
+    id: string;
     chats: Chat[];
-    /** The system prompt of all chats. */ general: string;
+    /** The system prompt of all chats. */
+    general: string;
     onWorkspaces: (all: Workspace[]) => void;
     onExplore: (mount: string) => void;
     onRemove: () => void;

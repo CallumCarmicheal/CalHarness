@@ -6,7 +6,8 @@ interface Stop {
     id: string;
     mine: boolean;
     text: string;
-    /** The model has notes on this one and all before it. */ notes: boolean;
+    /** The model has notes on this one and all before it. */
+    notes: boolean;
     pinned: boolean;
 }
 
@@ -95,7 +96,8 @@ export function JumpMarks({
     scroller,
     onJump
 }: {
-    /** Marks at once. Never more than fit. */ limit: number;
+    /** Marks at once. Never more than fit. */
+    limit: number;
     path: Message[];
     scroller: RefObject<HTMLDivElement | null>;
     onJump: (id: string) => void;

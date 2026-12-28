@@ -9,8 +9,10 @@ import { Dialog, Picture } from "./ui";
 
 /** Where a file is used, as far as this user may know. */
 export interface Uses {
-    /** By item, the chats that can be opened. */ uses: Record<string, string[]>;
-    /** By item, how many more there are that cannot be opened now. */ hidden: Record<string, number>;
+    /** By item, the chats that can be opened. */
+    uses: Record<string, string[]>;
+    /** By item, how many more there are that cannot be opened now. */
+    hidden: Record<string, number>;
     chats: Record<string, string>;
 }
 

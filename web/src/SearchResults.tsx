@@ -14,7 +14,8 @@ export function SearchResults({
     onOpen
 }: {
     query: string;
-    /** Only its chats. */ workspace: string;
+    /** Only its chats. */
+    workspace: string;
     onOpen: (chatId: string, messageId?: string) => void;
 }) {
     const [hits, setHits] = useState<SearchHit[] | null>(null);

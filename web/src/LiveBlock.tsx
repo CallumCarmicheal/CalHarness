@@ -83,9 +83,11 @@ export function LiveView({
     code: string;
     done: boolean;
     label: string;
-    /** It is as high as the place it is in, and scrolls in itself. */ fill?: boolean;
+    /** It is as high as the place it is in, and scrolls in itself. */
+    fill?: boolean;
     onSend: (text: string) => void;
-    /** Puts it in the message box. */ onCompose: (text: string) => void;
+    /** Puts it in the message box. */
+    onCompose: (text: string) => void;
     onLink: (url: string) => void;
     onError?: (text: string) => void;
 }) {
@@ -262,7 +264,8 @@ export function LiveBlock({
     writing: boolean;
     actions: MessageActions;
     message: Message;
-    /** Its place in the message, see SidePanel. */ id: string;
+    /** Its place in the message, see SidePanel. */
+    id: string;
     inPanel?: boolean;
 }) {
     const { block: frame, showCode, setShowCode } = useShowCode();

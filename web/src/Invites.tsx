@@ -8,7 +8,8 @@ import { Confirm, Dialog, Field, IconButton, Slant, Switch, type ConfirmRequest 
 
 export interface Invite {
     id: string;
-    /** Whose password it is for, or none for a new account. */ user: string | null;
+    /** Whose password it is for, or none for a new account. */
+    user: string | null;
     name: string;
     email: string;
     admin: boolean;
@@ -18,7 +19,8 @@ export interface Invite {
 }
 
 interface Look {
-    /** Only a new password. */ password: boolean;
+    /** Only a new password. */
+    password: boolean;
     name: string;
     email: string;
     by: string;
@@ -40,7 +42,8 @@ export function InvitePage({
     onAway
 }: {
     secret: string;
-    /** Who is signed in here now. */ user: Person | null;
+    /** Who is signed in here now. */
+    user: Person | null;
     onDone: () => void;
     onAway: () => void;
 }) {

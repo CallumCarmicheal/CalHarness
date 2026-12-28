@@ -63,7 +63,8 @@ export function WorkspaceHome({
     onNew: () => void;
     onSettings: (id: string) => void;
     onShare: (w: Workspace) => void;
-    /** Missing while the chat list is there. */ onChats?: () => void;
+    /** Missing while the chat list is there. */
+    onChats?: () => void;
 }) {
     const [hello] = useState(() => greeting());
     const [query, setQuery] = useState("");

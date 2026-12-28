@@ -14,6 +14,13 @@ Python (Starlette, uvicorn, httpx2, SQLite) in `server/`, React 19 with Vite and
 - Python for tests: `/n/ai/devel/CalHarness/.venv-dev/Scripts/python` (`-X utf8` for scripts from standard input). `python3` hangs, and `node` is not on the PATH. pnpm for the page.
 - Windows does not tell apart files that differ only in upper and lower case. Look whether a name is taken before a new file is made (`Follow.tsx` and a new `follow.ts` clashed).
 
+## Code style
+- `$P scripts/lint/run.py` lays out all TypeScript, JavaScript and Python and puts right what it can. Run it **before each commit**. `--check` changes nothing, and `tests/test_code_style.py` runs that. `--copies` lists code that is there twice.
+- The style of TypeScript is the user's (28 Dec 2026): 4 spaces, 120 characters, double quotes, no trailing commas, braces around every body, blank lines after declarations and around blocks, `interface` for objects, `public`/`private` written out, camelCase, PascalCase for types and components, UPPER_SNAKE_CASE for global constants.
+- What no program checks: a blank line between distinct steps, UPPER_SNAKE_CASE for constants, and comments that say why, not what. Write for a developer who sees the file for the first time: one step a line, no conditions or functions packed into one expression.
+- Oxlint and not ESLint, because `typescript-eslint` does not work with TypeScript 7 (28 Dec 2026). Its rules of our own are in `scripts/lint/house.mjs`.
+- `git config blame.ignoreRevsFile .git-blame-ignore-revs` lets `git blame` look past the commit that laid out everything.
+
 ## Build and test
 - Page: `( cd web; pnpm exec tsc --noEmit && pnpm build )`, and `pnpm exec vitest run`.
 - One file: `$P -m pytest -q -p no:cacheprovider tests/test_x.py`. Browser tests take longest, so pick with `-k` and run independent parts at once.

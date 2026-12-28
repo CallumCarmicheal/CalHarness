@@ -10,11 +10,8 @@ export interface BlockPlace {
     live: boolean;
     plugins: Plugin[];
     run?: (plugin: string, action: string, label: string, text: string) => Promise<boolean>;
-    /** Draws a block the way a plugin wants it, or `plain` if it cannot. */ view?: (
-        label: string,
-        code: string,
-        plain: ReactNode
-    ) => ReactNode;
+    /** Draws a block the way a plugin wants it, or `plain` if it cannot. */
+    view?: (label: string, code: string, plain: ReactNode) => ReactNode;
 }
 
 export const PlaceContext = createContext<BlockPlace>({ live: false, plugins: [] });

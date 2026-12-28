@@ -8,11 +8,13 @@ import { Dialog, IconButton } from "./ui";
 interface Folder {
     name: string;
     path: string;
-    /** One of the usual folders of the user. */ home?: boolean;
+    /** One of the usual folders of the user. */
+    home?: boolean;
 }
 
 interface Listing {
-    /** Empty at the start, where the drives are. */ path: string;
+    /** Empty at the start, where the drives are. */
+    path: string;
     above: Folder[];
     folders: Folder[];
     more: boolean;

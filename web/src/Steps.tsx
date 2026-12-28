@@ -73,7 +73,8 @@ export function Steps({
     parts: (TextPart | ToolPart)[];
     live: boolean;
     children: ReactNode;
-    /** Missing in a copy. */ onSummarise?: () => Promise<boolean>;
+    /** Missing in a copy. */
+    onSummarise?: () => Promise<boolean>;
 }) {
     const [open, setOpen] = useState(useContext(OpenContext));
     const [asked, setAsked] = useState(false);

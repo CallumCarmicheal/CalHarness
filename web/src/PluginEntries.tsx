@@ -28,7 +28,8 @@ function Names({
     names: string[];
     from?: string;
     hint?: string;
-    /** What counts without any. */ empty?: string;
+    /** What counts without any. */
+    empty?: string;
     onSave: (value: string[]) => void;
 }) {
     return (
@@ -152,7 +153,8 @@ function Fields({
     entry: Entry;
     general: Record<string, unknown>;
     choices: Choices;
-    /** Stands before all others. */ first: ReactNode;
+    /** Stands before all others. */
+    first: ReactNode;
     onChange: (key: string, value: unknown) => void;
 }) {
     const shown = (f: PluginSetting) =>
@@ -343,9 +345,11 @@ export function EntryList({
     plugin: string;
     setting: PluginSetting;
     value: Entry[];
-    /** The other settings, which count where an entry has nothing. */ general: Record<string, unknown>;
+    /** The other settings, which count where an entry has nothing. */
+    general: Record<string, unknown>;
     choices: Choices;
-    /** What some entries are, by their id. Without this the first one is the default. */ marks?: {
+    /** What some entries are, by their id. Without this the first one is the default. */
+    marks?: {
         id: string;
         text: string;
     }[];

@@ -17,10 +17,14 @@ export type MenuItem =
           icon?: IconName;
           danger?: boolean;
           disabled?: boolean;
-          /** One of several choices. */ checked?: boolean;
-          /** In place of the icon. */ mark?: ReactNode;
-          /** A second line. */ detail?: string;
-          /** At the right. */ end?: ReactNode;
+          /** One of several choices. */
+          checked?: boolean;
+          /** In place of the icon. */
+          mark?: ReactNode;
+          /** A second line. */
+          detail?: string;
+          /** At the right. */
+          end?: ReactNode;
           onSelect: () => void;
       }
     | { heading: string }
@@ -43,7 +47,8 @@ export function ContextMenus({ children }: { children: ReactNode }) {
         items: MenuItem[];
         button?: Element;
         label?: string;
-        /** By a finger, which hides what is below it. */ held?: boolean;
+        /** By a finger, which hides what is below it. */
+        held?: boolean;
     } | null>(null);
 
     const ref = useRef<HTMLDivElement>(null);

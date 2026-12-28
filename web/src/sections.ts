@@ -4,12 +4,18 @@ export interface SectionInfo {
     title: string;
     about: string;
     icon: IconName;
-    /** Other names for the whole group; a search for them shows all of it. */ words?: string;
-    /** Sub-headings, in order. */ parts?: string[];
-    /** Has something a chat can set for itself. */ chat?: boolean;
-    /** Only about chats, so nothing of it is in General. */ chats?: boolean;
-    /** Has no defaults for chats: what it says in general is what they start from. */ plain?: boolean;
-    /** Also for someone who does not run the app. */ all?: boolean;
+    /** Other names for the whole group; a search for them shows all of it. */
+    words?: string;
+    /** Sub-headings, in order. */
+    parts?: string[];
+    /** Has something a chat can set for itself. */
+    chat?: boolean;
+    /** Only about chats, so nothing of it is in General. */
+    chats?: boolean;
+    /** Has no defaults for chats: what it says in general is what they start from. */
+    plain?: boolean;
+    /** Also for someone who does not run the app. */
+    all?: boolean;
 }
 
 /** All groups of settings, in the order they are on the page. A group finds its icon and its second line here. */

@@ -11,7 +11,8 @@ export interface LinkNews {
     kind: "chat" | "file";
     target: string;
     name: string;
-    /** Visits since the owner last looked. */ count: number;
+    /** Visits since the owner last looked. */
+    count: number;
     newest: number;
     at: number;
     user: string | null;

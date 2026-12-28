@@ -9,12 +9,14 @@ import type { Message } from "./types";
 export interface Named {
     id: string;
     path: string;
-    /** As it stands in a text. */ name: string;
+    /** As it stands in a text. */
+    name: string;
     kind: "text" | "image" | "folder";
     url: string | null;
     size: number;
     updated_at: number;
-    /** A Knowledge Base, or in one. */ base: boolean;
+    /** A Knowledge Base, or in one. */
+    base: boolean;
 }
 
 const ID = /(?<![\w/#&])#(lib|kb):([^\W_][\w-]*)/g;

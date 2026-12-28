@@ -24,17 +24,16 @@ export type Copy = {
     title: string;
     at: number;
     look: unknown;
-    /** Where the pictures are: a path or address as the chat names it, and where to get it. */ given: Record<
-        string,
-        string
-    >;
+    /** Where the pictures are: a path or address as the chat names it, and where to get it. */
+    given: Record<string, string>;
 } & (
     | {
           kind: "chat";
           messages: Message[];
           leaf: string | null;
           options: Shown;
-          /** Missing in a link from before they could be shown. */ agents?: SharedAgent[];
+          /** Missing in a link from before they could be shown. */
+          agents?: SharedAgent[];
       }
     | { kind: "file"; text: string | null; image: string | null }
 );
@@ -49,12 +48,14 @@ interface SharedAgent {
 
 /** What of a chat others see. */
 export interface Shown {
-    /** Thinking and tool calls between two texts in one batch. Missing in older links, which look as the owner has it. */ work?:
-        "batched" | "each";
-    /** A batch is nothing but its summary. */ line?: boolean;
+    /** Thinking and tool calls between two texts in one batch. Missing in older links, which look as the owner has it. */
+    work?: "batched" | "each";
+    /** A batch is nothing but its summary. */
+    line?: boolean;
     thinking: "full" | "summary" | "none";
     tools: "full" | "summaries" | "none";
-    /** What the model kept of older messages when the chat was compacted. */ notes?: boolean;
+    /** What the model kept of older messages when the chat was compacted. */
+    notes?: boolean;
     versions: boolean;
     raw: boolean;
     agents?: boolean;
@@ -89,8 +90,10 @@ export function SharedPage({
     print = false
 }: {
     copy: Copy;
-    /** Of a file. */ download?: string;
-    /** All of it unfolded, on white. */ print?: boolean;
+    /** Of a file. */
+    download?: string;
+    /** All of it unfolded, on white. */
+    print?: boolean;
 }) {
     const [look, setLook] = useState<Appearance>(() => {
         const l = readAppearance(copy.look);
@@ -301,7 +304,8 @@ function SharedChat({
     copy: Copy & { kind: "chat" };
     look: Appearance;
     onNotice: (text: string) => void;
-    /** No more than so many messages. */ newest?: number;
+    /** No more than so many messages. */
+    newest?: number;
 }) {
     const messages = useMemo(() => withPictures(copy.messages), [copy]);
     const [leaf, setLeaf] = useState(copy.leaf);
@@ -400,7 +404,8 @@ interface Answer {
     copy?: Copy;
     sealed?: Sealed;
     wants?: "password" | "login";
-    /** For an encrypted one: what the browser needs to make the key from the password. */ lock?: {
+    /** For an encrypted one: what the browser needs to make the key from the password. */
+    lock?: {
         salt: string;
         cost: number;
     };
@@ -523,7 +528,8 @@ function LinkPassword({
     onOpen
 }: {
     token: string;
-    /** Came with the address, so it is tried at once. */ given: string;
+    /** Came with the address, so it is tried at once. */
+    given: string;
     lock?: Answer["lock"];
     onOpen: () => void;
 }): ReactNode {

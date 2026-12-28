@@ -5,7 +5,8 @@ import { ago } from "./unread";
 /** When the open chat was last in view, before the reader came back to it, and how to take the line away. */
 export const SeenContext = createContext<{
     at?: number;
-    /** It is on its way out. */ leaving?: boolean;
+    /** It is on its way out. */
+    leaving?: boolean;
     onDismiss?: () => void;
 }>({});
 

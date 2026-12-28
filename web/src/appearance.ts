@@ -84,15 +84,21 @@ export const SEND_KEYS = { enter: "Enter", ctrl: "Ctrl+Enter" };
 export interface Appearance {
     mode: keyof typeof MODES;
     theme: AnyTheme;
-    /** Used when it is dark. Empty: the same one. */ darkTheme: AnyTheme | "";
+    /** Used when it is dark. Empty: the same one. */
+    darkTheme: AnyTheme | "";
     own: Own;
-    /** Colours the user keeps to choose from. */ colours: string[];
+    /** Colours the user keeps to choose from. */
+    colours: string[];
     backdrop: keyof typeof BACKDROPS;
-    /** Light behind the chat that goes after the mouse. */ follow: boolean;
-    /** The accent goes round the wheel in these colours. Empty: it stays. */ rainbow: keyof typeof RAINBOWS | "";
-    /** 0 to 100, see roundOf. */ rainbowSpeed: number;
+    /** Light behind the chat that goes after the mouse. */
+    follow: boolean;
+    /** The accent goes round the wheel in these colours. Empty: it stays. */
+    rainbow: keyof typeof RAINBOWS | "";
+    /** 0 to 100, see roundOf. */
+    rainbowSpeed: number;
     codeTheme: ThemeId | "";
-    /** Empty uses the theme's own. */ accent: string;
+    /** Empty uses the theme's own. */
+    accent: string;
     contrast: keyof typeof CONTRASTS;
     font: keyof typeof FONTS;
     fontName: string;
@@ -104,7 +110,8 @@ export interface Appearance {
     messages: keyof typeof MESSAGES;
     plainSide: keyof typeof PLAIN_SIDES;
     plainLook: keyof typeof PLAIN_LOOKS;
-    /** Room above and below, in px. */ plainSpace: number;
+    /** Room above and below, in px. */
+    plainSpace: number;
     plainName: boolean;
     thinking: keyof typeof THINKING;
     steps: keyof typeof STEPS_SHOWN;
@@ -116,9 +123,11 @@ export interface Appearance {
     composerWidth: string;
     sidebar: number;
     sendKey: keyof typeof SEND_KEYS;
-    /** Longer pasted text becomes a file. 0 turns that off. */ pasteLimit: number;
+    /** Longer pasted text becomes a file. 0 turns that off. */
+    pasteLimit: number;
     motion: boolean;
-    /** Marks beside the chat to jump between messages. */ jumpMarks: boolean;
+    /** Marks beside the chat to jump between messages. */
+    jumpMarks: boolean;
     jumpLimit: keyof typeof JUMP_LIMITS;
     jumpCount: number;
     css: string;

@@ -17,7 +17,8 @@ export function Unfinished({
     onOpen,
     onNotice
 }: {
-    /** Another one when a workspace was opened or locked. */ stamp: string;
+    /** Another one when a workspace was opened or locked. */
+    stamp: string;
     byItself: boolean;
     onOpen: (chat: string) => void;
     onNotice: (text: string) => void;

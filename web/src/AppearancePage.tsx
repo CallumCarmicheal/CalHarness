@@ -93,7 +93,8 @@ export function Themes({
     label: string;
     value: AnyTheme;
     look: Appearance;
-    /** Shown in that light, whatever the page is in. */ only?: "light" | "dark";
+    /** Shown in that light, whatever the page is in. */
+    only?: "light" | "dark";
     onPick: (id: AnyTheme) => void;
 }) {
     const [whole, setWhole] = useState(false);

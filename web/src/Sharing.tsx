@@ -15,22 +15,31 @@ export interface Link {
     target: string;
     name: string;
     access: "open" | "login";
-    /** It has a password. */ locked: boolean;
-    /** Its copy is encrypted with that. */ sealed?: boolean;
+    /** It has a password. */
+    locked: boolean;
+    /** Its copy is encrypted with that. */
+    sealed?: boolean;
     options: Shown;
     messages: number;
-    /** Its address at the user's own reverse proxy, while it is open there. */ at_proxy?: string | null;
-    /** How often others opened it, and when last. */ opened: number;
+    /** Its address at the user's own reverse proxy, while it is open there. */
+    at_proxy?: string | null;
+    /** How often others opened it, and when last. */
+    opened: number;
     opened_at: number | null;
-    /** Its owner wants to know. */ tell: boolean;
-    /** Of the locked pictures of an encrypted one, in bytes. */ size?: number;
-    /** Sub-agents that are in it. */ agents: number;
+    /** Its owner wants to know. */
+    tell: boolean;
+    /** Of the locked pictures of an encrypted one, in bytes. */
+    size?: number;
+    /** Sub-agents that are in it. */
+    agents: number;
     created_at: number;
     updated_at: number;
     expires_at: number | null;
     over: boolean;
-    /** Its address for the whole internet, while there is one. */ public: string | null;
-    /** Why that does not open on this computer. */ trouble?: string;
+    /** Its address for the whole internet, while there is one. */
+    public: string | null;
+    /** Why that does not open on this computer. */
+    trouble?: string;
 }
 
 type Kind = "workspace" | "folder" | "chat" | "file";
@@ -78,8 +87,10 @@ const ENDS = [
 ];
 
 interface End {
-    /** Days from now, "at" for the time in `at`, empty for never. */ after: string;
-    /** As the field for a date and time has it, in the time of this place. */ at: string;
+    /** Days from now, "at" for the time in `at`, empty for never. */
+    after: string;
+    /** As the field for a date and time has it, in the time of this place. */
+    at: string;
 }
 
 const field = (at: number) => {
@@ -387,7 +398,8 @@ export function ShareDialog({
     kind: Kind;
     id: string;
     name: string;
-    /** The link whose visits are open at once. */ visits?: string;
+    /** The link whose visits are open at once. */
+    visits?: string;
     onClose: () => void;
 }) {
     const tabs = [
@@ -430,12 +442,15 @@ function LinkRow({
     named = false,
     visits = false
 }: {
-    /** What public links start with, if there is a proxy. */ proxy?: string | null;
-    /** Its visits are open at once. */ visits?: boolean;
+    /** What public links start with, if there is a proxy. */
+    proxy?: string | null;
+    /** Its visits are open at once. */
+    visits?: boolean;
     link: Link;
     onChange: (links: Link[]) => void;
     onError: (text: string) => void;
-    /** Says what it is to. */ named?: boolean;
+    /** Says what it is to. */
+    named?: boolean;
 }) {
     const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
     const [busy, setBusy] = useState(false);

@@ -96,12 +96,14 @@ export function FromChat({ from }: { from: NonNullable<ContextPart["from"]> }) {
 export interface ChatRow {
     chat: Chat;
     inner: boolean;
-    /** Of a chat with agents: how many, and whether they are unfolded or at work. */ agents?: {
+    /** Of a chat with agents: how many, and whether they are unfolded or at work. */
+    agents?: {
         count: number;
         open: boolean;
         busy: boolean;
     };
-    /** Below the last agent shown: how many there are in all. */ all?: number;
+    /** Below the last agent shown: how many there are in all. */
+    all?: number;
 }
 
 /** Agents shown below their chat. The others are one press away. */

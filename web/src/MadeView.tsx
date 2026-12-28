@@ -27,12 +27,16 @@ export function MadeView({
     onEdit,
     onUse
 }: {
-    /** Shows them over the whole page. */ onAll: () => void;
-    /** Opens a picture to change it, in its own chat. */ onEdit?: (chat: string, url: string, message: string) => void;
-    /** Into the message box of the chat at hand. */ onUse?: (use: Use) => void;
+    /** Shows them over the whole page. */
+    onAll: () => void;
+    /** Opens a picture to change it, in its own chat. */
+    onEdit?: (chat: string, url: string, message: string) => void;
+    /** Into the message box of the chat at hand. */
+    onUse?: (use: Use) => void;
     chat: string | null;
     workspace: string | null;
-    /** Its results say when to look again. */ path: Message[];
+    /** Its results say when to look again. */
+    path: Message[];
     onGoTo: (chat: string, message: string) => void;
 }) {
     const [wanted, setWanted] = useState<"chat" | "all">(() =>

@@ -94,9 +94,11 @@ interface Series {
 }
 
 export interface ChartData {
-    /** The names along the axis, or of the slices. */ labels: string[];
+    /** The names along the axis, or of the slices. */
+    labels: string[];
     series: Series[];
-    /** One value per label, each with its own colour. */ slices: boolean;
+    /** One value per label, each with its own colour. */
+    slices: boolean;
 }
 
 const list = (value: unknown): any[] => (Array.isArray(value) ? value : value == null ? [] : [value]);

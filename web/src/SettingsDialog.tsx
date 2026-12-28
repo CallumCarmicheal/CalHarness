@@ -158,14 +158,17 @@ export function SettingsDialog({
     start: string | null;
     scope?: Place["scope"];
     docked?: boolean;
-    /** Hears the place whenever it changes. */ onMove?: (place: Place) => void;
-    /** Puts the window in the sidebar. */ onDock?: () => void;
+    /** Hears the place whenever it changes. */
+    onMove?: (place: Place) => void;
+    /** Puts the window in the sidebar. */
+    onDock?: () => void;
     onClose: () => void;
     /** The open chat, and how to change it. */
     chat: Chat | null;
     home: Level["home"];
     usualModel: Level["usualModel"];
-    /** The general plugins as they are for this chat's workspace. */ usual: PluginList | null;
+    /** The general plugins as they are for this chat's workspace. */
+    usual: PluginList | null;
     onSaveChat: (changes: Partial<Chat>) => Promise<void>;
     chatPlugins: PluginList | null;
     onChatPlugins: (list: PluginList) => void;

@@ -59,9 +59,12 @@ export function Palette({
     start: string;
     commands: Command[];
     chats: Chat[];
-    /** Text that was marked on the page, for commands that need one. */ selected: string;
-    /** The settings, drawn once out of sight to read their names. */ settings: ReactNode;
-    /** The open chat, for the tools it uses. */ chat: Chat | null;
+    /** Text that was marked on the page, for commands that need one. */
+    selected: string;
+    /** The settings, drawn once out of sight to read their names. */
+    settings: ReactNode;
+    /** The open chat, for the tools it uses. */
+    chat: Chat | null;
     onChat: (changes: Partial<Chat>) => void;
     onSetting: (section: string, label: string) => void;
     onOpenChat: (chat: string, message?: string) => void;

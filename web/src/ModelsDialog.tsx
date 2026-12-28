@@ -136,7 +136,8 @@ export function ModelsDialog({
 }: {
     models: Model[];
     settings: Settings;
-    /** What is being loaded, as the server knows it. */ loading: { key: string; name: string; since: number } | null;
+    /** What is being loaded, as the server knows it. */
+    loading: { key: string; name: string; since: number } | null;
     onChanged: () => void;
     onClose: () => void;
 }) {

@@ -35,8 +35,10 @@ export function GalleryPage({
     onLibrary
 }: {
     chat: { id: string; title: string } | null;
-    /** `own`: whether its Library is that of the user. */ workspace: { id: string; name: string; own: boolean } | null;
-    /** Changes when there may be new ones. */ stamp: string;
+    /** `own`: whether its Library is that of the user. */
+    workspace: { id: string; name: string; own: boolean } | null;
+    /** Changes when there may be new ones. */
+    stamp: string;
     onChats?: () => void;
     onClose: () => void;
     onChat: (id: string, message?: string) => void;

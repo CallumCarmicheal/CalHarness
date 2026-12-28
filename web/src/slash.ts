@@ -7,7 +7,8 @@ export type Slash =
           items: Command[];
           query: string;
           after?: string;
-          /** There is one in the command palette that fits. */ elsewhere?: boolean;
+          /** There is one in the command palette that fits. */
+          elsewhere?: boolean;
       }
       /** A command that wants something after it. `items` when that comes from a list. */
     | { state: "rest"; command: Command; rest: string; items: Command[] | null }

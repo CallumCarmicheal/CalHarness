@@ -178,24 +178,32 @@ export function Composer({
     onPalette,
     onLook
 }: {
-    /** The workspace, if it has a password. */ guard: string | null;
-    /** The chat is kept nowhere. */ passing: boolean;
-    /** What can be attached or named here. */ made: Made[];
+    /** The workspace, if it has a password. */
+    guard: string | null;
+    /** The chat is kept nowhere. */
+    passing: boolean;
+    /** What can be attached or named here. */
+    made: Made[];
     chatId: string | null;
     running: boolean;
     blind: boolean;
     size: ChatSize | null;
-    /** Opens the command palette with this typed. */ onPalette: (start: string) => void;
+    /** Opens the command palette with this typed. */
+    onPalette: (start: string) => void;
     sendKey: "enter" | "ctrl";
-    /** Longer pasted text becomes a file. */ pasteLimit: number;
+    /** Longer pasted text becomes a file. */
+    pasteLimit: number;
     onSend: (text: string, files: (Attachment | MadePart | MarkPart)[]) => Promise<boolean>;
     onStop: () => void;
     onError: (text: string) => void;
     onDetails: () => void;
     onCompact?: () => void;
-    /** A chat was dropped or pasted, to open it. */ onChatText: (chat: string | File) => void;
-    /** For a slash at the start. */ commands: () => Command[];
-    /** The menu for how this box looks. */ onLook: MenuItem[];
+    /** A chat was dropped or pasted, to open it. */
+    onChatText: (chat: string | File) => void;
+    /** For a slash at the start. */
+    commands: () => Command[];
+    /** The menu for how this box looks. */
+    onLook: MenuItem[];
     children: ReactNode;
 }) {
     const openMenu = useContext(MenuContext);

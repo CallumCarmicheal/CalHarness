@@ -8,7 +8,8 @@ export type LookPlace = {
     name: string;
     own: boolean;
     onOwn: (own: boolean) => void;
-    /** This browser has a look of its own, which counts more. */ device: boolean;
+    /** This browser has a look of its own, which counts more. */
+    device: boolean;
     onDevice: (on: boolean) => void;
 } | null;
 

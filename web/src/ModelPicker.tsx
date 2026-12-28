@@ -26,13 +26,16 @@ export function ModelPicker({
 }: {
     value: string;
     models: Model[];
-    /** The name of "no fixed model", if that can be chosen. */ empty?: string;
+    /** The name of "no fixed model", if that can be chosen. */
+    empty?: string;
     placeholder?: string;
     label?: string;
     onChange: (id: string) => void;
     onOpen?: () => void;
-    /** Loading and unloading. */ onManage?: () => void;
-    /** Opens the list when it goes up. */ ask?: number;
+    /** Loading and unloading. */
+    onManage?: () => void;
+    /** Opens the list when it goes up. */
+    ask?: number;
 }) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");

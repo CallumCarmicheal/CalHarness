@@ -26,11 +26,16 @@ export function NamePicker({
     label: string;
     value: string;
     names: string[];
-    /** The list they come from. */ from?: string;
-    /** What counts without one. Without this, one must be chosen. */ empty?: string;
-    /** Stands on the button in place of the value. */ text?: string;
-    /** Those that are chosen already. */ without?: string[];
-    /** Only those offered. */ pick?: boolean;
+    /** The list they come from. */
+    from?: string;
+    /** What counts without one. Without this, one must be chosen. */
+    empty?: string;
+    /** Stands on the button in place of the value. */
+    text?: string;
+    /** Those that are chosen already. */
+    without?: string[];
+    /** Only those offered. */
+    pick?: boolean;
     onSave: (value: string) => void;
 }) {
     const { note, asking, look, used } = useContext(NamesContext);

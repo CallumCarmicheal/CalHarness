@@ -15,7 +15,8 @@ export default function PluginView({
     children
 }: {
     message: Message;
-    /** For a block that is no part of the text. */ id?: string;
+    /** For a block that is no part of the text. */
+    id?: string;
     label: string;
     code: string;
     actions: MessageActions;

@@ -135,11 +135,14 @@ export function AccessButton({
     onChange,
     onSettings
 }: {
-    /** Where the chat is, or where a new one goes. */ place: Place | null;
-    /** The mount the chat is in. */ home: string | null;
+    /** Where the chat is, or where a new one goes. */
+    place: Place | null;
+    /** The mount the chat is in. */
+    home: string | null;
     workspace: Workspace | undefined;
     chat: Chat | null;
-    /** For a chat that does not exist yet. */ chosen: Record<string, string>;
+    /** For a chat that does not exist yet. */
+    chosen: Record<string, string>;
     onChange: (mount: string, access: string) => void;
     onSettings: () => void;
 }) {

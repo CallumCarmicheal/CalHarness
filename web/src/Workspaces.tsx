@@ -110,12 +110,15 @@ export function WorkspaceDialog({
     onRemoved,
     onClose
 }: {
-    /** Where its chats and files can go when it is deleted. */ others: Workspace[];
-    /** Opens the settings of the look. */ onLook: () => void;
+    /** Where its chats and files can go when it is deleted. */
+    others: Workspace[];
+    /** Opens the settings of the look. */
+    onLook: () => void;
     models: Model[];
     plugins: PluginList | null;
     workspace: Workspace;
-    /** The system prompt of all chats. */ general: string;
+    /** The system prompt of all chats. */
+    general: string;
     onWorkspaces: (all: Workspace[]) => void;
     onConfirm: (request: ConfirmRequest) => void;
     onRemoved: (to: string) => void;
@@ -416,7 +419,8 @@ function DeleteWorkspace({
     onClose
 }: {
     workspace: Workspace;
-    /** Where things can move to. */ others: Workspace[];
+    /** Where things can move to. */
+    others: Workspace[];
     onDone: (all: Workspace[], to: string) => void;
     onClose: () => void;
 }) {
@@ -578,7 +582,8 @@ export interface Moved {
     workspace_id: string;
     mount_id: string | null;
     folder_id: string | null;
-    /** Set for a folder, which cannot go into itself or another workspace. */ folder?: string;
+    /** Set for a folder, which cannot go into itself or another workspace. */
+    folder?: string;
 }
 
 /** Every place it can go to. */

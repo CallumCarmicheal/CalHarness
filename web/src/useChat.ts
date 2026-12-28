@@ -17,7 +17,8 @@ export interface ChatState {
 interface Handlers {
     onNotice: (text: string) => void;
     onGone: () => void;
-    /** Its workspace wants its password. */ onLocked?: () => void;
+    /** Its workspace wants its password. */
+    onLocked?: () => void;
     onChange: () => void;
 }
 

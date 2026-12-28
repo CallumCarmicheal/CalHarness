@@ -79,15 +79,20 @@ export interface ConfirmRequest {
     text: string;
     action: string;
     safe?: boolean;
-    /** Another way to do it. */ other?: { label: string; run: () => void };
-    /** Enter does it, and Escape does not. For what was started with the keyboard. */ enter?: boolean;
-    /** Something more to do with it, off at first. */ check?: {
+    /** Another way to do it. */
+    other?: { label: string; run: () => void };
+    /** Enter does it, and Escape does not. For what was started with the keyboard. */
+    enter?: boolean;
+    /** Something more to do with it, off at first. */
+    check?: {
         label: string;
         hint?: string;
-        /** What to be warned of, and what the button says, once it is on. */ warning?: string;
+        /** What to be warned of, and what the button says, once it is on. */
+        warning?: string;
         action?: string;
         text?: string;
-        /** Asked once more before it is done. */ sure?: { title: string; text: string; action: string };
+        /** Asked once more before it is done. */
+        sure?: { title: string; text: string; action: string };
     };
     run: (checked: boolean) => void;
 }
@@ -268,10 +273,12 @@ export function Group({
     children
 }: {
     title: string;
-    /** Where titles may repeat. */ id?: string;
+    /** Where titles may repeat. */
+    id?: string;
     about?: string;
     icon?: IconName;
-    /** A button beside the title. */ action?: ReactNode;
+    /** A button beside the title. */
+    action?: ReactNode;
     children: ReactNode;
 }) {
     const info = about !== undefined && icon ? { about, icon } : sectionInfo(title);
@@ -299,8 +306,10 @@ export const Part = ({
 }: {
     of: string;
     name: string;
-    /** Only for one that can be closed. */ open?: boolean;
-    /** Beside it while it is closed. */ note?: string;
+    /** Only for one that can be closed. */
+    open?: boolean;
+    /** Beside it while it is closed. */
+    note?: string;
     onOpen?: (open: boolean) => void;
 }) => (
     <h4 className="part" data-part={`${of}/${name}`}>
@@ -416,7 +425,8 @@ export function Slant<T extends string>({
     label: string;
     options: Partial<Record<T, ReactNode>>;
     value: T;
-    /** Those that cannot be chosen now. */ off?: T[];
+    /** Those that cannot be chosen now. */
+    off?: T[];
     onChange: (value: T) => void;
 }) {
     const name = useId();

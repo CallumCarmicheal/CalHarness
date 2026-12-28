@@ -93,13 +93,17 @@ export function AgentsView({
     onStarted,
     onError
 }: {
-    /** Only the last ones, with a way to all of them. */ onAll?: () => void;
-    /** The chat they work for. */ chat: Chat;
+    /** Only the last ones, with a way to all of them. */
+    onAll?: () => void;
+    /** The chat they work for. */
+    chat: Chat;
     current: string | null;
-    /** Changes when it is worth looking again. */ stamp: string;
+    /** Changes when it is worth looking again. */
+    stamp: string;
     may: boolean;
     onOpen: (id: string) => void;
-    /** To the reply that started it. */ onStarted: (agent: string) => (() => void) | null;
+    /** To the reply that started it. */
+    onStarted: (agent: string) => (() => void) | null;
     onError: (text: string) => void;
 }) {
     const called = useNames();

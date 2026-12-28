@@ -49,7 +49,8 @@ export interface MessageActions {
     share: (messageId: string, extra: string, shared: boolean) => void;
     summarise: (messageId: string, /** Only this thought. */ part?: number) => Promise<boolean>;
     pin: (m: Message) => void;
-    /** Puts its text in the message box as a goal. */ asGoal: (m: Message) => void;
+    /** Puts its text in the message box as a goal. */
+    asGoal: (m: Message) => void;
     openPanel: (block: { message: string; id: string } | null) => void;
     /** Puts text in the message box, to finish by hand. */
     compose: (text: string) => void;
@@ -61,9 +62,11 @@ interface Props {
     message: Message;
     versions: string[];
     isLast: boolean;
-    /** Files this reply changed, that can be put back. */ changes?: FileChange[];
+    /** Files this reply changed, that can be put back. */
+    changes?: FileChange[];
     busy: boolean;
-    /** It was just jumped to. */ found: boolean;
+    /** It was just jumped to. */
+    found: boolean;
     editing: boolean;
     models: Model[];
     panel: string | null;
@@ -71,9 +74,11 @@ interface Props {
     steps: Appearance["steps"];
     showModel: boolean;
     plugins: Plugin[];
-    /** Where the new text starts, when the reader was away. */ news: { part: number; chars: number } | null;
+    /** Where the new text starts, when the reader was away. */
+    news: { part: number; chars: number } | null;
     actions: MessageActions;
-    /** It is a copy for others, with nothing to change. */ copy?: { raw: boolean };
+    /** It is a copy for others, with nothing to change. */
+    copy?: { raw: boolean };
 }
 
 const WAITING: Record<NonNullable<Message["phase"]>, string> = {

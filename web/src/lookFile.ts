@@ -13,8 +13,10 @@ export const lookText = (look: Appearance): string =>
 
 export interface LookFile {
     look: Appearance;
-    /** What changes, by the sections of the settings. */ changes: string[];
-    /** The CSS that comes with it. It is only taken when the user wants that. */ css: string;
+    /** What changes, by the sections of the settings. */
+    changes: string[];
+    /** The CSS that comes with it. It is only taken when the user wants that. */
+    css: string;
 }
 
 /** A look that somebody else copied, put over one's own. What is unknown or broken is left as it is. */

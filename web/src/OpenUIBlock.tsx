@@ -22,7 +22,8 @@ interface Props {
     actions: MessageActions;
     plugins: Plugin[];
     inPanel?: boolean;
-    /** What the model wrote, if a plugin made `code` from it. */ source?: string;
+    /** What the model wrote, if a plugin made `code` from it. */
+    source?: string;
 }
 
 type FormState = Record<string, unknown>;

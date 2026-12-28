@@ -13,7 +13,8 @@ import { Field, Group, Part, Switch } from "./ui";
 interface Props {
     list: PluginList | null;
     onList: (list: PluginList) => void;
-    /** Show how plugins are in this chat, and change them only there. */ chat?: string;
+    /** Show how plugins are in this chat, and change them only there. */
+    chat?: string;
     general?: PluginList | null;
 }
 
@@ -74,7 +75,8 @@ function Control({
     plugin: Plugin;
     choices: Choices;
     onSave: (value: unknown) => void;
-    /** Several at once. */ onSet: (values: Record<string, unknown>) => void;
+    /** Several at once. */
+    onSet: (values: Record<string, unknown>) => void;
 }) {
     if (s.type === "switch") {
         return <Switch label={s.label} hint={s.hint} checked={value === true} onChange={onSave} />;

@@ -76,9 +76,12 @@ export function Thread({
 }: {
     path: Message[];
     scroller: RefObject<HTMLDivElement | null>;
-    /** Changes with everything that changes heights. */ look: string;
-    /** Drawn wherever it is. */ keep: (m: Message) => boolean;
-    /** Whether it stays at its end. */ place: Place;
+    /** Changes with everything that changes heights. */
+    look: string;
+    /** Drawn wherever it is. */
+    keep: (m: Message) => boolean;
+    /** Whether it stays at its end. */
+    place: Place;
     message: (m: Message, index: number, slot: (view: ReactNode) => ReactNode) => ReactNode;
 }) {
     const drawn = useRef<Drawn>(null as unknown as Drawn);

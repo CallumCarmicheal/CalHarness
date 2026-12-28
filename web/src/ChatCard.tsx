@@ -13,8 +13,10 @@ interface Place {
 }
 
 interface Card {
-    /** Written by the model after the last reply. */ recap: string | null;
-    /** Else how the last message starts. */ text: string;
+    /** Written by the model after the last reply. */
+    recap: string | null;
+    /** Else how the last message starts. */
+    text: string;
     model: string | null;
     tokens: number | null;
 }

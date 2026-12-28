@@ -20,11 +20,13 @@ export function NotesLine({
     onSide
 }: {
     message: Message;
-    /** Newer notes further down have replaced these otherwise. */ current: boolean;
+    /** Newer notes further down have replaced these otherwise. */
+    current: boolean;
     busy: boolean;
     attempt: Attempt;
     onNotice: (text: string) => void;
-    /** Opens them in the sidebar, with what the model thought. */ onSide: () => void;
+    /** Opens them in the sidebar, with what the model thought. */
+    onSide: () => void;
 }) {
     const notes = message.compact!;
     const [open, setOpen] = useState(false);
@@ -194,7 +196,8 @@ export function WritingNotes({
     onStop,
     onWatch
 }: {
-    /** Not while a reply waits for them. */ onStop?: () => void;
+    /** Not while a reply waits for them. */
+    onStop?: () => void;
     onWatch: () => void;
 }) {
     return (

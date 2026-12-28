@@ -598,7 +598,8 @@ export function SettingsGroups({
     onLook,
     tools
 }: {
-    /** Goes between what is about replies and what is about tools. */ tools?: ReactNode;
+    /** Goes between what is about replies and what is about tools. */
+    tools?: ReactNode;
     level: Level;
     models: Model[];
     look: Appearance;

@@ -14,7 +14,8 @@ interface Rule {
 }
 
 interface Shown {
-    /** What counts for everyone, and what the administrator at hand has. */ settings: Pick<Settings, UserKey>;
+    /** What counts for everyone, and what the administrator at hand has. */
+    settings: Pick<Settings, UserKey>;
     mine: Pick<Settings, UserKey>;
     access: Partial<Record<UserKey, "see" | "hidden">>;
     load_by: "admins" | "everyone";
@@ -47,7 +48,8 @@ function text(value: unknown, name: (id: string) => string): string {
 export function AdminSettings({
     onChanged
 }: {
-    /** The rest of the page reads settings and models again. */ onChanged: () => void;
+    /** The rest of the page reads settings and models again. */
+    onChanged: () => void;
 }) {
     const [all, setAll] = useState<Shown | null>(null);
     const [error, setError] = useState("");

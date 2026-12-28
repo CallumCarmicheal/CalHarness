@@ -118,7 +118,8 @@ export function Attachments({
     files: (Attachment | MadePart | MarkPart)[];
     onFlag?: (file: Attachment, flags: WholeFlags) => void;
     onRemove?: (index: number) => void;
-    /** Turns a text file into ordinary text of the message. */ onPutBack?: (index: number) => void;
+    /** Turns a text file into ordinary text of the message. */
+    onPutBack?: (index: number) => void;
 }) {
     const openItem = useContext(LibraryContext);
     const write = useContext(WriteContext);

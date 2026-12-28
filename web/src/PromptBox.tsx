@@ -18,7 +18,8 @@ export function PromptBox({
     onSave
 }: {
     label: string;
-    /** Whose values are shown. */ chat: string | null;
+    /** Whose values are shown. */
+    chat: string | null;
     value: string;
     onSave: (value: string) => void;
 }) {

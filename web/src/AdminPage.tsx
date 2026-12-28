@@ -10,21 +10,25 @@ import { Avatar, day, PasswordDialog, takeWanted, useMe, type Look } from "./Use
 
 type User = Person & {
     off: boolean;
-    /** Made with CalHarness itself. */ first: boolean;
+    /** Made with CalHarness itself. */
+    first: boolean;
     created_at: number;
     seen_at: number | null;
     workspaces: number;
     chats: number;
     messages: number;
-    /** In the Library. */ files: number;
+    /** In the Library. */
+    files: number;
     sessions: { id: string; browser: string; created_at: number; used_at: number }[];
     looks: Look[];
     storage: Sizes;
 };
 
 interface Sizes {
-    /** Texts of the chats. */ chats: number;
-    /** Texts of the Library. */ library: number;
+    /** Texts of the chats. */
+    chats: number;
+    /** Texts of the Library. */
+    library: number;
     pictures: number;
 }
 
@@ -52,10 +56,12 @@ export function AdminPage({
     onSettings,
     onChats
 }: {
-    /** Something that everyone has was changed. */ onChanged: () => void;
+    /** Something that everyone has was changed. */
+    onChanged: () => void;
     settings: Settings | null;
     onSettings: (changes: Partial<Settings>) => void;
-    /** Shows the hidden chat list. */ onChats?: () => void;
+    /** Shows the hidden chat list. */
+    onChats?: () => void;
 }) {
     const me = useMe();
 
@@ -268,8 +274,10 @@ function OneUser({
     onGone
 }: {
     user: User;
-    /** They see when Proxy as was used. */ told: boolean;
-    /** How many can run the app. */ admins: number;
+    /** They see when Proxy as was used. */
+    told: boolean;
+    /** How many can run the app. */
+    admins: number;
     act: (work: Promise<unknown>) => void;
     after: (work: Promise<unknown>) => Promise<unknown>;
     onGone: () => void;

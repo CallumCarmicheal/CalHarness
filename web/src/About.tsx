@@ -109,8 +109,10 @@ function Restart({ since }: { since: number }) {
 /** Which version runs, to compare with others or to put in a report. */
 interface Https {
     on: boolean;
-    /** Others in the network can reach it. */ network: boolean;
-    /** With a certificate of the user's own. */ own: boolean;
+    /** Others in the network can reach it. */
+    network: boolean;
+    /** With a certificate of the user's own. */
+    own: boolean;
     fingerprint: string;
     addresses: string[];
 }

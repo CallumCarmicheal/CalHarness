@@ -45,7 +45,8 @@ export function PlanList({
     live = false
 }: {
     steps: PlanStep[];
-    /** A reply is being written, so the step is really worked on. */ live?: boolean;
+    /** A reply is being written, so the step is really worked on. */
+    live?: boolean;
 }) {
     return (
         <ol className="plan-list" aria-label="Plan">
@@ -238,7 +239,8 @@ export function PlanBar({
 }: {
     plan: PlanNow;
     running: boolean;
-    /** For whoever may change it. */ chat?: string;
+    /** For whoever may change it. */
+    chat?: string;
     editing: boolean;
     onEditing: (on: boolean) => void;
 }) {

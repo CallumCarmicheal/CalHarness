@@ -89,17 +89,17 @@ function Tools({ server, run, words }: { server: Server; run: Run; words: string
                                 <small title={tool.description}>{tool.description.trim().split("\n")[0]}</small>
                             </div>
                             {
-                                /* A question is its own approval. */ tool.policy !== "deny" &&
-                                    server.id !== "user" && (
-                                        <select
-                                            aria-label={`Permission for ${tool.name}`}
-                                            value={tool.policy}
-                                            onChange={(e) => set([tool], e.target.value)}
-                                        >
-                                            <option value="ask">Ask first</option>
-                                            <option value="allow">Always allow</option>
-                                        </select>
-                                    )
+                                /* A question is its own approval. */
+                                tool.policy !== "deny" && server.id !== "user" && (
+                                    <select
+                                        aria-label={`Permission for ${tool.name}`}
+                                        value={tool.policy}
+                                        onChange={(e) => set([tool], e.target.value)}
+                                    >
+                                        <option value="ask">Ask first</option>
+                                        <option value="allow">Always allow</option>
+                                    </select>
+                                )
                             }
                             {tool.policy !== "deny" && (
                                 <select

@@ -3,15 +3,18 @@ export type How = "" | "before" | "after" | "replace";
 
 export interface OwnText {
     key: string;
-    /** Null when the plugin or server no longer has it. */ original: string | null;
+    /** Null when the plugin or server no longer has it. */
+    original: string | null;
     how: How;
     text: string;
     result: string;
     tokens: number;
     earlier: { how: How; text: string; at: number }[];
-    /** Only when the original is another one than the user's text was written for. */ base?: string;
+    /** Only when the original is another one than the user's text was written for. */
+    base?: string;
     changes?: string;
-    /** Null when both changed the same lines. */ merged?: string | null;
+    /** Null when both changed the same lines. */
+    merged?: string | null;
 }
 
 export interface OwnTextsOf {

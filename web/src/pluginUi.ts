@@ -26,7 +26,8 @@ import { upload } from "./upload";
 
 export interface Earlier {
     props: Record<string, any>;
-    /** What the user changed in that block, by the names given to `useSaved`. */ saved: Record<string, unknown>;
+    /** What the user changed in that block, by the names given to `useSaved`. */
+    saved: Record<string, unknown>;
 }
 
 /** What a message is about: the title of a card, what it says, and the source of what was made from it. */
@@ -45,7 +46,8 @@ export interface Block {
     compose: (text: string) => void;
     notify: (text: string) => void;
     share: (extra: string, shared: boolean) => void;
-    /** Before the names of what this block started, where names can repeat in a message. */ scope: string;
+    /** Before the names of what this block started, where names can repeat in a message. */
+    scope: string;
     start: (
         plugin: string,
         body: {
@@ -54,7 +56,8 @@ export interface Block {
             title: string;
             source: string;
             data?: Record<string, unknown>;
-            /** Ids of pictures it works with. */ pictures?: string[];
+            /** Ids of pictures it works with. */
+            pictures?: string[];
         }
     ) => Promise<boolean>;
 }
@@ -99,10 +102,13 @@ function useBlock(plugin: string) {
     const me = useMe();
 
     return {
-        /** The reply is still being written, so buttons should wait. */ live: useIsStreaming() || block.live,
+        /** The reply is still being written, so buttons should wait. */
+        live: useIsStreaming() || block.live,
         settings: mine?.values ?? {},
-        /** The settings as plugin.json has them, such as the fields of a list. */ fields: mine?.settings ?? [],
-        /** The buttons of `ui.actions` in plugin.json. */ actions: mine?.ui?.actions ?? [],
+        /** The settings as plugin.json has them, such as the fields of a list. */
+        fields: mine?.settings ?? [],
+        /** The buttons of `ui.actions` in plugin.json. */
+        actions: mine?.ui?.actions ?? [],
         /** What runs or came back for this component, oldest first. */
         results: (source: string): Extra[] =>
             (block.message.extras ?? []).filter((e) => e.plugin === plugin && e.source === block.scope + source),
@@ -140,7 +146,8 @@ function useBlock(plugin: string) {
         /** Lets `think` in plugin.py ask the model of this chat something, beside the chat, and gives what it returns. With `signal` it can be stopped. */
         think: <T = unknown>(data: Record<string, unknown>, signal?: AbortSignal) =>
             api<T>("POST", `/messages/${block.message.id}/think`, { plugin, data }, signal),
-        /** Puts a text in the message box. */ compose: block.compose,
+        /** Puts a text in the message box. */
+        compose: block.compose,
         notify: block.notify,
         /** Changes settings of the plugin, for all chats. Missing for users who may not. */
         save: me.admin
@@ -197,7 +204,8 @@ function Made({
 }: {
     plugin: string;
     source: string;
-    /** The component is folded. Its pictures fold with it, and are opened on their own. */ folded?: boolean;
+    /** The component is folded. Its pictures fold with it, and are opened on their own. */
+    folded?: boolean;
 }) {
     const block = React.useContext(BlockContext)!;
 

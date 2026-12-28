@@ -8,17 +8,21 @@ export const TAG = /(?<![\w/#&])#([a-z][\w-]*):([\p{L}\p{N}][\p{L}\p{N}_-]*)(?:\
 
 /** Something a plugin made in this chat, or still makes. */
 export interface Made {
-    /** What made it. Missing for what the user attached. */ plugin?: string;
+    /** What made it. Missing for what the user attached. */
+    plugin?: string;
     message: string;
     extra: string;
     tag: string;
     label: string;
     status: Extra["status"];
-    /** Only how far it got. */ partial?: boolean;
+    /** Only how far it got. */
+    partial?: boolean;
     images: string[];
     numbers?: number[];
-    /** The pictures it was made from. */ from?: Extra["from"];
-    /** How it was made. */ data?: Extra["data"];
+    /** The pictures it was made from. */
+    from?: Extra["from"];
+    /** How it was made. */
+    data?: Extra["data"];
 }
 
 export const madeIn = (messages: Message[]): Made[] =>

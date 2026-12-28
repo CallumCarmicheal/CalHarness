@@ -22,7 +22,8 @@ export function Setup({
     short = false,
     onDone
 }: {
-    /** It was used before there had to be an account. */ short?: boolean;
+    /** It was used before there had to be an account. */
+    short?: boolean;
     onDone: () => void;
 }) {
     const [step, setStep] = useState(0);

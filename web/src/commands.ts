@@ -9,19 +9,28 @@ export interface Command {
     icon?: IconName;
     hint?: string;
     keys?: string;
-    /** Other words it is found by. */ words?: string;
-    /** Shows as on or off. */ on?: boolean;
-    /** Why it cannot be used now. */ off?: string;
-    /** Only when something is typed, so the first list stays short. */ quiet?: boolean;
+    /** Other words it is found by. */
+    words?: string;
+    /** Shows as on or off. */
+    on?: boolean;
+    /** Why it cannot be used now. */
+    off?: string;
+    /** Only when something is typed, so the first list stays short. */
+    quiet?: boolean;
     run?: () => void;
-    /** A second list. */ list?: () => Command[];
-    /** Needs a text first. */ ask?: {
+    /** A second list. */
+    list?: () => Command[];
+    /** Needs a text first. */
+    ask?: {
         placeholder: string;
         run: (text: string, files?: Attachment[]) => void | Promise<boolean>;
-        /** Also runs with nothing typed. */ empty?: boolean;
-        /** Takes the files of the message box along. */ files?: boolean;
+        /** Also runs with nothing typed. */
+        empty?: boolean;
+        /** Takes the files of the message box along. */
+        files?: boolean;
     };
-    /** What it is called in the message box, without the slash. The first is shown, the others work too. */ slash?: string[];
+    /** What it is called in the message box, without the slash. The first is shown, the others work too. */
+    slash?: string[];
 }
 
 /** The first character says what is searched, as in VS Code. Without one it is everything. */

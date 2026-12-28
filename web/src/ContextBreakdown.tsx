@@ -81,9 +81,11 @@ export function ContextBreakdown({
 }: {
     size: ChatSize;
     draft?: number;
-    /** Without the first line and bar, where they are already shown. */ bare?: boolean;
+    /** Without the first line and bar, where they are already shown. */
+    bare?: boolean;
     onDetails?: () => void;
-    /** Shorten the chat now. */ onCompact?: () => void;
+    /** Shorten the chat now. */
+    onCompact?: () => void;
 }) {
     const used = size.tokens + draft;
     const length = size.context_length;

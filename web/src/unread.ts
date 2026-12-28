@@ -6,7 +6,8 @@ export interface Seen {
     message: string;
     parts: number;
     chars: number;
-    /** When the chat was last in view. */ at?: number;
+    /** When the chat was last in view. */
+    at?: number;
 }
 
 /** Where the line goes: before a message, or inside one, after `chars` of part `part`. */

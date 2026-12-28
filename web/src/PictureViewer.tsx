@@ -17,10 +17,14 @@ import { upload } from "./upload";
 interface Shown {
     src: string;
     alt: string;
-    /** Still being made: the message and the extra. */ live?: [string, string];
-    /** Stays when a preview becomes the finished picture. */ key?: string;
-    /** Why there is no finished one. */ note?: string;
-    /** From the page of all pictures, which knows more. */ item?: GalleryItem;
+    /** Still being made: the message and the extra. */
+    live?: [string, string];
+    /** Stays when a preview becomes the finished picture. */
+    key?: string;
+    /** Why there is no finished one. */
+    note?: string;
+    /** From the page of all pictures, which knows more. */
+    item?: GalleryItem;
 }
 
 /** What can be done with a picture of that page. */
@@ -110,18 +114,21 @@ export function PictureViewer({
     blind,
     onError
 }: {
-    /** Not on a shared page: it can be compressed. */ own?: boolean;
+    /** Not on a shared page: it can be compressed. */
+    own?: boolean;
     acts?: Acts;
-    /** There is a message box to put it in. */ attachable?: boolean;
-    /** Brings the chat back before something goes there. */ onLeave?: () => void;
-    /** Into the message box: the picture, or only its id. */ onUse?: (use: Use) => void;
-    /** What was made in this chat, to compare a changed picture with the one before. */ made?: Made[];
-    /** Opens it to change it, by its id. */ onEdit?: (tag: string) => void;
-    /** Missing where the user may not write. */ onAsk?: (
-        text: string,
-        files: Attachment[],
-        context?: string
-    ) => Promise<boolean>;
+    /** There is a message box to put it in. */
+    attachable?: boolean;
+    /** Brings the chat back before something goes there. */
+    onLeave?: () => void;
+    /** Into the message box: the picture, or only its id. */
+    onUse?: (use: Use) => void;
+    /** What was made in this chat, to compare a changed picture with the one before. */
+    made?: Made[];
+    /** Opens it to change it, by its id. */
+    onEdit?: (tag: string) => void;
+    /** Missing where the user may not write. */
+    onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>;
     blind: boolean;
     onError: (text: string) => void;
 }) {
@@ -129,7 +136,8 @@ export function PictureViewer({
         all: Shown[];
         at: number;
         mine: boolean;
-        /** From the page of all pictures. */ page?: boolean;
+        /** From the page of all pictures. */
+        page?: boolean;
     } | null>(null);
 
     useEffect(() => {
@@ -398,7 +406,8 @@ function Spotlight({
     const [drag, setDrag] = useState<{
         x: number;
         y: number;
-        /** Let go: it moves on by itself. */ go?: boolean;
+        /** Let go: it moves on by itself. */
+        go?: boolean;
     } | null>(null);
 
     const began = useRef({ x: 0, y: 0, at: 0 });

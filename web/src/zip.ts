@@ -2,9 +2,8 @@
 export interface Entry {
     name: string;
     size: number;
-    /** Fails when more comes out than `limit`, whatever the file says about itself. */ read: (
-        limit: number
-    ) => Promise<Blob>;
+    /** Fails when more comes out than `limit`, whatever the file says about itself. */
+    read: (limit: number) => Promise<Blob>;
 }
 
 const DAMAGED = "This ZIP file is damaged, or of a kind that cannot be read here.";

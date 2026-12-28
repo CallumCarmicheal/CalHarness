@@ -12,9 +12,11 @@ import { Dialog, Field, Group, IconButton, Switch } from "./ui";
 
 /** Whose page this is. */
 export type Me = Person & {
-    /** CALHARNESS_AUTO_LOGIN may sign this user in. */ auto_login?: boolean;
+    /** CALHARNESS_AUTO_LOGIN may sign this user in. */
+    auto_login?: boolean;
     waiting: Waiting[];
-    /** An administrator looks at CalHarness as this user, until then. */ looking: { by: string; until: number } | null;
+    /** An administrator looks at CalHarness as this user, until then. */
+    looking: { by: string; until: number } | null;
 };
 
 export interface Look {
@@ -57,9 +59,12 @@ interface Answer {
     user: Person | null;
     waiting: Waiting[];
     looking: Me["looking"];
-    /** Nobody has an account yet. */ setup: boolean;
-    /** People can make their own account. */ register: boolean;
-    /** Nothing was set up yet. */ new: boolean;
+    /** Nobody has an account yet. */
+    setup: boolean;
+    /** People can make their own account. */
+    register: boolean;
+    /** Nothing was set up yet. */
+    new: boolean;
 }
 
 /** The page that CalHarness opens at its start can have a ticket, which signs in once. */
@@ -262,7 +267,8 @@ export function Avatar({
 }: {
     name: string;
     size?: number;
-    /** A workspace, not a person. */ place?: boolean;
+    /** A workspace, not a person. */
+    place?: boolean;
 }) {
     const words = name.trim().split(/\s+/);
 
@@ -550,7 +556,8 @@ export function AccountFields({
 }: {
     value: Account;
     onChange: (next: Account) => void;
-    /** It is for someone else. */ other?: boolean;
+    /** It is for someone else. */
+    other?: boolean;
 }) {
     const field = (
         key: keyof Account,
@@ -793,7 +800,8 @@ export function PasswordDialog({
 }: {
     title: string;
     has: boolean;
-    /** It cannot be taken away. */ keep?: boolean;
+    /** It cannot be taken away. */
+    keep?: boolean;
     about: string;
     save: (current: string, password: string) => Promise<unknown>;
     onClose: () => void;

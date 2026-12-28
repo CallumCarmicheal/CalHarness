@@ -37,7 +37,8 @@ export function Inspector({
     view: View;
     motion: boolean;
     onClose: () => void;
-    /** Back to a window of its own. */ onPopOut?: () => void;
+    /** Back to a window of its own. */
+    onPopOut?: () => void;
     children: ReactNode;
 }) {
     // The settings need more room than the others, so they remember their own width.
@@ -123,18 +124,26 @@ export function Rail({
     onView: (view: View | null) => void;
     onVisual: () => void;
     onSettings: () => void;
-    /** The sub-agents of this chat, if it has any. The last ones are shown while the mouse is over the button. */ agents: {
+    /** The sub-agents of this chat, if it has any. The last ones are shown while the mouse is over the button. */
+    agents: {
         count: number;
         busy: boolean;
         onHover: (over: boolean) => void;
     } | null;
-    /** There are notes, or they are being written. */ notes: "none" | "there" | "writing";
-    /** A plugin makes things, and is at it in this chat. */ made: "none" | "there" | "working";
-    /** What goes on in the background. */ work: { working: number; failed: number };
-    /** How many messages wait. Without any, the queue has no button. */ queued: number;
-    /** This chat is a fork that is being rewritten. */ rewriting: boolean;
-    /** A question on the side is open. */ aside: boolean;
-    /** The monitor page is open. */ monitor: boolean;
+    /** There are notes, or they are being written. */
+    notes: "none" | "there" | "writing";
+    /** A plugin makes things, and is at it in this chat. */
+    made: "none" | "there" | "working";
+    /** What goes on in the background. */
+    work: { working: number; failed: number };
+    /** How many messages wait. Without any, the queue has no button. */
+    queued: number;
+    /** This chat is a fork that is being rewritten. */
+    rewriting: boolean;
+    /** A question on the side is open. */
+    aside: boolean;
+    /** The monitor page is open. */
+    monitor: boolean;
     onMonitor: () => void;
     onPalette: () => void;
 }) {

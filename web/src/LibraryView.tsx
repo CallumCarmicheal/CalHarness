@@ -23,7 +23,8 @@ export interface LibraryItem {
     path: string;
     kind: "text" | "image";
     about: string;
-    /** Written by the model while nothing else was to do, of the version `summary_of`. */ summary: string;
+    /** Written by the model while nothing else was to do, of the version `summary_of`. */
+    summary: string;
     tags: string;
     summary_of: string | null;
     origin: "attached" | "user" | "model";
@@ -37,9 +38,12 @@ export interface LibraryItem {
     by: "user" | "model";
     versions: number;
     url: string | null;
-    /** A PNG that was made a JPG. */ compressed?: boolean;
-    /** In full in every chat that uses its Knowledge Base. */ always: number;
-    /** Of a picture a plugin made. In the list only `partial`. */ made: {
+    /** A PNG that was made a JPG. */
+    compressed?: boolean;
+    /** In full in every chat that uses its Knowledge Base. */
+    always: number;
+    /** Of a picture a plugin made. In the list only `partial`. */
+    made: {
         title?: string;
         label?: string;
         prompt?: string;
@@ -49,8 +53,10 @@ export interface LibraryItem {
         tag?: string;
         partial?: boolean;
         note?: string;
-        /** Found in the file, not made here. */ read?: boolean;
-        /** Worked out from the nodes of ComfyUI. */ graph?: boolean;
+        /** Found in the file, not made here. */
+        read?: boolean;
+        /** Worked out from the nodes of ComfyUI. */
+        graph?: boolean;
     } | null;
 }
 
@@ -69,7 +75,8 @@ interface All {
     items: LibraryItem[];
     folders: string[];
     knowledge: Base[];
-    /** Whether "All workspaces" is on here. */ shared: boolean;
+    /** Whether "All workspaces" is on here. */
+    shared: boolean;
 }
 
 interface Describing {
@@ -126,17 +133,21 @@ function Tokens({ tokens, length }: { tokens: number; length?: number | null }) 
 const plural = (n: number, what: string) => `${n.toLocaleString()} ${what}${n === 1 ? "" : "s"}`;
 
 interface Props {
-    /** Shows only the pictures, over the whole page. */ onPictures: () => void;
-    /** The context of the model in use. */ length?: number | null;
-    /** Changes a picture with a plugin: in its chat, or with the message being written where there is none. */ onEdit?: (
-        chat: string | null,
-        url: string
-    ) => void;
-    /** The item that is open. */ open: string | null;
+    /** Shows only the pictures, over the whole page. */
+    onPictures: () => void;
+    /** The context of the model in use. */
+    length?: number | null;
+    /** Changes a picture with a plugin: in its chat, or with the message being written where there is none. */
+    onEdit?: (chat: string | null, url: string) => void;
+    /** The item that is open. */
+    open: string | null;
     onOpen: (id: string | null) => void;
-    /** Changes when the model may have changed something. */ stamp: string;
-    /** Whose Library. Each workspace has its own. */ workspace: Workspace;
-    /** The others of this user, to move something there. */ others: Workspace[];
+    /** Changes when the model may have changed something. */
+    stamp: string;
+    /** Whose Library. Each workspace has its own. */
+    workspace: Workspace;
+    /** The others of this user, to move something there. */
+    others: Workspace[];
     onWorkspaces: (all: Workspace[]) => void;
     chat: Chat | null;
     onSaveChat: (changes: Partial<Chat>) => void;
@@ -1389,8 +1400,10 @@ function ItemPage({
     onChat,
     onDelete
 }: {
-    /** Changes a picture with a plugin. */ onEdit?: (item: LibraryItem) => void;
-    /** The chats that use it. */ used?: { chats: [string, string][]; hidden: number };
+    /** Changes a picture with a plugin. */
+    onEdit?: (item: LibraryItem) => void;
+    /** The chats that use it. */
+    used?: { chats: [string, string][]; hidden: number };
     bases: Base[];
     length?: number | null;
     id: string;

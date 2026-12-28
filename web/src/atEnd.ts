@@ -4,8 +4,10 @@
  */
 export interface Place {
     el: HTMLElement | null;
-    /** Where it was last seen or put. */ top: number;
-    /** It stays at the end. */ on: boolean;
+    /** Where it was last seen or put. */
+    top: number;
+    /** It stays at the end. */
+    on: boolean;
 }
 
 export const newEnd = (): Place => ({ el: null, top: 0, on: true });

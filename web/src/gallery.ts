@@ -9,7 +9,8 @@ export interface GalleryItem {
     at: number;
     chat: { id: string; title: string } | null;
     folder: string | null;
-    /** Its id in the Library. */ item: string | null;
+    /** Its id in the Library. */
+    item: string | null;
     message: string | null;
     extra: string | null;
     partial: boolean;
@@ -31,7 +32,8 @@ export const SHOW = "calharness:pictures";
 
 export interface Show {
     items: GalleryItem[];
-    /** Missing: only more of the same. */ at?: string;
+    /** Missing: only more of the same. */
+    at?: string;
 }
 
 export const showPictures = (show: Show) => window.dispatchEvent(new CustomEvent<Show>(SHOW, { detail: show }));

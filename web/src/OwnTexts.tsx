@@ -46,7 +46,8 @@ function One({
     text: OwnText;
     draft: Draft;
     setDraft: (next: Draft) => void;
-    /** Its draft is done with. */ onSaved: (all: OwnTextsOf) => void;
+    /** Its draft is done with. */
+    onSaved: (all: OwnTextsOf) => void;
     onMerge: (request: string) => void;
 }) {
     const [diff, setDiff] = useState<string | null>(null);
@@ -230,8 +231,10 @@ export interface Beside {
     base: MessageActions;
     look: Appearance;
     models: Model[];
-    /** The model that would answer now. */ model: string;
-    /** Suggestions come by themselves. */ suggest: boolean;
+    /** The model that would answer now. */
+    model: string;
+    /** Suggestions come by themselves. */
+    suggest: boolean;
     workspace: string | null;
     onNotice: (text: string) => void;
 }
@@ -246,10 +249,12 @@ function DeskChat({
     onBusy
 }: {
     of: OwnTextsOf;
-    /** Something is other than the original. */ changed: boolean;
+    /** Something is other than the original. */
+    changed: boolean;
     drafts: Drafts;
     beside: Beside;
-    /** As the model has them now. */ onDrafts: (next: Drafts) => void;
+    /** As the model has them now. */
+    onDrafts: (next: Drafts) => void;
     onBusy: (busy: boolean) => void;
 }) {
     const [chat, setChat] = useState(chats.get(of.source) ?? null);
@@ -563,7 +568,8 @@ export function OwnTexts({
 }: {
     wanted: Wanted;
     beside: Beside;
-    /** Shows the list of chats, when it is hidden. */ onChats?: () => void;
+    /** Shows the list of chats, when it is hidden. */
+    onChats?: () => void;
     onClose: () => void;
     onMerge: (request: string) => void;
     onChanged: () => void;

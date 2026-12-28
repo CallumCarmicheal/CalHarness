@@ -33,7 +33,8 @@ export function AsideView({
     placeholder = "Ask more"
 }: {
     id: string | null;
-    /** What the buttons do in the open chat. Some do something else here. */ base: MessageActions;
+    /** What the buttons do in the open chat. Some do something else here. */
+    base: MessageActions;
     look: Appearance;
     models: Model[];
     plugins: Plugin[];
@@ -43,11 +44,12 @@ export function AsideView({
     onEnd: () => void;
     onGone: () => void;
     onNotice: (text: string) => void;
-    /** For another use of it: what is above and what an empty one shows, and text for the box. */ onState?: (
-        state: ChatState | null
-    ) => void;
-    /** Below the last message, once it is there. */ after?: ReactNode;
-    /** Drawn as large as the open chat, with this beside the button to send. */ page?: ReactNode;
+    /** For another use of it: what is above and what an empty one shows, and text for the box. */
+    onState?: (state: ChatState | null) => void;
+    /** Below the last message, once it is there. */
+    after?: ReactNode;
+    /** Drawn as large as the open chat, with this beside the button to send. */
+    page?: ReactNode;
     head?: ReactNode;
     empty?: ReactNode;
     compose?: { text: string };

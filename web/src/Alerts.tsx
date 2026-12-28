@@ -18,10 +18,12 @@ export function Alerts({
     onTexts,
     onLink
 }: {
-    /** Shared links that were opened. */ links: LinkNews[];
+    /** Shared links that were opened. */
+    links: LinkNews[];
     onLink: (news: LinkNews) => void;
     chats: Chat[];
-    /** Own texts whose original has changed. */ texts: ChangedTexts[];
+    /** Own texts whose original has changed. */
+    texts: ChangedTexts[];
     onOpen: (chat: string) => void;
     onTexts: (source: string) => void;
 }) {

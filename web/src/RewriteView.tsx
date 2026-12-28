@@ -20,14 +20,18 @@ interface Item {
     start: string;
     size: number;
     changes: string;
-    /** Only words were replaced in it, by the app. */ plain: boolean;
-    /** Which ones, and how often. */ words: Record<string, number>;
+    /** Only words were replaced in it, by the app. */
+    plain: boolean;
+    /** Which ones, and how often. */
+    words: Record<string, number>;
 }
 
 type Shown = Rewrite & {
     items: Item[];
-    /** Left out, kept on the server. */ off: number[];
-    /** Words that stay as they were. */ words_off: string[];
+    /** Left out, kept on the server. */
+    off: number[];
+    /** Words that stay as they were. */
+    words_off: string[];
 };
 
 /** Sent while the model answers. */

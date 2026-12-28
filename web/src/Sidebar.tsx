@@ -96,25 +96,30 @@ export function Sidebar({
     workspace,
     places
 }: {
-    /** All sub-agents of a chat. */ onAgents: (chat: Chat) => void;
+    /** All sub-agents of a chat. */
+    onAgents: (chat: Chat) => void;
     onError: (e: unknown) => void;
     onAdmin: () => void;
     workspaces: Workspace[];
     workspace: Workspace | undefined;
     places: {
         choose: (workspace: string) => void;
-        /** All of them on one page. */ home: () => void;
+        /** All of them on one page. */
+        home: () => void;
         make: () => void;
         settings: () => void;
-        /** Of a mount or a folder. */ properties: (id: string) => void;
-        /** To choose a folder of this computer. */ mount: () => void;
+        /** Of a mount or a folder. */
+        properties: (id: string) => void;
+        /** To choose a folder of this computer. */
+        mount: () => void;
         explore: (mount: Mount) => void;
         copyPath: (mount: Mount) => void;
         renameMount: (mount: Mount) => void;
         unmount: (mount: Mount) => void;
         share: (kind: "workspace" | "folder" | "chat", id: string, name: string) => void;
         lock: () => void;
-        /** Takes a chat out of its mount. */ unmountChat: (chat: Chat) => void;
+        /** Takes a chat out of its mount. */
+        unmountChat: (chat: Chat) => void;
         move: (chat: Chat, where: Where) => void;
         moveFolder: (folder: ChatFolder, where: Where) => void;
         moveFolderTo: (folder: ChatFolder) => void;
@@ -134,12 +139,15 @@ export function Sidebar({
     onDelete: (chat: Chat) => void;
     onImport: (file: File) => void;
     grouped: boolean;
-    /** Saves a temporary chat. */ onKeep: (chat: Chat) => void;
+    /** Saves a temporary chat. */
+    onKeep: (chat: Chat) => void;
     onHide: () => void;
-    /** The user in the settings. */ onAccount: () => void;
+    /** The user in the settings. */
+    onAccount: () => void;
     onSettings: () => void;
     onRetitle: (chat: Chat) => void;
-    /** A copy to go on with. */ onFork: (chat: Chat) => void;
+    /** A copy to go on with. */
+    onFork: (chat: Chat) => void;
     onExport: (chat: Chat, kind: "md" | "json") => void;
     connection: { ok: boolean; text: string } | null;
     onMonitor: () => void;

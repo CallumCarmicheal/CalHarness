@@ -9,7 +9,8 @@ import { Confirm, IconButton, Picture } from "./ui";
 type Share = (extra: string, shared: boolean) => void;
 
 interface Progress {
-    /** From 0 to 1. */ share?: number;
+    /** From 0 to 1. */
+    share?: number;
     note?: string;
     picture?: string;
 }
@@ -172,12 +173,16 @@ export function Extras({
     onShare,
     folds = false
 }: {
-    /** What they belong to is folded, so they are too. After that they are as they were. */ folds?: boolean;
+    /** What they belong to is folded, so they are too. After that they are as they were. */
+    folds?: boolean;
     message: string;
-    /** The open chat, where all can be folded at once. */ chat?: string;
+    /** The open chat, where all can be folded at once. */
+    chat?: string;
     extras: Extra[];
-    /** Say what each belongs to. */ titled?: boolean;
-    /** Missing in a copy. */ onShare?: Share;
+    /** Say what each belongs to. */
+    titled?: boolean;
+    /** Missing in a copy. */
+    onShare?: Share;
 }) {
     const write = useContext(WriteContext);
     const may = useContext(DeleteContext);

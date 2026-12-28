@@ -39,7 +39,8 @@ export function RewriteDialog({
     onMade
 }: {
     chat: Chat;
-    /** Typed after the command. */ start: string;
+    /** Typed after the command. */
+    start: string;
     onClose: () => void;
     onMade: (fork: string) => void;
 }) {

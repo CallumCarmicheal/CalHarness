@@ -61,11 +61,14 @@ export function extrasOf(status: Status): { there: string[]; missing: string[] }
 }
 
 export interface ServerNow {
-    /** Within a sentence. */ name: string;
-    /** At the start of one. */ Name: string;
+    /** Within a sentence. */
+    name: string;
+    /** At the start of one. */
+    Name: string;
     can: (feature: ModelServer["features"][number]) => boolean;
     options: string[];
-    /** It has answered at least once. */ known: boolean;
+    /** It has answered at least once. */
+    known: boolean;
 }
 
 export function useServer(): ServerNow {

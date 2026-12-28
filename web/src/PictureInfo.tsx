@@ -40,9 +40,12 @@ export function Fold({
 }: {
     id: string;
     title: string;
-    /** What is in it, in a few words, while it is folded. */ note?: ReactNode;
-    /** At the right of the title. */ extra?: ReactNode;
-    /** On a large screen, until the user says otherwise. */ open?: boolean;
+    /** What is in it, in a few words, while it is folded. */
+    note?: ReactNode;
+    /** At the right of the title. */
+    extra?: ReactNode;
+    /** On a large screen, until the user says otherwise. */
+    open?: boolean;
     className?: string;
     children: ReactNode;
 }) {
@@ -88,7 +91,8 @@ export function PictureInfo({
     name: string;
     size: { w: number; h: number } | null;
     behind: (FileBehind & { made?: Told | null }) | null;
-    /** From this chat. */ made?: Made;
+    /** From this chat. */
+    made?: Made;
     told?: Told | null;
     item?: GalleryItem;
     path?: string | null;

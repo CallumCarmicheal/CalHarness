@@ -19,9 +19,12 @@ export function usePresence({
     onChange
 }: {
     workspaces: Workspace[];
-    /** The workspace on the screen. */ place: string | null;
-    /** A reply is being written. */ reading: boolean;
-    /** It is about to lock, so a sign of life is told at once. */ soon: boolean;
+    /** The workspace on the screen. */
+    place: string | null;
+    /** A reply is being written. */
+    reading: boolean;
+    /** It is about to lock, so a sign of life is told at once. */
+    soon: boolean;
     onChange: () => void;
 }) {
     const on = workspaces.some(locksItself);
