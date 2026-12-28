@@ -799,7 +799,8 @@ kbd { margin-left: 5px; font: inherit; font-size: 0.82em; opacity: 0.75; }
 
 /* --- composer --- */
 .dock { position: relative; width: 100%; max-width: var(--write); margin: 0 auto; padding: 0 20px 14px; }
-.dock::before { content: ""; position: absolute; inset: auto 0 100%; height: 36px; background: linear-gradient(to top, var(--bg), transparent); pointer-events: none; }
+/* The text fades out before the message box. A colour over it would show on a backdrop. The strip at the right keeps the scroll bar whole. */
+.chat-view > .scroller { mask: linear-gradient(to top, transparent, #000 36px), linear-gradient(#000, #000) right / 14px 100% no-repeat; }
 .to-end.icon-button { position: absolute; bottom: calc(100% + 12px); left: 50%; z-index: 2; width: 38px; height: 38px; translate: -50%; border: 1px solid var(--line); border-radius: 50%; background: var(--bubble); color: var(--text); box-shadow: 0 3px 12px rgb(0 0 0 / 0.25); }
 .to-end.icon-button:hover { background: var(--hover); }
 .composer { padding: 10px; border: 1px solid transparent; border-radius: calc(var(--radius) * 1.6); background: linear-gradient(to bottom, var(--bubble), color-mix(in oklab, var(--bubble) 25%, var(--raised)) 60%); }
@@ -2151,7 +2152,7 @@ input.shade::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px;
 .desk-start p { margin: 0 0 10px; color: var(--muted); }
 .desk-start button { max-width: 100%; text-align: left; }
 .desk-chat .composer-row > .round { margin-left: auto; }
-.desk-chat .composer-row > .model-picker + .icon-button { margin-right: auto; }
+.desk-chat .composer-row > .model-picker + .icon-button:not(.round) { margin-right: auto; }
 .desk-better { display: grid; gap: 8px; justify-items: start; margin-top: 14px; }
 .desk-better .suggestions { margin: 0; }
 .desk-better .hint { display: flex; align-items: center; gap: 8px; margin: 0; }

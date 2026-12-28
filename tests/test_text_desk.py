@@ -211,7 +211,14 @@ def test_side_by_side(page, client, tmp_path):  # noqa: F811
     expect(page.get_by_role("dialog")).to_have_count(0)
     ask = box.get_by_label("Tell the model what to change")
     expect(ask).to_have_value("Find and replace all mentions of Lamps with ")
+    # Send is at the right edge of the box, also before there is a chat.
+    row, send = box.locator(".composer-row").bounding_box(), box.get_by_role("button", name="Send", exact=True).bounding_box()
+    assert abs(row["x"] + row["width"] - send["x"] - send["width"]) < 2
     page.screenshot(path=SHOTS / "text-desk-start.png")
+    page.evaluate("() => { Object.assign(document.documentElement.dataset, { backdrop: 'glow', composer: 'line', theme: 'dark', openuiTheme: 'dark' }); }")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "text-desk-glow.png")
+    page.evaluate("() => { Object.assign(document.documentElement.dataset, { backdrop: 'none', composer: 'box', openuiTheme: 'light' }); }")
     ask.fill("call own_texts__replace_in_texts " + json.dumps({"find": "lamp", "replace": "torch"}))
     ask.press("Enter")
     field = box.get_by_role("textbox", name="Your text")
