@@ -17,6 +17,7 @@ import { useMe } from "./Users";
 import { Icon } from "./icons";
 import { weight } from "./compress";
 import { Field, Group, Switch } from "./ui";
+import { WebSettings } from "./WebAccess";
 
 const UI_MODES: Record<string, string> = { auto: "Auto", always: "Always", off: "Off" };
 
@@ -987,6 +988,11 @@ export function SettingsGroups({
                 </Group>
             )}
             {tools}
+            {app && admin && (
+                <Group title="Web search">
+                    <WebSettings settings={settings} onSave={onSave} />
+                </Group>
+            )}
             {has("Approval of tool calls") && (
                 <Group title="Approval of tool calls">
                     <PerChat of="approval" level={level} show={(v) => APPROVAL[v]}>

@@ -69,6 +69,7 @@ from . import (
     users,
     variables,
     visits,
+    web_search,
     whole,
     workspaces,
 )
@@ -100,7 +101,14 @@ MAX_BODY = 64 * 1024 * 1024
 MAX_IMPORT = 64_000_000  # Of a chat with its pictures. Administrators can go beyond.
 MAX_FORM_STATE = 256 * 1024
 HIDDEN = ("lmstudio_token", "judge_key")  # The page only learns whether they are set.
-PRIVATE = ("judge_url", "judge_rules", "image_folders", "model_rules", "setting_access")  # Only for administrators.
+PRIVATE = (
+    "web_searxng",
+    "judge_url",
+    "judge_rules",
+    "image_folders",
+    "model_rules",
+    "setting_access",
+)  # Only for administrators.
 CHOICES = {
     "load_by": ("admins", "everyone"),
     "library_shared": ("ask", "allow", "never"),
@@ -517,6 +525,14 @@ class Api:
             before = (await self.db.run(store.get_settings))["judge_url"]
             if before and urlsplit(before).netloc != urlsplit(url).netloc and "judge_key" not in body:
                 body["judge_key"] = ""  # A key is only for the server it was given for.
+        if isinstance(engines := body.get("web_engines"), list) and not all(
+            e in web_search.ENGINES and e != "searxng" for e in engines
+        ):
+            raise HTTPException(400, "web_engines names search engines that CalHarness knows")
+        if url := str(body.get("web_searxng", "")).strip():
+            if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).hostname:
+                raise HTTPException(400, "The address of SearXNG must start with http:// or https://")
+            body["web_searxng"] = url
         if type(sure := body.get("judge_threshold")) is int:
             body["judge_threshold"] = sure = float(sure)
         if isinstance(sure, float) and not 0.5 <= sure <= 1:

@@ -533,6 +533,11 @@ dl { display: grid; gap: 7px; margin: 0; }
 .from-chat > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .topbar .from-chat { min-width: 0; }
 .from-chat + .from-chat { margin-left: 14px; }
+.web-pages { display: grid; gap: 6px; margin: 0 0 6px; padding: 0; list-style: none; }
+.web-pages li { display: grid; min-width: 0; }
+.web-pages a { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-pages small { color: var(--muted); overflow-wrap: anywhere; }
+.icon-button.web-button[aria-pressed="true"] { color: var(--accent); }
 .wrote-items { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .wrote-item { display: inline-flex; align-items: center; gap: 11px; max-width: 100%; padding: 8px 14px 8px 11px; border-color: var(--line); background: var(--raised); text-align: left; }
 .wrote-item svg { flex: none; color: var(--accent); }

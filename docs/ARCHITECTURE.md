@@ -182,7 +182,7 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | --- | --- |
 | Server: model server | `lmstudio_url` `lmstudio_token` `load_options` `model_rules` `load_by` |
 | Server: judge of tool calls | `judge_url` `judge_key` `judge_model` `judge_threshold` `judge_llm` `judge_rules` |
-| Server: files and the computer | `image_folders` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
+| Server: files and the computer | `image_folders` `web_engines` `web_searxng` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
 | Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
 | User, and each chat | `default_model` `system_prompt` `sampling` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
 | User only | `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `attention_sound` |
@@ -335,6 +335,9 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - The first ones are what the full visual instructions have and the compact ones do not. `pnpm prompts` makes them from the library (`openui-guides.json`), and checks their examples.
 - `{{MORE}}` in the compact instructions names the tool, only where the chat has it. The result comes at the end of the chat, so what the model has read before still counts.
 - **`ToolResult.again`** says what a result was, such as `guide: visual-cards`, when the model can get the same at any time. The notes of compaction then leave out what it says and only name it. Any tool can use it.
+
+## The web
+`server/web.py` and three files beside it. All of it is in [WEB-TOOLS.md](WEB-TOOLS.md).
 
 ## Compaction
 - `server/compaction.py`. Notes take the place of old messages for the model only. They are kept with the last message they cover (`messages.compact`),

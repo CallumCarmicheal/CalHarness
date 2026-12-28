@@ -85,6 +85,12 @@ export const SECTIONS: Record<string, SectionInfo[]> = {
             about: "Programs the model can call, and what each one is allowed to do."
         },
         {
+            title: "Web search",
+            icon: "globe",
+            words: "internet searxng duckduckgo exa browse pages privacy",
+            about: "Whether the model may search the web and read pages, and who is asked."
+        },
+        {
             title: "Approval of tool calls",
             icon: "shieldCheck",
             words: "auto approve permission judge jev system one typesafe yolo",

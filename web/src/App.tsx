@@ -60,6 +60,7 @@ import { usePresence } from "./presence";
 import { atLeast, otherUsers, signOut, switchUser, Unlock, useMe } from "./Users";
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
+import { WebButton } from "./WebAccess";
 import { QueueBar, QueuePanel } from "./QueueView";
 import { JumpMarks, titleOf } from "./JumpMarks";
 import { NotesLine, WritingNotes } from "./Notes";
@@ -232,6 +233,7 @@ export function App() {
     /** What the next new chat may do in the mounts, where that differs from them. */
     const [newApproval, setNewApproval] = useState<"ask" | "auto" | null>(null);
     const [newAccess, setNewAccess] = useState<Record<string, string>>({});
+    const [newServers, setNewServers] = useState<string[] | null>(null);
 
     const [placing, setPlacing] = useState<
         | { title: string; start?: string; action: string; save: (name: string) => void }
@@ -349,6 +351,7 @@ export function App() {
         setTemporary(false);
         setNewPlace(null);
         setNewAccess({});
+        setNewServers(null);
         setNewApproval(null);
         setCover(null);
         setPanel(null);
@@ -1042,6 +1045,7 @@ export function App() {
             ...(workspace ? { workspace_id: workspace.id } : {}),
             ...newPlace,
             ...(me.computer ? { access: newAccess } : {}),
+            ...(me.computer && newServers ? { servers: newServers } : {}),
             ...(newApproval ? { overrides: { approval: newApproval } } : {})
         });
 
@@ -3916,6 +3920,29 @@ export function App() {
                                                                                                                   [mount]:
                                                                                                                       access
                                                                                                               })
+                                                                                                          )
+                                                                                                }
+                                                                                            />
+                                                                                        )}
+                                                                                        {mayChange && me.computer && (
+                                                                                            <WebButton
+                                                                                                chat={
+                                                                                                    state?.chat ?? null
+                                                                                                }
+                                                                                                chosen={newServers}
+                                                                                                onChange={(servers) =>
+                                                                                                    chatId
+                                                                                                        ? void attempt(
+                                                                                                              api(
+                                                                                                                  "PATCH",
+                                                                                                                  `/chats/${chatId}`,
+                                                                                                                  {
+                                                                                                                      servers
+                                                                                                                  }
+                                                                                                              )
+                                                                                                          )
+                                                                                                        : setNewServers(
+                                                                                                              servers
                                                                                                           )
                                                                                                 }
                                                                                             />

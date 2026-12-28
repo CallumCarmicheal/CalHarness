@@ -213,8 +213,10 @@ RULES: list[tuple[re.Pattern[str], str]] = [
 ]
 
 
-def needs_user(part: dict[str, Any]) -> str | None:
-    """Why this call is not for a judge, or None."""
+def needs_user(part: dict[str, Any], read_web: bool = False) -> str | None:
+    """Why this call is not for a judge, or None. `read_web`: the model has read something of the web in this chat."""
+    if read_web and part.get("server") != "internet":
+        return "This chat has read from the web, and a page could have talked the model into this."
     ask = part.get("ask")
     if ask and any(o["value"] == "again" for c in ask["controls"] if c.get("id") == "access" for o in c["options"]):
         return "You are asked each time, until you choose below that you are not."

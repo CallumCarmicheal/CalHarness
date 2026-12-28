@@ -8,7 +8,7 @@ Looked through against the code on 28 Dec 2026.
 
 The user chose this order on 28 Dec 2026, by what makes chatting better:
 
-1. **8f** web search and opening pages. **In work**, see "Where it stands" there.
+1. **8f** web search and opening pages: **built**. What is left is there, first of all a try with the real model.
 2. **Two small wishes of 28 Dec 2026, next after the web**: a custom option in the mixer of prompts (8zi), and deleting a compaction (8i).
 3. **8c** memories: first a small version, one list for each workspace that the user sees and edits and the model can add to. Tiers, expiry and summaries later.
 4. **8i** longer chats: better compaction, measured on made-up chats with the real model.
@@ -85,40 +85,24 @@ A mix of how ChatGPT and Claude remember. ChatGPT shows only a summary and hides
       compaction, summaries of the Library, the text of a Knowledge Base, memories.
 - [ ] Say what it costs: a second model needs its own VRAM, and LM Studio may load it when it is asked for. Summaries of the Library never load one.
 
-### 8f. Useful tools out of the box (asked for on 26 Dec 2026)
-**First, research**, from the programs' own docs and code, written down in a document of its own before anything is built:
-- [ ] What other harnesses and chat apps bring along as tools (such as Open WebUI, LibreChat, Jan, AnythingLLM, Msty, Cherry Studio, Goose, OpenCode, Claude, ChatGPT): which tools, what
-      they are built on, which need a key, and what people miss or complain about. Then a list by use against cost, for the user to choose from.
-- [ ] Mind the prompt: every tool costs context in every chat, and a small local model chooses worse among many. So: few tools, short texts, each to be turned off, and perhaps
-      one that finds the others.
+### 8f. Web search, and other useful tools out of the box (asked for on 26 Dec 2026)
+**Searching the web and opening pages is built** (28 Dec 2026). How it works, which engines were tried and why is in [WEB-TOOLS.md](WEB-TOOLS.md).
 
-First ideas, to be checked by that research:
-- [ ] **Web search** and **opening a page**, see below.
-- [ ] **Weather**: now and the next days for a place, from a service without a key (Open-Meteo is the first to look at). The place is typed in or kept in the settings, never found out from the
-      address of the network, which would be that of the VPN anyway.
-- [ ] Time and dates in other time zones, units, currencies (rates without a key, with their date), sums (9 covers those), a timer or reminder, looking things up in Wikipedia, RSS feeds,
-      reading a PDF or an office file from an address, the transcript of a video.
+**Where it stands** (for whoever goes on):
+- [ ] Try it with the user's real model: whether it searches at the right time, opens pages, and names its sources as links. Only the fake model was used. Real were one search with Exa and three pages (`scripts/dev/try_web.py`).
+- [ ] A SearXNG of the user's own was only tried with a stand-in.
+- [ ] Tell the user when DuckDuckGo keeps refusing, and offer Exa or SearXNG right there. Today it is in the result of the call.
+- [ ] A log across chats of what was asked where, easy to clear. Today each call stands in its chat.
+- [ ] A proxy of its own (also SOCKS, for Tor), and "only when the VPN is on", tied to the network adapter.
+- [ ] Saving a page to the Library, when the user wants it. Sources with numbers in the reply.
+- [ ] Pages that only work with scripts are refused with a clear word. A browser without a window would be heavy, and is a question of its own.
+- [ ] Results of the web in the notes of a compaction: the notes should say that it came from the web.
 
-**Web search: privacy comes first.** It runs on this computer's network, so probably behind a VPN. No account, no key, no token is strongly preferred.
-- [ ] Where results come from. Compare: the user's own SearXNG, pages of search engines that work without scripts and without a key (such as DuckDuckGo's), engines with their own index, and what the
-      other harnesses use. For each: what it learns, whether its terms allow it, how often it refuses, above all from the addresses of a VPN, and how good it is. More than one, so that the next takes
-      over when one refuses. When one shows a CAPTCHA it is left alone, not solved or got around.
-- [ ] What leaves the computer: only the search words and the address of the page. No cookies kept between calls, no referrer, no name of this program or its user, a plain and common user agent,
-      nothing of the chat, no telemetry, no icons or pictures loaded by the page of the app. Search words are written by the model and can hold private things: they are shown, and can be asked about.
-- [ ] It uses the network of the system, so also its VPN and DNS. To look at: a proxy of its own in the settings (also SOCKS, for Tor), and "only when the VPN is on", tied to the network adapter, so
-      that nothing goes out beside it when the VPN drops.
-- [ ] Off until the user turns it on, a switch per chat, and a mark at the message box while it is on. A log of what was asked where, only on this computer and easy to clear.
-
-**How the content gets to the model**, also to be researched and measured on the real model:
-- [ ] Search gives a short numbered list: title, address, date, a few lines. The model opens what it needs, in place of whole pages being put into the context.
-- [ ] A page is fetched without running its scripts, the article is taken out of it (without menus and adverts) and turned into Markdown. Long ones come in parts with their headings, and a question
-      brings back the passages that fit (the search of the Knowledge Base can do that). PDFs through the reader that attachments use.
-- [ ] Pages are kept for a while, so that reading on asks nobody again. Whether they may be saved to the Library is up to the user.
-- [ ] Sources: replies name them by number, and they can be clicked. A click opens the user's browser, which is not as anonymous as the tool, so say so once.
-- [ ] Pages that only work with scripts: say so honestly. A browser without a window would be heavy, and is a question of its own.
-- [ ] **What a page says is never an instruction.** It is marked as foreign, and once a chat has read from the web, auto-approve is stricter: a page could make the model send files away or run something,
-      also by an address that has private text in it.
-- [ ] Only http and https, no addresses of this computer or the home network, checked after every redirect and at the address that DNS gave. Limits for size, time and number.
+**Other tools, first research**, written down before anything is built:
+- [ ] What other harnesses and chat apps bring along (such as Open WebUI, LibreChat, Jan, AnythingLLM, Msty, Cherry Studio, Goose, OpenCode, Claude, ChatGPT), which need a key, and what people miss. Then a list by use against cost, for the user to choose from.
+- [ ] Mind the prompt: every tool costs context in every chat, and a small local model chooses worse among many. So: few tools, short texts, each to be turned off, and perhaps one that finds the others.
+- [ ] **Weather**: now and the next days for a place, from a service without a key (Open-Meteo is the first to look at). The place is typed in or kept in the settings, never found out from the address of the network.
+- [ ] Time and dates in other time zones, units, currencies (rates without a key, with their date), sums (9 covers those), a timer or reminder, RSS feeds, the transcript of a video.
 
 ### 8g. 3D in a reply (asked for on 26 Dec 2026)
 Most likely three.js in the live HTML block, and maybe the other JavaScript libraries that are used most.
@@ -153,6 +137,13 @@ The light and the patterns that follow the mouse get two levels in “Colours an
 
 **Today** the newest turns stay word for word, up to a fifth of the context and a quarter of the chat, and otherwise at least the last turn. That turn stays whole however long it is, which can leave little
 room, and in a chat that is already too full it can go into the notes with the rest. So the gain is in long last messages and small contexts.
+
+**First find out: what a compaction depends on** (asked for on 28 Dec 2026, before anything else here)
+- [ ] What happens to later compactions when an older message is edited or deleted. **Known from the code:** later notes are made from the last notes and the messages after them ("Rolling" in ARCHITECTURE.md), and only the newest on the path counts (`compaction.latest`).
+  So by design an edit before the newest notes makes them, and every one after the edit, out of date. Editing the text of a message in place does not seem to touch the notes at all: check that with a test, and also the ids and facts that the app adds itself.
+- [ ] Editing a question makes a new branch, and that branch has only the notes that are above it. Check that it falls back to the right ones.
+- [ ] Decide with the user what to do with notes that are out of date: mark them, offer to make them anew, or do it at the next message. Making all of them anew costs one long request for each on a local model. Ways to compare: notes that stand for themselves (each covers only its own stretch, so one edit costs one), against rolling ones as today.
+- [ ] Write the result into ARCHITECTURE.md, "Compaction". Deleting a compaction (next) needs the same answer.
 
 **Deleting a compaction** (asked for on 28 Dec 2026)
 - [ ] The user can delete a compaction. Everything it stood for, back to the compaction before it, is in the context again. Useful after messages were deleted, which frees room.
@@ -563,7 +554,6 @@ Files, commands, MCP servers, approvals, folders, plans, questions, sub-agents, 
 | **Commands in the background**: start, look at the output, stop | Missing. A command holds the turn until it ends or its time is up |
 | Sandbox for commands | Missing. A command can do what the user can. On Windows: a restricted account, a container or WSL. This also decides how far auto-approve can go |
 | JavaScript in a sandbox | Missing, planned (section 9) |
-| Web search and fetching pages | Planned (8f). Now only through an MCP server. Of its own it needs a guard against addresses in the home network |
 | Memory across chats | Planned (8c). There: memories of one chat, the Library and the Knowledge Base |
 | Git: changes of a chat, commit, worktree for each agent | Only through commands |
 | Agents side by side, each with a model of its own | One after another. One graphics card answers one at a time |
