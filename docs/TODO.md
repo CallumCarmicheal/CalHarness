@@ -469,7 +469,14 @@ The Library has it since 28 Dec 2026: "Clean up unused files", "Clean up removed
 - [ ] A good trade between quality and size. Compare a few qualities on real pictures side by side, and set the default from that.
 - [ ] **The PNG info stays**: what Forge and others write in the file (prompt, seed, model) goes into the JPG, as Forge does it itself (EXIF `UserComment`), so that `picture_info.py` and other programs can read it from a downloaded file. Test: read it before and after, and it is the same. Text hidden in the pixels (`stealth_pnginfo`) does not survive JPG, so it has to be read first and written into the EXIF too.
 - [ ] Not where it would do harm: a picture with transparency, small ones and drawings that are smaller as PNG, and what is sent on to an edit or a hires pass if that shows in the result.
-- [ ] Those that are there already: a button that does them all, with the space it saves. The name of a file comes from its content, so its address in messages, the Library and links changes with it.
+- [ ] Those that are there already: a button that does them all, with the space it saves.
+- [ ] **What points to the PNG must still work** (the user: "we need to figure out how to handle mapping"). To find out by testing, before anything is compressed. The name of a file is the hash of its content with its ending, `/api/media/<hash>.png`, and it stands in messages, their undo and extras, the queue, versions in the Library, `picture_info`, shared links, open pages, and texts that the model or the user wrote.
+  - To try first: the address stays as it is for good, and only the server knows that a JPG is behind it now, with the type of the real file in the answer. Then no message is rewritten. Against it: rewriting every place, which misses copies, exports and open pages.
+  - One place has to answer "which file is behind this name" (`media.find`), and everything goes through it: showing, what the model is sent, Forge (edit, hires, "Finish this one"), export, copies, PDF, encrypted links, downloads. A downloaded file is called `.jpg`.
+  - What tidies up has to know both names, or it deletes the JPG as unused: `media.names_in_use`, `media.remove`, `usage.strays`, `usage.missing`, the sizes for administrators.
+  - The same PNG brought again finds the one that is there. The browser keeps pictures for a year (`immutable`), which is fine while the address stays.
+  - Stopping halfway loses nothing: write the JPG, note it, and only then delete the PNG.
+  - Tests: one picture used in a message, an edit, the Library, a shared link and an export, each opened before and after. Then the same on a copy of a database with many pictures.
 
 ### 8zk. Attachments and compaction: large files part by part (asked for on 27 Dec 2026, **the next investigation after 8zj**)
 What happened: the user pasted a JSONL file of 390,495 characters and asked to read all of it and work out the running total. The message said: attached as "Pasted text.txt" with id d90c4242ee16, "Read the necessary parts using search_items and view_item with that id, or with read_attachment."
