@@ -103,9 +103,11 @@ KEYS: dict[str, tuple[list[str], str]] = {
     "stop": (["escape"], "Stop the reply"),
     "quit": (["ctrl+q", "ctrl+x q"], "Leave"),
     "new": (["alt+n", "ctrl+x n"], "New chat"),
-    "chats": (["ctrl+b", "ctrl+x ["], "Show or hide the list of chats"),
+    "chats": (["ctrl+b"], "Into the list of chats, where letters press its buttons, and back"),
     "to_lists": (["ctrl+x b"], "Into the list of chats, then the right one, then back"),
-    "right": (["alt+b", "ctrl+x ]"], "Show or hide the list at the right"),
+    "right": (["alt+b"], "Into the list at the right, and back"),
+    "hide_chats": (["ctrl+x ["], "Show or hide the list of chats"),
+    "hide_right": (["ctrl+x ]"], "Show or hide the list at the right"),
     "find_chat": (["ctrl+x l"], "Go to a chat"),
     "next_chat": (["alt+down"], "Next chat"),
     "previous_chat": (["alt+up"], "Previous chat"),
@@ -142,7 +144,7 @@ KEYS: dict[str, tuple[list[str], str]] = {
 
 
 # Usual keys of older versions. A file written then has all of them, though nobody chose them.
-ONCE = {"chats": ["ctrl+b", "ctrl+x b"]}
+ONCE = {"chats": (["ctrl+b", "ctrl+x b"], ["ctrl+b", "ctrl+x ["]), "right": (["alt+b", "ctrl+x ]"],)}
 
 
 def checked(key: str, value: Any) -> Any:
@@ -188,7 +190,7 @@ class Options:
             given = [given] if isinstance(given, str) else given
             if name not in KEYS or not isinstance(given, list) or not all(isinstance(k, str) for k in given):
                 self.problems.append(f"{self.file.name}: there is no key {name!r}, or not like this")
-            elif given != ONCE.get(name):
+            elif given not in ONCE.get(name, ()):
                 self.keys[name] = [" ".join(k.lower().split()) for k in given if k.strip()]
         taken = {k for name in keys for k in self.keys.get(name, [])} if isinstance(keys, dict) else set()
         for name in self.keys.keys() - set(keys):  # What the user gave a key counts more than what it usually does.

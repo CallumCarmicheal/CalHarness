@@ -16,8 +16,7 @@ Side > Buttons, Right > Buttons { height: 1; width: 100%; text-wrap: nowrap; }
 #side-view { margin: 0 0 1 0; }
 .finding #side-view { display: none; }
 #right-top { margin: 0 0 1 0; }
-#side-hint { display: none; height: auto; max-height: 3; padding: 0 1; margin: 1 0 0 0; color: $muted; link-color: $muted; link-style: none; link-background: transparent; link-color-hover: $accent; link-background-hover: $hover; link-style-hover: none; }
-#side.keys #side-hint { display: block; }
+#side-hint { height: auto; max-height: 3; padding: 0 1; margin: 1 0 0 0; color: $muted; link-color: $muted; link-style: none; link-background: transparent; link-color-hover: $accent; link-background-hover: $hover; link-style-hover: none; }
 #side-foot { margin: 1 0 0 0; }
 .-low #side-view, .-low #side-hint { display: none; }
 .-low #side-place, .-low #side-find, .-low #side-foot { margin: 0; }

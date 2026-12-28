@@ -294,14 +294,20 @@ class Side(Vertical):
         yield Buttons("side-foot")
 
     def on_descendant_focus(self) -> None:
-        self.add_class("keys")
+        self.app.call_after_refresh(self.app.draw_list)  # type: ignore[attr-defined]
 
     def on_descendant_blur(self) -> None:
-        self.remove_class("keys")
+        self.app.call_after_refresh(self.app.draw_list)  # type: ignore[attr-defined]
 
 
 class Right(Vertical):
     """What goes with the open chat."""
+
+    def on_descendant_focus(self) -> None:
+        self.app.call_after_refresh(self.app.draw_list)  # type: ignore[attr-defined]
+
+    def on_descendant_blur(self) -> None:
+        self.app.call_after_refresh(self.app.draw_list)  # type: ignore[attr-defined]
 
     def compose(self) -> ComposeResult:
         yield Buttons("right-top")
@@ -405,11 +411,20 @@ class Siding(Around):
     def action_toggle_list(self: Any, right: bool) -> None:
         self.toggle_side(right)
 
+    def enter_side(self: Any, right: bool = False) -> None:
+        """The keys go into this list, which shows for it. From inside it they go back to the message."""
+        if isinstance(self.aside_list, Right if right else Side):
+            self.leave_side()
+        elif self.shown_list(right):
+            self.main.query_one("#right-list" if right else "#list").focus()
+        else:
+            self.toggle_side(right)
+
     def go_side(self: Any) -> None:
         """Into the list of chats, then the one at the right, then back to the message."""
         at = self.aside_list
         if at is None:
-            self.main.query_one("#list").focus() if self.shown_list() else self.toggle_side()
+            self.enter_side()
         elif isinstance(at, Side) and self.shown_list(True):
             self.main.query_one("#right-list").focus()
         else:
@@ -490,12 +505,14 @@ class Siding(Around):
             self._draw_around()
             self.fill("#list", self.rows())
         if self.main.query("#right.shown") and self.main.query_one("#right-list").size.width:
+            inside, key = isinstance(self.aside_list, Right), self.options.key("right")
             self.main.query_one("#right-top", Buttons).put(
+                *([("enter", Content.styled(key, "$muted"), False)] if key and not inside else []),
                 (
                     "hide",
-                    Content.styled(f"{self.options.key('right')}  Hide {self.signs['right']}".strip(), "$muted"),
+                    Content.assemble(("H  " if inside else "", "$ink"), (f"Hide {self.signs['right']}", "$muted")),
                     True,
-                )
+                ),
             )
             self.fill("#right-list", self.right_rows())
 
@@ -506,12 +523,10 @@ class Siding(Around):
             return self.main.query_one(id, Buttons).put(*items)
 
         room, signs, w = max(8, self.main.query_one("#list").size.width - 2), self.signs, self.workspace
-        key = self.options.key("chats")
-        key = f"  {key}" if key and len(key) + 20 <= room else ""
         put(
             "#side-top",
             ("new", Content.styled("+ New chat", "$ink"), False),
-            ("hide", Content.styled(f"{signs['left']} Hide{key}", "$muted"), True),
+            ("hide", Content.styled(f"{signs['left']} Hide", "$muted"), True),
         )
         name = Content(one_line((w or {}).get("name") or "Workspaces")).truncate(max(1, room - 2), ellipsis=True)
         put("#side-place", ("place", Content.assemble((name.plain, "$ink"), (f" {signs['open']}", "$muted")), False))
@@ -534,7 +549,12 @@ class Siding(Around):
         self.main.query_one("#side-hint", Static).update(self._side_hint())
 
     def _side_hint(self: Any) -> Content:
+        """The letters while the list has the keys, and before that the key that gives them to it."""
         lines, room = [Content("")], self.main.query_one("#list").size.width - 1
+        if not isinstance(self.aside_list, Side):
+            key = self.options.key("chats")
+            what = Content.styled("keys for this list", Style.from_meta({"@click": "app.side_do('enter')"}))
+            return Content.styled(f"{key} ", "$ink") + what if key else Content("")
         words = [
             ("n", "new", "new"),
             ("w", "place", "workspace"),
@@ -543,6 +563,7 @@ class Siding(Around):
             ("m", "menu", "menu"),
             ("u", "user", "you"),
             ("s", "settings", "settings"),
+            ("h", "hide", "hide"),
         ]
         for key, id, name in words:
             one = Content.styled(f"{key} ", "$ink") + Content.styled(
@@ -749,8 +770,8 @@ class Siding(Around):
         event.stop()
         if event.menu and event.id not in ("place", "user"):
             return self.side_menu(event.at)
-        if event.id == "hide" and isinstance(self.aside_list, Right):
-            return self.toggle_side(True)
+        if isinstance(self.aside_list, Right):
+            return self.toggle_side(True) if event.id == "hide" else self.main.query_one("#right-list").focus()
         self.action_side_do(event.id, event.at)
         return None
 
@@ -764,6 +785,8 @@ class Siding(Around):
             self.open_new()
         elif what == "hide":
             self.toggle_side()
+        elif what == "enter":
+            self.main.query_one("#list").focus()
         elif what == "place":
             self.workspace_menu(at)
         elif what == "user":
@@ -862,6 +885,9 @@ class Siding(Around):
             return True
         if key in ("m", "shift+f10"):
             self.open_menu()
+            return True
+        if key == "h":
+            self.toggle_side(isinstance(side, Right))
             return True
         if (
             key == "delete"

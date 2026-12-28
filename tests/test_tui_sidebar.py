@@ -199,8 +199,10 @@ def test_all_of_it_by_keyboard(client, home, tmp_path):
 
     async def story(s: Screen):
         await s.until(lambda: s.app.chat.path, "the chat")
-        await s.press("ctrl+x", "b")
-        assert at(s) == old and "n new  w workspace" in s.text()  # The keys stand there while it has them.
+        await s.shows("Ctrl+B keys for this list")
+        await s.press("ctrl+b")
+        assert at(s) == old
+        await s.shows("n new  w workspace")  # The keys stand there while it has them.
         assert {"head:Today", old, one, two, new} == set(rows(s))
         await s.press("left")
         await s.until(lambda: one not in rows(s), "the fold")
@@ -237,7 +239,7 @@ def test_all_of_it_by_keyboard(client, home, tmp_path):
         assert s.app.looked_for == ""
         await s.press("escape")
         assert s.app.main.focused is s.app.main.query_one(Box)
-        await s.press("ctrl+b")
+        await s.press("ctrl+b", "h")
         assert not s.app.shown_list() and "≡" in s.text().split("\n")[0]
         await s.press("ctrl+b", "n")
         await s.until(lambda: s.app.chat_id is None, "a new chat")
@@ -286,25 +288,42 @@ def test_the_same_by_mouse(client, tmp_path):
     play(client, story, chat=old)
 
 
-def test_the_keys_that_hide_them(client, home):
+def test_the_keys_that_go_into_them_and_hide_them(client, home):
     home.mkdir(parents=True)
-    (home / "tui.toml").write_text('[keys]\nchats = ["ctrl+b", "ctrl+x b"]\n', "utf-8")  # As an older version wrote it.
+    (home / "tui.toml").write_text(
+        '[keys]\nchats = ["ctrl+b", "ctrl+x ["]\nright = ["alt+b", "ctrl+x ]"]\n', "utf-8"
+    )  # As an older version wrote it.
     chat = client.new_chat(title="Tomatoes")
 
     async def story(s: Screen):
-        await s.shows("« Hide  Ctrl+B")
-        for key in (["ctrl+b"], ["ctrl+x", "left_square_bracket"]):
-            await s.press(*key)
-            await s.until(lambda: not s.app.shown_list(), "no list")
-            await s.press(*key)
-            await s.shows("« Hide  Ctrl+B")
-        for key in (["alt+b"], ["ctrl+x", "right_square_bracket"]):
-            await s.press(*key)
-            await s.shows("Alt+B  Hide »")
-            await s.press(*key)
-            await s.until(lambda: not s.app.shown_list(True), "no list")
-        await s.press("ctrl+x", "b")
+        box = s.app.main.query_one(Box)
+        await s.shows("Ctrl+B keys for this list")
+        await s.press("ctrl+b", "ctrl+b")
+        assert s.app.main.focused is box and s.app.shown_list()  # The same key goes back and hides nothing.
+        await s.press("ctrl+b", "h")
+        assert not s.app.shown_list() and s.app.main.focused is box
+        await s.press("ctrl+b")  # It shows the list first.
+        await s.shows("h hide")
         assert at(s) == chat
+        await s.press("alt+b")
+        await s.shows("H  Hide »")
+        assert s.app.main.focused.id == "right-list"
+        await s.press("alt+b")
+        await s.shows("Alt+B")
+        assert s.app.main.focused is box and s.app.shown_list(True)
+        await s.press("alt+b", "h")
+        assert not s.app.shown_list(True) and s.app.shown_list()
+        for key, right in (("left_square_bracket", False), ("right_square_bracket", True)):
+            before = s.app.shown_list(right)
+            for now in (not before, before):
+                await s.press("ctrl+x", key)
+                assert s.app.shown_list(right) is now
+        await s.press("escape", *"ha")
+        assert box.text == "ha"  # In the message letters are letters.
+        await click(s, "keys for this list", inside="#side-hint")
+        await s.shows("n new  w workspace")
+        await click(s, "hide", inside="#side-hint")
+        await s.until(lambda: not s.app.shown_list(), "no list")
 
     play(client, story, chat=chat)
 
