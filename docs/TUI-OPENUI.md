@@ -1,55 +1,56 @@
 # Visual replies in the terminal
 
-How openui-lang blocks are to be shown in `tui/`, worked out on 28 Dec 2026. **Nothing of it is built.** Today such a block is one line, and `Ctrl+X O` opens the chat in the browser.
+How openui-lang blocks are shown in `tui/`. Built on 28 Dec 2026.
 
 ## The idea
-The terminal reads the block itself and builds real controls of its own from it: a table that scrolls, tabs one can switch, a form one can fill in. It does not make a picture of the page, which could be neither read, copied nor used by keyboard, and would need a browser.
+The terminal reads the block itself and builds real controls of its own from it: tabs one can switch, a form one can fill in, tables and charts out of characters. It does not make a picture of the page, which could be neither read, copied nor used by keyboard, and would need a browser.
 
-Two parts, kept apart so that each can be tested alone:
-1. **`tui/openui.py`, the reader**: text in, a tree of `Node(name, props)` out, plus a list of problems. No screen in it.
-2. **`tui/visual.py`, the drawing**: one small function or widget for each component.
+| File | What it does |
+|---|---|
+| `tui/openui.py` | The reader: text in, a tree of `Node(name, props)` and a list of problems out. Also where the blocks of a reply are (`split`), a form as words, the rules of its fields. No screen in it |
+| `tui/charts.py` | Tables and charts as lines of characters, for any width. No screen in it |
+| `tui/visual.py` | The parts on the screen. `Visual` is one block, a method for each component makes its widgets (`_Tabs`, `_Table` …), and each thing that can be used is a `Control` |
+| `tui/inside.py` | The keys and the menu inside a block, the windows for its fields, keeping and sending what was filled in |
 
 ## The reader
-The language is small: a statement a line, and strings, numbers, lists, objects, names and `Component(…)` with arguments by position.
-- **Which argument is which** comes from `server/prompts/openui-components.json`, which `pnpm prompts` makes from the library of the page (85 components with `params` and `required`). The terminal must not import `server/` or read its files, so it keeps its own copy and a test compares the two. A new component on the page then fails a test here, and is not forgotten.
-- **While a reply is written**, everything that is complete is shown, and an unfinished last line waits. A name that is not defined yet leaves its place empty.
-- The rules of `localImages.ts` count too: code between three single quotes, paths of local pictures, half addresses.
-- What the reader does not know (`$state`, queries, `@` functions) is a problem that is said, never run.
-- Texts lose their control characters (`clean`), as everything a model writes. Depth, number of nodes and length have limits, so that a broken block cannot stop the app.
+- **Which argument is which** stands in `TABLE`, a copy of what the page knows of its 85 components. The terminal may not import `server/` or read its files. `tests/test_tui_openui.py` compares the names and which are needed with `server/prompts/openui-components.json`, so a new component on the page fails a test here and is not forgotten.
+- **While a reply is written**, what is complete is shown and an unfinished end waits. Parts that did not change stay as they are.
+- Code between three single quotes, icons by their name alone and paths of local pictures are read as on the page.
+- **`$values`, queries, `@` functions and sums are not run.** The block says that only the page in a browser can work them out.
+- Texts lose their control characters. Length (200,000 letters), depth (60) and the number of parts (3,000) have limits.
+- It was compared with the reader of the page (`@openuidev/lang-core` 1.4.2) on 12,000 blocks, all but a few dozen of them spoilt at random. About 500 use what is not run here and were left out. Of the others 28 differed, those looked at all by senseless damage.
 
 ## What each component becomes
 
 | Component | In the terminal | Keys and mouse |
 |---|---|---|
 | Card, CardHeader, TextContent, MarkDownRenderer, Separator, TagBlock, Callout, CodeBlock | Text, as in the rest of a reply | |
-| Table, EntityList | A table with numbers on the right. Wider than the window: columns shrink, then it scrolls sideways | ← → scroll, C copies as CSV |
+| Table, EntityList | A table with numbers on the right. Without room its columns shrink and their words wrap. Of a long one 10 rows, Enter shows all | C copies, S saves as CSV |
 | Tabs | The row of tabs with one page below | ← →, a click |
 | Accordion, Steps, ListBlock, FollowUpBlock | A list, with parts that open. A follow-up is sent like a suggestion | ↑ ↓ Enter, a click |
 | Carousel | One slide, "2 of 5" | ← →, a click |
 | Grid, SnippetCardBlock, StatsCardBlock and other cards | Side by side with room, below each other without | |
-| Image, ImageBlock, ImageGallery | Real pictures, as in the chat. Only those of the server, never an address from the web | Enter or a click for large |
+| Image, ImageBlock, ImageGallery | Real pictures, as in the chat. Only those of the server and of the folders it may show, never an address from the web: that is a line that opens the browser | Enter or a click for large |
 | BarChart, HorizontalBarChart, SingleStackedBarChart | Bars out of eighth blocks (`▏▎▍▌▋▊▉█`), with the numbers beside them | T shows the numbers as a table |
 | LineChart, AreaChart, ScatterChart | Braille dots, eight in each cell, with both axes | T as above |
 | PieChart, RadialChart, RadarChart | Bars with shares in per cent, as a round shape is hard to read in cells | T as above |
-| Form with its fields, Buttons, Button, IconButton | Real fields: text, number, choice, several, switch, date, slider | Tab goes on, Enter sends, a click |
-| EditableTable | A table whose cells open a line to type in | Enter, a click |
+| Form with its fields, Buttons, Button, IconButton | Real fields: text, number, choice, several, switch, date, slider | Enter or a click opens a line to write in or ticks it, ← → change a choice, a day and a slider |
+| EditableTable | A table whose cells open a line to type in, with "Save the changes" and "Undo them" below once there are any | ↑ ↓ rows, ← → cells, Enter, a click |
 | Anything else, also from plugins | Its texts, with its name in grey | O opens it in the browser |
 
 The colours are those of the theme, for charts the ones the page uses (`chartColours`). With `symbols = "ascii"` bars are `#` and lines are a table.
 
 ## Acting on one
-- **By keyboard**: the block is part of the message, so `Ctrl+X G` chooses the message and Enter on it goes into the block. Tab and Shift+Tab go from control to control, Esc comes back out. The message box never loses a key by itself.
-- **By mouse**: a click on the control. The right button opens a menu: copy, copy as CSV, as a table, code of the block, open in the browser.
-- **Forms** keep what was typed where the page keeps it (`PUT /api/messages/{id}/form-state`, with the same block id), so a form begun here goes on there. A button sends the same text as `describeForm` in `formText.ts`. Password fields are never sent to `form-state` by the terminal, and are shown as dots.
-- **Links** open only after their address was shown.
+- **By keyboard**: `Ctrl+X Tab` goes into the last visual reply, and Tab into that of a chosen message (`Ctrl+X G`). Tab, Shift+Tab, ↑ and ↓ go from part to part, Enter uses it, ← → turn it, M opens the menu, Esc comes back out. What Enter does right there stands below the message box.
+- **By mouse**: a click on the part, the right button for the menu.
+- **The menu**: what the part can do, the data for a spreadsheet, the text and the code of the block, the chat in the browser.
+- **Forms** are kept where the page keeps them (`PUT /api/messages/{id}/form-state`, same block id), so a form begun here goes on there. A password shows as dots and is not kept. A field that is wrong says so when the form is sent, and is chosen.
+- **A button** sends what it says with the form as words, as `formText.ts` does, except that fields also count that stand filled in from the start and were not touched. In an older message the block is quoted, so the model knows which one is meant.
+- **Links** open only after their address was shown, and only `http`, `https` and `mailto`.
 - **A block with mistakes** shows what could be read, a line with what is wrong, and F asks the model to fix it, with the words of the page.
+- **`visuals = "line"`** in the options shows each block as one line again.
 
-## Components of plugins
-`ImagePrompt` and `ImageEdit` stand inside such blocks. The reader gives their name and props, and they are drawn as panels (TUI-PLUGINS.md, "Visual replies").
-
-## Order
-1. The reader with its tests: the examples of `openui-guides.json`, which the page checks too, and broken and half-written blocks.
-2. Text, tables, lists, tabs, accordion, steps, pictures. Most replies need no more.
-3. Forms and buttons.
-4. Charts.
-5. The rest, one by one, whenever one is missed.
+## Not there
+- `pattern` rules of a field: a bad one could stop the app, so they are left to the page.
+- `ImagePrompt` and `ImageEdit` of Forge inside a block are named only. As panels: TUI-PLUGINS.md, "Visual replies".
+- Pies, rings and radar are bars with their shares, as a round shape is hard to read in cells.

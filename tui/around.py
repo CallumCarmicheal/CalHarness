@@ -14,7 +14,8 @@ from .client import Failed
 from .commands import Command
 from .forms import Form
 from .pages import Folder, Item
-from .places import Placing, WorkspacePage, at_least, tree
+from .inside import Inside
+from .places import WorkspacePage, at_least, tree
 from .settings import SECTIONS, Section, Settings
 from .sharing import START, Export, Import, Links, People, TEXT_MOST, moment, read_chat
 from .tools import Models, PluginPage, Tools
@@ -113,7 +114,7 @@ class About(Form):
         app.tell("CalHarness restarts. The terminal connects again by itself.")
 
 
-class Around(Placing):
+class Around(Inside):
     """The part of Terminal that opens these pages."""
 
     def _begin_around(self: Any) -> None:

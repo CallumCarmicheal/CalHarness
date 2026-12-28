@@ -1,0 +1,286 @@
+"""Going into a visual reply: which part of it is chosen, what the keys and the menu do there, and what is sent when a button is pressed."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from datetime import date
+from typing import Any
+
+from textual import on
+
+from . import openui
+from .chat import clean, one_line
+from .charts import number, said
+from .commands import Command
+from .openui import Node
+from .parts import Log
+from .places import Placing
+from .visual import Control, Visual, spoken
+from .windows import Line, Menu, Palette, Write
+
+WAIT = 0.4  # Seconds until what was filled in is kept on the server.
+
+
+def _dates(text: str, both: bool) -> list[date] | None:
+    try:
+        found = [date.fromisoformat(x.strip()) for x in (text.split(" to ") if both else [text])]
+    except ValueError:
+        return None
+    return found if len(found) == (2 if both else 1) and found == sorted(found) else None
+
+
+class Inside(Placing):
+    """The part of Terminal that knows the visual replies of the open chat."""
+
+    def _begin_inside(self: Any) -> None:
+        self.inside: Visual | None = None
+        self.unkept: dict[tuple[str, str], Any] = {}  # Timers, by message and block.
+
+    # --- going there ---
+
+    def visuals(self: Any, message: str | None = None) -> list[Visual]:
+        """The blocks of a message, or those of the last one that has any."""
+        for view in reversed(self.main.query_one(Log).views):
+            if message in (None, view.message["id"]) and (found := list(view.query(Visual))):
+                return found
+        return []
+
+    def go_inside(self: Any, message: str | None = None) -> None:
+        if self.inside:
+            return self.leave_inside()
+        found = self.visuals(message)
+        if not found:
+            return self.tell("There is no visual reply here.")
+        if all(v.live for v in found):
+            return self.tell("It is still being written.")
+        self.back_to(0)
+        self.chosen = found[0].message["id"]
+        self.mark(True)
+        visual = next((v for v in found if v.controls), found[0])
+        self.to_control(visual, visual.controls[0] if visual.controls else None)
+
+    def to_control(self: Any, visual: Visual, control: Control | None) -> None:
+        if self.inside and self.inside is not visual:
+            self.inside.choose(None)
+        self.inside = visual
+        visual.choose(control)
+        self.mark()
+        log = self.main.query_one(Log)
+        log.release_anchor()
+        self.call_after_refresh(lambda: log.scroll_to_widget(there, animate=False, force=True) if (there := control or visual).is_attached else None)
+        self.say()
+
+    def leave_inside(self: Any) -> None:
+        if self.inside:
+            self.inside.choose(None)
+        self.inside = None
+        self.mark()
+        self.say()
+
+    def _inside_key(self: Any, key: str) -> bool:
+        """True when the key was for the part that is chosen."""
+        visual = self.inside
+        if not visual.is_attached or key == "escape":
+            self.leave_inside()
+            return key == "escape"
+        all_ = [(v, c) for v in self.visuals(visual.message["id"]) for c in v.controls]
+        control = visual.chosen
+        at = next((n for n, (_, c) in enumerate(all_) if c is control), -1)
+        if way := {"down": 1, "tab": 1, "j": 1, "up": -1, "shift+tab": -1, "k": -1}.get(key):
+            if all_ and 0 <= (to := at + way if at >= 0 else 0) < len(all_):
+                self.to_control(*all_[to])
+        elif key in ("home", "end"):
+            if all_:
+                self.to_control(*all_[0 if key == "home" else -1])
+        elif key in ("enter", "space"):
+            if control:
+                self.use_control(visual, control)
+            else:
+                self.visual_menu(visual, None)
+        elif key in ("left", "right"):
+            if control and control.turn_:
+                control.turn_(1 if key == "right" else -1)
+        elif key == "m":
+            self.visual_menu(visual, control)
+        elif c := next((c for c in self.visual_commands(visual, control) if c.keys.lower() == key), None):
+            self.start(c)
+        elif key in ("pageup", "pagedown"):
+            self.main.query_one(Log).page(-1 if key == "pageup" else 1)
+        elif len(key) > 1 and key not in ("delete", "backspace"):
+            self.leave_inside()  # A key for something else.
+            self.leave_message()
+            return False
+        return True
+
+    def use_control(self: Any, visual: Visual, control: Control, at: Any = None) -> None:
+        if control.press_ and not visual.live:
+            control.press_(at)
+        self.call_after_refresh(self.say)
+
+    def inside_hint(self: Any) -> str:
+        control, out = self.inside.chosen, ["Esc back"]
+        if control:
+            out.append("Tab ↑ ↓ others")
+            if control.does:
+                out.append(f"Enter {control.does}")
+            if control.turns:
+                out.append(f"← → {control.turns}")
+            out += [f"{c.keys} {c.title.split(',')[0].rstrip('…').lower()}" for c in (control.more() if control.more else []) if c.title.lower() != control.does][:2]
+        return "   ".join([*out, "M more"])
+
+    @on(Visual.Used)
+    def _used(self: Any, event: Visual.Used) -> None:
+        event.stop()
+        if len(self.screen_stack) == 1 and not event.visual.live:
+            if self.inside:  # The keys go on from where the mouse was.
+                self.to_control(event.visual, event.part)
+            self.use_control(event.visual, event.part, event.at)
+
+    # --- the menu ---
+
+    def visual_commands(self: Any, visual: Visual, control: Control | None) -> list[Command]:
+        out = []
+        if control:
+            if control.does and control.does not in (c.title.lower() for c in (control.more() if control.more else [])):
+                out.append(Command("use", "Part", one_line(control.does, 60).capitalize(), lambda: self.use_control(visual, control), keys="Enter"))
+            out += [Command(c.id, "Part", c.title, c.run, keys=c.keys) for c in (control.more() if control.more else [])]
+        text = visual.text()
+        return [
+            *out,
+            *([Command("fix", "Block", "Ask the model to fix it", lambda: self.fix_visual(visual.message["id"], visual.block), keys="F")] if visual.problems and not visual.live else []),
+            Command("copy-text", "Block", "Copy its text", lambda: self.copy(text, "The text is copied"), keys="A", off="" if text else "It has no text"),
+            Command("copy-block", "Block", "Copy its code", lambda: self.copy(clean(visual.code), "The code is copied"), keys="B"),
+            Command("browser", "Block", "Open the chat in the browser", self.browse, keys="O"),
+        ]
+
+    def visual_menu(self: Any, visual: Visual, control: Control | None, at: Any = None) -> None:
+        about = one_line(visual.text() or "Visual reply", 60)
+        self.push_screen(Menu(self.visual_commands(visual, control), at, about), lambda c: self.start(c) if c else None)
+
+    @on(Visual.Menu)
+    def _visual_menu(self: Any, event: Visual.Menu) -> None:
+        event.stop()
+        if len(self.screen_stack) == 1:
+            self.visual_menu(event.visual, event.part, event.at)
+
+    # --- keeping what was filled in ---
+
+    @on(Visual.Changed)
+    def _visual_changed(self: Any, event: Visual.Changed) -> None:
+        event.stop()
+        key = (event.visual.message["id"], event.visual.block)
+        if old := self.unkept.pop(key, None):
+            old.stop()
+        self.unkept[key] = self.set_timer(WAIT, lambda v=event.visual: self.run_worker(self.keep_form(v)))
+
+    async def keep_form(self: Any, visual: Visual) -> None:
+        message, kept = visual.message, visual.kept()
+        if timer := self.unkept.pop((message["id"], visual.block), None):
+            timer.stop()
+        elif kept == visual.saved:
+            return
+        visual.saved = kept
+        message["form_state"] = {**(message.get("form_state") or {}), visual.block: kept}
+        await self.ask("PUT", f"/messages/{message['id']}/form-state", {"block": visual.block, "state": kept})
+
+    # --- buttons ---
+
+    @on(Visual.Pressed)
+    def _visual_pressed(self: Any, event: Visual.Pressed) -> None:
+        event.stop()
+        visual, action = event.visual, event.action
+        if isinstance(action, dict) and "steps" not in action:
+            params, kind = {**(action.get("params") or {}), **{k: action[k] for k in ("url", "context") if action.get(k)}}, action.get("type") or "continue_conversation"
+            steps = [{"do": "open", "url": string_of(params.get("url"))} if kind == "open_url" else {"do": "say", "text": event.label, "context": params.get("context")} if kind == "continue_conversation" else {"do": "", "text": string_of(kind)}]
+        else:
+            steps = action["steps"] if isinstance(action, dict) else [{"do": "say", "text": event.label, "context": None}]
+        for step in steps:
+            if step["do"] == "open":
+                self.ask_link(step["url"])
+            elif step["do"] == "say":
+                self.run_worker(self.answer(visual, step["text"], event.form, step.get("context")))
+            else:
+                self.tell(f"This block asked for something unknown: {one_line(step['text'], 80)}")
+        if not steps:
+            self.tell("This button does nothing here. The browser may know more about it.")
+
+    async def answer(self: Any, visual: Visual, text: str, form: str, context: Any) -> None:
+        """Sends what a button says, with what was filled in."""
+        if self.sending or not self._may_send():
+            return
+        self.sending = True
+        await self.keep_form(visual)
+        values = openui.describe(visual.filled(form), openui.labels(visual.reply.root)) if form else ""
+        text = "\n\n".join(t for t in (clean(text).strip(), values) if t)
+        if not text:
+            self.sending = False
+            return self.tell("This button says nothing.")
+        extra = "" if context is None or context is openui.LATER else context if isinstance(context, str) else json.dumps(context, ensure_ascii=False, default=str)
+        last = self.chat.path and self.chat.path[-1]["id"] == visual.message["id"]
+        self.leave_inside()
+        self.leave_message()
+        self.send(text, files=False, context=extra, about=None if last and not extra else self.quoted(visual))
+
+    def quoted(self: Any, visual: Visual) -> dict[str, str]:
+        lines = [one_line(x, 400) for x in visual.text().split("\n") if x.strip()]
+        return {"message": visual.message["id"], "card": visual.block, "title": (lines or ["The block that could not be shown"])[0][:200], "text": (" · ".join(lines[1:]) if lines else visual.code)[:400]}
+
+    def fix_visual(self: Any, message: str, block: str) -> None:
+        visual = next((v for v in self.visuals(message) if v.block == block), None)
+        if not visual or self.sending or not self._may_send():
+            return
+        self.sending = True
+        self.leave_inside()
+        self.leave_message()
+        said = "\n".join(f"- {p}" for p in visual.problems)
+        self.send(f"Your OpenUI block {'could not be shown' if visual.failed else 'was only partly shown'}. The renderer reported:\n{said}\n\nWrite the whole block again with this corrected.",
+                  files=False, context=f"The block in question:\n{visual.code}", about=self.quoted(visual))
+
+    def action_fix_visual(self: Any, message: str, block: str) -> None:
+        self.fix_visual(message, block)
+
+    # --- fields ---
+
+    def edit_field(self: Any, title: str, kind: str, node: Node, now: Any, choices: list[tuple[str, str]], put: Callable[[Any], None]) -> None:
+        about = clean(node.get("placeholder") or "")
+        if kind == "Select":
+            rows = [Command(id, "", name, lambda id=id: put(id), on=id == now) for id, name in choices]
+            return self.push_screen(Palette(rows, title=title), lambda c: self.start(c) if c else None) if rows else self.tell("There is nothing to choose from.")
+        if kind == "TextArea":
+            return self.push_screen(Write(title, clean(now or ""), [("ok", "Done")], hint=about, empty=True), lambda a: put(a[1]) if a else None)
+        if kind == "DatePicker":
+            both = node.get("mode") == "range"
+            usual = "2027-01-31 to 2027-02-07" if both else "2027-01-31"
+
+            def keep(text: str | None) -> None:
+                if text is not None:
+                    days = _dates(text, both) or []
+                    put(None if not days else {"from": openui.moment(days[0]), "to": openui.moment(days[1])} if both else openui.moment(days[0]))
+            return self.push_screen(Line(title, spoken(now, both), usual, check=lambda t: "" if not t.strip() or _dates(t.strip(), both) else f"Write it as {usual}", empty=True), keep)
+        of = node.get("type")
+        self.push_screen(Line(title, clean(str(now if now is not None else "")), about, secret=of == "password", empty=True, note="It goes to the model when you send the form, and is not kept anywhere else." if of == "password" else "",
+                              check=(lambda t: "" if not t.strip() or number(t) is not None else "Write a number") if of == "number" else None), lambda text: put(text) if text is not None else None)
+
+    def edit_slider(self: Any, title: str, values: list[float], ends: tuple[float, float], put: Callable[[list[float]], None]) -> None:
+        def read(text: str) -> list[float]:
+            return sorted(n for x in (text.split(" to ") if len(values) == 2 else [text]) if (n := number(x)) is not None and ends[0] <= n <= ends[1])
+        self.push_screen(Line(title, " to ".join(said(v) for v in values), check=lambda t: "" if len(read(t)) == len(values) else f"Write {'two numbers with to between them' if len(values) == 2 else 'a number'}, from {said(ends[0])} to {said(ends[1])}"), lambda text: put(read(text)) if text else None)
+
+    def edit_cell(self: Any, title: str, column: dict[str, Any], now: Any, put: Callable[[Any], None]) -> None:
+        kind = column.get("type")
+        if kind == "select":
+            rows = [Command(str(o.get("value")), "", one_line(o.get("label"), 200), lambda o=o: put(o.get("value")), on=o.get("value") == now) for o in column.get("options") or []]
+            return self.push_screen(Palette(rows, title=title), lambda c: self.start(c) if c else None)
+        day, count = kind == "date-single", kind == "number"
+
+        def keep(text: str | None) -> None:
+            if text is not None:
+                n = number(text) if count else None
+                put(openui.moment(date.fromisoformat(text)) if day and text else (int(n) if n.is_integer() else n) if n is not None else text)
+        self.push_screen(Line(title, spoken(now, False) if day else clean(str(now if now is not None else "")), empty=True,
+                              check=lambda t: "" if not t.strip() else "Write it as 2027-01-31" if day and not _dates(t.strip(), False) else "Write a number" if count and number(t) is None else ""), keep)
+
+
+def string_of(value: Any) -> str:
+    return value if isinstance(value, str) else ""

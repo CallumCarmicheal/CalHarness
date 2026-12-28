@@ -26,7 +26,7 @@ from .chat import Message, brief, clean, goal_state, goes_with, one_line, plan_o
 from .client import Failed
 from .commands import Command
 from .parts import Log, MessageView, diff_of
-from .pictures import Shown, of_message
+from .pictures import Gallery, Shown, of_message
 from .themes import mix, tone
 from .viewer import Viewer
 from .windows import Bar, Choose, Line, Menu, Palette, Reader, UndoFiles, Write
@@ -103,7 +103,7 @@ class Acting(App[int]):
     def mark(self: Any, go: bool = False) -> None:
         log = self.main.query_one(Log)
         for view in log.views:
-            view.set_class(view.message["id"] == self.chosen, "chosen")
+            view.set_class(view.message["id"] == self.chosen and not self.inside, "chosen")
             if go and view.message["id"] == self.chosen:
                 log.release_anchor()
                 tall = view.virtual_region.height > log.size.height
@@ -143,6 +143,8 @@ class Acting(App[int]):
             self.mark(True)
         elif key == "enter":
             self.message_menu(m)
+        elif key == "tab" and self.visuals(m["id"]):
+            self.go_inside(m["id"])
         elif key in ("pageup", "pagedown"):
             self.main.query_one(Log).page(-1 if key == "pageup" else 1)
         elif c := next((c for c in self.message_commands(m) if c.keys and c.keys.lower() == {"left": "←", "right": "→", "delete": "x"}.get(key, key)), None):
@@ -197,6 +199,7 @@ class Acting(App[int]):
             self.main.query_one(Box).put(f"/goal {self.named(text).strip()}")
 
         out = [
+            *([Command("inside", "", "Into the visual reply", lambda: self.go_inside(m["id"]), keys="Tab")] if self.visuals(m["id"]) else []),
             Command("copy", "", "Copy", lambda: self.copy(clean(self.named(text)), "Copied"), keys="C", off="" if text.strip() else "It has no text"),
             *([Command("block", "", "Copy one block of code…", list=lambda: [Command(str(i), "", one_line(code, 200) or "Empty", lambda x=code: self.copy(clean(x).rstrip("\n"), "The code is copied"), hint=one_line(kind, 20)) for i, (_, kind, code) in enumerate(blocks)], keys="B")] if blocks else []),
             Command("edit", "", "Edit", lambda: self.edit_message(m), keys="E", off=busy),
@@ -797,8 +800,8 @@ class Acting(App[int]):
     def show_pictures(self: Any, shown: Shown | None = None, message: str = "") -> None:
         """One of them large, or else the last, with all the others of the chat beside it."""
         all = [s for s in self.page.all if s.url] if shown and getattr(self.page, "all", None) and isinstance(self.page.all, list) else [s for m in self.chat.path for s in of_message(m)]
-        if shown and shown not in all:  # From a question on the side.
-            all = [shown]
+        if shown and shown not in all:  # From a visual reply, or a question on the side.
+            all = next((g.shown for g in self.main.query(Gallery) if shown in g.shown), [shown])
         if not all:
             return self.tell("There are no pictures in this chat.")
         at = all.index(shown) if shown else next((i for i, s in enumerate(all) if s.message == message), len(all) - 1)

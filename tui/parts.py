@@ -19,6 +19,7 @@ from textual.widgets import Markdown, Static
 from textual.widgets.markdown import MarkdownFence
 
 from .chat import Message, brief, clean, duration, one_line, tokens
+from . import openui
 from .fences import with_cards
 from .pictures import Gallery, Shown, of_extras, of_part
 
@@ -36,7 +37,7 @@ class CodeColours(HighlightTheme):
 
 
 class Fence(MarkdownFence):
-    """Code in the colours of the theme. A visual reply is one line, until it can be shown here."""
+    """Code in the colours of the theme. A visual reply is one line, for whoever does not want it drawn (visual.py)."""
 
     @classmethod
     def highlight(cls, code: str, language: str, ansi: bool = False, dark: bool = False) -> Content:
@@ -98,6 +99,54 @@ def arguments(input: dict[str, Any]) -> Content:
         text = clean(value if isinstance(value, str) else json.dumps(value, indent=2, ensure_ascii=False)).split("\n")
         lines += [Content.assemble((clean(key), "$code-f"), ("  ", ""), text[0])] + [Content("  " + t) for t in text[1:]]
     return cut(lines or [Content.styled("No arguments", "$muted")])
+
+
+class Said(Vertical):
+    """A text of the model that has visual blocks: those, and the words around them."""
+
+    def __init__(self, message: Message, part: int, text: str, live: bool):
+        super().__init__(classes="said")
+        self.message, self.part, self.text, self.live = message, part, text, live
+        self.pieces: list[Any] = []
+
+    async def on_mount(self) -> None:
+        await self.show(self.message, self.text, self.live)
+
+    async def show(self, message: Message, text: str, live: bool) -> None:
+        from .visual import Visual
+
+        self.message, self.text, self.live = message, text, live
+        if not self.is_attached:
+            return
+        wanted = openui.split(text)
+        for n, piece in enumerate(wanted):
+            writing = live and n == len(wanted) - 1 and not piece.closed
+            there = self.pieces[n] if n < len(self.pieces) else None
+            if piece.kind == "visual":
+                if isinstance(there, Visual):
+                    await there.show(message, piece.text, writing)
+                    continue
+                new: Any = Visual(message, f"{self.part}.{piece.at}", piece.text, writing)
+            elif isinstance(there, Prose):
+                await there.show(piece.text)
+                continue
+            else:
+                new = Prose(piece.text)
+            if there:
+                await self.mount(new, after=there)
+                await there.remove()
+                self.pieces[n] = new
+            else:
+                await self.mount(new)
+                self.pieces.append(new)
+        for old in self.pieces[len(wanted):]:
+            await old.remove()
+        del self.pieces[len(wanted):]
+
+    async def settle(self) -> None:
+        for piece in self.pieces:
+            if isinstance(piece, Prose):
+                await piece.settle()
 
 
 class Step(Static):
@@ -203,12 +252,16 @@ class MessageView(Vertical):
             elif kind == "image" and self.app.pictures.on and of_part(part, ""):  # type: ignore[attr-defined]
                 out.append(("none", part))  # It is there itself.
             elif kind == "text":
-                out.append(("mine" if self.message["role"] == "user" else "prose", part))
+                out.append(("mine" if self.message["role"] == "user" else "said" if self._drawn(part["text"]) else "prose", part))
             elif kind == "reasoning" and self.app.options["thoughts"] == "hidden":  # type: ignore[attr-defined]
                 out.append(("none", part))
             else:
                 out.append(("step" if kind in ("reasoning", "tool") else "line", part))
         return out
+
+    def _drawn(self, text: str) -> bool:
+        """Whether there are visual blocks in it, and they are to be drawn here."""
+        return ("root" in text or "openui" in text.lower()) and self.app.options["visuals"] == "drawn" and any(p.kind == "visual" for p in openui.split(text))  # type: ignore[attr-defined]
 
     def prose(self, part: dict[str, Any]) -> str:
         text = self.app.named(part["text"])  # type: ignore[attr-defined]
@@ -220,6 +273,8 @@ class MessageView(Vertical):
         options = self.app.options  # type: ignore[attr-defined]
         if kind == "prose":
             return Prose(self.prose(part))
+        if kind == "said":
+            return Said(self.message, next(n for n, p in enumerate(self.message["parts"]) if p is part), self.prose(part), live)
         if kind == "step":
             usual = options["thoughts" if part["type"] == "reasoning" else "tools"] == "open"
             return Step(part, live, usual if self.open is None else self.open)
@@ -255,6 +310,8 @@ class MessageView(Vertical):
                 widget = self.pieces[at][1]
                 if isinstance(widget, Prose):
                     await widget.show(self.prose(part))
+                elif isinstance(widget, Said):
+                    await widget.show(message, self.prose(part), live)
                 elif isinstance(widget, Step):
                     widget.show(part, live)
                 elif kind != "none":
@@ -274,10 +331,10 @@ class MessageView(Vertical):
         del self.pieces[len(wanted):]
         seen = [(kind, widget) for kind, widget in self.pieces if kind != "none"]
         for (before, _), (_, widget) in zip(seen, seen[1:]):  # A line of room between the steps and what is said.
-            widget.set_class(before != "prose", "after")
+            widget.set_class(before not in ("prose", "said"), "after")
         if not streaming:
             for _, widget in self.pieces:
-                if isinstance(widget, Prose):
+                if isinstance(widget, (Prose, Said)):
                     await widget.settle()
         await self._show_pictures()
         self.draw_foot()

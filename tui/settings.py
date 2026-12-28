@@ -30,7 +30,7 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
         ("compact", "Shorten long chats for the model", "switch", "Before the context is full, the model writes notes on the older messages and gets those in their place. You keep every message, and attached texts can still be read. When off, the oldest messages are left out once nothing else fits.", {}),
         ("compact_at", "Shorten when this full, in percent", "number", "Of the model's context. About a fifth of the context stays as the newest messages.", {"min": 30, "max": 95}),
         ("attach_limit", "Characters of an attached text", "number", "Of a longer one the model gets the start, and reads the parts it needs in the Library.", {"min": 4000, "max": 5_000_000, "step": 1000})]),
-    ("Replies", "Visual replies", "Charts, tables and pictures in replies. In the terminal they are one line each.", [
+    ("Replies", "Visual replies", "Charts, tables, forms and pictures in replies. How the terminal shows them is under Look and layout.", [
         ("ui_mode", "Visual replies", "choice", "Auto lets the model choose. Always makes every reply visual. Off tells it nothing about OpenUI.", {"of": {"auto": "Auto", "always": "Always", "off": "Off"}}),
         ("openui_prompt", "Visual instructions", "choice", "Full covers every component but takes about three times the context.", {"of": {"compact": "Compact", "full": "Full"}}),
         ("live_html", "Live HTML and SVG", "switch", "The model may draw, or build something small that works, right in the chat. It runs closed off from your chats, your files and the network. Only when visual replies are on Auto.", {}),

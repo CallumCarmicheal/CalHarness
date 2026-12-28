@@ -88,6 +88,7 @@ class Terminal(Around):
         self._begin_pages()
         self._begin_cards()
         self._begin_around()
+        self._begin_inside()
         self.register_theme(theme_for(self.look))  # The stylesheet needs its names from the start.
         self.theme = "calharness"
 
@@ -524,7 +525,9 @@ class Terminal(Around):
         said["hints"] = sep.join(f"{self.options.key(k)} {what}" for k, what in (("palette", "find"), ("commands", "commands")) if self.options.key(k))
         text: Any = Content.styled(f"{self.signs['bad']} {self.trouble} Trying again…", "$danger") if self.trouble else Content(sep.join(clean(said[k]) for k in o["status"] if said.get(k)))
         if self.chosen:
-            text = Content.styled("Esc back   ↑ ↓ others   Enter all of it   C copy   E edit   R regenerate   X delete", "$accent")
+            text = Content.styled("Esc back   ↑ ↓ others   " + ("Tab into it   " if self.visuals(self.chosen) else "") + "Enter all of it   C copy   E edit   R regenerate   X delete", "$accent")
+        if self.inside:
+            text = Content.styled(self.inside_hint(), "$accent")
         if self.chord:
             text = Content.styled(f"{self.chord} …  " + "  ".join(f"{k.split()[1].upper()} {KEYS[name][1].lower()}" for name, keys in o.keys.items() for k in keys if " " in k), "$accent")
         self.main.query_one("#status", Static).update(text)
@@ -654,6 +657,8 @@ class Terminal(Around):
             return False
         if self.pages and self._page_key(key):
             return True
+        if self.inside and self._inside_key(key):
+            return True
         if self.chosen and self._message_key(key):
             return True
         if key == "ctrl+c":
@@ -725,7 +730,7 @@ class Terminal(Around):
         done: dict[str, Callable[[], Any]] = {
             "palette": lambda: self.palette(), "commands": lambda: self.palette(">"), "find_chat": lambda: self.palette("@"), "quit": lambda: self.exit(0), "new": lambda: self.open_new(),
             "chats": self.toggle_side, "next_chat": lambda: self.beside(1), "previous_chat": lambda: self.beside(-1), "retry": lambda: self.run_command("regenerate"), "model": lambda: self.run_command("model"),
-            "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look, "message": self.choose, "files": self.change_files, "pictures": self.show_pictures, "library": self.open_library, "made": self.open_made, "cards": self.open_cards, "steps": self.open_steps, "menu": self.open_menu,
+            "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look, "message": self.choose, "files": self.change_files, "pictures": self.show_pictures, "library": self.open_library, "made": self.open_made, "cards": self.open_cards, "steps": self.open_steps, "menu": self.open_menu, "inside": self.go_inside,
             "settings": self.open_settings, "tools": lambda: self.run_command("tools"), "tasks": self.open_tasks, "agents": self.open_agents,
             "paste_picture": self.paste_picture, "plan": self.fold_around, "changes": self.changed_files, "context": lambda: self.run_command("context"),
             "page_up": lambda: log.page(-1), "page_down": lambda: log.page(1), "top": lambda: (log.release_anchor(), log.scroll_home(animate=False)), "bottom": lambda: (log.scroll_end(animate=False), log.anchor()),
@@ -790,6 +795,10 @@ class Terminal(Around):
             return self.card_link(view.message["id"], href) if view else None
         if href.startswith("/"):
             href = self.client.address + href
+        self.ask_link(href)
+
+    def ask_link(self, href: str) -> None:
+        href = clean(href)
         if not href.startswith(("http://", "https://", "mailto:")):
             return self.tell(f"This link is not opened: {one_line(href)}")
         self.push_screen(Choose("Open this in the browser?", href, [("open", "Open it"), ("copy", "Copy it"), ("no", "Leave it")]), lambda a: self.open_url(href) if a == "open" else self.copy(href) if a == "copy" else None)
@@ -862,13 +871,13 @@ class Terminal(Around):
             self.send(event.text)
 
     @work
-    async def send(self, text: str, command: dict[str, str] | None = None, files: bool = True, context: str = "") -> None:
+    async def send(self, text: str, command: dict[str, str] | None = None, files: bool = True, context: str = "", about: dict[str, str] | None = None) -> None:
         """The text and its files leave the box only when the server has them."""
         try:
             box, given, was = self.main.query_one(Box), list(self.files), self.chat_id
             along = await self.gather(text) if files else []
             id = (was or await self.begin()) if along is not None else None
-            answer = id and await self.ask("POST", f"/chats/{id}/send", {"text": hide(text, self.library), "attachments": along, "queue": True, **({"command": command} if command else {}), **({"context": context} if context else {})})
+            answer = id and await self.ask("POST", f"/chats/{id}/send", {"text": hide(text, self.library), "attachments": along, "queue": True, **({"command": command} if command else {}), **({"context": context} if context else {}), **({"about": about} if about else {})})
             if not answer:
                 if command and not box.text:
                     box.put(text)
@@ -1143,7 +1152,7 @@ class Terminal(Around):
             self.options.set(key, value)
             self.side = None if key == "chats" else self.side
             self.dress()
-            if key in ("thoughts", "tools", "show_model", "symbols", "pictures", "picture_height", "letter_width"):
+            if key in ("thoughts", "tools", "show_model", "visuals", "symbols", "pictures", "picture_height", "letter_width"):
                 self.fresh = True
                 self.redraw.set()
 

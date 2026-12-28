@@ -44,7 +44,9 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 - **`Ctrl+X H` or `/agents`**, **`Ctrl+X J` or `/tasks`**, **`/memories`**: what works beside the chat, with a way to each, and to stop, start or leave it out.
 - **`/share`**: links with their password, end and what they show, who opened them, the internet through Cloudflare or a proxy, and people here. A password of a link is shown until the app ends, and kept nowhere. **`/export`**: ZIP, JSON, Markdown, HTML, PDF, without what is ticked off. A file of the Library is shared from its menu. **`/import`** a path: a file of CalHarness or LM Studio.
 
-**Not there yet**: own texts of plugins and servers, the monitor, the admin center, and in the chat itself how far a picture in the making is. Visual replies are one line each, and `Ctrl+X O` opens the chat in the browser.
+**Visual replies** are drawn: text, tables, charts, tabs, forms with their buttons, pictures. `Ctrl+X Tab` goes into the last one, Tab into that of a chosen message, and a click does the same. Every part, and how it was built: TUI-OPENUI.md.
+
+**Not there yet**: own texts of plugins and servers, the monitor, the admin center, and in the chat itself how far a picture in the making is. What stays with the browser: `Ctrl+X O` opens the chat there.
 
 **Choices**
 - **Everything works by keyboard alone and also by mouse** (the user, 28 Dec 2026). What is new gets a key that is shown on the screen, a click, and a place in the menu. The hints below a page are both: a key and something to click.
@@ -206,20 +208,20 @@ Why not something else:
 |---|---|
 | Pictures | Same where the terminal can draw them. Otherwise as coloured blocks, and a key opens the browser |
 | Tables, lists, steps, tabs, callouts, code of visual replies | Differently: as text |
-| Bar and line charts | Differently: drawn with characters, or as a table |
-| Forms and buttons of visual replies | Same: fields and choices |
-| Pie, radar and scatter charts | A table of their numbers. The drawing: browser |
+| Charts of all kinds | Differently: drawn with characters, pies and radar as bars, or as a table |
+| Forms and buttons of visual replies | Same: fields and choices, and one form in both |
+| Values that change (`$`), queries and sums in visual replies | Browser |
 | Live HTML and SVG | Browser |
 | Forge: write a prompt, generate, progress, stop, again, attach | Differently: a card is a page, with keys |
 | Editing a picture with a mask | Browser |
 
-**Only in the browser**: live HTML and SVG, painting on a picture, the drawing of some charts, and how the page itself looks. For these a key opens the page at the right place.
+**Only in the browser**: live HTML and SVG, painting on a picture, and how the page itself looks. For these a key opens the page at the right place.
 
 ## What is needed beside the terminal
 - **Signing in**: the ordinary `POST /api/session` with email and password, asked for once. The session is kept in a file of the user's own profile, never the password, and shows under "browsers" like any other. No way around the password.
 - **Starting**: if no server answers, the terminal offers to start one.
 - **What the page does by itself today**: the path of a chat and its versions, which model answers, colours worked out from a theme, making pictures smaller, words for forms, choosing parts of an import. Small ones are written again in Python with the same cases as the tests of the page. Larger ones are better moved to the server.
-- **Visual replies**: a reader for openui-lang in Python, see TUI-OPENUI.md. The setting that asks the model for them belongs to the chat, so it stays as it is and the terminal shows what comes.
+- **Visual replies**: a reader for openui-lang in Python, built, see TUI-OPENUI.md. The setting that asks the model for them belongs to the chat, so it stays as it is and the terminal shows what comes.
 - **Plugins**: they say what a card holds, as data, and the terminal draws it. See TUI-PLUGINS.md.
 - **Being there**: the terminal reports to `/api/session/here`, or workspaces lock while it is in use.
 - Changes to `server/` stay few and go through the `accounts` branch, as another chat works there.
@@ -230,7 +232,7 @@ Each can be used by itself.
 2. **Work** (built on 28 Dec 2026): edit, versions, fork, diffs and undo, attachments, `#` and `@`, plan, goal, context, compaction.
    Pictures, the coloured bar of the context, and the pages for the Library and generated images came right after it.
 3. **Around it** (built on 28 Dec 2026): folders, workspaces, search, settings, models, tools, sub-agents, tasks, alerts, sharing, import and export.
-4. **To see**: visual replies (TUI-OPENUI.md), Forge, monitor, admin center.
+4. **To see**: visual replies (TUI-OPENUI.md) and Forge (both built), monitor, admin center.
 
 ## Tests
 - Textual's own way to press keys without a terminal, against the server and the fake model that are there.

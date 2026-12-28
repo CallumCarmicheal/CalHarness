@@ -573,7 +573,7 @@ def test_out_and_in_again(client, tmp_path):
         assert not any(p["type"] == "reasoning" for m in chat["messages"] for p in m["parts"]) and len(chat["messages"]) == 4
         await s.press("s")
         await line(s, str(file))
-        await s.shows("exists already")
+        await s.shows("Take another name.")
         await s.press("escape", "escape")
         for kind, begins in (("md", b"#"), ("html", b"<!")):
             await command(s, "/export")
