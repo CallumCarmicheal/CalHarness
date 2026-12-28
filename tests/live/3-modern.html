@@ -1,0 +1,13 @@
+<style>
+:root{--c:oklch(70% .17 50)} .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;container-type:inline-size}
+.card{padding:14px;border-radius:14px;background:color-mix(in oklab,var(--c) 25%,#181818);box-shadow:0 6px 20px #0008;transition:transform .3s;
+ &:hover{transform:translateY(-4px)} & b{color:var(--c)}}
+.card:has(i){outline:2px solid var(--c)} @container (min-width:600px){.card{font-size:17px}}
+.grad{height:70px;border-radius:12px;margin-top:12px;background:conic-gradient(from 45deg,#e08040,#4080e0,#40c080,#e08040)}
+.glass{margin:-50px 40px 0;padding:10px;backdrop-filter:blur(8px);background:#fff3;border-radius:10px}
+.s{aspect-ratio:8/1;display:flex;align-items:center;justify-content:space-between;inset:0;clip-path:inset(0 round 8px);background:linear-gradient(90deg in oklch,#e08040,#4080e0);margin-top:12px;padding:0 20px}
+</style><div class="g"><div class="card"><b>Grid</b><br>and nesting</div><div class="card"><b>:has()</b> <i>outlined</i></div><div class="card"><b>Containers</b><br>17 dots here</div></div>
+<div class="grad"></div><div class="glass">Glass over a conic gradient</div><div class="s"><span>oklch gradient</span><span>→ ✓ 😀 日本語</span></div>
+<p id="r"></p><script>const f={nesting:"selector(&)",has:"selector(:has(a))",container:"(container-type:inline-size)",colormix:"(color:color-mix(in oklab,red,blue))",oklch:"(color:oklch(70% .1 50))",subgrid:"(grid-template-rows:subgrid)",backdrop:"(backdrop-filter:blur(1px))",anchor:"(anchor-name:--a)"};
+const g={ES2023:()=>[3,1].toSorted()[0]===1,structuredClone:()=>!!structuredClone,WebGL:()=>!!document.createElement("canvas").getContext("webgl"),WebGL2:()=>!!document.createElement("canvas").getContext("webgl2"),popover:()=>"popover" in document.body,dialog:()=>!!window.HTMLDialogElement&&!!HTMLDialogElement.prototype.showModal,ResizeObserver:()=>!!ResizeObserver,Audio:()=>!!(window.AudioContext),Wasm:()=>!!window.WebAssembly,Regexp_v:()=>!!new RegExp("a","v")};
+window.can={};for(const k in f)try{can[k]=CSS.supports(f[k])}catch{can[k]=false}for(const k in g)try{can[k]=!!g[k]()}catch{can[k]=false}r.textContent="Missing: "+(Object.keys(can).filter(k=>!can[k]).join(", ")||"nothing")</script>

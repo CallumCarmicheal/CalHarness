@@ -1,0 +1,6 @@
+<h3>Loan calculator</h3><label>Amount <input id="a" type="range" min="1" max="100" value="20"></label> <b id="v">20</b>k
+<p><input id="t" type="text" placeholder="Your name" style="width:220px"> <button id="b" style="width:120px">Count</button> <span id="o">0</span></p>
+<p><label><input type="checkbox" id="k"> Yearly</label> <select><option>Fixed</option><option>Variable</option></select> <input type="date" value="2026-12-28"></p>
+<details open><summary>More</summary><p>Folded text with <mark>marks</mark>.</p></details>
+<div id="big" style="height:60px;background:#345"></div>
+<script>let n=0;b.onclick=()=>{o.textContent=++n;big.style.background=n%2?"#e08040":"#345"};a.oninput=()=>v.textContent=a.value;t.oninput=()=>document.title=t.value</script>

@@ -1,0 +1,194 @@
+<style>
+  .jojo {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+  .stand-name {
+    text-align: center;
+  }
+  .stand-name input {
+    font-size: 24px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    text-align: center;
+    width: 300px;
+    border-bottom: 2px solid var(--accent);
+    padding: 4px 0;
+  }
+  .stand-name input::placeholder {
+    color: var(--muted);
+    font-size: 16px;
+  }
+  .chart-wrap {
+    width: 420px;
+    height: 420px;
+  }
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px 16px;
+    width: 400px;
+  }
+  .ctrl {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+  .ctrl-label {
+    font-size: 10px;
+    color: var(--muted);
+    text-align: center;
+  }
+  .ctrl select {
+    padding: 3px 10px;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+    background: var(--raised);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: bold;
+  }
+  .btn-row {
+    display: flex;
+    gap: 8px;
+  }
+  .btn {
+    padding: 6px 16px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--raised);
+    color: var(--text);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .btn:hover {
+    background: var(--hover);
+  }
+</style>
+
+<div class="jojo">
+  <div class="stand-name">
+    <input id="name" placeholder="STAND NAME" value="Hermit Purple" />
+  </div>
+  <div class="chart-wrap">
+    <svg id="svg" viewBox="-210 -210 420 420" width="420" height="420"></svg>
+  </div>
+  <div class="controls" id="controls"></div>
+  <div class="btn-row">
+    <button class="btn" id="rand">🎲 Random</button>
+    <button class="btn" id="reset">Reset</button>
+  </div>
+</div>
+
+<script>
+const stats = [
+  { key: 'dp', label: '破壊力',     en: 'Destructive Power', angle: -90 },
+  { key: 'sp', label: 'スピード',   en: 'Speed',             angle: -30 },
+  { key: 'rg', label: '射程距離',   en: 'Range',             angle: 30  },
+  { key: 'du', label: '持続力',     en: 'Durability',        angle: 90  },
+  { key: 'pr', label: '精密動作性', en: 'Precision',         angle: 150 },
+  { key: 'gr', label: '成長性',     en: 'Growth Potential',  angle: 210 }
+];
+
+const grades = { A:5, B:4, C:3, D:2, E:1 };
+const gradeList = ['A','B','C','D','E'];
+const gradeColors = { A:'#e63946', B:'#f4a261', C:'#2a9d8f', D:'#457b9d', E:'#6c757d' };
+
+const defaults = { dp:'D', sp:'C', rg:'D', du:'A', pr:'D', gr:'E' };
+let vals = { ...defaults };
+const R = 150;
+
+function pc(a, r) {
+  const rad = a * Math.PI / 180;
+  return { x: r * Math.cos(rad), y: r * Math.sin(rad) };
+}
+
+function draw() {
+  const s = document.getElementById('svg');
+  let h = '';
+
+  // Ornate gold outer ring
+  h += `<circle cx="0" cy="0" r="${R+35}" fill="none" stroke="#c9a84c" stroke-width="4"/>`;
+  h += `<circle cx="0" cy="0" r="${R+30}" fill="none" stroke="#c9a84c" stroke-width="1.5"/>`;
+  for (let i = 0; i < 60; i++) {
+    const a = i * 6 - 90;
+    const p1 = pc(a, R+35), p2 = pc(a, R+30);
+    h += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="#c9a84c" stroke-width="2"/>`;
+  }
+
+  // Inner circle + grid
+  h += `<circle cx="0" cy="0" r="${R}" fill="none" stroke="var(--line)" stroke-width="1.5"/>`;
+  for (let i = 1; i <= 5; i++) {
+    h += `<circle cx="0" cy="0" r="${(i/5)*R}" fill="none" stroke="var(--line)" stroke-width="0.5" opacity="0.4"/>`;
+  }
+
+  // Axes + ticks
+  for (const st of stats) {
+    const p = pc(st.angle, R);
+    h += `<line x1="0" y1="0" x2="${p.x}" y2="${p.y}" stroke="var(--line)" stroke-width="1"/>`;
+    for (let g = 1; g <= 5; g++) {
+      const gp = pc(st.angle, (g/5)*R);
+      h += `<circle cx="${gp.x}" cy="${gp.y}" r="2" fill="var(--muted)"/>`;
+    }
+  }
+
+  // Labels + grade letters
+  for (const st of stats) {
+    const lp = pc(st.angle, R + 18);
+    const g = vals[st.key];
+    h += `<text x="${lp.x}" y="${lp.y - 4}" text-anchor="middle" font-size="13" fill="var(--text)" font-weight="600">${st.label}</text>`;
+    h += `<text x="${lp.x}" y="${lp.y + 14}" text-anchor="middle" font-size="20" fill="${gradeColors[g]}" font-weight="bold" font-family="serif">${g}</text>`;
+  }
+
+  // Filled stat polygon
+  const pts = stats.map(st => pc(st.angle, (grades[vals[st.key]]/5)*R));
+  const polyStr = pts.map(p => `${p.x},${p.y}`).join(' ');
+  h += `<polygon points="${polyStr}" fill="rgba(100,170,255,0.35)" stroke="rgba(100,170,255,0.7)" stroke-width="2.5"/>`;
+
+  // Center dot
+  h += `<circle cx="0" cy="0" r="4" fill="var(--text)"/>`;
+
+  s.innerHTML = h;
+}
+
+// Build dropdowns
+const ctrls = document.getElementById('controls');
+for (const st of stats) {
+  const d = document.createElement('div');
+  d.className = 'ctrl';
+  d.innerHTML = `<span class="ctrl-label">${st.label} · ${st.en}</span>`;
+  const sel = document.createElement('select');
+  for (const g of gradeList) {
+    const o = document.createElement('option');
+    o.value = g; o.textContent = g;
+    if (vals[st.key] === g) o.selected = true;
+    sel.appendChild(o);
+  }
+  sel.onchange = () => { vals[st.key] = sel.value; draw(); };
+  d.appendChild(sel);
+  ctrls.appendChild(d);
+}
+
+document.getElementById('rand').onclick = () => {
+  for (const st of stats) vals[st.key] = gradeList[Math.floor(Math.random() * 5)];
+  syncControls(); draw();
+};
+
+document.getElementById('reset').onclick = () => {
+  vals = { ...defaults };
+  syncControls(); draw();
+};
+
+function syncControls() {
+  const sels = ctrls.querySelectorAll('select');
+  stats.forEach((st, i) => { sels[i].value = vals[st.key]; });
+}
+
+draw();
+</script>
