@@ -184,6 +184,7 @@ def test_a_random_password_and_a_link_that_has_it(page, client, tmp_path):
     page.screenshot(path=SHOTS / "share-with-password.png")
     assert not any(p in str(client.call("GET", "/api/links")) for _, p in links)
     visitor(client, "Bob")
+    page.goto("about:blank")  # First, else the page of the app still asks for something, and is refused.
     page.context.clear_cookies()
     sent = []
     page.on("request", lambda r: sent.append((r.method, r.url, r.post_data or "")))
