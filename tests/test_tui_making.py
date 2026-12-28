@@ -16,10 +16,10 @@ from tui.windows import Choose, Line, Menu, SignIn
 
 from . import fake_forge
 from .conftest import MAIL, PASSWORD, free_port
-from .test_plugins import reply_with, until
-from .test_tui import Screen, home, play  # noqa: F401
 from .fake_mcp import png
-from .test_tui_pages import forge  # noqa: F401
+from .test_plugins import reply_with, until
+from .test_tui import Screen, home, play
+from .test_tui_pages import forge
 from .test_tui_pictures import drawing
 
 
@@ -31,7 +31,7 @@ def plain(request, monkeypatch):
         monkeypatch.setattr(fake_forge, "png", png)
 
 
-def making(client, forge, *prompts: str) -> tuple[str, str]:  # noqa: F811
+def making(client, forge, *prompts: str) -> tuple[str, str]:
     client.call(
         "PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": f"http://127.0.0.1:{forge.port}/"}}
     )
@@ -59,7 +59,7 @@ def previews(s: Screen) -> list[Picture]:
     return [p for m in s.app.main.query(Making) for p in m.query(Picture)]
 
 
-def test_how_far_a_picture_is(client, forge):  # noqa: F811
+def test_how_far_a_picture_is(client, forge):
     chat, message = making(client, forge, "an endless sea", "the next one")
 
     async def story(s: Screen):
@@ -101,7 +101,7 @@ def test_how_far_a_picture_is(client, forge):  # noqa: F811
     assert forge.app.state.interrupts
 
 
-def test_the_large_view_ends_with_the_picture(client, forge):  # noqa: F811
+def test_the_large_view_ends_with_the_picture(client, forge):
     chat, message = making(client, forge, "a very slow lighthouse")
 
     async def story(s: Screen):
@@ -114,7 +114,7 @@ def test_the_large_view_ends_with_the_picture(client, forge):  # noqa: F811
     play(client, story, chat=chat)
 
 
-def test_stopping_by_mouse(client, forge):  # noqa: F811
+def test_stopping_by_mouse(client, forge):
     chat, message = making(client, forge, "an endless sea", "an endless wood")
 
     async def story(s: Screen):
@@ -137,7 +137,7 @@ def test_stopping_by_mouse(client, forge):  # noqa: F811
     play(client, story, chat=chat)
 
 
-def test_on_its_card_and_with_its_name(client, forge):  # noqa: F811
+def test_on_its_card_and_with_its_name(client, forge):
     client.call(
         "PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": f"http://127.0.0.1:{forge.port}/"}}
     )
@@ -169,7 +169,7 @@ def test_on_its_card_and_with_its_name(client, forge):  # noqa: F811
     play(client, story, size=(120, 60), chat=chat)
 
 
-def test_in_every_size_and_without_pictures(client, forge):  # noqa: F811
+def test_in_every_size_and_without_pictures(client, forge):
     chat, _ = making(client, forge, "an endless sea with a very long name that goes on and on and on")
 
     async def story(s: Screen):
@@ -191,7 +191,7 @@ def test_in_every_size_and_without_pictures(client, forge):  # noqa: F811
     )
 
 
-def test_what_did_not_work_is_made_once_more(client, forge):  # noqa: F811
+def test_what_did_not_work_is_made_once_more(client, forge):
     chat, message = making(client, forge, "an endless sea")
     until(lambda: forge.app.state.now)
     one = extras(client, chat, message)[0]["id"]
@@ -245,7 +245,7 @@ def test_what_a_plugin_says_is_not_trusted(client):
 # --- the address of the server ---
 
 
-def test_another_server_when_signing_in(client, start_app, tmp_path, home, monkeypatch):  # noqa: F811
+def test_another_server_when_signing_in(client, start_app, tmp_path, home, monkeypatch):
     monkeypatch.setenv("CALHARNESS_URL", client.base)
     gone = f"127.0.0.1:{free_port()}"
 

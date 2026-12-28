@@ -22,9 +22,9 @@ from tui.windows import Choose, Palette, Reader, UndoFiles, Write
 from .conftest import path_of as server_path
 from .conftest import text_of
 from .test_asking import call
-from .test_tui import Screen, home, play  # noqa: F401
+from .test_tui import Screen, home, play
 from .test_undo import undo_on
-from .test_workfiles import project  # noqa: F401
+from .test_workfiles import project
 
 PNG = bytes.fromhex(
     "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cfc0f01f0005000201a5f645400000000049454e44ae426082"
@@ -452,7 +452,7 @@ def test_suggestions(client):
 # --- changed files ---
 
 
-def test_changes_of_files_are_seen_and_taken_back(client, project):  # noqa: F811
+def test_changes_of_files_are_seen_and_taken_back(client, project):
     undo_on(client)
     client.send(client.chat, call("files__write", path="new.txt", text="one\ntwo\n"))
     client.send(client.chat, "hello")
@@ -624,7 +624,7 @@ def test_everything_around_the_box_fits_every_size(client, planning):
     play(client, story, chat=chat)
 
 
-def test_keys_of_the_user_win(home):  # noqa: F811
+def test_keys_of_the_user_win(home):
     home.mkdir()
     (home / "tui.toml").write_text('[keys]\npalette = ["ctrl+x p"]\n', "utf-8")
     o = Options()

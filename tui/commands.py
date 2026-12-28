@@ -31,7 +31,7 @@ class Command:
     switch: bool = False  # It is turned on and off. Otherwise `on` marks what is chosen now.
     off: str = ""  # Why it cannot be used now.
     quiet: bool = False  # Only when something is typed.
-    list: Callable[[], "list[Command]"] | None = None  # A second list.
+    list: Callable[[], list[Command]] | None = None  # A second list.
     ask: Callable[[str], Awaitable[Any]] | None = None  # Needs a text first.
     placeholder: str = ""
     empty: bool = False  # Also runs with no text.
@@ -60,7 +60,10 @@ def fit(command: Command, words: list[str]) -> float | None:
     return total + len(title) / 1000
 
 
-def find(commands: list[Command], query: str, recent: list[str] = [], most: int = 7) -> list[tuple[str, list[Command]]]:
+def find(
+    commands: list[Command], query: str, recent: list[str] | None = None, most: int = 7
+) -> list[tuple[str, list[Command]]]:
+    recent = recent or []
     words, groups = plain(query).split(), {}
 
     def add(name: str, c: Command) -> None:

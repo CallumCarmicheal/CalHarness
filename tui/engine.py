@@ -140,6 +140,7 @@ class Engine:
             with contextlib.suppress(OSError, AttributeError):
                 if file.exists():
                     return ctypes.CDLL(str(file)).ulEnablePlatformFontLoader()  # type: ignore[no-any-return]
+        return None
 
     def room(self, m: dict[str, Any]) -> None:
         """`wider`: how much the terminal squeezes what it draws, so that much less wide is the page."""
@@ -221,9 +222,12 @@ class Engine:
         if not name:
             return
         code = getattr(ul.KeyCode, f"GK_{name}", ul.KeyCode.GK_UNKNOWN)
-        event = lambda kind: ul.KeyEvent(
-            kind, code, 0, ul.Modifiers.SHIFT if shift else ul.Modifiers.NONE, text=said, unmodified_text=said
-        )  # noqa: E731
+
+        def event(kind):
+            return ul.KeyEvent(
+                kind, code, 0, ul.Modifiers.SHIFT if shift else ul.Modifiers.NONE, text=said, unmodified_text=said
+            )
+
         again = any(c == code for _, c, _ in self.ups)
         self.ups = [u for u in self.ups if u[1] != code]
         self.take()
@@ -266,7 +270,7 @@ class Engine:
     def show(self) -> None:
         now = time.monotonic()
         if not self.begun or not self.free or now - self.drawn < SHOWN:
-            return
+            return None
         got = self.view.copy_pixels()
         left, top, right, bottom = got.dirty_bounds
         fresh = not self.old
@@ -294,7 +298,7 @@ class Engine:
             if (said := part.tobytes()) != self.old[y]:
                 self.old[y], new[y] = said, part
         if not new:
-            return
+            return None
         quick = len(new) > AT_ONCE and now - self.moved < 1 and not fresh
         self.moved = now
         self.send(new, quick, whole)
@@ -302,6 +306,7 @@ class Engine:
             self.rough.pop(y, None)
             if quick:
                 self.rough[y] = part
+        return None
 
     def settle(self) -> None:
         """Nothing moves any more, so the lines get all their colours, a few at a time."""
@@ -379,7 +384,7 @@ def main() -> None:
     global NOWHERE
     # The engine writes about itself to the usual places, so ours is another one.
     out = os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n")
-    NOWHERE = open(os.devnull, "w")  # noqa: SIM115
+    NOWHERE = open(os.devnull, "w")
     os.dup2(NOWHERE.fileno(), 1)
     os.dup2(NOWHERE.fileno(), 2)
 

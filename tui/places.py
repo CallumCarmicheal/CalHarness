@@ -171,6 +171,7 @@ class PlacePage(Form):
         if self.title != (mount or folder or {})["name"]:
             self.title = (mount or folder or {})["name"]
             self.app.say_path()  # type: ignore[attr-defined]
+        return None
 
     def parts(self) -> list[dict[str, Any]]:
         app: Any = self.app
@@ -181,7 +182,10 @@ class PlacePage(Form):
         path = f"/{'mounts' if mount else 'folders'}/{self.id_}"
         mine, may = w["level"] == "own" and bool(app.me.get("computer")), at_least(it.get("level", w["level"]), "full")
         no = "" if may and (folder or mine) else "This belongs to somebody else."
-        save = lambda key: lambda v: app.placed("PATCH", path, {key: v})  # noqa: E731
+
+        def save(key):
+            return lambda v: app.placed("PATCH", path, {key: v})
+
         above = {"mount_id": folder["mount_id"], "folder_id": folder["parent_id"]} if folder else {}
         home = next((m for m in w["mounts"] if folder and m["id"] == folder["mount_id"]), None)
         chats = [r for r in tree(w, app.chats, set()) if r[0] == "place" and r[1]["id"] == self.id_]
@@ -368,6 +372,7 @@ class WorkspacePage(Form):
             if reads
             else []
         )
+        return None
 
     def parts(self) -> list[dict[str, Any]]:
         app: Any = self.app
@@ -375,7 +380,10 @@ class WorkspacePage(Form):
             return []
         path, own, computer = f"/workspaces/{w['id']}", w["level"] == "own", bool(app.me.get("computer"))
         no = "" if at_least(w["level"], "full") else "This workspace belongs to somebody else."
-        save = lambda key: lambda v: app.placed("PATCH", path, {key: v})  # noqa: E731
+
+        def save(key):
+            return lambda v: app.placed("PATCH", path, {key: v})
+
         out: list[dict[str, Any]] = [
             {
                 "kind": "text",
@@ -835,6 +843,7 @@ class Placing(Stepping):
             ),
             answer,
         )
+        return None
 
     def places(
         self: Any, here: dict[str, Any], run: Callable[[dict[str, Any]], Any], folder: str = ""
@@ -882,7 +891,7 @@ class Placing(Stepping):
     def move_chat(self: Any, chat: dict[str, Any] | None = None) -> None:
         c = chat or next((c for c in self.chats if c["id"] == self.chat_id), None)
         if not c:
-            return
+            return None
         if c.get("parent_id"):
             return self.tell("It moves with the chat it works for.")
 
@@ -901,6 +910,7 @@ class Placing(Stepping):
             Palette(self.places(c, go), title=f"Move “{one_line(c['title'], 60)}”"),
             lambda p: self.start(p) if p else None,
         )
+        return None
 
     def move_folder(self: Any, w: dict[str, Any], f: dict[str, Any]) -> None:
         here = {"workspace_id": w["id"], "mount_id": f["mount_id"], "folder_id": f["parent_id"]}
@@ -1103,6 +1113,7 @@ class Placing(Stepping):
         if (id := self.chosen_in_list()).startswith("place:"):
             return self.place_menu(id.removeprefix("place:"), at)
         super().chat_menu(at)
+        return None
 
     def model_field(
         self: Any, name: str, label: str, value: str, empty: str, save: Callable[[Any], Any], **more: Any

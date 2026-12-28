@@ -94,7 +94,7 @@ class Palette(Window):
             self._put([])
             if len(text.strip()) > 1 and self.search:
                 self.run_worker(self._look(text.strip(), self.asked), exclusive=True)
-            return
+            return None
         if mode == "?":
             return self._put(
                 [
@@ -106,6 +106,7 @@ class Palette(Window):
             )
         many = bool(self.heading or mode)
         self._put(find(in_mode(self.all, mode), text, [] if self.heading else self.recent, 400 if many else 7))
+        return None
 
     async def _look(self, words: str, mine: int) -> None:
         found = await self.search(words) if self.search else []
@@ -217,12 +218,12 @@ class Choices(OptionList):
     """A list whose rows also have a menu, with the right button."""
 
     class Clicked(Event):
-        def __init__(self, rows: "Choices", at: Offset):
+        def __init__(self, rows: Choices, at: Offset):
             super().__init__()
             self.rows, self.at = rows, at
 
         @property
-        def control(self) -> "Choices":
+        def control(self) -> Choices:
             return self.rows
 
     class Menu(Clicked):
@@ -704,12 +705,14 @@ class Write(Window):
         if problem := self.check(text) if self.check else "":
             return self.say(problem)
         self.dismiss((id, text))
+        return None
 
     def action_leave(self) -> None:
         if self.query_one(TextArea).text != self.text and not self.sure:
             self.sure = True
             return self.say("Esc once more throws your changes away.")
         self.dismiss(None)
+        return None
 
 
 class UndoFiles(Window):
@@ -762,7 +765,7 @@ class UndoFiles(Window):
             label = self.query_one("#problem", Label)
             label.update(Content(clean(error)))
             label.display = True
-            return
+            return None
         if not look and not told["left"]:
             return self.dismiss(True)
         rows = [
@@ -782,6 +785,7 @@ class UndoFiles(Window):
         if not look:
             self.query_one("#no", Button).label = "Close"
             self.query_one("#no").focus()
+        return None
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()

@@ -158,7 +158,9 @@ def test_spoilt_blocks_never_stop_it():
 
 
 def test_where_the_blocks_are():
-    got = lambda t: [(p.kind, p.at) for p in split(t)]  # noqa: E731
+    def got(t):
+        return [(p.kind, p.at) for p in split(t)]
+
     assert got(OPENUI["laptops"]) == [("text", 0), ("visual", 1), ("text", 2)]
     assert got(OPENUI["bare"]) == [("visual", 0)] and "visual" in [k for k, _ in got(OPENUI["mislabelled"])]
     # Live HTML counts as a piece, as on the page.

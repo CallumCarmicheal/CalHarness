@@ -21,7 +21,7 @@ from tui.windows import Bar, split
 
 from .test_compress import attach
 from .test_compress import drawn as soft
-from .test_tui import ROOT, Screen, home, play  # noqa: F401
+from .test_tui import ROOT, Screen, home, play
 
 
 def drawing(w: int = 300, h: int = 200, kind: str = "PNG") -> bytes:
@@ -328,7 +328,7 @@ def test_names_in_place_of_pictures(client):
 
 def test_the_bar_has_the_colours_of_the_page():
     source = (ROOT / "web/src/ContextBreakdown.tsx").read_text("utf-8")
-    assert re.findall(r'"([^"]*)"', re.search(r"const NAMES = \[(.*?)\]", source)[1]) == GROUPS
+    assert re.findall(r'"([^"]*)"', re.search(r"const NAMES = \[(.*?)\]", source, re.S)[1]) == GROUPS
     for id in THEMES:
         c = colours(id, True)
         assert tone("Your messages", c) == c["accent"] and tone("Replies", c) == c["f"] and tone("Images", c) == c["k"]

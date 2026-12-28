@@ -29,10 +29,10 @@ from .box import Box, Offers
 from .chat import Chat, clean, duration, one_line, plan_of, text_of, tokens, versions_of
 from .client import ROOT, Client, Failed, remember_address, tidy_address
 from .commands import Command
+from .live import Lives
 from .named import hide
 from .options import KEYS, Options, folder
-from .parts import ASCII, Log, MessageView, UNICODE
-from .live import Lives
+from .parts import ASCII, UNICODE, Log, MessageView
 from .pictures import Pictures
 from .places import place_name
 from .sidebar import BESIDE, Right, Side, Siding, listed
@@ -321,6 +321,7 @@ class Terminal(Siding):
         self.open(wanted)
         self.watch_chats()
         self.watch_rest()
+        return None
 
     async def other_server(self) -> bool:
         """Asks for the address of another CalHarness. True if there is a new one. It is kept once somebody signed in there."""
@@ -562,7 +563,7 @@ class Terminal(Siding):
                     self.tell("There is no such chat.", bad=True)
                     return self.open(None)
                 if self._lost(error):
-                    return
+                    return None
             await asyncio.sleep(wait)  # After that it starts with the whole chat again, so nothing is missed.
             wait = min(5, wait * 2)
 
@@ -610,7 +611,7 @@ class Terminal(Siding):
                 self.mark()
                 self.reach()
                 await self._show_ask()
-            except Exception as error:  # noqa: BLE001 - One message that cannot be drawn must not stop the others.
+            except Exception as error:
                 if not self.is_running or not self.main.query(Log):
                     return
                 self.log.error(repr(error))
@@ -638,6 +639,7 @@ class Terminal(Siding):
                 card.focus_first()
             if not self.app_focus and self.options["alert"] == "bell":
                 self.bell()
+        return None
 
     @on(Log.Older)
     async def _older(self) -> None:
@@ -757,7 +759,7 @@ class Terminal(Siding):
 
     def _say_welcome(self) -> None:
         if not (label := self.main.query_one("#welcome", Static)).display:
-            return
+            return None
         if not self.live:
             return label.update(Content.styled("Connecting…", "$muted") if not self.trouble else "")
         if self.chat_id:
@@ -782,6 +784,7 @@ class Terminal(Siding):
             if o.key(k)
         ]
         label.update(head if low else Content("\n").join([head, Content(""), *lines]))
+        return None
 
     def tick(self) -> None:
         busy = self.main.query("#busy")
@@ -1038,6 +1041,7 @@ class Terminal(Siding):
         if href.startswith("/"):
             href = self.client.address + href
         self.ask_link(href)
+        return None
 
     def ask_link(self, href: str) -> None:
         href = clean(href)
@@ -1047,6 +1051,7 @@ class Terminal(Siding):
             Choose("Open this in the browser?", href, [("open", "Open it"), ("copy", "Copy it"), ("no", "Leave it")]),
             lambda a: self.open_url(href) if a == "open" else self.copy(href) if a == "copy" else None,
         )
+        return None
 
     def write_outside(self, text: str, ending: str) -> str | None:
         """The editor of the user, from VISUAL or EDITOR."""
@@ -1207,6 +1212,7 @@ class Terminal(Siding):
             self.run_worker(c.ask((text or "").strip()))
         elif c.run:
             c.run()
+        return None
 
     def run_command(self, id: str) -> None:
         if c := next((c for c in self.commands() if c.id == id), None):
@@ -1287,6 +1293,7 @@ class Terminal(Siding):
             ):
                 self.new = {}
                 self.open(to)
+            return None
 
         def approval() -> None:
             new = "ask" if auto == "auto" else "auto"
@@ -1965,6 +1972,7 @@ class Terminal(Siding):
         ]
         rows += [Command(q["id"], "", one_line(q["text"] or "Files", 200), lambda x=q: one(x)) for q in queue]
         self.push_screen(Palette(rows, title="Queued messages"), lambda c: self.start(c) if c else None)
+        return None
 
     def change_look(self) -> None:
         def change(key: str, value: Any) -> None:
@@ -2023,7 +2031,7 @@ class Terminal(Siding):
             self.workspaces = (await self.client.call("GET", "/workspaces"))["workspaces"]
         place, note, chat = self.workspace, "", self.chat_id
         if not place or not place["locked"]:
-            return
+            return None
         while password := await self.push_screen_wait(
             Line(f"{one_line(place['name'], 50)} is locked", placeholder="Its password", secret=True, note=note)
         ):
@@ -2038,6 +2046,7 @@ class Terminal(Siding):
                 note = str(error)
         self.workspace_id = next((w["id"] for w in self.workspaces if not w["locked"]), "")
         self.open(None)
+        return None
 
     @work
     async def lock(self) -> None:
@@ -2065,6 +2074,7 @@ class Terminal(Siding):
         self.pictures.forget()
         await self.lives.forget()
         self.exit(0)
+        return None
 
     async def _shutdown(self) -> None:
         """What still runs beside is stopped first. It would ask a closed connection or draw on a screen that is gone, and leave its error in the terminal."""

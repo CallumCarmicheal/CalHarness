@@ -10,16 +10,16 @@ from textual import events
 from textual.app import ComposeResult
 from textual.containers import Vertical, VerticalScroll
 from textual.content import Content
-from textual.highlight import HighlightTheme, highlight
 from textual.geometry import Offset
+from textual.highlight import HighlightTheme, highlight
 from textual.message import Message as Event
 from textual.style import Style
 from textual.widget import Widget
 from textual.widgets import Markdown, Static
 from textual.widgets.markdown import MarkdownFence
 
-from .chat import Message, brief, clean, duration, one_line, tokens
 from . import openui
+from .chat import Message, brief, clean, duration, one_line, tokens
 from .fences import with_cards
 from .making import Making, running, titled
 from .pictures import Gallery, Shown, of_extras, of_part

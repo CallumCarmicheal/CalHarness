@@ -138,6 +138,7 @@ class Row(Static):
                 page.turn(self.item[1])
             else:
                 page.use(self.item, event.style.meta.get("way", 0))
+        return None
 
 
 class Form(Page):
@@ -196,6 +197,7 @@ class Form(Page):
         if before != self.changes:  # It was asked before a change, and would show how things were.
             return self.load(quiet=True)
         await self.draw()
+        return None
 
     # --- drawing ---
 
@@ -565,19 +567,16 @@ class Form(Page):
 
     def find(self) -> None:
         """Any row, by what it is called."""
-        rows = [
-            Command(
-                self.name_of(r.item)[1].split("\0")[0],
-                "",
-                one_line(r.item[1].get("label") or r.item[1].get("text") or "", 200),
-                lambda n=self.name_of(r.item)[1].split("\0")[0]: self.go_to(n),
-                words=one_line(
-                    f"{r.item[1].get('hint', '')} {r.item[1].get('value') if isinstance(r.item[1].get('value'), str) else ''}",
-                    500,
-                ),
-            )
-            for r in self.rows()
-        ]
+
+        def row(r: Any) -> Command:
+            what = r.item[1]
+            name = self.name_of(r.item)[1].split("\0")[0]
+            title = one_line(what.get("label") or what.get("text") or "", 200)
+            value = what.get("value") if isinstance(what.get("value"), str) else ""
+            words = one_line(f"{what.get('hint', '')} {value}", 500)
+            return Command(name, "", title, lambda: self.go_to(name), words=words)
+
+        rows = [row(r) for r in self.rows()]
         self.app.push_screen(
             Palette(rows, title=f"Find in {one_line(self.title, 60)}"), lambda c: self.app.start(c) if c else None
         )  # type: ignore[attr-defined]
@@ -645,6 +644,7 @@ class Form(Page):
             return now is not None and (value := change(now)) is not KEEP and await self.save(now, value)
 
         self.at_once(go, then)
+        return None
 
     def at_once(self, go: Callable[[], Awaitable[Any]], then: Callable[[], Any] | None = None) -> None:
         """Does it after what is on its way, and shows how things are then. Goes on when the page closes meanwhile."""
@@ -694,6 +694,7 @@ class Form(Page):
         if f.get("off"):
             return self.app.tell(f["off"])  # type: ignore[attr-defined]
         self.at_once(f["reset"])
+        return None
 
     def use(self, item: tuple[str, dict[str, Any]], way: int = 0) -> None:
         """Enter, or a click."""
@@ -762,6 +763,7 @@ class Form(Page):
                 label,
                 "" if f["value"] is None else shown_number(f["value"]) if what == "number" else str(f["value"]),
             )
+        return None
 
     def line(self, f: dict[str, Any], label: str, text: str) -> None:
         number = f["kind"] == "number"
@@ -788,7 +790,7 @@ class Form(Page):
         """A list where each can be on or off. It comes back after each one, until Esc."""
         app: Any = self.app
         if not (now := self.now(f)):
-            return
+            return None
         have = list(now["value"] or [])
         if f["kind"] == "picture":
             seen = {s.tag: s for m in app.chat.path for s in of_message(m) if s.tag}
@@ -831,6 +833,7 @@ class Form(Page):
             Palette(rows, title=label, note=f"At most {most}" if most > 1 else ""),
             lambda c: app.start(c) if c else None,
         )
+        return None
 
     # --- the buttons ---
 

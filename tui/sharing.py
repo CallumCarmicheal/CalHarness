@@ -337,6 +337,7 @@ class LinkPage(Form):
         if not self.link_:
             return self.app.leave(self)  # type: ignore[attr-defined]
         self.visits = await self.get(f"/links/{self.token}/visits")
+        return None
 
     @property
     def link_(self) -> dict[str, Any] | None:
@@ -872,7 +873,7 @@ class Picking(Form):
                         "save": all_of(keys),
                     }
                 )
-        messages = [m for m in self.file["messages"]]
+        messages = list(self.file["messages"])
         stay = sum(m["id"] in self.left for m in messages)
         out.append(
             {
@@ -1008,6 +1009,7 @@ class Export(Picking):
         except OSError as error:
             return app.tell(f"It could not be saved: {error}", bad=True)
         app.tell(f"Saved as {file.resolve()}, {weight(size)}")
+        return None
 
 
 def read_chat(data: bytes, name: str) -> tuple[dict[str, Any], dict[str, bytes]]:
@@ -1042,17 +1044,20 @@ def read_chat(data: bytes, name: str) -> tuple[dict[str, Any], dict[str, bytes]]
     if "format" not in chat:
         return chat, {}
     agents = chat.get("agents") or []
-    fine = lambda c: (
-        isinstance(c, dict)
-        and isinstance(c.get("messages"), list)
-        and all(
-            isinstance(m, dict)
-            and isinstance(m.get("id"), str)
-            and isinstance(m.get("parts"), list)
-            and all(isinstance(p, dict) for p in m["parts"])
-            for m in c["messages"]
+
+    def fine(c):
+        return (
+            isinstance(c, dict)
+            and isinstance(c.get("messages"), list)
+            and all(
+                isinstance(m, dict)
+                and isinstance(m.get("id"), str)
+                and isinstance(m.get("parts"), list)
+                and all(isinstance(p, dict) for p in m["parts"])
+                for m in c["messages"]
+            )
         )
-    )  # noqa: E731
+
     if (
         not fine(chat)
         or not isinstance(agents, list)

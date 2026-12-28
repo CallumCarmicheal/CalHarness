@@ -33,7 +33,8 @@ from tui.parts import Log, MessageView, Prose, Step
 from tui.themes import THEMES, colours, contrast
 from tui.windows import Line, Look, Palette, SignIn
 
-from .conftest import MAIL, PASSWORD, Served, path_of as server_path, text_of
+from .conftest import MAIL, PASSWORD, Served, text_of
+from .conftest import path_of as server_path
 
 ROOT = Path(__file__).parent.parent
 ASK = 'call user__ask_user {"question": "Which colour?", "choices": ["Red", "Blue"]}'
@@ -124,7 +125,9 @@ def test_the_colours_are_those_of_the_page():
     source = (ROOT / "web/src/themes.ts").read_text("utf-8")
     page = {
         i: (n, a, b)
-        for i, n, a, b in re.findall(r'^  (\w+): theme\("([^"]+)", "([0-9a-f ]+)", "([0-9a-f ]+)"\),', source, re.M)
+        for i, n, a, b in re.findall(
+            r'^\s+(\w+): theme\(\s*"([^"]+)",\s*"([0-9a-f ]+)",\s*"([0-9a-f ]+)"\s*\)', source, re.M
+        )
     }
     assert page == THEMES and len(page) > 20
     for id in THEMES:

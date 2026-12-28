@@ -268,7 +268,10 @@ def from_account(look: object) -> dict:
     """What the page saved, as far as a terminal can show it. It can be from another version, so everything is checked."""
     s = look if isinstance(look, dict) else {}
     theme = s.get("theme") or OLD.get(str(s.get("palette"))) or s.get("palette")
-    valid = lambda t: t == "own" or t in THEMES  # noqa: E731
+
+    def valid(t):
+        return t == "own" or t in THEMES
+
     return {
         "theme": theme if valid(theme) else "ember",
         "dark_theme": s["darkTheme"] if s.get("darkTheme") and valid(s["darkTheme"]) else "",

@@ -1032,7 +1032,9 @@ class Visual(Vertical):
                 line += (Content(" ") if line.cell_length else Content("")) + one
             return [*out, line]
 
-        go = lambda n: self.set(path, n % len(tabs))  # noqa: E731
+        def go(n):
+            return self.set(path, n % len(tabs))
+
         strip = Control(
             path,
             draw,
@@ -1110,7 +1112,9 @@ class Visual(Vertical):
                 ).truncate(width)
             ]
 
-        go = lambda way: self.set(path, (now + way) % len(slides))  # noqa: E731
+        def go(way):
+            return self.set(path, (now + way) % len(slides))
+
         return [
             Vertical(*self.make(slides[now], f"{path}.{now}", form), classes="slide"),
             *(
@@ -1141,7 +1145,10 @@ class Visual(Vertical):
                 else min(len(cells), 3)
             )
             given = [1.0] * max(1, min(count, 6))
-        heading = lambda v: isinstance(v, Node) and v.name in ("TextContent", "CardHeader", "InlineHeader")  # noqa: E731
+
+        def heading(v):
+            return isinstance(v, Node) and v.name in ("TextContent", "CardHeader", "InlineHeader")
+
         if (
             len(given) > 1
             and len(cells) > 1
@@ -1298,8 +1305,10 @@ class Visual(Vertical):
                 )
                 continue
 
+            label = item.get("actionLabel")
+
             def draw(
-                width: int, n: int = n, title: str = title, under: str = under, does: Any = item.get("actionLabel")
+                width: int, n: int = n, title: str = title, under: str = under, does: Any = label
             ) -> list[Content]:
                 head = [
                     Content.assemble((f"{n + 1}  " if k == 0 else "   ", "$accent"), (line, "$ink"))
@@ -1372,7 +1381,10 @@ class Visual(Vertical):
         name, kind, place = str(node.get("name")), node.name, f"{form}.{node.get('name')}"
         app: Any = self.app
         fine = self.ink.fine
-        put = lambda value: self.put(form, kind, name, value)  # noqa: E731
+
+        def put(value):
+            return self.put(form, kind, name, value)
+
         if kind in ("CheckBoxGroup", "SwitchGroup", "RadioGroup", "Chips", "OptionCards"):
             many = kind in ("CheckBoxGroup", "SwitchGroup") or node.get("type") == "multiple"
             out: list[Widget] = []
@@ -1391,12 +1403,14 @@ class Visual(Vertical):
                         else now == id
                     )
 
+                disabled = item.get("disabled")
+
                 def draw(
                     width: int,
                     on: Callable[[], bool] = on,
                     title: str = title,
                     about: str = about,
-                    off: Any = item.get("disabled"),
+                    off: Any = disabled,
                 ) -> list[Content]:
                     yes = on()
                     box = ("[x]" if yes else "[ ]") if many else ("(•)" if fine else "(o)") if yes else "( )"
@@ -1408,7 +1422,7 @@ class Visual(Vertical):
                         ).truncate(width, ellipsis=True)
                     ]
 
-                def press(_: Any, id: str = id, off: Any = item.get("disabled")) -> None:
+                def press(_: Any, id: str = id, off: Any = disabled) -> None:
                     now = self.now(form, node)
                     if off is True:
                         app.tell("This one cannot be chosen.")

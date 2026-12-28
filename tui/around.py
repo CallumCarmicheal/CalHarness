@@ -13,11 +13,11 @@ from .chat import clean, one_line
 from .client import Failed
 from .commands import Command
 from .forms import Form
-from .pages import Folder, Item
 from .inside import Inside
+from .pages import Folder, Item
 from .places import WorkspacePage, at_least, tree
 from .settings import SECTIONS, Section, Settings
-from .sharing import START, Export, Import, Links, People, TEXT_MOST, moment, read_chat
+from .sharing import START, TEXT_MOST, Export, Import, Links, People, moment, read_chat
 from .tools import Models, PluginPage, Tools
 from .windows import Choose, Line, Write
 from .working import Agents, Memories, Tasks
@@ -336,6 +336,7 @@ class Around(Inside):
         if not self.chat.info:
             return self.tell("Open a chat first.")
         self.show_agents(self.chat.info.get("parent_id") or self.chat_id)
+        return None
 
     def show_agents(self: Any, chat: str) -> None:
         self.go_only(Agents(self.workspace_id, chat))
@@ -386,6 +387,7 @@ class Around(Inside):
             return self.tell(f"This file could not be read: {error.strerror or error}", bad=True)
         self.back_to(0)
         self.go(Import(self.workspace_id, chat, pictures, source, missing))
+        return None
 
     @work(exclusive=True, group="title")
     async def suggest_title(self: Any) -> None:

@@ -153,11 +153,12 @@ class Box(TextArea):
     def send(self) -> None:
         text = self.text
         if not text.strip() and not self.app.files:  # type: ignore[attr-defined]
-            return
+            return None
         if found := read_slash(text):
             return void(self.post_message(self.Unknown(found[0])))
         self.back = 0
         self.post_message(self.Sent(text.strip("\n")))
+        return None
 
     def close_items(self) -> bool:
         if not self.items:

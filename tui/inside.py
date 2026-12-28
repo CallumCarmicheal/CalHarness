@@ -12,11 +12,11 @@ from textual import events, on
 from textual.errors import NoWidget
 
 from . import openui
-from .chat import clean, one_line
 from .charts import number, said
+from .chat import clean, one_line
 from .commands import Command
-from .openui import Node
 from .live import Large, Live, Pane
+from .openui import Node
 from .parts import Log
 from .places import Placing
 from .visual import Control, Visual, spoken
@@ -69,6 +69,7 @@ class Inside(Placing):
             visual = found[at % len(found)]
         self.left = None
         self.to_control(visual, visual.controls[0] if visual.controls else None)
+        return None
 
     def to_control(self: Any, visual: Visual | Live, control: Control | None, go: bool = True) -> None:
         if self.inside and self.inside is not visual:
@@ -88,6 +89,7 @@ class Inside(Placing):
             )
         )
         self.say()
+        return None
 
     def leave_inside(self: Any) -> None:
         was, self.inside = self.inside, None
@@ -394,7 +396,7 @@ class Inside(Placing):
     async def answer(self: Any, visual: Visual, text: str, form: str, context: Any) -> None:
         """Sends what a button says, with what was filled in."""
         if self.sending or not self._may_send():
-            return
+            return None
         self.sending = True
         await self.keep_form(visual)
         values = openui.describe(visual.filled(form), openui.labels(visual.reply.root)) if form else ""
@@ -413,6 +415,7 @@ class Inside(Placing):
         self.leave_inside()
         self.leave_message()
         self.send(text, files=False, context=extra, about=None if last and not extra else self.quoted(visual))
+        return None
 
     def quoted(self: Any, visual: Visual) -> dict[str, str]:
         lines = [one_line(x, 400) for x in visual.text().split("\n") if x.strip()]
@@ -426,7 +429,7 @@ class Inside(Placing):
     def fix_visual(self: Any, message: str, block: str) -> None:
         visual = next((v for v in self.visuals(message) if v.block == block), None)
         if not visual or self.sending or not self._may_send():
-            return
+            return None
         self.sending = True
         self.leave_inside()
         self.leave_message()
@@ -443,6 +446,7 @@ class Inside(Placing):
             context=f"The block in question:\n{visual.code}",
             about=self.quoted(visual),
         )
+        return None
 
     def action_fix_visual(self: Any, message: str, block: str) -> None:
         self.fix_visual(message, block)
@@ -513,6 +517,7 @@ class Inside(Placing):
             ),
             lambda text: put(text) if text is not None else None,
         )
+        return None
 
     def edit_slider(
         self: Any, title: str, values: list[float], ends: tuple[float, float], put: Callable[[list[float]], None]
@@ -581,6 +586,7 @@ class Inside(Placing):
             ),
             keep,
         )
+        return None
 
 
 def string_of(value: Any) -> str:

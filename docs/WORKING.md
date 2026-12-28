@@ -9,7 +9,7 @@ Python (Starlette, uvicorn, httpx2, SQLite) in `server/`, React 19 with Vite and
 
 ## Where to work
 - In the worktree `.claude/worktrees/accounts`, branch `accounts`. The user runs CalHarness from the main checkout, branch `main`, port 8765. Never stop it.
-- The terminal app (`tui/`) is worked on in `.claude/worktrees/tui`, branch `tui`.
+- The terminal app (`tui/`) is worked on in `.claude/worktrees/tui`, branch `tui`. Bring `main` in with `git merge main`, not with a rebase: `.git-blame-ignore-revs` names a commit of that branch, and a rebase would give it another number.
 - Never bare `git stash`. The stash is shared.
 - `plugins/forge/calharness-forge-plugin.zip`, if it is there, is the user's. Leave it out: `git add -A -- . ':!plugins/forge/calharness-forge-plugin.zip'`.
 - Python for tests: `/n/ai/devel/CalHarness/.venv-dev/Scripts/python` (`-X utf8` for scripts from standard input). `python3` hangs, and `node` is not on the PATH. pnpm for the page.

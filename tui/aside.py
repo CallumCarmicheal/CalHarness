@@ -112,6 +112,7 @@ class Aside(Window):
             card.fit(self.size.height * 2 // 3)
             await self.query_one(".window").mount(card, before=self.query_one("#aside-box"))
             card.focus_first()
+        return None
 
     @on(Log.Older)
     def _older(self, event: Log.Older) -> None:
@@ -140,7 +141,7 @@ class Aside(Window):
         event.stop()
         text, box = event.value.strip(), self.query_one("#aside-box", Input)
         if not text:
-            return
+            return None
         if self.chat.running:
             return self.app.tell("Wait for the answer, or stop it with Esc.")  # type: ignore[attr-defined]
         box.value = ""
@@ -148,6 +149,7 @@ class Aside(Window):
             box.value = text
         else:
             self.query_one(Log).anchor()
+        return None
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
@@ -157,6 +159,7 @@ class Aside(Window):
         if self.chat.running:
             return self.app.tell("Wait for the answer first.")  # type: ignore[attr-defined]
         self.dismiss("keep")
+        return None
 
     def action_leave(self) -> None:
         if self.chat.running:

@@ -27,7 +27,7 @@ class AskCard(Vertical):
             self.call, self.body = call, body
 
     class Edit(Event):
-        def __init__(self, card: "AskCard", input: dict[str, Any]):
+        def __init__(self, card: AskCard, input: dict[str, Any]):
             super().__init__()
             self.card, self.input = card, input
 
@@ -122,9 +122,10 @@ class AskCard(Vertical):
             return
         if c.get("label"):
             yield Label(Content(clean(c["label"])), classes="ask-label")
-        say = lambda o: Content.assemble(
-            clean(o["label"]), (f"  {clean(o['hint'])}" if o.get("hint") else "", "$muted")
-        )  # noqa: E731
+
+        def say(o):
+            return Content.assemble(clean(o["label"]), (f"  {clean(o['hint'])}" if o.get("hint") else "", "$muted"))
+
         if c["kind"] == "choice":
             yield RadioSet(
                 *(RadioButton(say(o), value=o["value"] == c.get("default")) for o in c["options"]), id=f"c{i}"
@@ -199,15 +200,15 @@ class AskCard(Vertical):
 
     def choose(self, id: str) -> None:
         if self.sent:
-            return
+            return None
         if id == "reason":
             box = self.query_one("#ask-reason", Input)
             box.display = True
             box.focus()
-            return
+            return None
         if id == "edit":
             self.post_message(self.Edit(self, self.edited if self.edited is not None else self.input))
-            return
+            return None
         body: dict[str, Any] = {"decision": id}
         if id != "deny":
             if (given := self.answers()) is None:
@@ -219,6 +220,7 @@ class AskCard(Vertical):
             if self.edited is not None:
                 body["args"] = self.edited
         self._send(body)
+        return None
 
     def _send(self, body: dict[str, Any]) -> None:
         self.sent = True
@@ -237,6 +239,7 @@ class AskCard(Vertical):
         self.edited = value if value != self.input else None
         self.query_one("#ask-text", Static).update(self._about())
         self.tick()
+        return None
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         if event.option_list.id == "ask-choices":

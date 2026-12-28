@@ -7,9 +7,9 @@ from tui.cards import Card
 from tui.steps import Step
 from tui.windows import Choose, Line, Menu, Palette
 
-from .test_pages import pantry  # noqa: F401
-from .test_plugins import forge, forged, reply_with  # noqa: F401
-from .test_tui import Screen, home, play  # noqa: F401
+from .test_pages import pantry
+from .test_plugins import forge, forged, reply_with
+from .test_tui import Screen, home, play
 from .test_tui_cards import on
 
 FOX = "<id>Fox snow</id>\n<title>Fox</title>\n<positive>\na red fox, snow\n</positive>"
@@ -41,9 +41,11 @@ def values(client, plugin: str, key: str):
     return next(p for p in client.call("GET", "/api/plugins")["plugins"] if p["id"] == plugin)["values"][key]
 
 
-def test_steps_fields_and_buttons_by_keyboard(pantry):  # noqa: F811
+def test_steps_fields_and_buttons_by_keyboard(pantry):
     chat, message = reply_with(pantry, "Hello")
-    page = lambda: pantry.call("GET", f"/api/chats/{chat}/pages/pantry/jars")["page"]  # noqa: E731
+
+    def page():
+        return pantry.call("GET", f"/api/chats/{chat}/pages/pantry/jars")["page"]
 
     async def story(s: Screen):
         await s.shows("Hello")
@@ -99,14 +101,17 @@ def test_steps_fields_and_buttons_by_keyboard(pantry):  # noqa: F811
     play(pantry, story, chat=chat)
 
 
-def test_by_mouse_and_with_the_menu(pantry):  # noqa: F811
+def test_by_mouse_and_with_the_menu(pantry):
     chat, _ = reply_with(pantry, "Hello")
 
     async def story(s: Screen):
         await s.shows("Hello")
         await s.say("/pantry:jars")
         await arrived(s, "Pantry")
-        row = lambda name: next(r for r in s.app.page.rows() if r.item[1].get("label") == name)  # noqa: E731
+
+        def row(name):
+            return next(r for r in s.app.page.rows() if r.item[1].get("label") == name)
+
         await s.pilot.click(row("Salt"), button=3)
         await s.until(lambda: isinstance(s.app.screen, Menu), "the menu")
         assert [c.title for c in s.app.screen.commands][:3] == ["Open", "Throw away", "Ask"]
@@ -126,7 +131,7 @@ def test_by_mouse_and_with_the_menu(pantry):  # noqa: F811
     play(pantry, story, chat=chat)
 
 
-def test_of_a_workspace(pantry):  # noqa: F811
+def test_of_a_workspace(pantry):
     async def story(s: Screen):
         await s.until(lambda: s.app.plugins and s.app.workspace_id, "the workspace")
         await s.press("ctrl+x", "z")  # Without a chat there is only this one.
@@ -145,7 +150,7 @@ def test_of_a_workspace(pantry):  # noqa: F811
     play(pantry, story)
 
 
-def test_many_rows_and_a_small_window(pantry):  # noqa: F811
+def test_many_rows_and_a_small_window(pantry):
     chat, _ = reply_with(pantry, "Hello")
     pantry.call("PATCH", "/api/plugins/pantry", {"settings": {"jars": [f"Jar {n}" for n in range(150)]}})
 
@@ -160,10 +165,12 @@ def test_many_rows_and_a_small_window(pantry):  # noqa: F811
     play(pantry, story, chat=chat, size=(50, 16))
 
 
-def test_the_saved_sets_of_forge(forged):  # noqa: F811
+def test_the_saved_sets_of_forge(forged):
     forged.call("PATCH", "/api/plugins/forge", {"settings": {"saved_sets": SETS}})
     chat, _ = reply_with(forged, "Hello")
-    saved = lambda: values(forged, "forge", "saved_sets")  # noqa: E731
+
+    def saved():
+        return values(forged, "forge", "saved_sets")
 
     async def story(s: Screen):
         await s.shows("Hello")
@@ -212,7 +219,7 @@ def test_the_saved_sets_of_forge(forged):  # noqa: F811
     play(forged, story, chat=chat)
 
 
-def test_from_a_card_and_from_the_list(forged):  # noqa: F811
+def test_from_a_card_and_from_the_list(forged):
     chat, _ = reply_with(forged, f"```forgeui\n{FOX}\n```")
 
     async def story(s: Screen):

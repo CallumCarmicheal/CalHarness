@@ -110,6 +110,7 @@ class Acting(App[int]):
         self.chosen = id or path[-1]["id"]
         self.mark(True)
         self.say()
+        return None
 
     def leave_message(self: Any) -> None:
         self.chosen = None
@@ -144,6 +145,7 @@ class Acting(App[int]):
         self.widths()
         self.chosen = path[at]
         self.mark(True)
+        return None
 
     def _message_key(self: Any, key: str) -> bool:
         """True when the key was for the chosen message."""
@@ -672,6 +674,7 @@ class Acting(App[int]):
         if not rows:
             return self.tell("No file was changed in this chat.")
         self.push_screen(Palette(rows, title="Changed files"), lambda c: self.start(c) if c else None)
+        return None
 
     # --- names of the Library ---
 
@@ -1026,6 +1029,7 @@ class Acting(App[int]):
             return self.begin_mention()
         files = local.dropped(text) or [local.full(text.strip("\"'"))]
         self.attach(files)
+        return None
 
     def sent_files(self: Any, m: Message) -> list[Command]:
         """The files of a message that was sent, and how much of them the model gets."""
@@ -1262,6 +1266,7 @@ class Acting(App[int]):
             ),
             answer,
         )
+        return None
 
     def _last_plan(self: Any) -> tuple[str, list[dict[str, Any]]]:
         """One that is over is not shown any more, but the server still goes by its id."""
@@ -1348,6 +1353,7 @@ class Acting(App[int]):
                 box.insert(f"#{what[1].tag} ")
 
         self.push_screen(Viewer(all, at), end)
+        return None
 
     def viewer_of(self: Any, all: list[Shown]) -> Viewer:
         return Viewer(all, 0)
@@ -1430,6 +1436,7 @@ class Acting(App[int]):
         if what == "o":
             return self.open_url(self.client.address + shown.url)
         self.save_picture(shown)
+        return None
 
     def play_picture(self: Any, shown: Shown) -> None:
         here = [p for p in self.main.query(Picture) if p.shown.url == shown.url]
@@ -1468,6 +1475,7 @@ class Acting(App[int]):
                 note = "There is a file with this name already."
             except (OSError, Failed) as error:
                 note = f"It could not be saved: {getattr(error, 'strerror', None) or error}"
+        return None
 
     # --- a question on the side ---
 
@@ -1489,6 +1497,7 @@ class Acting(App[int]):
             with contextlib.suppress(Failed):
                 await self.client.call("DELETE", f"/chats/{before}")
         self.open_aside()
+        return None
 
     def open_aside(self: Any) -> None:
         chat, id = self.chat_id, self.asides[self.chat_id]

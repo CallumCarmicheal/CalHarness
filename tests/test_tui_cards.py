@@ -6,14 +6,14 @@ from textual.widgets import Input, TextArea
 
 from tui.box import Box
 from tui.cards import Card
-from tui.forms import KEEP, Row, number_in, stepped
 from tui.fences import with_cards
+from tui.forms import KEEP, Row, number_in, stepped
 from tui.windows import Menu
 
-from .test_panels import DISH, block_id, cards, field, kitchen  # noqa: F401
+from .test_panels import DISH, block_id, cards, field, kitchen
 from .test_plugins import reply_with, until
-from .test_tui import Screen, home, play  # noqa: F401
-from .test_tui_pages import forge  # noqa: F401
+from .test_tui import Screen, home, play
+from .test_tui_pages import forge
 
 
 def test_a_card_stands_where_its_code_was():
@@ -81,9 +81,11 @@ async def on(s: Screen, label: str) -> None:
     raise AssertionError(label)
 
 
-def test_every_field_by_keyboard(kitchen):  # noqa: F811
+def test_every_field_by_keyboard(kitchen):
     chat, message = reply_with(kitchen, f"Here it is.\n\n{DISH}")
-    now = lambda name, part=None: field(cards(kitchen, message)[0], name, part)["value"]  # noqa: E731
+
+    def now(name, part=None):
+        return field(cards(kitchen, message)[0], name, part)["value"]
 
     async def is_now(s, name, value, part=None):
         await s.until(lambda: now(name, part) == value, f"{name} = {value}, it is {now(name, part)}")
@@ -156,7 +158,7 @@ def test_every_field_by_keyboard(kitchen):  # noqa: F811
     play(kitchen, story, chat=chat)
 
 
-def test_buttons_and_what_comes_of_them(kitchen):  # noqa: F811
+def test_buttons_and_what_comes_of_them(kitchen):
     chat, message = reply_with(kitchen, DISH)
 
     async def story(s: Screen):
@@ -191,7 +193,7 @@ def test_buttons_and_what_comes_of_them(kitchen):  # noqa: F811
     )
 
 
-def test_a_card_by_mouse(kitchen):  # noqa: F811
+def test_a_card_by_mouse(kitchen):
     chat, message = reply_with(kitchen, DISH)
 
     async def where(s: Screen, text: str, after: str = "") -> tuple[int, int]:
@@ -224,7 +226,7 @@ def test_a_card_by_mouse(kitchen):  # noqa: F811
     play(kitchen, story, chat=chat)
 
 
-def test_cards_that_fail_or_are_none(kitchen):  # noqa: F811
+def test_cards_that_fail_or_are_none(kitchen):
     chat, message = reply_with(kitchen, f"```broken\nb\n```\n\n{DISH}\n\n```shy\nkept as code\n```")
 
     async def story(s: Screen):
@@ -245,7 +247,7 @@ def test_cards_that_fail_or_are_none(kitchen):  # noqa: F811
     play(kitchen, story, chat=chat)
 
 
-def test_an_image_card_of_forge(client, forge):  # noqa: F811
+def test_an_image_card_of_forge(client, forge):
     client.call(
         "PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": f"http://127.0.0.1:{forge.port}/"}}
     )

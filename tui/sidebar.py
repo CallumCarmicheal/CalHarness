@@ -166,19 +166,15 @@ def listed(
         return out
     loose, under, shown = [], "", True
     rows = tree(place, mothers, folded)
-    for n, (kind, what, deep) in enumerate(rows):
+    for kind, what, deep in rows:
         if kind == "head":
             under, shown = what, True
             if what == "Pinned":
                 shown = head(what, sum(1 for k, c, d in rows if k == "chat" and c["pinned"]))
         elif kind == "place":
             if not deep and under != (name := "Mounts" if "path" in what else "Folders"):
-                under, shown = (
-                    name,
-                    head(
-                        name, sum(1 for k, w, d in rows if k == "place" and not d and ("path" in w) == ("path" in what))
-                    ),
-                )
+                like_it = [w for k, w, d in rows if k == "place" and not d and ("path" in w) == ("path" in what)]
+                under, shown = name, head(name, len(like_it))
             if shown:
                 out.append(Row("place", f"place:{what['id']}", what["name"], deep, what["open"], what["count"], what))
         elif under == "Chats":
@@ -505,7 +501,10 @@ class Siding(Around):
 
     def _draw_around(self: Any) -> None:
         """What is above and below the list."""
-        put = lambda id, *items: self.main.query_one(id, Buttons).put(*items)  # noqa: E731
+
+        def put(id, *items):
+            return self.main.query_one(id, Buttons).put(*items)
+
         room, signs, w = max(8, self.main.query_one("#list").size.width - 2), self.signs, self.workspace
         key = self.options.key("chats")
         key = f"  {key}" if key and len(key) + 20 <= room else ""
@@ -563,9 +562,10 @@ class Siding(Around):
             return marked(r.text, words, room, "$accent bold")
         if r.kind == "text":
             return Content("  ") + marked(r.text, words, room - 2, "$accent").stylize_before("$muted")
-        part = lambda text, what, style="$muted": Content.styled(text, style).stylize_before(
-            Style.from_meta({"part": what})
-        )  # noqa: E731
+
+        def part(text, what, style="$muted"):
+            return Content.styled(text, style).stylize_before(Style.from_meta({"part": what}))
+
         # A deep folder leaves room for its names.
         before, end, style = Content("  " * min(r.deep, max(0, room // 2 - 8) // 2)), "", "$ink"
         if r.kind == "head":
@@ -574,7 +574,7 @@ class Siding(Around):
                 (Content(name).truncate(max(1, room - 5), ellipsis=True, pad=True).plain, "$muted bold"),
                 (f"{r.count or '':>5}" if not r.open else "", "$muted"),
             )
-        elif r.kind == "place":
+        if r.kind == "place":
             end, style = str(r.count or ""), "$ink bold" if "path" in r.what else "$ink"
             before += part(f"{signs['open' if r.open else 'shut']} ", r.id)
         elif r.kind == "go":
@@ -652,8 +652,13 @@ class Siding(Around):
         signs, chat = self.signs, self.chat.info
         if not self.workspace or self.workspace["locked"]:
             return []
-        head = lambda name, key: Row("head", f"right:{key}", name, 0, f"right:{key}" not in self.folded_places)  # noqa: E731
-        go = lambda what, name: Row("go", f"go:{what}", name, what=(" ", "", self.options.key(what)))  # noqa: E731
+
+        def head(name, key):
+            return Row("head", f"right:{key}", name, 0, f"right:{key}" not in self.folded_places)
+
+        def go(what, name):
+            return Row("go", f"go:{what}", name, what=(" ", "", self.options.key(what)))
+
         out = [go("library", "Library"), go("made", "Generated images")]
         if chat:
             out += [
@@ -731,6 +736,7 @@ class Siding(Around):
         else:
             self.go_to_chat(rest or id)
         self.main.query_one(Box).focus() if not self.pages else None
+        return None
 
     @on(Rows.Part)
     def _part(self: Any, event: Rows.Part) -> None:
@@ -746,6 +752,7 @@ class Siding(Around):
         if event.id == "hide" and isinstance(self.aside_list, Right):
             return self.toggle_side(True)
         self.action_side_do(event.id, event.at)
+        return None
 
     def action_side_do(self: Any, what: str, at: Offset | None = None) -> None:
         if not self.live:
@@ -984,6 +991,7 @@ class Siding(Around):
         if kind == "place" or not rest and any(c["id"] == id for c in self.chats):
             return super().chat_menu(at)
         self.side_menu(at)
+        return None
 
     def side_menu(self: Any, at: Offset | None = None) -> None:
         """Where the mouse is on nothing of its own."""

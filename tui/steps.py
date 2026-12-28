@@ -46,6 +46,7 @@ class Step(OfPlugin):
             app.tell("This is not there any more.")
             return app.leave(self)
         self.keep(got["page"])
+        return None
 
     def keep(self, panel: dict[str, Any]) -> None:
         self.panel = panel
@@ -162,6 +163,7 @@ class Step(OfPlugin):
             app.back_to(app.pages.index(self) - len(self.path) + same + 1)
         for n in range(same, len(to)):
             app.go(Step(self.place, self.chat, self.plugin, self.id_, got["page"]["path"][n], to[: n + 1]))
+        return None
 
     def commands(self) -> list[Command]:
         row = self.chosen_row()
@@ -203,3 +205,4 @@ class Stepping(Carding):
         if not found:
             return self.tell("No plugin that is on has a page here.")
         self.push_screen(Palette(found, title="Pages of plugins"), lambda c: self.start(c) if c else None)
+        return None

@@ -21,11 +21,11 @@ from rich.style import Style
 from textual import events, work
 from textual.app import ComposeResult
 from textual.content import Content
+from textual.dom import NoScreen
 from textual.errors import NoWidget
 from textual.geometry import Offset, Region, Size, Spacing
 from textual.layout import Layout, WidgetPlacement
 from textual.message import Message as Event
-from textual.dom import NoScreen
 from textual.strip import Strip
 from textual.widget import Widget
 

@@ -14,7 +14,7 @@ from tui.sharing import random_password, read_chat, when
 from tui.tools import server_from
 from tui.windows import Choices, Menu, Palette
 
-from .test_tui import Screen, home, play  # noqa: F401
+from .test_tui import Screen, home, play
 
 
 async def on(s: Screen, label: str) -> None:
@@ -90,17 +90,21 @@ def test_times_and_passwords():
 
 
 def test_the_tree_of_a_workspace():
-    chat = lambda id, **more: {
-        "id": id,
-        "workspace_id": "w",
-        "parent_id": None,
-        "pinned": 0,
-        "updated_at": 1,
-        "mount_id": None,
-        "folder_id": None,
-        **more,
-    }  # noqa: E731
-    folder = lambda id, mount=None, parent=None: {"id": id, "name": id, "mount_id": mount, "parent_id": parent}  # noqa: E731
+    def chat(id, **more):
+        return {
+            "id": id,
+            "workspace_id": "w",
+            "parent_id": None,
+            "pinned": 0,
+            "updated_at": 1,
+            "mount_id": None,
+            "folder_id": None,
+            **more,
+        }
+
+    def folder(id, mount=None, parent=None):
+        return {"id": id, "name": id, "mount_id": mount, "parent_id": parent}
+
     w = {
         "id": "w",
         "mounts": [{"id": "m", "name": "m", "path": "/m"}],
@@ -113,7 +117,10 @@ def test_the_tree_of_a_workspace():
         chat("top", pinned=1),
         chat("agent", parent_id="one"),
     ]
-    rows = lambda folded: [(k, x if k == "head" else x["id"], d) for k, x, d in tree(w, chats, folded)]  # noqa: E731
+
+    def rows(folded):
+        return [(k, x if k == "head" else x["id"], d) for k, x, d in tree(w, chats, folded)]
+
     assert rows(set()) == [
         ("head", "Pinned", 0),
         ("chat", "top", 0),
@@ -258,8 +265,12 @@ def test_a_workspace_is_made_locked_and_deleted(client):
 
 def test_settings_for_all_chats_and_for_one(client):
     a = client.new_chat(title="One")
-    settings = lambda: client.call("GET", "/api/settings")  # noqa: E731
-    chat = lambda: client.call("GET", f"/api/chats/{a}")["chat"]  # noqa: E731
+
+    def settings():
+        return client.call("GET", "/api/settings")
+
+    def chat():
+        return client.call("GET", f"/api/chats/{a}")["chat"]
 
     async def story(s: Screen):
         await s.press("ctrl+x", "s")
@@ -327,8 +338,12 @@ def test_every_part_of_the_settings_opens(client):
 def test_tools_in_general_and_in_a_chat(client):
     client.call("PATCH", "/api/servers/images", {"enabled": True})
     a = client.new_chat(title="One")
-    server = lambda id: next(x for x in client.call("GET", "/api/servers")["servers"] if x["id"] == id)  # noqa: E731
-    chat = lambda: client.call("GET", f"/api/chats/{a}")["chat"]  # noqa: E731
+
+    def server(id):
+        return next(x for x in client.call("GET", "/api/servers")["servers"] if x["id"] == id)
+
+    def chat():
+        return client.call("GET", f"/api/chats/{a}")["chat"]
 
     async def story(s: Screen):
         await s.press("ctrl+x", "w")
@@ -377,7 +392,8 @@ def test_tools_in_general_and_in_a_chat(client):
 
 
 def test_a_server_is_added_and_removed(client):
-    servers = lambda: [x["id"] for x in client.call("GET", "/api/servers")["servers"]]  # noqa: E731
+    def servers():
+        return [x["id"] for x in client.call("GET", "/api/servers")["servers"]]
 
     async def story(s: Screen):
         await command(s, "/tools")
@@ -402,7 +418,8 @@ def test_a_server_is_added_and_removed(client):
 
 
 def test_plugins_and_their_lists(client):
-    forge = lambda: next(p for p in client.call("GET", "/api/plugins")["plugins"] if p["id"] == "forge")  # noqa: E731
+    def forge():
+        return next(p for p in client.call("GET", "/api/plugins")["plugins"] if p["id"] == "forge")
 
     async def story(s: Screen):
         await command(s, "/settings")
@@ -434,7 +451,8 @@ def test_plugins_and_their_lists(client):
 
 
 def test_models_are_loaded_and_unloaded(client):
-    loaded = lambda: {m["id"] for m in client.call("GET", "/api/status")["models"] if m["loaded"]}  # noqa: E731
+    def loaded():
+        return {m["id"] for m in client.call("GET", "/api/status")["models"] if m["loaded"]}
 
     async def story(s: Screen):
         await command(s, "/models")
@@ -492,7 +510,9 @@ def test_sub_agents(client):
 def test_memories(client):
     a = client.new_chat(title="One")
     client.call("POST", f"/api/chats/{a}/memories", {"text": "Likes tea"})
-    now = lambda: [m["text"] for m in client.call("GET", f"/api/chats/{a}")["memories"]]  # noqa: E731
+
+    def now():
+        return [m["text"] for m in client.call("GET", f"/api/chats/{a}")["memories"]]
 
     async def story(s: Screen):
         await command(s, "/memories")
@@ -561,7 +581,9 @@ def test_tasks(client):
 def test_links(client):
     a = client.new_chat(title="For all")
     client.send(a, "hello")
-    links = lambda: client.call("GET", f"/api/links?kind=chat&target={a}")["links"]  # noqa: E731
+
+    def links():
+        return client.call("GET", f"/api/links?kind=chat&target={a}")["links"]
 
     async def story(s: Screen):
         await command(s, "/share")

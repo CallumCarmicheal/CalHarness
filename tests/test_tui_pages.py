@@ -16,7 +16,7 @@ from tui.windows import Choices, Menu
 
 from . import fake_forge
 from .conftest import Served, free_port
-from .test_tui import Screen, home, play  # noqa: F401
+from .test_tui import Screen, home, play
 from .test_tui_pictures import drawing
 
 

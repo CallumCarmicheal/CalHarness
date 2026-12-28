@@ -906,7 +906,7 @@ class Settings(Form):
         """Every setting there is, wherever it stands."""
         app: Any = self.app
         rows = []
-        for _, name, about in self.sections():
+        for _, name, _ in self.sections():
             fields = [
                 (k, label, hint)
                 for k, label, _, hint, more in next(s[3] for s in SECTIONS if s[1] == name)

@@ -252,6 +252,7 @@ Each can be used by itself.
 4. **To see**: visual replies (TUI-OPENUI.md) and Forge (both built), monitor, admin center.
 
 ## Tests
+- The code follows the same rules as everything else, see "Code style" in WORKING.md: `scripts/lint/run.py` before each commit, and `tests/test_code_style.py`. The search for copies reads `tui/` too.
 - Textual's own way to press keys without a terminal, against the server and the fake model that are there.
 - A few in a real pseudo-terminal: start, end, Ctrl+C, paste, resizing.
 - A list of the page's commands compared with the terminal's, so that a new one on the page cannot be forgotten here.

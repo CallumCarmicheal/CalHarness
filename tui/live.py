@@ -142,7 +142,7 @@ class Run:
 
     async def begin(self) -> None:
         if self.runs or self.trouble or not self.wanted[0] or not self.code:
-            return
+            return None
         self.busy, self.asked_to_end = True, False
         self.known, self.step, self.pictures, self.grown = (), (0.0, 0.0, 0), 0, False
         try:
@@ -150,7 +150,7 @@ class Run:
             self.lives.make_room(self)
             self.folder = await asyncio.to_thread(tempfile.mkdtemp, prefix="calharness-live-")
             # One more wall, if the engine should ever ask for something.
-            nowhere = {k: "http://127.0.0.1:9" for k in ("ALL_PROXY", "HTTPS_PROXY", "http_proxy")}
+            nowhere = dict.fromkeys(("ALL_PROXY", "HTTPS_PROXY", "http_proxy"), "http://127.0.0.1:9")
             process = await asyncio.create_subprocess_exec(
                 sys.executable,
                 "-X",
@@ -166,7 +166,7 @@ class Run:
         except (Failed, OSError, NotImplementedError) as error:
             self.busy, self.trouble = False, f"It could not be started: {error}"
             self.told()
-            return
+            return None
         self.process, self.busy = process, False
         if self.asked_to_end:
             return await self.end()
@@ -183,6 +183,7 @@ class Run:
         )
         self.drawn_code = time.monotonic()
         asyncio.ensure_future(self._read(process))
+        return None
 
     async def end(self) -> None:
         self.asked_to_end = True

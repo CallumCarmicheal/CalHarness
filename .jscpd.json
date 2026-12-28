@@ -1,5 +1,5 @@
 {
-    "path": ["server", "plugins", "scripts", "web/src"],
+    "path": ["server", "tui", "plugins", "scripts", "web/src"],
     "format": ["python", "typescript", "tsx", "javascript"],
     "ignore": ["**/node_modules/**", "**/__pycache__/**"],
     "minTokens": 50,

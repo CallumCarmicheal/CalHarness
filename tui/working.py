@@ -163,6 +163,7 @@ class Agents(Form):
                 ):
                     return app.go_to(self.chat, m["id"])
             app.tell("It is not known any more which reply started it.")
+            return None
 
         app.run_worker(go())
 
@@ -182,7 +183,10 @@ class Memories(Form):
 
     def write(self, m: dict[str, Any] | None) -> None:
         path = f"/chats/{self.chat}/memories"
-        check = lambda text: f"At most 1,000 letters, and this has {len(text):,}." if len(text) > 1000 else ""  # noqa: E731
+
+        def check(text):
+            return f"At most 1,000 letters, and this has {len(text):,}." if len(text) > 1000 else ""
+
         self.app.push_screen(
             Write(
                 "Change this memory" if m else "Add a memory", m["text"] if m else "", [("save", "Save")], check=check

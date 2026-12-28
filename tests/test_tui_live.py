@@ -16,7 +16,7 @@ from tui.live import UNSEEN, Large, Live, address_of, there
 from tui.windows import Menu
 
 from .test_plugins import reply_with
-from .test_tui import Screen, home, play  # noqa: F401
+from .test_tui import Screen, home, play
 from .test_tui_pictures import read_sixel
 
 BLOCKS = Path(__file__).parent / "live"

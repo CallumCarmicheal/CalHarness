@@ -231,6 +231,7 @@ class Made(Page):
         for gallery in self.query(Gallery):  # None when the page was closed meanwhile.
             await gallery.show(self.all)
         self.say()
+        return None
 
     @property
     def chosen(self) -> Shown | None:
@@ -533,7 +534,7 @@ class Shelf(Page):
         to = "/".join(p for p in (parent, name or name_of(path)) if p)
         what, done = ("Copy", "Copied") if copy else ("Move", "Moved")
         if to == path:
-            return
+            return None
         if (app.workspace or {}).get("has_password") and in_shared(to) and not in_shared(path) and not sure:
             return app.sure(
                 f"{what} {name_of(path)} to {SHARED}?",
@@ -571,6 +572,7 @@ class Shelf(Page):
             ),
             lambda a: go(a) if a in ("merge", "number") else None,
         )
+        return None
 
     def rename(self, path: str, folder: bool, id: str = "") -> None:
         def go(to: str | None) -> None:
@@ -693,7 +695,9 @@ class Shelf(Page):
         count = sum(below(i["path"], path) for i in self.all["items"])
 
         def drop() -> None:
-            go = lambda: self.act(("DELETE", "/folders", {"path": path}), then=self.moved_away)  # noqa: E731
+            def go():
+                return self.act(("DELETE", "/folders", {"path": path}), then=self.moved_away)
+
             inside = [i["id"] for i in self.all["items"] if below(i["path"], path)]
             app.sure(
                 f"Delete the folder {name_of(path)}?",
@@ -847,6 +851,7 @@ class Folder(Shelf):
         if self.folder and not any(same(f, self.folder) for f in self.all["folders"]):
             return self.app.leave(self)  # type: ignore[attr-defined]  # It is gone or has another name.
         self.fill()
+        return None
 
     def on_resize(self) -> None:
         if self.size.width != self.wide:
@@ -1025,6 +1030,7 @@ class Folder(Shelf):
                 ("/", "search", "search"),
             ]
         )
+        return None
 
     # --- searching ---
 
@@ -1044,6 +1050,7 @@ class Folder(Shelf):
             self.found = answer["found"]
             self.query_one(Choices).highlighted, self.last, self.chosen_key = None, 0, ""  # The best one is first.
             self.fill()
+        return None
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
@@ -1102,6 +1109,7 @@ class Folder(Shelf):
                 ),
                 said=f"Moved to {to or 'Library'}",
             )
+            return None
 
         def none() -> None:
             self.marked = set()
@@ -1292,7 +1300,7 @@ class Item(Shelf):
             return None if quiet else app.tell(error, bad=True)
         self.known = True
         if (item, self.version) == self.said:
-            return
+            return None
         self.said, self.item = (item, self.version), item
         if self.title != name_of(item["path"]):
             self.title = name_of(item["path"])
@@ -1360,6 +1368,7 @@ class Item(Shelf):
                 *([("H", "versions", "versions")] if len(item["history"]) > 1 else []),
             ]
         )
+        return None
 
     @staticmethod
     def made(how: dict[str, Any]) -> Content:
@@ -1687,11 +1696,15 @@ class Paging(Acting):
     def go_only(self: Any, page: Page) -> None:
         if not self.workspace_id:
             return self.tell("There is no open workspace.")
-        same = lambda p: (type(p), getattr(p, "chat", None), getattr(p, "kind", None))  # noqa: E731
+
+        def same(p):
+            return (type(p), getattr(p, "chat", None), getattr(p, "kind", None))
+
         if self.pages and same(self.pages[0]) == same(page):
             return self.back_to(1 if len(self.pages) > 1 else 0)  # The same key goes back.
         self.back_to(0)
         self.go(page)
+        return None
 
     def say_path(self: Any) -> None:
         """The first line. Every name leads there, and on the right are the pages one can go to."""
@@ -1905,17 +1918,19 @@ class Paging(Acting):
         if chat != self.chat_id:
             return self.open(chat)
         self.reach()
+        return None
 
     def reach(self: Any) -> None:
         """Goes to the wanted message as soon as its chat is there."""
         if not self.wanted_message or self.wanted_message[0] != self.chat_id or not self.chat.info:
-            return
+            return None
         id, self.wanted_message = self.wanted_message[1], None
         if id not in [m["id"] for m in self.chat.path]:
             return self.tell("This reply is in another version of the chat.")
         self.chosen = id
         self.run_worker(self._move(0), exclusive=True, group="moving")
         self.say()
+        return None
 
     @on(Picture.Opened)
     def _picture(self: Any, event: Picture.Opened) -> None:
@@ -1996,3 +2011,4 @@ class Paging(Acting):
             ),
             lambda c: self.start(c) if c else None,
         )
+        return None

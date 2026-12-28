@@ -71,12 +71,13 @@ def remember_address(address: str) -> None:
         return file.unlink(missing_ok=True)
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(json.dumps({"address": address, "in_place_of": given}), "utf-8")
+    return None
 
 
 def tidy_address(given: str) -> str:
     """Only what names the server: http://host:port."""
     parts = urlsplit(given if "://" in given else f"http://{given}")
-    parts.port  # Not a number: ValueError.
+    _ = parts.port  # Not a number: ValueError.
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
         raise Failed(f"{given!r} is no address of CalHarness. It looks like http://127.0.0.1:8765")
     return f"{parts.scheme}://{parts.netloc}".lower()

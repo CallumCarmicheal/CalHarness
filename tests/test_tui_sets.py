@@ -6,20 +6,22 @@ import pytest
 
 pytest.importorskip("playwright")
 
-from tui.windows import Menu  # noqa: E402
+from tui.windows import Menu
 
-from .test_forge_panel import edits, many_sets  # noqa: E402, F401
-from .test_panels import cards, field  # noqa: E402
-from .test_plugins import forged  # noqa: E402, F401
-from .test_tui import Screen, home, play  # noqa: E402, F401
-from .test_tui_cards import on  # noqa: E402
-from .test_tui_pages import forge  # noqa: E402, F401
+from .test_forge_panel import edits, many_sets
+from .test_panels import cards, field
+from .test_plugins import forged
+from .test_tui import Screen, home, play
+from .test_tui_cards import on
+from .test_tui_pages import forge
 
 
-def test_pictures_of_an_edit_and_their_order(edits):  # noqa: F811
+def test_pictures_of_an_edit_and_their_order(edits):
     client, chat, message = edits
     n = next(n for n, c in enumerate(cards(client, message)) if c["panel"]["title"] == "Edit 0")
-    which = lambda: field(cards(client, message)[n], "Edit 0: which")["value"]  # noqa: E731
+
+    def which():
+        return field(cards(client, message)[n], "Edit 0: which")["value"]
 
     async def story(s: Screen):
         await s.shows("Edit 0")
@@ -40,10 +42,14 @@ def test_pictures_of_an_edit_and_their_order(edits):  # noqa: F811
     play(client, story, chat=chat)
 
 
-def test_sets_of_a_card(many_sets):  # noqa: F811
+def test_sets_of_a_card(many_sets):
     client, chat, message = many_sets
-    card = lambda: cards(client, message)[0]  # noqa: E731
-    tabs = lambda: next(e for e in card()["panel"]["body"] if e["kind"] == "tabs")  # noqa: E731
+
+    def card():
+        return cards(client, message)[0]
+
+    def tabs():
+        return next(e for e in card()["panel"]["body"] if e["kind"] == "tabs")
 
     async def story(s: Screen):
         await s.shows("S0")

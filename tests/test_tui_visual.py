@@ -16,7 +16,7 @@ from tui.windows import Choose, Line, Menu, Palette, Write
 
 from .fake_lmstudio import OPENUI
 from .test_plugins import reply_with
-from .test_tui import Screen, home, play  # noqa: F401
+from .test_tui import Screen, home, play
 from .test_tui_pictures import drawing
 
 FORM = """```openui-lang
@@ -157,7 +157,9 @@ def test_tabs_charts_and_their_numbers(client, tmp_path, monkeypatch):
 
 def test_a_form_by_keyboard(client):
     chat, message = reply_with(client, FORM)
-    kept = lambda: (client.message(chat, message)["form_state"] or {}).get("0.0", {}).get("order", {})  # noqa: E731
+
+    def kept():
+        return (client.message(chat, message)["form_state"] or {}).get("0.0", {}).get("order", {})
 
     async def story(s: Screen):
         await s.shows("Your name *")

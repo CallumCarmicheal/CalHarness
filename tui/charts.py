@@ -348,8 +348,13 @@ def lines(
     ticks = max(len(said(low + n * step)) for n in range(round((high - low) / step) + 1))
     wide = max(4, width - ticks - 2)
     paper, count = _Paper(wide, height), max(len(labels), *(len(v) for _, v in series))
-    where = lambda n: wide if count == 1 else round(n * (wide * 2 - 1) / (count - 1))  # noqa: E731
-    up = lambda v: round((v - low) / (high - low) * (height * 4 - 1))  # noqa: E731
+
+    def where(n):
+        return wide if count == 1 else round(n * (wide * 2 - 1) / (count - 1))
+
+    def up(v):
+        return round((v - low) / (high - low) * (height * 4 - 1))
+
     if area:  # All of them first, so that no line is hidden.
         for k, (_, values) in enumerate(series):
             for n, (a, b) in enumerate(zip(values, [*values[1:], None])):
@@ -395,7 +400,10 @@ def points(
     left, end, by = scale(min(x for x, _ in every), max(x for x, _ in every), max(2, width // 14), at_nought=False)
     ticks = max(len(said(low + n * step)) for n in range(round((high - low) / step) + 1))
     wide = max(4, width - ticks - 2)
-    where = lambda x: round((x - left) / (end - left) * (wide - 1))  # noqa: E731
+
+    def where(x):
+        return round((x - left) / (end - left) * (wide - 1))
+
     grid = [[-1] * wide for _ in range(height)]
     for k, (_, ps) in enumerate(sets):
         for x, y in ps:
@@ -514,5 +522,5 @@ def table(
     for r, row in enumerate(broken):
         if airy and r:
             out.append(Content(""))
-        out += laid(row, lambda n: (mark(r, n) if mark else "") or "$ink")
+        out += laid(row, lambda n, r=r: (mark(r, n) if mark else "") or "$ink")
     return out

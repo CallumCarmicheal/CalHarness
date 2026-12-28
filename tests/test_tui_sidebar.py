@@ -14,7 +14,7 @@ from tui.sidebar import age, day_of, listed, marked
 from tui.windows import Choose, Menu, SignIn
 
 from .conftest import MAIL, PASSWORD
-from .test_tui import Screen, home, play  # noqa: F401
+from .test_tui import Screen, home, play
 
 NOW = time.mktime((2026, 12, 23, 15, 0, 0, 0, 0, -1)) * 1000  # A Wednesday.
 HOUR, DAY = 3600_000, 24 * 3600_000
@@ -107,7 +107,9 @@ def test_how_long_ago_and_below_which_day():
 
 
 def test_the_rows_of_the_list():
-    folder = lambda id, mount=None, parent=None: {"id": id, "name": id, "mount_id": mount, "parent_id": parent}  # noqa: E731
+    def folder(id, mount=None, parent=None):
+        return {"id": id, "name": id, "mount_id": mount, "parent_id": parent}
+
     w = {
         "id": "w",
         "mounts": [{"id": "m", "name": "m", "path": "/m"}],
@@ -122,12 +124,15 @@ def test_the_rows_of_the_list():
         chat("lost", parent_id="gone"),
         *many,
     ]
-    short = lambda **k: [
-        (r.kind, r.text, r.deep)
-        for r in listed(
-            w, chats, **{"recent": False, "folded": set(), "agents_open": {}, "current": None, "now": NOW, **k}
-        )
-    ]  # noqa: E731
+
+    def short(**k):
+        return [
+            (r.kind, r.text, r.deep)
+            for r in listed(
+                w, chats, **{"recent": False, "folded": set(), "agents_open": {}, "current": None, "now": NOW, **k}
+            )
+        ]
+
     assert short() == [
         ("head", "Pinned", 0),
         ("chat", "top", 0),
@@ -148,8 +153,11 @@ def test_the_rows_of_the_list():
         and ("place", "a", 0) not in short(folded={"head:Folders"})
         and ("head", "Today", 0) in short(folded={"head:Folders"})
     )
+
     # Three at most, also when one of the others is open, and those at work show by themselves.
-    names = lambda **k: [r[1] for r in short(**k) if r[0] in ("agent", "more")]  # noqa: E731
+    def names(**k):
+        return [r[1] for r in short(**k) if r[0] in ("agent", "more")]
+
     assert names(current="day") == ["x2", "x1", "x0", "See all 5"] and names(current="x4") == [
         "x4",
         "x1",
@@ -278,7 +286,7 @@ def test_the_same_by_mouse(client, tmp_path):
     play(client, story, chat=old)
 
 
-def test_the_keys_that_hide_them(client, home):  # noqa: F811
+def test_the_keys_that_hide_them(client, home):
     home.mkdir(parents=True)
     (home / "tui.toml").write_text('[keys]\nchats = ["ctrl+b", "ctrl+x b"]\n', "utf-8")  # As an older version wrote it.
     chat = client.new_chat(title="Tomatoes")

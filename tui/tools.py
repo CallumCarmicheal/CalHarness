@@ -88,7 +88,10 @@ def server_from(text: str) -> tuple[str, dict[str, Any]] | None:
     while len(words) > 1 and (found := re.fullmatch(r"([A-Za-z_]\w*)=(.*)", words[0], re.S)):
         env[found[1]] = found[2]
         words.pop(0)
-    base = lambda w: re.sub(r"(?<=.)@.*$", "", re.split(r"[\\/]", w)[-1])  # noqa: E731
+
+    def base(w):
+        return re.sub(r"(?<=.)@.*$", "", re.split(r"[\\/]", w)[-1])
+
     called = next((w for w in words if not w.startswith("-") and _plain(base(w)) not in LAUNCHERS), words[0])
     return _short(base(called)), {
         "command": words[0],
@@ -140,16 +143,19 @@ class Models(Form):
         busy = "Another one is being loaded or unloaded." if loading or self.at_work else ""
         if no:
             out.append({"kind": "text", "text": no, "tone": "muted"})
-        facts = lambda m: "  ·  ".join(
-            filter(
-                None,
-                [
-                    m.get("quantization"),
-                    f"{m['size'] / 1e9:.1f} GB" if m.get("size") else "",
-                    "sees images" if m.get("vision") else "",
-                ],
+
+        def facts(m):
+            return "  ·  ".join(
+                filter(
+                    None,
+                    [
+                        m.get("quantization"),
+                        f"{m['size'] / 1e9:.1f} GB" if m.get("size") else "",
+                        "sees images" if m.get("vision") else "",
+                    ],
+                )
             )
-        )  # noqa: E731
+
         loaded = [
             (m, i) for m in models if m.get("loaded") for i in m.get("instances") or [{"id": m["id"], "config": {}}]
         ]
@@ -252,7 +258,7 @@ class Loading(Form):
 
     async def fetch(self) -> None:
         if self.options is None:
-            self.options = dict(((self.app.settings.get("load_options") or {}).get(self.model.get("key")) or {}))  # type: ignore[attr-defined]
+            self.options = dict((self.app.settings.get("load_options") or {}).get(self.model.get("key")) or {})  # type: ignore[attr-defined]
 
     def parts(self) -> list[dict[str, Any]]:
         can, options, server = (
@@ -600,7 +606,10 @@ class Server(Form):
         tools, path = s["tools"], f"/servers/{quote(s['id'], safe='')}"
         if self.chat:
             own = ((self.back.one.get("overrides") or {}).get("tool_policy") or {}).get(s["id"]) or {}
-            put = lambda name: lambda v: self.back.give({"overrides": {"tool_policy": {s["id"]: {name: v or None}}}})  # noqa: E731
+
+            def put(name):
+                return lambda v: self.back.give({"overrides": {"tool_policy": {s["id"]: {name: v or None}}}})
+
             return [
                 {"kind": "text", "text": "What this chat may do with each tool.", "tone": "muted"},
                 *(
@@ -626,7 +635,10 @@ class Server(Form):
                 ),
             ]
         no = "" if app.me.get("admin") else "Only an administrator changes this."
-        change = lambda body: self.back.change("PATCH", path, body)  # noqa: E731
+
+        def change(body):
+            return self.back.change("PATCH", path, body)
+
         out: list[dict[str, Any]] = [
             {
                 "kind": "facts",
@@ -1008,6 +1020,7 @@ class PluginPage(Form):
         ):
             found = await self.get(f"/plugins/{p['id']}/choices")
             self.lists, self.note = found["lists"] or {"": []}, found["note"] or ""
+        return None
 
     async def change(self, settings: dict[str, Any]) -> Any:
         app: Any = self.app
@@ -1157,8 +1170,12 @@ class PluginPage(Form):
             for x in self.p["settings"]
             if x.get("of") == key and x.get("mark") and self.p["values"].get(x["key"])
         }
-        called = lambda e, i: f"{what.capitalize()} {i + 1}" if s.get("by") else e.get("name") or "Without a name"  # noqa: E731
-        do = lambda work: self.at_once(lambda: self.change_list(path, key, work))  # noqa: E731
+
+        def called(e, i):
+            return f"{what.capitalize()} {i + 1}" if s.get("by") else e.get("name") or "Without a name"
+
+        def do(work):
+            return self.at_once(lambda: self.change_list(path, key, work))
 
         def add(start: dict[str, Any]) -> None:
             new = {**start, "id": secrets.token_hex(4)}
@@ -1178,6 +1195,7 @@ class PluginPage(Form):
             if s.get("by"):
                 return add({})
             app.push_screen(Line(f"Name of the new {what}"), lambda name: add({"name": name}) if name else None)
+            return None
 
         def read(file: str) -> None:
             async def go() -> None:
@@ -1187,6 +1205,7 @@ class PluginPage(Form):
                     return app.tell(f"This file could not be read: {error}", bad=True)
                 if got := await app.ask("POST", f"/plugins/{self.p['id']}/read", {"data": data}):
                     add({"name": Path(file).stem[:60], **got})
+                return None
 
             app.run_worker(go())
 

@@ -157,6 +157,7 @@ class OfPlugin(Form):
                 app.send(got["send"][0], context=got["send"][1])
 
         app.run_worker(go())
+        return None
 
     def write(self, text: str) -> None:
         """What the plugin wrote for the user to go on with. On lines of its own, below what stands there."""
@@ -254,6 +255,7 @@ class Card(OfPlugin):
         else:
             app.tell("This card is not there any more.")
             app.leave(self)
+        return None
 
     async def take(self, one: dict[str, Any]) -> None:
         self.one = one
@@ -430,7 +432,7 @@ class Carding(Paging):
             if not self.cards[m["id"]][1]:
                 await self._ask_cards(m["id"], self.cards[m["id"]][0])
         if chat != self.chat_id:
-            return
+            return None
         found = [c for m in mine for c in reversed(self.card_commands(m["id"]))]
         if not found:
             return self.tell("There are no cards in this chat.")
@@ -439,3 +441,4 @@ class Carding(Paging):
         for n, c in enumerate(found):
             c.id = f"card {n}"
         self.push_screen(Palette(found, title="Cards of this chat"), lambda c: self.start(c) if c else None)
+        return None
