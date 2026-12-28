@@ -38,8 +38,6 @@ def _one(c: sqlite3.Connection, folder: Path, chat: dict[str, Any], tag: str) ->
         return [said(PurePosixPath(path).name, _folder(c, tag, path, chat))] if path else [said("", f"#{tag} is something that is not in the Library any more.")]
     item = library._item(row)
     name = PurePosixPath(item["path"]).name
-    if item["deleted_at"]:
-        return [said(name, f"#{tag} is “{name}”, which was deleted from the Library.")]
     try:
         part = {"type": "image", "url": item["url"]} if item["kind"] == "image" else {"type": "file", "text": library.read(folder, item["version"])}
     except store.NotFound:

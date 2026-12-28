@@ -113,7 +113,7 @@ class Links:
             return chat["title"]
         if kind != "file":
             raise Invalid("A link is to a chat or to a file")
-        row = c.execute("SELECT path, workspace_id FROM library_items WHERE id = ? AND deleted_at IS NULL", (target,)).fetchone()
+        row = c.execute("SELECT path, workspace_id FROM library_items WHERE id = ?", (target,)).fetchone()
         if not row or users.Access(c, who).workspace(row["workspace_id"]) != users.OWN:
             raise NotFound("There is no such file in the Library")
         users.Access(c, who).need("workspace", row["workspace_id"], users.OWN)
@@ -200,7 +200,7 @@ class Links:
 
     def _listed(self, c: Conn, who: users.Who, kind: str | None = None, target: str | None = None) -> list[dict[str, Any]]:
         rows = c.execute("SELECT l.*, (SELECT sum(count) FROM link_days d WHERE d.token = l.token AND d.kind = 'open') AS opened, (SELECT max(last_at) FROM link_visits v WHERE v.token = l.token AND v.kind = 'open') AS opened_at, coalesce(ch.title, i.path) AS name, coalesce(ch.workspace_id, i.workspace_id) AS place FROM links l LEFT JOIN chats ch ON l.kind = 'chat' AND ch.id = l.target"
-                         " LEFT JOIN library_items i ON l.kind = 'file' AND i.id = l.target AND i.deleted_at IS NULL"
+                         " LEFT JOIN library_items i ON l.kind = 'file' AND i.id = l.target"
                          " WHERE l.user_id = ?1 AND (?2 IS NULL OR l.kind = ?2 AND l.target = ?3) ORDER BY l.created_at DESC", (who.id, kind, target))
         access = users.Access(c, who)
         return [{**{k: r[k] for k in ("token", "kind", "target", "access", "created_at", "updated_at", "expires_at")}, "name": f"Something in “{access.workspaces[r['place']]['name']}”, which is locked" if access.locked(r["place"]) else r["name"], "locked": bool(r["password"]), "opened": r["opened"] or 0, "opened_at": r["opened_at"], "tell": bool(r["tell"]), "public": (address := self.public.address(r["token"])), "trouble": self.public.trouble if address else "", "at_proxy": f"{self.proxied.address}/s/{r['token']}" if self.proxied.address and r["proxied"] else None, "options": json.loads(r["options"]),
@@ -359,7 +359,7 @@ class Links:
             if row["expires_at"] and row["expires_at"] < store.now():
                 return {"over": row["user_id"]}
             if row["kind"] == "file":
-                item = c.execute("SELECT * FROM library_items WHERE id = ? AND deleted_at IS NULL", (row["target"],)).fetchone()
+                item = c.execute("SELECT * FROM library_items WHERE id = ?", (row["target"],)).fetchone()
                 if not item or library.owner_of(c, item["workspace_id"]) != row["user_id"]:
                     return None
                 return {**row, "item": library.within(c, item["workspace_id"], library.find, row["target"])}

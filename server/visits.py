@@ -143,7 +143,7 @@ class Visits:
         """Links that were opened since their owner looked, the newest first."""
         rows = c.execute("SELECT l.token, l.kind, l.target, coalesce(ch.title, i.path) AS name, coalesce(ch.workspace_id, i.workspace_id) AS place, count(*) AS count, max(v.id) AS newest, max(v.at) AS at"
                          " FROM links l JOIN link_visits v ON v.token = l.token AND v.kind = 'open' AND v.at > l.seen_at"
-                         " LEFT JOIN chats ch ON l.kind = 'chat' AND ch.id = l.target LEFT JOIN library_items i ON l.kind = 'file' AND i.id = l.target AND i.deleted_at IS NULL"
+                         " LEFT JOIN chats ch ON l.kind = 'chat' AND ch.id = l.target LEFT JOIN library_items i ON l.kind = 'file' AND i.id = l.target"
                          " WHERE l.user_id = ? AND l.tell GROUP BY l.token ORDER BY at DESC", (who.id,)).fetchall()
         if not rows:
             return []

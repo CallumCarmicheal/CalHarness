@@ -27,7 +27,7 @@ def as_made(found: dict[str, Any]) -> dict[str, Any]:
 
 def _new(c: Conn) -> list[str]:
     return [r["media"] for r in c.execute("""SELECT DISTINCT v.media FROM library_items i JOIN library_versions v ON v.item_id = i.id
-        WHERE i.made IS NULL AND i.deleted_at IS NULL AND v.media IS NOT NULL AND v.media NOT IN (SELECT media FROM picture_info) ORDER BY i.created_at DESC LIMIT ?""", (AT_ONCE,))]
+        WHERE i.made IS NULL AND v.media IS NOT NULL AND v.media NOT IN (SELECT media FROM picture_info) ORDER BY i.created_at DESC LIMIT ?""", (AT_ONCE,))]
 
 
 def _known(c: Conn) -> None:

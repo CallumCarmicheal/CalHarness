@@ -31,7 +31,7 @@ The user wants you to always have these articles of the Knowledge Base whole. Th
 def _newest(c: Conn, id: str, place: str) -> str | None:
     """The version of an item that is there now, in this Library."""
     row = c.execute("""SELECT v.id FROM library_versions v JOIN library_items i ON i.id = v.item_id
-        WHERE i.id = ? AND i.workspace_id IN (?, ?) AND i.kind = 'text' AND i.deleted_at IS NULL ORDER BY v.seq DESC LIMIT 1""", (id, *library.both(c, place))).fetchone()
+        WHERE i.id = ? AND i.workspace_id IN (?, ?) AND i.kind = 'text' ORDER BY v.seq DESC LIMIT 1""", (id, *library.both(c, place))).fetchone()
     return row and row["id"]
 
 

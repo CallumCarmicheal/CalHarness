@@ -43,11 +43,6 @@ def test_ids_stay(client):
     for before, after in (("work", "old/jobs"), ("work/2027", "old/jobs/2027"), ("work/2027/plan.md", "old/jobs/2027/plan.md")):
         assert first[before]["id"] == second[after]["id"]
     assert second["old"]["id"] not in {i["id"] for i in first.values()} and second["old/jobs/2027/plan.md"]["id"] == item
-    # Deleted and restored it is the same folder.
-    client.call("DELETE", "/api/library/folders?workspace=default", {"path": "old/jobs"})
-    assert "old/jobs" not in names(client)
-    client.call("POST", "/api/library/restore?workspace=default", {})
-    assert names(client)["old/jobs"]["id"] == first["work"]["id"]
     # In another workspace too.
     other = client.call("POST", "/api/workspaces", {"name": "Other"})["id"]
     client.call("POST", "/api/library/move?workspace=default", {"folder": "old/jobs", "to": other})
@@ -87,7 +82,7 @@ def test_a_file_goes_with_the_message(ready):
     # Gone, and the model is told.
     client.call("DELETE", f"/api/library/{item}")
     client.send(chat, f"Still #lib:{item}?")
-    assert "was deleted from the Library" in sent(client)
+    assert "not in the Library any more" in sent(client)
     client.send(chat, "And #lib:nothing?")
     assert "not in the Library any more" in sent(client)
 

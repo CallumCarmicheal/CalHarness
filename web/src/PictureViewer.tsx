@@ -48,7 +48,7 @@ export function PictureViewer({ onAsk, onEdit, onUse, made = [], blind, onError 
       if (!el) return;
       e.preventDefault();
       e.stopPropagation(); // The gallery of the visual replies has a window of its own.
-      const around = el.closest("article.message, .made-all, .openui-block, .attachments") ?? el.parentElement!;
+      const around = el.closest("article.message, .made-all, .openui-block, .attachments, .file-list") ?? el.parentElement!;
       const all: Shown[] = picturesOf(el).map((src) => ({ src: new URL(src, location.href).href, alt: el.alt })); // Of a reference, all it stands for.
       if (!all.length) for (const img of around.querySelectorAll<HTMLImageElement>(WHERE)) {
         if ((pictureAt(img) || (!img.complete && img.loading === "lazy")) && !all.some((s) => keyOf(s) === keyOf(shownIn(img)))) all.push(shownIn(img));

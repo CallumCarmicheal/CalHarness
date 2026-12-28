@@ -2422,3 +2422,45 @@ details.entry-part > .entry-fields { margin-top: 14px; }
 .choices.of-pictures label > span { flex: 1; }
 
 dialog footer button kbd { margin-left: 8px; border: 0; background: none; color: inherit; font-size: 0.74rem; opacity: 0.75; }
+
+/* Lists of files with a tick each, and what uses them. */
+dialog.cleaning > .dialog-body > footer { position: sticky; bottom: 0; z-index: 2; flex-wrap: wrap; align-items: center; margin: 12px -20px -20px; padding: 12px 20px 16px; border-top: 1px solid var(--line); background: var(--bg); }
+.cleaning footer > :is(small, b) { margin-right: auto; }
+.cleaning-sure { color: var(--danger); }
+.cleaning-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
+.cleaning-body h3 { margin: 0; font-size: 1em; font-weight: 600; }
+.cleaning-body h3 small { margin-left: 6px; color: var(--muted); font-weight: 400; }
+.cleaning-body section > .hint { margin: 2px 0 8px; }
+.cleaning-none { display: flex; align-items: center; gap: 8px; margin: 12px 0; color: var(--muted); }
+.file-all { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--small); cursor: pointer; }
+.file-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin: 4px 0 0; padding: 0; list-style: none; }
+.file-list li { min-width: 0; border-radius: calc(var(--radius) * 0.7); }
+.cleaning .file-list > li:hover { background: var(--hover); }
+.file-list > li.chosen { background: color-mix(in oklab, var(--accent) 10%, transparent); }
+.file-line { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 6px 8px; }
+.cleaning .file-line { cursor: pointer; }
+:is(.file-line, .file-all, .library-list li) > input[type="checkbox"] { flex: none; width: auto; margin: 0; accent-color: var(--accent); }
+.file-line > .picture { flex: none; }
+.file-line .picture img, .file-line > svg { width: 44px; height: 44px; border-radius: calc(var(--radius) * 0.6); background: var(--raised); object-fit: cover; }
+.file-line > svg { flex: none; padding: 12px; color: var(--accent); }
+.file-line > span { display: grid; flex: 1; min-width: 0; }
+.file-line > span > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-line b { font-weight: 550; }
+.file-line small { color: var(--muted); }
+.file-text { max-height: 240px; margin: 0 8px 8px; padding: 10px 12px; overflow: auto; border-radius: calc(var(--radius) * 0.7); background: var(--raised); white-space: pre-wrap; overflow-wrap: anywhere; }
+.used-in { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; list-style: none; font-size: var(--small); }
+.used-in :is(button, span) { display: flex; align-items: center; gap: 7px; max-width: 100%; overflow: hidden; color: var(--muted); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.used-in button { color: var(--accent); }
+.file-list .used-in { padding: 0 8px 8px 64px; }
+.delete-chat .chat-files { margin-top: 10px; }
+.delete-chat .chat-files > p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; }
+.delete-chat .chat-files > p > span { color: var(--muted); }
+.delete-chat .chat-files > p > button { margin-left: auto; }
+.delete-chat .file-list { max-height: 300px; overflow-y: auto; }
+.library-used { margin-top: 16px; }
+.library-used h4 { margin: 0 0 6px; }
+.library-chosen { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.library-chosen > b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.library-chosen > .link { margin-right: auto; }
+.library-list li[aria-selected] { background: color-mix(in oklab, var(--accent) 12%, transparent); }
+.library-list li > input[type="checkbox"] { margin-left: 8px; }

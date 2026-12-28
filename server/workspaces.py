@@ -137,7 +137,7 @@ def holds(c: Conn, id: str) -> dict[str, int]:
     """What goes or moves when it is deleted."""
     count = lambda sql: c.execute(f"SELECT count(*) FROM {sql}", {"id": id}).fetchone()[0]  # noqa: E731
     return {"chats": count("chats WHERE workspace_id = :id AND parent_id IS NULL"), "folders": count("folders WHERE workspace_id = :id"),
-            "files": count("library_items WHERE workspace_id = :id AND deleted_at IS NULL"), "knowledge": count("knowledge WHERE workspace_id = :id"),
+            "files": count("library_items WHERE workspace_id = :id"), "knowledge": count("knowledge WHERE workspace_id = :id"),
             "chat_links": count("links WHERE kind = 'chat' AND target IN (SELECT id FROM chats WHERE workspace_id = :id)"),
             "file_links": count("links WHERE kind = 'file' AND target IN (SELECT id FROM library_items WHERE workspace_id = :id)")}
 
@@ -168,7 +168,7 @@ def remove(c: Conn, id: str, files: str = "move", to: Any = None) -> tuple[list[
         c.execute("UPDATE chats SET workspace_id = ?1, mount_id = NULL, folder_id = CASE WHEN mount_id IS NULL THEN folder_id END WHERE workspace_id = ?2", (first, id))
     with library.on(c, id, shared=False):
         if files == "delete":
-            items = [i["id"] for i in library.listed(c) + library.listed(c, deleted=True) if not _in_use(c, i["id"])]
+            items = [i["id"] for i in library.listed(c) if not _in_use(c, i["id"])]
             names = {v["media"] for i in items for v in c.execute("SELECT media FROM library_versions WHERE item_id = ? AND media IS NOT NULL", (i,))}
             gone = library.remove(c, items)
             for table in ("library_folders", "knowledge", "library_places"):

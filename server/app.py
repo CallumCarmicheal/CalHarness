@@ -33,7 +33,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import attachments, certificate, chat_tools, context, goals, invites, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, users, variables, visits, whole, workspaces
+from . import attachments, certificate, chat_tools, context, goals, invites, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, usage, users, variables, visits, whole, workspaces
 from .agent import Agent, Busy
 from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config, listening
 from .db import Database, unsaved
@@ -166,6 +166,8 @@ class Api:
         self.tasks = tasks.Tasks(self.db, self.agent, self.describer, self.plugins, body_of)
         self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
         self.library.changed = self._tell_chats
+        self.library.in_use = self._pictures_in_use
+        self.sources.builtin["library"].forget = self.library.forget
         self.workspaces = workspaces.WorkspacesApi(self.db, body_of, self._delete_chat, config.library_dir, self.tidy)
         self.models = models.Models(self.agent, body_of)
         self.users = users.Users(self.db, body_of, config.port, {"media": config.media_dir, "library": config.library_dir}, config.auto_login, config.auto_login_id)
@@ -182,12 +184,12 @@ class Api:
     # --- files nothing uses any more --------------------------------------
 
     @asynccontextmanager
-    async def tidy(self, chat_id: str | None = None, names: set[str] = frozenset(), leaves_nothing: bool = False):
+    async def tidy(self, chat_id: str | None = None, names: set[str] = frozenset(), leaves_nothing: bool = False, files_stay: bool = False):
         """Whatever is taken out of this chat meanwhile, its images are deleted too, unless something else uses them.
         The name of a file comes from its content, so a fork or a second message with the same image shares it."""
         before = await self.db.run(media.names_of_chat, chat_id) if chat_id else set()
         saved = bool(chat_id) and not await self.db.is_unsaved(chat_id)
-        files = await self.db.run(library.ids_of_chat, chat_id) if saved else set()
+        files = await self.db.run(library.ids_of_chat, chat_id) if saved and not files_stay else set()
         yield
         started = time.time()
         names = before | names
@@ -196,10 +198,19 @@ class Api:
         # Nothing of a chat that is not saved may stay behind.
         if not names or not (leaves_nothing or (await self.db.run(store.get_settings))["delete_unused_files"]):
             return
+        await asyncio.to_thread(media.remove, self.config.media_dir, names - await self._pictures_in_use(), started)
+
+    async def _pictures_in_use(self) -> set[str]:
         used = set().union(*await self.db.run_both(media.names_in_use))
         used |= media.names_in(json.dumps([run.parts for run in self.agent.runs.values()]))
-        used |= {name for name, count in self.drafts.items() if count > 0}
-        await asyncio.to_thread(media.remove, self.config.media_dir, names - used, started)
+        return used | {name for name, count in self.drafts.items() if count > 0}
+
+    async def finish_deleting(self) -> None:
+        """The files of what was in the list of deleted items, which migration 052 took out of the database."""
+        rows = await self.db.run(lambda c: [tuple(r) for r in c.execute("SELECT version, media FROM library_gone")])
+        if rows:
+            await self.library.forget([v for v, _ in rows if v], {m for _, m in rows if m})
+            await self.db.run(lambda c: c.execute("DELETE FROM library_gone").rowcount)
 
     async def _forget_files(self, ids: set[str]) -> None:
         """Files in the Library that came with a message which is gone now, unless the user or the model did something with them."""
@@ -497,26 +508,43 @@ class Api:
         return JSONResponse(chat)
 
     async def delete_chat(self, request: Request) -> Response:
-        await self._delete_chat(request.path_params["id"])
+        """`files`: whether what only this chat has in the Library goes too. Without it, only what came with its messages, as the settings say."""
+        id, body = request.path_params["id"], await body_of(request)
+        files = body.get("files")
+        go = [i["id"] for i in (await self.library.of_chat(id))["go"]] if files is True else []
+        shelf = await self.db.run(library.place_of, id) if go else ""
+        await self._delete_chat(id, files_stay=files is False)
+
+        def work(c):
+            with library.on(c, shelf):
+                known = {i["id"] for i in library.listed(c)}  # Some went with the messages.
+                return usage.drop(c, [i for i in go if i in known], only_unused=True)
+
+        if go:
+            versions, names, _ = await self.db.run(work)
+            await self.library.forget(versions, names)
         return JSONResponse({"ok": True})
 
-    async def _delete_chat(self, chat_id: str) -> None:
+    async def chat_files(self, request: Request) -> Response:
+        return JSONResponse(await self.library.of_chat(request.path_params["id"]))
+
+    async def _delete_chat(self, chat_id: str, files_stay: bool = False) -> None:
         """With its agents and what was asked on the side, and the files that nothing uses any more."""
         await self.agent.stop(chat_id)  # So that it starts no new agent.
         for agent in await self.db.run(chat_tools.children, chat_id):
-            await self._end_chat(agent)
-        await self._end_chat(chat_id)
+            await self._end_chat(agent, files_stay)
+        await self._end_chat(chat_id, files_stay)
         with unsaved():
             for aside in await self.db.run(temporary.asides, chat_id):
                 await self._end_chat(aside)
 
-    async def _end_chat(self, chat_id: str) -> None:
+    async def _end_chat(self, chat_id: str, files_stay: bool = False) -> None:
         gone = await self.db.is_unsaved(chat_id)
         async with self.agent.locks[chat_id]:
             await self.agent.stop(chat_id)
             await self.agent.background.give_up(chat_id)
             self.agent.desks.of.pop(chat_id, None)
-            async with self.tidy(chat_id, leaves_nothing=gone):
+            async with self.tidy(chat_id, leaves_nothing=gone, files_stay=files_stay):
                 await self.db.run(store.delete_chat, chat_id)
         await self.links.sweep()
         self.agent.publish(chat_id, {"type": "deleted"})
@@ -1871,6 +1899,7 @@ class Api:
             Route("/api/chats/{id}", self.get_chat),
             Route("/api/chats/{id}", self.patch_chat, methods=["PATCH"]),
             Route("/api/chats/{id}", self.delete_chat, methods=["DELETE"]),
+            Route("/api/chats/{id}/files", self.chat_files),
             Route("/api/chats/{id}/events", self.events),
             Route("/api/chats/{id}/aside", self.ask_aside, methods=["POST"]),
             Route("/api/chats/{id}/keep", self.keep_chat, methods=["POST"]),
@@ -2001,6 +2030,7 @@ def create_app(config: Config) -> Starlette:
         await api.db.run(store.mark_interrupted)
         await api.db.run(store.forget_folders)
         await api.db.run(first_library, config)
+        await api.finish_deleting()
         api.monitor.settings = await api.db.run(store.get_settings)
         api.monitor.rows.extend(await api.db.run(store.saved_requests))
         api.monitor.energy = {d.pop("day"): d for d in await api.db.run(store.energy)}

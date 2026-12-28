@@ -73,6 +73,7 @@ import { GoalBar } from "./GoalBar";
 import { RewriteBar, RewriteDialog, RewriteReview } from "./Rewrite";
 import { PlanBar, planOf } from "./PlanBar";
 import { MadeView } from "./MadeView";
+import { DeleteChat } from "./Files";
 import { PictureViewer } from "./PictureViewer";
 import { DeleteContext, WriteContext } from "./Extras";
 import { EditPicture, editorOf } from "./EditPicture";
@@ -158,6 +159,7 @@ export function App() {
   const aside = chatId ? asides[chatId] : undefined;
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const [deleting, setDeleting] = useState<Chat | null>(null);
   const [allSettings, setAllSettings] = useState<Place | null>(null);
   const [managing, setManaging] = useState(false), mayLoad = me.admin || settings?.load_by === "everyone";
   const [retitling, setRetitling] = useState<Chat | null>(null);
@@ -812,13 +814,11 @@ export function App() {
     },
   };
   const nowAt = placeName(workspace, state ? state.chat : newPlace);
-  const removeChat = (c: Chat) => setConfirm({
-    title: "Delete this chat?", action: "Delete", text: `“${c.title}” and all its versions are deleted${chats.some((k) => k.parent_id === c.id) ? ", and so are the chats of its agents" : ""}. This cannot be undone.`,
-    run: () => {
-      if (c.id === chatId) open(null); // First, so that nothing asks for a chat that is gone.
-      void attempt(api("DELETE", `/chats/${c.id}`).then(loadChats));
-    },
-  });
+  const removeChat = (c: Chat) => setDeleting(c);
+  const deleteChat = (c: Chat, files: boolean) => {
+    if (c.id === chatId) open(null); // First, so that nothing asks for a chat that is gone.
+    void attempt(api("DELETE", `/chats/${c.id}`, { files }).then(loadChats));
+  };
   const showPage = (page: "monitor" | "admin" | "workspaces") => { setAllSettings(null); location.hash = `/${page}`; setCover(page); if (narrow()) setSidebarOpen(false); };
   const toggleMonitor = () => { if (cover === "monitor") open(chatId); else showPage("monitor"); };
   const openAdmin = () => showPage("admin");
@@ -1138,6 +1138,7 @@ export function App() {
         : placing && "share" in placing ? <ShareDialog kind={placing.share} id={placing.id} name={placing.name} visits={placing.visits} onClose={() => setPlacing(null)} />
         : placing && "what" in placing ? <MoveDialog what={placing.what} workspaces={workspaces} onMove={placing.move} onClose={() => setPlacing(null)} />
         : placing && <NameDialog key={placing.title} title={placing.title} start={placing.start} action={placing.action} onSave={placing.save} onClose={() => setPlacing((now) => (now === placing ? null : now))} />}
+      {deleting && <DeleteChat chat={deleting} agents={chats.some((k) => k.parent_id === deleting.id)} onDelete={(files) => deleteChat(deleting, files)} onClose={() => setDeleting(null)} />}
       {confirm && <Confirm request={confirm} onClose={() => setConfirm(null)} />}
       {dialog === "context" && state && (
         <ContextDialog chatId={state.chat.id} onClose={() => setDialog(null)}

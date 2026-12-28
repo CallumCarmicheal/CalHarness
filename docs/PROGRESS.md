@@ -233,3 +233,7 @@
 - [x] A block that cannot be shown says why, and can be tried again without a refresh. One that is slow to draw is no longer called empty after 0.3 seconds. A page that is older than the server says so and offers to refresh (28 Dec 2026).
 - [x] Deleting a workspace deletes what is in it: chats and Library each with a choice to delete or move, to any other workspace, and the Library also to "All workspaces". What goes for good is counted and asked once more. Moved chats keep their folders (28 Dec 2026).
 - [x] Fork with edits is faster: the app replaces plain words itself, the model gets only the rest, several texts at once and in one conversation, and the bar says how long is left (28 Dec 2026). Only tried with a fake model.
+- [x] The Library shows which chats use a file, and cleans up: files that no chat uses, and what is on the disk or in the database without the other (28 Dec 2026). Several files can be chosen with Ctrl and Shift, there and in the Library itself.
+- [x] Deleting a chat can take its files along: how many go, how many stay and which chats still use them (28 Dec 2026).
+- [x] What is deleted from the Library is gone from the database and the disk at once. The list of deleted items and "Restore" are gone, also for the model, which now always has to ask before it deletes (28 Dec 2026).
+- [x] Tried on the real Forge (28 Dec 2026): finishing one draft with the hires fix (same picture, 960 × 1680 to 1216 × 2112), several edits of one picture, and Klein into another shape.

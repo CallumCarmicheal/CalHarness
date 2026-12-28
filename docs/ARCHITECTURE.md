@@ -466,6 +466,10 @@ among the messages that are sent. So a memory shows up there by itself once its 
   database; folders exist because an item is in them or because they are in `library_folders`. No path here is ever used to open a file.
 - One gzip file per version of a text in `data/library/ab/<version>.gz`, written once. gzip and not zstd, because the app also runs on Python 3.11.
   Images stay in `data/media`, where a version only points to them.
+- **Deleting is for good** (migration 052): the item, its versions and their files go at once, and there is no list of deleted items. `usage.drop` takes items out, `LibraryApi.forget` deletes the files. A picture that a chat
+  still shows keeps its file until that chat is gone. What was only hidden before was taken out by the migration, and `Api.finish_deleting` deletes its files at the next start.
+- **What uses what** (`server/usage.py`) is read from the messages each time and kept nowhere. `GET /api/library/uses`, `/unused`, `/disk` and `GET /api/chats/{id}/files`; deleting a chat takes `files: true`. Titles of chats that
+  the user cannot open now are left out, only their number is told. Files on the disk that nothing knows are for administrators, and their content is shown only while there is one user. Those younger than an hour are left alone.
 - **Ids that last**: an item has had one from the start. Folders and Knowledge Bases have theirs in `library_places`, which outlives the folder and follows it when it is moved or renamed (`_give_ids`, `place`).
 - **`#lib:<id>` and `#kb:<id>`** stand in the stored text of a message. `web/src/named.ts` shows the name in its place, in the message box as well (`show`, `hide`), so a new name or place changes nothing. `library_tags.parts`
   adds what each names when the message is sent: a text or a picture as with the paperclip, a folder or a Knowledge Base as a word on where to look. Only the owner of the Library can name things in it, and the server checks that.

@@ -8,7 +8,7 @@ import sqlite3
 
 import pytest
 
-from server import library
+from server import library, usage
 from server.db import Connection, migrate, with_shelves
 from server.store import Invalid, NotFound
 
@@ -53,7 +53,7 @@ def test_versions_are_kept_and_compressed(c, tmp_path):
     assert library.write(c, tmp_path, "NOTES/plan.md", "two", "model")["versions"] == 2
     assert library.write(c, tmp_path, item["id"], "two", "model")["versions"] == 2  # Nothing changed.
     first = library.versions(c, item["id"])[-1]["id"]
-    assert library.read(tmp_path, first) == "one " * 1000 and library._file(tmp_path, first).stat().st_size < 200
+    assert library.read(tmp_path, first) == "one " * 1000 and library.file_of(tmp_path, first).stat().st_size < 200
     now = library.go_back(c, tmp_path, item["id"], first, "user")
     assert now["versions"] == 3 and now["size"] == 4000 and now["by"] == "user"
     gone = library.remove(c, [item["id"]])
@@ -73,12 +73,14 @@ def test_moving_deleting_and_restoring(c, tmp_path):
     assert library.folders(c) == ["xz1", "y", "y/z", "y/z/deep", "y/z/empty"]
     with pytest.raises(Invalid):
         library.move_folder(c, "y", "y/z/more")
-    assert library.delete_folder(c, "Y") == 2 and paths(library.listed(c)) == ["xz1/A (2).md", "xz1/c.md"]
-    with pytest.raises(NotFound, match="deleted"):
+    gone = library.drop_folder(c, "Y")
+    assert set(gone) == {a["id"], b["id"]} and usage.drop(c, gone)[2] == 2
+    assert paths(library.listed(c)) == ["xz1/A (2).md", "xz1/c.md"] and library.folders(c) == ["xz1"]
+    with pytest.raises(NotFound):
         library.find(c, a["id"])
-    library.add(c, tmp_path, "y/z/a.md", text="new")
-    assert library.restore(c, "y/z/deep/b.md")["id"] == b["id"]
-    assert library.restore_folder(c) == 1 and library.find(c, a["id"])["path"] == "y/z/a (2).md"
+    # Nothing is left of it, and its name is free.
+    assert not c.execute("SELECT 1 FROM library_versions WHERE item_id = ?", (a["id"],)).fetchone()
+    assert library.add(c, tmp_path, "y/z/a.md", text="new")["path"] == "y/z/a.md"
 
 
 def test_search(c, tmp_path):
@@ -165,17 +167,15 @@ def test_the_model_writes_reads_and_changes(lib, requests):
     assert [(i["path"], i["versions"], i["by"], i["chat_title"]) for i in all["items"]] == [("old/stories/harbour.md", 3, "model", lib.state(chat)["chat"]["title"])]
     # Deleting asks. For a folder it always does.
     part = asked(lib, chat, call("library__delete_item", item="old/stories/harbour.md"))
-    assert "ask" not in part
-    answer(lib, chat, part, "always")
-    assert "Deleted" in end(lib, chat)
-    assert does("restore", path="old/stories/harbour.md")["status"] == "done"
+    assert "for good" in part["ask"]["text"] and part["ask"]["always"] is False
+    answer(lib, chat, part, "deny")
+    end(lib, chat)
     part = asked(lib, chat, call("library__delete_folder", path="old"))
     assert part["ask"]["details"] == ["old/stories/harbour.md"] and part["ask"]["always"] is False
     answer(lib, chat, part, "always")
     end(lib, chat)
     assert next(t["policy"] for t in lib.servers()["library"]["tools"] if t["name"] == "delete_folder") == "ask"
-    assert "harbour" in does("list_items", deleted=True)["result"]
-    assert "Restored 1" in does("restore", path="old")["result"]
+    assert lib.call("GET", "/api/library")["items"] == []
 
 
 def test_long_texts_come_in_pieces(lib):
@@ -279,10 +279,9 @@ def test_files_from_before_come_in_once(start_app, tmp_path):
     client = start_app()
     assert paths(client.call("GET", "/api/library")["items"]) == ["Attachments/old.txt"]
     client.call("DELETE", f"/api/library/{part['id']}")
-    client.call("POST", "/api/library/remove", {"id": part["id"]})
     client.served.stop()
     client = start_app()
-    assert client.call("GET", "/api/library")["items"] == [] and client.call("GET", "/api/library")["deleted"] == []
+    assert client.call("GET", "/api/library")["items"] == []
 
 
 # --- the user -------------------------------------------------------------
@@ -301,7 +300,7 @@ def test_what_the_user_can_do(client, tmp_path):
     assert client.call("GET", "/api/library/search?q=ALERT")["found"][0]["id"] == page["id"]
     assert client.call("DELETE", "/api/library/folders", {"path": "web"}) == {"deleted": 1}
     client.call("POST", "/api/library/remove", {}, expect=400)
-    client.call("POST", "/api/library/remove", {"id": image["id"]}, expect=404)  # Only what was deleted before.
-    client.call("DELETE", f"/api/library/{image['id']}")
-    assert client.call("POST", "/api/library/remove", {"all": True}) == {"removed": 2}
+    assert not list((tmp_path / "library").rglob("*.gz"))  # Its three versions went from the disk at once.
+    assert client.call("POST", "/api/library/remove", {"ids": [image["id"]]}) == {"removed": 1}
+    client.call("GET", f"/api/library/{image['id']}", expect=404)
     assert not list((tmp_path / "library").rglob("*.gz")) and not list((tmp_path / "media").glob("*.png"))

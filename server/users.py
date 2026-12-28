@@ -399,6 +399,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", f"{_C}/project"): ("chat", READ), ("POST", f"{_C}/project"): ("chat", FULL, "computer"),
     ("POST", f"{_M}/activate"): ("message", INTERACT), ("POST", f"{_M}/branch"): ("message", FULL),
     ("GET", "/api/search"): "user", ("POST", "/api/attachments"): "user", ("DELETE", "/api/attachments/{name}"): "user",
+    ("GET", "/api/library/disk/{name}"): "admin", ("GET", f"{_C}/files"): ("chat", FULL),
     ("GET", "/api/media/{name}"): "user",  # And only what they may see, see pictures_for.
     ("GET", "/api/local-image"): "computer",
     ("GET", "/api/servers"): "user", ("POST", "/api/servers"): "admin", ("GET", "/api/servers/import"): "admin", ("POST", "/api/servers/import"): "admin",
@@ -408,7 +409,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/api/plugins"): "user", ("POST", "/api/plugins/reload"): "admin", ("PATCH", "/api/plugins/{id}"): "admin", ("GET", "/api/plugins/{id}/ui/{file}"): "user",
     ("GET", "/api/plugins/{id}/choices"): "admin", ("POST", "/api/plugins/{id}/read"): "admin", ("GET", f"{_M}/progress"): ("message", READ),
     **{(m, p): "library" for m, p in (
-        ("GET", "/api/library"), ("POST", "/api/library"), ("GET", "/api/library/names"), ("GET", "/api/library/search"), ("POST", "/api/library/restore"), ("POST", "/api/library/remove"),
+        ("GET", "/api/library"), ("POST", "/api/library"), ("GET", "/api/library/names"), ("GET", "/api/library/search"), ("GET", "/api/library/uses"), ("GET", "/api/library/unused"), ("GET", "/api/library/disk"), ("POST", "/api/library/disk"), ("POST", "/api/library/remove"),
         ("POST", "/api/library/folders"), ("PATCH", "/api/library/folders"), ("DELETE", "/api/library/folders"), ("PUT", "/api/library/knowledge"), ("POST", "/api/library/knowledge/suggest"), ("PUT", "/api/library/order"), ("POST", "/api/library/move"), ("POST", "/api/library/copy"),
         ("GET", "/api/library/describing"), ("POST", "/api/library/{id}/describe"),
         ("GET", "/api/library/{id}"), ("PATCH", "/api/library/{id}"), ("DELETE", "/api/library/{id}"), ("POST", "/api/library/{id}/attach"), ("GET", "/api/library/{id}/file"))},
@@ -497,7 +498,7 @@ def usage(c: Conn) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]
     for r in c.execute(f"SELECT w.user_id, {text} AS text {whose} WHERE text LIKE '%/api/media/%'"):
         sizes[r["user_id"]]["names"] |= media.names_in(r["text"])
     shelf = "FROM library_items i JOIN (SELECT id, user_id FROM workspaces UNION ALL SELECT 'all:' || id, id FROM users) w ON w.id = i.workspace_id"
-    for r in c.execute(f"SELECT w.user_id, count(*) AS n {shelf} WHERE i.deleted_at IS NULL GROUP BY w.user_id"):
+    for r in c.execute(f"SELECT w.user_id, count(*) AS n {shelf} GROUP BY w.user_id"):
         used[r["user_id"]]["files"] = r["n"]
     for r in c.execute(f"SELECT w.user_id, v.media, v.size {shelf} JOIN library_versions v ON v.item_id = i.id"):
         if r["media"]:

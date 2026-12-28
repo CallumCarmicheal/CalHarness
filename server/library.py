@@ -8,7 +8,7 @@ Each workspace has its own, and only the owner of the workspace sees it. Which o
 What is in the folder ROOT belongs to the user and not to a workspace: its `workspace_id` is "all:" and their id, and it is there in each of their workspaces.
 The path starts with ROOT there too, so reading needs to know nothing of it, and moving something there is moving it. `spot(path)` says where a path is kept.
 
-Changing a text keeps the version before. Deleting only hides an item; `remove` is for good, and only the user can do that.
+Changing a text keeps the version before. Deleting is for good: `remove` takes out the item with its versions, and `clean_up` their files.
 These functions take a connection and run on the database's thread. `folder` is always data/library.
 """
 
@@ -129,7 +129,7 @@ def clean_path(path: Any, empty: bool = False) -> str:
 
 
 def _taken(c: Conn, path: str, besides: str = "") -> bool:
-    return bool(c.execute("SELECT 1 FROM library_items WHERE on_shelf(workspace_id) AND path = ? COLLATE NOCASE AND deleted_at IS NULL AND id <> ?", (path, besides)).fetchone())
+    return bool(c.execute("SELECT 1 FROM library_items WHERE on_shelf(workspace_id) AND path = ? COLLATE NOCASE AND id <> ?", (path, besides)).fetchone())
 
 
 def _free(c: Conn, path: str, besides: str = "") -> str:
@@ -159,14 +159,14 @@ def _item(row: sqlite3.Row) -> dict[str, Any]:
     return {**out, "url": f"/api/media/{media}" if media else None}
 
 
-def find(c: Conn, item: Any, deleted: bool | None = False) -> dict[str, Any]:
-    """By id or by path. None also takes deleted ones."""
+def find(c: Conn, item: Any) -> dict[str, Any]:
+    """By id or by path."""
     wanted = str(item or "").strip()
     row = c.execute(f"{COLUMNS} WHERE on_shelf(i.workspace_id) AND i.id = ?", (wanted,)).fetchone()
     if not row and wanted:
-        row = c.execute(f"{COLUMNS} WHERE on_shelf(i.workspace_id) AND i.path = ? COLLATE NOCASE ORDER BY i.deleted_at IS NULL {'' if deleted else 'DESC'}, i.deleted_at DESC", (clean_path(wanted),)).fetchone()
-    if not row or (deleted is not None and bool(row["deleted_at"]) is not deleted):
-        raise NotFound(f"There is nothing called {wanted} in the Library" + (", but something with this name was deleted" if row and row["deleted_at"] else ""))
+        row = c.execute(f"{COLUMNS} WHERE on_shelf(i.workspace_id) AND i.path = ? COLLATE NOCASE", (clean_path(wanted),)).fetchone()
+    if not row:
+        raise NotFound(f"There is nothing called {wanted} in the Library")
     return _item(row)
 
 
@@ -181,9 +181,9 @@ def _order(c: Conn) -> Any:
     return key
 
 
-def listed(c: Conn, folder: str = "", deleted: bool = False) -> list[dict[str, Any]]:
+def listed(c: Conn, folder: str = "") -> list[dict[str, Any]]:
     where, values = _below(folder)
-    items = [_item(r) for r in c.execute(f"{COLUMNS} WHERE on_shelf(i.workspace_id) AND i.deleted_at IS {'NOT ' if deleted else ''}NULL AND {where}", values)]
+    items = [_item(r) for r in c.execute(f"{COLUMNS} WHERE on_shelf(i.workspace_id) AND {where}", values)]
     key = _order(c)
     return sorted(items, key=lambda i: key(i["path"]))
 
@@ -191,7 +191,7 @@ def listed(c: Conn, folder: str = "", deleted: bool = False) -> list[dict[str, A
 def folders(c: Conn) -> list[str]:
     """All of them, also the empty ones."""
     out = {r["path"].lower(): r["path"] for r in c.execute("SELECT path FROM library_folders WHERE on_shelf(workspace_id)")}
-    for row in c.execute("SELECT path FROM library_items WHERE on_shelf(workspace_id) AND deleted_at IS NULL"):
+    for row in c.execute("SELECT path FROM library_items WHERE on_shelf(workspace_id)"):
         for parent in PurePosixPath(row["path"]).parents:
             if str(parent) != ".":
                 out.setdefault(str(parent).lower(), str(parent))
@@ -263,7 +263,11 @@ def versions(c: Conn, id: str) -> list[dict[str, Any]]:
     return [{k: r[k] for k in ("id", "size", "by", "created_at")} for r in c.execute("SELECT * FROM library_versions WHERE item_id = ? ORDER BY seq DESC", (id,))]
 
 
-def _file(folder: Path, version: str) -> Path:
+def has(folder: Path, version: str) -> bool:
+    return file_of(folder, version).is_file()
+
+
+def file_of(folder: Path, version: str) -> Path:
     if not NAME.fullmatch(version):
         raise NotFound("There is no such version")
     return folder / version[:2] / f"{version}.gz"
@@ -271,7 +275,7 @@ def _file(folder: Path, version: str) -> Path:
 
 def read(folder: Path, version: str) -> str:
     try:
-        return gzip.decompress(_file(folder, version).read_bytes()).decode()
+        return gzip.decompress(file_of(folder, version).read_bytes()).decode()
     except (OSError, EOFError, ValueError):
         raise NotFound("The file of this item is missing or damaged") from None
 
@@ -281,7 +285,7 @@ def read(folder: Path, version: str) -> str:
 def _keep(c: Conn, folder: Path, item: str, text: str | None, media: str | None, size: int, by: str) -> None:
     version = uuid.uuid4().hex
     if text is not None:
-        path = _file(folder, version)
+        path = file_of(folder, version)
         path.parent.mkdir(parents=True, exist_ok=True)
         part = path.with_suffix(".part")
         part.write_bytes(gzip.compress(text.encode(), 6))
@@ -433,7 +437,7 @@ def move_folder(c: Conn, path: str, to: str, merge: bool = False) -> str:
     moved = [(i["id"], to + i["path"][len(path):]) for i in listed(c, path)]
     ids = {id for id, _ in moved}
     for _, new in moved:
-        row = c.execute("SELECT id FROM library_items WHERE on_shelf(workspace_id) AND path = ? COLLATE NOCASE AND deleted_at IS NULL", (new,)).fetchone()
+        row = c.execute("SELECT id FROM library_items WHERE on_shelf(workspace_id) AND path = ? COLLATE NOCASE", (new,)).fetchone()
         if row and row["id"] not in ids and not merge:
             raise Invalid(f"There is already something called {new}")
     clean_path(max((new for _, new in moved), key=len, default=to))
@@ -458,36 +462,6 @@ def move_folder(c: Conn, path: str, to: str, merge: bool = False) -> str:
     return to
 
 
-def delete(c: Conn, item: str) -> dict[str, Any]:
-    old = find(c, item)
-    c.execute("UPDATE library_items SET deleted_at = ? WHERE id = ?", (now(), old["id"]))
-    return old
-
-
-def delete_folder(c: Conn, path: str) -> int:
-    """Hides everything in it. Returns how many items that were."""
-    path = may(c, known_folder(c, path))
-    where, values = _below(path)
-    count = c.execute(f"UPDATE library_items SET deleted_at = ? WHERE workspace_id = spot(path) AND deleted_at IS NULL AND {where}", (now(), *values)).rowcount
-    c.execute(f"DELETE FROM library_folders WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, path))
-    return count
-
-
-def restore(c: Conn, item: str) -> dict[str, Any]:
-    old = find(c, item, deleted=True)
-    c.execute("UPDATE library_items SET deleted_at = NULL, path = ? WHERE id = ?", (_free(c, old["path"], old["id"]), old["id"]))
-    _give_ids(c, old["path"])
-    return find(c, old["id"])
-
-
-def restore_folder(c: Conn, path: str = "") -> int:
-    """Everything that was deleted from a folder, or from anywhere."""
-    gone = listed(c, clean_path(path, empty=True), deleted=True)
-    for item in sorted(gone, key=lambda i: -i["deleted_at"]):  # The one deleted last gets its own name back.
-        restore(c, item["id"])
-    return len(gone)
-
-
 def transfer(c: Conn, to: str, *, item: str = "", folder: str = "", everything: bool = False, into: str = "", number: bool = False) -> int:
     """Puts an item, a folder or all there is into the Library of another workspace. Names that are taken there get a number.
     What was in ROOT is not there any more, so its path begins after that.
@@ -500,7 +474,7 @@ def transfer(c: Conn, to: str, *, item: str = "", folder: str = "", everything: 
         items, folder = [find(c, item)], ""
     else:
         folder = folder if everything else may(c, known_folder(c, folder))
-        items = listed(c, folder) + (listed(c, deleted=True) if everything else [])
+        items = listed(c, folder)
         if into or number:
             with on(c, to):
                 if into and items:
@@ -517,7 +491,7 @@ def transfer(c: Conn, to: str, *, item: str = "", folder: str = "", everything: 
     for one in items:
         with on(c, to):
             path = before + one["path"][skip:]
-            path = path if one["deleted_at"] else _free(c, path)
+            path = _free(c, path)
             _give_ids(c, path)
         c.execute("UPDATE library_items SET workspace_id = ?, path = ? WHERE id = ?", (to, path, one["id"]))
     return len(items)
@@ -536,6 +510,15 @@ def give_up(c: Conn, user: str, workspace: str) -> None:
 
 # --- for good -------------------------------------------------------------
 
+def drop_folder(c: Conn, path: str) -> list[str]:
+    """Forgets a folder with those in it, and returns the ids of what is in them, for `usage.drop`."""
+    path = may(c, known_folder(c, path))
+    where, values = _below(path)
+    for table in ("library_folders", "knowledge", "library_places"):
+        c.execute(f"DELETE FROM {table} WHERE workspace_id = spot(path) AND ({where} OR path = ?)", (*values, path))
+    return [i["id"] for i in listed(c, path)]
+
+
 def remove(c: Conn, ids: list[str]) -> list[str]:
     """Returns the versions whose files can go, for `clean_up` once this is saved."""
     out = []
@@ -548,7 +531,7 @@ def remove(c: Conn, ids: list[str]) -> list[str]:
 
 def clean_up(folder: Path, gone: list[str]) -> None:
     for version in gone:
-        _file(folder, version).unlink(missing_ok=True)
+        file_of(folder, version).unlink(missing_ok=True)
 
 
 # --- files of messages ----------------------------------------------------
@@ -646,7 +629,7 @@ def file_all_made(c: Conn, folder: Path, media_dir: Path, chat_id: str | None = 
 
 
 def _with_picture(c: Conn, name: str) -> list[dict[str, Any]]:
-    return [dict(r) for r in c.execute("SELECT i.id, i.chat_id FROM library_items i WHERE on_shelf(i.workspace_id) AND i.deleted_at IS NULL AND EXISTS (SELECT 1 FROM library_versions v WHERE v.item_id = i.id AND v.media = ?)", (name,))]
+    return [dict(r) for r in c.execute("SELECT i.id, i.chat_id FROM library_items i WHERE on_shelf(i.workspace_id) AND EXISTS (SELECT 1 FROM library_versions v WHERE v.item_id = i.id AND v.media = ?)", (name,))]
 
 
 def remove_pictures(c: Conn, chat_id: str, urls: set[str], user: str) -> list[str]:

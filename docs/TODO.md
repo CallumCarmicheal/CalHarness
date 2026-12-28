@@ -8,7 +8,8 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 1. **8zi**: sets, what is left: going on from one, finishing drafts, saved sets.
 2. **8zj**: `/fork-with-edits`, first its window that overflows, then faster, then to watch and talk to.
 3. **8zk**: attachments the model knows of, also after a compaction, and large files worked through part by part.
-4. What the user kept for later, below, and then whatever is most useful of the rest. The user said: "continue the TODO, do what ever you think is good next".
+4. **8zp**: pictures as JPG with their generation info, and **8zo**: the Library tools for administrators. The user gave no order for these two.
+5. What the user kept for later, below, and then whatever is most useful of the rest. The user said: "continue the TODO, do what ever you think is good next".
 
 Editing pictures is built (8p has what is left). After that come these, which the user kept for later:
 - Small `#` on everything attached, with `#attachment:` (8k). `#img:` is there for pictures.
@@ -396,11 +397,8 @@ To build, in this order:
 - [x] Saved sets, to use with another prompt, and every combination of two lists, both under “…” at the tabs of a card. The plus at a card with one prompt or one edit gives it sets (28 Dec 2026).
 - [ ] A set cannot say a hires fix, a variation or a batch size of its own. They are picked in its tab, and are not taken along when a set is copied, saved or combined.
 
-**To try with the real Forge**, once the user says that it runs again (they closed it on 27 Dec 2026, so nothing live until then):
-- Edits by sets: "Make the car red, green and black, as three separate pictures", "Put snow on both of these".
-- An edit with Klein into another shape (8zc).
-- "Finish this one" on the second or third of several drafts: is it really the same picture, only finer?
-- "Smart" on a card with sets, and generating what it wrote. The writing itself needs only their model server.
+**Tried on the real Forge** (28 Dec 2026, `scripts/dev/try_forge.py`): two edits of one picture as sets (red and green car, nothing else changed, 31 s and 8 s with Klein), "Finish this one" on the second draft (the same picture, finer; the number plate changed), Klein into another shape.
+- [ ] Not tried yet: "Smart" on a card with sets with a real model, and generating what it wrote.
 
 ### 8zj. `/fork-with-edits`: faster, to watch and to talk to (asked for on 27 Dec 2026, **next after 8zi**)
 A real chat had 131 texts with 300,000 characters. The model found 77 of them touched, and after 4 of those there were still 210,000 characters to go.
@@ -451,6 +449,20 @@ What a right click opens cannot be reached on a phone yet.
 - [ ] Scrolling, marking text and dragging still work. The press does not also count as a click, and the menu stays open when the finger is lifted.
 - [ ] The menu fits a finger: larger lines, and never under the finger or outside the screen.
 - [ ] What says "Right-click for more" says "Hold for more" there.
+
+### 8zo. What is left over and what uses what, for administrators (asked for on 28 Dec 2026, later)
+The Library has it since 28 Dec 2026: "Clean up unused files", "Clean up removed files", "Used in" at each file, and the files of a chat when it is deleted (`server/usage.py`, `web/src/Files.tsx`). The admin part should have it too.
+- [ ] For the whole installation, by user: how much is unused, and how much is on the disk without anyone knowing it. The numbers can be next to the sizes that are there.
+- [ ] The same windows and the same code. What is in the files of others stays hidden from an administrator, as everywhere: names, numbers and sizes at most. To decide with the user: whether an administrator can delete unused files of others, or only ask them to.
+- [ ] Removing a folder of chats with the chats in it could ask about their files as deleting one chat does.
+
+### 8zp. Pictures as JPG instead of PNG, on the server (asked for on 28 Dec 2026)
+"So that our images are not massive": a picture from Forge is 2 to 3.5 MB as PNG.
+- [ ] A new picture stays as it was made for about a day, so that the user sees it uncompressed. After that it is compressed in the background, while nobody looks at it: not while a page shows it, a reply runs or it is being edited. How long it waits is a setting, and so is never.
+- [ ] A good trade between quality and size. Compare a few qualities on real pictures side by side, and set the default from that.
+- [ ] **The PNG info stays**: what Forge and others write in the file (prompt, seed, model) goes into the JPG, as Forge does it itself (EXIF `UserComment`), so that `picture_info.py` and other programs can read it from a downloaded file. Test: read it before and after, and it is the same. Text hidden in the pixels (`stealth_pnginfo`) does not survive JPG, so it has to be read first and written into the EXIF too.
+- [ ] Not where it would do harm: a picture with transparency, small ones and drawings that are smaller as PNG, and what is sent on to an edit or a hires pass if that shows in the result.
+- [ ] Those that are there already: a button that does them all, with the space it saves. The name of a file comes from its content, so its address in messages, the Library and links changes with it.
 
 ### 8zk. Attachments and compaction: large files part by part (asked for on 27 Dec 2026, **the next investigation after 8zj**)
 What happened: the user pasted a JSONL file of 390,495 characters and asked to read all of it and work out the running total. The message said: attached as "Pasted text.txt" with id d90c4242ee16, "Read the necessary parts using search_items and view_item with that id, or with read_attachment."
@@ -549,7 +561,7 @@ How it works is in ARCHITECTURE.md. Left:
 - Cloudflare: with a tunnel, Cloudflare always reads the traffic at its edge, whatever certificate CalHarness has. Passing TLS through needs Spectrum on an Enterprise plan, or a program at the visitor's (`cloudflared access tcp`, a VPN). An encrypted shared chat is not readable there.
 
 ### 8zc. The model can choose the size and quality of a picture (built on 27 Dec 2026)
-- [ ] Not tried on the real Forge: an edit with Klein into another shape (a square picture to 16:9). It gets the picture uncut and should fill the new space.
+- [x] Tried on the real Forge (28 Dec 2026): Klein made a tall picture (960 × 1680) into 1344 × 768 in 6 s. It filled the sides and kept the car.
 How it works is in ARCHITECTURE.md. Left:
 - [ ] For edits the picture decides the shape. The same word there makes the result another shape only where the kind of model can do that.
 

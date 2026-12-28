@@ -7,6 +7,7 @@ import { Area, Input } from "./fields";
 import { Icon } from "./icons";
 import { CARRIED, loadNames, nameInMessage, namesNow, nameWhole, type Named } from "./named";
 import { Markdown } from "./Markdown";
+import { chatsOf, DiskFiles, UnusedFiles, UsedIn, useChosen, type Uses } from "./Files";
 import { ShareDialog } from "./Sharing";
 import type { Attachment, Chat, Workspace } from "./types";
 import { IconButton, Menu, Picture, Switch, type ConfirmRequest } from "./ui";
@@ -16,11 +17,11 @@ import { fileData } from "./upload";
 
 export type LibraryItem = {
   id: string; workspace_id: string; path: string; kind: "text" | "image"; about: string; /** Written by the model while nothing else was to do, of the version `summary_of`. */ summary: string; tags: string; summary_of: string | null; origin: "attached" | "user" | "model"; chat_id: string | null; chat_title: string | null;
-  created_at: number; updated_at: number; deleted_at: number | null; version: string; size: number; start: string; by: "user" | "model"; versions: number; url: string | null; /** In full in every chat that uses its Knowledge Base. */ always: number; /** Of a picture a plugin made. In the list only `partial`. */ made: { title?: string; label?: string; prompt?: string; from?: { tag: string }[]; data?: Record<string, string | number>; seconds?: number; tag?: string; partial?: boolean; note?: string; /** Found in the file, not made here. */ read?: boolean; /** Worked out from the nodes of ComfyUI. */ graph?: boolean } | null;
+  created_at: number; updated_at: number; version: string; size: number; start: string; by: "user" | "model"; versions: number; url: string | null; /** In full in every chat that uses its Knowledge Base. */ always: number; /** Of a picture a plugin made. In the list only `partial`. */ made: { title?: string; label?: string; prompt?: string; from?: { tag: string }[]; data?: Record<string, string | number>; seconds?: number; tag?: string; partial?: boolean; note?: string; /** Found in the file, not made here. */ read?: boolean; /** Worked out from the nodes of ComfyUI. */ graph?: boolean } | null;
 };
 type Shown = LibraryItem & { text: string | null; history: { id: string; size: number; by: "user" | "model"; created_at: number }[] };
 type Base = { path: string; about: string; listed: boolean };
-type All = { items: LibraryItem[]; deleted: LibraryItem[]; folders: string[]; knowledge: Base[]; /** Whether "All workspaces" is on here. */ shared: boolean };
+type All = { items: LibraryItem[]; folders: string[]; knowledge: Base[]; /** Whether "All workspaces" is on here. */ shared: boolean };
 type Describing = { on: boolean; left: number; now: string; minutes: number };
 type Hit = { id: string; places: number; lines: { line: number; hit: boolean; text: string }[] };
 
@@ -64,7 +65,7 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, on
   const [all, setAll] = useState<All | null>(null);
   const [folder, setFolder] = useState("");
   useEffect(() => {
-    const take = () => { if (wantedFolder !== null) { setFolder(wantedFolder); setQuery(""); setGone(false); wantedFolder = null; } };
+    const take = () => { if (wantedFolder !== null) { setFolder(wantedFolder); setQuery(""); wantedFolder = null; } };
     take();
     window.addEventListener(FOLDER, take);
     return () => window.removeEventListener(FOLDER, take);
@@ -72,19 +73,22 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, on
   const [query, setQuery] = useState(""), [searching, setSearching] = useState(false);
   const [fresh, setFresh] = useState(false), [again, setAgain] = useState(0); // The list is asked for again.
   const [found, setFound] = useState<{ query: string; hits: Hit[]; more: boolean } | null>(null);
-  const [gone, setGone] = useState(false);
+  const [cleaning, setCleaning] = useState<"unused" | "disk" | null>(null);
+  const [uses, setUses] = useState<Uses | null>(null);
   const [asking, setAsking] = useState<"folder" | "text" | null>(null);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
   const words = query.trim();
+  const order = useRef<string[]>([]);
+  const { chosen, pick, set } = useChosen(order);
   const [describing, setDescribing] = useState<Describing | null>(null);
   const [held, setHeld] = useState<{ path: string; folder: boolean } | null>(null);
   const [aim, setAim] = useState<{ path: string; where: "before" | "after" | "in" } | null>(null);
   const [writing, setWriting] = useState(false);
   const [oldAbout, setOldAbout] = useState<{ path: string; about: string } | null>(null);
 
-  const load = useCallback(() => api<All>("GET", "/library").then((a) => { setAll(a); void loadNames(); }, (e: Error) => onError(e.message)), [api, onError]);
+  const load = useCallback(() => api<All>("GET", "/library").then((a) => { setAll(a); void loadNames(); void api<Uses>("GET", "/library/uses").then(setUses, () => {}); }, (e: Error) => onError(e.message)), [api, onError]);
   useEffect(() => { void load(); }, [load, stamp]);
   const refresh = () => { setFresh(true); setAgain((n) => n + 1); void Promise.all([load(), new Promise((done) => setTimeout(done, 500))]).then(() => setFresh(false)); }; // Long enough to see that something happened.
   // Descriptions come in one by one, also while nobody does anything.
@@ -126,15 +130,23 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, on
     void load();
   };
   const attach = (id: string) => void api<Attachment>("POST", `/library/${id}/attach`).then((part) => window.dispatchEvent(new CustomEvent(ATTACH, { detail: part })), (e: Error) => onError(e.message));
-  const remove = (i: LibraryItem) => { void act(api("DELETE", `/library/${i.id}`)); if (open === i.id) onOpen(null); };
-  const forGood = (what: string, body: object) => onConfirm({
-    title: `Remove ${what} for good?`, text: "Its older versions go too. This cannot be undone. Messages it was attached to keep their own copy.", action: "Remove", run: () => void act(api("POST", "/library/remove", body)),
+  const usedIn = (id: string) => ({ chats: (uses?.uses[id] ?? []).map((c): [string, string] => [c, uses!.chats[c]]), hidden: uses?.hidden[id] ?? 0 });
+  /** What to know before these go. */
+  const warning = (ids: string[]) => {
+    const names = [...new Set(ids.flatMap((id) => usedIn(id).chats.map(([, title]) => title)))], more = Math.max(0, names.length - 3), hidden = ids.some((id) => usedIn(id).hidden);
+    const where = [...names.slice(0, 3).map((n) => `“${n}”`), ...(more ? [plural(more, "other chat")] : []), ...(hidden ? ["chats that you cannot open now"] : [])].join(", ");
+    return `${ids.length === 1 ? "It is" : "They are"} deleted from the Library and from the disk, with all older versions. This cannot be undone.${where ? ` Still used in ${where}: what was sent there stays there until that is deleted too.` : ""}`;
+  };
+  const removeAll = (gone: LibraryItem[]) => onConfirm({
+    title: gone.length === 1 ? `Delete ${nameOf(gone[0].path)}?` : `Delete ${plural(gone.length, "file")}?`, text: warning(gone.map((i) => i.id)), action: "Delete",
+    run: () => void act(api("POST", "/library/remove", { ids: gone.map((i) => i.id) })).then((ok) => { if (ok) { set([]); if (gone.some((i) => i.id === open)) onOpen(null); } }),
   });
+  const remove = (i: LibraryItem) => removeAll([i]);
   const removeFolder = (path: string) => {
-    const count = all!.items.filter((i) => below(i.path, path)).length;
+    const inIt = all!.items.filter((i) => below(i.path, path)), count = inIt.length;
     const run = () => void act(api("DELETE", "/library/folders", { path }));
     if (!count) return run();
-    onConfirm({ title: `Delete the folder ${nameOf(path)}?`, text: `It holds ${plural(count, "item")}. You can restore ${count === 1 ? "it" : "them"} under Deleted.`, action: "Delete", run });
+    onConfirm({ title: `Delete the folder ${nameOf(path)}?`, text: `It holds ${plural(count, "file")}. ${warning(inIt.map((i) => i.id))}`, action: "Delete", run });
   };
 
   /** Whether there is something with this name already. Then nothing is replaced: the user says what becomes of it. */
@@ -220,6 +232,12 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, on
       setAim(null);
     },
   };
+  /** Several at once. A name that is taken there gets a number. */
+  const moveAll = (items: LibraryItem[], to: string) => {
+    const run = () => void act((async () => { for (const i of items) if (folderOf(i.path) !== to) await api("PATCH", `/library/${i.id}`, { path: [to, nameOf(i.path)].filter(Boolean).join("/"), clash: "number" }); set([]); })());
+    if (workspace.has_password && inShared(to) && items.some((i) => !inShared(i.path))) onConfirm({ title: `Move ${plural(items.length, "file")} to ${ROOT}?`, text: "This workspace has a password. What is there can be seen in your other workspaces without it.", action: "Move", safe: true, run });
+    else run();
+  };
   const typed = useRef<{ path: string; about: string } | null>(null); // What was just written there may not be in `base` yet.
   const describeBase = async (base: Base) => {
     setWriting(true);
@@ -234,6 +252,8 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, on
   };
 
   const menuOf = (i: LibraryItem, among: string[]): MenuItem[] => [
+    { label: "Choose", icon: "check", onSelect: () => pick(i.id, false) },
+    "line",
     ...moveMenu(i.path, among),
     { label: "Name it in the message", icon: "hash", onSelect: () => nameInMessage(i.id) },
     ...(i.kind === "text" ? [{ label: "Put all of it in the message", icon: "text" as const, onSelect: () => nameWhole(i.id) }] : []),
@@ -252,36 +272,16 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, on
     onDrop: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); setOver(false); void add([...e.dataTransfer.files]); } },
   };
 
-  if (open) return <ItemPage bases={all?.knowledge ?? []} length={length} key={open} id={open} stamp={stamp} onBack={() => onOpen(null)} onError={onError} onChange={() => void load()} onAttach={() => attach(open)} onEdit={onEdit && ((item) => { if (item.chat_id && item.chat_title !== null) onEdit(item.chat_id, item.url!); else { attach(item.id); onEdit(null, item.url!); } })} onChat={onChat} onDelete={remove} />;
+  if (open) return <ItemPage used={uses ? usedIn(open) : undefined} bases={all?.knowledge ?? []} length={length} key={open} id={open} stamp={stamp} onBack={() => onOpen(null)} onError={onError} onChange={() => void load()} onAttach={() => attach(open)} onEdit={onEdit && ((item) => { if (item.chat_id && item.chat_title !== null) onEdit(item.chat_id, item.url!); else { attach(item.id); onEdit(null, item.url!); } })} onChat={onChat} onDelete={remove} />;
   if (!all) return <div className="page"><p className="hint">Loading…</p></div>;
-
-  if (gone) return (
-    <div className="page library-page">
-      <div className="library-bar">
-        <button type="button" onClick={() => setGone(false)}><Icon name="left" size={14} />Back</button>
-        {!!all.deleted.length && <>
-          <button type="button" onClick={() => void act(api("POST", "/library/restore"))}>Restore all</button>
-          <button type="button" className="danger" onClick={() => forGood(plural(all.deleted.length, "deleted item"), { all: true })}>Remove all for good</button>
-        </>}
-      </div>
-      <p className="hint">{all.deleted.length ? "Deleted by you or by the model. The model cannot read these, but it can restore them." : "Nothing is deleted."}</p>
-      <ul className="library-list" aria-label="Deleted items">
-        {all.deleted.map((i) => (
-          <li key={i.id}>
-            <Row length={length} item={i} note={`Deleted ${ago(i.deleted_at!)}`} />
-            <IconButton icon="undo" size={14} label={`Restore ${nameOf(i.path)}`} onClick={() => void act(api("POST", "/library/restore", { id: i.id }))} />
-            <IconButton icon="trash" size={14} label={`Remove ${nameOf(i.path)} for good`} onClick={() => forGood(nameOf(i.path), { id: i.id })} />
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
 
   // A folder that is gone meanwhile leads back to the one above it.
   const here = !folder || all.folders.some((f) => f.toLowerCase() === folder.toLowerCase()) ? folder : "";
   const inside = all.folders.filter((f) => folderOf(f).toLowerCase() === here.toLowerCase());
   const items = words ? (found?.hits ?? []).flatMap((h) => { const i = all.items.find((x) => x.id === h.id); return i ? [{ i, h }] : []; })
     : all.items.filter((i) => folderOf(i.path).toLowerCase() === here.toLowerCase()).map((i) => ({ i, h: null }));
+  order.current = items.map((x) => x.i.id);
+  const picked = items.filter((x) => chosen.has(x.i.id)).map((x) => x.i);
   const trail = here ? here.split("/") : [];
   const same = (path: string) => path.toLowerCase() === here.toLowerCase();
   const base = all.knowledge.find((b) => same(b.path)), above = !base && all.knowledge.find((b) => below(here, b.path));
@@ -303,7 +303,10 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, on
             <button type="button" aria-label="Folder" data-hint="Make a new folder" onClick={() => setAsking("folder")}><Icon name="folder" size={14} /><span>Folder</span></button>
           </div>
           <IconButton icon="retry" size={16} label="Refresh the list" className={fresh ? "turning" : ""} disabled={fresh} onClick={refresh} />
-          <IconButton icon="trash" size={16} label={`Deleted${all.deleted.length ? ` (${all.deleted.length})` : ""}`} onClick={() => setGone(true)} />
+          <Menu icon="trash" size={16} label="Clean up" items={[
+            { label: "Clean up unused files…", icon: "chats", onSelect: () => setCleaning("unused") },
+            { label: "Clean up removed files…", icon: "disk", onSelect: () => setCleaning("disk") },
+          ]} />
           <input ref={picker} type="file" multiple hidden aria-label="Files for the Library" onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
         </div>
         {!words && !!trail.length && (
@@ -313,6 +316,18 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, on
           </nav>
         )}
       </div>
+      {cleaning === "unused" && <UnusedFiles workspace={workspace.id} onChanged={() => void load()} onClose={() => setCleaning(null)} />}
+      {cleaning === "disk" && <DiskFiles workspace={workspace.id} onChanged={() => void load()} onClose={() => setCleaning(null)} />}
+      {!!picked.length && (
+        <div className="library-chosen" role="toolbar" aria-label="Chosen files">
+          <b>{picked.length.toLocaleString()} chosen</b>
+          <button type="button" className="link" onClick={() => set(picked.length === items.length ? [] : items.map((x) => x.i.id))}>{picked.length === items.length ? "None" : "All here"}</button>
+          <IconButton icon="clip" size={15} label="Attach to the message" onClick={() => { picked.forEach((i) => attach(i.id)); set([]); }} />
+          <Menu icon="folder" size={15} label="Move to a folder" items={["", ...all.folders].map((f): MenuItem => ({ label: f || "Library", icon: f === ROOT ? "globe" : "folder", disabled: picked.every((i) => folderOf(i.path) === f), onSelect: () => moveAll(picked, f) }))} />
+          <IconButton icon="trash" size={15} label="Delete" onClick={() => removeAll(picked)} />
+          <IconButton icon="close" size={15} label="Choose nothing" onClick={() => set([])} />
+        </div>
+      )}
       {asking && (
         <form className="library-new" onSubmit={(e) => {
           e.preventDefault();
@@ -358,8 +373,9 @@ export function LibraryView({ length, open, onOpen, stamp, workspace, others, on
           );
         })}
         {items.map(({ i, h }) => (
-          <li key={i.id} {...carry(i.path, false)}>
-            <Row length={length} item={i} onOpen={() => onOpen(i.id)} note={h ? folderOf(i.path) : undefined}>
+          <li key={i.id} aria-selected={chosen.has(i.id) || undefined} {...carry(i.path, false)}>
+            {picked.length > 0 && <input type="checkbox" aria-label={`Choose ${nameOf(i.path)}`} checked={chosen.has(i.id)} onChange={() => {}} onClick={(e) => pick(i.id, e.shiftKey)} />}
+            <Row length={length} item={i} onOpen={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey || picked.length) pick(i.id, e.shiftKey); else onOpen(i.id); }} note={[h && folderOf(i.path), chatsOf(usedIn(i.id))].filter(Boolean).join(" · ")}>
               {h?.lines.map((l) => <small key={l.line} className="library-hit"><i>{l.line}</i>{l.hit ? <Marked text={l.text} words={found!.query} /> : l.text}</small>)}
             </Row>
             <Menu icon="more" size={15} label={`More for ${nameOf(i.path)}`} items={menuOf(i, items.map((x) => x.i.path))} />
@@ -388,7 +404,7 @@ const download = (id: string, version?: string) => {
   a.click();
 };
 
-function Row({ item, length, note, onOpen, children }: { item: LibraryItem; length?: number | null; note?: string; onOpen?: () => void; children?: ReactNode }) {
+function Row({ item, length, note, onOpen, children }: { item: LibraryItem; length?: number | null; note?: string; onOpen?: (e: React.MouseEvent) => void; children?: ReactNode }) {
   const text = item.about || item.summary || item.start;
   const inner = (
     <>
@@ -405,8 +421,8 @@ function Row({ item, length, note, onOpen, children }: { item: LibraryItem; leng
 }
 
 /** One item, to read and change. */
-function ItemPage({ bases, length, id, stamp, onBack, onError, onChange, onAttach, onEdit, onChat, onDelete }: {
-  /** Changes a picture with a plugin. */ onEdit?: (item: LibraryItem) => void;
+function ItemPage({ used, bases, length, id, stamp, onBack, onError, onChange, onAttach, onEdit, onChat, onDelete }: {
+  /** Changes a picture with a plugin. */ onEdit?: (item: LibraryItem) => void; /** The chats that use it. */ used?: { chats: [string, string][]; hidden: number };
   bases: Base[]; length?: number | null; id: string; stamp: string; onBack: () => void; onError: (text: string) => void; onChange: () => void; onAttach: () => void; onChat: (id: string) => void; onDelete: (item: LibraryItem) => void;
 }) {
   const [item, setItem] = useState<Shown | null>(null);
@@ -425,7 +441,7 @@ function ItemPage({ bases, length, id, stamp, onBack, onError, onChange, onAttac
 
   if (!item) return <div className="page library-page"><div className="library-bar"><button type="button" onClick={onBack}><Icon name="left" size={14} />Library</button></div><p className="hint">{missing || "Loading…"}</p></div>;
   const base = bases.find((b) => below(item.path, b.path));
-  const old = !!version && version !== item.version, dead = !!item.deleted_at;
+  const old = !!version && version !== item.version;
   const shown = old ? { kind: "text", size: item.history.find((v) => v.id === version)!.size } : item;
   const ending = item.path.includes(".") ? item.path.split(".").pop()!.toLowerCase() : "";
   return (
@@ -433,20 +449,19 @@ function ItemPage({ bases, length, id, stamp, onBack, onError, onChange, onAttac
       <div className="library-bar">
         <button type="button" onClick={onBack}><Icon name="left" size={14} />Library</button>
         <span className="library-tools">
-          {!dead && <IconButton icon="clip" size={15} label="Attach to the message" onClick={onAttach} />}
-          {!dead && item.kind === "text" && <IconButton icon="text" size={15} label="Put all of it in the message, word for word" onClick={() => nameWhole(id)} />}
-          {!dead && onEdit && item.url && !item.made?.partial && <IconButton icon="edit" size={15} label="Edit this picture" onClick={() => onEdit(item)} />}
-          {!dead && <IconButton icon="share" size={15} label="Share" onClick={() => setSharing(true)} />}
+          {<IconButton icon="clip" size={15} label="Attach to the message" onClick={onAttach} />}
+          {item.kind === "text" && <IconButton icon="text" size={15} label="Put all of it in the message, word for word" onClick={() => nameWhole(id)} />}
+          {onEdit && item.url && !item.made?.partial && <IconButton icon="edit" size={15} label="Edit this picture" onClick={() => onEdit(item)} />}
+          {<IconButton icon="share" size={15} label="Share" onClick={() => setSharing(true)} />}
           <IconButton icon="save" size={15} label="Download" onClick={() => download(id, version)} />
           {item.chat_title !== null && <IconButton icon="chats" size={15} label={`Go to its chat: ${item.chat_title}`} onClick={() => onChat(item.chat_id!)} />}
-          {!dead && <IconButton icon="trash" size={15} label="Delete" onClick={() => onDelete(item)} />}
+          {<IconButton icon="trash" size={15} label="Delete" onClick={() => onDelete(item)} />}
         </span>
       </div>
       {sharing && <ShareDialog kind="file" id={item.id} name={nameOf(item.path)} onClose={() => setSharing(false)} />}
-      {dead && <div className="banner" role="status">This is deleted. <button type="button" onClick={() => void api("POST", "/library/restore?workspace=" + item.workspace_id, { id }).then(() => change({}), (e: Error) => onError(e.message))}>Restore</button></div>}
       <div className="library-names">
-        <Input key={item.path} aria-label="Name, with its folders" title="Folders are part of the name, such as notes/plan.md" value={item.path} disabled={dead} onSave={(to) => void change({ path: to }).then((ok) => { if (!ok) setItem({ ...item }); })} />
-        <Input aria-label="What it is" placeholder="One sentence about it, for you and the model" value={item.about} maxLength={300} disabled={dead} onSave={(about) => void change({ about })} />
+        <Input key={item.path} aria-label="Name, with its folders" title="Folders are part of the name, such as notes/plan.md" value={item.path} onSave={(to) => void change({ path: to }).then((ok) => { if (!ok) setItem({ ...item }); })} />
+        <Input aria-label="What it is" placeholder="One sentence about it, for you and the model" value={item.about} maxLength={300} onSave={(about) => void change({ about })} />
       </div>
       {!!item.summary && (
         <section className="library-summary" aria-label="Summary">
@@ -463,11 +478,15 @@ function ItemPage({ bases, length, id, stamp, onBack, onError, onChange, onAttac
           </select>
         ) : <> · {item.origin === "attached" ? "attached" : item.by === "model" ? "by the model" : "by you"} {ago(item.created_at)}</>}
       </p>
-      {base && !dead && item.kind === "text" && <Switch label="Always give the model all of this" checked={!!item.always} onChange={(always) => void change({ always })}
+      {base && item.kind === "text" && <Switch label="Always give the model all of this" checked={!!item.always} onChange={(always) => void change({ always })}
         hint={`Every chat that uses the Knowledge Base ${base.path} then has this article word for word from its start, and never only a part. It takes ${roughly(tokensOf(item))} tokens${length ? `, ${shareOf(tokensOf(item), length)},` : ""} in each of them.`} />}
-      {old && <div className="banner" role="status">This is an older version. <button type="button" disabled={dead} onClick={() => void change({ version })}>Use it again</button></div>}
+      {old && <div className="banner" role="status">This is an older version. <button type="button" onClick={() => void change({ version })}>Use it again</button></div>}
       {item.url && <Picture src={item.url} alt={nameOf(item.path)} />}
       {item.made && <HowMade made={item.made} />}
+      {used && <section className="library-used" aria-label="Used in">
+        <h4>Used in</h4>
+        {used.chats.length + used.hidden ? <UsedIn {...used} onChat={onChat} /> : <p className="hint">No chat uses it.</p>}
+      </section>}
       {item.text !== null && (draft !== null ? (
         <div className="library-edit">
           <textarea aria-label="Text" className={["md", "txt", ""].includes(ending) ? "" : "code"} autoFocus value={draft} onChange={(e) => setDraft(e.target.value)}
@@ -479,7 +498,7 @@ function ItemPage({ bases, length, id, stamp, onBack, onError, onChange, onAttac
         </div>
       ) : (
         <>
-          {!old && !dead && <div className="library-bar"><button type="button" onClick={() => setDraft(item.text)}><Icon name="edit" size={14} />Edit</button></div>}
+          {!old && <div className="library-bar"><button type="button" onClick={() => setDraft(item.text)}><Icon name="edit" size={14} />Edit</button></div>}
           {!item.text ? <p className="hint">It is empty.</p> : ending === "md" ? <div className="library-text"><Markdown text={item.text} /></div>
             : ["txt", ""].includes(ending) ? <pre className="library-text plain" tabIndex={0}>{item.text}</pre> : <Code code={item.text} label={ending} />}
         </>

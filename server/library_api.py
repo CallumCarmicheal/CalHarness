@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import PurePosixPath
 from typing import Any
@@ -13,11 +14,18 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import attachments, describing, knowledge, library, library_tags, media, store, users
+from . import attachments, describing, knowledge, library, library_tags, media, store, usage, users
 from .config import Config
 from .db import Database
 
 Body = Callable[[Request], Awaitable[dict[str, Any]]]
+
+
+def _names(body: dict[str, Any], key: str, empty: bool = False) -> list[str]:
+    given = body.get(key, [] if empty else None)
+    if not isinstance(given, list) or not (given or empty) or not all(isinstance(one, str) for one in given):
+        raise HTTPException(400, f"{key} must be a list of names")
+    return given
 
 
 async def _nobody() -> None:
@@ -28,6 +36,7 @@ class LibraryApi:
     def __init__(self, db: Database, config: Config, body_of: Body, tidy: Callable[..., Any], describer: describing.Describer):
         self.describer = describer
         self.changed: Callable[[], Awaitable[None]] = _nobody  # Set by the app: chats may have this text in full.
+        self.in_use: Callable[[], Awaitable[set[str]]]  # The names of all pictures that something still needs. Set by the app.
         self.db, self.folder, self.media_dir, self.body_of, self.tidy = db, config.library_dir, config.media_dir, body_of, tidy
 
     async def _on(self, request: Request, work: Callable[..., Any], *args: Any, **more: Any) -> Any:
@@ -49,7 +58,7 @@ class LibraryApi:
             folders = library.folders(c)
             if c.shared and library.ROOT not in folders:  # Also while it is empty, or nobody could put something there.
                 folders.insert(0, library.ROOT)
-            return {"items": self._titles(c, items), "deleted": self._titles(c, library.listed(c, deleted=True)), "folders": folders, "knowledge": knowledge.bases(c), "shared": bool(c.shared)}
+            return {"items": self._titles(c, items), "folders": folders, "knowledge": knowledge.bases(c), "shared": bool(c.shared)}
 
         return JSONResponse(await self._on(request, read))
 
@@ -67,7 +76,7 @@ class LibraryApi:
 
     async def _shown(self, request: Request, id: str, version: str = "") -> dict[str, Any]:
         def read(c):
-            item = library.find(c, id, deleted=None)
+            item = library.find(c, id)
             return {**self._titles(c, [item])[0], "history": library.versions(c, item["id"])}
 
         item = await self._on(request, read)
@@ -127,31 +136,99 @@ class LibraryApi:
         return JSONResponse(await self._shown(request, id))
 
     async def delete(self, request: Request) -> Response:
-        await self._on(request, library.delete, request.path_params["id"])
+        versions, names, _ = await self._on(request, usage.drop, [request.path_params["id"]])
+        await self.forget(versions, names)
         return JSONResponse({"ok": True})
 
-    async def restore(self, request: Request) -> Response:
-        """One item, or everything that was deleted."""
-        body = await self.body_of(request)
-        count = await self._on(request, lambda c: len([library.restore(c, body["id"])]) if body.get("id") else library.restore_folder(c))
-        return JSONResponse({"restored": count})
-
     async def remove(self, request: Request) -> Response:
-        """Takes deleted items away for good: one, or all of them."""
+        """Several at once. `unused`: only those that no chat uses by now."""
         body = await self.body_of(request)
-        if not body.get("id") and body.get("all") is not True:
-            raise HTTPException(400, "Say which item, or all")
+        ids = set(_names(body, "ids"))
 
         def work(c):
-            items = [library.find(c, body["id"], deleted=True)] if body.get("id") else library.listed(c, deleted=True)
-            names = {v["media"] for i in items for v in c.execute("SELECT media FROM library_versions WHERE item_id = ? AND media IS NOT NULL", (i["id"],))}
-            return library.remove(c, [i["id"] for i in items]), names, len(items)
+            return usage.drop(c, [i["id"] for i in library.listed(c) if i["id"] in ids], body.get("unused") is True)  # One may be gone since the list was made.
 
-        gone, names, count = await self._on(request, work)
-        await asyncio.to_thread(library.clean_up, self.folder, gone)
-        async with self.tidy(names=names):  # An image goes too, unless a message still shows it.
-            pass
+        versions, names, count = await self._on(request, work)
+        await self.forget(versions, names)
         return JSONResponse({"removed": count})
+
+    async def forget(self, versions: list[str], names: set[str]) -> None:
+        """The files of what was taken out of the database. A picture stays while something else needs it."""
+        await asyncio.to_thread(library.clean_up, self.folder, versions)
+        async with self.tidy(names=names, leaves_nothing=True):
+            pass
+
+    # --- what uses what, and what is left over ---
+
+    @staticmethod
+    def _told(c, used: dict[str, set[str]]) -> dict[str, Any]:
+        """The chats of each item, with their titles. Those that this user cannot open now are only counted."""
+        titles = usage.titles(c, users.Access(c, users.current()), set().union(*used.values()))
+        return {"uses": {i: seen for i, chats in used.items() if (seen := sorted(chats & titles.keys(), key=lambda id: titles[id].lower()))},
+                "hidden": {i: n for i, chats in used.items() if (n := len(chats - titles.keys()))}, "chats": titles}
+
+    async def uses(self, request: Request) -> Response:
+        who = users.current()  # The database is another thread.
+
+        def work(c):
+            with users.acting(who):
+                return self._told(c, usage.of(c, library.listed(c)))
+
+        return JSONResponse(await self._on(request, work))
+
+    async def unused(self, request: Request) -> Response:
+        return JSONResponse({"items": await self._on(request, usage.unused)})
+
+    async def of_chat(self, chat_id: str) -> dict[str, Any]:
+        """What goes with a chat and what stays. For someone who is not the owner of its Library there is nothing."""
+        who = users.current()
+
+        def work(c):
+            try:
+                shelf = library.open_to(c, chat_id, who.id if who else "")
+            except store.NotFound:
+                return {"mine": False, "go": [], "stay": [], "uses": {}, "hidden": {}, "chats": {}}
+            with library.on(c, shelf), users.acting(who):
+                go, stay, used = usage.of_chat(c, chat_id)
+                return {"mine": True, "go": go, "stay": stay, **self._told(c, {i["id"]: used[i["id"]] for i in stay})}
+
+        return await self.db.run(work)
+
+    async def _strays(self) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(usage.strays, self.folder, self.media_dir, await self.db.run(usage.versions), await self.in_use())
+
+    async def _alone(self) -> bool:
+        """Whether there is only one user. A file that nothing knows has no owner, so with more of them nobody is shown what is in it."""
+        return await self.db.run(lambda c: c.execute("SELECT count(*) FROM users").fetchone()[0] == 1)
+
+    async def disk(self, request: Request) -> Response:
+        """The files on the disk against the database. Only an administrator learns what belongs to nobody."""
+        admin = users.current().admin
+        if request.method == "POST":
+            body = await self.body_of(request)
+            wanted, items = set(_names(body, "files", empty=True)), _names(body, "items", empty=True)
+            if wanted and not admin:
+                raise HTTPException(403, "Only an administrator can delete these files")
+            here = [f for f in await self._strays() if f["name"] in wanted] if wanted else []  # Something may need one of them by now.
+            await self.forget([f["name"] for f in here if f["kind"] == "text"], set())
+            await asyncio.to_thread(media.remove, self.media_dir, {f["name"] for f in here if f["kind"] == "image"}, time.time() - usage.FRESH)
+            gone = {i["id"] for i in await self._missing(request)}
+            versions, names, count = await self._on(request, usage.drop, [i for i in items if i in gone])
+            await self.forget(versions, names)
+            return JSONResponse({"removed": len(here) + count})
+        return JSONResponse({"strays": await self._strays() if admin else [], "missing": [{**i, "keep": ""} for i in await self._missing(request)], "view": admin and await self._alone(), "all": admin})
+
+    async def _missing(self, request: Request) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(usage.missing, self.folder, self.media_dir, await self._on(request, library.listed))
+
+    async def stray(self, request: Request) -> Response:
+        name = request.path_params["name"]
+        if not await self._alone() or not (found := next((f for f in await self._strays() if f["name"] == name), None)):
+            raise HTTPException(404, "Not found")
+        if found["kind"] == "text":
+            return JSONResponse({"text": await asyncio.to_thread(usage.start_of, self.folder, name)}, headers={"Cache-Control": "no-store"})
+        path, kind = media.find(self.media_dir, name)
+        return FileResponse(path, media_type=kind, headers={"Cache-Control": "no-store"})
 
     async def folders(self, request: Request) -> Response:
         body = await self.body_of(request)
@@ -163,9 +240,13 @@ class LibraryApi:
             if request.method == "PATCH":
                 to = library.free_folder(c, body.get("to")) if body.get("clash") == "number" else body.get("to")
                 return {"path": library.move_folder(c, path, to, merge=body.get("clash") == "merge")}
-            return {"deleted": library.delete_folder(c, path)}
+            versions, names, count = usage.drop(c, library.drop_folder(c, path))
+            return {"deleted": count, "gone": (versions, names)}
 
-        return JSONResponse(await self._on(request, work))
+        done = await self._on(request, work)
+        if gone := done.pop("gone", None):
+            await self.forget(*gone)
+        return JSONResponse(done)
 
     async def move(self, request: Request) -> Response:
         """An item or a folder goes to the Library of another workspace of this user."""
@@ -232,7 +313,10 @@ class LibraryApi:
             Route("/api/library", self.add, methods=["POST"]),
             Route("/api/library/names", self.names),
             Route("/api/library/search", self.find),
-            Route("/api/library/restore", self.restore, methods=["POST"]),
+            Route("/api/library/uses", self.uses),
+            Route("/api/library/unused", self.unused),
+            Route("/api/library/disk", self.disk, methods=["GET", "POST"]),
+            Route("/api/library/disk/{name}", self.stray),
             Route("/api/library/remove", self.remove, methods=["POST"]),
             Route("/api/library/folders", self.folders, methods=["POST", "PATCH", "DELETE"]),
             Route("/api/library/knowledge", self.mark, methods=["PUT"]),

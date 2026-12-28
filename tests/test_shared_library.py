@@ -58,9 +58,6 @@ def test_it_is_one_place_for_all_of_them(client):
     assert sorted(paths(client, a))[1:] == ["mine/own (2).md", "mine/own.md"] and [k["path"] for k in lib(client, "GET", "", a)["knowledge"]] == ["mine"]
     assert paths(client, b) == ["All workspaces/guides/style.md"]
 
-    lib(client, "DELETE", "/folders", b, {"path": "All workspaces/guides"})
-    assert [i["path"] for i in lib(client, "GET", "", a)["deleted"]] == ["All workspaces/guides/style.md"]
-    lib(client, "POST", "/restore", a, {"id": note["id"]})
     client.call("DELETE", f"/api/workspaces/{b}")
     assert "All workspaces/guides/style.md" in paths(client, a)
 
@@ -196,7 +193,6 @@ def test_copying(client):
     red = lib(client, "POST", "", a, {"name": "red.png", "folder": "", "data": data})
     lib(client, "POST", "/copy", a, {"id": red["id"], "to": "All workspaces/red.png"})
     lib(client, "DELETE", f"/{red['id']}", a)
-    lib(client, "POST", "/remove", a, {"id": red["id"]})
     [kept] = [i for i in lib(client, "GET", "", b)["items"] if i["kind"] == "image"]
     assert kept["url"] == red["url"] and client.http.get(kept["url"]).status_code == 200
 
@@ -250,12 +246,10 @@ def test_a_knowledge_base_that_one_workspace_does_not_use(client, requests):
 def test_removing_a_workspace_can_share_its_library(client):
     a, b = two(client)
     text(client, b, "a.md", folder="guides")
-    gone = text(client, b, "old.md")
-    lib(client, "DELETE", f"/{gone['id']}", b)
     text(client, a, "x.md", folder="All workspaces/Work")
     client.call("DELETE", f"/api/workspaces/{b}", {"library": "shared"})
     now = lib(client, "GET", "", a)
-    assert [i["path"] for i in now["items"]] == ["All workspaces/Work/x.md", "All workspaces/Work (2)/guides/a.md"] and now["deleted"][0]["path"] == "All workspaces/Work (2)/old.md"
+    assert [i["path"] for i in now["items"]] == ["All workspaces/Work/x.md", "All workspaces/Work (2)/guides/a.md"]
 
 
 def test_clashes_and_copies_in_the_page(page, client):  # noqa: F811

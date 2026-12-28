@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import knowledge, library, media, pictures, store, users
+from . import knowledge, library, media, pictures, store, usage, users
 from .asking import Ask, Call
 from .db import Database
 from .prompt import TOOL_SIDE
@@ -17,7 +17,7 @@ from .tools import Tool, ToolError, ToolResult, read_on
 ID = "library"
 IMAGES, LISTED = 10, 100
 ITEM = {"type": "string", "description": "Its path, such as notes/plan.md, or its id"}
-WRITES = {"write_item", "edit_item", "move_item", "create_folder", "delete_item", "delete_folder", "restore", "describe_item", "order_items"}
+WRITES = {"write_item", "edit_item", "move_item", "create_folder", "delete_item", "delete_folder", "describe_item", "order_items"}
 
 
 def _line(item: dict[str, Any]) -> str:
@@ -60,6 +60,7 @@ class LibraryTools:
 
     def __init__(self, db: Database, folder: Path, media_dir: Path):
         self.db, self.folder, self.media_dir = db, folder, media_dir
+        self.forget: Callable[[list[str], set[str]], Awaitable[None]]  # Deletes the files of what was taken out. Set by the app.
 
     async def _on(self, call: Call, work: Callable[..., Any], *args: Any) -> Any:
         """In the Library of the workspace this chat is in, and only for its owner."""
@@ -83,7 +84,7 @@ class LibraryTools:
         text, flag, number = {"type": "string"}, {"type": "boolean"}, {"type": "integer"}
         return [
             tool("list_items", "List a folder of the Library, like ls: the folders in it, and its items with a line about each.", [],
-                 folder={**text, "description": "Which folder. Default: the top one."}, all={**flag, "description": "Also everything in the folders below, as one list"}, deleted={**flag, "description": "List deleted items instead"}, offset={**number, "description": "How many to skip, for the next page"}),
+                 folder={**text, "description": "Which folder. Default: the top one."}, all={**flag, "description": "Also everything in the folders below, as one list"}, offset={**number, "description": "How many to skip, for the next page"}),
             tool("search_items", "Find text in the items of the Library, like grep. Also finds items by their name, description and tags. Capitals make no difference.", ["text"],
                  text={**text, "description": "The words, exactly as they stand there"}, pattern={**flag, "description": "text is a regular expression"},
                  folder={**text, "description": "Only in this folder"}, item={**text, "description": "Only in this item"}, around={**number, "description": "Lines to show before and after each place, up to 10. Default 1."}),
@@ -103,9 +104,8 @@ class LibraryTools:
                  folder={**text, "description": "Default: the top one"}, items={"type": "array", "items": text, "description": "Their names, first to last. The ones you leave out follow as they were. Empty: all by name again."}),
             tool("describe_item", "Change the line about an item that the list of the Library shows.", ["item", "about"], item=ITEM, about={**text, "description": "One sentence about what it is"}),
             tool("create_folder", "Make an empty folder in the Library. Writing an item makes its folders by itself.", ["path"], path=text),
-            tool("delete_item", "Delete an item of the Library. It can be restored.", ["item"], free=False, item=ITEM),
-            tool("delete_folder", "Delete a folder of the Library with everything in it. The items can be restored.", ["path"], free=False, path=text),
-            tool("restore", "Bring back a deleted item of the Library, or everything that was deleted from a folder.", ["path"], path={**text, "description": "Path or id of the item, or path of the folder"}),
+            tool("delete_item", "Delete an item of the Library with all its versions, for good. The user is asked first.", ["item"], free=False, item=ITEM),
+            tool("delete_folder", "Delete a folder of the Library with everything in it, for good. The user is asked first.", ["path"], free=False, path=text),
         ]
 
     def notes(self) -> str:
@@ -122,13 +122,19 @@ class LibraryTools:
                     return await self._on(call, self._about_knowledge, call)
             except store.NotFound:
                 return None
+        if call.tool == "delete_item":
+            try:
+                item = await self._on(call, library.find, call.args.get("item"))
+            except (store.NotFound, store.Invalid):
+                return None
+            return Ask(f"This deletes {item['path']} from the Library for good, with all its versions.", always=False)
         if call.tool != "delete_folder":
             return None
         try:
             path, items = await self._on(call, lambda c: (path := library.known_folder(c, call.args.get("path")), library.listed(c, path)))
         except (store.NotFound, store.Invalid):
             return None  # The call itself says what is wrong.
-        return Ask(f"This deletes the folder {path} of the Library with {len(items)} item{'s' * (len(items) != 1)}. You can restore them there.",
+        return Ask(f"This deletes the folder {path} of the Library with {len(items)} item{'s' * (len(items) != 1)}, for good.",
                    details=[i["path"] for i in items[:20]] + ([f"… and {len(items) - 20} more"] if len(items) > 20 else []), always=False)
 
     @staticmethod
@@ -136,7 +142,7 @@ class LibraryTools:
         """Whether a call changes something in "All workspaces", by a path or by an id."""
         for key in ("path", "item", "to", "folder"):
             try:
-                if library.in_shared(library.clean_path(args.get(key))) or library.in_shared(library.find(c, args.get(key), deleted=None)["path"]):
+                if library.in_shared(library.clean_path(args.get(key))) or library.in_shared(library.find(c, args.get(key))["path"]):
                     return True
             except (store.NotFound, store.Invalid):  # A bad name is refused by the call itself.
                 pass
@@ -171,10 +177,24 @@ class LibraryTools:
             if call.tool in WRITES:
                 if (await self.db.run(store.get_chat, call.chat_id))["temporary"]:
                     raise ToolError("Nothing is saved from this chat, so you can only read in the Library. Give the text in your reply instead.")
+                if call.tool in ("delete_item", "delete_folder"):
+                    return await self._delete(call)
                 return await self._on(call, self._write, call)
             return await self._read(call)
         except (store.NotFound, store.Invalid) as error:
             raise ToolError(f"{str(error).rstrip('.')}.") from None
+
+    async def _delete(self, call: Call) -> ToolResult:
+        def work(c):
+            if call.tool == "delete_item":
+                item = library.find(c, call.args.get("item"))
+                return f"Deleted {item['path']}.", usage.drop(c, [item["id"]])
+            gone = usage.drop(c, library.drop_folder(c, call.args.get("path")))
+            return f"Deleted the folder with {gone[2]} items.", gone
+
+        said, (versions, names, _) = await self._on(call, work)
+        await self.forget(versions, names)
+        return ToolResult(said)
 
     # --- reading ----------------------------------------------------------
 
@@ -182,7 +202,7 @@ class LibraryTools:
         args = call.args
         page = (await self.db.run(store.settings_for, call.chat_id))["tool_result_limit"] - 300
 
-        if call.tool == "list_items" and args.get("all") is not True and args.get("deleted") is not True:
+        if call.tool == "list_items" and args.get("all") is not True:
             def look(c):
                 folder = library.clean_path(args.get("folder") or "", empty=True)
                 return library.inside(c, folder and library.known_folder(c, folder))
@@ -197,8 +217,8 @@ class LibraryTools:
                 return [library.find(c, one) for one in given]
             if args.get("item"):
                 return [library.find(c, args["item"])]
-            folder, deleted = library.clean_path(args.get("folder") or "", empty=True), args.get("deleted") is True
-            return library.listed(c, folder if deleted or not folder else library.known_folder(c, folder), deleted)
+            folder = library.clean_path(args.get("folder") or "", empty=True)
+            return library.listed(c, folder and library.known_folder(c, folder))
 
         items = await self._on(call, choose)
         if call.tool == "list_items":
@@ -337,13 +357,4 @@ class LibraryTools:
             return done(library.describe(c, args.get("item"), args.get("about")), "Described")
         if tool == "create_folder":
             return ToolResult(f"There is now a folder {library.make_folder(c, args.get('path'))}.")
-        if tool == "delete_item":
-            return ToolResult(f"Deleted {library.delete(c, args.get('item'))['path']}. It can be restored.")
-        if tool == "delete_folder":
-            return ToolResult(f"Deleted the folder with {library.delete_folder(c, args.get('path'))} items. They can be restored.")
-        try:
-            return done(library.restore(c, args.get("path")), "Restored")
-        except store.NotFound:
-            if count := library.restore_folder(c, library.clean_path(args.get("path"))):
-                return ToolResult(f"Restored {count} items.")
-            raise
+        raise ToolError("There is no such tool.")
