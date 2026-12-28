@@ -64,8 +64,10 @@ MarkdownTableContent .header { color: $ink; text-style: bold; }
 #status { height: 1; padding: 0 2; color: $muted; text-overflow: ellipsis; text-wrap: nowrap; }
 
 #goal, #plan, #files, #suggest { height: auto; padding: 0 1; color: $muted; }
-#goal, #plan, #suggest { text-wrap: nowrap; text-overflow: ellipsis; }
-#suggest:hover { background: $raised; }
+#goal, #plan, #suggest Static { text-wrap: nowrap; text-overflow: ellipsis; }
+#suggest { padding: 0; }
+#suggest Static { height: 1; padding: 0 1; }
+#suggest Static:hover { background: $hover; color: $ink; }
 
 /* A call that waits */
 #ask { height: auto; border: round $accent; padding: 0 1; }

@@ -369,7 +369,15 @@ def test_suggestions(client):
         await s.until(lambda: s.app.chat.path, "the chat")
         s.app.chat.path[-1]["suggestions"] = ["Tell me more", "Why?"]
         s.app.say()
-        await s.shows("Alt+2 Why?")
+        await s.shows("↪ Alt+2 Why?")
+        rows = [r for r in s.app.query("#suggest Static") if r.display]
+        assert [r.region.height for r in rows] == [1, 1]
+        await s.pilot.hover(rows[1])
+        assert [r.mouse_hover for r in rows] == [False, True]  # Only the line below the mouse.
+        await s.pilot.click(rows[1])
+        assert s.app.query_one(Box).text == "Why?"
+        await s.press("ctrl+c")
+        await s.shows("↪ Alt+2 Why?")
         await s.press("alt+2")
         assert s.app.query_one(Box).text == "Why?"
         await s.shows("Why?")
@@ -484,6 +492,25 @@ def test_a_question_on_the_side(client):
 
     play(client, story, chat=chat)
     assert len(client.call("GET", "/api/chats")) == 2
+
+
+def test_an_aside_that_closes_while_it_is_drawn(client):
+    chat = client.new_chat(title="Here")
+    client.send(chat, "hello")
+
+    async def story(s: Screen):
+        await s.until(lambda: s.app.chat.path, "the chat")
+        await s.say("/aside markdown what is this")
+        await window(s, Aside)
+        aside = s.app.screen
+        await s.until(lambda: not aside.chat.running and len(aside.query_one(Log).views) == 2, "the answer")
+        await aside.query_one(Log).remove()  # What closing does first.
+        aside.changed.set()
+        await s.pilot.pause(0.3)
+        await s.press("escape")
+        assert s.app.is_running
+
+    play(client, story, chat=chat)
 
 
 # --- sizes and keys ---

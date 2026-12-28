@@ -11,6 +11,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.content import Content
+from textual.css.query import NoMatches
 from textual.widgets import Button, Input, Label, Static
 
 from .asking import AskCard
@@ -79,9 +80,14 @@ class Aside(Window):
             self.changed.clear()
             path, after = self.chat.path, self.chat.info.get("starts_after")
             start = next((i + 1 for i, m in enumerate(path) if m["id"] == after), 0)
-            await self.query_one(Log).show(path[start:], versions_of(self.chat.messages), False)
-            await self._ask()
-            self.tick()
+            try:
+                await self.query_one(Log).show(path[start:], versions_of(self.chat.messages), False)
+                await self._ask()
+                self.tick()
+            except NoMatches:
+                if self.query(Log):
+                    raise
+                return  # It was closed meanwhile.
             await asyncio.sleep(0.05)
 
     async def _ask(self) -> None:

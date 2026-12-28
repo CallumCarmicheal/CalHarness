@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from textual import events, on, work
-from textual.app import App
+from textual.app import App, ComposeResult
+from textual.containers import Vertical
 from textual.content import Content
 from textual.message import Message as Event
 from textual.widgets import Static
@@ -31,16 +32,30 @@ START = 4000  # Characters of a long text that go along, as in server/attachment
 AGAIN = 0.6  # Seconds in which a second Esc counts as one of two.
 
 
-class Suggest(Static):
-    """What one could say next."""
+MOST = 4  # Suggestions at once.
+
+
+class Suggest(Vertical):
+    """What one could say next, a line for each, so that the mouse marks only the one below it."""
 
     class Taken(Event):
         def __init__(self, at: int):
             super().__init__()
             self.at = at
 
+    def compose(self) -> ComposeResult:
+        for _ in range(MOST):
+            yield Static()
+
+    def show(self, said: list[str], sign: str) -> None:
+        for n, row in enumerate(self.query(Static)):
+            row.display = n < len(said)
+            if row.display:
+                row.update(Content.assemble((f"{sign} Alt+{n + 1} ", "$accent"), one_line(said[n], 300)))
+
     def on_click(self, event: events.Click) -> None:
-        self.post_message(self.Taken(event.y))
+        if event.widget in self.children:
+            self.post_message(self.Taken(self.children.index(event.widget)))
 
 
 def counted(n: int, one: str) -> str:
@@ -667,7 +682,7 @@ class Acting(App[int]):
     @property
     def suggestions(self: Any) -> list[str]:
         path = self.chat.path
-        return [str(s) for s in (path[-1].get("suggestions") or [])][:4] if path and not self.chat.running else []
+        return [str(s) for s in (path[-1].get("suggestions") or [])][:MOST] if path and not self.chat.running else []
 
     def say_around(self: Any) -> None:
         """Plan, goal and suggestions, as far as there is room."""
@@ -699,10 +714,10 @@ class Acting(App[int]):
             if g.get("said") and g["state"] != "limit" and height >= 24 and not self.folded:
                 rows.append(Content.styled(("Still missing: " if g["state"] == "on" else "") + one_line(g["said"], 300), "$muted"))
             goal.update(Content("\n").join(rows))
-        said, box = self.suggestions, self.main.query_one("#suggest", Static)
+        said, box = self.suggestions, self.main.query_one(Suggest)
         box.display = bool(said) and height >= 22 and not self.writing.strip() and not self.files
         if box.display:
-            box.update(Content("\n").join(Content.assemble((f"Alt+{n} ", "$accent"), (one_line(s, 300), "$muted")) for n, s in enumerate(said, 1)))
+            box.show(said, self.signs["next"])
         self.say_files()
 
     def take_suggestion(self: Any, at: int) -> bool:
