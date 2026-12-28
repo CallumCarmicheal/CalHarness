@@ -387,6 +387,14 @@ What is not there yet:
 
 ### 8zq. Panels: cards of plugins outside the browser (built on 28 Dec 2026)
 Cards and pages of plugins as data are there, see "Panels" and "Pages" in PLUGINS.md. The branches stay apart: `tui` is not merged. When a piece is on `main`, the chat that builds the terminal gets its commit.
+- [ ] **Panels for components inside openui-lang** (`ImagePrompt`, `ImageEdit`, `PromptMixer`), asked for on 28 Dec 2026 by the session that builds the terminal (branch `tui`), as the user wants the mixer and "Generate all" there. Its place in the order is not decided by the user. The terminal reads the block, the server describes the card ("Later" in TUI-PLUGINS.md):
+  - `POST /api/messages/{id}/panels` with `{"cards": [{"block": "0.2", "component": "PromptMixer", "props": {…}}]}` gives `{"panels": […]}` as the GET does, at most `MOST` cards. It only reads, but props are too long for an address. `block` is the id under which the page keeps `form_state` (`<part>.<place>`, `OpenUIBlock.tsx`), so page and terminal share what was picked. `scope` is "", `source` the title, `View.component` and `View.props` are filled. Only names in `panels.components` of a plugin that is on.
+  - `PATCH …/panels/{panel}` and `POST …/panels/{panel}/press` take the same `block`, `component` and `props` beside `state` or `action`. Role, status and access as now. Props come from the client: the limits of `component` in `run_plugin`.
+  - `panels.components` in plugin.json with the order of the arguments, such as `"ImagePrompt": "title: string, positive: string, negative?: string, …"`, also for `ImageEdit`, `PromptSet` and `PromptOption`.
+  - Forge: the card from props, sets too. For `PromptMixer` a choice for each option (names in `<title>: picks`), "Surprise me", the filled prompt with marks at every filled place, "Kept out", then preset, size, quality, seed, batches and buttons as `Start` has. `PromptSet` needs none.
+  - "Generate all": `press` may take `"together": {"id", "of"}`, which ends in `data.press`. The terminal sorts by preset.
+  - `shape` has to let through 18 choices of up to 8 options beside the usual ones. Names in a template can differ from those of the options (`{hero}` is "Subject"). Draw up a mixer of that size for the test.
+  - Proof: a test that page and panel start the same job, for a mixer and for a prompt of a set, as `tests/test_forge_panel.py` has for the others. Then tell that session the commit. An option of one's own in the mixer (8zi) comes first, so that it is in the panel at once.
 - [ ] Visual replies (`components`) of plugins as data, for later.
 
 ### 8zn. Press and hold on a phone (built on 28 Dec 2026)
