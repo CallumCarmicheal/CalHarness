@@ -56,6 +56,7 @@ def keep(c: sqlite3.Connection, chat_id: str) -> None:
     move("file_changes", "chat_id", ("seq",))
     move("project_notes", "chat_id")
     move("picture_numbers", "chat_id")
+    move("chat_pages", "chat_id")
     move("memories", "chat_id")
     move("rewrite_items", "chat_id")
     if chat["title"] == TITLE:  # Named after its first question, and the model may still find a better one.

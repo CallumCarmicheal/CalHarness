@@ -199,6 +199,20 @@ def press(view: View, action: str) -> Pressed:
 - `as_text=True` for a number that ui.js keeps as text. `part` when several fields are kept together under one name.
 - All elements and fields are in `server/panels.py`, with what they are for in TUI-PLUGINS.md. `components` can be named too, but cards in visual replies are not read yet.
 
+### Pages
+What belongs to no single message can have a page: `"pages": [{"id": "jars", "label": "Jars", "of": "chat"}]`, where `of` is `chat` or `workspace`.
+
+```python
+def page(view: PageView) -> Page | None:
+    if not view.path:
+        return Page("Jars", body=[Element("rows", rows=[{"id": j, "title": j, "open": True, "actions": [Action("throw", "Throw away", danger=True)]} for j in view.settings["jars"]], empty="No jars yet.")])
+    return Page(view.path[0], path=[view.path[0]]) if view.path[0] in view.settings["jars"] else None
+```
+
+- `view.path` are the steps below the page and comes from outside. Return `None` for one that is not there. `Page.path` has a name to show for each step.
+- `press_page(view, action)` works as `press`. `view.row` is the row it was pressed at, and `Pressed(go=[…])` shows another step.
+- Jobs can only be started from a page of a chat, and go below its last reply.
+
 ### Numbers in the monitor
 
 A plugin can have a `monitor` function, with or without `run`. It is called about every two seconds while the monitor is open and the plugin is on.

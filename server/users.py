@@ -395,6 +395,8 @@ RULES: dict[tuple[str, str], Any] = {
     ("PATCH", f"{_M}/extras/{{extra}}"): ("message", INTERACT), ("DELETE", f"{_M}/extras/{{extra}}"): ("message", INTERACT), ("DELETE", f"{_M}/extras/{{extra}}/pictures/{{name}}"): ("message", FULL), ("POST", f"{_M}/summarise"): ("message", INTERACT), ("PUT", f"{_M}/form-state"): ("message", INTERACT),
     ("POST", f"{_M}/regenerate"): ("message", INTERACT), ("POST", f"{_M}/continue"): ("message", INTERACT), ("POST", f"{_M}/undo-continue"): ("message", INTERACT),
     ("POST", f"{_M}/files"): ("message", FULL, "computer"), ("GET", "/api/file-changes"): "admin", ("DELETE", "/api/file-changes"): "admin",
+    ("GET", f"{_C}/pages/{{plugin}}/{{page}}"): ("chat", READ), ("PATCH", f"{_C}/pages/{{plugin}}/{{page}}"): ("chat", INTERACT), ("POST", f"{_C}/pages/{{plugin}}/{{page}}/press"): ("chat", INTERACT, "computer"),
+    ("GET", f"{_W}/pages/{{plugin}}/{{page}}"): ("workspace", READ), ("PATCH", f"{_W}/pages/{{plugin}}/{{page}}"): ("workspace", INTERACT), ("POST", f"{_W}/pages/{{plugin}}/{{page}}/press"): ("workspace", INTERACT, "computer"),
     ("GET", f"{_C}/made"): ("chat", READ), ("GET", f"{_W}/made"): "user",  # Only of the chats they see.
     ("GET", f"{_C}/project"): ("chat", READ), ("POST", f"{_C}/project"): ("chat", FULL, "computer"),
     ("POST", f"{_M}/activate"): ("message", INTERACT), ("POST", f"{_M}/branch"): ("message", FULL),

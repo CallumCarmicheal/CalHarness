@@ -9,6 +9,7 @@
     {"labels": ["forgeui.negative", "imagegen.negative"], "title": "Negative prompt"}
   ],
   "panels": { "labels": ["forgeui", "imagegen", "forgeedit"] },
+  "pages": [{ "id": "sets", "label": "Saved sets", "of": "chat" }],
   "ui": {
     "script": "ui.js",
     "style": "ui.css",

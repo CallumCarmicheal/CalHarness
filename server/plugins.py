@@ -25,7 +25,7 @@ from . import library, media, pictures, programs, store, tags, users
 from .asking import Ask, Call, Control
 from .config import ROOT, Config
 from .db import Database
-from .panels import Action, Element, Field, Panel, Pressed, View  # noqa: F401  Plugins take them from here.
+from .panels import Action, Element, Field, Page, PageView, Panel, Pressed, View  # noqa: F401  Plugins take them from here.
 from .prompt import TOOL_SIDE
 from .texts import Texts, of_tools
 from .tools import Tool, ToolError, ToolResult
@@ -227,6 +227,10 @@ class Plugin:
         texts = lambda given: isinstance(given, list) and all(isinstance(x, str) and x for x in given)  # noqa: E731
         if (cards := manifest.get("panels")) is not None and not (texts(cards.get("labels", [])) and all(x == x.lower() for x in cards.get("labels", [])) and texts(cards.get("components", []))):
             raise PluginError("panels has labels of code blocks, in small letters, and maybe the names of components")
+
+        pages = manifest.get("pages", [])
+        if not isinstance(pages, list) or len({p.get("id") for p in pages}) != len(pages) or not all(ID.fullmatch(str(p.get("id"))) and isinstance(p.get("label"), str) and p["label"] and p.get("of") in ("chat", "workspace") for p in pages):
+            raise PluginError('each page needs an id of its own in small letters, a label, and as "of" either "chat" or "workspace"')
 
         for t in manifest.get("tools", []):
             if not all(isinstance(t.get(k), str) and t[k] for k in ("name", "description")) or not isinstance(t.get("parameters", {}), dict) or not isinstance(t.get("free", False), bool):
@@ -567,7 +571,7 @@ class Plugins:
                 "id": p.id, "name": p.name, "description": str(p.manifest.get("description", "")), "bundled": p.bundled,
                 "enabled": self.enabled(p.id, chat), "ready": self.ready(p, chat), "error": p.error,
                 "settings": p.manifest.get("settings", []), "values": self.values(p, chat), "own": self._own(chat).get(p.id, {}),
-                "blocks": p.manifest.get("blocks", []), "panels": p.manifest.get("panels"), "tools": [t["name"] for t in p.manifest.get("tools", [])], "commands": p.manifest.get("commands", []), "ui": p.ui(), "texts": self.texts.state(TOOLS + p.id, self.originals(p)) if p.module else {"own": 0, "changed": 0}, "overview": p.manifest.get("overview") is True,
+                "blocks": p.manifest.get("blocks", []), "panels": p.manifest.get("panels"), "pages": p.manifest.get("pages", []), "tools": [t["name"] for t in p.manifest.get("tools", [])], "commands": p.manifest.get("commands", []), "ui": p.ui(), "texts": self.texts.state(TOOLS + p.id, self.originals(p)) if p.module else {"own": 0, "changed": 0}, "overview": p.manifest.get("overview") is True,
             } for p in self.all.values()],
         }
 

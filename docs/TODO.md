@@ -474,7 +474,7 @@ The proposal is TUI-PLUGINS.md. Here: `server/`, `plugins/forge`, their tests an
 - [x] The routes, `panels` in plugin.json, and a small plugin in the tests with one of each element and field. With it `ImagePrompt` of Forge without sets. That much is enough for the terminal to begin (28 Dec 2026).
 - [x] `ImageEdit` (28 Dec 2026).
 - [x] Sets, with leaving out, taking out, adding, "Smart", combining and saved sets (28 Dec 2026).
-- [ ] After panels: **pages of plugins** ("Chat name > Forge > Saved sets", asked for through the same chat on 28 Dec 2026). `pages` in plugin.json, `page` and `press_page`, the element `rows`, `go` in `Pressed`, routes for a chat and a workspace with their `RULES`, and a place for the state of a page, which is a migration. "Saved sets" of Forge is the first one.
+- [x] (28 Dec 2026) After panels: **pages of plugins** ("Chat name > Forge > Saved sets", asked for through the same chat on 28 Dec 2026). `pages` in plugin.json, `page` and `press_page`, the element `rows`, `go` in `Pressed`, routes for a chat and a workspace with their `RULES`, and a place for the state of a page, which is a migration. "Saved sets" of Forge is the first one.
 
 ### 8zn. Press and hold on a phone (asked for on 28 Dec 2026, **after 8zj**, before 8zk)
 What a right click opens cannot be reached on a phone yet.

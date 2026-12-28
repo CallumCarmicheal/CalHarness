@@ -31,7 +31,7 @@ def test_every_table_is_shared_or_in_memory(tmp_path):
             await base.close()
 
     saved, memory = asyncio.run(look())
-    assert saved - memory == set(db.SHARED) and memory == {"chats", "chat_work", "messages", "queue", "message_search", "file_changes", "project_notes", "picture_numbers", "rewrite_items", "memories"}
+    assert saved - memory == set(db.SHARED) and memory == {"chats", "chat_work", "messages", "queue", "message_search", "file_changes", "project_notes", "picture_numbers", "chat_pages", "rewrite_items", "memories"}
 
 
 def test_a_temporary_chat_leaves_nothing(client, tmp_path):

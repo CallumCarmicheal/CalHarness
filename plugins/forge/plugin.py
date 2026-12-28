@@ -23,7 +23,7 @@ from urllib.parse import urlsplit
 import httpx2
 
 from server.asking import Ask, Control
-from server.plugins import Action, Element, Field, Job, Look, Panel, PluginError, Pressed, Reading, Reply, Result, Start, Stopped, View, Wish, lasting
+from server.plugins import Action, Element, Field, Job, Look, Page, PageView, Panel, PluginError, Pressed, Reading, Reply, Result, Start, Stopped, View, Wish, lasting
 
 BUILT_IN = "Built into the checkpoint"
 NO_API = "Forge is running without its API. Start it with --api. If that is set in webui-user.bat, start that file and not webui.bat."
@@ -2707,6 +2707,66 @@ async def _press_sets(view: View, card: dict, action: str, editing: bool) -> Pre
     not_ = [r["title"] for r in which if r not in ready]
     action = ("edit" if editing else "generate") if action == "failed" else action
     return Pressed([_start(action, r["now"], {**press_, **({} if not editing and "seed" in r["now"]["preset"] else {"seed": seed})}) for r in ready], note=f"Not ready, so left out: {', '.join(not_)}." if not_ else "")
+
+
+# --- the page "Saved sets" ----------------------------------------------------
+
+def _all_saved(settings: dict) -> list[tuple[dict, bool, list[dict]]]:
+    """(the entry of the settings, whether it is for edits, its sets), in the order of the settings."""
+    out = []
+    for s in settings.get("saved_sets") or []:
+        editing = s.get("for") == "Edits"
+        out.append((s, editing, next((read for one, read in _saved_sets({"saved_sets": [s]}, editing)), [])))
+    return out
+
+
+def _about_set(one: dict) -> str:
+    """What differs in it, in one line."""
+    said = [f"{old} → {new}" if new else f"without {old}" for old, new in one.get("replace", {}).items()]
+    said += [str(one[k]) for k in ("positive", "instruction", "add") if one.get(k)] + [f"{k}: {one[k]}" for k in ("negative", "size", "quality", "preset", "seed", "count") if one.get(k) not in (None, "")]
+    return ", ".join(said)
+
+
+def _saved_buttons(view: PageView, sets: list[dict], main: bool) -> list[Action]:
+    off = "" if view.may_save else "Only an administrator can change what is saved."
+    return [Action("use", "Use for the next pictures", "Writes them into the message box, for the model", main=main, off="" if sets else "None of these sets can be read."),
+            Action("rename", "Rename", asks="Name of these sets", off=off), Action("delete", "Delete", "They are gone for good. Pictures made with them stay", danger=True, off=off)]
+
+
+def page(view: PageView) -> Page | None:
+    all_ = _all_saved(view.settings)
+    if not view.path:
+        return Page("Saved sets", f"{len(all_)} saved" if all_ else "", [
+            Element("rows", rows=[{"id": s["id"], "title": s.get("name") or "Without a name", "about": ", ".join(one.get("title") or _about_set(one) for one in sets)[:200], "facts": {"For": "Edits" if editing else "Prompts", "Sets": len(sets)}, "open": True, "actions": _saved_buttons(view, sets, False)}
+                                  for s, editing, sets in all_], empty="Nothing is saved yet. A card with sets has “Save these sets”, to use them with another prompt.")])
+    found = next(((s, editing, sets) for s, editing, sets in all_ if s["id"] == view.path[0]), None)
+    if not found or len(view.path) > 1:
+        return None
+    s, editing, sets = found
+    off = "Only an administrator can change what is saved." if not view.may_save else "It is the only one. Delete all of it instead." if len(sets) < 2 else ""
+    name = s.get("name") or "Without a name"
+    return Page(name, f"{len(sets)} {'set' if len(sets) == 1 else 'sets'} for {'edits' if editing else 'prompts'}", [
+        Element("rows", rows=[{"id": str(n), "title": one.get("title") or f"Set {n + 1}", "about": _about_set(one)[:1000], "actions": [Action("take_out", "Take it out", danger=True, off=off)]} for n, one in enumerate(sets)], empty="None of these sets can be read. They can be changed in the settings of Forge.")],
+        _saved_buttons(view, sets, True), path=[name])
+
+
+def press_page(view: PageView, action: str) -> Pressed:
+    id = view.path[0] if view.path else view.row
+    saved, (one, editing, sets) = view.settings["saved_sets"], next(x for x in _all_saved(view.settings) if x[0]["id"] == id)
+    name = one.get("name") or "Without a name"
+    if action == "use":
+        lines = "\n".join(json.dumps(s, ensure_ascii=False) for s in sets)
+        return Pressed(write=f"{'Edit' if editing else 'Generate'} with these sets (“{name}”):\n{lines}\n\n{'The picture and what to change' if editing else 'The prompt'}: ")
+    if action == "delete":
+        return Pressed(save={"saved_sets": [s for s in saved if s is not one]}, go=[], note=f"“{name}” is deleted.")
+    if action == "rename":
+        new = view.said.strip()[:60]
+        if any(s is not one and s.get("name") == new and s.get("for") == one.get("for") for s in saved):
+            raise PluginError(f"There are saved sets called “{new}” already.")
+        changed_ = {**one, "name": new}
+    else:
+        changed_ = {**one, "sets": "\n".join(json.dumps(s, ensure_ascii=False) for n, s in enumerate(sets) if str(n) != view.row)}
+    return Pressed(save={"saved_sets": [changed_ if s is one else s for s in saved]})
 
 
 # --- a preset from a picture ----------------------------------------------

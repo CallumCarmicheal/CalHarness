@@ -35,6 +35,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import attachments, certificate, chat_tools, context, goals, invites, judge, library, library_tags, links, lmstudio_chat, mcp_config, media, memories, models, outbox, plan, project, public, rewriting, seen, store, tags, tasks, temporary, text_desk, transfer, undo, usage, users, variables, visits, whole, workspaces
 from .agent import Agent, Busy
+from .cards import Cards, TooMuch
 from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config, about_start, listening
 from .db import Database, unsaved
 from .images import Refused, find_image
@@ -44,8 +45,8 @@ from .library_api import LibraryApi
 from .llm import LLM, SAMPLING_KEYS, LLMError
 from .mcp_config import ConfigError
 from .monitor import KEPT_ROWS, Monitor
+from .pages import NoReply, Pages
 from .picture_prompts import PicturePrompts
-from .cards import Cards, TooMuch
 from .plugins import PICTURE_LIMIT, PluginError, Plugins
 from .plugins import TOOLS as PLUGIN_TOOLS
 from .prompt import no_images
@@ -133,6 +134,14 @@ def own_ways(body: dict[str, Any]) -> list[str]:
     return [k for k, v in {**own, **{k: body.get(k) for k in ("system_prompt", "ui_mode", "sampling")}}.items() if v not in (None, {})]
 
 
+def _row_and_said(body: dict[str, Any]) -> tuple[str, str]:
+    """What goes along with a button of a card or page of a plugin."""
+    row, said = body.get("row", ""), body.get("said", "")
+    if not isinstance(row, str) or not isinstance(said, str) or len(said) > attachments.TEXT_LIMIT:
+        raise HTTPException(400, "The text is too long")
+    return row, said
+
+
 def text_of(body: dict[str, Any], key: str) -> str:
     value = body.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -159,6 +168,7 @@ class Api:
         self._restarting: asyncio.Task | None = None  # Waits for the last picture.
         self.plugins = Plugins(self.db, config, self.agent.publish_state)
         self.cards = Cards(self.plugins, lambda chat, system, text: self.agent.background.beside(chat, system, text), MAX_FORM_STATE)
+        self.pages = Pages(self.cards)
         self.plugins.texts = self.sources.texts
         self.monitor.home, self.monitor.plugins, self.monitor.llm = home, self.plugins.monitors, self.llm
         self.agent.plugin_prompts = self.plugins.prompts
@@ -1769,23 +1779,34 @@ class Api:
 
     async def change_panel(self, request: Request) -> Response:
         body = await body_of(request)
-        try:
-            return JSONResponse(await self.cards.change(request.path_params["id"], request.path_params["panel"], body.get("state")))
-        except TooMuch:
-            raise HTTPException(413, "This card holds too much to save") from None
+        return JSONResponse(await self.cards.change(request.path_params["id"], request.path_params["panel"], body.get("state")))
 
     async def press_panel(self, request: Request) -> Response:
         body = await body_of(request)
-        said = body.get("said", "")
-        if not isinstance(said, str) or len(said) > attachments.TEXT_LIMIT:
-            raise HTTPException(400, "The text is too long")
-        try:
-            answer = await self._while_there(request, self.cards.press(request.path_params["id"], request.path_params["panel"], text_of(body, "action"), said))
-        except TooMuch:
-            raise HTTPException(413, "This card holds too much to save") from None
+        return await self._pressed(request, self.cards.press(request.path_params["id"], request.path_params["panel"], text_of(body, "action"), *_row_and_said(body)))
+
+    async def _pressed(self, request: Request, doing: Any) -> Response:
+        answer = await self._while_there(request, doing)
         if answer.status_code == 200:
             answer.status_code = 202
         return answer
+
+    @staticmethod
+    def _which_page(request: Request) -> tuple[str, str, str, str]:
+        """(chat or workspace, its id, the plugin, the page)."""
+        return "chat" if request.url.path.startswith("/api/chats/") else "workspace", *(request.path_params[k] for k in ("id", "plugin", "page"))
+
+    async def page_of_plugin(self, request: Request) -> Response:
+        """A page a plugin has for a chat or a workspace, as data. The steps below it are in `path`, once for each."""
+        return JSONResponse(await self.pages.show(*self._which_page(request), request.query_params.getlist("path")), headers={"Cache-Control": "no-store"})
+
+    async def change_page(self, request: Request) -> Response:
+        body = await body_of(request)
+        return JSONResponse(await self.pages.change(*self._which_page(request), body.get("path", []), body.get("state")))
+
+    async def press_page(self, request: Request) -> Response:
+        body = await body_of(request)
+        return await self._pressed(request, self.pages.press(*self._which_page(request), body.get("path", []), text_of(body, "action"), *_row_and_said(body)))
 
     async def plugin_file(self, request: Request) -> Response:
         plugin = self.plugins.all.get(request.path_params["id"])
@@ -1987,6 +2008,8 @@ class Api:
             Route("/api/plugins/{id}", self.change_plugin, methods=["PATCH"]),
             Route("/api/plugins/{id}/ui/{file}", self.plugin_file),
             Route("/api/plugins/{id}/choices", self.plugin_choices), Route("/api/plugins/{id}/read", self.plugin_read, methods=["POST"]),
+            *(route for of in ("chats", "workspaces") for route in (Route(f"/api/{of}/{{id}}/pages/{{plugin}}/{{page}}", self.page_of_plugin, methods=["GET"]), Route(f"/api/{of}/{{id}}/pages/{{plugin}}/{{page}}", self.change_page, methods=["PATCH"]),
+                                                                Route(f"/api/{of}/{{id}}/pages/{{plugin}}/{{page}}/press", self.press_page, methods=["POST"]))),
             Route("/api/chats/{id}/made", self.made), Route("/api/workspaces/{id}/made", self.made),
             Route("/api/messages/{id}/progress", self.plugin_progress),
             Route("/api/messages/{id}/panels", self.panels, methods=["GET"]), Route("/api/messages/{id}/panels/{panel}", self.change_panel, methods=["PATCH"]), Route("/api/messages/{id}/panels/{panel}/press", self.press_panel, methods=["POST"]),
@@ -2117,7 +2140,7 @@ def create_app(config: Config) -> Starlette:
         middleware=[Middleware(OwnPages), Middleware(users.WhoIsThere, users=api.users), Middleware(WhereItLives, db=api.db, touch=api.describer.touch)],
         exception_handlers={
             store.NotFound: failure(404), store.Invalid: failure(400), users.SignIn: failure(401, "Sign in first"), users.Forbidden: failure(403), users.Locked: failure(423), ConfigError: failure(400), PluginError: failure(400),
-            attachments.Rejected: failure(400), transfer.BadFile: failure(400), Busy: failure(409), LLMError: failure(502), HTTPException: http_error,
+            attachments.Rejected: failure(400), transfer.BadFile: failure(400), Busy: failure(409), NoReply: failure(409), TooMuch: failure(413), LLMError: failure(502), HTTPException: http_error,
         },
         lifespan=lifespan,
         max_body_size=MAX_BODY,
