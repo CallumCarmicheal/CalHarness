@@ -92,6 +92,7 @@ A setting of the type `list` holds entries the user makes, each with a name and 
 - `actions` are buttons for your components to offer. They work like those of blocks, also with `review`.
   `"for": "Draft"` says which component one is meant for. `block.actions` has them all, so pick yours.
 - `picture` offers something for a picture that is there, at every picture of a chat: `{"view": "crop", "label": "Crop it", "hint": "…"}`. `view` is one of `views`. It is opened with `<picture>#forge:fox-2</picture>` as its text, in a
+- `pictures` are further buttons at each finished picture the plugin made, in the chat and in the large view: `[{"id": "finish", "label": "Finish this one", "hint": "…", "icon": "finer", "action": "finish", "unless": ["Hires fix"]}]`. It is not there when the picture has one of the facts in `unless`. With `command`, one that has `shows`, it writes a card with `#forge:fox-2.1` as the text. With `action`, one of `actions` (give that a `for` that is no component, such as `"Picture"`, or it is a button of the cards too), `prepare` gets a job with the `block` and `data` the picture was made with, whatever its card says by now, and `job.of`: `{"data": its facts, "number": which of its run}`. It changes `job.data` as needed. The result appears beside the picture.
   dialog, and what it makes is kept with the reply of that picture.
 
 The script is a plain JavaScript module the page loads without a build, so there is no JSX. It gets a kit and gives back its components:

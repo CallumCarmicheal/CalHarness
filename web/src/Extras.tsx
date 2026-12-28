@@ -2,7 +2,7 @@ import { goOwnWay, useTold } from "./foldAll";
 import { createContext, useContext, useEffect, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
-import { EditContext, type Use, nameOf } from "./tags";
+import { EditContext, PictureToolsContext, type Use, nameOf } from "./tags";
 import type { Extra, MadePart, Message } from "./types";
 import { Confirm, IconButton, Picture } from "./ui";
 
@@ -65,7 +65,9 @@ const foldedNow = (): string[] => { try { return JSON.parse(localStorage.getItem
 
 /** What plugins made from this reply, side by side. */
 export function Extras({ message, chat, extras, titled = true, onShare, folds = false }: { /** What they belong to is folded, so they are too. After that they are as they were. */ folds?: boolean; message: string; /** The open chat, where all can be folded at once. */ chat?: string; extras: Extra[]; /** Say what each belongs to. */ titled?: boolean; /** Missing in a copy. */ onShare?: Share }) {
-  const write = useContext(WriteContext), may = useContext(DeleteContext), editor = useContext(EditContext);
+  const write = useContext(WriteContext), may = useContext(DeleteContext), editor = useContext(EditContext), toolsOf = useContext(PictureToolsContext);
+  /** What the plugin itself offers for one picture. */
+  const more = (e: Extra, tag: string, name = "") => toolsOf({ ...e, message, extra: e.id, tag }).map((t) => <IconButton key={t.id} icon={t.icon} size={15} label={`${t.label}${t.hint ? `\n${t.hint}` : ""}`} aria-label={`${t.label}${name}`} onClick={t.run} />);
   const place = `${message} ${extras[0]?.source ?? ""}`;
   useTellDone(extras);
   const [shut, setShut] = useState(() => foldedNow().includes(place));
@@ -108,6 +110,7 @@ export function Extras({ message, chat, extras, titled = true, onShare, folds = 
                       <span>
                         {write && e.tag && <IconButton icon="hash" size={15} label={`Name only this picture in your message\n#${tag}${seed ? `, seed ${seed}` : ""}`} aria-label={`Name picture ${n} in your message`} onClick={() => write({ message, extra: e.id, tag, as: "reference" })} />}
                         {editor && e.tag && <IconButton icon="edit" size={15} label={editor.label} title={editor.hint} aria-label={`Edit picture ${n}`} onClick={() => editor.edit(tag)} />}
+                        {e.tag && more(e, tag, `: picture ${n}`)}
                         {may && <DeletePicture message={message} extra={e} url={url} label={`Delete picture ${n}`} />}
                       </span>
                     </span>
@@ -128,6 +131,7 @@ export function Extras({ message, chat, extras, titled = true, onShare, folds = 
                     <IconButton icon="hash" size={15} label={e.images.length > 1 ? `Name these ${e.images.length} pictures together in your message\n#${e.tag}` : `Name it in your message\n#${nameOf(e)}`} aria-label={e.images.length > 1 ? "Name all in your message" : "Name it in your message"} onClick={() => write({ message, extra: e.id, tag: nameOf(e), as: "reference" })} />
                   </>}
                   {onShare && editor && e.tag && !e.partial && e.images.length === 1 && !e.numbers && <IconButton icon="edit" size={15} label={editor.label} title={editor.hint} onClick={() => editor.edit(nameOf(e))} />}
+                  {onShare && e.tag && e.images.length === 1 && !e.numbers && more(e, nameOf(e))}
                   {onShare && may && e.images.length > 0 && <DeletePicture message={message} extra={e} />}
                 </div>
               )}

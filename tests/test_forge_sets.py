@@ -11,7 +11,7 @@ from plugins.forge import plugin
 from server.plugins import PluginError
 
 from . import forge_today as today
-from .test_plugins import ANIMA, chance, finished, forge, forged, wait_part  # noqa: F401
+from .test_plugins import ANIMA, chance, finished, forge, forged, until, wait_part  # noqa: F401
 from .tool_helpers import tool_parts
 
 SHARED = json.loads((Path(__file__).parent / "forge_sets.json").read_text(encoding="utf-8"))
@@ -222,3 +222,42 @@ def test_smart_reads_what_the_model_wrote():
     data = {"wish": "yellow", "open": "Red", "sets": [{"title": "Blue", "positive": "a blue bike"}, {"title": "Red", "positive": "a red bike", "size": "3:2"}]}
     assert asyncio.run(plugin.think(data, {"presets": presets, "sizes": [], "width": 512, "height": 512}, ask)) == {"sets": [{"positive": "a yellow bike"}]}
     assert len(asked) == 2 and "Selected: 2, “Red”" in asked[0][1] and '"size": "3:2"' in asked[0][1] and "“Nova”" in asked[0][0]
+
+
+def test_one_of_several_is_finished(forged, forge, requests):  # noqa: F811
+    """The one that is meant, with its own seed and size, as it was made and not as its card is now."""
+    client, sent = forged, forge.app.state.requests
+    draft = {**ANIMA, "hires": True, "hires_scale": 1.5, "upscaler": "Latent"}
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [draft, {**ANIMA, "id": "plain", "name": "Plain", "hires": False}], "quick_hires": [{"id": "q", "name": "Quick", "hires_scale": 1.25}]}})
+    chat = client.new_chat()
+    message = client.send(chat, "a card")
+
+    def done(n):
+        extras = lambda: client.message(chat, message)["extras"] or []  # noqa: E731
+        until(lambda: len(extras()) == n and all(e["status"] != "running" for e in extras()))
+        return extras()[-1]
+
+    make = lambda n, **data: (client.call("POST", f"/api/messages/{message}/plugin", {"plugin": "forge", "action": "generate", "text": "a red fox", "title": "Fox", "source": "Fox", "data": {"id": "fox", "negative": "fog", "seed": 40, **data}}, expect=202), done(n))[1]  # noqa: E731
+    press = lambda extra, number=1, expect=202: client.call("POST", f"/api/messages/{message}/plugin", {"plugin": "forge", "action": "finish", "of": extra["id"], "number": number}, expect=expect)  # noqa: E731
+
+    first = make(1, preset=draft["id"], hires="off", count=3, width=640, height=960)
+    assert "enable_hr" not in sent[-1] and "Hires fix" not in first["data"]
+    press(first, 3)
+    finer, body = done(2), sent[-1]
+    assert (body["seed"], body["width"], body["height"], body["hr_scale"], body["prompt"]) == (42, 640, 960, 1.5, sent[-2]["prompt"]) and body["enable_hr"] and "n_iter" not in body and body["negative_prompt"] == sent[-2]["negative_prompt"]
+    assert finer["tag"] == "forge:fox-2" and finer["source"] == "Fox" and finer["label"] == "Fox" and finer["data"]["Hires fix"] == "960 × 1472"  # In steps of 64, as Forge does.
+    assert "already" in press(finer, 1, 400)["error"]
+    # Without a hires fix in its preset, the first quick one. With a variation, it is the second seed that counts up.
+    other = make(3, preset="plain", variation=0.3, variation_seed=7, batch=2)
+    press(other, 2)
+    done(4)
+    assert (sent[-1]["seed"], sent[-1]["subseed"], sent[-1]["subseed_strength"], sent[-1]["hr_scale"]) == (40, 8, 0.3, 1.25) and "batch_size" not in sent[-1]
+    assert "not known" in client.call("POST", f"/api/messages/{message}/plugin", {"plugin": "forge", "action": "finish", "of": "nothing"}, expect=400)["error"]
+    client.call("POST", f"/api/messages/{message}/plugin", {"plugin": "forge", "action": "generate", "of": first["id"]}, expect=400)  # Only what is a button there.
+
+    # Go on: a card with what it was made with. No model is asked.
+    before = len(requests)
+    on = lambda tag, expect=201: client.call("POST", f"/api/chats/{chat}/send", {"text": f"/forge:on {tag}", "attachments": [], "command": {"plugin": "forge", "command": "on"}}, expect=expect)  # noqa: E731
+    text = client.message(chat, on("#forge:fox-1.2")["message_id"])["parts"][0]["text"]
+    assert text == f"```forgeui\n<id>fox</id>\n<title>Fox</title>\n<positive>\na red fox\n</positive>\n<negative type=\"append\">\nfog\n</negative>\n<preset>{draft['id']}</preset>\n<size>640x960</size>\n<seed>41</seed>\n```"
+    assert "no picture" in on("#forge:fox-9", 400)["error"] and len(requests) == before

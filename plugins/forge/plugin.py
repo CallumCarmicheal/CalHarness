@@ -452,11 +452,38 @@ def variation_of(job: Job, preset: dict) -> dict:
 def prepare(job: Job) -> dict:
     """The whole request, with its seeds, before Forge gets it. If Forge or CalHarness closes meanwhile, the same picture can still be made.
     The seeds are taken as Forge does it, see get_fixed_seed in its modules/processing.py: by chance, whatever the prompt says."""
+    if job.of:
+        finish(job)
     body, preset = edit_body(job) if is_edit(job) else (request_body(job), preset_of(job))
     for key in ("seed", "subseed"):
         if body.get(key) == -1:
             body[key] = random.randrange(4294967294)
     return {"body": body, "preset": preset, "task": new_task()}
+
+
+def finish(job: Job) -> None:
+    """The same picture once more, now with a hires fix: that of its preset, or else the first quick one, or else the usual. Of several made at once, only the one that is meant."""
+    facts_, number, presets = job.of["data"], job.of["number"], job.settings["presets"]
+    if {"Hires fix", "Instruction", "Frames"} & facts_.keys():
+        raise PluginError("This one has a hires fix already, or cannot have one.")
+    if not isinstance(facts_.get("Seed"), int):
+        raise PluginError("The seed of this picture is not known, so it cannot be made again.")
+    data = {k: v for k, v in job.data.items() if k not in ("hires", "count", "batch", "variation_seed")} | {"count": 1, "batch": 1, "variation": 0}
+    preset = {}
+    if name := facts_.get("Preset"):
+        preset = next((p for p in presets if p.get("name") == name), None) or next((p for p in presets if p["id"] == data.get("preset")), None)
+        if not preset:
+            raise PluginError(f"The preset “{name}” is not there any more.")
+    data["preset"] = preset.get("id", "")
+    seeds = str(facts_.get("Seeds") or "").split(", ")
+    data["seed"] = int(seeds[number - 1]) if len(seeds) >= number and seeds[number - 1].isdigit() else facts_["Seed"]
+    if "Variation" in facts_:  # Then Forge counts up the second seed in place of the first.
+        data |= {"seed": facts_["Seed"], "variation": facts_["Variation"], "variation_seed": facts_["Variation seed"] + number - 1}
+    if size := re.fullmatch(r"(\d+) × (\d+)", str(facts_.get("Size"))):
+        data |= {"width": int(size[1]), "height": int(size[2])}
+    if not preset.get("hires"):
+        data["hires"] = next((h["id"] for h in job.settings.get("quick_hires") or []), {})
+    job.data = data
 
 
 def new_task() -> str:
@@ -1918,6 +1945,8 @@ def write(wish: Wish) -> tuple[str, str]:
         words = re.findall(r"[^\W_][\w'’-]*", text)
         title = " ".join(words[:6]).capitalize()[:60] or "Image prompt"
         return "forgeui", "\n".join([*([f"<id>{'-'.join(words[:3]).lower()[:60]}</id>"] if words else []), f"<title>{title}</title>", f"<positive>\n{text.strip().strip(',')}\n</positive>", *([f"<negative>\n{negative.strip()}\n</negative>"] if negative.strip() else [])])
+    if wish.tool == "on":
+        return "forgeui", _card_of(wish, text)
     if not edit_presets(wish.settings):
         raise PluginError(NO_PRESET)
     text = re.sub(r"#img(?=\d)", "#img:", text)
@@ -1937,6 +1966,20 @@ def write(wish: Wish) -> tuple[str, str]:
         raise PluginError("There is no picture in this chat yet. Attach one, or make one with /forge:gen.")
     words = said.split()
     return "forgeedit", "\n".join([f"<title>{' '.join(words[:6])[:60] or 'Edit'}</title>", f"<picture>{' '.join(f'#{t}' for t in tags[:4])}</picture>", f"<edit>\n{said}\n</edit>"])
+
+
+def _card_of(wish: Wish, tag: str) -> str:
+    """A card with what one picture was made with, to change it from there."""
+    wish.args["from"] = tag.strip() or "latest"
+    was = _source(wish)
+    label = next((e.get("label") for e in wish.made if e.get("tag") == _run_of(was["tag"])), "") or "Image prompt"
+    own = settled(next((p for p in wish.settings["presets"] if p["id"] == was["preset"]), {}))
+    usual = tuple(int(own.get(k, wish.settings[k])) for k in ("width", "height"))
+    scene = re.fullmatch(r"forge:(.+?)-\d+(?:\.\d+)?", was["tag"])
+    clean = lambda said: re.sub(r"</?(id|title|positive|negative|ideas|preset|seed|size|quality|set)\b", "", said, flags=re.I)  # noqa: E731
+    return "\n".join([*([f"<id>{scene[1]}</id>"] if scene else []), f"<title>{clean(label)}</title>", f"<positive>\n{clean(was['positive'])}\n</positive>",
+                      *([f'<negative type="{was["type"]}">\n{clean(was["negative"])}\n</negative>'] if was["negative"] else []), *([f"<preset>{was['preset']}</preset>"] if was["preset"] else []),
+                      *([f"<size>{was['size'][0]}x{was['size'][1]}</size>"] if was["size"] and was["size"] != usual else []), *([f"<seed>{was['seed']}</seed>"] if was["seed"] is not None else [])])
 
 
 def tool(wish: Wish) -> Reply:

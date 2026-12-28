@@ -675,7 +675,7 @@ dl { display: grid; gap: 7px; margin: 0; }
 .made > .link { margin-right: auto; padding: 2px 0; color: inherit; font-size: inherit; text-align: left; }
 .made > .hint { margin: 0 0 0 10px; }
 .one-of { position: relative; display: inline-flex; max-width: 100%; }
-.one-of > span { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity 0.12s; }
+.one-of > span { position: absolute; top: 6px; right: 6px; display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 12px); gap: 4px; opacity: 0; transition: opacity 0.12s; }
 .one-of > span .icon-button { border: 1px solid var(--line); background: var(--raised); }
 .one-of > small { position: absolute; bottom: 6px; left: 6px; min-width: 2ch; padding: 1px 6px; border-radius: calc(var(--radius) * 0.6); background: color-mix(in oklab, var(--raised) 85%, transparent); color: var(--text); text-align: center; font-variant-numeric: tabular-nums; }
 .one-of:is(:hover, :focus-within) > span { opacity: 1; }

@@ -74,6 +74,7 @@ class Job:
     data: dict[str, Any] = field(default_factory=dict)  # What a component of the plugin sent along. Check it, since it comes from the page.
     saved: dict[str, Any] = field(default_factory=dict)  # What the plugin's `prepare` gave for this job. It is kept until the job is done, so that one that was cut off can run again as it was.
     pictures: list[Picture] = field(default_factory=list)  # Those that were named for it, in that order. Found and checked by the server.
+    of: dict[str, Any] | None = None  # The picture whose button was pressed, see "pictures" of ui: {"data": the facts about it, "number": which of its run}. `block` and `data` are those it was made with. `prepare` works out what changes.
     stopping: asyncio.Event = field(default_factory=asyncio.Event)  # Set when the user wants it to stop. Only for plugins with "stop": true. Others are cut off.
     tell: Callable[..., None] = lambda *_, **__: None  # tell(share=0.4, note="Step 12 of 30", picture="data:image/jpeg;base64,...") while it runs.
 
@@ -209,6 +210,11 @@ class Plugin:
                 raise PluginError("views of ui are the labels of the blocks it shows itself")
             if (own := ui.get("picture")) is not None and (own["view"] not in ui.get("views", []) or not isinstance(own["label"], str) or not isinstance(own.get("hint", ""), str)):
                 raise PluginError("picture of ui needs a label, and as view one of its views")
+            for one in ui.get("pictures", []):
+                if not all(isinstance(one.get(k), str) and one[k] for k in ("id", "label")) or not all(isinstance(one.get(k, ""), str) for k in ("hint", "icon")) or not isinstance(one.get("unless", []), list):
+                    raise PluginError("each of the pictures of ui needs an id and a label")
+                if one.get("command") not in [c["id"] for c in manifest.get("commands", []) if c.get("shows")] and one.get("action") not in [a["id"] for a in ui.get("actions", [])]:
+                    raise PluginError("each of the pictures of ui needs a command that shows something, or an action of ui")
             if not isinstance(ui.get("folding", ""), str):
                 raise PluginError("ui.folding is what the blocks are called, as text")
             if not isinstance(ui.get("prompt", ""), str):
@@ -289,7 +295,7 @@ class Plugin:
             path = self.ui_file(name) if name else None
             return f"/api/plugins/{self.id}/ui/{name}?v={path.stat().st_mtime_ns}" if path else None
 
-        return {"script": address(ui["script"]), "style": address(ui.get("style")), "components": ui["components"], "actions": ui.get("actions", []), "views": ui.get("views", []), "picture": ui.get("picture"), "folding": ui.get("folding")}
+        return {"script": address(ui["script"]), "style": address(ui.get("style")), "components": ui["components"], "actions": ui.get("actions", []), "views": ui.get("views", []), "picture": ui.get("picture"), "pictures": ui.get("pictures", []), "folding": ui.get("folding")}
 
     @property
     def name(self) -> str:
@@ -696,6 +702,26 @@ class Plugins:
             raise PluginError("This works when the reply is finished.")
         return await self._begin(plugin, action, Job(action_id, Block(title, text), [], self.values(plugin, chat), data), message, source, given=await self._named(message["chat_id"], pictures or []))
 
+    async def of_picture(self, message_id: str, plugin_id: str, action_id: str, extra_id: str, number: int) -> dict[str, Any]:
+        """A button at one of the pictures the plugin made. It starts from what that one was made with, whatever its card says by now."""
+        plugin = self.all.get(plugin_id)
+        ui = (plugin.manifest.get("ui") or {}) if plugin else {}
+        action = next((a for a in ui.get("actions", []) if a["id"] == action_id and any(p.get("action") == action_id for p in ui.get("pictures", []))), None)
+
+        def read(c):
+            message = store.get_message(c, message_id)
+            return message, store.get_chat(c, message["chat_id"])
+
+        message, chat = await self.db.run(read)
+        if not action or not self.ready(plugin, chat):
+            raise PluginError("This plugin is not ready.")
+        extra = next((e for e in message["extras"] or [] if e["id"] == extra_id and e["plugin"] == plugin_id), None)
+        if not extra or extra["status"] != "done" or not extra.get("job"):
+            raise PluginError("How this picture was made is not known any more.")
+        old = extra["job"]
+        job = Job(action_id, Block(extra["label"], old["text"]), [], self.values(plugin, chat), {k: v for k, v in (old.get("data") or {}).items() if k != "press"}, of={"data": extra.get("data") or {}, "number": number})
+        return await self._begin(plugin, action, job, message, extra.get("source", ""))
+
     async def begin_for_tool(self, plugin: Plugin, start: Start, settings: dict[str, Any], message_id: str, source: str) -> dict[str, Any]:
         """What a tool of the plugin starts hangs below the reply that called it, which is still being written."""
         action = next((a for a in (plugin.manifest.get("ui") or {}).get("actions", []) if a["id"] == start.action), None)
@@ -757,6 +783,8 @@ class Plugins:
             try:
                 job.saved = prepare(job)
             except Exception as error:  # `run` will meet the same problem, and says it where it belongs.
+                if job.of:
+                    raise error if isinstance(error, PluginError) else PluginError("This cannot be made from this picture.") from error
                 log.info("Plugin %s could not prepare a job: %r", plugin.id, error)
         pressed = pressed_of(job.data)
         if pressed:  # One that runs again is the last of them that is missing.

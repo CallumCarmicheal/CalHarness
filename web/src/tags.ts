@@ -7,11 +7,11 @@ import type { Extra, MadePart, Message } from "./types";
 export const TAG = /(?<![\w/#&])#([a-z][\w-]*):([\p{L}\p{N}][\p{L}\p{N}_-]*)(?:\.(\d{1,3})(?!\w))?/gu;
 
 /** Something a plugin made in this chat, or still makes. */
-export type Made = { message: string; extra: string; tag: string; label: string; status: Extra["status"]; /** Only how far it got. */ partial?: boolean; images: string[]; numbers?: number[]; /** The pictures it was made from. */ from?: Extra["from"]; /** How it was made. */ data?: Extra["data"] };
+export type Made = { /** What made it. Missing for what the user attached. */ plugin?: string; message: string; extra: string; tag: string; label: string; status: Extra["status"]; /** Only how far it got. */ partial?: boolean; images: string[]; numbers?: number[]; /** The pictures it was made from. */ from?: Extra["from"]; /** How it was made. */ data?: Extra["data"] };
 
 export const madeIn = (messages: Message[]): Made[] =>
   messages.flatMap((m) => [...m.parts.flatMap((p) => (m.role === "user" && p.type === "image" && p.tag?.startsWith("img:") ? [{ message: m.id, extra: p.tag, tag: p.tag, label: p.name || "Attached picture", status: "done" as const, images: [p.url] }] : [])),
-    ...(m.extras ?? []).flatMap((e) => (e.tag && (e.images.length || e.status === "running") ? [{ message: m.id, extra: e.id, tag: e.tag, label: e.label, status: e.status, ...(e.partial ? { partial: true } : {}), images: e.images, numbers: e.numbers, ...(e.from ? { from: e.from } : {}), ...(e.data ? { data: e.data } : {}) }] : []))]);
+    ...(m.extras ?? []).flatMap((e) => (e.tag && (e.images.length || e.status === "running") ? [{ plugin: e.plugin, message: m.id, extra: e.id, tag: e.tag, label: e.label, status: e.status, ...(e.partial ? { partial: true } : {}), images: e.images, numbers: e.numbers, ...(e.from ? { from: e.from } : {}), ...(e.data ? { data: e.data } : {}) }] : []))]);
 
 export const MadeContext = createContext<{ all: Made[]; go: (made: Made) => void }>({ all: [], go: () => {} });
 
@@ -32,6 +32,11 @@ export function byUrl(all: Made[], src: string): { made: Made; tag: string } | u
 
 /** Opens a picture to change it, by its id. Missing where nothing can, or where the user may not write. */
 export const EditContext = createContext<{ label: string; hint?: string; edit: (tag: string) => void } | null>(null);
+
+/** Further buttons a plugin has for a picture it made, see `pictures` of `ui` in plugin.json. `tag` is the id of this one picture. */
+export type PictureTool = { id: string; label: string; hint?: string; icon: IconName; run: () => void };
+export type OfPicture = Pick<Made, "plugin" | "message" | "extra" | "status" | "partial" | "data"> & { tag: string };
+export const PictureToolsContext = createContext<(picture: OfPicture) => PictureTool[]>(() => []);
 
 /** What an id such as `forge:fox-snow-2.3` stands for, with only the picture that is meant. */
 export function findMade(all: Made[], id: string): Made | undefined {

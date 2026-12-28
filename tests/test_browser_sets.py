@@ -244,6 +244,55 @@ def test_two_pictures_side_by_side(page, client, forge_on, forge):  # noqa: F811
     expect(names).to_have_count(0)
 
 
+def test_going_on_from_one_and_finishing_it(page, client, forge_on, forge):  # noqa: F811
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
+    forge.app.state.requests.clear()
+    forge.app.state.varied = True
+    fresh(page)
+    say(page, BLOCK.replace("<set>{\"title\": \"Fails\", \"add\": \"refuse\"}</set>\n", ""))
+    card = page.get_by_role("region", name="Various vehicles", exact=True)
+    card.get_by_role("group", name="Sets of Various vehicles").get_by_role("button", name="Red bike", exact=True).click()
+    one = card.get_by_role("region", name="Various vehicles, Red bike")
+    one.get_by_label("Hires for").select_option("off")
+    one.get_by_label("Batches for").fill("3")
+    one.get_by_role("button", name="Only this one").click()
+    images = card.locator(".forge-side img[alt^=Made]")
+    expect(images).to_have_count(3, timeout=9000)
+    draft = forge.app.state.requests[-1]
+    # The buttons stand on the picture, all of them inside it.
+    second = card.locator(".one-of").nth(1)
+    second.hover()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-finish.png")
+    frame, tools = second.bounding_box(), second.locator("> span").bounding_box()
+    assert tools["x"] >= frame["x"] and tools["y"] + tools["height"] <= frame["y"] + frame["height"]
+    second.get_by_role("button", name="Finish this one: picture 2").click()
+    expect(images).to_have_count(4, timeout=9000)
+    finer = forge.app.state.requests[-1]
+    assert finer["enable_hr"] and "enable_hr" not in draft and finer["seed"] == draft["seed"] + 1 and finer["prompt"] == draft["prompt"]
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-finished.png")
+    expect(card.get_by_role("button", name="Finish this one")).to_have_count(3)  # Not at the finished one.
+    # From the large view: a card of its own at the end.
+    images.nth(2).click()
+    large = page.locator("dialog.spotlight")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-go-on-large.png")
+    large.get_by_role("button", name="Go on from this one").click()
+    expect(large).to_have_count(0)
+    new = page.locator(".forge-prompt").last
+    expect(new.get_by_label("Size for Various vehicles, Red bike", exact=True)).to_have_value("")  # It is that of the preset.
+    expect(new.get_by_label("Seed for")).to_have_value(str(draft["seed"] + 2))
+    expect(new.locator(".forge-text")).to_contain_text("a red bike parked on a wet harbour quay")
+    page.wait_for_timeout(500)
+    page.screenshot(path=SHOTS / "forge-go-on.png")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.emulate_media(color_scheme="dark")
+    second.scroll_into_view_if_needed()
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "forge-finish-phone.png")
+
+
 def test_all_blocks_are_folded_from_the_palette(page, client, forge_on, forge):  # noqa: F811
     client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}})
     fresh(page)

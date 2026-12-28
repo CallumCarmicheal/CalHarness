@@ -15,7 +15,7 @@ import { AsideView } from "./AsideView";
 import { Composer } from "./Composer";
 import { ContextDialog } from "./ContextDialog";
 import { MessageView, type MessageActions } from "./MessageView";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 import { accessName, inherited } from "./Access";
 import { ExportDialog } from "./ExportDialog";
 import { ImportDialog, readChatFile, sendChat, type ChatFile, type Ready } from "./ImportDialog";
@@ -76,7 +76,7 @@ import { MadeView } from "./MadeView";
 import { PictureViewer } from "./PictureViewer";
 import { DeleteContext, WriteContext } from "./Extras";
 import { EditPicture, editorOf } from "./EditPicture";
-import { byUrl, EditContext, findMade, MadeContext, madeIn, usePicture } from "./tags";
+import { byUrl, EditContext, findMade, MadeContext, madeIn, PictureToolsContext, usePicture, type OfPicture, type PictureTool } from "./tags";
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
 import { Unfinished } from "./Unfinished";
@@ -750,6 +750,15 @@ export function App() {
       else setNotice("You can edit it here once the model has replied.");
     },
   }, [editor, madeAll, messages, path]);
+  /** What a plugin offers for the pictures it made. */
+  const pictureTools = useCallback((p: OfPicture): PictureTool[] => {
+    const plugin = mayWrite && p.plugin && p.status === "done" && !p.partial ? (chatPlugins ?? plugins)?.plugins.find((one) => one.id === p.plugin && one.ready) : undefined;
+    return (plugin?.ui?.pictures ?? []).filter((t) => !t.unless?.some((fact) => fact in (p.data ?? {}))).map((t) => ({
+      id: t.id, label: t.label, hint: t.hint, icon: (t.icon ?? "plugin") as IconName,
+      run: () => void (t.command ? sendRef.current(`/${plugin!.id}:${t.command} #${p.tag}`, [], undefined, false, undefined, { plugin: plugin!.id, command: t.command })
+        : attempt(api("POST", `/messages/${p.message}/plugin`, { plugin: plugin!.id, action: t.action, of: p.extra, number: Number(p.tag.match(/\.(\d+)$/)?.[1] ?? 1) }))),
+    }));
+  }, [mayWrite, chatPlugins, plugins, attempt]);
   // One that belongs to another chat: that one is opened first.
   const [toEdit, setToEdit] = useState<{ chat: string; url: string } | null>(null);
   useEffect(() => {
@@ -983,7 +992,7 @@ export function App() {
           </header>
       <main>
         {look.follow && look.backdrop !== "none" && !still(look) && <Follow glow={look.backdrop === "glow"} />}
-        <DeleteContext.Provider value={mayChange}><WriteContext.Provider value={mayWrite ? usePicture : null}><MadeContext.Provider value={madeHere}><EditContext.Provider value={edits ?? null}><ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}><WholeContext.Provider value={wholeFiles}>
+        <DeleteContext.Provider value={mayChange}><WriteContext.Provider value={mayWrite ? usePicture : null}><MadeContext.Provider value={madeHere}><EditContext.Provider value={edits ?? null}><PictureToolsContext.Provider value={pictureTools}><ChatsContext.Provider value={chatsForLinks}><AskContext.Provider value={composerText}><LibraryContext.Provider value={openInLibrary}><WholeContext.Provider value={wholeFiles}>
         <div className={`conversation ${mayWrite ? "" : "only-read"} ${mayChange ? "" : "no-change"}`}>
           {!online && <div className="banner error" role="alert">CalHarness is not responding. Reconnecting…</div>}
           {online && status && !status.connected && (
@@ -1049,7 +1058,7 @@ export function App() {
         </div>
 
         {changing && changed && <EditPicture key={changing.tag} tag={changing.tag} message={changed} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={stopChanging} />}
-        </WholeContext.Provider></LibraryContext.Provider></AskContext.Provider></ChatsContext.Provider></EditContext.Provider></MadeContext.Provider></WriteContext.Provider></DeleteContext.Provider>
+        </WholeContext.Provider></LibraryContext.Provider></AskContext.Provider></ChatsContext.Provider></PictureToolsContext.Provider></EditContext.Provider></MadeContext.Provider></WriteContext.Provider></DeleteContext.Provider>
 
         {panelBlock && panelMessage && <SidePanel message={panelMessage} id={panelBlock.id} plugins={(chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS} actions={actions} onClose={() => setView(null)} />}
         {shownView && (
@@ -1084,7 +1093,7 @@ export function App() {
               onStarted={(id) => { const at = state?.chat.id === family.id && state.messages.find((m) => m.parts.some((p) => p.type === "tool" && p.data?.chat?.id === id)); return at ? () => { setAgentsOpen(false); void goTo(at.id); } : null; }} /></AgentsDrop>}
       <Rail agents={family && agents.length && !cover ? { count: agents.length, busy: agents.some((a) => a.running), open: agentsOpen, onToggle: () => setAgentsOpen(!agentsOpen) } : null} work={work} made={!(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview) ? "none" : path.some((m) => m.extras?.some((e) => e.status === "running")) ? "working" : "there"} aside={!!aside} notes={state?.compacting ? "writing" : notesAt ? "there" : "none"} queued={state?.queue.length ?? 0} monitor={cover === "monitor"} onMonitor={toggleMonitor} view={view === "visual" && !panelBlock ? null : view} visual={!!anyBlock} onView={(v) => { if (cover) { open(chatId); setView(v ?? view); } else setView(v); }} onVisual={() => { if (cover) open(chatId); setView("visual"); }} onSettings={() => { if (docked) setView(null); else openSettings(); }} onPalette={() => openPalette(">")} />
 
-      <PictureViewer made={madeAll} onEdit={edits?.edit} onUse={chatId && mayWrite ? usePicture : undefined} blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} />
+      <PictureToolsContext.Provider value={pictureTools}><PictureViewer made={madeAll} onEdit={edits?.edit} onUse={chatId && mayWrite ? usePicture : undefined} blind={activeModel?.vision === false} onError={setNotice} onAsk={chatId && mayWrite ? (text, files, context) => send(text, files, context, true) : undefined} /></PictureToolsContext.Provider>
       {soon && !notice && <div className="toast" role="status">{workspace.locks_by === "away" ? <>“{workspace.name}” locks in a minute, as nobody seems to be here. <button type="button" className="link" onClick={stay}>Stay</button></> : `“${workspace.name}” asks for its password again in a minute. What you typed is kept.`}</div>}
       {settings && me.computer && !notice && !soon && <Unfinished stamp={workspaces.map((w) => `${w.id}${w.locked}`).join()} byItself={settings.finish_jobs} onOpen={open} onNotice={setNotice} />}
       {notice && <div className="toast" role="alert">{notice}<IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} /></div>}

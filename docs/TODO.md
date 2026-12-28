@@ -392,12 +392,13 @@ How it works is in ARCHITECTURE.md, "Users". Left:
 To build, in this order:
 - [x] Sets for `edit_image` and its card: instructions x pictures, each from its original (27 Dec 2026). Only tried with a fake Forge and a fake model. To try on the user's Qwen and Forge, ask before.
 - [x] Comparing two of the pictures side by side, large (27 Dec 2026).
-- [ ] "Go on from this one", and "Finish this one" (drafts without hires fix, then with it, same seed and size).
+- [x] "Go on from this one", and "Finish this one" (drafts without hires fix, then with it, same seed and size), at every picture and in the large view (28 Dec 2026). A variation is kept when finishing, but a new card has no field for its second seed.
 - [ ] Saved sets, to use with another prompt. Crossing two lists at the card.
 
 **To try with the real Forge**, once the user says that it runs again (they closed it on 27 Dec 2026, so nothing live until then):
 - Edits by sets: "Make the car red, green and black, as three separate pictures", "Put snow on both of these".
 - An edit with Klein into another shape (8zc).
+- "Finish this one" on the second or third of several drafts: is it really the same picture, only finer?
 - "Smart" on a card with sets, and generating what it wrote. The writing itself needs only their model server.
 
 ### 8zj. `/fork-with-edits`: faster, to watch and to talk to (asked for on 27 Dec 2026, **next after 8zi**)

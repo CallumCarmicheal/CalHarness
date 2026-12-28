@@ -1685,6 +1685,11 @@ class Api:
 
     async def run_plugin(self, request: Request) -> Response:
         body = await body_of(request)
+        if "of" in body:
+            number = body.get("number", 1)
+            if not isinstance(number, int) or isinstance(number, bool) or number < 1:
+                raise HTTPException(400, "number says which picture of the run")
+            return JSONResponse(await self.plugins.of_picture(request.path_params["id"], text_of(body, "plugin"), text_of(body, "action"), text_of(body, "of"), number), status_code=202)
         if "source" in body:
             data = body.get("data") or {}
             text = text_of(body, "text")

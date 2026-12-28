@@ -1,10 +1,10 @@
 import { copyPicture, copyText } from "./clipboard";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DONE, useProgress, type Done } from "./Extras";
 import { Icon } from "./icons";
 import { ATTACH } from "./LibraryView";
 import { localPath } from "./localImages";
-import { byUrl, type Made, type Use } from "./tags";
+import { byUrl, PictureToolsContext, type Made, type Use } from "./tags";
 import { fileOf } from "./sealed";
 import { picturesOf } from "./tips";
 import type { Attachment } from "./types";
@@ -82,6 +82,7 @@ export function PictureViewer({ onAsk, onEdit, onUse, made = [], blind, onError 
 }
 
 function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt, onClose, onError }: { made: Made[]; onEdit?: (tag: string) => void; onUse?: (use: Use) => void; all: Shown[]; at: number; progress: ReturnType<typeof useProgress>; blind: boolean; onAsk?: (text: string, files: Attachment[], context?: string) => Promise<boolean>; onAt: (at: number) => void; onClose: () => void; onError: (text: string) => void }) {
+  const tools = useContext(PictureToolsContext);
   const now = all[at];
   const dialog = useRef<HTMLDialogElement>(null), stage = useRef<HTMLDivElement>(null), field = useRef<HTMLTextAreaElement>(null);
   const [size, setSize] = useState<{ key: string; w: number; h: number } | null>(null);
@@ -249,6 +250,7 @@ function Spotlight({ all, at, progress, made, blind, onAsk, onEdit, onUse, onAt,
         {was && !beside && <button type="button" className="compare" title="Hold it, or the key C, to see the picture it was made from" aria-pressed={old} onPointerDown={() => setOld(true)} onPointerUp={() => setOld(false)} onPointerLeave={() => setOld(false)} onPointerCancel={() => setOld(false)}
           onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); setOld(true); } }} onKeyUp={() => setOld(false)} onContextMenu={(e) => e.preventDefault()}>{old ? "Before" : "Hold to compare"}</button>}
         {found && onEdit && !found.made.partial && <IconButton icon="edit" label="Edit this picture" onClick={() => { onClose(); onEdit(found.tag); }} />}
+        {found && onEdit && tools({ ...found.made, tag: found.tag }).map((t) => <IconButton key={t.id} icon={t.icon} label={`${t.label}${t.hint ? `\n${t.hint}` : ""}`} aria-label={t.label} onClick={() => { onClose(); t.run(); }} />)}
         {found && onUse && (["image", "reference"] as const).filter((as) => as === "reference" || !found.tag.startsWith("img:")).map((as) => (
           <IconButton key={as} icon={as === "image" ? "clip" : "hash"} label={as === "image" ? "Attach to your message" : `Name it in your message\n#${found.tag}`} aria-label={as === "image" ? "Attach to your message" : "Name it in your message"}
             onClick={() => { onClose(); onUse({ message: found.made.message, extra: found.made.extra, tag: found.tag, as }); }} />))}
