@@ -80,6 +80,12 @@ def text_body(name: str, text: str) -> dict[str, str]:
     return {"name": name, "data": base64.b64encode(text.encode()).decode()}
 
 
+def safe_name(name: str) -> str:
+    """A name that every system takes as one file, wherever it came from."""
+    name = re.sub(r'[<>:"/\\\\|?*\x00-\x1f]', "-", name).strip(" .")[:150] or "file"
+    return f"_{name}" if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", name) else name
+
+
 def full(path: str) -> Path:
     return Path(os.path.abspath(os.path.expanduser(path)))
 

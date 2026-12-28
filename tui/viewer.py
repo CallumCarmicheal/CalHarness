@@ -38,7 +38,7 @@ class Viewer(Window):
         facts = [f"{self.at + 1} of {len(self.all)}" if len(self.all) > 1 else "", f"#{one.tag}" if one.tag else "", f"{size[0]} × {size[1]}" if size else "", f"{view.zoom:g}×" if view.zoom > 1 else "", one.about]
         self.query_one("#viewer-title", Label).update(Content.assemble((one.name, "bold"), (f"  {sep.join(f for f in facts if f)}", "$muted")))
         move = "Arrows move" if view.zoom > 1 else "← → others" if len(self.all) > 1 else ""
-        self.query_one("#viewer-hint", Label).update(Content("   ".join(t for t in ("Esc close", move, "+ − 0 zoom", "S save", "N name it in your message" if one.tag else "", "O browser") if t)))
+        self.query_one("#viewer-hint", Label).update(Content("   ".join(t for t in ("Esc close", move, "+ − 0 zoom", "S save", "N name it in your message" if one.tag and not one.chat else "", "O browser") if t)))
 
     def go(self, way: int) -> None:
         self.at = (self.at + way) % len(self.all)
@@ -85,7 +85,7 @@ class Viewer(Window):
             self.go(-self.at if key == "home" else len(self.all) - 1 - self.at)
         elif key == "q":
             self.dismiss(None)
-        elif key in ("s", "o") or key == "n" and self.all[self.at].tag:
+        elif key in ("s", "o") or key == "n" and self.all[self.at].tag and not self.all[self.at].chat:
             self.dismiss((key, self.all[self.at])) if key == "n" else self.app.with_picture(key, self.all[self.at])  # type: ignore[attr-defined]
         else:
             return

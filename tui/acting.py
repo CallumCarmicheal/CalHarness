@@ -7,7 +7,7 @@ import contextlib
 import json
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -26,10 +26,10 @@ from .chat import Message, brief, clean, goal_state, goes_with, one_line, plan_o
 from .client import Failed
 from .commands import Command
 from .parts import Log, MessageView, diff_of
-from .pictures import Picture, Shown, of_message
+from .pictures import Shown, of_message
 from .themes import mix, tone
 from .viewer import Viewer
-from .windows import Bar, Choose, Line, Palette, Reader, UndoFiles, Write
+from .windows import Bar, Choose, Line, Menu, Palette, Reader, UndoFiles, Write
 
 START = 4000  # Characters of a long text that go along, as in server/attachments.py.
 AGAIN = 0.6  # Seconds in which a second Esc counts as one of two.
@@ -160,7 +160,7 @@ class Acting(App[int]):
     def _menu(self: Any, event: MessageView.Menu) -> None:
         if len(self.screen_stack) == 1:
             self.choose(event.message["id"])
-            self.message_menu(event.message)
+            self.push_screen(Menu(self.message_commands(event.message), event.at), lambda c: self.start(c) if c else None)
 
     def to_end(self: Any) -> None:
         self.leave_message()
@@ -795,7 +795,7 @@ class Acting(App[int]):
 
     def show_pictures(self: Any, shown: Shown | None = None, message: str = "") -> None:
         """One of them large, or else the last, with all the others of the chat beside it."""
-        all = [s for m in self.chat.path for s in of_message(m)]
+        all = [s for s in self.page.all if s.url] if shown and getattr(self.page, "all", None) and isinstance(self.page.all, list) else [s for m in self.chat.path for s in of_message(m)]
         if shown and shown not in all:  # From a question on the side.
             all = [shown]
         if not all:
@@ -810,25 +810,23 @@ class Acting(App[int]):
 
         self.push_screen(Viewer(all, at), end)
 
-    @on(Picture.Opened)
-    def _picture(self: Any, event: Picture.Opened) -> None:
-        event.stop()
-        self.show_pictures(event.shown)
-
     def with_picture(self: Any, what: str, shown: Shown) -> None:
         if what == "o":
             return self.open_url(self.client.address + shown.url)
         self.save_picture(shown)
 
-    @work(exclusive=True, group="save-picture")
-    async def save_picture(self: Any, shown: Shown) -> None:
+    def save_picture(self: Any, shown: Shown) -> None:
         name = re.sub(r"[^\w.-]+", "-", shown.tag.partition(":")[2] or shown.name).strip("-.")[:80] or "picture"
-        ending, note = "." + shown.url.rpartition(".")[2], ""
-        said = str(Path.cwd() / (name if name.lower().endswith(ending) else name + ending))
-        while said := await self.push_screen_wait(Line("Save the picture as", said, note=note)):
+        ending = "." + shown.url.rpartition(".")[2]
+        self.save_as(name if name.lower().endswith(ending) else name + ending, lambda: self.pictures.file(shown.url))
+
+    @work(exclusive=True, group="save-as")
+    async def save_as(self: Any, name: str, get: Callable[[], Awaitable[bytes]]) -> None:
+        said, note = str(Path.cwd() / local.safe_name(name)), ""
+        while said := await self.push_screen_wait(Line("Save it as", said, note=note)):
             file = local.full(said)
             try:
-                data = await self.pictures.file(shown.url)
+                data = await get()
 
                 def write(file: Path = file, data: bytes = data) -> None:
                     with file.open("xb") as out:  # Never over something that is there.

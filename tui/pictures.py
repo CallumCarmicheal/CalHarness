@@ -289,23 +289,33 @@ class Shown:
     tag: str = ""
     about: str = ""
     message: str = ""
+    extra: str = ""  # The run of a plugin that made it.
+    chat: str = ""  # Only if it is another one than the open one. Then it cannot be named in a message.
+    note: str = ""  # What stands there in place of a picture.
 
     @property
     def caption(self) -> str:
         return f"#{self.tag}" if self.tag else self.name
 
 
+def of_extra(e: dict[str, Any], message: str, chat: str = "", failed: bool = False) -> list[Shown]:
+    """What one run of a plugin made. `failed`: also when there is no picture."""
+    urls = [u for u in e.get("images") or [] if isinstance(u, str)] or ([e["preview"]] if e.get("preview") else [])
+    numbers = e.get("numbers") or range(1, len(urls) + 1)
+    many, out = len(urls) > 1 or bool(e.get("numbers")), []
+    name, begun = one_line(e.get("label") or e.get("title") or "", 80), "Not finished. " if e.get("partial") or not e.get("images") else ""
+    facts = ", ".join(f"{k} {v}" for k, v in (e.get("data") or {}).items() if isinstance(v, (str, int, float)))
+    for n, url in zip(numbers, urls):
+        tag = (f"{e['tag']}.{n}" if many else e["tag"]) if e.get("tag") else ""
+        if isinstance(url, str) and OURS.fullmatch(url):
+            out.append(Shown(url, name, one_line(tag, 90), one_line(begun + facts, 300), message, e["id"], chat))
+    if failed and not out:
+        out.append(Shown("", name, "", one_line(facts, 300), message, e["id"], chat, one_line(e.get("note") or "No picture", 200)))
+    return out
+
+
 def of_extras(m: Message) -> list[Shown]:
-    out = []
-    for e in m.get("extras") or []:
-        urls = [u for u in e.get("images") or [] if isinstance(u, str)] or [e["preview"]] if e.get("preview") else e.get("images") or []
-        numbers = e.get("numbers") or range(1, len(urls) + 1)
-        many = len(urls) > 1 or bool(e.get("numbers"))
-        facts = ", ".join(f"{k} {v}" for k, v in (e.get("data") or {}).items() if isinstance(v, (str, int, float)))
-        for n, url in zip(numbers, urls):
-            tag = (f"{e['tag']}.{n}" if many else e["tag"]) if e.get("tag") else ""
-            out.append(Shown(url, one_line(e.get("label") or e.get("title") or "", 80), one_line(tag, 90), one_line(("Not finished. " if e.get("partial") or not e.get("images") else "") + facts, 300), m["id"]))
-    return [s for s in out if isinstance(s.url, str) and OURS.fullmatch(s.url)]
+    return [s for e in m.get("extras") or [] for s in of_extra(e, m["id"])]
 
 
 def of_part(part: dict[str, Any], message: str) -> list[Shown]:
@@ -329,13 +339,20 @@ class Picture(Widget):
             super().__init__()
             self.shown = shown
 
+    class Menu(Opened):
+        """The right button."""
+
+        def __init__(self, shown: Shown, at: Offset):
+            super().__init__(shown)
+            self.at = at
+
     def __init__(self, shown: Shown, whole: bool = False):
         super().__init__(classes="picture")
         self.shown, self.whole = shown, whole  # `whole`: it takes all the room there is.
         self.view = Look(1, 1, 3.0)  # Only zoom and place of it count.
         self.wanted: tuple[Any, ...] | None = None
         self.last: Drawn | None = None  # Shown until the new one is there.
-        self.waits = self.healing = False
+        self.waits = self.healing = self.chosen = False
 
     @property
     def store(self) -> Pictures:
@@ -346,7 +363,7 @@ class Picture(Widget):
         store, most = self.store, self.app.options["picture_height"]  # type: ignore[attr-defined]
         most = max(3, min(most, self.app.size.height * 2 // 3))
         size = store.sizes.get(self.shown.url)
-        if self.shown.url in store.failed:
+        if self.shown.url in store.failed or self.shown.note:
             return min(width, 30), 2
         cols, rows = shape(size, store.cell, width, most, wider=store.wider) if size else (min(width, most * store.cell[1] // store.cell[0]), most)
         return cols, rows + 1
@@ -362,7 +379,7 @@ class Picture(Widget):
         found = store.drawn.get(store.key(self.shown.url, look))
         if found:
             self.last = found
-        elif self.shown.url not in store.failed and not self.waits and self.size.area:
+        elif self.shown.url and self.shown.url not in store.failed and not self.waits and self.size.area:
             self.waits = True
             self.fetch()
         ground = Style(bgcolor=self.app.look["bg"])  # type: ignore[attr-defined]
@@ -373,19 +390,25 @@ class Picture(Widget):
                 for line in lines:
                     line.cut = self.heal  # type: ignore[attr-defined]
         else:
-            said = store.failed.get(self.shown.url) or f"{self.app.signs['picture']} …"  # type: ignore[attr-defined]
+            why = self.shown.note or store.failed.get(self.shown.url)
+            said = why or f"{self.app.signs['picture']} …"  # type: ignore[attr-defined]
             lines = [Strip.blank(width, ground) for _ in range(look.rows)]
-            lines[look.rows // 2 if self.shown.url not in store.failed else 0] = self._words(said, width, not store.failed.get(self.shown.url))
+            lines[0 if why else look.rows // 2] = self._words(said, width, not why)
         if not self.whole:
-            lines.append(self._words(self.shown.caption, width))
+            lines.append(self._words(self.shown.caption, width, chosen=self.chosen))
         lines = (lines + [Strip.blank(width, ground)] * height)[crop.y:crop.bottom]
         return [line if crop.x <= 0 and crop.right >= width else line.crop(crop.x, crop.right) for line in lines]
 
-    def _words(self, text: str, width: int, middle: bool = False) -> Strip:
+    def _words(self, text: str, width: int, middle: bool = False, chosen: bool = False) -> Strip:
         look = self.app.look  # type: ignore[attr-defined]
         said = Content(text).truncate(width, ellipsis=True)
         left = (width - said.cell_length) // 2 if middle else 0
-        return Strip([Segment(" " * left + said.plain + " " * (width - left - said.cell_length), Style(color=look["accent" if self.mouse_hover else "muted"], bgcolor=look["bg"]))], width)
+        return Strip([Segment(" " * left + said.plain + " " * (width - left - said.cell_length), Style(color=look["bg"], bgcolor=look["accent"]) if chosen else Style(color=look["accent" if self.mouse_hover else "muted"], bgcolor=look["bg"]))], width)
+
+    def choose(self, on: bool) -> None:
+        if on != self.chosen:
+            self.chosen = on
+            self.refresh()
 
     def heal(self) -> None:
         """A part of it was drawn anew, as something beside it changed, or was taken away from above it."""
@@ -427,6 +450,9 @@ class Picture(Widget):
         if not self.whole and event.button == 1:
             event.stop()
             self.post_message(self.Opened(self.shown))
+        elif not self.whole and event.button == 3:
+            event.stop()
+            self.post_message(self.Menu(self.shown, event.screen_offset))
 
 
 class Flow(Layout):
@@ -467,14 +493,15 @@ class Gallery(Widget):
     async def show(self, shown: list[Shown]) -> None:
         if shown == self.shown:
             return
-        old, self.shown = {(p.shown.url, p.shown.tag): p for p in self.query(Picture)}, shown
+        old, self.shown = {(p.shown.url, p.shown.tag, p.shown.extra): p for p in self.query(Picture)}, shown
         for n, one in enumerate(shown):
-            if there := old.pop((one.url, one.tag), None):
+            if there := old.pop((one.url, one.tag, one.extra), None):
                 there.shown = one
             else:
                 await self.mount(Picture(one), before=n if n < len(self.children) else None)
         for gone in old.values():
             await gone.remove()
+        self.sort_children(key=lambda p: self.shown.index(p.shown) if p.shown in self.shown else 0)  # type: ignore[attr-defined]
         self.refresh(layout=True)
 
 

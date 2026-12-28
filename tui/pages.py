@@ -1,0 +1,1111 @@
+"""Pages in the place of the chat, such as the Library, and the path to them in the first line: "Chat name › Library › Notes". What the sidebar on the right is on the web page."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+from textual import on, work
+from textual.app import ComposeResult
+from textual.containers import Vertical, VerticalScroll
+from textual.content import Content
+from textual.geometry import Offset
+from textual.style import Style
+from textual.widget import Widget
+from textual.widgets import Input, OptionList, Static
+from textual.widgets.option_list import Option
+
+from . import files as local
+from .acting import Acting, counted
+from .box import Box
+from .chat import clean, one_line, tokens
+from .client import Failed
+from .commands import Command
+from .parts import Prose
+from .pictures import Gallery, Picture, Shown, of_extra
+from .windows import Choices, Choose, Line, Menu, Write
+
+SHARED = "All workspaces"  # A folder that is there in every workspace of the user. As ROOT in LibraryView.tsx.
+
+
+def name_of(path: str) -> str:
+    return path.rsplit("/", 1)[-1]
+
+
+def folder_of(path: str) -> str:
+    return path.rpartition("/")[0]
+
+
+def below(path: str, folder: str) -> bool:
+    return not folder or path.lower().startswith(f"{folder.lower()}/")
+
+
+def same(a: str, b: str) -> bool:
+    return a.lower() == b.lower()
+
+
+def in_shared(path: str) -> bool:
+    return below(f"{path}/", SHARED)
+
+
+def ago(when: float, now: float | None = None) -> str:
+    """As in unread.ts."""
+    past = max(0, (time.time() if now is None else now) - when)
+    for size, one in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        if past >= size:
+            return f"{counted(int(past // size), one)} ago" if past < 30 * 86400 else time.strftime("%d %b %Y", time.localtime(when))
+    return "just now"
+
+
+def path_line(names: list[str], width: int, sep: str = " › ") -> list[str]:
+    """The names of a path, cut so that all of them fit. The last one is where one is, so it is cut last."""
+    names = [one_line(n) or "…" for n in names]
+
+    def cut(at: int, most: int) -> None:
+        names[at] = Content(names[at]).truncate(max(1, most), ellipsis=True).plain
+
+    def wide() -> int:
+        return sum(Content(n).cell_length for n in names) + len(sep) * (len(names) - 1)
+
+    while wide() > width:
+        long = [i for i in range(len(names) - 1) if Content(names[i]).cell_length > 4]
+        if not long:
+            cut(-1, Content(names[-1]).cell_length - (wide() - width))
+            break
+        at = max(long, key=lambda i: Content(names[i]).cell_length)
+        cut(at, Content(names[at]).cell_length - 1)
+    return names
+
+
+class Page(Vertical):
+    """One step of the path. The chat stays as it is behind it."""
+
+    EVERY = 10.0  # Seconds between two looks at the server.
+
+    def __init__(self, title: str, place: str):
+        super().__init__(classes="page")
+        self.title, self.place = title, place
+
+    def on_mount(self) -> None:
+        self.load()
+        self.set_interval(self.EVERY, self.again)
+
+    def again(self) -> None:
+        if self.display and self.app.screen is self.screen:
+            self.load(quiet=True)
+
+    def load(self, quiet: bool = False) -> None:
+        """Asks the server and shows what it says."""
+
+    def commands(self) -> list[Command]:
+        """What can be done here, each with its letter."""
+        return []
+
+    def target(self) -> Widget:
+        """What gets the keys."""
+        return self
+
+    def key(self, key: str) -> bool:
+        """For keys that are no letter of a command."""
+        return False
+
+    def ask(self, method: str, path: str, body: Any = None, said: str = "") -> Any:
+        """About the Library of the workspace this page is for."""
+        return self.app.ask(method, f"/library{path}{'&' if '?' in path else '?'}workspace={self.place}", body, said)  # type: ignore[attr-defined]
+
+    def act(self, *calls: tuple[Any, ...], said: str = "", then: Callable[[], Any] | None = None) -> None:
+        """Does it, and then shows how things are now."""
+        async def go() -> None:
+            for call in calls:
+                if await self.ask(*call) is None:
+                    break
+            else:
+                if said:
+                    self.app.tell(said)  # type: ignore[attr-defined]
+                if then:
+                    then()
+            self.app.pages_changed()  # type: ignore[attr-defined]
+
+        self.app.run_worker(go())
+
+
+class Hint(Static):
+    """What can be done, below the page. Each is a key, and also a place to click."""
+
+    def __init__(self) -> None:
+        super().__init__(classes="page-hint")
+
+        self.items: list[tuple[str, str, str]] = []
+        self.first: str | None = None
+
+    def show(self, items: list[tuple[str, str, str]], first: str | None = None) -> None:
+        """Each with its key, its words and the id of the command."""
+        self.items, self.first = [*items, ("M", "more", "menu"), ("Esc", "back", "back")], first
+        self.lay()
+
+    def on_resize(self) -> None:
+        self.lay()
+
+    def lay(self) -> None:
+        """Broken only between two of them, never inside one."""
+        width, used = self.content_size.width or 80, 0
+        out = Content("") if self.first is None else Content.styled(self.first + "\n", "$ink")
+        for key, words, id in self.items:
+            one = Content(f"{key} {words}")
+            if used and used + 3 + one.cell_length > width:
+                out, used = out + Content("\n"), 0
+            out += Content("   " if used else "") + one.stylize(Style.from_meta({"@click": f"app.page_do('{id}')"}))
+            used += one.cell_length + (3 if used else 0)
+        self.update(out)
+
+
+# --- what plugins made ---
+
+class Made(Page):
+    """All pictures of a chat or of a whole workspace, with those that are being made."""
+
+    def __init__(self, place: str, chat: str | None):
+        super().__init__("Generated images", place)
+        self.chat, self.whole = chat, not chat
+        self.items: list[dict[str, Any]] = []
+        self.all: list[Shown] = []
+        self.at, self.limit, self.more, self.known = 0, 60, False, False
+        self.busy: list[tuple[dict[str, Any], dict[str, Any]]] = []
+
+    def compose(self) -> ComposeResult:
+        yield Static(id="made-of", classes="page-line")
+        yield Static(id="made-now", classes="page-line")
+        with VerticalScroll(classes="page-body"):
+            yield Gallery([])
+        yield Hint()
+
+    def on_mount(self) -> None:
+        super().on_mount()
+        self.set_interval(2.0, lambda: self.busy and self.again())
+
+    def target(self) -> Widget:
+        return self.query_one(VerticalScroll)
+
+    @work(exclusive=True)
+    async def load(self, quiet: bool = False) -> None:
+        app: Any = self.app
+        of = f"/workspaces/{self.place}/made" if self.whole else f"/chats/{self.chat}/made"
+        try:
+            got = await app.client.call("GET", f"{of}?limit={self.limit}")
+            running = [e for e in got["items"] if e["status"] == "running"]
+            busy = []
+            for id in dict.fromkeys(e["message"] for e in running):
+                how = await app.client.call("GET", f"/messages/{id}/progress")
+                busy += [(e, how.get(e["id"]) or {}) for e in running if e["message"] == id]
+        except Failed as error:
+            return None if quiet else app.tell(error, bad=True)
+        self.items, self.more, self.busy, self.known = got["items"], got["more"], busy, True
+        chosen = self.chosen
+        self.all = [s for e in self.items if e["status"] != "running" for s in of_extra(e, e["message"], "" if e["chat_id"] == app.chat_id else e["chat_id"], failed=True)]
+        self.at = self.all.index(chosen) if chosen in self.all else min(self.at, max(0, len(self.all) - 1))
+        await self.query_one(Gallery).show(self.all)
+        self.say()
+
+    @property
+    def chosen(self) -> Shown | None:
+        return self.all[self.at] if self.at < len(self.all) else None
+
+    def say(self) -> None:
+        app: Any = self.app
+        sep, on, off = f" {app.signs['sep']} ", "$accent bold", "$muted"
+        times = [e["seconds"] for e in self.items if e.get("seconds") and e["images"]]
+        count = sum(bool(s.url) for s in self.all)
+        about = [counted(count, "picture") if count else "", f"about {round(sum(times) / len(times))} s each time" if sum(times) >= len(times) > 0 else "", "O shows older ones" if self.more else ""]
+        which = (Content.assemble(("This chat", off if self.whole else on), sep, ("Workspace", on if self.whole else off)).stylize(Style.from_meta({"@click": "app.page_do('which')"})) + Content("   ")) if self.chat else Content("")
+        self.query_one("#made-of", Static).update(which + Content.styled(sep.join(a for a in about if a) or ("" if not self.known or self.busy else "Nothing yet. What you generate from a reply is collected here."), "$muted"))
+        lines = []
+        for e, how in reversed(self.busy):
+            share = how.get("share")
+            lines.append(Content.assemble((f"{app.signs['run']} ", "$accent"), one_line(e.get("label") or e["title"], 60), (f"  {share:.0%}" if isinstance(share, (int, float)) else "", "$accent"), (f"  {one_line(how.get('note') or '', 80)}", "$muted")))
+        now = self.query_one("#made-now", Static)
+        now.display = bool(lines)
+        now.update(Content("\n").join(lines))
+        one = self.chosen
+        for n, picture in enumerate(self.query(Picture)):
+            picture.choose(n == self.at)
+        words = {"open": "large", "name": "name it", "attach": "attach", "go": "to the reply", "again": "try again", "which": "this chat only" if self.whole else "whole workspace", "older": "older ones"}
+        self.query_one(Hint).show([(c.keys, words[c.id], c.id) for c in self.commands() if c.id in words], f"{one.name}{sep if one.name and (one.note or one.about) else ''}{one_line(one.note or one.about, 300)}" if one else "")
+
+    def step(self, across: int, down: int) -> None:
+        tiles = list(self.query(Picture))
+        if not tiles:
+            return
+        if across:
+            self.at = max(0, min(len(tiles) - 1, self.at + across))
+        else:
+            here = tiles[self.at].virtual_region
+            rows = sorted({t.virtual_region.y for t in tiles if (t.virtual_region.y - here.y) * down > 0}, key=lambda y: abs(y - here.y))
+            if rows:
+                self.at = min((n for n, t in enumerate(tiles) if t.virtual_region.y == rows[0]), key=lambda n: abs(tiles[n].virtual_region.center[0] - here.center[0]))
+        tiles[self.at].scroll_visible(animate=False)
+        self.say()
+
+    def key(self, key: str) -> bool:
+        move = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1), "home": (-len(self.all), 0), "end": (len(self.all), 0)}.get(key)
+        if move:
+            self.step(*move)
+        elif key in ("pageup", "pagedown"):
+            self.query_one(VerticalScroll).scroll_relative(y=(1 if key == "pagedown" else -1) * max(1, self.size.height - 6), animate=False)
+        return bool(move) or key in ("pageup", "pagedown")
+
+    def pick(self, shown: Shown) -> None:
+        if shown in self.all:
+            self.at = self.all.index(shown)
+            self.say()
+
+    def commands(self) -> list[Command]:
+        app: Any = self.app
+        one, out = self.chosen, []
+
+        def which() -> None:
+            self.whole, self.at, self.limit = not self.whole, 0, 60
+            self.load()
+
+        def older() -> None:
+            self.limit += 60
+            self.load()
+
+        if one:
+            e = next(e for e in self.items if e["id"] == one.extra)
+            path = f"/messages/{one.message}/extras/{one.extra}"
+
+            def drop(what: str) -> None:
+                many = what == "all" and len(e["images"]) > 1
+                text = f"{'They are' if many else 'It is'} removed from this chat and from the Library. This cannot be undone. What Forge or another program saved in its own folder stays there."
+                app.sure(f"Delete these {len(e['images'])} pictures?" if many else "Delete this picture?", text, "Delete", lambda: app.then_pages(app.ask("DELETE", f"{path}/pictures/{what}")))
+
+            here, seen = not one.chat, bool(one.url)
+            out += [
+                *([Command("open", "", "Large", lambda: app.show_pictures(one), keys="Enter")] if seen else []),
+                *([Command("name", "", "Name it in your message", lambda: app.put_in(f"#{one.tag}"), keys="N"), Command("attach", "", "Attach", lambda: app.attach_made({"message": one.message, "extra": one.extra, "tag": one.tag, "label": one.name}), keys="A")] if seen and here and one.tag else []),
+                Command("go", "", "Go to the reply", lambda: app.go_to(e["chat_id"], one.message), keys="G", hint="" if here else one_line(e.get("chat_title") or "", 40)),
+                *([Command("save", "", "Save…", lambda: app.save_picture(one), keys="S")] if seen else []),
+                *([Command("again", "", "Try again", lambda: app.then_pages(app.ask("POST", f"{path}/again")), keys="R")] if e["status"] == "error" and e.get("again") else []),
+                *([Command("drop", "", "Delete the picture…", lambda: drop(one.url.rsplit("/", 1)[-1]), keys="X")] if seen else [Command("drop", "", "Remove this note", lambda: app.then_pages(app.ask("DELETE", path)), keys="X")]),
+                *([Command("drop-all", "", f"Delete these {len(e['images'])} pictures…", lambda: drop("all"))] if len(e["images"]) > 1 else []),
+            ]
+        out += [Command(f"stop {e['id']}", "", f"Stop {one_line(e.get('label') or e['title'], 60)}", lambda e=e: app.then_pages(app.ask("POST", f"/messages/{e['message']}/extras/{e['id']}/stop"))) for e, _ in self.busy]
+        if self.chat:
+            out.append(Command("which", "", "Only this chat" if self.whole else "Whole workspace", which, keys="W"))
+        if self.more:
+            out.append(Command("older", "", "Show older ones", older, keys="O"))
+        return out
+
+
+# --- the Library ---
+
+class Shelf(Page):
+    """What the pages of the Library have in common: what can be done with an item or a folder. They all read the same list."""
+
+    def __init__(self, title: str, place: str):
+        super().__init__(title, place)
+        self.all: dict[str, Any] = {"items": [], "deleted": [], "folders": [], "knowledge": [], "shared": False}
+        self.known = False
+
+    def size_of(self, i: dict[str, Any]) -> str:
+        return f"{i['size'] // 1024 + 1:,} KB" if i["kind"] == "image" else f"{tokens(i['size'] / 3.7)} tokens"
+
+    def ways_to(self, path: str, folder: bool, copy: bool = False, id: str = "") -> list[Command]:
+        """Where something can go: the folders here, and other workspaces."""
+        app: Any = self.app
+        here = folder_of(path)
+        inside = [f for f in self.all["folders"] if not same(f, here) and not (folder and (same(f, path) or below(f, path)))]
+        out = [Command(f"to {f}", "", f or "Library, in no folder", lambda f=f: self.put_into(path, f, folder, copy, id)) for f in (["", *inside] if here else inside)]
+        if not copy:
+            out += [Command(f"place {w['id']}", "", f"Workspace {one_line(w['name'], 60)}", lambda w=w: self.act(("POST", "/move", {**({"folder": path} if folder else {"id": id}), "to": w["id"], "clash": "number"}), said=f"Moved to {w['name']}", then=self.moved_away))
+                    for w in app.workspaces if w["id"] != self.place and not w["locked"] and not w.get("shared")]
+        return out or [Command("none", "", "There is no other folder yet", off="Make one with F")]
+
+    def moved_away(self) -> None:
+        """What this page is about is not here any more."""
+
+    def put_into(self, path: str, parent: str, folder: bool, copy: bool = False, id: str = "", name: str = "", sure: bool = False) -> None:
+        """Nothing is ever replaced: the user says what becomes of something with a name that is taken."""
+        app: Any = self.app
+        to = "/".join(p for p in (parent, name or name_of(path)) if p)
+        what, done = ("Copy", "Copied") if copy else ("Move", "Moved")
+        if to == path:
+            return
+        if (app.workspace or {}).get("has_password") and in_shared(to) and not in_shared(path) and not sure:
+            return app.sure(f"{what} {name_of(path)} to {SHARED}?", "This workspace has a password. What is there can be seen in your other workspaces without it.", what, lambda: self.put_into(path, parent, folder, copy, id, name, True))
+
+        def go(clash: str | None = None) -> None:
+            more = {"clash": clash} if clash else {}
+            if copy:
+                call = ("POST", "/copy", {**({"folder": path} if folder else {"id": id}), "to": to, **more})
+            else:
+                call = ("PATCH", "/folders", {"path": path, "to": to, **more}) if folder else ("PATCH", f"/{id}", {"path": to, **more})
+            self.act(call, said=f"{done} to {to}")
+
+        taken = any(same(p, to) and not (same(p, path) and not copy) for p in (self.all["folders"] if folder else [i["path"] for i in self.all["items"]]))
+        if not taken:
+            return go()
+        answers = [("no", "Leave it"), *([("merge", "Merge them: a file whose name is taken gets a number")] if folder else []), ("number", "Keep both: this one gets a number")]
+        app.push_screen(Choose(f"There is already {'a folder' if folder else 'a file'} {name_of(to)}", "Nothing is replaced.", answers), lambda a: go(a) if a in ("merge", "number") else None)
+
+    def rename(self, path: str, folder: bool, id: str = "") -> None:
+        def go(to: str | None) -> None:
+            if to and (to := to.strip().strip("/")) and to != path:
+                self.put_into(path, folder_of(to), folder, id=id, name=name_of(to))
+
+        self.app.push_screen(Line("Name, with its folders", path), go)
+
+    def item_commands(self, i: dict[str, Any], opened: bool = False) -> list[Command]:
+        app: Any = self.app
+        text, path, id = i["kind"] == "text", i["path"], i["id"]
+
+        async def attach() -> None:
+            chat = app.chat_id
+            if part := await self.ask("POST", f"/{id}/attach"):
+                app.add_file(chat, part)
+                app.tell(f"{name_of(path)} goes along with your message")
+
+        async def bytes_of() -> bytes:
+            if not text:
+                return await app.pictures.file(i["url"])  # type: ignore[no-any-return]
+            return str((await app.client.call("GET", f"/library/{id}?workspace={self.place}"))["text"]).encode()
+
+        def whole() -> None:
+            app.marks[id] = {"whole": True}
+            app.put_in(f"#lib:{app.name_of_item(id, path)}")
+            app.files_changed()
+
+        async def about(said: str) -> None:
+            self.act(("PATCH", f"/{id}", {"about": said}), said="Saved")
+
+        base = next((b for b in self.all["knowledge"] if below(path, b["path"])), None)
+        return [
+            *([] if opened else [Command("open", "", "Open", lambda: app.go(Item(self.place, id, name_of(path))), keys="Enter")]),
+            *([Command("edit", "", "Edit", lambda: app.run_worker(self.edit(id)), keys="E")] if text else []),
+            Command("name", "", "Name it in your message", lambda: app.put_in(f"#lib:{app.name_of_item(id, path)}"), keys="N"),
+            *([Command("whole", "", "Put all of it in your message", whole, keys="W")] if text else []),
+            Command("attach", "", "Attach", lambda: app.run_worker(attach()), keys="A"),
+            Command("save", "", "Save as a file…", lambda: app.save_as(name_of(path), bytes_of), keys="S"),
+            Command("rename", "", "Rename…", lambda: self.rename(path, False, id), keys="R"),
+            Command("move", "", "Move to…", keys="V", list=lambda: self.ways_to(path, False, id=id)),
+            Command("copy", "", "Copy to…", list=lambda: self.ways_to(path, False, True, id)),
+            Command("about", "", "Say what it is…", lambda: app.push_screen(Line("One sentence about it, for you and the model", i["about"]), lambda said: app.run_worker(about(said)) if said is not None else None)),
+            Command("describe", "", "Write its summary again" if i["summary"] else "Write a summary", lambda: self.act(("POST", f"/{id}/describe"), said="The model writes it when nothing else is to do")),
+            *([Command("always", "", "Always give the model all of this", lambda: self.act(("PATCH", f"/{id}", {"always": not i.get("always")})), on=bool(i.get("always")), switch=True, hint=f"In every chat that uses {name_of(base['path'])}")] if base and text else []),
+            *([Command("chat", "", "Go to its chat", lambda: app.open(i["chat_id"]), hint=one_line(i["chat_title"], 40))] if i.get("chat_title") is not None else []),
+            Command("drop", "", "Delete", lambda: self.act(("DELETE", f"/{id}"), said=f"{name_of(path)} is deleted. {'D' if not opened else 'D in the Library'} shows what can be restored", then=self.moved_away), keys="X"),
+        ]
+
+    async def edit(self, id: str) -> None:
+        app: Any = self.app
+        if not (item := await self.ask("GET", f"/{id}")):
+            return
+        ending = "." + item["path"].rsplit(".", 1)[-1] if "." in name_of(item["path"]) else ".txt"
+
+        def save(answer: tuple[str, str] | None) -> None:
+            if answer and answer[1] != item["text"]:
+                self.act(("PATCH", f"/{id}", {"text": answer[1]}), said="Saved. The version before is kept")
+
+        app.push_screen(Write(name_of(item["path"]), item["text"], [("save", "Save")], ending=ending, empty=True), save)
+
+    def folder_commands(self, path: str, opened: bool = False) -> list[Command]:
+        app: Any = self.app
+        base = next((b for b in self.all["knowledge"] if same(b["path"], path)), None)
+        above = next((b for b in self.all["knowledge"] if below(path, b["path"])), None)
+        count = sum(below(i["path"], path) for i in self.all["items"])
+
+        def drop() -> None:
+            go = lambda: self.act(("DELETE", "/folders", {"path": path}), then=self.moved_away)  # noqa: E731
+            app.sure(f"Delete the folder {name_of(path)}?", f"It holds {counted(count, 'item')}. You can restore {'it' if count == 1 else 'them'} under Deleted.", "Delete", go) if count else go()
+
+        def mark(**changes: Any) -> None:
+            self.act(("PUT", "/knowledge", {"path": path, **changes}))
+
+        async def write_about() -> None:
+            app.tell("The model reads the list of what is in it")
+            if found := await self.ask("POST", "/knowledge/suggest", {"path": path}):
+                mark(about=found["about"])
+
+        def use(where: str, off: list[str]) -> None:
+            left = [p for p in off if not same(p, path)] if any(same(p, path) for p in off) else [*off, path]
+            call = app.ask("PATCH", f"/workspaces/{self.place}", {"knowledge_off": left}) if where == "place" else app.ask("PATCH", f"/chats/{app.chat_id}", {"overrides": {"knowledge_off": left or None}})
+            app.then_pages(call)
+
+        out = [
+            *([] if opened else [Command("open", "", "Open", lambda: app.go(Folder(self.place, path)), keys="Enter")]),
+            Command("name", "", "Name it in your message", lambda: app.put_in(f"#kb:{app.name_of_item('', path)}"), keys="N", off="" if count else "It is empty"),
+        ]
+        if path == SHARED:
+            return out
+        out += [
+            Command("rename", "", "Rename…", lambda: self.rename(path, True), keys="R"),
+            Command("move", "", "Move to…", keys="V", list=lambda: self.ways_to(path, True)),
+            Command("copy", "", "Copy to…", list=lambda: self.ways_to(path, True, True)),
+        ]
+        if not above:
+            out.append(Command("base", "", "Knowledge Base", lambda: mark(on=not base), on=bool(base), switch=True, keys="K", hint="The model can search the texts in it, and looks here first"))
+        if base:
+            off_here, off_chat = (app.workspace or {}).get("knowledge_off") or [], (app.chat.info.get("overrides") or {}).get("knowledge_off") or []
+            used = not any(same(p, path) for p in off_here)
+            out += [
+                Command("base-about", "", "Say what it is about…", lambda: app.push_screen(Line("What it is about, so the model knows when to look here", base["about"]), lambda said: mark(about=said.strip()) if said is not None else None)),
+                Command("base-write", "", "Let the model write what it is about", lambda: app.run_worker(write_about())),
+                Command("base-listed", "", "Always show the model the list of articles", lambda: mark(listed=not base["listed"]), on=bool(base["listed"]), switch=True),
+                *([Command("base-here", "", "Use it in this workspace", lambda: use("place", off_here), on=used, switch=True)] if in_shared(path) else []),
+                *([Command("base-chat", "", "Use it in this chat", lambda: use("chat", off_chat), on=not any(same(p, path) for p in off_chat), switch=True)] if used and app.chat_id else []),
+            ]
+        return [*out, Command("drop", "", "Delete the folder…" if count else "Delete the folder", drop, keys="X")]
+
+
+class Folder(Shelf):
+    """A folder of the Library, or all of it."""
+
+    def __init__(self, place: str, folder: str = ""):
+        super().__init__(name_of(folder) or "Library", place)
+        self.folder = folder
+        self.shown: list[tuple[str, Any]] = []
+        self.found: list[dict[str, Any]] | None = None
+        self.left: dict[str, Any] = {}
+        self.wide = 0
+
+    def compose(self) -> ComposeResult:
+        yield Input(placeholder="Search names, tags and contents", compact=True, classes="page-search")
+        yield Static(classes="page-line", id="shelf-note")
+        yield Choices(classes="page-body")
+        yield Hint()
+
+    def on_mount(self) -> None:
+        self.query_one(Input).display = False
+        super().on_mount()
+
+    def target(self) -> Widget:
+        search = self.query_one(Input)
+        return search if search.display and not self.found else self.query_one(Choices)
+
+    @work(exclusive=True)
+    async def load(self, quiet: bool = False) -> None:
+        app: Any = self.app
+        try:
+            self.all = await app.client.call("GET", f"/library?workspace={self.place}")
+            self.left = await app.client.call("GET", f"/library/describing?workspace={self.place}")
+        except Failed as error:
+            return None if quiet else app.tell(error, bad=True)
+        self.known = True
+        if self.folder and not any(same(f, self.folder) for f in self.all["folders"]):
+            return self.app.leave(self)  # type: ignore[attr-defined]  # It is gone or has another name.
+        self.fill()
+
+    def on_resize(self) -> None:
+        if self.size.width != self.wide:
+            self.wide = self.size.width
+            self.fill()
+
+    def fill(self) -> None:
+        if not self.known or not self.query(Choices):
+            return
+        rows = self.query_one(Choices)
+        items = {i["id"]: i for i in self.all["items"]}
+        if self.found is not None:
+            shown: list[tuple[str, Any]] = [("item", {**items[h["id"]], "hit": h}) for h in self.found if h["id"] in items]
+        else:
+            shown = [("folder", f) for f in self.all["folders"] if same(folder_of(f), self.folder)] + [("item", i) for i in items.values() if same(folder_of(i["path"]), self.folder)]
+        stay, self.shown = self.chosen_key, shown
+        width = max(20, rows.size.width - 4)
+        options = [Option(self.row(kind, what, width), id=str(n)) for n, (kind, what) in enumerate(shown)]
+        top = rows.scroll_y
+        rows.clear_options()
+        rows.add_options(options)
+        if shown:
+            rows.highlighted = next((n for n, (kind, what) in enumerate(shown) if (what if kind == "folder" else what["id"]) == stay), min(self.last, len(shown) - 1))
+            rows.scroll_to(y=top, animate=False)
+        now, left = self.left.get("now"), self.left.get("left") or 0
+        note = ""
+        if self.found is not None:
+            note = "" if shown else "Nothing in the Library has that."
+        elif not shown:
+            note = "This folder is empty. A adds files, T writes a text." if self.folder else "Files you attach and texts the model writes are kept here. A adds files, T writes a text."
+        elif self.folder == SHARED:
+            note = "What is in here is there in each of your workspaces. Nobody else sees it."
+        elif base := next((b for b in self.all["knowledge"] if same(b["path"], self.folder)), None):
+            note = f"Knowledge Base. {base['about'] or 'Say what it is about, so the model knows when to look here: M.'}"
+        elif now:
+            note = f"Describing {name_of(now)}" + (f", {left - 1} more to go" if left > 1 else "")
+        line = self.query_one("#shelf-note", Static)
+        line.display = bool(note)
+        line.update(Content.styled(one_line(note, 300), "$muted"))
+        self.say()
+
+    last = 0
+    chosen_key = ""
+
+    def row(self, kind: str, what: Any, width: int) -> Content:
+        signs, sep = self.app.signs, f" {self.app.signs['sep']} "  # type: ignore[attr-defined]
+        if kind == "folder":
+            within = [i for i in self.all["items"] if below(i["path"], what)]
+            base = any(same(b["path"], what) for b in self.all["knowledge"])
+            right = sep.join(t for t in ("Knowledge Base" if base else "", counted(len(within), "item") if within else "Empty") if t)
+            return self.line(f"{signs['folder']} {name_of(what)}/", "$accent", right, width)
+        i, hit = what, what.get("hit")
+        by = "Attached" if i["origin"] == "attached" and i["versions"] == 1 else "Model" if i["by"] == "model" else "You"
+        right = sep.join(t for t in ("Not finished" if (i.get("made") or {}).get("partial") else "", "Always whole" if i.get("always") else "", self.size_of(i), by, ago(i["updated_at"])) if t)
+        first = self.line(f"{signs['picture' if i['kind'] == 'image' else 'file']} {i['path'] if hit else name_of(i['path'])}", "$ink", right, width)
+        about = " … ".join(one_line(line["text"], 200) for line in hit["lines"] if line["hit"]) if hit else one_line(i["about"] or i["summary"] or i["start"], 300)
+        about = about or i["tags"]
+        return first + Content.styled("\n  " + Content(about).truncate(width - 2, ellipsis=True).plain, "$muted") if about else first
+
+    @staticmethod
+    def line(left: str, style: str, right: str, width: int) -> Content:
+        if Content(right).cell_length > width // 2:
+            right = right.rsplit(" ", 0)[0] if width > 60 else ""
+        room = width - Content(right).cell_length - 2
+        return Content.assemble((Content(one_line(left)).truncate(max(8, room), ellipsis=True, pad=True).plain, style), ("  " + right, "$muted"))
+
+    @property
+    def chosen(self) -> tuple[str, Any] | None:
+        at = self.query_one(Choices).highlighted if self.query(Choices) else None
+        return self.shown[at] if at is not None and at < len(self.shown) else None
+
+    def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        event.stop()
+        if event.option_index < len(self.shown):
+            kind, what = self.shown[event.option_index]
+            self.last, self.chosen_key = event.option_index, what if kind == "folder" else what["id"]
+            self.say()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        event.stop()
+        if event.option_index < len(self.shown):
+            self.open_row(event.option_index)
+
+    def open_row(self, at: int) -> None:
+        kind, what = self.shown[at]
+        self.app.go(Folder(self.place, what) if kind == "folder" else Item(self.place, what["id"], name_of(what["path"])))  # type: ignore[attr-defined]
+
+    def say(self) -> None:
+        chosen = self.chosen
+        kind = chosen[0] if chosen else ""
+        mine = {"item": [("Enter", "open", "open"), ("N", "name it", "name"), ("W", "all of it", "whole"), ("E", "edit", "edit")], "folder": [("Enter", "open", "open"), ("N", "name it", "name")]}.get(kind, [])
+        if chosen and kind == "item" and chosen[1]["kind"] == "image":
+            mine = mine[:2]
+        self.query_one(Hint).show([*mine, ("A", "add files", "add"), ("T", "text", "text"), ("F", "folder", "folder"), ("/", "search", "search")])
+
+    # --- searching ---
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        event.stop()
+        self.search(event.value.strip())
+
+    @work(exclusive=True, group="search")
+    async def search(self, words: str) -> None:
+        if not words:
+            self.found = None
+            return self.fill()
+        await asyncio.sleep(0.18)
+        from urllib.parse import quote
+
+        if answer := await self.ask("GET", f"/search?q={quote(words)}"):
+            self.found = answer["found"]
+            self.last = 0
+            self.fill()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self.query_one(Choices).focus()
+
+    def close_search(self) -> bool:
+        search = self.query_one(Input)
+        if not search.display:
+            return False
+        search.value, search.display, self.found = "", False, None
+        self.fill()
+        self.query_one(Choices).focus()
+        return True
+
+    def key(self, key: str) -> bool:
+        if key == "slash":
+            search = self.query_one(Input)
+            search.display = True
+            search.focus()
+            return True
+        if key in ("alt+up", "alt+down") and self.chosen and self.found is None:
+            self.shift(-1 if key == "alt+up" else 1)
+            return True
+        return False
+
+    def shift(self, by: int) -> None:
+        """Up or down among those of its kind, as folders stay above files."""
+        kind, what = self.chosen  # type: ignore[misc]
+        names = [name_of(w if k == "folder" else w["path"]) for k, w in self.shown]
+        at = names.index(name_of(what if kind == "folder" else what["path"]))
+        if 0 <= at + by < len(names) and self.shown[at + by][0] == kind:
+            names[at], names[at + by] = names[at + by], names[at]
+            self.act(("PUT", "/order", {"folder": self.folder, "items": names}))
+
+    # --- what can be done ---
+
+    def commands(self) -> list[Command]:
+        app: Any = self.app
+        chosen, here = self.chosen, self.folder
+
+        def new_text(name: str | None) -> None:
+            async def go(name: str) -> None:
+                if made := await self.ask("POST", "", {"name": name if re.search(r"\.\w+$", name) else f"{name}.md", "folder": here, "text": ""}):
+                    app.pages_changed()
+                    app.go(Item(self.place, made["id"], name_of(made["path"])))
+                    await self.edit(made["id"])
+
+            if name and name.strip():
+                app.run_worker(go(name.strip()))
+
+        def new_folder(name: str | None) -> None:
+            if name and name.strip():
+                self.act(("POST", "/folders", {"path": "/".join(p for p in (here, name.strip()) if p)}))
+
+        def add(said: str | None) -> None:
+            async def go(paths: list[Path]) -> None:
+                done = 0
+                for path in paths:
+                    try:
+                        body = await asyncio.to_thread(local.body_of, path)
+                    except local.Unusable as error:
+                        app.tell(error, bad=True)
+                        continue
+                    done += await self.ask("POST", "", {**body, "folder": here}) is not None
+                if done:
+                    app.tell(f"{counted(done, 'file')} added")
+                app.pages_changed()
+
+            if said and said.strip():
+                app.run_worker(go(local.dropped(said) or [local.full(said.strip().strip("\"'"))]))
+
+        own = [] if not chosen else self.folder_commands(chosen[1]) if chosen[0] == "folder" else self.item_commands(chosen[1])
+        used = {c.keys for c in own}
+        if own:
+            for c in own:
+                c.group = name_of(chosen[1] if chosen[0] == "folder" else chosen[1]["path"])  # type: ignore[index]
+        place = self.title
+        out = [
+            Command("add", place, "Add files…", lambda: app.push_screen(Line("Files to add", placeholder="A path, or drop files here"), add), keys="A"),
+            Command("text", place, "New text…", lambda: app.push_screen(Line("New text", placeholder="Name, such as notes.md"), new_text), keys="T"),
+            Command("folder", place, "New folder…", lambda: app.push_screen(Line("New folder", placeholder="Name of the folder"), new_folder), keys="F"),
+            Command("sort", place, "Sort by name", lambda: self.act(("PUT", "/order", {"folder": here, "items": []})), hint="Alt+↑ and Alt+↓ move one"),
+            Command("gone", place, "Deleted", lambda: app.go(Gone(self.place)), hint=str(len(self.all["deleted"]) or ""), keys="D"),
+        ]
+        if "A" in used:  # Adding is what people look for here. Attaching one has its place in the menu.
+            next(c for c in own if c.keys == "A").keys = "P"
+        if here:
+            out += [Command(f"here-{c.id}", place, c.title, c.run, hint=c.hint, on=c.on, switch=c.switch) for c in self.folder_commands(here, True) if c.id.startswith("base")]
+        return [*own, *out]
+
+
+class Item(Shelf):
+    """A text or a picture of the Library, with its older versions."""
+
+    def __init__(self, place: str, id: str, title: str):
+        super().__init__(title, place)
+        self.id_, self.version = id, ""
+        self.item: dict[str, Any] | None = None
+        self.said: Any = None
+
+    def compose(self) -> ComposeResult:
+        yield Static(classes="page-line", id="item-facts")
+        with VerticalScroll(classes="page-body"):
+            yield Gallery([])
+            yield Prose("")
+            yield Static(id="item-text")
+        yield Hint()
+
+    def target(self) -> Widget:
+        return self.query_one(VerticalScroll)
+
+    def moved_away(self) -> None:
+        self.app.leave(self)  # type: ignore[attr-defined]
+
+    @work(exclusive=True)
+    async def load(self, quiet: bool = False) -> None:
+        app: Any = self.app
+        try:
+            item = await app.client.call("GET", f"/library/{self.id_}?workspace={self.place}" + (f"&version={self.version}" if self.version else ""))
+            if not quiet or not self.known:
+                self.all = await app.client.call("GET", f"/library?workspace={self.place}")
+        except Failed as error:
+            if error.code == 404:
+                app.tell(error, bad=True)
+                return self.moved_away()
+            return None if quiet else app.tell(error, bad=True)
+        self.known = True
+        if (item, self.version) == self.said:
+            return
+        self.said, self.item = (item, self.version), item
+        if self.title != name_of(item["path"]):
+            self.title = name_of(item["path"])
+            app.say_path()
+        text, ending = item["text"], name_of(item["path"]).rpartition(".")[2].lower() if "." in name_of(item["path"]) else ""
+        picture, prose, plain = self.query_one(Gallery), self.query_one(Prose), self.query_one("#item-text", Static)
+        old = bool(self.version) and self.version != item["version"]
+        shown = [Shown(item["url"], self.title)] if item["url"] else []
+        await picture.show(shown)
+        picture.display, prose.display = bool(shown), ending == "md" and bool(text)
+        if prose.display:
+            await prose.show(text)
+        body = self.made(item["made"]) if item.get("made") else Content("")
+        if text is not None and ending != "md":
+            most = 200_000
+            body = Content(clean(text[:most])) + Content.styled("\n… There is more. S saves all of it as a file." if len(text) > most else "", "$muted")
+        if text == "":
+            body = Content.styled("It is empty. E writes in it.", "$muted")
+        plain.update(body)
+        sep = f" {app.signs['sep']} "
+        at = next((n for n, v in enumerate(item["history"]) if v["id"] == (self.version or item["version"])), 0)
+        version = item["history"][at] if item["history"] else {"size": item["size"], "by": item["by"], "created_at": item["updated_at"]}
+        facts = [folder_of(item["path"]) and f"In {folder_of(item['path'])}", self.size_of({**item, "size": version["size"]}), f"Version {len(item['history']) - at} of {len(item['history'])}, U uses it again" if old else counted(len(item["history"]), "version") if len(item["history"]) > 1 else "",
+                 f"{'by the model' if version['by'] == 'model' else 'by you'} {ago(version['created_at'])}", "Always whole" if item.get("always") else ""]
+        lines = [Content.styled(sep.join(f for f in facts if f), "$muted")]
+        lines += [Content.styled(one_line(t, 400), s) for t, s in ((item["about"], "$ink"), (item["summary"], "$muted"), (item["tags"], "$muted italic")) if t]
+        self.query_one("#item-facts", Static).update(Content("\n").join(lines))
+        self.query_one(Hint).show([("Enter", "large", "large") if shown else ("E", "edit", "edit"), ("N", "name it", "name"), *([] if shown else [("W", "all of it", "whole")]), ("A", "attach", "attach"), ("S", "save", "save"),
+                                   *([("U", "use this version", "use")] if old else []), *([("H", "versions", "versions")] if len(item["history"]) > 1 else [])])
+
+    @staticmethod
+    def made(how: dict[str, Any]) -> Content:
+        """The prompt, the seed and the rest."""
+        facts = {**(how.get("data") or {}), **({"Time": f"{how['seconds']} s"} if how.get("seconds") else {}), **({"Edited from": ", ".join(f"#{p['tag']}" for p in how["from"] if p.get("tag"))} if how.get("from") else {})}
+        lines = [Content.styled("How it was made", "bold")]
+        if how.get("prompt"):
+            lines += [Content(clean(str(how["prompt"]))), Content("")]
+        lines += [Content.assemble((f"{one_line(str(k), 40)}  ", "$muted"), one_line(str(v), 400)) for k, v in facts.items()]
+        return Content("\n").join(lines)
+
+    def commands(self) -> list[Command]:
+        app: Any = self.app
+        if not (i := self.item):
+            return []
+
+        def show(version: str) -> None:
+            self.version = "" if version == i["version"] else version
+            self.load()
+
+        def use() -> None:
+            old, self.version = self.version, ""
+            self.act(("PATCH", f"/{i['id']}", {"version": old}), said="This version counts again. The others are kept")
+
+        history = i["history"]
+        versions = [Command(v["id"], "", f"Version {len(history) - n}" if n else "Newest version", lambda v=v: show(v["id"]), hint=f"{self.size_of({**i, 'size': v['size']})}  {'by the model' if v['by'] == 'model' else 'by you'}  {ago(v['created_at'])}", on=v["id"] == (self.version or i["version"]) or None) for n, v in enumerate(history)]
+        return [
+            *([Command("large", "", "Large", lambda: app.show_pictures(self.query_one(Gallery).shown[0]), keys="Enter")] if i["url"] else []),
+            *([Command("use", "", "Use this version again", use, keys="U")] if self.version else []),
+            *self.item_commands(i, opened=True),
+            *([Command("versions", "", "Older versions…", keys="H", list=lambda: versions)] if len(history) > 1 else []),
+        ]
+
+
+class Gone(Shelf):
+    """What was deleted, by the user or by the model."""
+
+    def __init__(self, place: str):
+        super().__init__("Deleted", place)
+
+    def compose(self) -> ComposeResult:
+        yield Static(classes="page-line", id="gone-note")
+        yield Choices(classes="page-body")
+        yield Hint()
+
+    def target(self) -> Widget:
+        return self.query_one(Choices)
+
+    @work(exclusive=True)
+    async def load(self, quiet: bool = False) -> None:
+        app: Any = self.app
+        try:
+            found = await app.client.call("GET", f"/library?workspace={self.place}")
+        except Failed as error:
+            return None if quiet else app.tell(error, bad=True)
+        if self.known and found == self.all:
+            return
+        self.all, self.known = found, True
+        rows, width = self.query_one(Choices), max(20, self.size.width - 6)
+        at = rows.highlighted or 0
+        rows.clear_options()
+        rows.add_options([Option(Folder.line(i["path"], "$ink", f"Deleted {ago(i['deleted_at'])}", width)) for i in found["deleted"]])
+        if found["deleted"]:
+            rows.highlighted = min(at, len(found["deleted"]) - 1)
+        self.query_one("#gone-note", Static).update(Content.styled("Deleted by you or by the model. The model cannot read these, but it can restore them." if found["deleted"] else "Nothing is deleted.", "$muted"))
+        self.query_one(Hint).show([("R", "restore", "restore"), ("X", "remove for good", "remove")] if found["deleted"] else [])
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        event.stop()
+        self.app.page_menu()  # type: ignore[attr-defined]
+
+    def commands(self) -> list[Command]:
+        app: Any = self.app
+        gone, at = self.all["deleted"], self.query_one(Choices).highlighted
+        if at is None or at >= len(gone):
+            return []
+        i, all = gone[at], counted(len(gone), "deleted item")
+
+        def for_good(what: str, body: dict[str, Any]) -> None:
+            app.sure(f"Remove {what} for good?", "Its older versions go too. This cannot be undone. Messages it was attached to keep their own copy.", "Remove", lambda: self.act(("POST", "/remove", body)))
+
+        return [Command("restore", "", "Restore", lambda: self.act(("POST", "/restore", {"id": i["id"]}), said=f"{name_of(i['path'])} is back"), keys="R"),
+                Command("restore-all", "", f"Restore all {len(gone)}", lambda: self.act(("POST", "/restore", {}), said="All of them are back")),
+                Command("remove", "", "Remove for good…", lambda: for_good(name_of(i["path"]), {"id": i["id"]}), keys="X"),
+                Command("remove-all", "", "Remove all for good…", lambda: for_good(all, {"all": True}))]
+
+
+# --- where one is ---
+
+class Paging(Acting):
+    """The part of Terminal that has the pages and the path to them."""
+
+    def _begin_pages(self: Any) -> None:
+        self.pages: list[Page] = []
+        self.links = ""
+        self.wanted_message: tuple[str, str] | None = None  # The chat and the message to go to, once they are there.
+
+    @property
+    def page(self: Any) -> Page | None:
+        return self.pages[-1] if self.pages else None
+
+    def go(self: Any, page: Page) -> None:
+        """One step further."""
+        if self.page:
+            self.page.display = False
+        self.pages.append(page)
+        self.main.query_one("#pages").display = True
+        self.main.query_one("#talk").display = False
+        self.leave_message()
+
+        async def there() -> None:
+            await self.main.query_one("#pages").mount(page)
+            if page is self.page:
+                page.target().focus()
+
+        self.run_worker(there())
+        self.say_path()
+
+    def back_to(self: Any, step: int) -> None:
+        """0 is the chat."""
+        gone, self.pages = self.pages[step:], self.pages[:step]
+        for page in gone:
+            if page.is_attached:
+                page.remove()
+        if self.page:
+            self.page.display = True
+            self.page.load(quiet=True)
+            self.page.target().focus()
+        elif gone:
+            self.main.query_one("#pages").display = False
+            self.main.query_one("#talk").display = True
+            self.main.query_one(Box).focus()
+        self.say_path()
+
+    def leave(self: Any, page: Page) -> None:
+        if page in self.pages:
+            self.back_to(self.pages.index(page))
+
+    def pages_changed(self: Any) -> None:
+        self.library_of = ("", 0.0)  # Names can be others now.
+        self.names_for_box()
+        if self.page:
+            self.page.load(quiet=True)
+
+    def then_pages(self: Any, call: Awaitable[Any]) -> None:
+        async def go() -> None:
+            await call
+            self.pages_changed()
+
+        self.run_worker(go())
+
+    def open_library(self: Any) -> None:
+        self.go_only(Folder(self.workspace_id))
+
+    def open_made(self: Any) -> None:
+        self.go_only(Made(self.workspace_id, self.chat_id))
+
+    def go_only(self: Any, page: Page) -> None:
+        if not self.workspace_id:
+            return self.tell("There is no open workspace.")
+        if self.pages and type(self.pages[0]) is type(page):
+            return self.back_to(1 if len(self.pages) > 1 else 0)  # The same key goes back.
+        self.back_to(0)
+        self.go(page)
+
+    def say_path(self: Any) -> None:
+        """The first line. Every name leads there, and on the right are the pages one can go to."""
+        if not (line := next(iter(self.main.query("#title")), None)):
+            return
+        chat, o = self.chat.info, self.options
+        width = line.content_size.width or self.size.width
+        made = any(e.get("images") or e["status"] == "running" for m in self.chat.path for e in m.get("extras") or [])
+        links = [("Library", "library"), *([("Images", "made")] if made or isinstance(self.page, Made) else [])] if o["page_links"] and self.workspace_id and width >= 60 else []
+        right = sum(len(n) + 3 for n, _ in links)
+        arrow = " > " if o["symbols"] == "ascii" else " › "
+        names = [chat["title"] if chat else "New chat" if self.pages else "", *(p.title for p in self.pages)]
+        names = path_line(names, max(10, width - right), arrow) if any(names) else names
+        out = Content("")
+        for n, name in enumerate(names):
+            last = n == len(names) - 1
+            out += Content.styled(name, "$ink" if last and self.pages else "$muted") if last else Content.styled(name, Style.from_meta({"@click": f"app.back_to({n})"})) + Content.styled(arrow, "$muted")
+        if links:
+            out += Content(" " * max(1, width - out.cell_length - right + 3))
+        for n, (name, what) in enumerate(links):
+            out += Content("   " if n else "") + Content.styled(name, Style.from_meta({"@click": f"app.open_page('{what}')"}))
+        if out != getattr(self, "_path", None):
+            self._path = out
+            line.update(out)
+
+    def action_back_to(self: Any, step: int) -> None:
+        self.back_to(step)
+
+    def action_open_page(self: Any, what: str) -> None:
+        (self.open_library if what == "library" else self.open_made)()
+
+    # --- keys ---
+
+    def _page_key(self: Any, key: str) -> bool:
+        """True when it was for the page. The box keeps all of its own."""
+        page, box, focused = self.page, self.main.query_one(Box), self.main.focused
+        if key == "escape":
+            if isinstance(page, Folder) and focused is not box and page.close_search():
+                return True
+            if focused is box and box.close_items():
+                return True
+            self.back_to(len(self.pages) - 1)
+            return True
+        if key == "tab" and (focused is not box or not box.items):
+            (page.target() if focused is box else box).focus()
+            return True
+        if focused is None or page not in focused.ancestors_with_self:
+            return False
+        if isinstance(focused, Input):
+            if key == "down":
+                page.query_one(Choices).focus()
+                return True
+            return False
+        if key == "backspace":
+            self.back_to(len(self.pages) - 1)
+        elif key in ("m", "full_stop", "shift+f10"):
+            self.page_menu()
+        elif page.key(key):
+            pass
+        elif c := next((c for c in page.commands() if c.keys and c.keys.lower() == {"delete": "x"}.get(key, key)), None):
+            self.start(c)
+        else:
+            return len(key) == 1
+        return True
+
+    def page_menu(self: Any, at: Offset | None = None) -> None:
+        if self.page and (found := self.page.commands()):
+            self.push_screen(Menu(found, at, found[0].group), lambda c: self.start(c) if c else None)
+
+    def action_page_do(self: Any, id: str) -> None:
+        """A click on what stands below the page."""
+        if id == "back":
+            self.back_to(len(self.pages) - 1)
+        elif id == "menu":
+            self.page_menu()
+        elif id == "search":
+            self.page.key("slash")
+        elif c := next((c for c in self.page.commands() if c.id == id), None):
+            self.start(c)
+
+    def open_menu(self: Any) -> None:
+        """The same as the right button, for what is chosen."""
+        if self.main.focused is not None and self.main.focused.id == "list":
+            self.chat_menu()
+        elif self.page:
+            self.page_menu()
+        elif self.chat.path:
+            m = next((m for m in self.chat.path if m["id"] == self.chosen), self.chat.path[-1])
+            self.choose(m["id"])
+            self.push_screen(Menu(self.message_commands(m)), lambda c: self.start(c) if c else None)
+
+    @on(Choices.Menu)
+    def _row_menu(self: Any, event: Choices.Menu) -> None:
+        event.stop()
+        self.chat_menu(event.at) if event.rows.id == "list" else self.page_menu(event.at)
+
+    def chat_menu(self: Any, at: Offset | None = None) -> None:
+        """For a row of the list of chats, whichever chat is open."""
+        rows = self.main.query_one("#list", Choices)
+        id = rows.get_option_at_index(rows.highlighted).id if rows.highlighted is not None else None
+        if not (c := next((c for c in self.chats if c["id"] == id), None)):
+            return
+
+        async def rename(title: str) -> None:
+            await self.ask("PATCH", f"/chats/{id}", {"title": title}, "Renamed")
+
+        def named(said: str | None) -> None:
+            if said and said.strip():
+                self.run_worker(rename(said.strip()))
+
+        self.push_screen(Menu([
+            Command("open", "", "Open", lambda: self.open(id), keys="O"),
+            Command("rename", "", "Rename…", lambda: self.push_screen(Line("Rename this chat", c["title"]), named), keys="R"),
+            Command("pin", "", "Unpin" if c["pinned"] else "Pin", lambda: self.do("PATCH", f"/chats/{id}", {"pinned": not c["pinned"]}), keys="P"),
+            Command("browser", "", "Open in the browser", lambda: self.open_url(f"{self.client.address}/#/chat/{id}"), keys="B"),
+            Command("delete", "", "Delete…", lambda: self.delete(c), keys="X"),
+        ], at, c["title"]), lambda got: self.start(got) if got else None)
+
+    # --- what the pages need ---
+
+    def sure(self: Any, title: str, text: str, action: str, run: Callable[[], Any]) -> None:
+        self.push_screen(Choose(title, text, [("no", "Leave it"), ("yes", action)]), lambda a: run() if a == "yes" else None)
+
+    def put_in(self: Any, text: str) -> None:
+        """Names something in the message that is being written."""
+        box = self.main.query_one(Box)
+        before = box.document.get_line(box.cursor_location[0])[:box.cursor_location[1]]
+        box.insert(f"{' ' if before and not before[-1].isspace() else ''}{text} ")
+        self.tell(f"{text} is in your message")
+
+    def name_of_item(self: Any, id: str, path: str) -> str:
+        """What stands for it in a message. The last part of its path, unless two have the same."""
+        return next((str(i["name"]) for i in self.library if (i["id"] == id if id else same(i["path"], path))), path)
+
+    def go_to(self: Any, chat: str, message: str) -> None:
+        self.back_to(0)
+        self.wanted_message = (chat, message)
+        if chat != self.chat_id:
+            return self.open(chat)
+        self.reach()
+
+    def reach(self: Any) -> None:
+        """Goes to the wanted message as soon as its chat is there."""
+        if not self.wanted_message or self.wanted_message[0] != self.chat_id or not self.chat.info:
+            return
+        id, self.wanted_message = self.wanted_message[1], None
+        if id not in [m["id"] for m in self.chat.path]:
+            return self.tell("This reply is in another version of the chat.")
+        self.chosen = id
+        self.run_worker(self._move(0), exclusive=True, group="moving")
+        self.say()
+
+    @on(Picture.Opened)
+    def _picture(self: Any, event: Picture.Opened) -> None:
+        event.stop()
+        if isinstance(self.page, Made):
+            self.page.pick(event.shown)
+        self.show_pictures(event.shown)
+
+    @on(Picture.Menu)
+    def _picture_menu(self: Any, event: Picture.Menu) -> None:
+        event.stop()
+        shown = event.shown
+        if isinstance(self.page, Made):
+            self.page.pick(shown)
+            return self.page_menu(event.at)
+        if self.page or not shown.message:
+            return self.page_menu(event.at)
+        self.push_screen(Menu([
+            Command("open", "", "Large", lambda: self.show_pictures(shown), keys="L"),
+            *([Command("name", "", "Name it in your message", lambda: self.put_in(f"#{shown.tag}"), keys="N")] if shown.tag else []),
+            *([Command("attach", "", "Attach", lambda: self.attach_made({"message": shown.message, "extra": shown.extra, "tag": shown.tag, "label": shown.name}), keys="A")] if shown.extra and shown.tag else []),
+            Command("save", "", "Save…", lambda: self.save_picture(shown), keys="S"),
+            Command("browser", "", "Open in the browser", lambda: self.with_picture("o", shown), keys="O"),
+            Command("message", "", "Menu of the message", self.open_menu, keys="M"),
+        ], event.at, shown.caption), lambda c: self.start(c) if c else None)

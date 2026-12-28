@@ -145,7 +145,7 @@ def test_pictures_stand_side_by_side_and_open(client, tmp_path, monkeypatch):
         await s.press("0")
         assert view.picture.view.zoom == 1
         await s.press("s")
-        await s.shows("Save the picture as")
+        await s.shows("Save it as")
         await s.press("enter")
         await s.until(lambda: list(tmp_path.glob("*.png")), "the file")
         assert Image.open(next(tmp_path.glob("*.png"))).size == (300, 200)

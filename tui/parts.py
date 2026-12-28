@@ -20,8 +20,8 @@ from textual.widgets.markdown import MarkdownFence
 from .chat import Message, brief, clean, duration, one_line, tokens
 from .pictures import Gallery, Shown, of_extras, of_part
 
-UNICODE = {"run": "●", "done": "✓", "bad": "✗", "ask": "?", "wait": "○", "think": "✻", "file": "▤", "picture": "▣", "made": "✦", "block": "▦", "note": "↳", "next": "↪", "me": "›", "sep": "·", "busy": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"}
-ASCII = {"run": "*", "done": "+", "bad": "x", "ask": "?", "wait": "o", "think": "~", "file": "=", "picture": "#", "made": "*", "block": "#", "note": ">", "next": ">", "me": ">", "sep": "-", "busy": "|/-\\"}
+UNICODE = {"run": "●", "done": "✓", "bad": "✗", "ask": "?", "wait": "○", "think": "✻", "file": "▤", "picture": "▣", "folder": "▸", "made": "✦", "block": "▦", "note": "↳", "next": "↪", "me": "›", "sep": "·", "busy": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"}
+ASCII = {"run": "*", "done": "+", "bad": "x", "ask": "?", "wait": "o", "think": "~", "file": "=", "picture": "#", "folder": "+", "made": "*", "block": "#", "note": ">", "next": ">", "me": ">", "sep": "-", "busy": "|/-\\"}
 MOST = 200  # Lines of one result. More is seen in the browser.
 
 
@@ -169,14 +169,14 @@ class MessageView(Vertical):
     class Menu(Event):
         """The right button of the mouse."""
 
-        def __init__(self, message: Message):
+        def __init__(self, message: Message, at: Offset):
             super().__init__()
-            self.message = message
+            self.message, self.at = message, at
 
     def on_click(self, event: events.Click) -> None:
         if event.button == 3:
             event.stop()
-            self.post_message(self.Menu(self.message))
+            self.post_message(self.Menu(self.message, event.screen_offset))
 
     def __init__(self, message: Message, versions: list[str], open: bool | None):
         super().__init__(classes="message " + message["role"])

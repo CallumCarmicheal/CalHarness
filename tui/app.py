@@ -24,7 +24,7 @@ from textual.content import Content
 from textual.widgets import Markdown, OptionList, Static
 from textual.widgets.option_list import Option
 
-from .acting import AGAIN, Acting, Suggest
+from .acting import AGAIN, Suggest
 from .asking import AskCard
 from .box import Box, Offers
 from .chat import Chat, clean, duration, one_line, plan_of, text_of, tokens, versions_of
@@ -33,9 +33,10 @@ from .commands import Command
 from .named import hide
 from .options import KEYS, Options, folder
 from .parts import ASCII, UNICODE, Log
+from .pages import Paging
 from .pictures import Pictures
 from .themes import colours, from_account, theme_for
-from .windows import Choose, Line, Look, Palette, SignIn, Write
+from .windows import Choices, Choose, Line, Look, Palette, SignIn, Write
 
 ROOMY = 100  # From this width the list of chats is shown by itself.
 BESIDE = 72  # Below this it covers the chat.
@@ -43,7 +44,7 @@ PHASES = {"waiting": "Waiting for the model", "thinking": "Thinking", "writing":
 STOPPED = {"user": "you paused it", "stopped": "a reply was stopped", "error": "a reply failed", "restart": "CalHarness was restarted", "made": "pictures are being made"}
 
 
-class Terminal(Acting):
+class Terminal(Paging):
     CSS_PATH = "style.tcss"
     TITLE = "CalHarness"
     ENABLE_COMMAND_PALETTE = False
@@ -83,6 +84,7 @@ class Terminal(Acting):
         self.live = self.edged = False
         self.pictures = Pictures(self)
         self._begin_work()
+        self._begin_pages()
         self.register_theme(theme_for(self.look))  # The stylesheet needs its names from the start.
         self.theme = "calharness"
 
@@ -178,11 +180,13 @@ class Terminal(Acting):
         with Horizontal(id="body"):
             with Vertical(id="side"):
                 yield Static(id="side-title")
-                yield OptionList(id="list")
+                yield Choices(id="list")
             with Vertical(id="main"):
                 yield Static(id="title")
-                yield Static(id="welcome")
-                yield Log()
+                with Vertical(id="talk"):
+                    yield Static(id="welcome")
+                    yield Log()
+                yield Vertical(id="pages")
                 with Vertical(id="under"):
                     yield Suggest(id="suggest")
                     yield Static(id="busy")
@@ -358,6 +362,8 @@ class Terminal(Acting):
         if self.side and self.size.width < BESIDE:
             self.side = None
             self.fit()
+        if self.pages and (other or self.pages[0].place != self.workspace_id):
+            self.back_to(0)
         self.workers.cancel_group(self, "follow")
         self.draw_list()
         if id:
@@ -432,6 +438,7 @@ class Terminal(Acting):
                 if self.chosen and "all" in dirty and self.chosen not in {m["id"] for m in path}:
                     self.chosen = None
                 self.mark()
+                self.reach()
                 await self._show_ask()
             except Exception as error:  # noqa: BLE001 - One message that cannot be drawn must not stop the others.
                 if not self.is_running or not self.main.query(Log):
@@ -493,7 +500,7 @@ class Terminal(Acting):
         if not self.is_mounted or not self.main.query("#status"):
             return
         chat, sep, o = self.chat.info, f"  {self.signs['sep']}  ", self.options
-        self.main.query_one("#title", Static).update(Content(one_line(chat["title"]) if chat else ""))
+        self.say_path()
         box = self.main.query_one(Box)
         box.placeholder = "Write to go on, it waits in the queue" if self.chat.running else "Write a message, or / for commands"
         said: dict[str, str] = {}
@@ -632,6 +639,8 @@ class Terminal(Acting):
                 (self.screen.focus_next if key == "tab" else self.screen.focus_previous)()
                 return True
             return False
+        if self.pages and self._page_key(key):
+            return True
         if self.chosen and self._message_key(key):
             return True
         if key == "ctrl+c":
@@ -703,7 +712,7 @@ class Terminal(Acting):
         done: dict[str, Callable[[], Any]] = {
             "palette": lambda: self.palette(), "commands": lambda: self.palette(">"), "find_chat": lambda: self.palette("@"), "quit": lambda: self.exit(0), "new": lambda: self.open_new(),
             "chats": self.toggle_side, "next_chat": lambda: self.beside(1), "previous_chat": lambda: self.beside(-1), "retry": lambda: self.run_command("regenerate"), "model": lambda: self.run_command("model"),
-            "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look, "message": self.choose, "files": self.change_files, "pictures": self.show_pictures,
+            "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look, "message": self.choose, "files": self.change_files, "pictures": self.show_pictures, "library": self.open_library, "made": self.open_made, "menu": self.open_menu,
             "paste_picture": self.paste_picture, "plan": self.fold_around, "changes": self.changed_files, "context": lambda: self.run_command("context"),
             "page_up": lambda: log.page(-1), "page_down": lambda: log.page(1), "top": lambda: (log.release_anchor(), log.scroll_home(animate=False)), "bottom": lambda: (log.scroll_end(animate=False), log.anchor()),
             "stop": self.stop,
@@ -855,6 +864,7 @@ class Terminal(Acting):
             if self.chat_id != was:  # The user went on to another chat meanwhile.
                 self.drafts.pop(was, None)
                 return
+            self.back_to(0)  # To the reply.
             box.past.append(text)
             if box.text.strip("\n") == text:
                 box.put("")
@@ -975,6 +985,7 @@ class Terminal(Acting):
             Command("keys", group, "Keys", self.show_keys, words="shortcuts keyboard bindings", slash=["keys"]),
             Command("chat-list", group, "Show or hide the list of chats", self.toggle_side, keys=o.key("chats"), words="sidebar", quiet=True, slash=["chats"]),
             Command("editor", group, "Write in your own editor", self.edit_outside, keys=o.key("editor"), words="vim nano code", quiet=True, slash=["editor"]),
+            *([Command("library", group, "Library", self.open_library, keys=o.key("library"), words="files folders texts knowledge base documents deleted", slash=["library"]), Command("made", group, "Generated images", self.open_made, keys=o.key("made"), words="pictures made plugins forge photos", slash=["generated", "made"])] if self.workspace_id else []),
             Command("browser", group, "Open in the browser", self.browse, keys=o.key("browser"), words="web page pictures", slash=["browser", "web"]),
             Command("help", group, "All commands", lambda: self.palette(">"), keys=o.key("commands"), quiet=True, slash=["help", "commands"]),
             Command("sign-out", group, "Sign out", self.sign_out, hint=one_line(self.me.get("name") or "", 40), words="log out", quiet=True, slash=["logout"]),
@@ -1081,8 +1092,8 @@ class Terminal(Acting):
         name = "".join(c if c.isalnum() or c in " -_" else "" for c in self.chat.info["title"]).strip()[:60] or "chat"
         self.push_screen(Line("Save this chat as Markdown", f"{name}.md"), lambda said: self.run_worker(save(said)) if said else None)
 
-    def delete(self) -> None:
-        id, title = self.chat_id, one_line(self.chat.info["title"], 80)
+    def delete(self, chat: dict[str, Any] | None = None) -> None:
+        id, title = (chat or self.chat.info)["id"], one_line((chat or self.chat.info)["title"], 80)
 
         async def go() -> None:
             if await self.ask("DELETE", f"/chats/{id}") is not None and self.chat_id == id:

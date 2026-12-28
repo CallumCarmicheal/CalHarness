@@ -17,6 +17,7 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 | `box.py`, `asking.py`, `windows.py` | The message box, the card of a call that waits, the small windows |
 | `acting.py` | Step 2: a chosen message, files, drafts, plan, goal, changed files, what the model sees |
 | `aside.py` | A question on the side |
+| `pages.py` | Pages in the place of the chat: generated images, the Library, and the path to them |
 | `files.py`, `named.py` | Files of this computer and the clipboard, and what `#` names. The rules of `upload.ts`, `tags.ts` and `named.ts` |
 | `app.py`, `style.tcss` | The app, its keys and commands, and where everything stands |
 | `ask.py` | One question without the screen |
@@ -24,9 +25,13 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 **There**: signing in and the first account, the list of chats with folders and pinned ones, replies as they come, thoughts and tool calls on one line, approval in all its forms with changed arguments and a reason, questions of the model, stop, queue, regenerate, continue, versions, fork, editing the last message, goal, compaction, temporary chats, models, workspaces with their lock, search in all messages, commands of plugins, export as Markdown.
 **Since step 2**: `Ctrl+X G`, or Esc twice, chooses a message. Then a letter acts on it (C copy, E edit, R regenerate, P pin, F fork, X delete, V raw data, ← → versions) and Enter shows all of it; the right button of the mouse does the same. `@` finds files of the folder the app was started in, `#` names pictures and things of the Library, `/attach` takes a path, `Alt+V` the picture in the clipboard. `/plan`, `/goal`, `/notes`, `/diff`, `/undo`, `/context` and `/aside` are there, and suggestions with `Alt+1` or Tab.
 **Pictures**: `Ctrl+X I`, `/pictures` or a click opens one as large as the terminal, with all others of the chat beside it: ← → next, + − 0 zoom, arrows move when zoomed, S saves, N names it in the message, O opens the browser. `/look` has how they are drawn, how high they are and the shape of a letter. "What the model sees" has the coloured bar of the page.
-**Not there yet**: sub-agents, tasks, settings and tools, folders (made or changed), moving, sharing, import, Library, making pictures with Forge, how far a picture in the making is. Plugin cards show their finished pictures and are otherwise one line, visual replies are one line each, and `Ctrl+X O` opens the chat in the browser.
+**Pages**: the first line is a path, "Chat name › Library › Notes", and each part goes there with a click; Esc goes one step back. `Ctrl+X K` or `/library` opens the Library, `Ctrl+X V` or `/generated` the generated images of the chat or the workspace, and both stand at the right end of that line. Tab goes between the page and the message box, so a thing of the Library can be named while writing. In the Library: folders, search, reading, changing in the app, older versions, new texts and files, renaming, moving and copying, also to other workspaces, the order, Knowledge Bases, deleting and restoring. Sharing a file and editing a picture are left to the browser.
+**Menus**: `Shift+F10`, `Ctrl+X X` or the right button of the mouse, on messages, pictures, chats of the list and everything on a page. Each row has the letter that does the same without the menu.
+**Not there yet**: sub-agents, tasks, settings and tools, folders of chats (made or changed), moving, sharing, import, making pictures with Forge, how far a picture in the making is. Plugin cards show their finished pictures and are otherwise one line, visual replies are one line each, and `Ctrl+X O` opens the chat in the browser.
 
 **Choices**
+- **Everything works by keyboard alone and also by mouse** (the user, 28 Dec 2026). What is new gets a key that is shown on the screen, a click, and a place in the menu. The hints below a page are both: a key and something to click.
+- **A page does not replace the chat**, which stays behind it as it was. Sending a message, opening another chat, or another workspace closes the pages. They ask the server again every 10 seconds while they are shown, every 2 while a picture is being made.
 - **The look** is that of the page as long as the user sets nothing else: theme, accent, dark or light, contrast and the key that sends. `/look` changes it at once and writes `tui.toml` (in `%APPDATA%\CalHarness` or `~/.config/calharness`; `CALHARNESS_TUI_HOME` names another folder). A file with a mistake in it is said and never written over.
 - **Keys** are handled in one place (`_take_key`), with pairs such as `Ctrl+X N`, because terminals keep many keys for themselves. Each has a second way.
 - **Any size of the window**: from 100 columns the list of chats is shown by itself, below 72 it covers the chat while it is open, below 16 lines the frames and the title go. The message box and the answers of a question always stay on the screen. Who reads further up stays at the same message when the width changes.
@@ -44,7 +49,7 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 
 **Worth knowing about Textual**: `App.query` looks only at the screen on top, so everything of the chat goes through `self.main`. `on_resize` of the app comes before the new size counts. A single edge such as `margin-top` in the stylesheet does not win over a `margin` that is there, so write all four. A box whose children all want "all the room there is" (`1fr`) does not get the height it asked for. A chat that follows its end and gets shorter than the screen is moved below its top (`Log.scroll_offset` puts it right). There is no `+` between selectors.
 
-**Tried** (28 Dec 2026): `tests/test_tui*.py` on Windows and in Ubuntu 24.04 (WSL), and the real app by keyboard in a Windows pseudo-terminal and in tmux: signing in, writing, five sizes of the window during a reply, stop, a question, leaving. In Ubuntu also starting the server from the app, up to the first account. Always with the fake model. Pictures by Sixel in Windows Terminal 1.25 itself, with samples drawn for it: in the chat, half scrolled out, below a window, large and zoomed.
+**Tried** (28 Dec 2026): `tests/test_tui*.py` on Windows and in Ubuntu 24.04 (WSL), and the real app by keyboard in a Windows pseudo-terminal and in tmux: signing in, writing, five sizes of the window during a reply, stop, a question, leaving. In Ubuntu also starting the server from the app, up to the first account. Always with the fake model. Pictures by Sixel in Windows Terminal 1.25 itself, with samples drawn for it: in the chat, half scrolled out, below a window, large and zoomed, and on the page of generated images.
 **Not tried**: kitty's way of pictures in a real kitty or Ghostty, Sixel in other terminals, the picture in the clipboard, two terminals writing the same draft at once, a real model, SSH, macOS, `calharness.sh` setting itself up, starting the server from the app on Windows.
 
 ### Testing in Linux from Windows
@@ -175,7 +180,7 @@ Why not something else:
 | Monitor | Differently: numbers, bars and small curves |
 | Admin center, users, invites | Same |
 | Own texts of plugins and servers, with the model beside them | Differently: the text in the editor, the talk as a chat |
-| Library: list, search, read, change, attach, Knowledge Bases | Same for text |
+| Library: list, search, read, change, attach, Knowledge Bases | Same (built). Sharing a file: browser |
 
 ### Pictures and visual replies
 | Feature | In the terminal |
@@ -195,7 +200,7 @@ Why not something else:
 - **Signing in**: the ordinary `POST /api/session` with email and password, asked for once. The session is kept in a file of the user's own profile, never the password, and shows under "browsers" like any other. No way around the password.
 - **Starting**: if no server answers, the terminal offers to start one.
 - **What the page does by itself today**: the path of a chat and its versions, which model answers, colours worked out from a theme, making pictures smaller, words for forms, choosing parts of an import. Small ones are written again in Python with the same cases as the tests of the page. Larger ones are better moved to the server.
-- **Visual replies**: a reader for openui-lang in Python. The setting that asks the model for them belongs to the chat, so it stays as it is and the terminal shows what comes.
+- **Visual replies**: a reader for openui-lang in Python, see TUI-OPENUI.md. The setting that asks the model for them belongs to the chat, so it stays as it is and the terminal shows what comes.
 - **Plugins**: a way to say how a block looks as text. Until then: its title, text and buttons.
 - **Being there**: the terminal reports to `/api/session/here`, or workspaces lock while it is in use.
 - Changes to `server/` stay few and go through the `accounts` branch, as another chat works there.
@@ -204,9 +209,9 @@ Why not something else:
 Each can be used by itself.
 1. **Talk** (built on 28 Dec 2026): sign in, chats, replies as they come, tools and approval, stop, queue, `/commands`, palette, `ask`.
 2. **Work** (built on 28 Dec 2026): edit, versions, fork, diffs and undo, attachments, `#` and `@`, plan, goal, context, compaction.
-   Pictures and the coloured bar of the context came right after it.
+   Pictures, the coloured bar of the context, and the pages for the Library and generated images came right after it.
 3. **Around it**: folders, workspaces, search, settings, models, tools, sub-agents, tasks, alerts, sharing, import and export.
-4. **To see**: visual replies as text, Library, Forge, monitor, admin center.
+4. **To see**: visual replies (TUI-OPENUI.md), Forge, monitor, admin center.
 
 ## Tests
 - Textual's own way to press keys without a terminal, against the server and the fake model that are there.

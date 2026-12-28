@@ -9,6 +9,8 @@ from textual import events
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
+from textual.geometry import Offset
+from textual.message import Message as Event
 from textual.screen import ModalScreen
 from textual.widget import Widget
 from textual.widgets import Button, Checkbox, Input, Label, OptionList, Static, TextArea
@@ -31,7 +33,7 @@ class Window(ModalScreen[Any]):
         self.dismiss(None)
 
     def on_click(self, event: events.Click) -> None:
-        if event.widget is self:
+        if self.get_widget_at(*event.screen_offset)[0] is self:
             self.action_leave()
 
 
@@ -173,6 +175,71 @@ class Bar(Static):
                 rows, row = [*rows, row], Content("")
             row = row + Content("   ") + one if row.cell_length else one
         self.update(Content("\n").join([*rows, row]))
+
+
+class Choices(OptionList):
+    """A list whose rows also have a menu, with the right button."""
+
+    class Menu(Event):
+        def __init__(self, rows: "Choices", at: Offset):
+            super().__init__()
+            self.rows, self.at = rows, at
+
+        @property
+        def control(self) -> "Choices":
+            return self.rows
+
+    async def on_click(self, event: events.Click) -> None:
+        if event.button != 3:
+            return
+        event.stop()
+        event.prevent_default()  # The list would open the row.
+        at = event.style.meta.get("option")
+        if at is not None and not self.get_option_at_index(at).disabled:
+            self.highlighted = at
+        self.post_message(self.Menu(self, event.screen_offset))
+
+
+class Menu(Window):
+    """A small menu where the mouse is, or beside what is chosen. Every row has the letter that does the same without it."""
+
+    def __init__(self, commands: list[Command], at: Offset | None = None, title: str = ""):
+        super().__init__()
+        self.commands, self.at, self.heading = [c for c in commands if not c.quiet], at, title
+        self.styles.align = ("left", "top")
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="menu"):
+            if self.heading:
+                yield Label(Content(one_line(self.heading, 60)), id="menu-title")
+            yield OptionList(id="menu-rows")
+
+    def on_mount(self) -> None:
+        room = min(64, max(6, self.app.size.width - 5))
+        names = [("✓ " if c.on else "") + c.title for c in self.commands]
+        width = min(room, max([Content(n).cell_length + len(c.keys) + 3 for n, c in zip(names, self.commands)] + [16, min(60, Content(self.heading).cell_length)]))
+        rows, box, group = self.query_one(OptionList), self.query_one("#menu"), self.commands[0].group if self.commands else ""
+        for n, (name, c) in enumerate(zip(names, self.commands)):
+            if c.group != group:
+                rows.add_option(None)
+                group = c.group
+            rows.add_option(Option(Content.assemble((Content(name).truncate(width - len(c.keys) - 2, ellipsis=True, pad=True).plain, "$muted" if c.off else "$ink"), ("  " + c.keys, "$muted")), id=str(n)))
+        rows.highlighted = 0
+        rows.focus()
+        tall = min(self.app.size.height - 2, len(self.commands) + len({c.group for c in self.commands}) + 1 + bool(self.heading))
+        box.styles.width, box.styles.height = width + 4, tall
+        at = self.at or Offset((self.app.size.width - width) // 2, (self.app.size.height - tall) // 3)
+        box.styles.offset = max(0, min(at.x, self.app.size.width - width - 4)), max(0, min(at.y, self.app.size.height - tall))
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        event.stop()
+        self.dismiss(self.commands[int(event.option_id or 0)])
+
+    def on_key(self, event: events.Key) -> None:
+        key = {"left": "←", "right": "→", "delete": "x"}.get(event.key, event.key)
+        if c := next((c for c in self.commands if c.keys and c.keys.lower() == key), None):
+            event.stop()
+            self.dismiss(c)
 
 
 class Line(Window):
