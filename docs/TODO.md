@@ -303,6 +303,11 @@ For the computer and the phone alike. Now the Library shows pictures as rows or 
 - [ ] A page of its own for pictures: a grid that fills the window, with a size of the tiles to choose, that loads more while scrolling. By day, folder or chat, with the search and the filters of the Library.
 - [ ] One picture large, with the strip of the others below it: arrow keys, wheel and a click to zoom on the computer; swiping, pinching, a double tap and dragging down to close on a phone.
 - [ ] How it was made (prompt, seed, preset, size) beside it, on a phone from below. The buttons of the picture in reach of the thumb: edit, attach, name it, show in its chat, save, delete.
+- [ ] **The same gallery for generated pictures**, of a chat and of a workspace ("Made here"), not only for the Library (the user, later on 28 Dec 2026).
+- [ ] **The viewer on a small screen** (the same request, "especially on a limited screen like mobile"). The picture gets the room:
+  - Swiping left and right goes to the picture before and after.
+  - "Follow up" is huge there. Make it a small button in line with the others, and open its text box only when it is pressed.
+  - The information (prompt, what is kept out, settings, versions and the rest) can be folded, each part on its own. On a phone it is folded at first, and it stays as the user left it.
 - [ ] Several can be chosen, with Ctrl and Shift or press and hold (8zn), for what 8zu brings.
 - [ ] Look at DESIGN.md first, and at pictures of it wide and on a phone, light and dark.
 
@@ -491,7 +496,9 @@ The Library has it since 28 Dec 2026: "Clean up unused files", "Clean up removed
 
 ### 8zp. Pictures as JPG instead of PNG, on the server (asked for on 28 Dec 2026)
 "So that our images are not massive": a picture from Forge is 2 to 3.5 MB as PNG.
-- [ ] A new picture stays as it was made for about a day, so that the user sees it uncompressed. After that it is compressed in the background, while nobody looks at it: not while a page shows it, a reply runs or it is being edited. How long it waits is a setting, and so is never.
+- [ ] **Off unless it is switched on in the settings** (the user, later on 28 Dec 2026: "have it disabled in settings and allow me to click it per image"). While it is off, nothing is compressed by itself.
+- [ ] **"Compress" at each picture**, in its menu and in the viewer, also while the setting is off. It is done at once, without the wait of a day, and says how much smaller the picture became. One that is compressed says so.
+- [ ] When it is switched on: a new picture stays as it was made for about a day, so that the user sees it uncompressed. After that it is compressed in the background, while nobody looks at it: not while a page shows it, a reply runs or it is being edited. How long it waits is a setting.
 - [ ] A good trade between quality and size. Compare a few qualities on real pictures side by side, and set the default from that.
 - [ ] **The PNG info stays**: what Forge and others write in the file (prompt, seed, model) goes into the JPG, as Forge does it itself (EXIF `UserComment`), so that `picture_info.py` and other programs can read it from a downloaded file. Test: read it before and after, and it is the same. Text hidden in the pixels (`stealth_pnginfo`) does not survive JPG, so it has to be read first and written into the EXIF too.
 - [ ] Not where it would do harm: a picture with transparency, small ones and drawings that are smaller as PNG, and what is sent on to an edit or a hires pass if that shows in the result.
