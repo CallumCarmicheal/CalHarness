@@ -33,6 +33,8 @@ from .client import Failed
 OURS = re.compile(r"/api/media/[0-9a-f]{32}\.[a-z]+")  # Nothing else is ever loaded, whatever a message says.
 DOTS = 60_000_000  # Of a file that is opened. Small files can hold huge pictures.
 KINDS = ("PNG", "JPEG", "WEBP", "GIF", "BMP", "AVIF")
+LIVE = "live:"  # The address of a preview, which came with the progress and is never asked for.
+LIVE_MOST = 8_000_000  # Letters.
 KEEP_BYTES, KEEP_DRAWN = 96 * 1024 * 1024, 96
 _CONTROL = [(ControlType.CURSOR_FORWARD, 0)]
 _HOLD, _BACK = "\x1b7", "\x1b8"
@@ -176,6 +178,7 @@ class Pictures:
         self.sent: dict[tuple[Any, ...], int] = {}
         self.next = random.randrange(1 << 16, 1 << 23)  # Others can have pictures in this terminal too.
         self.few, self.loading = asyncio.Semaphore(3), {}  # type: ignore[var-annotated]
+        self.lives: dict[str, tuple[int, str]] = {}  # The preview of each run: what it was made of, and its address here.
         self.time = 0  # Goes up when all is forgotten, so that nothing late comes back.
 
     @property
@@ -205,7 +208,46 @@ class Pictures:
             self.loading[url] = asyncio.ensure_future(self._load(url))
         return await asyncio.shield(self.loading[url])
 
+    async def live(self, run: str, data: str) -> None:
+        """How a picture looks so far. The last one stays until the next is drawn, older ones are dropped."""
+        head, _, body = data.partition(";base64,")
+        was, time = self.lives.get(run, (0, "")), self.time
+        if not head.startswith("data:image/") or not body or len(body) > LIVE_MOST or was[0] == (known := hash(data)):
+            return
+
+        def read() -> tuple[bytes, tuple[int, int]]:
+            got = base64.b64decode(body)
+            return got, opened(got).size
+
+        try:
+            got, size = await asyncio.to_thread(read)
+        except (Failed, ValueError):
+            return
+        if time != self.time:
+            return
+        self.next_live += 1
+        url = f"{LIVE}{run}:{self.next_live}"
+        self.files[url], self.sizes[url], self.lives[run] = got, size, (known, url)
+        self._forget_live(run, (was[1], url))
+
+    next_live = 0
+
+    def _forget_live(self, run: str, keep: tuple[str, ...] = ()) -> None:
+        for url in [u for u in self.sizes if u.startswith(f"{LIVE}{run}:") and u not in keep]:
+            for kept in (self.files, self.sizes, self.failed):
+                kept.pop(url, None)
+            for key in [k for k in self.drawn if k[0] == url]:
+                del self.drawn[key]
+                self._drop(key)
+
+    def end_live(self, run: str) -> None:
+        """It is over."""
+        self.lives.pop(run, None)
+        self._forget_live(run)
+
     async def _load(self, url: str) -> bytes:
+        if url.startswith(LIVE):
+            raise Failed("This preview is over.", 404)
         time = self.time
         try:
             async with self.few:
@@ -275,7 +317,7 @@ class Pictures:
         self.time += 1
         for key in list(self.sent):
             self._drop(key)
-        for kept in (self.sizes, self.failed, self.files, self.drawn):
+        for kept in (self.sizes, self.failed, self.files, self.drawn, self.lives):
             kept.clear()
         self.large = None
 
@@ -292,6 +334,16 @@ class Shown:
     extra: str = ""  # The run of a plugin that made it.
     chat: str = ""  # Only if it is another one than the open one. Then it cannot be named in a message.
     note: str = ""  # What stands there in place of a picture.
+
+    @property
+    def live(self) -> bool:
+        """Whether it is only a preview."""
+        return self.url.startswith(LIVE)
+
+    @property
+    def place(self) -> tuple[str, str, str]:
+        """By what it is known again. A preview changes all the time and stays where it is."""
+        return LIVE if self.live else self.url, self.tag, self.extra
 
     @property
     def caption(self) -> str:
@@ -339,12 +391,12 @@ class Picture(Widget):
             super().__init__()
             self.shown = shown
 
-    class Menu(Opened):
-        """The right button."""
+    class Menu(Event):
+        """The right button. Not a kind of `Opened`, or the large picture would open above the menu."""
 
         def __init__(self, shown: Shown, at: Offset):
-            super().__init__(shown)
-            self.at = at
+            super().__init__()
+            self.shown, self.at = shown, at
 
     def __init__(self, shown: Shown, whole: bool = False):
         super().__init__(classes="picture")
@@ -365,13 +417,13 @@ class Picture(Widget):
         size = store.sizes.get(self.shown.url)
         if self.shown.url in store.failed or self.shown.note:
             return min(width, 30), 2
-        cols, rows = shape(size, store.cell, width, most, wider=store.wider) if size else (min(width, most * store.cell[1] // store.cell[0]), most)
+        cols, rows = shape(size, store.cell, width, most, 16.0 if self.shown.live else 1.0, store.wider) if size else (min(width, most * store.cell[1] // store.cell[0]), most)
         return cols, rows + 1
 
     def look(self) -> Look:
         if self.whole:
             return Look(max(1, self.size.width), max(1, self.size.height), self.view.grow, self.view.zoom, self.view.x, self.view.y)
-        return Look(max(1, self.size.width), max(1, self.size.height - 1))
+        return Look(max(1, self.size.width), max(1, self.size.height - 1), 16.0 if self.shown.live else 1.0)  # Previews are small.
 
     def render_lines(self, crop: Region) -> list[Strip]:
         width, height = self.size
@@ -383,7 +435,7 @@ class Picture(Widget):
             self.waits = True
             self.fetch()
         ground = Style(bgcolor=self.app.look["bg"])  # type: ignore[attr-defined]
-        shown, whole = found or (self.last if self.last and len(self.last.plain) == look.rows and self.last.plain[0].cell_length == width else None), self.app.screen is self.screen
+        shown, whole = found or (self.last if self.last and len(self.last.plain) == look.rows and self.last.plain[0].cell_length == width else None), self.is_attached and self.app.screen is self.screen
         if shown:
             lines = list(shown.fine if whole and found else shown.plain)
             if whole and found and shown.fine is not shown.plain:
@@ -404,6 +456,12 @@ class Picture(Widget):
         said = Content(text).truncate(width, ellipsis=True)
         left = (width - said.cell_length) // 2 if middle else 0
         return Strip([Segment(" " * left + said.plain + " " * (width - left - said.cell_length), Style(color=look["bg"], bgcolor=look["accent"]) if chosen else Style(color=look["accent" if self.mouse_hover else "muted"], bgcolor=look["bg"]))], width)
+
+    def turn_to(self, shown: Shown) -> None:
+        """The same place with a newer picture. The one before stays until that is drawn."""
+        was, self.shown = self.shown, shown
+        if was.url != shown.url:
+            self.refresh()
 
     def choose(self, on: bool) -> None:
         if on != self.chosen:
@@ -493,10 +551,10 @@ class Gallery(Widget):
     async def show(self, shown: list[Shown]) -> None:
         if shown == self.shown:
             return
-        old, self.shown = {(p.shown.url, p.shown.tag, p.shown.extra): p for p in self.query(Picture)}, shown
+        old, self.shown = {p.shown.place: p for p in self.query(Picture)}, shown
         for n, one in enumerate(shown):
-            if there := old.pop((one.url, one.tag, one.extra), None):
-                there.shown = one
+            if there := old.pop(one.place, None):
+                there.turn_to(one)
             else:
                 await self.mount(Picture(one), before=n if n < len(self.children) else None)
         for gone in old.values():

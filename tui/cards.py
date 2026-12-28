@@ -12,9 +12,7 @@ from urllib.parse import quote, unquote
 from textual import work
 from textual.app import ComposeResult
 from textual.containers import VerticalScroll
-from textual.content import Content
 from textual.widget import Widget
-from textual.widgets import Static
 
 from .box import Box
 from .chat import Message, clean, one_line
@@ -22,6 +20,7 @@ from .client import Failed
 from .commands import Command
 from .fences import wanted
 from .forms import Form
+from .making import Making, running
 from .pages import Hint, Paging
 from .pictures import Gallery, Picture, of_extra
 from .windows import Line, Palette
@@ -155,12 +154,11 @@ class Card(OfPlugin):
     def __init__(self, place: str, message: str, one: dict[str, Any]):
         super().__init__(one["panel"]["title"] if one["panel"] else "Card", place)
         self.message, self.one = message, one
-        self.busy: dict[str, dict[str, Any]] = {}
         self.said: Any = None
 
     def compose(self) -> ComposeResult:
         with VerticalScroll(classes="page-body"):
-            yield Static(classes="card-now")
+            yield Making(self.message, [])
             yield Gallery([])
         yield Hint()
 
@@ -189,8 +187,6 @@ class Card(OfPlugin):
         if now != self.said:
             self.said = now
             self.load(quiet=True)
-        elif any(s == "running" for _, s, _ in now):
-            self.progress()
 
     @work(exclusive=True, group="load")
     async def load(self, quiet: bool = False) -> None:
@@ -207,14 +203,6 @@ class Card(OfPlugin):
         else:
             app.tell("This card is not there any more.")
             app.leave(self)
-
-    @work(exclusive=True, group="progress")
-    async def progress(self) -> None:
-        try:
-            self.busy = await self.app.client.call("GET", f"/messages/{self.message}/progress")  # type: ignore[attr-defined]
-        except Failed:
-            return
-        self.say_busy()
 
     async def take(self, one: dict[str, Any]) -> None:
         self.one = one
@@ -235,19 +223,7 @@ class Card(OfPlugin):
     async def drawn(self) -> None:
         self.all = [s for e in reversed(self.extras) if e["status"] != "running" for s in of_extra(e, self.message, failed=True)]
         await self.query_one(Gallery).show(self.all)
-        self.say_busy()
-
-    def say_busy(self) -> None:
-        if not (found := self.query(".card-now")):
-            return
-        lines = []
-        for e in self.extras:
-            if e["status"] == "running":
-                how = self.busy.get(e["id"]) or {}
-                share = how.get("share")
-                lines.append(Content.assemble((f"{self.app.signs['run']} ", "$accent"), one_line(e.get("label") or e["title"], 60), (f"  {share:.0%}" if isinstance(share, (int, float)) else "", "$accent"), (f"  {one_line(how.get('note') or 'Being made', 80)}", "$muted")))  # type: ignore[attr-defined]
-        found.first(Static).display = bool(lines)
-        found.first(Static).update(Content("\n").join(lines))
+        self.query_one(Making).show(running(self.extras))
 
     def tiles(self) -> list[Widget]:
         return list(self.query(Picture))
@@ -280,8 +256,7 @@ class Card(OfPlugin):
         else:
             out += [c for c in super().commands() if not c.id.startswith("press ") and c.id != "find"]
         out += self.buttons(row.item[1]["id"] if row and row.item[0] == "action" else "")
-        running = [e for e in self.extras if e["status"] == "running"]
-        out += [Command(f"stop {e['id']}", "Card", f"Stop {one_line(e.get('label') or e['title'], 60)}", lambda e=e: app.do("POST", f"/messages/{self.message}/extras/{e['id']}/stop")) for e in running]
+        out += [Command(f"stop {e['id']}", "Card", f"Stop {one_line(e.get('label') or e['title'], 60)}", lambda e=e: app.action_stop_making(self.message, e["id"])) for e in running(self.extras)]
         out += app.step_commands("chat", self.one["plugin"])
         return [*out, Command("browser", "Card", "Open the chat in the browser", app.browse, keys="O")]
 

@@ -21,6 +21,7 @@ from textual.widgets.markdown import MarkdownFence
 from .chat import Message, brief, clean, duration, one_line, tokens
 from . import openui
 from .fences import with_cards
+from .making import Making, running, titled
 from .pictures import Gallery, Shown, of_extras, of_part
 
 UNICODE = {"run": "●", "done": "✓", "bad": "✗", "ask": "?", "wait": "○", "think": "✻", "file": "▤", "picture": "▣", "folder": "▸", "open": "▾", "shut": "▸", "made": "✦", "block": "▦", "note": "↳", "next": "↪", "me": "›", "sep": "·", "busy": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"}
@@ -337,7 +338,17 @@ class MessageView(Vertical):
                 if isinstance(widget, (Prose, Said)):
                     await widget.settle()
         await self._show_pictures()
+        await self._show_making()
         self.draw_foot()
+
+    async def _show_making(self) -> None:
+        now, there = titled(running(self.message.get("extras")), self.app.cards_of(self.message)), self.query(Making)  # type: ignore[attr-defined]
+        if there and now:
+            there.first(Making).show(now)
+        elif there:
+            await there.remove()
+        elif now:
+            await self.mount(Making(self.message["id"], now), before=self.foot)
 
     async def _show_pictures(self) -> None:
         """Pictures that follow one another stand side by side, below the first of them."""
@@ -362,7 +373,7 @@ class MessageView(Vertical):
                 await self.seen[at].show(shown)
             else:
                 self.seen[at] = Gallery(shown)
-                await self.mount(self.seen[at], **({"before": self.foot} if at < 0 else {"after": self.pieces[at][1]}))  # type: ignore[arg-type]
+                await self.mount(self.seen[at], **({"before": next(iter(self.query(Making)), self.foot)} if at < 0 else {"after": self.pieces[at][1]}))  # type: ignore[arg-type]
 
     def draw_foot(self) -> None:
         signs, m, out = self.app.signs, self.message, []  # type: ignore[attr-defined]
@@ -371,9 +382,11 @@ class MessageView(Vertical):
                 panel = card["panel"] or {"title": "This card", "about": card.get("error", "")}
                 out.append(Content.assemble((f"{signs['block']} {one_line(panel['title'], 80)}", "$accent underline"), (f"  {one_line(panel.get('problem') or panel.get('about') or '', 160)}", "$muted")).stylize(Style.from_meta({"@click": f"app.open_card('{m['id']}', {n})"})))
         for extra in m.get("extras") or []:
+            if extra["status"] == "running":
+                continue  # See making.py.
             if self.app.pictures.on and extra["images"] and extra["status"] != "running" and not extra.get("note"):  # type: ignore[attr-defined]
                 continue  # They are there themselves, with their names.
-            state = {"running": "being made", "error": "did not work"}.get(extra["status"], f"{len(extra['images'])} pictures" if len(extra["images"]) != 1 else "1 picture")
+            state = "did not work" if extra["status"] == "error" else (f"{len(extra['images'])} pictures" if len(extra["images"]) != 1 else "1 picture")
             note = one_line(extra.get("note") or "", 120)
             out.append(Content.assemble((f"{signs['made']} ", "$accent"), one_line(extra["title"], 80), (f"  {state}" + (f"  #{extra['tag']}" if extra.get("tag") else "") + (f"  {note}" if note else ""), "$muted")))
         if m.get("error"):

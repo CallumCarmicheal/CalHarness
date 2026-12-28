@@ -350,7 +350,9 @@ class Form(Page):
         main = next(((k.upper(), one_line(a["label"], 30).lower(), f"press {a['id']}") for k, a in self.letters().items() if a.get("main") and not a.get("off")), None)
         size = self.size if self.size.width else self.app.main.query_one("#main").size  # type: ignore[attr-defined]  # Before it has one of its own.
         most = max(30, size.width - 4) * (3 if size.height >= 20 else 1) - 10
-        self.query_one(Hint).show([*words, *([main] if main else []), *([("/", "find", "search")] if len(self.rows()) > 12 else [])], one_line(first, most))
+        if not (hint := next(iter(self.query(Hint)), None)):
+            return  # The page is just being closed.
+        hint.show([*words, *([main] if main else []), *([("/", "find", "search")] if len(self.rows()) > 12 else [])], one_line(first, most))
 
     # --- moving ---
 

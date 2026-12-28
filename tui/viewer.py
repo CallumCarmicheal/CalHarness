@@ -33,12 +33,20 @@ class Viewer(Window):
         self.set_interval(0.5, self.say)  # Its size is known once it is there.
 
     def say(self) -> None:
+        self.follow()
         one, view, sep = self.all[self.at], self.picture.view, f" {self.app.signs['sep']} "  # type: ignore[attr-defined]
         size = self.app.pictures.sizes.get(one.url)  # type: ignore[attr-defined]
         facts = [f"{self.at + 1} of {len(self.all)}" if len(self.all) > 1 else "", f"#{one.tag}" if one.tag else "", f"{size[0]} × {size[1]}" if size else "", f"{view.zoom:g}×" if view.zoom > 1 else "", one.about]
         self.query_one("#viewer-title", Label).update(Content.assemble((one.name, "bold"), (f"  {sep.join(f for f in facts if f)}", "$muted")))
         move = "Arrows move" if view.zoom > 1 else "← → others" if len(self.all) > 1 else ""
-        self.query_one("#viewer-hint", Label).update(Content("   ".join(t for t in ("Esc close", move, "+ − 0 zoom", "S save", "N name it in your message" if one.tag and not one.chat else "", "O browser") if t)))
+        self.query_one("#viewer-hint", Label).update(Content("   ".join(t for t in ("Esc close", move, "+ − 0 zoom", "" if one.live else "S save", "N name it in your message" if one.tag and not one.chat else "", "O browser") if t)))
+
+    def follow(self) -> None:
+        """A preview goes on here, and in the end the picture itself takes its place."""
+        one = self.all[self.at]
+        if one.live and (new := self.app.newer(one)) and new != [one]:  # type: ignore[attr-defined]
+            self.all[self.at:self.at + 1] = new
+            self.picture.turn_to(new[0])
 
     def go(self, way: int) -> None:
         self.at = (self.at + way) % len(self.all)

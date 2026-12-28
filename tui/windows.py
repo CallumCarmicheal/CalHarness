@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from textual import events
+from textual import events, on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
@@ -308,7 +308,7 @@ class SignIn(Window):
     def compose(self) -> ComposeResult:
         with Vertical(classes="window"):
             yield Label("Your first account" if self.new else "Sign in to CalHarness", classes="window-title")
-            yield Label(Content(self.client.address), classes="hint")
+            yield Label(Content.assemble((self.client.address, "$muted"), "   ", ("Change", "$accent underline")), id="server")
             if self.client.open_to_others:
                 yield Label("This address has no HTTPS: others in the network could read the password.", classes="problem")
             if self.new:
@@ -317,7 +317,16 @@ class SignIn(Window):
             yield Input(placeholder="Email" if self.new else "Email or name", id="login")
             yield Input(placeholder="Password", password=True, id="password")
             yield Label("", classes="problem", id="problem")
-            yield Label("Enter to go on, Esc to leave", classes="hint")
+            yield Label("Enter to go on, F2 another server, Esc to leave", classes="hint")
+
+    def on_key(self, event: events.Key) -> None:
+        if event.key == "f2":
+            event.stop()
+            self.dismiss("server")
+
+    @on(events.Click, "#server")
+    def _server(self) -> None:
+        self.dismiss("server")
 
     def on_mount(self) -> None:
         self.query_one("#problem").display = False

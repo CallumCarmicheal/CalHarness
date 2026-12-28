@@ -46,7 +46,11 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 
 **Visual replies** are drawn: text, tables, charts, tabs, forms with their buttons, pictures. `Ctrl+X Tab` goes into the last one, Tab into that of a chosen message, and a click does the same. Every part, and how it was built: TUI-OPENUI.md.
 
-**Not there yet**: own texts of plugins and servers, the monitor, the admin center, and in the chat itself how far a picture in the making is. What stays with the browser: `Ctrl+X O` opens the chat there.
+**Pictures in the making** stand below their reply: how far each is, how long it still takes, and its preview, which goes on in the large view and becomes the picture there. "Stop" is a click, or `Ctrl+X G` and S; T makes one that did not work once more. The terminal asks once a second, and only while the line can be seen. Previews stay in memory, the last two of each.
+
+**Another server**: F2 or a click on "Change" while signing in, and also when nobody answers. The address is kept once somebody signed in there, in `server.json` beside the options. `--server`, or a `CALHARNESS_URL` that was changed since, counts more. Nothing of one server is shown on another.
+
+**Not there yet**: own texts of plugins and servers, the monitor, the admin center, live HTML. What stays with the browser: `Ctrl+X O` opens the chat there.
 
 **Choices**
 - **Everything works by keyboard alone and also by mouse** (the user, 28 Dec 2026). What is new gets a key that is shown on the screen, a click, and a place in the menu. The hints below a page are both: a key and something to click.

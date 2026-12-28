@@ -570,7 +570,17 @@ Four suggestions of what to do next, made from the user's recent chats while not
 Worked on in `.claude/worktrees/tui`, branch `tui`. What is there, the choices and every feature of the page with its place in the terminal: TUI.md. Steps 1 to 3, "Talk", "Work" and "Around it", are built, and pictures, the Library, generated images, cards of plugins and visual replies. Everything there works by keyboard alone and also by mouse.
 - [ ] Left of step 3: own texts of plugins and servers.
 - [ ] Compressing a picture from the terminal (`POST /api/media/{name}/compress`): in the menu of a picture and of the Library, and its size there. Saving one gives it the right ending already.
-- [ ] Step 4, "To see": how far a picture in the making is (in the chat, with its preview), monitor, admin center.
+- [ ] Step 4, "To see": monitor, admin center.
+- [ ] A waiting message that goes with a picture still being made shows how far that is, as on the page (`MadePreview`). In the chat, on its card and in "Generated images" it does already.
+- [ ] **Live HTML and SVG (`html-live`) in the terminal, beside the visual replies** (asked for on 28 Dec 2026). To be looked into first, by trying each with the same few blocks:
+  1. `ultralight-py` (the user's idea): draws the page into a buffer of dots, which is shown as our pictures are. Keys and the mouse are passed on to it.
+  2. `chawan` (the user's wish to test): a browser for the terminal.
+  3. The browser that is on the computer already (Edge, Chrome), without a window, over its own protocol: it sends pictures of the page and takes keys and clicks. Nothing to install and it draws what the page draws, but it takes more memory while it runs.
+  - For each: Windows and Linux, Python 3.11 and later, its licence, its size, memory and time to start, how many pictures a second reach the terminal by Sixel, kitty's way and blocks, scripts, sound, writing in fields.
+  - **It can be turned off in the options, and is on from the start**, as it costs something.
+  - **When no HTML runs, the engine is closed** and its memory is given back, not only paused. It starts with the first block that is looked at, and ends when none is on the screen any more.
+  - As safe as on the page: the block gets no network, no files, no cookies and nothing of the session, and runs in a process of its own.
+  - By keyboard: going in as into a visual reply (`Ctrl+X Tab`), and a key that always comes back out. Without an engine, or where pictures cannot be shown, it stays the code with a way to the browser.
 - [ ] Drafts of the page in every workspace, not only in those with a password (`guard` in `Composer.tsx`), so that they are the same in both.
 - [ ] Visual replies: `ImagePrompt` and `ImageEdit` of Forge inside a block, which are only named so far (TUI-OPENUI.md, "Not there").
 - [ ] A test that compares the commands of the page with those of the terminal, so that a new one is not forgotten here.

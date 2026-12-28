@@ -32,7 +32,11 @@ VerticalScroll.page-body { padding: 0 1; }
 /* Cards of plugins */
 .card-row { height: auto; padding: 0 1; margin: 0; }
 .card-row.chosen { background: $hover; }
-.card-now { height: auto; padding: 0 1; margin: 1 0; }
+.making { height: auto; width: 100%; margin: 1 0 0 0; }
+.making > Static { height: auto; width: 100%; }
+.making > .gallery { height: auto; width: 100%; margin: 1 0 0 0; }
+.page-body .making { padding: 0 1; }
+.page-body .making > .gallery { margin: 1 0 0 0; }
 .card-row.leads { margin: 1 0 0 0; }
 Card .page-body .gallery { margin: 1 0; }
 
@@ -188,3 +192,5 @@ UndoFiles.-low Button { margin: 0 1 0 0; min-width: 4; }
 .-low .window-title { text-wrap: nowrap; text-overflow: ellipsis; }
 
 Toast { background: $raised; color: $ink; }
+#server { width: auto; margin: 0 0 1 0; }
+.-low #server { margin: 0; }

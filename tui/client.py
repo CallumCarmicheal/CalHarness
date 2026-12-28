@@ -38,14 +38,38 @@ def _env() -> dict[str, str]:
     return {k.strip(): v.strip().strip("\"'") for k, _, v in pairs}
 
 
-def usual_address() -> str:
+def given_address() -> str:
     """CALHARNESS_URL, or the CalHarness of this folder."""
     return os.environ.get("CALHARNESS_URL") or f"http://127.0.0.1:{os.environ.get('CALHARNESS_PORT') or _env().get('CALHARNESS_PORT') or 8765}"
+
+
+def _chosen() -> Path:
+    return folder() / "server.json"
+
+
+def usual_address() -> str:
+    """The one that was chosen in the app. One that is given anew, such as another CALHARNESS_URL, counts more."""
+    given = given_address()
+    try:
+        kept = json.loads(_chosen().read_text("utf-8"))
+        return tidy_address(kept["address"]) if kept["in_place_of"] == given else given
+    except (OSError, ValueError, KeyError, TypeError, Failed):
+        return given
+
+
+def remember_address(address: str) -> None:
+    """For the next start."""
+    file, given = _chosen(), given_address()
+    if address == tidy_address(given):
+        return file.unlink(missing_ok=True)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"address": address, "in_place_of": given}), "utf-8")
 
 
 def tidy_address(given: str) -> str:
     """Only what names the server: http://host:port."""
     parts = urlsplit(given if "://" in given else f"http://{given}")
+    parts.port  # Not a number: ValueError.
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
         raise Failed(f"{given!r} is no address of CalHarness. It looks like http://127.0.0.1:8765")
     return f"{parts.scheme}://{parts.netloc}".lower()
@@ -91,7 +115,7 @@ class Client:
         parts = urlsplit(self.address)
         self.local = parts.hostname in LOCAL
         self.open_to_others = parts.scheme == "http" and not self.local
-        certificate = certificate or os.environ.get("CALHARNESS_CERTIFICATE", "")
+        self.certificate = certificate = certificate or os.environ.get("CALHARNESS_CERTIFICATE", "")
         try:
             verify: Any = ssl.create_default_context(cafile=certificate) if certificate else True
         except (OSError, ssl.SSLError) as error:

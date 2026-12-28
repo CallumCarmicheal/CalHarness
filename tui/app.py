@@ -29,7 +29,7 @@ from .around import Around
 from .asking import AskCard
 from .box import Box, Offers
 from .chat import Chat, clean, duration, one_line, plan_of, text_of, tokens, versions_of
-from .client import ROOT, Client, Failed
+from .client import ROOT, Client, Failed, remember_address, tidy_address
 from .commands import Command
 from .named import hide
 from .options import KEYS, Options, folder
@@ -226,7 +226,11 @@ class Terminal(Around):
                 if not me["user"]:
                     self.trouble = ""
                     self.say()
-                    if not await self.push_screen_wait(SignIn(self.client, bool(me["setup"]))):
+                    offered = False
+                    what = await self.push_screen_wait(SignIn(self.client, bool(me["setup"])))
+                    if what == "server":
+                        await self.other_server()
+                    elif not what:
                         return self.exit(0)
                     continue
                 self.me = me["user"]
@@ -240,15 +244,25 @@ class Terminal(Around):
                     continue
                 self.trouble = str(error)
                 self.say()
-                if error.code == 0 and self.client.local and not offered:
+                if not offered:
                     offered = True
-                    picked = await self.push_screen_wait(Choose("CalHarness is not running", str(error), [("wait", "Wait for it"), ("start", "Start it now"), ("leave", "Leave")]))
+                    here = error.code == 0 and self.client.local
+                    picked = await self.push_screen_wait(Choose("CalHarness is not running" if here else "No connection", str(error), [("wait", "Wait for it"), *([("start", "Start it now")] if here else []), ("server", "Change the server address"), ("leave", "Leave")]))
+                    if picked == "server":
+                        offered = not await self.other_server()
+                        continue
                     if picked == "leave":
                         return self.exit(0)
                     if picked == "start":
                         self._start_server()
                 await asyncio.sleep(1)
         self.trouble, self.live = "", True
+        if self.moved:
+            self.moved = False
+            try:
+                remember_address(self.client.address)
+            except OSError as error:
+                self.tell(f"The address could not be kept for the next start: {error}", bad=True)
         with contextlib.suppress(Failed):
             self.plugins = (await self.client.call("GET", "/plugins"))["plugins"]
             self.dirty |= {m["id"] for m in self.chat.path}  # Their cards are known only now.
@@ -261,6 +275,54 @@ class Terminal(Around):
         self.open(wanted)
         self.watch_chats()
         self.watch_rest()
+
+    async def other_server(self) -> bool:
+        """Asks for the address of another CalHarness. True if there is a new one. It is kept once somebody signed in there."""
+        def problem(text: str) -> str:
+            try:
+                tidy_address(text)
+            except (Failed, ValueError):
+                return "It looks like http://127.0.0.1:8765 or https://192.168.1.20:8766"
+            return ""
+
+        text = await self.push_screen_wait(Line("The address of CalHarness", self.client.address, "http://127.0.0.1:8765", check=problem, note="Your password goes to whoever answers at this address."))
+        if not text or tidy_address(text) == self.client.address:
+            return False
+        try:
+            new = Client(text, self.client.certificate)
+        except Failed as error:
+            self.tell(error, bad=True)
+            return False
+        old, self.client = self.client, new
+        await old.close()
+        self._forget_all()
+        self.moved = True
+        self.say()
+        return True
+
+    def _forget_all(self) -> None:
+        """Nothing of one server is shown or sent to another."""
+        self.live, self.trouble, self.me, self.settings = False, "", {}, {}
+        self.back_to(0)
+        self.chats, self.plugins, self.workspaces, self.models, self.recent, self.files, self.library = [], [], [], [], [], [], []
+        self.library_of, self.workspace_id, self.wanted, self.last, self.marks, self.new = ("", 0.0), "", None, False, {}, {}
+        for kept in (self.drafts, self.kept_drafts, self.asked, self.cards, self.link_passwords, self.asides, self.picked):
+            kept.clear()
+        self.pictures.forget()
+        if self.draft_timer:
+            self.draft_timer.stop()
+        self.unsaved = None
+        self.put_draft(("", [], {}))
+        self.open(None)
+        self.drafts.clear()
+        self.draw_list()
+
+    moved = False
+
+    @work(exclusive=True, group="connect")
+    async def change_server(self) -> None:
+        await self.other_server()
+        self.connect()
 
     def _start_server(self) -> None:
         """In a window of its own on Windows, since the code for the first account stands there. Elsewhere its words go to a file."""
@@ -523,7 +585,7 @@ class Terminal(Around):
         if (chat or self.new).get("temporary"):
             said["model"] += f"{sep}Temporary"
         said["hints"] = sep.join(f"{self.options.key(k)} {what}" for k, what in (("palette", "find"), ("commands", "commands")) if self.options.key(k))
-        text: Any = Content.styled(f"{self.signs['bad']} {self.trouble} Trying again…", "$danger") if self.trouble else Content(sep.join(clean(said[k]) for k in o["status"] if said.get(k)))
+        text: Any = Content.styled(("" if self.live else "F2 another server   ") + f"{self.signs['bad']} {self.trouble} Trying again…", "$danger") if self.trouble else Content(sep.join(clean(said[k]) for k in o["status"] if said.get(k)))
         if self.chosen:
             text = Content.styled("Esc back   ↑ ↓ others   " + ("Tab into it   " if self.visuals(self.chosen) else "") + "Enter all of it   C copy   E edit   R regenerate   X delete", "$accent")
         if self.inside:
@@ -655,6 +717,9 @@ class Terminal(Around):
                 (self.screen.focus_next if key == "tab" else self.screen.focus_previous)()
                 return True
             return False
+        if key == "f2" and not self.live:
+            self.change_server()
+            return True
         if self.pages and self._page_key(key):
             return True
         if self.inside and self._inside_key(key):
@@ -987,6 +1052,7 @@ class Terminal(Around):
 
         out = [Command("new", group, "New chat", self.open_new, keys=o.key("new"), slash=["new", "clear"]),
                Command("new-temporary", group, "New temporary chat", lambda: self.open_new(True), hint="Not saved", words="private incognito secret unsaved", slash=["temporary", "temp"])]
+        out += [c for m in self.chat.path for c in self.making_commands(m, group, False)]
         if running:
             out.append(Command("stop", group, "Stop this reply", self.stop, keys=o.key("stop"), slash=["stop"]))
         elif last:

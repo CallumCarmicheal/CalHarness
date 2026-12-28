@@ -387,7 +387,7 @@ def test_every_sample_can_be_drawn_and_walked_through(client):
     chat, message = reply_with(client, "\n\n".join(f"```openui-lang\n{code}\n```" for code in found))
 
     async def story(s: Screen):
-        await s.until(lambda: len(s.app.main.query(Visual)) == len(found), "all of them")
+        await s.until(lambda: len(there := list(s.app.main.query(Visual))) == len(found) and all(v.read_ is not None for v in there), "all of them")
         assert not [p for v in s.app.main.query(Visual) for p in v.problems]
         all_ = sum(len(v.controls) for v in s.app.visuals())
         await s.press("ctrl+x", "tab")

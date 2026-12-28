@@ -8,6 +8,7 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +26,9 @@ from .box import Box
 from .chat import Message, brief, clean, goal_state, goes_with, one_line, plan_of, plan_text, read_plan, text_of, tokens, versions_of
 from .client import Failed
 from .commands import Command
+from .making import Making, name_of, running, titled
 from .parts import Log, MessageView, diff_of
-from .pictures import Gallery, Shown, of_message
+from .pictures import Gallery, Shown, of_extra, of_message
 from .themes import mix, tone
 from .viewer import Viewer
 from .windows import Bar, Choose, Line, Menu, Palette, Reader, UndoFiles, Write
@@ -199,6 +201,7 @@ class Acting(App[int]):
             self.main.query_one(Box).put(f"/goal {self.named(text).strip()}")
 
         out = [
+            *self.making_commands(m),
             *([Command("inside", "", "Into the visual reply", lambda: self.go_inside(m["id"]), keys="Tab")] if self.visuals(m["id"]) else []),
             Command("copy", "", "Copy", lambda: self.copy(clean(self.named(text)), "Copied"), keys="C", off="" if text.strip() else "It has no text"),
             *([Command("block", "", "Copy one block of code…", list=lambda: [Command(str(i), "", one_line(code, 200) or "Empty", lambda x=code: self.copy(clean(x).rstrip("\n"), "The code is copied"), hint=one_line(kind, 20)) for i, (_, kind, code) in enumerate(blocks)], keys="B")] if blocks else []),
@@ -817,7 +820,52 @@ class Acting(App[int]):
     def viewer_of(self: Any, all: list[Shown]) -> Viewer:
         return Viewer(all, 0)
 
+    def newer(self: Any, shown: Shown) -> list[Shown]:
+        """What stands in the place of a preview by now."""
+        e = next((e for m in self.chat.messages if m["id"] == shown.message for e in m.get("extras") or [] if e["id"] == shown.extra), None)
+        if not e:
+            return [shown]
+        if e["status"] == "running":
+            return [replace(shown, url=self.pictures.lives.get(e["id"], (0, shown.url))[1])]
+        return of_extra(e, shown.message, failed=True)
+
+    def action_stop_making(self: Any, message: str, extra: str) -> None:
+        """Stops a picture. What came of it so far stays when there is something."""
+        async def go() -> None:
+            here = [m for m in self.main.query(Making) if m.message == message]
+            for one in here:
+                one.stopping.add(extra)
+                one.draw()
+            if await self.ask("POST", f"/messages/{message}/extras/{extra}/stop") is None:
+                for one in here:
+                    one.stopping.discard(extra)
+                    one.draw()
+
+        self.run_worker(go())
+
+    def end_previews(self: Any, runs: list[str]) -> None:
+        """What is over needs no preview any more. A moment later, as the large picture may still show one."""
+        def end() -> None:
+            still = {e["id"] for m in self.chat.messages for e in running(m.get("extras"))}
+            for run in runs:
+                if run not in still:
+                    self.pictures.end_live(run)
+
+        if runs and self.is_running:
+            self.set_timer(3, end)
+
+    def making_commands(self: Any, m: Message, group: str = "", keys: bool = True) -> list[Command]:
+        made = titled(m.get("extras") or [], self.cards_of(m))
+        path = f"/messages/{m['id']}/extras"
+        return [
+            *(Command(f"stop {e['id']}", group, f"Stop making {name_of(e)}", lambda e=e: self.action_stop_making(m["id"], e["id"]), keys="S" if keys and n == 0 else "") for n, e in enumerate(running(made))),
+            *(Command(f"again {e['id']}", group, f"Make {name_of(e)} once more", lambda e=e: self.do("POST", f"{path}/{e['id']}/again"), keys="T" if keys and n == 0 else "", hint=one_line(e.get("note") or "", 60))
+              for n, e in enumerate(e for e in made if e.get("status") == "error" and e.get("again"))),
+        ]
+
     def with_picture(self: Any, what: str, shown: Shown) -> None:
+        if shown.live:
+            return self.browse() if what == "o" else self.tell("It is still being made. Save it once it is done.")
         if what == "o":
             return self.open_url(self.client.address + shown.url)
         self.save_picture(shown)
