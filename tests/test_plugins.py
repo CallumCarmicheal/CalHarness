@@ -756,6 +756,28 @@ def test_a_tool_for_the_model(forged, forge, requests):
     assert "generate_image" not in json.dumps(requests[-1].get("tools") or [])
 
 
+def test_auto_approve_may_make_a_picture(forged, forge):
+    """It runs with what the card has chosen. Which of several pictures is meant is still the user's to say."""
+    chat = forged.new_chat()
+    forged.call("PATCH", f"/api/chats/{chat}", {"overrides": {"approval": "auto"}})
+    forged.send(chat, "kindly do what I say, not markdown")
+    call = "call plugin_forge__generate_image " + json.dumps({"title": "Tower", "positive": "a tower"})
+    message = forged.send(chat, call)
+    part = tool_parts(forged.message(chat, message))[0]
+    assert part["auto"]["ok"] and part["answers"]["way"] == ["generate"] and part["answers"]["access"] == ["again"]
+    until(lambda: forge.app.state.requests)
+    assert forge.app.state.requests[-1]["prompt"].endswith("a tower")
+    # Not wanted by the user: the card comes as before.
+    other = forged.new_chat()
+    forged.call("PATCH", f"/api/chats/{other}", {"overrides": {"approval": "auto"}})
+    message = forged.send(other, call, wait=False)
+    part = wait_part(forged, other, message, "approval")
+    until(lambda: tool_parts(forged.message(other, message))[0].get("auto"))
+    assert tool_parts(forged.message(other, message))[0]["auto"]["ok"] is False
+    forged.call("POST", f"/api/chats/{other}/approve", {"call_id": part["call_id"], "decision": "deny"})
+    forged.wait(other)
+
+
 def test_run_again_as_it_was(forged, forge, start_app):
     forged.call(
         "PATCH",
@@ -960,6 +982,39 @@ def test_a_failed_result_can_be_taken_away(forged):
         time.sleep(0.03)
     forged.call("DELETE", address)
     assert not forged.message(chat, message)["extras"]
+
+
+def test_what_was_taken_away_is_no_task_any_more(forged):
+    """With X at the picture, or in the list of tasks itself: one of them, or all."""
+    chat, message = reply_with(forged, "Here")
+
+    def stopped():
+        begun = start(forged, message, "slow tower", "generate")
+        forged.call("POST", f"/api/messages/{message}/extras/{begun['extra']}/stop")
+        until(lambda: forged.message(chat, message)["extras"][-1]["status"] != "running")
+        return begun["extra"]
+
+    def failed():
+        return [t for t in forged.call("GET", "/api/tasks")["items"] if t["state"] == "failed"]
+
+    first = stopped()
+    assert [(t["kind"], t["why"], t["can"]) for t in failed()] == [("job", "Stopped.", ["dismiss"])]
+    extra = forged.message(chat, message)["extras"][-1]
+    address = f"/api/messages/{message}/extras/{first}"
+    forged.call("DELETE", f"{address}/pictures/all" if extra.get("partial") else address)
+    assert not failed()
+
+    stopped()
+    row = failed()[0]["id"]
+    forged.call("POST", "/api/tasks", {"id": row, "do": "dismiss"})
+    assert not failed() and forged.message(chat, message)["extras"]  # The chat keeps it.
+    forged.call("POST", "/api/tasks", {"id": row, "do": "dismiss"}, expect=404)
+
+    stopped()
+    stopped()
+    assert len(failed()) == 2
+    forged.call("POST", "/api/tasks", {"id": "all", "do": "dismiss"})
+    assert not failed()
 
 
 def shelf(client):

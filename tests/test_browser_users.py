@@ -572,3 +572,24 @@ def test_a_workspace_locks_by_itself(page, client, monkeypatch):
     expect(unlock).to_be_visible()
     expect(page.locator("article")).to_have_count(0)
     page.screenshot(path=SHOTS / "auto-lock-locked.png")
+
+
+def test_a_name_for_the_model(page, client):
+    from .test_browser_look import settings as opened
+
+    box = opened(page, "Your account")
+    field = box.get_by_label("Nickname for the model")
+    field.fill("Lexi")
+    field.press("Enter")
+    box.get_by_role("switch", name="Give my name to the model").click()
+    expect(box).to_contain_text("The user's nickname is Lexi.")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "account-nickname.png")
+    page.emulate_media(color_scheme="dark")
+    page.set_viewport_size({"width": 390, "height": 800})
+    field.scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "account-nickname-390.png")
+    field.fill("")
+    field.press("Enter")
+    expect(box).to_contain_text("The user's name is Me.")

@@ -2,6 +2,9 @@
 
 The app lists what is installed, loads and unloads at /api/native, the address its own page uses. A program on this computer may use it too, a
 web page may not. `strata serve` has one model and /v1/load and /v1/unload. Both tell in the answer how far the prompt was read, and timings.
+
+"Strata Patched" is the user's own build (branch `crc`), which adds to the API: `reasoning.can_disable` at each model, and the progress of every request
+when several run at once. It does not say its name, so it is known by what only it has, and that shows once a model is loaded.
 """
 
 from __future__ import annotations
@@ -14,9 +17,11 @@ from urllib.parse import quote
 
 import httpx2
 
-from .base import LOAD, TIMINGS, LLMError, Provider, error_text, numbers
+from .base import LOAD, SLOTS, THINKS, TIMINGS, LLMError, Provider, error_text, numbers
 
 APP = "/api/native"
+PATCHED = "Strata Patched"
+ADDED = frozenset({THINKS, SLOTS})
 KEEP = 1.5  # Seconds that an answer of the app counts. It is large, and several ask for it at once.
 
 
@@ -30,6 +35,7 @@ class Strata(Provider):
         super().__init__(client, url, token)
         self.app: bool | None = None  # Whether the desktop app answers here. Not known before the first look.
         self._state: tuple[float, dict[str, Any]] = (0.0, {})
+        self.unsure = True  # Whether it is the patched one.
 
     async def _native(self, fresh: bool = False) -> dict[str, Any]:
         """The state of the desktop app. Empty where there is none."""
@@ -49,11 +55,13 @@ class Strata(Provider):
             if entries or not (await self._native() or await self._serves()):
                 return None  # An empty list says nothing, so it was asked who it is.
         state = await self._native()
+        self._tell_apart(entries, state)
         models = [{**m, "can_skip_thinking": self._can_skip(e)} for e in entries if (m := self.model_of(e))]
         if state:
             return self._of_app(models, state)
         able = bool(((await self.look("/v1/status")) or {}).get("auto_load"))
-        self.features = Strata.features if able else Strata.features - {LOAD}
+        if not able:
+            self.features -= {LOAD}
         return (
             [
                 {
@@ -68,6 +76,16 @@ class Strata(Provider):
             if able
             else models
         )
+
+    def _tell_apart(self, entries: list[dict[str, Any]], state: dict[str, Any]) -> None:
+        """Once it was seen to be the patched one, it stays that, also with nothing loaded."""
+        if self.name != PATCHED:
+            running = [i for i in state.get("instances") or [] if isinstance(i, dict)]
+            if any(isinstance(e.get("reasoning"), dict) for e in entries) or any("vramTargetGiB" in i for i in running):
+                self.name, self.unsure = PATCHED, False
+            elif entries:
+                self.unsure = False
+        self.features = Strata.features | (ADDED if self.name == PATCHED else frozenset())
 
     @staticmethod
     def _can_skip(entry: dict[str, Any]) -> bool:

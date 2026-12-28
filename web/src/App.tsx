@@ -991,7 +991,12 @@ export function App() {
                 });
             },
             setEditing,
-            decide: (chat, call_id, answer) => attempt(api("POST", `/chats/${chat}/approve`, { call_id, ...answer })),
+            decide: (chat, call_id, answer) =>
+                attempt(
+                    answer === "recommend"
+                        ? api("POST", `/chats/${chat}/recommend`, { call_id })
+                        : api("POST", `/chats/${chat}/approve`, { call_id, ...answer })
+                ),
             send: (text, context, about) => sendRef.current(text, [], context, false, about),
             goToCard: (about) => {
                 setFollowing(false);

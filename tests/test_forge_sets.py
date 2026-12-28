@@ -27,6 +27,8 @@ def call(args, made=(), direct="Generate", **more):
 def test_what_was_there_before_stays():
     old, now = json.loads(today.FILE.read_text(encoding="utf-8")), today.now()
     for was, is_ in zip(old["calls"], now["calls"], strict=True):
+        if was.get("ask"):
+            was["ask"]["auto"] = True  # Since 28 Dec 2026 auto-approve may answer it, with what the card has chosen.
         assert is_["error"].startswith(was["error"]) if "error" in was else is_ == was
     for was, is_ in zip(old["blocks"], now["blocks"], strict=True):
         assert is_ == {k: was[k] for k in is_}

@@ -54,6 +54,14 @@ export function extrasOf(status: Status): { there: string[]; missing: string[] }
         ["requests of other apps in the monitor", !!status.told?.others]
     ];
 
+    if (!status.server?.unsure) {
+        all.push(["knowing which models can answer without thinking", can("thinks")]);
+
+        if (status.server?.id === "strata") {
+            all.push(["progress of each prompt while several requests run at once", can("slots")]);
+        }
+    }
+
     return {
         there: all.filter(([, on]) => on).map(([name]) => name),
         missing: all.filter(([, on]) => !on).map(([name]) => name)

@@ -2210,6 +2210,7 @@ def _ask_edits(wish: Wish) -> Ask | None:
         details=details,
         images=[known[t]["url"] for t in shown],
         always=False,
+        auto=not which,
     )
 
 
@@ -2309,6 +2310,7 @@ def _ask_edit(wish: Wish) -> Ask | None:
         details=details,
         images=[p["url"] for p in pictures],
         always=False,
+        auto=not which,
     )
 
 
@@ -2393,6 +2395,7 @@ def ask(wish: Wish) -> Ask | None:
         ],
         details=[_said(wish, "positive"), *_size_line(size, _said(wish, "size"))],
         always=False,
+        auto=True,
     )
 
 
@@ -2803,6 +2806,7 @@ def _ask_sets(wish: Wish) -> Ask | None:
         ],
         details=details,
         always=False,
+        auto=True,
     )
 
 

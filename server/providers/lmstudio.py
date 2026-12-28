@@ -6,14 +6,14 @@ from typing import Any
 
 import httpx2
 
-from .base import AT_USE, LOAD, LOG, LLMError, Provider, error_text
+from .base import AT_USE, LOAD, LOG, THINKS, LLMError, Provider, error_text
 
 LIST = "/api/v1/models"
 
 
 class LMStudio(Provider):
     id, name = "lmstudio", "LM Studio"
-    features = frozenset({LOAD, AT_USE, LOG})
+    features = frozenset({LOAD, AT_USE, LOG, THINKS})
     load_options = ("context_length", "eval_batch_size", "num_experts", "flash_attention", "offload_kv_cache_to_gpu")
     programs = ("LM Studio.exe", "LM Studio", "llmster.exe", "llmster")
 

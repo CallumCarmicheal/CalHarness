@@ -34,7 +34,7 @@ export interface MessageActions {
     branch: (m: Message) => void;
     remove: (m: Message) => void;
     setEditing: (id: string | null) => void;
-    decide: (chatId: string, callId: string, answer: Answer) => Promise<boolean>;
+    decide: (chatId: string, callId: string, answer: Answer | "recommend") => Promise<boolean>;
     send: (text: string, context?: string, about?: ContextPart["about"]) => Promise<boolean>;
     /** Scrolls to the card that a message is about. */
     goToCard: (about: NonNullable<ContextPart["about"]>) => void;

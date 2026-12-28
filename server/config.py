@@ -368,6 +368,7 @@ DEFAULT_SETTINGS = {
     "judge_threshold": 0.9,  # How sure that server has to be.
     "judge_llm": "",  # Which model decides without such a server. Empty: the one of the chat.
     "judge_rules": "",  # What the user wants a judge to know.
+    "judge_advice": True,  # A call that the fixed rules keep for the user gets a recommendation by itself. Off: with a button.
     "attention_sound": True,  # When something waits for the user. Notifications are a choice of each browser.
     "registration": False,  # Whoever reaches the sign-in page can make an account.
     "show_looks": False,  # Users see when an administrator used "Proxy as" on them. Administrators always do.
@@ -409,6 +410,7 @@ SERVER_LEVEL = {
     "judge_threshold",
     "judge_llm",
     "judge_rules",
+    "judge_advice",
     "registration",
     "show_looks",
     "monitor_log",

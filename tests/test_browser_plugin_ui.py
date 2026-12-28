@@ -1035,6 +1035,31 @@ def test_frames_become_a_moving_picture():
     assert (made.format, made.n_frames, made.size) == ("WEBP", 3, (64, 32))
 
 
+def test_dismissing_what_did_not_work(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}"}})
+    chat = client.new_chat()
+    message = client.send(chat, "hello")
+
+    def stopped():
+        begun = start(client, message, "slow tower", "generate")
+        client.call("POST", f"/api/messages/{message}/extras/{begun['extra']}/stop")
+        until(lambda: client.message(chat, message)["extras"][-1]["status"] != "running")
+
+    for _ in range(3):
+        stopped()
+    page.goto(client.base)
+    page.get_by_role("button", name="Tasks", exact=True).click()
+    view = page.get_by_role("complementary", name="Tasks")
+    failed = view.get_by_role("region", name="Did not work")
+    expect(failed.get_by_role("listitem")).to_have_count(3)
+    page.screenshot(path=SHOTS / "tasks-dismiss.png")
+    failed.get_by_role("button", name=re.compile("^Dismiss: ")).first.click()
+    expect(failed.get_by_role("listitem")).to_have_count(2)
+    page.set_viewport_size({"width": 1600, "height": 900})  # On a phone the panel closes, as it lies over the chat.
+    failed.get_by_role("button", name="Dismiss all").click()
+    expect(failed).to_have_count(0)
+
+
 def test_the_overview(page, client, forge_on, forge):
     client.call(
         "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS[1:]}}

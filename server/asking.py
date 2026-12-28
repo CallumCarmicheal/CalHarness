@@ -40,14 +40,14 @@ class Ask:
     code: str = ""  # The command it is about.
     diff: str = ""  # What would change.
     needed: bool = True  # False: only shown when the user is asked about this tool anyway.
-    auto: bool = False  # A judge may answer it in place of the user, see judge.py. Only for what has no controls.
+    auto: bool = False  # A judge may answer it in place of the user, see judge.py. Controls then stay as they are by default, and each required one needs a default.
     always: bool = True  # Offers to allow the tool from now on.
     about: dict[str, str] | None = (
         None  # The chat it is about, by id and title. The page shows it in place of the id, also once the call has run.
     )
 
     def shown(self) -> dict[str, Any]:
-        return asdict(self)
+        return {k: v for k, v in asdict(self).items() if k != "about"}  # That stands at the call itself.
 
 
 @dataclass

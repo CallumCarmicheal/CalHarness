@@ -34,7 +34,20 @@ from .background import Background
 from .compaction import ROUNDS, Compactor, Earlier, Failed, files, latest, note, numbered, pin_parts
 from .continuation import instruction, judge
 from .db import Database, look_in_memory, unsaved
-from .judge import GIVE_UP, Judge, Verdict, case, needs_user, said_by_user, shown
+from .judge import (
+    ADVISED,
+    GIVE_UP,
+    Judge,
+    Verdict,
+    case,
+    needs_user,
+    plain,
+    said_by_user,
+    sensitive,
+    shown,
+    too_long,
+    where,
+)
 from .library_tools import ID as LIBRARY
 from .llm import LLM, LLMError
 from .prompt import LoadImage, assistant_messages, build_messages, in_turns, no_images, sampling_params, since
@@ -115,6 +128,8 @@ class Run:
         )
         self.approvals: dict[str, asyncio.Future[str]] = {}  # By call id: "yes", "no" or "late".
         self.checking: set[str] = set()  # Calls that a judge looks at, or will, before the user is asked.
+        self.advise: Callable[[dict[str, Any]], None] | None = None  # Starts the recommendation for a call that waits.
+        self.advice: dict[str, asyncio.Task[None]] = {}  # Those that are being written, by call id.
         self.waited = 0.0  # Seconds that calls waited for the user.
         self.refused = 0  # Calls in a row that it did not approve.
         self.timers: dict[str, asyncio.TimerHandle] = {}  # Of a question that does not wait for ever.
@@ -578,7 +593,7 @@ class Agent:
             own[self.goals.id] = self.goals
         own |= self.desks.tools(chat["id"])
         toolbox, known = await self.toolbox(settings, chat, model, own), await self.model(settings, model)
-        articles = await self._articles(chat)
+        articles, who = await self._articles(chat), users.current()
         sections, tools = (
             context.baseline(
                 context.Source(
@@ -589,6 +604,7 @@ class Agent:
                     model,
                     project.section(await self.project_of(settings, chat, path, known.get("context_length"))),
                     whole.section(articles),
+                    await self.db.run(users.told_name, who.id) if who else "",
                 )
             ),
             toolbox.definitions(),
@@ -929,24 +945,51 @@ class Agent:
                 part.update(status="approval", **({"allowed": True} if allowed else {}))
                 run.approvals[part["call_id"]] = asyncio.get_running_loop().create_future()
                 if settings["approval"] == "auto" and (part.get("ask") or {}).get("kind") != "question":
-                    if why := needs_user(part, read_web([*request.path, {"parts": run.parts}])) or (
+                    if why := needs_user(part, self.judge.trusts(settings, run.message["model"])) or (
                         "Several calls in a row were not approved, so the rest of this reply is yours to decide."
                         if run.refused >= GIVE_UP
                         else None
                     ):
-                        part["auto"] = {"ok": False, "reason": why, "by": "rules"}
+                        # The user decides, with a recommendation beside the question: by itself, or when they ask for it.
+                        part["auto"] = {
+                            "ok": False,
+                            "reason": why,
+                            "by": "rules",
+                            **({"piece": line} if (line := where(plain(part), why)) else {}),
+                            **(
+                                {}
+                                if too_long(part, ADVISED)
+                                else {"asking" if settings["judge_advice"] else "offer": True}
+                            ),
+                        }
+                        log.info("Auto-approve left %s of %s to the user: %s", part["tool"], part["server"], why)
                     else:
                         part["checking"] = True
                         run.checking.add(part["call_id"])
             run.parts.append(part)
             await self._show(run, part)
+
+        def advise(part: dict[str, Any]) -> None:
+            if part["call_id"] not in run.advice:
+                run.advice[part["call_id"]] = asyncio.create_task(self._advise(run, request, part))
+
+        run.advise = advise
         try:
             for part in parts:
                 if part["status"] == "approval" and not (
                     part.get("checking") and await self._judged(run, request, part)
                 ):
                     await self._set_phase(run, "approval")
-                    if not await self._allowed(run, request, part):
+                    if (part.get("auto") or {}).get("asking"):
+                        advise(part)
+                    try:
+                        allowed = await self._allowed(run, request, part)
+                    finally:
+                        if advice := run.advice.pop(part["call_id"], None):
+                            advice.cancel()
+                        for key in ("asking", "offer"):
+                            (part.get("auto") or {}).pop(key, None)
+                    if not allowed:
                         await self._show(run, part)
                         continue
                 if part["status"] in ("approval", "waiting"):
@@ -958,7 +1001,11 @@ class Agent:
         finally:
             for timer in run.timers.values():
                 timer.cancel()
+            for advice in run.advice.values():
+                advice.cancel()
             run.approvals.clear()
+            run.advice.clear()
+            run.advise = None
             run.checking.clear()
             run.timers.clear()
 
@@ -984,10 +1031,8 @@ class Agent:
             part["about"] = ask.about
         return ask.shown() if ask else None
 
-    async def _judged(self, run: Run, request: Request, part: dict[str, Any]) -> bool:
-        """Whether the judge lets this call run. The user can answer while it thinks, and then that counts."""
-        id = part["call_id"]
-        waiting = run.approvals[id]
+    async def _verdict(self, run: Run, request: Request, part: dict[str, Any], advice: bool = False) -> Verdict:
+        """What the judge thinks of a call. `advice`: as a recommendation for the user."""
 
         def read(c):
             chat = store.get_chat(c, run.chat_id)
@@ -1013,25 +1058,37 @@ class Agent:
                 else [],
             )
 
-        async def decide() -> Verdict:
-            settings, said, task, mounts = await self.db.run(read)
-            about = next(
-                (
-                    t.description
-                    for t in request.toolbox.all.values()
-                    if (t.source, t.name) == (part["server"], part["tool"])
-                ),
-                "",
-            )
-            return await self.judge.decide(
-                settings,
-                run.message["model"],
-                await asyncio.to_thread(case, part, said, task, about, mounts, settings["judge_rules"]),
-            )
+        settings, said, task, mounts = await self.db.run(read)
+        about = next(
+            (
+                t.description
+                for t in request.toolbox.all.values()
+                if (t.source, t.name) == (part["server"], part["tool"])
+            ),
+            "",
+        )
+        web = read_web([*request.path, {"parts": run.parts}])
+        state = await asyncio.to_thread(case, part, said, task, about, mounts, settings["judge_rules"], web)
+        model, secret = run.message["model"], sensitive(part)
+        if advice:
+            return await self.judge.advise(settings, model, state, secret, plain(part))
+        return await self.judge.decide(settings, model, state, secret)
 
+    async def _advise(self, run: Run, request: Request, part: dict[str, Any]) -> None:
+        """A recommendation for a call that is the user's to decide. It changes nothing but what they read."""
+        started = time.monotonic()
+        verdict = await self._verdict(run, request, part, advice=True)
+        part["auto"].pop("asking", None)
+        part["auto"]["judge"] = shown(verdict, started)
+        await self._show(run, part)
+
+    async def _judged(self, run: Run, request: Request, part: dict[str, Any]) -> bool:
+        """Whether the judge lets this call run. The user can answer while it thinks, and then that counts."""
+        id = part["call_id"]
+        waiting = run.approvals[id]
         still = lambda c: store.settings_for(c, run.chat_id)["approval"] == "auto"  # noqa: E731
         await self._set_phase(run, "checking")
-        started, thinking = time.monotonic(), asyncio.create_task(decide())
+        started, thinking = time.monotonic(), asyncio.create_task(self._verdict(run, request, part))
         try:
             await asyncio.wait({thinking, waiting}, return_when=asyncio.FIRST_COMPLETED)
             verdict = thinking.result() if thinking.done() else None
@@ -1047,6 +1104,8 @@ class Agent:
         run.refused = 0 if ok else run.refused + 1
         if ok:
             run.approvals.pop(id)
+            if (part.get("ask") or {}).get("controls"):
+                part["answers"] = checked(part["ask"], None)  # As it stands there before anybody chooses.
             return True
         await self._show(run, part)
         return False
@@ -1291,6 +1350,16 @@ class Agent:
             ):
                 future.set_result("yes")
         return None
+
+    async def recommend(self, chat_id: str, call_id: str) -> None:
+        """The user wants to know what the model thinks of a call that waits for them."""
+        run = self.runs.get(chat_id)
+        part = next((p for p in run.parts if p.get("call_id") == call_id), None) if run else None
+        if not run or not run.advise or not part or not (part.get("auto") or {}).pop("offer", None):
+            raise store.Invalid("There is no recommendation for this call")
+        part["auto"]["asking"] = True
+        await self._show(run, part)
+        run.advise(part)
 
     # --- continue ---------------------------------------------------------
 

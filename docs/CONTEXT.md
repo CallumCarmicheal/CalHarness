@@ -49,7 +49,7 @@ the end.** For Codex only the tool deferral code was read.
 **Baseline**: the system message plus the tool list. Sent byte for
 byte the same every time. Sections in this order, each skipped when empty:
 
-1. Harness basics: what this app is, and how to treat tool results and context blocks. Under 200 tokens.
+1. Harness basics: what this app is, and how to treat tool results and context blocks. Under 200 tokens. With "Give my name to the model" (the user's account) also one sentence with the nickname, or without one the name.
 2. OpenUI instructions, compact or full, by UI mode.
 3. Tool rules, only when there are tools.
 4. MCP server notes, sorted by server name.

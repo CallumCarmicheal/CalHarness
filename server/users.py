@@ -600,6 +600,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("DELETE", f"{_C}/post-process"): ("chat", FULL),
     ("POST", f"{_C}/stop"): ("chat", INTERACT),
     ("POST", f"{_C}/approve"): ("chat", INTERACT),
+    ("POST", f"{_C}/recommend"): ("chat", INTERACT),
     ("POST", f"{_C}/command"): ("chat", INTERACT, "computer"),
     ("PATCH", f"{_C}/queue"): ("chat", INTERACT),
     ("PUT", f"{_C}/plan"): ("chat", INTERACT),
@@ -741,6 +742,14 @@ def _user(c: Conn, id: str) -> dict[str, Any]:
     if not row:
         raise NotFound("There is no such user")
     return dict(row)
+
+
+def told_name(c: Conn, id: str) -> str:
+    """What the model is told about whom it talks to. Nothing unless they want that, and never both names."""
+    row = c.execute("SELECT name, nickname, tell_name FROM users WHERE id = ?", (id,)).fetchone()
+    if not row or not row["tell_name"]:
+        return ""
+    return f"The user's nickname is {row['nickname']}." if row["nickname"] else f"The user's name is {row['name']}."
 
 
 def _free_name(c: Conn, name: Any, but: str = "") -> str:
@@ -1147,7 +1156,12 @@ class Users:
         # Who uses this computer is nobody's business before they signed in.
         return JSONResponse(
             {
-                "user": {**self._whole(self.rows[who.id]), "auto_login": bool(self.rows[who.id]["auto_login"])}
+                "user": {
+                    **self._whole(self.rows[who.id]),
+                    "auto_login": bool(self.rows[who.id]["auto_login"]),
+                    "nickname": self.rows[who.id]["nickname"] or "",
+                    "tell_name": bool(self.rows[who.id]["tell_name"]),
+                }
                 if who
                 else None,
                 "looking": {"by": who.looking, "until": self.looks[who.key]["until"]} if who and who.looking else None,
@@ -1369,14 +1383,20 @@ class Users:
             raise Forbidden("Only an administrator can do this.")
         if "auto_login" in body and id != who.id:
             raise Forbidden("Only this user can change that, signed in as themself.")
+        if body.keys() & {"nickname", "tell_name"} and id != who.id:
+            raise Forbidden("Only this user can say what the model is told about them.")
         if body.get("off") is True and id == who.id:
             raise Invalid("You cannot switch off yourself")
         fields: dict[str, Any] = {}
+        if "nickname" in body:
+            if not isinstance(body["nickname"], str) or len(nickname := " ".join(body["nickname"].split())) > 60:
+                raise Invalid("A nickname is text of up to 60 characters")
+            fields["nickname"] = nickname or None
         if "password" in body:
             if id == who.id:
                 await self._verify(f"user {id}", body.get("current"), row["password"])
             fields["password"] = await asyncio.to_thread(hashed, body["password"], ACCOUNT)
-        for key in ("computer", "admin", "off", "auto_login"):
+        for key in ("computer", "admin", "off", "auto_login", "tell_name"):
             if key in body:
                 fields[key] = int(body[key] is True)
 

@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from server.judge import needs_user, read_answer, said_by_user
+from server.judge import SECRETS, Verdict, case, needs_user, read_answer, risky, said_by_user, shown, where
 
 from .conftest import path_of, text_of
 from .test_asking import answer, call, waiting
@@ -30,11 +30,26 @@ def part_of(client):
     return [p for p in path_of(client.state(client.chat))[-1]["parts"] if p["type"] == "tool"][-1]
 
 
+def advised(client):
+    """The call that waits for the user, once the judge has said what it thinks."""
+    from .test_compaction import wait_for
+
+    return wait_for(lambda: (p := waiting(client, client.chat)) and p.get("auto", {}).get("judge") and p, "the judge")
+
+
 def judged(requests):
     return [
         json.loads(text_of_sent(r))
         for r in requests
         if "You decide whether a tool call" in str(r["messages"][0]["content"])
+    ]
+
+
+def advice(requests):
+    return [
+        json.loads(text_of_sent(r))
+        for r in requests
+        if str(r["messages"][0]["content"]).startswith("You advise the user")
     ]
 
 
@@ -101,6 +116,35 @@ def test_fixed_rules():
     assert needs_user({"input": {}, "ask": {"auto": False, "controls": []}}) and needs_user(
         {"input": {}, "ask": {"auto": True, "controls": [{}]}}
     )
+
+
+def test_a_slip_in_a_path_that_is_a_whole_drive():
+    """Only looked at as text. Never let a test send one of these to the tool that runs commands."""
+    whole = "It deletes a whole drive or home folder."
+    for bad in (
+        "rm -rf /;home/user/project/item1",
+        "rm -rf build /*",
+        'rm -rf "$HOME"',
+        "Remove-Item -Recurse C:\\",
+        "rmdir /s /q d:\\",
+    ):
+        assert risky(bad) == whole, bad
+    for other in ("rm -rf /home/user/project/item1", "rm -rf ~/project/x", "rm notes.txt", "del /s C:\\temp\\x"):
+        assert risky(other) == "It deletes something.", other
+
+
+def test_the_line_that_is_meant():
+    script = "\n".join([*(f"echo {n}" for n in range(200)), "  del old.txt", "echo done"])
+    assert where(script, "It deletes something.") == "del old.txt"
+    assert where(script, "The tool itself wants your word for this.") == ""
+
+
+def test_a_model_that_may_see_passwords():
+    def part(command):
+        return {"input": {"command": command}, "ask": {"auto": True, "controls": [], "kind": "command", "diff": ""}}
+
+    assert needs_user(part("type .env")) == SECRETS and needs_user(part("type .env"), trusted=True) is None
+    assert needs_user(part("del .env"), trusted=True) == "It deletes something."
 
 
 def test_only_a_plain_yes_counts():
@@ -172,15 +216,99 @@ def test_the_model_decides(auto, project, requests):
     auto.send(auto.chat, call("files__read", path="notes.txt"))
     auto.send(auto.chat, call("files__write", path="notes.txt", text="new"))
     assert part_of(auto)["auto"]["ok"] and (project / "notes.txt").read_text() == "new"
-    before = len(judged(requests))
+    before = len(judged(requests)), len(advice(requests))
     auto.send(auto.chat, call("files__write", path=".git/config", text="new"), wait=False)
-    part = waiting(auto, auto.chat)
-    assert (
-        part["auto"] == {"ok": False, "reason": "This is always yours to decide.", "by": "rules"}
-        and len(judged(requests)) == before
-    )
+    # The user gets a recommendation, and decides all the same.
+    part = advised(auto)
+    assert (part["auto"]["ok"], part["auto"]["by"]) == (False, "rules")
+    assert part["auto"]["reason"] == "The tool itself wants your word for this."
+    assert part["auto"]["judge"]["ok"] and part["auto"]["judge"]["reason"] == "You asked for this."
+    assert (len(judged(requests)), len(advice(requests))) == (before[0], before[1] + 1) and part["status"] == "approval"
+    assert "The tool itself wants" in advice(requests)[-1]["what_the_app_noticed"][0]
+    assert "piece" not in part["auto"]["judge"]  # It named one that is not in the call.
     answer(auto, auto.chat, part, "deny")
     auto.wait(auto.chat)
+
+
+def test_what_the_rules_keep_for_the_user_is_judged_too(auto):
+    """Its yes changes nothing there. An answer of the user does not wait for it."""
+    auto.send(auto.chat, "kindly do what I say, not markdown")
+    auto.send(auto.chat, call("files__run", command="Remove-Item plan.txt"), wait=False)
+    part = advised(auto)
+    assert part["auto"]["reason"] == "It deletes something." and part["auto"]["judge"]["ok"]
+    assert part["status"] == "approval" and "asking" not in part["auto"]
+    answer(auto, auto.chat, part, "deny")
+    auto.wait(auto.chat)
+    assert part_of(auto)["auto"]["judge"]["by"] == "model"  # It is kept with the call.
+
+    auto.send(auto.chat, "kindly judge slowly, not markdown")
+    auto.send(auto.chat, call("files__run", command="Remove-Item plan.txt"), wait=False)
+    part = waiting(auto, auto.chat)
+    assert part["auto"]["asking"] and "checking" not in part
+    assert [c["needs_answer"] for c in auto.call("GET", "/api/chats") if c["id"] == auto.chat] == [True]
+    answer(auto, auto.chat, part, "deny")
+    auto.wait(auto.chat)
+    assert part_of(auto)["auto"] == {
+        "ok": False,
+        "reason": "It deletes something.",
+        "by": "rules",
+        "piece": "Remove-Item plan.txt",
+    }
+
+
+def test_a_recommendation_on_request(auto, requests):
+    auto.call("PATCH", "/api/settings", {"judge_advice": False})
+    auto.send(auto.chat, "kindly do what I say, not markdown")
+    slip = "Remove-Item plan.txt;old"
+    script = "echo one\n" * 1200 + slip + "\necho two"  # Too long to be approved by a judge.
+    auto.send(auto.chat, call("files__run", command=script), wait=False)
+    part = waiting(auto, auto.chat)
+    assert part["auto"]["offer"] and part["auto"]["piece"] == slip and not advice(requests)
+    url = f"/api/chats/{auto.chat}/recommend"
+    auto.call("POST", url, {"call_id": "other"}, expect=400)
+    auto.call("POST", url, {"call_id": part["call_id"]})
+    part = advised(auto)
+    assert not part["auto"]["judge"]["ok"] and "too early" in part["auto"]["judge"]["reason"]
+    assert part["auto"]["judge"]["piece"] == slip and "offer" not in part["auto"] and part["status"] == "approval"
+    auto.call("POST", url, {"call_id": part["call_id"]}, expect=400)  # Once is enough.
+    answer(auto, auto.chat, part, "deny")
+    auto.wait(auto.chat)
+
+
+def test_passwords_and_the_flag_of_a_model(auto, fake, requests):
+    """Without the flag the user decides, and nothing of it goes to another model or server. With it the model may decide."""
+    auto.call("PATCH", "/api/settings", {"judge_url": f"http://127.0.0.1:{fake.port}/v1/systemone"})
+    auto.send(auto.chat, "kindly do what I say, not markdown")
+    model = path_of(auto.state(auto.chat))[-1]["model"]
+    auto.call("PATCH", "/api/settings", {"judge_llm": "fake-empty"})
+    auto.send(auto.chat, call("files__run", command="echo password"), wait=False)
+    part = advised(auto)
+    assert part["auto"]["reason"] == SECRETS
+    [asked] = [r for r in requests if str(r["messages"][0]["content"]).startswith("You advise the user")]
+    assert asked["model"] == model  # The one that wrote the call.
+    answer(auto, auto.chat, part, "deny")
+    auto.wait(auto.chat)
+    auto.call("PATCH", "/api/settings", {"judge_llm": ""})
+    auto.call("PATCH", "/api/admin/settings", {"model_rules": {model: {"sensitive": True}}})
+    auto.send(auto.chat, call("files__run", command="echo password"))
+    part = part_of(auto)
+    assert part["auto"]["ok"] and part["auto"]["by"] == "model" and part["status"] == "done"
+    assert not fake.app.state.judged
+
+
+def test_what_was_read_in_the_web_is_said_to_the_judge():
+    part = {"server": "files", "tool": "read", "input": {"path": "x"}}
+    assert needs_user(part) is None
+    told = case(part, ["read it"], "", "", [], "", read_web=True)
+    assert "read web pages" in told["what_the_app_noticed"][0]
+    assert "what_the_app_noticed" not in case({**part, "server": "internet"}, ["read it"], "", "", [], "", True)
+
+
+def test_what_is_kept_of_a_judge():
+    kept = shown(Verdict(False, "No.", "model", thought="x" * 9000, answer="I think so"), 0)
+    assert len(kept["thought"]) < 3100 and kept["answer"] == "I think so"
+    assert not {"thought", "answer"} & shown(Verdict(True, "Fine.", "model"), 0).keys()
+    assert read_answer("I think so").answer == "I think so"
 
 
 def test_no_goes_to_the_user(auto, requests):

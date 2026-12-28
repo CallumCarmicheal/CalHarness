@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AutoCheck } from "./AutoCheck";
 import { complete, Controls, Settled, startOf, TimeLeft, type Answers } from "./Asking";
 import { LinkedChats } from "./ChatLinks";
 import { draw } from "./Code";
@@ -84,7 +85,8 @@ export function ToolImages({ part }: { part: ToolPart }) {
     );
 }
 
-type Decide = (callId: string, answer: Answer) => Promise<boolean>;
+/** "recommend" decides nothing: the model says what it thinks of the call. */
+type Decide = (callId: string, answer: Answer | "recommend") => Promise<boolean>;
 
 export interface Answer {
     decision: "once" | "always" | "always_chat" | "always_server" | "deny" | "hold";
@@ -292,10 +294,10 @@ function Ask({
                     </p>
                 )}
                 {part.auto && !part.auto.ok && (
-                    <p className="auto-note">
-                        <Icon name="shield" size={15} />
-                        <span>Not approved automatically: {part.auto.reason}</span>
-                    </p>
+                    <AutoCheck
+                        auto={part.auto}
+                        onRecommend={sent ? undefined : () => onDecide(part.call_id, "recommend")}
+                    />
                 )}
                 {!!part.until && !sent && (
                     <TimeLeft
@@ -579,12 +581,7 @@ export function ToolCard({
                                 <Json text={pretty(result)} />
                             </Detail>
                         )}
-                        {part.auto?.ok && (
-                            <p className="hint">
-                                Approved by {part.auto.by === "model" ? "the model" : "the server for auto-approve"}:{" "}
-                                {part.auto.reason}
-                            </p>
-                        )}
+                        {part.auto && <AutoCheck auto={part.auto} />}
                         {!!part.seconds && <p className="hint">Took {duration(part.seconds)}</p>}
                     </div>
                 )}

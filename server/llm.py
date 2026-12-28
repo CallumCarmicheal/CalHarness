@@ -58,7 +58,13 @@ class LLM:
         """For the page, which shows only what the program can do."""
         p = self.provider
         return (
-            {"id": p.id, "name": p.name, "features": sorted(p.features), "load_options": list(p.load_options)}
+            {
+                "id": p.id,
+                "name": p.name,
+                "features": sorted(p.features),
+                "load_options": list(p.load_options),
+                "unsure": p.unsure,
+            }
             if p
             else None
         )

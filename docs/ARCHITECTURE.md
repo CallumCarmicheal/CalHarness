@@ -181,7 +181,7 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | Whose | Settings |
 | --- | --- |
 | Server: model server | `lmstudio_url` `lmstudio_token` `load_options` `model_rules` `load_by` |
-| Server: judge of tool calls | `judge_url` `judge_key` `judge_model` `judge_threshold` `judge_llm` `judge_rules` |
+| Server: judge of tool calls | `judge_url` `judge_key` `judge_model` `judge_threshold` `judge_llm` `judge_rules` `judge_advice` |
 | Server: what it is called | `title` `public_title` `titles_linked` |
 | Server: files and the computer | `image_folders` `web_engines` `web_searxng` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
 | Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
@@ -233,7 +233,7 @@ A model server only recognises calls of tools it was told of. With tools on dema
 - `server/providers/` has one class per program: `LMStudio`, `Strata` and `Standard` (any other server with the OpenAI API). `base.py` is the abstract
   `Provider`: it streams a reply, and what a program cannot do has a harmless default. To add one, write a class and name it in `KINDS`.
 - Each says what it can do: `load` (load and unload models), `at_use` (a model that is not loaded is loaded by the first request), `log` (a log with the
-  progress and other programs' requests) and `timings` (it tells speed and reuse in its answers), and which options loading takes.
+  progress and other programs' requests) `timings` (it tells speed and reuse in its answers), `thinks` (it tells which models can answer without thinking) and `slots` (progress also with several requests at once), and which options loading takes.
   A new feature gets a line in `extrasOf` (web/src/server.ts), which the settings show. The app asks `llm.can(…)`, never which program it is. `/api/status` hands this to the page (`web/src/server.ts`), which hides the rest.
 - `server/llm.py` (`LLM`) finds out who answers at the address: the one from before is asked first, then each in the order of `KINDS`. Nothing has to be chosen.
   The settings are still called `lmstudio_url` and `lmstudio_token`, so that old ones keep working.
@@ -241,6 +241,9 @@ A model server only recognises calls of tools it was told of. With tools on dema
 - Strata: the desktop app is read and told through `/api/native` (models on the disk, load, unload), `strata serve` through `/v1/status`, `/v1/load` and `/v1/unload`.
   Its port per model is never used, as that changes with every load. `return_progress` asks for the progress of the prompt. It does not come yet when
   Strata runs several requests at once (0.2.44); its answer then only has the speeds, at the end. A context length cannot be chosen when loading.
+- **Strata Patched** is the user's build (branch `crc`), whose API has more: `reasoning.can_disable` at each model (`THINKS`) and the progress of each request when several run (`SLOTS`).
+  It does not name itself, so `_tell_apart` goes by `reasoning` at a model or `vramTargetGiB` at an instance, which the original does not have. That shows once a model is loaded; until then it is `unsure`.
+  When the patch adds more to the API: a feature in `base.py`, its name in `ADDED`, a line in `extrasOf`.
 
 ## Monitor and the progress of reading
 

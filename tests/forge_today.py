@@ -95,7 +95,7 @@ def now() -> dict[str, Any]:
                     asked, reply = forge.ask(w), forge.tool(w)
                     out["calls"].append(
                         {
-                            "ask": asked and plain(asdict(asked)),
+                            "ask": asked and plain(asked.shown()),
                             "text": reply.text,
                             "show": plain(reply.show),
                             "start": reply.start and plain(asdict(reply.start)),

@@ -334,6 +334,26 @@ async def completions(request: Request):
             ),
         )
 
+    if messages[0]["role"] == "system" and text_of(messages[0]["content"]).startswith("You advise the user"):
+        case = json.loads(text_of(messages[-1]["content"]))
+        said = " ".join(case["messages_of_the_user"])
+        if "judge slowly" in said:
+            await asyncio.sleep(3)
+        command = str(case["call"].get("command", ""))
+        slip = next((line for line in command.splitlines() if "plan.txt;" in line), "")
+        prompt, full = (
+            "",
+            json.dumps(
+                {
+                    "reason": "The ; ends the path too early, so this deletes plan.txt."
+                    if slip
+                    else "You asked for this.",
+                    "piece": slip or "nowhere in the call",
+                    "safe": not slip and "kindly" in said,
+                }
+            ),
+        )
+
     if messages[0]["role"] == "system" and "The user has a card with several pictures" in text_of(
         messages[0]["content"]
     ):

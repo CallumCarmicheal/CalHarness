@@ -35,6 +35,7 @@ Kept for later by the user: a small `#` on everything attached, with `#attachmen
 - Press and hold (8zn) and the gallery (8zx) on a real iPhone and Android phone.
 - Compressed pictures (8zp) on real pictures, and an edit or hires pass that starts from one.
 - A JSONL of 400,000 characters on a real model (8zk).
+- Recommendations of auto-approve, and its judging after reading the web and for pictures, on the real model.
 - "Smart" and the mixer on the real model and Forge (8zi), a real chat longer than the context in `/fork-with-edits` (8zd, 8zj).
 
 ### 7. Mounts, permissions, auto-approve, users (asked for on 26 Dec 2026)
@@ -83,6 +84,12 @@ A mix of how ChatGPT and Claude remember. ChatGPT shows only a summary and hides
 - [ ] With users: whose memories a shared chat, folder or workspace gives, and who may see them. Temporary chats read none and write none, unless the user says so.
 
 ### 8d. A model for each system (asked for on 26 Dec 2026)
+- [ ] **A better judge for auto-approve** (asked for on 28 Dec 2026, after `[Destructive or Unwanted Actions]` of Claude Code stopped a dangerous test). First read online how other harnesses do it now: their categories, prompts and what they look at, on top of the comparison in AUTO-APPROVE.md. Then:
+  - A category in front of each reason, such as "Destructive", "Beyond the request", "Private data", "Changes the system", "Runs unknown code", in the question, the log and the case.
+  - A longer prompt, for the judge and for the recommendation: worked examples of calls to allow and to refuse, and what to look out for, such as slips in paths, variables that may be empty, wildcards that are too wide, tests or scripts that trust something else to stop them, and data that leaves the computer.
+  - More to go on: what is in the folder, whether git could bring it back, what a script it runs contains, what was approved or denied before in this chat. All of it marked as data.
+  - What to do in its place: a safer form of the call that the user can take over, and a reason the model gets when a call is denied.
+  - Measured on a set of recorded calls, before and after, with the time it takes on the local model.
 - [ ] One place in the settings that lists what uses a model by itself, each with "Same as the chat" or one of its own. Summaries of thoughts (`summary_model`) and the check of goals (`goal_model`) have one, each in its own section, and the judge of auto-approve has the model of its server. Missing: titles, recaps and suggestions,
       compaction, summaries of the Library, the text of a Knowledge Base, memories.
 - [ ] Say what it costs: a second model needs its own VRAM, and LM Studio may load it when it is asked for. Summaries of the Library never load one.
@@ -545,7 +552,8 @@ while no page is open.
 - [ ] Tests of section 16 of the request (function, isolation, limits, queue without a page), benchmarks, and a document on how it works, its limits and what risk is left.
 
 ### 10. Other programs than LM Studio
-- [ ] Strata: how far the prompt was read when it runs several requests at once, and whether a model can answer without thinking. Both are read here and are patched in the user's Strata (branch `codex/crc-v0.2.44`, 27 Dec 2026), but not installed yet. Then try both on the real model with a long prompt.
+- [ ] Several providers at once (asked for on 28 Dec 2026, for later): one chat with ChatGPT, one with Claude and one with a local model, each with its own address and key. Then a model of another provider for a sub-agent, so that one can coordinate others. "Allow usage for sensitive queries" (`sensitive` in `model_rules`) is then what keeps passwords with the local ones, so it has to go by provider and model.
+- [ ] Strata Patched: try the progress of several requests at once on the real model with a long prompt. The user's build has it installed (28 Dec 2026). It is known by what only it reports; a name of its own in its API would make that certain, also with nothing loaded.
 - [ ] Loading and unloading in the real app of Strata was not tried, only with a stand-in, as its model was in use.
 - [ ] A context length to type in where a server does not tell one, because compaction and the meter depend on it.
 

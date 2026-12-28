@@ -559,15 +559,17 @@ class Api:
                 or len(rules) > 5000
                 or not all(
                     isinstance(r, dict)
-                    and not r.keys() - {"name", "off"}
+                    and not r.keys() - {"name", "off", "sensitive"}
                     and isinstance(r.get("name", ""), str)
                     and len(r.get("name", "")) <= 100
                     and isinstance(r.get("off", False), bool)
+                    and isinstance(r.get("sensitive", False), bool)
                     for r in rules.values()
                 )
             ):
                 raise HTTPException(
-                    400, "model_rules has a name of up to 100 characters for a model, and whether it is off"
+                    400,
+                    "model_rules has a name of up to 100 characters for a model, whether it is off, and whether it may judge what is sensitive",
                 )
             body["model_rules"] = {
                 id: kept
@@ -576,6 +578,7 @@ class Api:
                     kept := {
                         **({"name": n} if (n := " ".join(r.get("name", "").split())) else {}),
                         **({"off": True} if r.get("off") else {}),
+                        **({"sensitive": True} if r.get("sensitive") else {}),
                     }
                 )
             }
@@ -1826,6 +1829,11 @@ class Api:
         )
         return JSONResponse({"ok": True})
 
+    async def recommend(self, request: Request) -> Response:
+        """What the model thinks of a call that waits. It decides nothing."""
+        await self.agent.recommend(request.path_params["id"], text_of(await body_of(request), "call_id"))
+        return JSONResponse({"ok": True})
+
     async def _may_decide(self, chat_id: str, body: dict[str, Any]) -> None:
         """Anyone who may use the chat can say no, or yes once. What lasts is up to those who may change it, and the computer to those who may use it."""
         who, decision, given = (
@@ -2190,6 +2198,7 @@ class Api:
     async def drop_extra(self, request: Request) -> Response:
         message_id = request.path_params["id"]
         await self.db.run(store.drop_extra, message_id, request.path_params["extra"])
+        self.tasks.forget_job(request.path_params["extra"])
         await self.agent.publish_state(await self._chat_of(message_id))
         return JSONResponse({"ok": True})
 
@@ -2205,6 +2214,7 @@ class Api:
             )
 
         gone, versions = await self.db.run(work)
+        self.tasks.forget_job(request.path_params["extra"])
         await asyncio.to_thread(library.clean_up, self.config.library_dir, versions)
         rest = asyncio.create_task(self._delete_files(chat_id, gone))
         self.deleting.add(rest)
@@ -2716,6 +2726,7 @@ class Api:
                 Route("/api/messages/{id}/compact", self.edit_compact, methods=["PATCH", "DELETE"]),
                 Route("/api/chats/{id}/stop", self.stop, methods=["POST"]),
                 Route("/api/chats/{id}/approve", self.approve, methods=["POST"]),
+                Route("/api/chats/{id}/recommend", self.recommend, methods=["POST"]),
                 Route("/api/servers", self.list_servers),
                 Route("/api/servers", self.add_servers, methods=["POST"]),
                 Route("/api/servers/import", self.preview_import),
