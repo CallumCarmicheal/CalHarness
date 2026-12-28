@@ -171,7 +171,7 @@ def test_what_was_only_hidden_is_deleted_for_good(tmp_path, start_app):
     c = sqlite3.connect(tmp_path / "chat.db")
     # As it was before.
     c.executescript(
-        "DROP TABLE chat_pages; DROP TABLE workspace_pages; ALTER TABLE users DROP COLUMN auto_login; DROP INDEX library_path; DROP TABLE library_gone; ALTER TABLE library_items ADD COLUMN deleted_at INTEGER;"
+        "DROP TABLE chat_pages; DROP TABLE workspace_pages; ALTER TABLE users DROP COLUMN auto_login; ALTER TABLE users DROP COLUMN nickname; ALTER TABLE users DROP COLUMN tell_name; DROP INDEX library_path; DROP TABLE library_gone; ALTER TABLE library_items ADD COLUMN deleted_at INTEGER;"
         "CREATE UNIQUE INDEX library_path ON library_items(workspace_id, path COLLATE NOCASE) WHERE deleted_at IS NULL; PRAGMA user_version = 51;"
     )
     c.execute(

@@ -24,7 +24,7 @@ def browser():
             channel=None if installed else "msedge",
             env={**os.environ, **guard.HOME},
             # Nothing but this computer is found, also when a page asks for more by mistake.
-            args=["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"],
+            args=["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE 127.0.0.1"],
         )  # Edge comes with Windows.
         yield b
         b.close()

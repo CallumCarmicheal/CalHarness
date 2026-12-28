@@ -119,6 +119,10 @@ def test_context_popover(page):
 
 
 def test_plugin_buttons(page, client, forge):
+    # Before it is on, so that it never asks at its usual address, where the user's own may be.
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": "http://127.0.0.1:9"}})
+    page.reload()
+    choose_model(page, "fake-good")
     panel = settings(page, "Plugins")
     panel.get_by_role("switch", name="Forge image generator").click()
     panel.get_by_label("Forge address").fill(f"http://127.0.0.1:{forge.port}")

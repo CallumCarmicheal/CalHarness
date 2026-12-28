@@ -31,6 +31,7 @@ OURS = [os.path.normcase(p) for p in (TEMP, ROOT / "test-output", ROOT / ".pytes
 # The browser of the tests needs the real one to start. It gets a profile of its own from Playwright all the same.
 HOME = {key: os.environ[key] for key in ("USERPROFILE", "HOME") if key in os.environ}
 THEIRS = {8765, 8766, 1234, 7860}  # Ports of CalHarness, of LM Studio and Strata, and of Forge, as the user runs them.
+NOWHERE = "http://127.0.0.1:9/v1"  # Nothing listens there.
 PROGRAMS = {"cloudflared", "lms", "explorer", "taskkill", "shutdown", "reg", "schtasks", "certutil", "msiexec"}
 CHANGES = ("winreg.CreateKey", "winreg.DeleteKey", "winreg.DeleteValue", "winreg.SetValue", "winreg.SaveKey")
 
@@ -126,7 +127,8 @@ def _programs(event: str, args: tuple) -> None:
         elif not args[0] and isinstance(args[1], str):
             first = first.split(" ")[0]
         name = re.split(r"[\\/]", first)[-1].lower().removesuffix(".exe")
-        if name in PROGRAMS:
+        # One in the temporary folder is made by the test, or is not there at all.
+        if name in PROGRAMS and not (os.path.isabs(first) and may_write(first)):
             refuse(f"starting {name}")
     elif event in ("os.startfile", "os.startfile/2", "webbrowser.open", "os.system"):
         refuse(f"{event} of {args[0]}")
@@ -168,8 +170,11 @@ def _watch(event: str, args: tuple) -> None:
 
 
 def install() -> None:
-    from server import files
+    from server import config, files
 
+    config.DEFAULT_SETTINGS["lmstudio_url"] = (
+        NOWHERE  # A new CalHarness looks for the model server of whoever runs the tests.
+    )
     home = Path(tempfile.mkdtemp(prefix="calharness-tests-home-"))
     # No test finds the user's own LM Studio, its log or its list of tool servers, neither here nor in a program it starts.
     os.environ["USERPROFILE"] = os.environ["HOME"] = str(home)
