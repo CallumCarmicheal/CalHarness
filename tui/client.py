@@ -179,6 +179,16 @@ class Client:
         except httpx2.HTTPError as error:
             raise self._unreachable(error) from None
 
+    async def live_page(self) -> tuple[str, str]:
+        """The empty page for the HTML of a reply, and the rules it comes with."""
+        try:
+            response = await self.http.get("/live")
+        except httpx2.HTTPError as error:
+            raise self._unreachable(error) from None
+        if response.status_code != 200:
+            raise self._problem(response)
+        return response.text, response.headers.get("content-security-policy", "")
+
     async def picture(self, url: str) -> bytes:
         """A picture of the server, never one from elsewhere."""
         try:

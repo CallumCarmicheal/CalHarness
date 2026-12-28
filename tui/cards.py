@@ -222,8 +222,10 @@ class Card(OfPlugin):
 
     async def drawn(self) -> None:
         self.all = [s for e in reversed(self.extras) if e["status"] != "running" for s in of_extra(e, self.message, failed=True)]
-        await self.query_one(Gallery).show(self.all)
-        self.query_one(Making).show(running(self.extras))
+        for gallery in self.query(Gallery).filter(".page-body > Gallery"):  # None when the page was closed meanwhile.
+            await gallery.show(self.all)
+        for making in self.query(Making):
+            making.show(running(self.extras))
 
     def tiles(self) -> list[Widget]:
         return list(self.query(Picture))

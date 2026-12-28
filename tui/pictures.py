@@ -20,9 +20,11 @@ from rich.style import Style
 from textual import events, work
 from textual.app import ComposeResult
 from textual.content import Content
+from textual.errors import NoWidget
 from textual.geometry import Offset, Region, Size, Spacing
 from textual.layout import Layout, WidgetPlacement
 from textual.message import Message as Event
+from textual.dom import NoScreen
 from textual.strip import Strip
 from textual.widget import Widget
 
@@ -144,24 +146,44 @@ def blocks(seen: Image.Image, cols: int, rows: int) -> list[Strip]:
 
 def with_sixel(seen: Image.Image, plain: list[Strip], cell: tuple[int, int], ground: str, cut: Callable[[], None] | None = None) -> list[Strip]:
     """Each line first wipes its place, or letters from before would stay below the picture. The cursor goes back by itself afterwards, as terminals leave it in different places."""
-    wide, wipe = plain[0].cell_length, Segment(" " * plain[0].cell_length, Style(bgcolor=ground))
-    return [Piece([Segment(_HOLD, None, _CONTROL), wipe, Segment(f"{_BACK}{line}{_BACK}\x1b[{wide}C", None, _CONTROL)], wide, below, cut)  # type: ignore[list-item]
-            for line, below in zip(sixel.lines(seen, cell[1]), plain, strict=True)]
+    return [sixel_piece(line, below, ground, cut) for line, below in zip(sixel.lines(seen, cell[1]), plain, strict=True)]
+
+
+def can_be_seen(widget: Widget) -> bool:
+    """Whether any of it is inside what is scrolled to. Textual's `is_on_screen` is also true for what is above and below."""
+    try:
+        return bool(widget.screen.find_widget(widget).visible_region.area)
+    except (NoScreen, NoWidget):
+        return False
+
+
+def sixel_piece(line: str, below: Strip, ground: str, cut: Callable[[], None] | None = None) -> Piece:
+    wide = below.cell_length
+    return Piece([Segment(_HOLD, None, _CONTROL), Segment(" " * wide, Style(bgcolor=ground)), Segment(f"{_BACK}{line}{_BACK}\x1b[{wide}C", None, _CONTROL)], wide, below, cut)  # type: ignore[list-item]
 
 
 def for_kitty(seen: Image.Image, id: int, cols: int, rows: int) -> str:
     """Sends a picture, to stand wherever its marks are."""
     out = io.BytesIO()
     seen.save(out, "PNG", compress_level=3)
-    said = base64.b64encode(out.getvalue()).decode()
+    return said_to_kitty(base64.b64encode(out.getvalue()).decode(), id, cols, rows)
+
+
+def said_to_kitty(said: str, id: int, cols: int, rows: int) -> str:
     parts = [said[i:i + 4096] for i in range(0, len(said), 4096)]
     head = f"a=T,U=1,q=2,f=100,i={id},c={cols},r={rows},"
     return "".join(f"\x1b_G{head if n == 0 else 'q=2,'}m={int(n < len(parts) - 1)};{part}\x1b\\" for n, part in enumerate(parts))
 
 
 def with_kitty(id: int, plain: list[Strip], cut: Callable[[], None] | None = None) -> list[Strip]:
-    style, wide = Style(color=f"#{id:06x}"), plain[0].cell_length
-    return [Piece([Segment("".join(f"\U0010eeee{_MARKS[y]}{_MARKS[x]}" for x in range(wide)), style)], wide, below, cut) for y, below in enumerate(plain)]
+    return [kitty_piece(id, y, below, cut) for y, below in enumerate(plain)]
+
+
+def kitty_piece(id: int, y: int, below: Strip, cut: Callable[[], None] | None = None) -> Piece:
+    wide = below.cell_length
+    if wide > len(_MARKS) or y >= len(_MARKS):
+        return Piece(below, wide, below)
+    return Piece([Segment("".join(f"\U0010eeee{_MARKS[y]}{_MARKS[x]}" for x in range(wide)), Style(color=f"#{id:06x}"))], wide, below, cut)
 
 
 class Pictures:

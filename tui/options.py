@@ -40,6 +40,7 @@ CHOICES: dict[str, tuple[str, Any, Any, str]] = {
     "thoughts": ("Messages", "line", ["line", "open", "hidden"], "Thoughts of the model"),
     "tools": ("Messages", "line", ["line", "open"], "Tool calls"),
     "visuals": ("Messages", "drawn", ["drawn", "line"], "Visual replies. line: each is one line, and is seen in the browser"),
+    "live": ("Messages", True, bool, "Live HTML, where the terminal can show real pictures"),
     "show_model": ("Messages", False, bool, "Model and speed below each reply"),
     "pictures": ("Messages", "auto", ["auto", "sixel", "kitty", "blocks", "names"], "Pictures. auto: real ones where the terminal can, or else coloured blocks"),
     "picture_height": ("Messages", 14, (4, 60), "Most lines a picture in the chat gets"),

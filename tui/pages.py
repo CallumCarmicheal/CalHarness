@@ -211,7 +211,8 @@ class Made(Page):
         chosen = self.chosen
         self.all = [s for e in self.items if e["status"] != "running" for s in of_extra(e, e["message"], "" if e["chat_id"] == app.chat_id else e["chat_id"], failed=True)]
         self.at = self.all.index(chosen) if chosen in self.all else min(self.at, max(0, len(self.all) - 1))
-        await self.query_one(Gallery).show(self.all)
+        for gallery in self.query(Gallery):  # None when the page was closed meanwhile.
+            await gallery.show(self.all)
         self.say()
 
     @property
@@ -1162,6 +1163,8 @@ class Paging(Acting):
             self.chat_menu()
         elif self.page:
             self.page_menu()
+        elif self.inside:
+            self.visual_menu(self.inside, self.inside.chosen)
         elif self.chat.path:
             m = next((m for m in self.chat.path if m["id"] == self.chosen), self.chat.path[-1])
             self.choose(m["id"])

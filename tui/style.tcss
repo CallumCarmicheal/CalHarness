@@ -82,6 +82,16 @@ MarkdownTable, MarkdownTableContent { background: transparent; }
 MarkdownTableContent { keyline: thin $line; }
 MarkdownTableContent .header { color: $ink; text-style: bold; }
 
+/* Live HTML */
+.live, .live-foot, .live-pane { height: auto; width: 100%; }
+.live { border-left: outer $bg; }
+.live.inside { border-left: outer $accent; }
+#live-large { width: 100%; height: 100%; }
+#live-large .live-pane { height: 1fr; }
+#live-title, #live-hint { width: 100%; height: 1; padding: 0 1; text-wrap: nowrap; text-overflow: ellipsis; }
+#live-title { text-style: bold; }
+#live-hint { color: $muted; }
+
 /* Visual replies */
 .said, .visual, .visual-part, .visual-in, .visual-card, .slide, .form, .asked, .callout, .buttons-down, .buttons-row, .beside, .drawn { height: auto; width: 100%; }
 .said > * { margin: 0 0 1 0; }

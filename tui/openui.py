@@ -847,10 +847,11 @@ OWN_TEXT = re.compile(r"own-text:[^:]+:[^:]+")  # A whole text with code blocks 
 
 @dataclass
 class Piece:
-    kind: str  # "text" or "visual"
+    kind: str  # "text", "visual", or "live" for HTML and drawings
     text: str
     at: int  # Its number among the pieces of the text, as the page counts them.
     closed: bool = True
+    whole: str = ""  # Of a live one, with its fence, for where it stays code.
 
 
 def _end_of(lines: list[str], at: int, fence: str, nested: bool) -> int:
@@ -908,9 +909,9 @@ def split(text: str) -> list[Piece]:
             out.append(Piece("visual", body.strip(), count, end < len(lines)))
             count, at = count + 1, end + 1
             continue
-        if live:  # A piece of its own on the page. Here it stays code.
+        if live:
             flush()
-            out.append(Piece("text", "\n".join(lines[at:end + 1]), count))
+            out.append(Piece("live", body, count, end < len(lines), "\n".join(lines[at:end + 1])))
             count, at = count + 1, end + 1
             continue
         plain += lines[at:end + 1]

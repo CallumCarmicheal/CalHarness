@@ -27,6 +27,7 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 | `cards.py`, `fences.py` | Cards of plugins: the line that stands in a reply for each, and the page where it is filled in |
 | `steps.py` | Pages of plugins, such as Forge's saved sets, with a page for each step below them |
 | `files.py`, `named.py` | Files of this computer and the clipboard, and what `#` names. The rules of `upload.ts`, `tags.ts` and `named.ts` |
+| `live.py`, `engine.py` | Live HTML and SVG: when a block runs and what it shows, and the process it runs in |
 | `app.py`, `style.tcss` | The app, its keys and commands, and where everything stands |
 | `ask.py` | One question without the screen |
 
@@ -46,11 +47,13 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 
 **Visual replies** are drawn: text, tables, charts, tabs, forms with their buttons, pictures. `Ctrl+X Tab` goes into the last one, Tab into that of a chosen message, and a click does the same. Every part, and how it was built: TUI-OPENUI.md.
 
+**Live HTML and SVG** (`html-live`, `svg`) run in the reply where the terminal shows real pictures. A click uses a block at once; `Ctrl+X Tab` goes into one, then the keys are its own and Esc comes back out, where Tab leads to the next one. Its menu shows it as large as the terminal, starts it again, copies its code, opens it in the browser, and asks the model to fix it. `/look` turns all of it off. How it works, what it lacks and what keeps it in: TUI-LIVE.md.
+
 **Pictures in the making** stand below their reply: how far each is, how long it still takes, and its preview, which goes on in the large view and becomes the picture there. "Stop" is a click, or `Ctrl+X G` and S; T makes one that did not work once more. The terminal asks once a second, and only while the line can be seen. Previews stay in memory, the last two of each.
 
 **Another server**: F2 or a click on "Change" while signing in, and also when nobody answers. The address is kept once somebody signed in there, in `server.json` beside the options. `--server`, or a `CALHARNESS_URL` that was changed since, counts more. Nothing of one server is shown on another.
 
-**Not there yet**: own texts of plugins and servers, the monitor, the admin center, live HTML. What stays with the browser: `Ctrl+X O` opens the chat there.
+**Not there yet**: own texts of plugins and servers, the monitor, the admin center. What stays with the browser: `Ctrl+X O` opens the chat there.
 
 **Choices**
 - **Everything works by keyboard alone and also by mouse** (the user, 28 Dec 2026). What is new gets a key that is shown on the screen, a click, and a place in the menu. The hints below a page are both: a key and something to click.

@@ -113,7 +113,7 @@ def test_where_the_blocks_are():
     got = lambda t: [(p.kind, p.at) for p in split(t)]  # noqa: E731
     assert got(OPENUI["laptops"]) == [("text", 0), ("visual", 1), ("text", 2)]
     assert got(OPENUI["bare"]) == [("visual", 0)] and "visual" in [k for k, _ in got(OPENUI["mislabelled"])]
-    assert got("a\n```html-live\n<b>\n```\n```openui\nroot = Card([])\n```") == [("text", 0), ("text", 1), ("visual", 2)]  # Live HTML counts as a piece, as on the page.
+    assert got("a\n```html-live\n<b>\n```\n```openui\nroot = Card([])\n```") == [("text", 0), ("live", 1), ("visual", 2)]  # Live HTML counts as a piece, as on the page.
     assert got("```own-text:a:b\nx\n```openui\nroot = Card([])\n```\n```\nafter") == [("text", 0)]
     assert got("```python\nprint(1)\n```") == [("text", 0)] and got("") == []
     assert not split("```openui\nroot = Card([")[0].closed

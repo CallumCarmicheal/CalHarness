@@ -34,6 +34,7 @@ from .commands import Command
 from .named import hide
 from .options import KEYS, Options, folder
 from .parts import ASCII, Log, MessageView, UNICODE
+from .live import Lives
 from .pictures import Pictures
 from .places import place_name, tree
 from .themes import colours, from_account, theme_for
@@ -89,6 +90,7 @@ class Terminal(Around):
         self._begin_cards()
         self._begin_around()
         self._begin_inside()
+        self.lives = Lives(self)
         self.register_theme(theme_for(self.look))  # The stylesheet needs its names from the start.
         self.theme = "calharness"
 
@@ -211,6 +213,7 @@ class Terminal(Around):
         self.drawing()
         self.connect()
         self.set_interval(0.1, self.tick)
+        self.set_interval(0.5, self.lives.tick)
 
     def tell(self, text: Any, bad: bool = False) -> None:
         self.notify(clean(text), severity="error" if bad else "information", timeout=8 if bad else 4, markup=False)
@@ -309,6 +312,7 @@ class Terminal(Around):
         for kept in (self.drafts, self.kept_drafts, self.asked, self.cards, self.link_passwords, self.asides, self.picked):
             kept.clear()
         self.pictures.forget()
+        self.run_worker(self.lives.forget())
         if self.draft_timer:
             self.draft_timer.stop()
         self.unsaved = None
@@ -696,9 +700,11 @@ class Terminal(Around):
 
     async def on_event(self, event: events.Event) -> None:
         if isinstance(event, events.Key) and not event.is_forwarded:
-            self.touched = time.monotonic()
+            self.touched, self.typed = time.monotonic(), event.character or ""
             if self._take_key(event.key):
                 return
+        elif isinstance(event, (events.Paste, events.MouseDown)) and self._live_event(event):
+            return
         await super().on_event(event)
 
     def _take_key(self, key: str) -> bool:
@@ -743,7 +749,7 @@ class Terminal(Around):
             return True
         return self.press(keys[key])
 
-    chord_key = ""
+    chord_key = typed = ""
 
     def _escape(self) -> bool:
         """What is open closes first, and only then a reply is stopped."""
@@ -1218,7 +1224,7 @@ class Terminal(Around):
             self.options.set(key, value)
             self.side = None if key == "chats" else self.side
             self.dress()
-            if key in ("thoughts", "tools", "show_model", "visuals", "symbols", "pictures", "picture_height", "letter_width"):
+            if key in ("thoughts", "tools", "show_model", "visuals", "symbols", "pictures", "picture_height", "letter_width", "live"):
                 self.fresh = True
                 self.redraw.set()
 
@@ -1265,6 +1271,7 @@ class Terminal(Around):
             self.drafts.clear()
             self.kept_drafts.clear()
             self.pictures.forget()
+            await self.lives.forget()
 
     @work
     async def sign_out(self) -> None:
@@ -1274,6 +1281,7 @@ class Terminal(Around):
         except Failed as error:
             return self.tell(error, bad=True)
         self.pictures.forget()
+        await self.lives.forget()
         self.exit(0)
 
     async def _shutdown(self) -> None:
@@ -1282,6 +1290,7 @@ class Terminal(Around):
         await super()._shutdown()
 
     async def on_unmount(self) -> None:
+        await self.lives.forget()
         self.pictures.forget()
         self.colour_edges(False)
         with contextlib.suppress(asyncio.TimeoutError):

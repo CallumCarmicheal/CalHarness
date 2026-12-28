@@ -13,7 +13,7 @@ from textual.widgets import Static
 
 from .chat import one_line
 from .client import Failed
-from .pictures import Gallery, Shown
+from .pictures import Gallery, Shown, can_be_seen
 
 EACH = 1.0  # Seconds between two questions, as on the page.
 
@@ -71,7 +71,7 @@ class Making(Vertical):
         self.app.end_previews([e["id"] for e in self.extras])  # type: ignore[attr-defined]
 
     def ask(self) -> None:
-        if self.extras and not self.asking and self.is_on_screen:
+        if self.extras and not self.asking and can_be_seen(self):
             self.asking = True
             self._ask()
 

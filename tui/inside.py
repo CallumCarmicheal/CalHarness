@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-from textual import on
+from textual import events, on
+from textual.errors import NoWidget
 
 from . import openui
 from .chat import clean, one_line
 from .charts import number, said
 from .commands import Command
 from .openui import Node
+from .live import Large, Live, Pane
 from .parts import Log
 from .places import Placing
 from .visual import Control, Visual, spoken
@@ -34,15 +37,16 @@ class Inside(Placing):
     """The part of Terminal that knows the visual replies of the open chat."""
 
     def _begin_inside(self: Any) -> None:
-        self.inside: Visual | None = None
+        self.inside: Visual | Live | None = None
+        self.left: tuple[str, str] | None = None  # The live block that was left last.
         self.unkept: dict[tuple[str, str], Any] = {}  # Timers, by message and block.
 
     # --- going there ---
 
-    def visuals(self: Any, message: str | None = None) -> list[Visual]:
+    def visuals(self: Any, message: str | None = None) -> list[Visual | Live]:
         """The blocks of a message, or those of the last one that has any."""
         for view in reversed(self.main.query_one(Log).views):
-            if message in (None, view.message["id"]) and (found := list(view.query(Visual))):
+            if message in (None, view.message["id"]) and (found := [w for w in view.query("Visual, Live") if isinstance(w, (Visual, Live))]):
                 return found
         return []
 
@@ -57,24 +61,30 @@ class Inside(Placing):
         self.back_to(0)
         self.chosen = found[0].message["id"]
         self.mark(True)
-        visual = next((v for v in found if v.controls), found[0])
+        visual = next((v for v in found if v.controls or isinstance(v, Live)), found[0])
+        if at := next((n + 1 for n, v in enumerate(found) if (v.message["id"], v.block) == self.left), 0):  # Esc and Tab lead from one live block to the next.
+            visual = found[at % len(found)]
+        self.left = None
         self.to_control(visual, visual.controls[0] if visual.controls else None)
 
-    def to_control(self: Any, visual: Visual, control: Control | None) -> None:
+    def to_control(self: Any, visual: Visual | Live, control: Control | None, go: bool = True) -> None:
         if self.inside and self.inside is not visual:
             self.inside.choose(None)
         self.inside = visual
         visual.choose(control)
         self.mark()
+        if not go:
+            return self.say()
         log = self.main.query_one(Log)
         log.release_anchor()
         self.call_after_refresh(lambda: log.scroll_to_widget(there, animate=False, force=True) if (there := control or visual).is_attached else None)
         self.say()
 
     def leave_inside(self: Any) -> None:
-        if self.inside:
-            self.inside.choose(None)
-        self.inside = None
+        was, self.inside = self.inside, None
+        if was:
+            was.choose(None)
+        self.left = (was.message["id"], was.block) if isinstance(was, Live) else None
         self.mark()
         self.say()
 
@@ -84,6 +94,11 @@ class Inside(Placing):
         if not visual.is_attached or key == "escape":
             self.leave_inside()
             return key == "escape"
+        if isinstance(visual, Live):
+            if key.startswith(("ctrl+", "alt+")) or key == "shift+f10" or len(key) < 4 and key[0] == "f" and key[1:].isdecimal():
+                return False  # Those of the app stay its own.
+            visual.run.key(key, self.typed)
+            return True
         all_ = [(v, c) for v in self.visuals(visual.message["id"]) for c in v.controls]
         control = visual.chosen
         at = next((n for n, (_, c) in enumerate(all_) if c is control), -1)
@@ -119,6 +134,8 @@ class Inside(Placing):
         self.call_after_refresh(self.say)
 
     def inside_hint(self: Any) -> str:
+        if isinstance(self.inside, Live):
+            return f"Esc back   {self.options.key('menu')} menu   The other keys go into the block"
         control, out = self.inside.chosen, ["Esc back"]
         if control:
             out.append("Tab ↑ ↓ others")
@@ -140,6 +157,8 @@ class Inside(Placing):
     # --- the menu ---
 
     def visual_commands(self: Any, visual: Visual, control: Control | None) -> list[Command]:
+        if isinstance(visual, Live):
+            return self.live_commands(visual)
         out = []
         if control:
             if control.does and control.does not in (c.title.lower() for c in (control.more() if control.more else [])):
@@ -155,7 +174,7 @@ class Inside(Placing):
         ]
 
     def visual_menu(self: Any, visual: Visual, control: Control | None, at: Any = None) -> None:
-        about = one_line(visual.text() or "Visual reply", 60)
+        about = "Live view" if isinstance(visual, Live) else one_line(visual.text() or "Visual reply", 60)
         self.push_screen(Menu(self.visual_commands(visual, control), at, about), lambda c: self.start(c) if c else None)
 
     @on(Visual.Menu)
@@ -163,6 +182,70 @@ class Inside(Placing):
         event.stop()
         if len(self.screen_stack) == 1:
             self.visual_menu(event.visual, event.part, event.at)
+
+    # --- live blocks ---
+
+    def live_commands(self: Any, live: Live) -> list[Command]:
+        return [
+            Command("large", "Block", "As large as the terminal", lambda: self.live_large(live), keys="L", off="" if live.run.runs else "It does not run"),
+            Command("again", "Block", "Start again", lambda: self.action_live_again(live.message["id"], live.block), keys="R", off="It is still being written" if live.live else ""),
+            *([Command("fix", "Block", "Ask the model to fix it", lambda: self.fix_visual(live.message["id"], live.block), keys="F")] if live.problems and not live.live else []),
+            Command("copy-block", "Block", "Copy its code", lambda: self.copy(clean(live.code), "The code is copied"), keys="B"),
+            Command("browser", "Block", "See it in the browser", lambda: self.action_live_browser(live.message["id"], live.block), keys="O"),
+        ]
+
+    def live_of(self: Any, message: str, block: str) -> Live | None:
+        return next((v for v in self.visuals(message) if isinstance(v, Live) and v.block == block), None)
+
+    def live_large(self: Any, live: Live) -> None:
+        if self.inside is not live:
+            self.chosen = live.message["id"]
+            self.to_control(live, None, go=False)
+        self.push_screen(Large(live, "Live view"))
+
+    def action_live_again(self: Any, message: str, block: str) -> None:
+        if live := self.live_of(message, block):
+            self.run_worker(live.run.again())
+
+    def action_live_browser(self: Any, message: str, block: str) -> None:
+        self.open_url(f"{self.client.address}/view/{self.chat_id}/{message}/{block}")
+
+    def say_from_live(self: Any, text: str) -> None:
+        """What a block sends after a key or a click in it."""
+        if self.sending or not self._may_send():
+            return
+        self.sending = True
+        self.leave_inside()
+        self.leave_message()
+        self.send(text[:20_000], files=False)
+
+    def _live_event(self: Any, event: Any) -> bool:
+        """What is pasted goes into the block that has the keys. A click elsewhere takes them away from it."""
+        if not isinstance(self.inside, Live) or len(self.screen_stack) > 1:
+            return False
+        if isinstance(event, events.Paste):
+            self.inside.run.write(event.text)
+            return True
+        with contextlib.suppress(NoWidget):
+            under = self.screen.get_widget_at(int(event.screen_x), int(event.screen_y))[0]
+            if self.inside not in under.ancestors_with_self:
+                self.leave_inside()
+                self.leave_message()
+        return False
+
+    @on(Pane.Touched)
+    def _live_touched(self: Any, event: Pane.Touched) -> None:
+        event.stop()
+        live = event.pane.parent
+        if isinstance(live, Live) and self.inside is not live and len(self.screen_stack) == 1:
+            self.chosen = live.message["id"]
+            self.to_control(live, None, go=False)
+
+    @on(Pane.Menu)
+    def _live_menu(self: Any, event: Pane.Menu) -> None:
+        event.stop()
+        if isinstance(event.pane.parent, Live) and len(self.screen_stack) == 1:
+            self.visual_menu(event.pane.parent, None, event.at)
 
     # --- keeping what was filled in ---
 
@@ -234,6 +317,8 @@ class Inside(Placing):
         self.leave_inside()
         self.leave_message()
         said = "\n".join(f"- {p}" for p in visual.problems)
+        if isinstance(visual, Live):
+            return self.send(f"Your live block failed with this error: {visual.problems[0]}\n\nWrite the whole block again with this corrected.", files=False, context=f"The block in question:\n{visual.code}")
         self.send(f"Your OpenUI block {'could not be shown' if visual.failed else 'was only partly shown'}. The renderer reported:\n{said}\n\nWrite the whole block again with this corrected.",
                   files=False, context=f"The block in question:\n{visual.code}", about=self.quoted(visual))
 

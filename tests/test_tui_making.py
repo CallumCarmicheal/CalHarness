@@ -107,6 +107,7 @@ def test_stopping_by_mouse(client, forge):  # noqa: F811
         await s.press("s")
         await s.until(lambda: extras(client, chat, message)[0]["status"] != "running", "the end of the first")
         await s.until(lambda: len(s.app.main.query_one(Making).extras) == 1 and "40%" in s.text(), "the second")
+        await s.pilot.pause(0.3)  # The preview of the first goes, and the line moves up.
         line = s.app.main.query_one(Making).query_one("Static")
         await s.pilot.click(line, offset=(str(line.render()).index("Stop") + 1, 0))
         await s.until(lambda: extras(client, chat, message)[1]["status"] != "running", "the end of the second")

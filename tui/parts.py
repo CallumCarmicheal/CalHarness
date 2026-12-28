@@ -114,8 +114,10 @@ class Said(Vertical):
         await self.show(self.message, self.text, self.live)
 
     async def show(self, message: Message, text: str, live: bool) -> None:
+        from .live import Live
         from .visual import Visual
 
+        lives = self.app.lives  # type: ignore[attr-defined]
         self.message, self.text, self.live = message, text, live
         if not self.is_attached:
             return
@@ -128,11 +130,17 @@ class Said(Vertical):
                     await there.show(message, piece.text, writing)
                     continue
                 new: Any = Visual(message, f"{self.part}.{piece.at}", piece.text, writing)
+            elif piece.kind == "live" and lives.on:
+                if isinstance(there, Live):
+                    await there.show(message, piece.text, writing)
+                    continue
+                block = f"{self.part}.{piece.at}"
+                new = Live(message, block, piece.text, writing, lives.of(message["id"], block))
             elif isinstance(there, Prose):
-                await there.show(piece.text)
+                await there.show(piece.whole or piece.text)
                 continue
             else:
-                new = Prose(piece.text)
+                new = Prose(piece.whole or piece.text)
             if there:
                 await self.mount(new, after=there)
                 await there.remove()
@@ -262,7 +270,9 @@ class MessageView(Vertical):
 
     def _drawn(self, text: str) -> bool:
         """Whether there are visual blocks in it, and they are to be drawn here."""
-        return ("root" in text or "openui" in text.lower()) and self.app.options["visuals"] == "drawn" and any(p.kind == "visual" for p in openui.split(text))  # type: ignore[attr-defined]
+        low, app = text.lower(), self.app
+        visual, live = app.options["visuals"] == "drawn" and ("root" in text or "openui" in low), ("live" in low or "<svg" in low) and app.lives.on  # type: ignore[attr-defined]
+        return (visual or live) and any(p.kind == "visual" and visual or p.kind == "live" and live for p in openui.split(text))
 
     def prose(self, part: dict[str, Any]) -> str:
         text = self.app.named(part["text"])  # type: ignore[attr-defined]

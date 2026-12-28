@@ -53,5 +53,4 @@ The colours are those of the theme, for charts the ones the page uses (`chartCol
 ## Not there
 - `pattern` rules of a field: a bad one could stop the app, so they are left to the page.
 - `ImagePrompt` and `ImageEdit` of Forge inside a block are named only. As panels: TUI-PLUGINS.md, "Visual replies".
-- Live HTML and SVG (`html-live`): in TODO.md, 8zm, with what is to be tried.
 - Pies, rings and radar are bars with their shares, as a round shape is hard to read in cells.

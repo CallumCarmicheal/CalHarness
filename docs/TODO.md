@@ -567,17 +567,11 @@ Four suggestions of what to do next, made from the user's recent chats while not
 ### 8zm. CalHarness in the terminal (asked for on 27 Dec 2026)
 "An intuitive CLI version of this harness that does its best to retain all the features possible. As much 1:1 feature parity as possible."
 
-Worked on in `.claude/worktrees/tui`, branch `tui`. What is there, the choices and every feature of the page with its place in the terminal: TUI.md. Steps 1 to 3, "Talk", "Work" and "Around it", are built, and pictures, the Library, generated images, cards of plugins and visual replies. Everything there works by keyboard alone and also by mouse.
+Worked on in `.claude/worktrees/tui`, branch `tui`. What is there, the choices and every feature of the page with its place in the terminal: TUI.md. Steps 1 to 3, "Talk", "Work" and "Around it", are built, and pictures, the Library, generated images, cards of plugins, visual replies and live HTML. Everything there works by keyboard alone and also by mouse.
 - [ ] Left of step 3: own texts of plugins and servers.
 - [ ] Compressing a picture from the terminal (`POST /api/media/{name}/compress`): in the menu of a picture and of the Library, and its size there. Saving one gives it the right ending already.
 - [ ] Step 4, "To see": monitor, admin center.
 - [ ] A waiting message that goes with a picture still being made shows how far that is, as on the page (`MadePreview`). In the chat, on its card and in "Generated images" it does already.
-- [ ] **Live HTML and SVG (`html-live`) in the terminal, beside the visual replies** (asked for on 28 Dec 2026). `ultralight-py`, `chawan` and the installed browser were compared: TUI-LIVE.md. Recommended is the browser that is there already, without a window. To build:
-  - First a faster `tui/sixel.py`: making a picture takes 0.1 to 0.3 s, far longer than the terminal needs to draw it. Only changed lines, fewer colours while something moves.
-  - **It can be turned off in the options, and is on from the start**, as it costs something.
-  - **When no HTML runs, the engine is closed** and its memory is given back, not only paused. It starts with the first block that is looked at, and ends when none is on the screen any more.
-  - As safe as on the page: no network, no files, no cookies and nothing of the session. The frame and policy of the page, and a proxy that does not exist.
-  - By keyboard: going in as into a visual reply (`Ctrl+X Tab`), and a key that always comes back out. Without a browser, or where pictures cannot be shown, it stays the code with a way to the browser.
 - [ ] Drafts of the page in every workspace, not only in those with a password (`guard` in `Composer.tsx`), so that they are the same in both.
 - [ ] Visual replies: `ImagePrompt` and `ImageEdit` of Forge inside a block, which are only named so far (TUI-OPENUI.md, "Not there").
 - [ ] A test that compares the commands of the page with those of the terminal, so that a new one is not forgotten here.
