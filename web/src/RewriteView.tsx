@@ -6,7 +6,7 @@ import { Diff } from "./Diff";
 import { Icon } from "./icons";
 import { asLines, asWords, lasts } from "./Rewrite";
 import type { Chat, Rewrite } from "./types";
-import { IconButton, Menu } from "./ui";
+import { FoldedSearch, IconButton, Menu } from "./ui";
 
 type Kind = "mine" | "replies" | "thoughts" | "notes" | "title" | "files";
 
@@ -765,20 +765,12 @@ function Changes({
                         }}
                     />
                     {searching && (
-                        <input
-                            type="search"
-                            autoFocus
-                            aria-label="Search the changes"
+                        <FoldedSearch
+                            label="Search the changes"
                             placeholder="Search"
                             value={query}
-                            onChange={(e) => setQuery(e.target.value)}
-                            onKeyDown={(e) => {
-                                if (e.key === "Escape") {
-                                    e.stopPropagation();
-                                    setSearching(false);
-                                    setQuery("");
-                                }
-                            }}
+                            onChange={setQuery}
+                            onClose={() => setSearching(false)}
                         />
                     )}
                     <span className={only || hidden.size ? "filtered" : undefined}>

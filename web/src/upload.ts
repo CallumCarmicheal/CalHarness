@@ -86,6 +86,24 @@ export function dropFile(file: Attachment) {
     }
 }
 
+/** Uploads files one after another. One that fails does not hold up the rest. */
+export async function uploadAll(
+    files: File[],
+    onPart: (part: Attachment) => void,
+    onError: (text: string) => void,
+    onEach: () => void = () => {}
+) {
+    for (const file of files) {
+        try {
+            onPart(await upload(file));
+        } catch (error) {
+            onError((error as Error).message);
+        }
+
+        onEach();
+    }
+}
+
 export async function upload(file: File): Promise<Attachment> {
     return api<Attachment>("POST", "/attachments", { name: file.name, data: await fileData(file) });
 }

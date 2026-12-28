@@ -1497,11 +1497,14 @@ class Users:
             await self.db.run(share, kind, target, body.get("user"), body.get("level"))
         return JSONResponse({"users": await self.db.run(shares_of, kind, target)})
 
+    async def _password_of(self, workspace: str) -> str | None:
+        """The hash of what a workspace is locked with, if it is."""
+        find = "SELECT password FROM workspaces WHERE id = ?"
+        return (await self.db.run(lambda c: c.execute(find, (workspace,)).fetchone()))["password"]
+
     async def set_lock(self, request: Request) -> Response:
         body, id = await self.body_of(request), request.path_params["id"]
-        kept = (
-            await self.db.run(lambda c: c.execute("SELECT password FROM workspaces WHERE id = ?", (id,)).fetchone())
-        )["password"]
+        kept = await self._password_of(id)
         await self._verify(f"workspace {id}", body.get("current"), kept)
         new = await asyncio.to_thread(hashed, body["password"]) if body.get("password") else None
         await self.db.run(lambda c: c.execute("UPDATE workspaces SET password = ? WHERE id = ?", (new, id)) and None)
@@ -1645,9 +1648,7 @@ class Users:
 
     async def unlock(self, request: Request) -> Response:
         body, id = await self.body_of(request), request.path_params["id"]
-        kept = (
-            await self.db.run(lambda c: c.execute("SELECT password FROM workspaces WHERE id = ?", (id,)).fetchone())
-        )["password"]
+        kept = await self._password_of(id)
         await self._verify(f"workspace {id}", body.get("password"), kept)
         await self._renew("workspaces", id, body.get("password"), kept)
         current().unlocked[id] = time.time()

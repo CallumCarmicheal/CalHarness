@@ -354,12 +354,7 @@ class Background:
 
     async def beside(self, chat_id: str, system: str, text: str) -> str:
         """Asks the model of a chat something that has nothing to do with its messages. Nothing is saved."""
-
-        def read(c):
-            chat = store.get_chat(c, chat_id)
-            return store.settings_for(c, chat_id), chat, store.path_to(c, chat["active_leaf_id"])
-
-        settings, chat, path = await self.db.run(read)
+        settings, chat, path = await self.db.run(store.open_branch, chat_id)
         model = await self.agent.right_model(
             settings, path, chat.get("model") or next((m["model"] for m in reversed(path) if m["model"]), None)
         )

@@ -17,6 +17,7 @@ Python (Starlette, uvicorn, httpx2, SQLite) in `server/`, React 19 with Vite and
 
 ## Code style
 - `$P scripts/lint/run.py` lays out all TypeScript, JavaScript and Python and puts right what it can. Run it **before each commit**. `--check` changes nothing, and `tests/test_code_style.py` runs that. `--copies` lists code that is there twice.
+- Look for these before you write your own: `web/src/hooks.ts` (`useCopy`, `useNow`, `useClosing` for what closes on Escape or a press outside), `pickList.ts` (a list with a search to pick from), `webLink.ts` (links a model wrote), `WidthHandle.tsx`, `ui.tsx`. In `forge/ui.js`: `Seed`, `PresetPick`, `FoldTitle`, `Missing`.
 - The style of TypeScript is the user's (28 Dec 2026): 4 spaces, 120 characters, double quotes, no trailing commas, braces around every body, blank lines after declarations and around blocks, `interface` for objects, `public`/`private` written out, camelCase, PascalCase for types and components, UPPER_SNAKE_CASE for global constants.
 - What no program checks: a blank line between distinct steps, UPPER_SNAKE_CASE for constants, and comments that say why, not what. Write for a developer who sees the file for the first time: one step a line, no conditions or functions packed into one expression.
 - Oxlint and not ESLint, because `typescript-eslint` does not work with TypeScript 7 (28 Dec 2026). Its rules of our own are in `scripts/lint/house.mjs`.

@@ -1,4 +1,5 @@
 /** What a right-click on a chart or a table can do. */
+import { saveBlob } from "./api";
 import { copyPicture, copyText } from "./clipboard";
 import type { MenuItem } from "./ContextMenu";
 
@@ -21,22 +22,13 @@ export const toCsv = (g: Grid) =>
 
 const short = (text: string) => (text.length > 28 ? `${text.slice(0, 27)}…` : text);
 
-export function save(blob: Blob, name: string) {
-    const link = document.createElement("a");
-
-    link.href = URL.createObjectURL(blob);
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-}
-
 const wholeGrid = (grid: Grid): MenuItem[] => [
     { label: "Copy all data, for a spreadsheet", icon: "copy", onSelect: () => copy(toTsv(grid)) },
     // The mark at the start tells Excel that this is UTF-8.
     {
         label: "Save data as CSV",
         icon: "save",
-        onSelect: () => save(new Blob(["\uFEFF", toCsv(grid)], { type: "text/csv" }), "data.csv")
+        onSelect: () => saveBlob(new Blob(["\uFEFF", toCsv(grid)], { type: "text/csv" }), "data.csv")
     }
 ];
 
@@ -563,7 +555,7 @@ export function chartMenu(
             icon: "save",
             onSelect: () =>
                 void picture(box).then(
-                    (b) => save(b, "chart.png"),
+                    (b) => saveBlob(b, "chart.png"),
                     () => {}
                 )
         }

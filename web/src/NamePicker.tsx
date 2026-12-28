@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { Icon } from "./icons";
 import { nameRows, partsOf, sameName, type NameRow } from "./names";
-import { placeList } from "./placeList";
+import { usePickList } from "./pickList";
 
 /** What the fields of one plugin share: why there are no names, how to ask again, and the names that are set anywhere, by their list. */
 export const NamesContext = createContext<{
@@ -40,13 +40,7 @@ export function NamePicker({
 }) {
     const { note, asking, look, used } = useContext(NamesContext);
 
-    const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");
-    const [at, setAt] = useState(0);
-
-    const button = useRef<HTMLButtonElement>(null);
-    const list = useRef<HTMLDivElement>(null);
-    const id = useId();
 
     const typed = query.trim();
 
@@ -79,33 +73,21 @@ export function NamePicker({
     const unknown = !!value && names.length > 0 && !names.some((n) => sameName(n, value));
     const shown = value ? partsOf(value) : null;
 
+    const picks = usePickList(rows, query, setQuery);
+    const { open } = picks;
+
     const show = () => {
-        const el = list.current!;
+        const isWide = from === "checkpoints" || names.some((n) => n.length > 40);
 
-        if (el.matches(":popover-open")) {
-            return el.hidePopover();
-        }
-
-        placeList(button.current!, el, from === "checkpoints" || names.some((n) => n.length > 40) ? 580 : 320);
-        setQuery("");
-        setAt(Math.max(0, rows.findIndex(chosen)));
-        el.showPopover();
-        el.querySelector("input")?.focus();
+        picks.toggle(isWide ? 580 : 320, rows.findIndex(chosen));
     };
-
-    useEffect(() => {
-        if (open) {
-            list.current!.querySelector(`[data-at="${at}"]`)?.scrollIntoView({ block: "nearest" });
-        }
-    }, [at, open]);
 
     const choose = (row?: NameRow) => {
         if (!row) {
             return;
         }
 
-        list.current!.hidePopover();
-        button.current!.focus();
+        picks.close();
 
         if (row.value !== value) {
             onSave(row.value);
@@ -116,13 +98,13 @@ export function NamePicker({
         <span
             className="name-picker"
             onClick={(e) => {
-                if (!button.current!.contains(e.target as Node)) {
+                if (!picks.button.current!.contains(e.target as Node)) {
                     e.preventDefault();
                 } /* The label around it would press the button. */
             }}
         >
             <button
-                ref={button}
+                ref={picks.button}
                 type="button"
                 className={value ? "" : "empty"}
                 aria-label={`${label}: ${text ?? (value || empty || "Not chosen")}`}
@@ -143,37 +125,20 @@ export function NamePicker({
                     ))}
                 <Icon name="down" size={13} />
             </button>
-            <div ref={list} popover="auto" className="model-list" onToggle={(e) => setOpen(e.newState === "open")}>
+            <div
+                ref={picks.list}
+                popover="auto"
+                className="model-list"
+                onToggle={(e) => picks.setOpen(e.newState === "open")}
+            >
                 <input
-                    type="search"
+                    {...picks.search(choose)}
                     className="model-search"
-                    role="combobox"
                     aria-label={`Search ${label}`}
-                    aria-expanded
-                    aria-controls={id}
-                    aria-activedescendant={rows[at] ? `${id}-${at}` : undefined}
                     spellCheck={false}
                     placeholder={pick ? "Search" : "Search, or type a name"}
-                    value={query}
-                    onChange={(e) => {
-                        setQuery(e.target.value);
-                        setAt(0);
-                    }}
-                    onKeyDown={(e) => {
-                        const to = { ArrowDown: at + 1, ArrowUp: at - 1 }[e.key];
-
-                        if (to !== undefined) {
-                            setAt((to + rows.length) % Math.max(1, rows.length));
-                        } else if (e.key === "Enter") {
-                            choose(rows[at]);
-                        } else {
-                            return;
-                        }
-
-                        e.preventDefault();
-                    }}
                 />
-                <div role="listbox" id={id} aria-label={label}>
+                <div role="listbox" id={picks.id} aria-label={label}>
                     {open &&
                         rows.map((r, i) => {
                             const inside =
@@ -182,15 +147,7 @@ export function NamePicker({
                             return (
                                 <div key={`${r.group}\n${r.value}`} role="presentation">
                                     {r.group && r.group !== rows[i - 1]?.group && <h4>{r.group}</h4>}
-                                    <div
-                                        id={`${id}-${i}`}
-                                        data-at={i}
-                                        role="option"
-                                        aria-selected={chosen(r)}
-                                        className={i === at ? "at" : ""}
-                                        onPointerMove={() => i !== at && setAt(i)}
-                                        onClick={() => choose(r)}
-                                    >
+                                    <div {...picks.option(i, chosen(r))} onClick={() => choose(r)}>
                                         <span>
                                             <span>{r.name}</span>
                                             {(inside || r.hash) && (

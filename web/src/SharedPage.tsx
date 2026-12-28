@@ -18,6 +18,7 @@ import { standIn, unlockWith, watch, type Locked } from "./sealed";
 import type { Message } from "./types";
 import { IconButton, Picture, useMedia } from "./ui";
 import { SignIn } from "./Users";
+import { NOT_OPENED, openInTab, webAddress } from "./webLink";
 
 /** A chat or a file as its owner chose to show it, see server/copies.py. What they left out is not in here. */
 export type Copy = {
@@ -342,18 +343,12 @@ function SharedChat({
             notify: onNotice,
             goToCard: (about) => goToCard(about, () => {}),
             openLink: (url) => {
-                let target: URL | null = null;
+                const address = webAddress(url);
 
-                try {
-                    target = new URL(url);
-                } catch {
-                    /* handled below */
-                }
-
-                if (target && /^https?:$/.test(target.protocol)) {
-                    window.open(target.href, "_blank", "noopener,noreferrer");
+                if (address) {
+                    openInTab(address);
                 } else {
-                    onNotice("This link was not opened. Only web addresses are allowed.");
+                    onNotice(NOT_OPENED);
                 }
             }
         };

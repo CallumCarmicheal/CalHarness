@@ -87,7 +87,8 @@ export async function download(path: string, body: unknown, name: string): Promi
     );
 }
 
-function saveBlob(blob: Blob, name: string) {
+/** Gives the browser a file to save. */
+export function saveBlob(blob: Blob, name: string) {
     const link = document.createElement("a");
 
     link.href = URL.createObjectURL(blob);

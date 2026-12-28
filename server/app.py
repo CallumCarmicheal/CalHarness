@@ -791,11 +791,7 @@ class Api:
         self.agent.publish(chat_id, {"type": "deleted"})
 
     async def _next_request(self, chat_id: str):
-        def read(c):
-            chat = store.get_chat(c, chat_id)
-            return store.settings_for(c, chat_id), chat, store.path_to(c, chat["active_leaf_id"])
-
-        settings, chat, path = await self.db.run(read)
+        settings, chat, path = await self.db.run(store.open_branch, chat_id)
         used = next((m["model"] for m in reversed(path) if m["model"]), None)
         if model := chat["model"] or settings["default_model"] or used or "":
             with suppress(LLMError):  # None is loaded, so it stays the one from before.

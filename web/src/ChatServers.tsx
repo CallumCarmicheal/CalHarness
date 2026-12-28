@@ -4,6 +4,12 @@ import { IconButton } from "./ui";
 
 const NAMES: Record<Policy, string> = { allow: "Allowed", ask: "Ask first", deny: "Off" };
 
+const POLICIES = Object.entries(NAMES).map(([id, name]) => (
+    <option key={id} value={id}>
+        {name}
+    </option>
+));
+
 /** Which tools the open chat uses: a switch for each server or plugin, and a choice for each tool below it. */
 export function ChatServers({
     chat,
@@ -119,11 +125,7 @@ export function ChatServers({
                                                 </option>
                                             )}
                                             <option value="">As in general</option>
-                                            {Object.entries(NAMES).map(([id, name]) => (
-                                                <option key={id} value={id}>
-                                                    {name}
-                                                </option>
-                                            ))}
+                                            {POLICIES}
                                         </select>
                                     </li>
                                 )}
@@ -137,11 +139,7 @@ export function ChatServers({
                                             onChange={(e) => choose(s.id, [t.name], e.target.value as Policy | "")}
                                         >
                                             <option value="">General: {NAMES[t.policy as Policy] ?? t.policy}</option>
-                                            {Object.entries(NAMES).map(([id, name]) => (
-                                                <option key={id} value={id}>
-                                                    {name}
-                                                </option>
-                                            ))}
+                                            {POLICIES}
                                         </select>
                                     </li>
                                 ))}

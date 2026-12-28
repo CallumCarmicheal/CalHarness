@@ -1301,15 +1301,104 @@ export default function components({
         );
     }
 
+    const MAX_SEED = 4294967295;
     const LAST = "forge.preset"; // The one picked last in this browser goes on for the next prompts.
 
-    const lastPick = () => {
+    const LAST_EDIT = "forge.edit"; // The same for edits.
+
+    const recall = (key) => {
         try {
-            return localStorage.getItem(LAST);
+            return localStorage.getItem(key);
         } catch {
             return null;
         }
     };
+
+    const remember = (key, id) => {
+        try {
+            localStorage.setItem(key, id);
+        } catch {
+            /* Then only here. */
+        }
+    };
+
+    /** The seed of a card. Empty is another one each time, and the one of the last picture can be kept. */
+    const Seed = ({ title, why, empty, value, last, whyKeep = "", disabled, onChange }) =>
+        h(
+            "span",
+            { className: "forge-seed" },
+            h(
+                "label",
+                { title: why },
+                "Seed",
+                h("input", {
+                    type: "text",
+                    inputMode: "numeric",
+                    "aria-label": `Seed for ${title}`,
+                    placeholder: empty,
+                    value,
+                    disabled,
+                    onChange: (e) => {
+                        const typed = e.target.value.replace(/\D/g, "").slice(0, 10);
+
+                        onChange(typed && String(Math.min(Number(typed), MAX_SEED)));
+                    }
+                })
+            ),
+            value !== ""
+                ? h(IconButton, {
+                      icon: "close",
+                      size: 13,
+                      label: "Back to a random seed",
+                      onClick: () => onChange("")
+                  })
+                : last !== undefined &&
+                      h(IconButton, {
+                          icon: "lock",
+                          size: 13,
+                          label: `Keep the last seed (${last})${whyKeep}`,
+                          "aria-label": "Keep the last seed",
+                          onClick: () => onChange(String(last))
+                      })
+        );
+
+    const PresetPick = ({ title, presets, none, value, disabled, onChange }) =>
+        h(
+            "select",
+            {
+                "aria-label": `Preset for ${title}`,
+                title: "Preset",
+                value,
+                disabled,
+                onChange: (e) => onChange(e.target.value)
+            },
+            presets.map((p) => h("option", { key: p.id, value: p.id }, p.name)),
+            none && h("option", { value: "" }, none)
+        );
+
+    /** The name of a card, which folds it like the button before it. */
+    const FoldTitle = ({ title, folded, onFold, children }) =>
+        h(
+            React.Fragment,
+            null,
+            h(IconButton, {
+                icon: folded ? "right" : "down",
+                size: 15,
+                label: `${folded ? "Unfold" : "Fold"} ${title}`,
+                "aria-expanded": !folded,
+                onClick: () => onFold(!folded)
+            }),
+            h("h4", { className: "forge-fold", onClick: () => onFold(!folded) }, title, children)
+        );
+
+    /** The words a set wants to change that are not in the text it starts from. */
+    const Missing = ({ texts, from }) =>
+        texts.length > 0 &&
+        h(
+            "p",
+            { className: "hint", role: "status" },
+            `${texts.map((t) => `“${t.slice(0, 80)}”`).join(" and ")} ${texts.length > 1 ? "do" : "does"} not stand in the ${from}, so nothing was changed for it.`
+        );
 
     /** The names Forge has, asked for once they are needed. Without them, those in the settings. */
     function useUpscalers(block, wanted) {
@@ -1334,7 +1423,6 @@ export default function components({
               );
     }
 
-    const LAST_EDIT = "forge.edit";
     const MOST = 4; // More pictures than that only confuse the models there are.
 
     /** The buttons that start something, the main one last. */
@@ -1420,14 +1508,7 @@ export default function components({
         const used = results.at(-1)?.data?.Preset;
         const by = (name) => able.find((p) => p.name === name)?.id;
 
-        let last = null;
-
-        try {
-            last = localStorage.getItem(LAST_EDIT);
-        } catch {
-            /* Then without. */
-        }
-
+        const last = recall(LAST_EDIT);
         const wanted = presetNamed(able, props.preset);
 
         const pick =
@@ -1567,20 +1648,7 @@ export default function components({
                 null,
                 within
                     ? h("h4", null, within.title)
-                    : h(IconButton, {
-                          icon: folded ? "right" : "down",
-                          size: 15,
-                          label: `${folded ? "Unfold" : "Fold"} ${title}`,
-                          "aria-expanded": !folded,
-                          onClick: () => setFolded(!folded)
-                      }),
-                !within &&
-                    h(
-                        "h4",
-                        { className: "forge-fold", onClick: () => setFolded(!folded) },
-                        title,
-                        title !== "Edit" && h("small", null, "Edit")
-                    ),
+                    : h(FoldTitle, { title, folded, onFold: setFolded }, title !== "Edit" && h("small", null, "Edit")),
                 !folded &&
                     ((own !== null && own !== written && written) ||
                         (ownTags && props.pictures?.length && ownTags.join() !== props.pictures.join())) &&
@@ -1608,12 +1676,7 @@ export default function components({
                     h(IconButton, { icon: "trash", size: 15, label: "Take this set out", onClick: within.remove }),
                 h(CopyButton, { label: "Copy the instruction", text: () => text })
             ),
-            within?.missing.length > 0 &&
-                h(
-                    "p",
-                    { className: "hint", role: "status" },
-                    `${within.missing.map((m) => `“${m.slice(0, 80)}”`).join(" and ")} ${within.missing.length > 1 ? "do" : "does"} not stand in the instruction, so nothing was changed for it.`
-                ),
+            within && h(Missing, { texts: within.missing, from: "instruction" }),
             !folded &&
                 h(
                     React.Fragment,
@@ -1904,42 +1967,15 @@ export default function components({
                                           )
                                       )
                                   ),
-                                  h(
-                                      "span",
-                                      { className: "forge-seed" },
-                                      h(
-                                          "label",
-                                          { title: "Another seed gives another try at the same change." },
-                                          "Seed",
-                                          h("input", {
-                                              type: "text",
-                                              inputMode: "numeric",
-                                              "aria-label": `Seed for ${title}`,
-                                              placeholder: "random",
-                                              value: seed,
-                                              disabled: block.live,
-                                              onChange: (e) => {
-                                                  const typed = e.target.value.replace(/\D/g, "").slice(0, 10);
-
-                                                  setSeed(typed && String(Math.min(Number(typed), 4294967295)));
-                                              }
-                                          })
-                                      ),
-                                      seed !== ""
-                                          ? h(IconButton, {
-                                                icon: "close",
-                                                size: 13,
-                                                label: "Back to a random seed",
-                                                onClick: () => setSeed("")
-                                            })
-                                          : lastSeed !== undefined &&
-                                                h(IconButton, {
-                                                    icon: "lock",
-                                                    size: 13,
-                                                    label: `Keep the last seed (${lastSeed})`,
-                                                    onClick: () => setSeed(String(lastSeed))
-                                                })
-                                  ),
+                                  h(Seed, {
+                                      title,
+                                      why: "Another seed gives another try at the same change.",
+                                      empty: "random",
+                                      value: seed,
+                                      last: lastSeed,
+                                      disabled: block.live,
+                                      onChange: setSeed
+                                  }),
                                   h(
                                       "label",
                                       { title: "Several tries, one after another, each with another seed" },
@@ -1962,25 +1998,16 @@ export default function components({
                               h(
                                   "footer",
                                   null,
-                                  h(
-                                      "select",
-                                      {
-                                          "aria-label": `Preset for ${title}`,
-                                          title: "Preset",
-                                          value: pick,
-                                          disabled: block.live,
-                                          onChange: (e) => {
-                                              setSaved(e.target.value);
-
-                                              try {
-                                                  localStorage.setItem(LAST_EDIT, e.target.value);
-                                              } catch {
-                                                  /* Then only here. */
-                                              }
-                                          }
-                                      },
-                                      able.map((p) => h("option", { key: p.id, value: p.id }, p.name))
-                                  ),
+                                  h(PresetPick, {
+                                      title,
+                                      presets: able,
+                                      value: pick,
+                                      disabled: block.live,
+                                      onChange: (id) => {
+                                          setSaved(id);
+                                          remember(LAST_EDIT, id);
+                                      }
+                                  }),
                                   within
                                       ? h(
                                             "button",
@@ -2017,7 +2044,7 @@ export default function components({
         const own = presets.find((p) => p.name === used)?.id ?? null;
 
         return (
-            [saved, presetNamed(presets, wanted), own, block.settings.default_preset || null, lastPick()].find(
+            [saved, presetNamed(presets, wanted), own, block.settings.default_preset || null, recall(LAST)].find(
                 (id) => id !== null && known(id)
             ) ??
             presets[0]?.id ??
@@ -2369,43 +2396,16 @@ export default function components({
             h(
                 "div",
                 { className: "forge-fields" },
-                h(
-                    "span",
-                    { className: "forge-seed" },
-                    h(
-                        "label",
-                        { title: "The same seed gives the same picture again, so you see what a change does." },
-                        "Seed",
-                        h("input", {
-                            type: "text",
-                            inputMode: "numeric",
-                            "aria-label": `Seed for ${title}`,
-                            placeholder: String(preset?.seed ?? "random"),
-                            value: seed,
-                            disabled: block.live,
-                            onChange: (e) => {
-                                const typed = e.target.value.replace(/\D/g, "").slice(0, 10);
-
-                                setSeed(typed && String(Math.min(Number(typed), 4294967295)));
-                            }
-                        })
-                    ),
-                    seed !== ""
-                        ? h(IconButton, {
-                              icon: "close",
-                              size: 13,
-                              label: "Back to a random seed",
-                              onClick: () => setSeed("")
-                          })
-                        : last !== undefined &&
-                              h(IconButton, {
-                                  icon: "lock",
-                                  size: 13,
-                                  label: `Keep the last seed (${last}), so the picture stays alike while you change the prompt or the preset`,
-                                  "aria-label": "Keep the last seed",
-                                  onClick: () => setSeed(String(last))
-                              })
-                ),
+                h(Seed, {
+                    title,
+                    why: "The same seed gives the same picture again, so you see what a change does.",
+                    empty: String(preset?.seed ?? "random"),
+                    value: seed,
+                    last,
+                    whyKeep: ", so the picture stays alike while you change the prompt or the preset",
+                    disabled: block.live,
+                    onChange: setSeed
+                }),
                 h(
                     "label",
                     {
@@ -2453,26 +2453,17 @@ export default function components({
 
         const ofPreset =
             presets.length > 0 &&
-            h(
-                "select",
-                {
-                    "aria-label": `Preset for ${title}`,
-                    title: "Preset",
-                    value: pick,
-                    disabled: block.live,
-                    onChange: (e) => {
-                        setSaved(e.target.value);
-
-                        try {
-                            localStorage.setItem(LAST, e.target.value);
-                        } catch {
-                            /* Then only here. */
-                        }
-                    }
-                },
-                presets.map((p) => h("option", { key: p.id, value: p.id }, p.name)),
-                h("option", { value: "" }, "No preset")
-            );
+            h(PresetPick, {
+                title,
+                presets,
+                none: "No preset",
+                value: pick,
+                disabled: block.live,
+                onChange: (id) => {
+                    setSaved(id);
+                    remember(LAST, id);
+                }
+            });
 
         const differs = among?.own.includes(title);
         const [first, ...rest] = actions.filter((a) => a.attach !== "reference");
@@ -2733,27 +2724,18 @@ export default function components({
                     }),
                 within
                     ? h("h4", null, within.title)
-                    : h(IconButton, {
-                          icon: folded ? "right" : "down",
-                          size: 15,
-                          label: `${folded ? "Unfold" : "Fold"} ${title}`,
-                          "aria-expanded": !folded,
-                          onClick: () => setFolded(!folded)
-                      }),
-                !within &&
-                    h(
-                        "h4",
-                        { className: "forge-fold", onClick: () => setFolded(!folded) },
-                        title,
-                        id &&
-                            h(
-                                "small",
-                                {
-                                    title: "Under this name the model finds this prompt again, also much later in the chat"
-                                },
-                                id
-                            )
-                    ),
+                    : h(
+                          FoldTitle,
+                          { title, folded, onFold: setFolded },
+                          id &&
+                              h(
+                                  "small",
+                                  {
+                                      title: "Under this name the model finds this prompt again, also much later in the chat"
+                                  },
+                                  id
+                              )
+                      ),
                 !folded &&
                     edited &&
                     h(IconButton, {
@@ -2802,12 +2784,7 @@ export default function components({
                     h(IconButton, { icon: "trash", size: 15, label: "Take this set out", onClick: within.remove }),
                 h(CopyButton, { label: "Copy the prompt", text: () => text })
             ),
-            within?.missing.length > 0 &&
-                h(
-                    "p",
-                    { className: "hint", role: "status" },
-                    `${within.missing.map((m) => `“${m.slice(0, 80)}”`).join(" and ")} ${within.missing.length > 1 ? "do" : "does"} not stand in the prompt, so nothing was changed for it.`
-                ),
+            within && h(Missing, { texts: within.missing, from: "prompt" }),
             !folded &&
                 (writing
                     ? h(

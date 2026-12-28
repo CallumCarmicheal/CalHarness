@@ -131,6 +131,11 @@ export function Attachments({
 
     const made = files.find((f) => f.type === "image" && f.made);
 
+    const remove = (name: string | undefined, index: number) =>
+        onRemove && (
+            <IconButton icon="close" size={12} label={`Remove ${name || "image"}`} onClick={() => onRemove(index)} />
+        );
+
     return (
         <ul className="attachments" aria-label="Attached files">
             {files.map((file, i) =>
@@ -158,14 +163,7 @@ export function Attachments({
                                 Reference
                             </small>
                         )}
-                        {onRemove && (
-                            <IconButton
-                                icon="close"
-                                size={12}
-                                label={`Remove ${file.name || "image"}`}
-                                onClick={() => onRemove(i)}
-                            />
-                        )}
+                        {remove(file.name, i)}
                     </li>
                 ) : (
                     <li
@@ -246,14 +244,7 @@ export function Attachments({
                                 Put in the message
                             </button>
                         )}
-                        {onRemove && (
-                            <IconButton
-                                icon="close"
-                                size={12}
-                                label={`Remove ${file.name || "image"}`}
-                                onClick={() => onRemove(i)}
-                            />
-                        )}
+                        {remove(file.name, i)}
                     </li>
                 )
             )}

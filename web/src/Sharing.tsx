@@ -1,5 +1,6 @@
+import { useCopy } from "./hooks";
 import { copyText } from "./clipboard";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { api, download } from "./api";
 import { Icon } from "./icons";
 import { readAppearance } from "./appearance";
@@ -632,7 +633,7 @@ function LinkRow({
                     <a href={l.at_proxy} target="_blank" rel="noreferrer">
                         {l.at_proxy.replace(/^https?:\/\//, "")}
                     </a>
-                    <CopyPublic address={l.at_proxy} />
+                    <CopyWords text={l.at_proxy} className="copy-public" aria-label="Copy the public address" />
                     <button type="button" className="stop-public" disabled={busy} onClick={() => atProxy(false)}>
                         Close it there
                     </button>
@@ -644,7 +645,7 @@ function LinkRow({
                     <a href={l.public} target="_blank" rel="noreferrer">
                         {l.public.replace("https://", "")}
                     </a>
-                    <CopyPublic address={l.public} />
+                    <CopyWords text={l.public} className="copy-public" aria-label="Copy the public address" />
                     <button
                         type="button"
                         className="new-address"
@@ -685,58 +686,13 @@ function LinkRow({
     );
 }
 
-function CopyWords({ text, label }: { text: string; label: string }) {
-    const [copied, setCopied] = useState(false);
-
-    useEffect(() => {
-        if (copied) {
-            const timer = setTimeout(() => setCopied(false), 1500);
-
-            return () => clearTimeout(timer);
-        }
-    }, [copied]);
+function CopyWords({ text, label = "Copy", ...rest }: { text: string; label?: string } & ComponentProps<"button">) {
+    const { copied, copy } = useCopy();
 
     return (
-        <button
-            type="button"
-            onClick={() =>
-                void copyText(text).then(
-                    () => setCopied(true),
-                    () => {}
-                )
-            }
-        >
+        <button type="button" {...rest} onClick={() => copy(text)}>
             <Icon name={copied ? "check" : "copy"} size={14} />
             {copied ? "Copied" : label}
-        </button>
-    );
-}
-
-function CopyPublic({ address }: { address: string }) {
-    const [copied, setCopied] = useState(false);
-
-    useEffect(() => {
-        if (copied) {
-            const timer = setTimeout(() => setCopied(false), 1500);
-
-            return () => clearTimeout(timer);
-        }
-    }, [copied]);
-
-    return (
-        <button
-            type="button"
-            className="copy-public"
-            aria-label="Copy the public address"
-            onClick={() =>
-                void copyText(address).then(
-                    () => setCopied(true),
-                    () => {}
-                )
-            }
-        >
-            <Icon name={copied ? "check" : "copy"} size={14} />
-            {copied ? "Copied" : "Copy"}
         </button>
     );
 }

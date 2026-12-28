@@ -1,7 +1,7 @@
 import { useNames } from "./modelNames";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./icons";
-import { placeList } from "./placeList";
+import { usePickList } from "./pickList";
 import type { Model } from "./types";
 
 interface Row {
@@ -37,12 +37,7 @@ export function ModelPicker({
     /** Opens the list when it goes up. */
     ask?: number;
 }) {
-    const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");
-    const [at, setAt] = useState(0);
-    const button = useRef<HTMLButtonElement>(null);
-    const list = useRef<HTMLDivElement>(null);
-    const id = useId();
 
     const rows = useMemo(() => {
         const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -57,26 +52,14 @@ export function ModelPicker({
         return empty && !words.length ? [{ id: "", name: empty, detail: "", group: "" }, ...found] : found;
     }, [models, query, empty]);
 
+    const picks = usePickList(rows, query, setQuery);
+
     const show = () => {
-        const el = list.current!;
+        const chosen = rows.findIndex((r) => r.id === value);
 
-        if (el.matches(":popover-open")) {
-            return el.hidePopover();
+        if (picks.toggle(580, chosen)) {
+            onOpen?.();
         }
-
-        placeList(button.current!, el, 580);
-        setQuery("");
-
-        setAt(
-            Math.max(
-                0,
-                rows.findIndex((r) => r.id === value)
-            )
-        );
-
-        el.showPopover();
-        el.querySelector("input")?.focus();
-        onOpen?.();
     };
 
     const showNow = useRef(show);
@@ -84,24 +67,17 @@ export function ModelPicker({
     showNow.current = show;
 
     useEffect(() => {
-        if (ask && !list.current!.matches(":popover-open")) {
+        if (ask && !picks.list.current!.matches(":popover-open")) {
             showNow.current();
         }
     }, [ask]);
-
-    useEffect(() => {
-        if (open) {
-            list.current!.querySelector(`[data-at="${at}"]`)?.scrollIntoView({ block: "nearest" });
-        }
-    }, [at, open]);
 
     const choose = (row?: Row) => {
         if (!row) {
             return;
         }
 
-        list.current!.hidePopover();
-        button.current!.focus();
+        picks.close();
 
         if (row.id !== value) {
             onChange(row.id);
@@ -119,12 +95,12 @@ export function ModelPicker({
             data-tip={`Model\n${name}${current ? (current.loaded === false ? "\nNot loaded yet" : current.loaded ? "\nLoaded" : "") : ""}`}
         >
             <button
-                ref={button}
+                ref={picks.button}
                 type="button"
                 className={!value && !empty ? "unset" : ""}
                 aria-label={label && `${label}: ${name}`}
                 aria-haspopup="listbox"
-                aria-expanded={open}
+                aria-expanded={picks.open}
                 onClick={show}
             >
                 {current && <i className={current.loaded ? "on" : ""} />}
@@ -133,52 +109,18 @@ export function ModelPicker({
             </button>
             {/* In a label, a click in the list would press the button again and open it anew. */}
             <div
-                ref={list}
+                ref={picks.list}
                 popover="auto"
                 className="model-list"
                 onClick={(e) => e.preventDefault()}
-                onToggle={(e) => setOpen(e.newState === "open")}
+                onToggle={(e) => picks.setOpen(e.newState === "open")}
             >
-                <input
-                    type="search"
-                    role="combobox"
-                    aria-label="Search models"
-                    aria-expanded
-                    aria-controls={id}
-                    aria-activedescendant={rows[at] ? `${id}-${at}` : undefined}
-                    placeholder="Search models"
-                    value={query}
-                    onChange={(e) => {
-                        setQuery(e.target.value);
-                        setAt(0);
-                    }}
-                    onKeyDown={(e) => {
-                        const to = { ArrowDown: at + 1, ArrowUp: at - 1 }[e.key];
-
-                        if (to !== undefined) {
-                            setAt((to + rows.length) % Math.max(1, rows.length));
-                        } else if (e.key === "Enter") {
-                            choose(rows[at]);
-                        } else {
-                            return;
-                        }
-
-                        e.preventDefault();
-                    }}
-                />
-                <div role="listbox" id={id} aria-label="Models">
+                <input {...picks.search(choose)} aria-label="Search models" placeholder="Search models" />
+                <div role="listbox" id={picks.id} aria-label="Models">
                     {rows.map((r, i) => (
                         <div key={`${r.group}${r.id}`} role="presentation">
                             {r.group && r.group !== rows[i - 1]?.group && <h4>{r.group}</h4>}
-                            <div
-                                id={`${id}-${i}`}
-                                data-at={i}
-                                role="option"
-                                aria-selected={r.id === value}
-                                className={i === at ? "at" : ""}
-                                onPointerMove={() => i !== at && setAt(i)}
-                                onClick={() => choose(r)}
-                            >
+                            <div {...picks.option(i, r.id === value)} onClick={() => choose(r)}>
                                 {r.model && <i className={r.model.loaded ? "on" : ""} />}
                                 <span>
                                     <span>{r.name}</span>
@@ -203,7 +145,7 @@ export function ModelPicker({
                         type="button"
                         className="manage"
                         onClick={() => {
-                            list.current!.hidePopover();
+                            picks.list.current!.hidePopover();
                             onManage();
                         }}
                     >

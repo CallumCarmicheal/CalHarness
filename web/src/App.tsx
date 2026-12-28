@@ -95,6 +95,7 @@ import type {
 } from "./types";
 import { WholeContext } from "./Attachments";
 import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
+import { askToOpen, NOT_OPENED, webAddress } from "./webLink";
 import { ChatsContext } from "./ChatLinks";
 import { LibraryContext, LibraryView, showFolder } from "./LibraryView";
 import { loadNames, namesNow, rememberTitles } from "./named";
@@ -1020,27 +1021,13 @@ export function App() {
             share: (id, extra, shared) => void attempt(api("PATCH", `/messages/${id}/extras/${extra}`, { shared })),
             compose: composerText,
             openLink: (url) => {
-                let target: URL | null = null;
+                const address = webAddress(url);
 
-                try {
-                    target = new URL(url);
-                } catch {
-                    /* handled below */
+                if (!address) {
+                    return setNotice(`${NOT_OPENED.slice(0, -1)}: ${url || "(empty)"}`);
                 }
 
-                if (!target || !["http:", "https:"].includes(target.protocol)) {
-                    return setNotice(`This link was not opened. Only web addresses are allowed: ${url || "(empty)"}`);
-                }
-
-                const { href, host } = target;
-
-                setConfirm({
-                    title: `Open ${host}?`,
-                    text: href,
-                    action: "Open",
-                    safe: true,
-                    run: () => void window.open(href, "_blank", "noopener,noreferrer")
-                });
+                setConfirm(askToOpen(address));
             },
             notify: setNotice
         }),

@@ -1,3 +1,4 @@
+import { useClosing } from "./hooks";
 import { useNames } from "./modelNames";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
@@ -35,36 +36,8 @@ export function AgentsDrop({
     children: ReactNode;
 }) {
     const box = useRef<HTMLElement>(null);
-    const close = useRef(onClose);
 
-    close.current = onClose;
-
-    useEffect(() => {
-        const asked = () => !!document.querySelector("dialog[open]"); // Such as whether to delete one.
-
-        const away = (e: PointerEvent) => {
-            const at = e.target as Element;
-
-            if (!asked() && !box.current?.contains(at) && !at.closest(".agents-button, .rail-menu")) {
-                close.current();
-            }
-        };
-
-        const key = (e: KeyboardEvent) => {
-            if (e.key === "Escape" && !asked()) {
-                e.stopPropagation();
-                close.current();
-            }
-        };
-
-        document.addEventListener("pointerdown", away);
-        document.addEventListener("keydown", key, true);
-
-        return () => {
-            document.removeEventListener("pointerdown", away);
-            document.removeEventListener("keydown", key, true);
-        };
-    }, []);
+    useClosing(true, box, onClose, { besides: ".agents-button, .rail-menu", focus: false });
 
     return (
         <section
