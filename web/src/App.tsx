@@ -48,7 +48,7 @@ import { ContextMenus, type MenuItem } from "./ContextMenu";
 import { ModelsDialog } from "./ModelsDialog";
 import { setAnswer, setServer, useServer } from "./server";
 import { TitleDialog } from "./TitleDialog";
-import { ChatView, MonitorSettings, SettingsGroups } from "./SettingsViews";
+import { ChatView, MonitorSettings, ServerNames, SettingsGroups } from "./SettingsViews";
 import { THEMES } from "./themes";
 import { setSystemCurrency } from "./money";
 import { AccessButton, ApprovalButton } from "./Access";
@@ -61,6 +61,7 @@ import { atLeast, otherUsers, signOut, switchUser, Unlock, useMe } from "./Users
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
 import { WebButton } from "./WebAccess";
+import { serverName } from "./serverName";
 import { QueueBar, QueuePanel } from "./QueueView";
 import { JumpMarks, titleOf } from "./JumpMarks";
 import { NotesLine, WritingNotes } from "./Notes";
@@ -75,7 +76,7 @@ import { Sidebar } from "./Sidebar";
 import { activePath, goesWith, plainText, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
 import { goToCard } from "./Quoted";
-import { foldAll, foldings } from "./foldAll";
+import { foldAll, foldedNow } from "./foldAll";
 import type {
     ContextPart,
     MarkPart,
@@ -829,12 +830,14 @@ export function App() {
     }, [sidebarOpen]);
 
     useEffect(() => {
+        const name = settings?.title ?? serverName();
+
         document.title = cover
-            ? `${cover === "admin" ? "Admin center" : cover === "workspaces" ? "Workspaces" : cover === "texts" ? "What the model is told" : cover === "pictures" ? "Pictures" : "Monitor"} · CalHarness`
+            ? `${cover === "admin" ? "Admin center" : cover === "workspaces" ? "Workspaces" : cover === "texts" ? "What the model is told" : cover === "pictures" ? "Pictures" : "Monitor"} · ${name}`
             : state
-              ? `${state.chat.title} · CalHarness`
-              : "CalHarness";
-    }, [state?.chat.title, state === null, cover]);
+              ? `${state.chat.title} · ${name}`
+              : name;
+    }, [state?.chat.title, state === null, cover, settings?.title]);
 
     useEffect(() => {
         if (!notice) {
@@ -2920,24 +2923,40 @@ export function App() {
                 : []),
             ...(chat ? ((chatPlugins ?? plugins)?.plugins ?? []) : [])
                 .filter((p) => p.enabled && p.ready && p.ui?.folding)
-                .flatMap((p) => {
+                .flatMap((p): Command[] => {
                     const there = path.some(
                         (m) =>
                             m.extras?.some((e) => e.plugin === p.id) ||
                             p.ui!.views.some((v) => JSON.stringify(m.parts).includes(v))
                     );
 
-                    return foldings(p.ui!.folding!).map((f): Command => ({
-                        id: `plugin ${p.id} ${f.id}`,
-                        group: "This chat",
-                        title: f.title,
-                        hint: p.name,
-                        words: "collapse expand close open hide prompts images",
-                        icon: f.id.includes("pictures") ? "picture" : "layers",
-                        quiet: true,
-                        off: there ? undefined : "There are none in this chat",
-                        run: inChat(() => foldAll(chatId!, p.id, f.to))
-                    }));
+                    return [
+                        {
+                            id: `plugin ${p.id} folding`,
+                            group: "This chat",
+                            title: `${p.ui!.folding!}: Change visibility`,
+                            hint: p.name,
+                            words: "fold unfold collapse expand close open hide show all only prompts pictures images",
+                            icon: "layers",
+                            quiet: true,
+                            off: there ? undefined : "There are none in this chat",
+                            form: {
+                                fields: () => [
+                                    {
+                                        id: "blocks",
+                                        label: "Collapse prompts",
+                                        value: foldedNow(chatId!, p.id, "blocks")
+                                    },
+                                    {
+                                        id: "pictures",
+                                        label: "Collapse pictures",
+                                        value: foldedNow(chatId!, p.id, "pictures")
+                                    }
+                                ],
+                                run: (to) => inChat(() => foldAll(chatId!, p.id, to))()
+                            }
+                        }
+                    ];
                 }),
             ...((chatPlugins ?? plugins)?.plugins ?? [])
                 .filter((p) => p.enabled && p.ready)
@@ -4462,6 +4481,7 @@ export function App() {
                                                 onLook={() => {}}
                                             />
                                             <AppearanceGroups look={look} onChange={() => {}} />
+                                            <ServerNames settings={settings} onSave={() => {}} />
                                             <MonitorSettings settings={settings} onSave={() => {}} />
                                             <PluginGroups list={plugins} onList={() => {}} />
                                         </>

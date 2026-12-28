@@ -191,7 +191,7 @@
         {"key": "clip_skip", "group": "Model", "label": "Clip skip", "type": "number", "min": 1, "max": 12, "step": 1, "whole": true, "only": {"kind": ["SD 1.5"]}, "empty": "As in Forge"},
         {"key": "refiner", "group": "Model", "label": "Refiner", "type": "text", "from": "checkpoints", "only": {"kind": ["", "SDXL", "Wan 2.2"]}, "empty": "None", "hint": "A second checkpoint that finishes the picture. For Wan 2.2, the low noise one."},
         {"key": "refiner_at", "group": "Model", "label": "Switch at", "type": "number", "min": 0.01, "max": 1, "step": 0.005, "only": {"kind": ["", "SDXL", "Wan 2.2"]}, "empty": "0.875", "hint": "The noise left by then."},
-        {"key": "positive", "group": "Prompts", "label": "Positive", "type": "long", "general": "prefix", "hint": "Goes before the prompt, or around it: {prompt} marks the place."},
+        {"key": "positive", "group": "Prompts", "label": "Positive", "type": "long", "general": "prefix", "load": "Load the prompt of the picture", "hint": "Goes before the prompt, or around it: {prompt} marks the place."},
         {"key": "negative", "group": "Prompts", "label": "Negative", "type": "long", "general": "negative", "hint": "The model can add to it, or replace it if you ask for that."},
         {"key": "width", "group": "Image", "label": "Width", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true, "general": "width"},
         {"key": "height", "group": "Image", "label": "Height", "type": "number", "min": 64, "max": 4096, "step": 64, "whole": true, "general": "height"},

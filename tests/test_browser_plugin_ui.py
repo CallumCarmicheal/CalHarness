@@ -572,7 +572,21 @@ def test_presets_in_the_settings(page, client, forge_on, tmp_path):
     expect(box.get_by_role("region", name="made")).to_be_visible()
     page.wait_for_timeout(400)
     made = client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"][-1]
-    assert made["negative"] == "lowres, text,\nblurry" and "positive" not in made
+    assert made["negative"] == "lowres, text,\nblurry" and not {"positive", "offers"} & set(made)
+    # Its prompt is only offered, to be edited into one for all pictures.
+    entry = box.get_by_role("region", name="made")
+    load, positive = entry.get_by_role("button", name="Load the prompt of the picture"), entry.get_by_label("Positive")
+    load.scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "forge-load-prompt.png")
+    load.click()
+    expect(positive).to_have_value("a cat")
+    expect(load).to_have_count(0)
+    positive.fill("a cat, {prompt}")
+    positive.press("Tab")
+    page.wait_for_timeout(400)
+    assert client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"][-1]["positive"] == "a cat, {prompt}"
+    positive.fill("")
+    positive.press("Tab")
     box.get_by_role("button", name="Copy made").click()
     box.get_by_role("button", name="Delete made", exact=True).click()
     box.get_by_role("button", name="Undo").click()

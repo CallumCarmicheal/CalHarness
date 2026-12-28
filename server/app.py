@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import html
 import json
 import logging
 import os
@@ -75,7 +76,7 @@ from . import (
 )
 from .agent import Agent, Busy
 from .cards import Cards, TooMuch
-from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config, about_start, listening
+from .config import DEFAULT_SETTINGS, NAME, ROOT, USER_LEVEL, Config, about_start, listening
 from .db import Database, unsaved
 from .describing import Describer
 from .hardware import currency
@@ -496,6 +497,11 @@ class Api:
             raise HTTPException(400, "The price must be from 0 to 1,000")
         if not re.fullmatch(r"([A-Z]{3})?", str(body.get("energy_currency", ""))):
             raise HTTPException(400, "A currency is three letters, such as EUR")
+        for key in ("title", "public_title"):
+            if isinstance(name := body.get(key), str):
+                body[key] = name = " ".join(name.split()) or NAME
+                if len(name) > 80:
+                    raise HTTPException(400, "A title has at most 80 characters")
         check_settings(body)
         for key, value in (body.get("sampling") or {}).items() if isinstance(body.get("sampling"), dict) else ():
             if (
@@ -2608,9 +2614,13 @@ class Api:
         page = self.config.web_dir / "index.html"
         if not page.exists():
             return HTMLResponse("<h1>The web build is missing</h1><p>Run <code>pnpm build</code> in web/.</p>", 500)
-        settings = await self.db.run(store.get_settings, who.id if (who := users.current()) else None)
-        return FileResponse(
-            page,
+        who = users.current()
+        settings, title = await self.db.run(
+            lambda c: (store.get_settings(c, who.id if who else None), store.title(c, who is not None))
+        )
+        text = await asyncio.to_thread(page.read_text, "utf-8")
+        return HTMLResponse(
+            text.replace("<title>CalHarness</title>", f"<title>{html.escape(title)}</title>", 1),
             headers={
                 "Content-Security-Policy": content_security_policy(settings["load_remote_images"]),
                 "Cache-Control": "no-cache",

@@ -40,7 +40,13 @@ interface Step {
     title: string;
     list?: Command[];
     ask?: Command["ask"];
+    form?: { fields: { id: string; label: string; value: boolean }[]; run: (values: Record<string, boolean>) => void };
 }
+
+const APPLY = "form-apply";
+
+/** Whether it leads to another step. */
+const opens = (c: Command) => !!(c.list || c.ask || c.form);
 
 /** One box to find and do anything, like in VS Code: Ctrl+P for everything, Ctrl+Space for commands. The first character says what is searched. */
 export function Palette({
@@ -223,6 +229,23 @@ export function Palette({
             return [];
         }
 
+        if (step?.form) {
+            return [
+                {
+                    name: step.title,
+                    items: [
+                        ...step.form.fields.map((f): Command => ({
+                            id: `form ${f.id}`,
+                            group: "",
+                            title: f.label,
+                            on: f.value
+                        })),
+                        { id: APPLY, group: "", title: "Apply", icon: "check" as const, keys: "Ctrl+Enter" }
+                    ]
+                }
+            ];
+        }
+
         if (step) {
             return find(
                 step.list!.map((c) => ({ ...c, quiet: false })),
@@ -300,15 +323,42 @@ export function Palette({
         requestAnimationFrame(() => box.current?.select());
     };
 
-    const back = () => {
-        setSteps(steps.slice(0, -1));
-        setQuery(steps.length > 1 ? "" : start);
+    /** To the step with this number. 0 is the first list. */
+    const goTo = (n: number) => {
+        setSteps(steps.slice(0, n));
+        setQuery(n ? "" : start);
         setAt(0);
+        box.current!.focus();
+    };
+
+    const back = () => goTo(steps.length - 1);
+
+    const flip = (id: string) =>
+        setSteps([
+            ...steps.slice(0, -1),
+            {
+                ...step!,
+                form: {
+                    ...step!.form!,
+                    fields: step!.form!.fields.map((f) => (`form ${f.id}` === id ? { ...f, value: !f.value } : f))
+                }
+            }
+        ]);
+
+    const apply = () => {
+        const { fields, run } = step!.form!;
+
+        onClose();
+        run(Object.fromEntries(fields.map((f) => [f.id, f.value])));
     };
 
     const pick = (c: Command | undefined) => {
         if (!c || c.off) {
             return;
+        }
+
+        if (step?.form) {
+            return c.id === APPLY ? apply() : flip(c.id);
         }
 
         if (c.id === "mode-messages") {
@@ -335,6 +385,10 @@ export function Palette({
             return enter({ title: c.title, ask: c.ask });
         }
 
+        if (c.form) {
+            return enter({ title: c.title, form: { fields: c.form.fields(), run: c.form.run } });
+        }
+
         onClose();
         c.run?.();
     };
@@ -352,6 +406,14 @@ export function Palette({
             setAt(
                 Math.abs(move) === 1 ? (next + flat.length) % flat.length : Math.max(0, Math.min(flat.length - 1, next))
             );
+        } else if (step?.form && e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            apply();
+        } else if (step?.form && [" ", "ArrowLeft", "ArrowRight"].includes(e.key) && chosen && chosen.id !== APPLY) {
+            flip(chosen.id);
+        } else if (e.key === "ArrowRight" && !query && chosen && opens(chosen)) {
+            pick(chosen);
+        } else if (e.key === "ArrowLeft" && !query && steps.length) {
+            back();
         } else if (e.key === "Enter") {
             if (step?.ask) {
                 if (query.trim()) {
@@ -389,18 +451,32 @@ export function Palette({
             onMouseDown={(e) => e.target === e.currentTarget && onClose()}
         >
             <div className="palette-box">
-                <div className="palette-head">
-                    {steps.length ? (
-                        <button type="button" className="step" title="Back (Esc)" onClick={back}>
-                            <Icon name="left" size={14} />
-                            {step!.title}
+                {steps.length > 0 && (
+                    <nav className="palette-path" aria-label="Where you are">
+                        <button type="button" onClick={() => goTo(0)}>
+                            <Icon name="left" size={13} />
+                            All commands
                         </button>
-                    ) : (
-                        <Icon name="search" size={16} />
-                    )}
+                        {steps.map((s, i) => (
+                            <span key={i}>
+                                <Icon name="right" size={11} />
+                                <button
+                                    type="button"
+                                    aria-current={i === steps.length - 1 ? "page" : undefined}
+                                    onClick={() => goTo(i + 1)}
+                                >
+                                    {s.title}
+                                </button>
+                            </span>
+                        ))}
+                    </nav>
+                )}
+                <div className={`palette-head ${step?.form ? "away" : ""}`}>
+                    <Icon name={step?.ask ? "edit" : "search"} size={16} />
                     <input
                         ref={box}
                         value={query}
+                        readOnly={!!step?.form}
                         spellCheck={false}
                         role="combobox"
                         aria-label={step?.ask ? step.title : step ? step.title : "Find anything"}
@@ -428,6 +504,7 @@ export function Palette({
                                     id={c === chosen ? "palette-at" : undefined}
                                     role="option"
                                     aria-selected={c === chosen}
+                                    aria-checked={step?.form && c.on}
                                     aria-disabled={!!c.off}
                                     onPointerMove={() => c !== chosen && setAt(flat.indexOf(c))}
                                     onClick={() => pick(c)}
@@ -435,14 +512,25 @@ export function Palette({
                                     {c.icon && <Icon name={c.icon} size={15} />}
                                     <span>{c.title}</span>
                                     <small>{c.off ?? c.hint}</small>
-                                    {c.on !== undefined && <em className={c.on ? "on" : ""}>{c.on ? "On" : "Off"}</em>}
+                                    {c.on !== undefined &&
+                                        (step?.form ? (
+                                            <i className={`yes-no ${c.on ? "yes" : ""}`}>
+                                                <b>Yes</b>
+                                                <b>No</b>
+                                            </i>
+                                        ) : (
+                                            <em className={c.on ? "on" : ""}>{c.on ? "On" : "Off"}</em>
+                                        ))}
                                     {c.keys && <kbd>{c.keys}</kbd>}
+                                    {opens(c) && <Icon name="right" size={13} />}
                                 </div>
                             ))}
                         </div>
                     ))}
                 </div>
-                {step?.ask ? (
+                {step?.form ? (
+                    <p className="hint">Enter or space switches. Esc goes back.</p>
+                ) : step?.ask ? (
                     <p className="hint">Enter starts it. Esc goes back.</p>
                 ) : (
                     !flat.length && (

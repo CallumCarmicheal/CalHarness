@@ -182,6 +182,7 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | --- | --- |
 | Server: model server | `lmstudio_url` `lmstudio_token` `load_options` `model_rules` `load_by` |
 | Server: judge of tool calls | `judge_url` `judge_key` `judge_model` `judge_threshold` `judge_llm` `judge_rules` |
+| Server: what it is called | `title` `public_title` `titles_linked` |
 | Server: files and the computer | `image_folders` `web_engines` `web_searxng` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
 | Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
 | User, and each chat | `default_model` `system_prompt` `sampling` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
@@ -293,11 +294,15 @@ Each plugin that is on gets its own section; `group` on a setting in `plugin.jso
 
 At 720 px and less, the strip on the right becomes one menu in the top bar (`Rail`), and the chat list lies over the chat.
 
+## What the server is called
+`title` and `public_title`, both of the server. `store.title` decides which one somebody gets: the public one only if they are not signed in and `titles_linked` is off. It is written into index.html when it is served and comes with `GET /api/me`, so nobody who is not signed in ever receives the other one. In the page `serverName.ts` keeps it for what is drawn before the settings are there. A shared chat has its own title in the tab.
+
 ## Finding things: marks and the command palette
 
 - `JumpMarks.tsx` draws one mark per message at the left edge, or only the user's own when there are more than 34, or a sample of those.
   Pointing at them lists every message by its first line. It uses the stored path of the chat, not what is sent to the model.
 - `commands.ts` holds the ranking and the prefixes, `Palette.tsx` the box. Ctrl+P searches everything, Ctrl+Space or F1 starts with `>`. What acts on the open chat (`HERE`) comes first when its title or hint has the words, unless another title was typed in full.
+- A command can lead to another step: `list` gives more commands, `ask` wants a text, `form` has switches that count together at "Apply" (Ctrl+Enter). The steps stand above the box as a path, each to be clicked. Esc, or ← and Backspace in an empty box, goes one back; → goes in.
   `>` commands, `@` chats, `#` messages, `!` tools and servers, `:` settings, `?` the list of these.
 - **Messages are not in the search without a prefix.** On 60 chats of real prose "model" was in 35 messages and "settings" in 18, which would bury
   the commands of that name. The last line offers the same words with `#` instead.
@@ -835,7 +840,7 @@ back. The server only hands out the two files named in plugin.json, and only whi
   - **Edits** have them too: a set of `edit_image` or of a `forgeedit` block can have other `pictures`, words to `replace` in the instruction, or a whole `instruction`. `edits_of` and `editsOf` do it with `runs_of` and `runsOf`, and the card is the same `Sets`. `_planned_edits` checks all before anything starts.
     A call without `sets` and `count` goes the way of before (`_several`). Of edits started together, only those of the same picture count as its newer versions (`line` in `_set_of`).
 - **Folding all of them**: `foldAll.ts` keeps what was said for all blocks and all pictures of a plugin, by chat, in the page only. A block or its pictures ask `useTold` first and their own state second. A press writes down that this one has gone past the last order (`goOwnWay`). Plugins join in with `ui.folding` and `useFolded`.
-- "From a picture made with Forge" reads the text Forge writes into its files. The prompt is left out, since it belongs to that picture.
+- "From a picture made with Forge" reads the text Forge writes into its files. The prompt belongs to that picture, so `read` gives it back under `offers` and `EntryList` only shows a button below the field (`load` in plugin.json). Offers are never saved.
 
 ## Starting again
 

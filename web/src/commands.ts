@@ -20,6 +20,11 @@ export interface Command {
     run?: () => void;
     /** A second list. */
     list?: () => Command[];
+    /** Switches to set first, which count together once they are applied. */
+    form?: {
+        fields: () => { id: string; label: string; value: boolean }[];
+        run: (values: Record<string, boolean>) => void;
+    };
     /** Needs a text first. */
     ask?: {
         placeholder: string;

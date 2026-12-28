@@ -6,7 +6,7 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 ## Next
 Looked through against the code on 28 Dec 2026.
 
-**Handed over on 28 Dec 2026.** Web search is finished and in `main` (branches `accounts` and `main` are level). Nothing is half built. Go on with number 2. The rules are in [AGENTS.md](../AGENTS.md) and [WORKING.md](WORKING.md).
+**Handed over on 28 Dec 2026.** Web search, the title of the server, submenus in the command palette and the prompt of an imported picture are finished and in `main` (branches `accounts` and `main` are level). Nothing is half built. Go on with number 2. The rules are in [AGENTS.md](../AGENTS.md) and [WORKING.md](WORKING.md).
 
 The user chose this order on 28 Dec 2026, by what makes chatting better:
 

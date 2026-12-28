@@ -55,6 +55,12 @@ def get_settings(c: Conn, user: str | None = None) -> dict[str, Any]:
     return settings
 
 
+def title(c: Conn, signed_in: bool) -> str:
+    """What this server is called. Its own name is only for those who signed in, unless both are the same."""
+    settings = get_settings(c)
+    return settings["title" if signed_in or settings["titles_linked"] else "public_title"]
+
+
 def own_settings(c: Conn, user: str) -> dict[str, Any]:
     return {
         r["key"]: json.loads(r["value"])

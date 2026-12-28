@@ -1,15 +1,17 @@
 import { expect, test } from "vitest";
-import { foldAll, foldings, goOwnWay, toldFor } from "./foldAll";
+import { foldAll, foldedNow, goOwnWay, toldFor } from "./foldAll";
 
 const at = (what: "blocks" | "pictures", place = "m1 Fox", chat = "c") => toldFor(chat, "forge", what, place);
-const run = (id: string) => foldAll("c", "forge", foldings("Forge blocks").find((f) => f.id === id)!.to);
+const tell = (blocks: boolean, pictures: boolean) => foldAll("c", "forge", { blocks, pictures });
 
 test("all blocks fold, and their pictures can be opened alone", () => {
     expect(at("blocks")).toBe(null);
-    run("fold");
+    expect(foldedNow("c", "forge", "blocks")).toBe(false);
+    tell(true, true);
     expect([at("blocks"), at("pictures")]).toEqual([true, true]);
-    run("unfold-pictures");
+    tell(true, false);
     expect([at("blocks"), at("pictures")]).toEqual([true, false]);
+    expect([foldedNow("c", "forge", "blocks"), foldedNow("c", "forge", "pictures")]).toEqual([true, false]);
 
     expect([
         at("blocks", "m1 Fox", "another chat"),
@@ -19,11 +21,11 @@ test("all blocks fold, and their pictures can be opened alone", () => {
 });
 
 test("a press on one counts until all are told again", () => {
-    run("only-pictures");
+    tell(true, false);
     goOwnWay("c", "forge", "blocks", ["m1 Fox"]);
     expect([at("blocks"), at("blocks", "m2 Owl"), at("pictures")]).toEqual([null, true, false]);
-    run("fold");
+    tell(true, true);
     expect(at("blocks")).toBe(true);
-    run("unfold");
-    expect([at("blocks"), at("pictures")]).toEqual([false, null]); // Pictures as each was left.
+    tell(false, false);
+    expect([at("blocks"), at("pictures")]).toEqual([false, false]);
 });

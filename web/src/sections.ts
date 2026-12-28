@@ -194,6 +194,12 @@ export const SECTIONS: Record<string, SectionInfo[]> = {
     ],
     CalHarness: [
         {
+            title: "Name of this server",
+            icon: "edit",
+            words: "title rename public tab browser brand instance linked",
+            about: "What stands in the tab of the browser and above the sign-in."
+        },
+        {
             title: "Monitor",
             icon: "pulse",
             words: "gpu speed log",

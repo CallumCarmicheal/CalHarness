@@ -1266,6 +1266,41 @@ function ServerExtras({ log }: { log: boolean }) {
     );
 }
 
+export function ServerNames({
+    settings,
+    onSave
+}: {
+    settings: Settings;
+    onSave: (changes: Partial<Settings>) => void;
+}) {
+    const linked = settings.titles_linked;
+
+    return (
+        <Group title="Name of this server">
+            <Field label="Title" hint="In the tab of the browser, for everyone who is signed in.">
+                <Input maxLength={80} value={settings.title} onSave={(title) => onSave({ title })} />
+            </Field>
+            <Switch
+                label="Linked"
+                hint="Both titles are the same, so visitors see the title as well."
+                checked={linked}
+                onChange={(titles_linked) => onSave({ titles_linked })}
+            />
+            <Field
+                label="Public title"
+                hint="In the tab and above the sign-in, for everyone who is not signed in. A shared chat shows its own title."
+            >
+                <Input
+                    maxLength={80}
+                    disabled={linked}
+                    value={linked ? settings.title : settings.public_title}
+                    onSave={(public_title) => onSave({ public_title })}
+                />
+            </Field>
+        </Group>
+    );
+}
+
 export function MonitorSettings({
     settings,
     onSave
