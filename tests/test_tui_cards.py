@@ -5,7 +5,8 @@ from __future__ import annotations
 from textual.widgets import Input, TextArea
 
 from tui.box import Box
-from tui.cards import KEEP, Card, Row, number_in, stepped
+from tui.cards import Card
+from tui.forms import KEEP, Row, number_in, stepped
 from tui.fences import with_cards
 from tui.windows import Menu
 
