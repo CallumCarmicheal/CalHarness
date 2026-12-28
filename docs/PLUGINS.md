@@ -194,6 +194,7 @@ def press(view: View, action: str) -> Pressed:
 
 - `panel` runs after every change, on a thread and with a limit of 2 seconds. It only works something out: it starts, asks and writes nothing. `None` leaves the block as code.
 - `view.state` has what the user changed, by the names of `useSaved` in ui.js. Use the same names, and a change in one is there in the other. It can also come from the page, so check it.
+- `view.measure(tag)` gives width and height of a picture of the chat.
 - `press` works out what is made from `view`, and may be async. It returns jobs to start, changes to the card (`None` takes one away), text for the message box, settings to save (administrators only) or a note.
 - `as_text=True` for a number that ui.js keeps as text. `part` when several fields are kept together under one name.
 - All elements and fields are in `server/panels.py`, with what they are for in TUI-PLUGINS.md. `components` can be named too, but cards in visual replies are not read yet.

@@ -39,6 +39,17 @@ def scaled(source: Path | bytes, side: int) -> tuple[bytes, str]:
 
 
 @lru_cache(maxsize=32)
+@lru_cache(maxsize=2_000)
+def size_of(path: Path) -> tuple[int, int] | None:
+    """Width and height as it is shown, so with the turn a camera wrote into it. Reads only the start of the file. A stored picture never changes, its name comes from what is in it."""
+    try:
+        with Image.open(path) as image:
+            w, h = image.size
+            return (h, w) if image.getexif().get(0x0112, 1) in (5, 6, 7, 8) else (w, h)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return None
+
+
 def data_url(path: Path, side: int) -> str | None:
     """For a request. Files in the media folder never change, so the answer can be kept."""
     try:

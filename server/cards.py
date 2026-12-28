@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from . import panels, store, users
+from . import media, panels, pictures, store, users
 from .panels import Panel, Pressed, View, Wrong
 from .plugins import Plugin, PluginError, Plugins, PluginTools, blocks_in
 
@@ -76,14 +76,24 @@ class Cards:
 
     def _read(self, c, message_id: str) -> tuple[dict[str, Any], dict[str, Any], list[tuple[Card, View]]]:
         message = store.get_message(c, message_id)
-        chat, out, pictures = store.get_chat(c, message["chat_id"]), [], {}
+        chat, out, there = store.get_chat(c, message["chat_id"]), [], {}
         for card in self._cards(message, chat):
             plugin = card.plugin
-            if plugin.id not in pictures:
-                pictures[plugin.id] = PluginTools(self.plugins, plugin).read(c, chat["id"])[3]
+            if plugin.id not in there:
+                _, done, _, all_ = PluginTools(self.plugins, plugin).read(c, chat["id"])
+                own = {tag: e for e in done for tag in e["ids"]}
+                there[plugin.id] = [{**p, "run": own[p["tag"]]["tag"] if p["tag"] in own else p["tag"].partition(".")[0], "data": own[p["tag"]].get("data") or {} if p["tag"] in own else {}} for p in all_]
             made = [{**e, "source": e["source"].removeprefix(card.scope)} for e in message["extras"] or [] if e["plugin"] == plugin.id and str(e.get("source") or "").startswith(card.scope)]
-            out.append((card, View(card.label, card.text, panels.opened((message["form_state"] or {}).get(card.id)), self.plugins.values(plugin, chat), pictures[plugin.id], made, self.plugins.lists.get(plugin.id, {}))))
+            out.append((card, View(card.label, card.text, panels.opened((message["form_state"] or {}).get(card.id)), self.plugins.values(plugin, chat), there[plugin.id], made, self.plugins.lists.get(plugin.id, {}), measure=self._measure(there[plugin.id]))))
         return message, chat, out
+
+    def _measure(self, there: list[dict[str, Any]]) -> Callable[[str], tuple[int, int] | None]:
+        def measure(tag: str) -> tuple[int, int] | None:
+            url = next((p["url"] for p in there if p["tag"] == tag), "")
+            found = media.find(self.plugins.config.media_dir, url.removeprefix("/api/media/")) if url else None
+            return pictures.size_of(found[0]) if found else None
+
+        return measure
 
     async def _panel(self, card: Card, view: View) -> Panel | None:
         make = getattr(card.plugin.module, "panel", None)

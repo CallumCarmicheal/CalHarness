@@ -30,11 +30,12 @@ class View:
     text: str  # What stands in it, as the model wrote it.
     state: dict[str, Any]  # What the user changed, by the names of `useSaved`: {"Fox: seed": "42"}. Check it, it comes from outside.
     settings: dict[str, Any]  # As they count in this chat.
-    pictures: list[dict[str, Any]] = field(default_factory=list)  # Of the chat, as in Wish.pictures.
+    pictures: list[dict[str, Any]] = field(default_factory=list)  # Of the chat, as in Wish.pictures, each also with `run`, the id of the result it belongs to, and `data`, the facts of that if this plugin made it.
     made: list[dict[str, Any]] = field(default_factory=list)  # What this card started, oldest first, also what is running (`status`). `source` is as the card gave it.
     choices: dict[str, list[str]] = field(default_factory=dict)  # The last answer of `choices`, or {}. Never waited for.
     component: str = ""
     props: dict[str, Any] = field(default_factory=dict)
+    measure: Callable[[str], tuple[int, int] | None] = lambda tag: None  # Width and height of one of `pictures`, as it is shown.
     said: str = ""  # For `press`: what was typed for an action with `asks`.
     ask: Callable[[str, str], Awaitable[str]] | None = None  # For `press`: the model of the chat, beside the chat. The same as in `think`.
 
