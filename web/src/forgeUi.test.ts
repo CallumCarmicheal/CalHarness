@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 // The plugin is plain JavaScript, because the page loads it without a build.
 // @ts-ignore
-import { aboutRuns, byScale, combined, says, wished, cutRuns, changesBetween, editSize, filled, hiresOver, ownHires, isTags, kindOf, newWords, parse, parseEdit, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without, presetNamed, qualityAsked, changed, runsOf, editsOf, readEdit } from "../../plugins/forge/ui.js";
+import { aboutRuns, byScale, combined, says, wished, cutRuns, changesBetween, editSize, filled, filledParts, muchAlike, hiresOver, ownHires, isTags, kindOf, newWords, parse, parseEdit, piecesOf, sized, sizesFor, summary, typedSize, view, weigh, without, presetNamed, qualityAsked, changed, runsOf, editsOf, readEdit } from "../../plugins/forge/ui.js";
 // @ts-ignore
 import today from "../../tests/forge_today.json";
 // @ts-ignore
@@ -201,4 +201,10 @@ test("a choice of a mixer always shows in the prompt", () => {
   expect(filled("a {b}", { x: "{b}", b: "$x" })).toBe("a $x, {b}"); // What was picked is not read again.
   expect(filled("a redwood", { hair: "blue" }, { hair: ["red", "blue"] })).toBe("a redwood, blue");
   expect(filled("(1girl:1.2), {pose} <lora:ink:0.8>", { pose: "sitting" })).toBe("(1girl:1.2), sitting <lora:ink:0.8>");
+  expect(filledParts("a {b}, {b} c", { b: "x, y" })).toEqual([{ text: "a " }, { text: "x, y", name: "b" }, { text: ", " }, { text: "x, y", name: "b" }, { text: " c" }]);
+});
+
+test("one of several prompts is only compared with what is much alike", () => {
+  expect(muchAlike("a red car at night, wet street, neon", "a red car at night, dry street, neon")).toBe(true);
+  expect(muchAlike("a cool candy-apple red sports car parked on a wet city street at dusk, neon shop signs", "a red sports car, dark mountain road at night, headlight beams, starry sky, low angle")).toBe(false);
 });

@@ -161,9 +161,82 @@ def test_prompt_set_and_mixer(page, client, forge_on):
     expect(mixer.locator(".forge-text").first).to_have_text("portrait of a woman with silver hair, neon signs, film grain")
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "forge-mixer.png")
+    marks = mixer.locator(".forge-text").first.locator("mark")
+    expect(marks).to_have_text(["silver", "neon signs"])
+    colour = lambda of: of.evaluate("e => getComputedStyle(e).backgroundColor")  # noqa: E731
+    assert colour(marks.nth(0)) == colour(mixer.locator(".forge-option mark").nth(0)) == colour(mixer.get_by_role("radio", name="silver")) != colour(marks.nth(1))
     page.set_viewport_size({"width": 390, "height": 800})
     page.wait_for_timeout(400)
     page.screenshot(path=SHOTS / "forge-390.png")
+
+
+CAR = """root = Card([m])
+m = PromptMixer("Cool red car", "a red sports car, {paint}, {style} body kit, {wheels} wheels, {setting}, {lighting}, {camera_angle}, shallow depth of field, automotive photography", [a, b, c, d, e, f])
+a = PromptOption("paint", ["candy-apple red", "metallic red", "matte red", "deep maroon red"])
+b = PromptOption("style", ["stock sleek", "wide-body", "aero", "classic curves"])
+c = PromptOption("wheels", ["black alloy", "chrome", "gold", "dark graphite"])
+d = PromptOption("setting", ["city street at night", "mountain road at dusk, fog", "race track", "coastal cliff road"])
+e = PromptOption("lighting", ["neon signs reflecting", "golden hour sun", "headlight beams in darkness"])
+f = PromptOption("camera_angle", ["low front three-quarter view", "rear three-quarter view", "side profile from ground level"])"""
+
+
+def test_a_mixer_on_a_phone(page, client, forge_on):
+    page.emulate_media(color_scheme="dark")
+    visual(page, client, CAR)
+    mixer = page.get_by_role("region", name="Cool red car")
+    mixer.get_by_role("radio", name="mountain road at dusk, fog").click()
+    marks = mixer.locator(".forge-text").first.locator("mark")
+    assert "".join(marks.all_text_contents()) == "candy-apple redstock sleekblack alloymountain road at dusk, fogneon signs reflectinglow front three-quarter view"
+    row = mixer.get_by_role("radiogroup", name="camera_angle")
+    expect(row.locator("mark")).to_have_text("camera angle")
+    name, choice = row.locator("mark"), row.get_by_role("radio").first
+    assert name.bounding_box()["x"] + name.bounding_box()["width"] < choice.bounding_box()["x"]
+    page.wait_for_timeout(300)
+    mixer.screenshot(path=SHOTS / "forge-mixer-dark.png")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(400)
+    assert name.bounding_box()["y"] + name.bounding_box()["height"] < choice.bounding_box()["y"] and page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    mixer.screenshot(path=SHOTS / "forge-mixer-390.png")
+
+
+def test_several_prompts_share_their_settings(page, client, forge_on):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": PRESETS}})
+    fresh(page)
+    page.set_viewport_size({"width": 1500, "height": 1000})
+    visual(page, client, SUNSETS)
+    bar, card = page.get_by_role("region", name="For all prompts"), lambda name: page.get_by_role("region", name=name, exact=True)
+    expect(bar).to_contain_text("4 prompts")
+    # The cards are small, and what the bar says holds for each.
+    expect(page.locator(".forge-grid .forge-fields")).to_have_count(0)
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "forge-together.png")
+    bar.get_by_role("combobox", name="Preset for all prompts").select_option(label="Illustrious: Calicome")
+    bar.get_by_role("textbox", name="Seed for all prompts").fill("77")
+    # One gets settings of its own, and keeps them.
+    card("Sea").get_by_role("button", name="Settings only for Sea").click()
+    expect(card("Sea").get_by_role("textbox", name="Seed for Sea")).to_have_value("77")
+    card("Sea").get_by_role("textbox", name="Seed for Sea").fill("5")
+    expect(bar).to_contain_text("Sea has settings of its own.")
+    bar.get_by_role("textbox", name="Batches for all prompts").fill("2")
+    expect(card("Sea").get_by_role("textbox", name="Batches for Sea")).to_have_value("")
+    page.screenshot(path=SHOTS / "forge-together-own.png")
+    page.get_by_role("checkbox", name="Make Desert too").uncheck()
+    page.wait_for_timeout(600)
+    page.reload()
+    expect(bar.get_by_role("button", name="Generate 3 of 4")).to_be_visible()
+    asked = []
+    page.on("request", lambda r: asked.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/plugin") else None)
+    bar.get_by_role("button", name="Generate 3 of 4").click()
+    expect(bar.get_by_role("button", name="Generate 3 of 4")).to_be_enabled(timeout=20_000)
+    assert [(a["title"], a["data"]["preset"], a["data"]["seed"], a["data"].get("count")) for a in asked] == [("Sea", "b", 5, None), ("City", "b", 77, 2), ("Mountains", "b", 77, 2)]
+    assert len({a["data"]["press"]["id"] for a in asked}) == 1 and asked[0]["data"]["press"]["of"] == 3
+    bar.get_by_role("button", name="Same for all").click()
+    expect(bar.get_by_role("button", name="Same for all")).to_have_count(0)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(400)
+    bar.scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "forge-together-390.png")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def test_the_mixer_sends_what_was_picked(page, client, forge_on):

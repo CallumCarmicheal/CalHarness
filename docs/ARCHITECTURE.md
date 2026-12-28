@@ -814,6 +814,8 @@ back. The server only hands out the two files named in plugin.json, and only whi
 - **Seeds** are chosen by CalHarness and saved with the whole request before Forge gets it (`prepare`), just as Forge does it in `get_fixed_seed`: any number below 4294967294, whatever the prompt says. So a
   picture that was cut off can be made again. On the real Forge a second run was the same to the pixel with Anima, and once a little different with Illustrious (4 of 255 on average), which comes from the graphics card.
 - With a variation above 0, Forge keeps the seed for all pictures of a batch and counts up the variation seed instead.
+- `PromptSet`: `Together` in ui.js draws the settings of all its prompts once. It writes them into the saved settings of each card (`KEPT`), so there is no second place for them, and the terminal reads them as before.
+  What most cards have is shown and changed there, and a card that differs keeps its own. A prompt of a set is only compared with an earlier one of the same id or title that shares half of its words.
 - `n_iter` is "Batches" and `batch_size` "Batch size". Forge puts a grid before the pictures if there are several: `info.index_of_first_image` says so, and it is left out.
 - **Ids**: `<id>` names a prompt within its chat. A prompt is only compared with the latest earlier one of the same id. Without an id the title and the wording decide.
   The comparison only reads: an earlier card never changes. A card keeps showing the preset it was made with.

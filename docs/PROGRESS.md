@@ -249,3 +249,5 @@
 - [x] Large attached files: the model is told only of tools it has, no text falls off the list after a compaction, and a reply that reads more than fits makes notes in the middle and goes on (28 Dec 2026).
 - [x] Compressing pictures: a PNG becomes a JPG with its prompt kept, by hand for one, for all from the settings, or by itself after a day (off by default). Its address stays, so every chat, link and Library file goes on with it (28 Dec 2026). Only tried with drawn pictures.
 - [x] What is picked in a "mix a prompt" card of Forge always shows in the prompt, also when the model named a place differently from its option or left it out (28 Dec 2026). Before, such a choice did nothing.
+- [x] Several Forge prompts in one reply: size, quality, hires, seed and preset are there once for all, with "Generate all", ticks for which ones, and small cards that can have settings of their own (28 Dec 2026).
+- [x] In a "mix a prompt" card each option has a colour, at its name, at what is picked and at the words it fills. On a phone the names stand above their choices (28 Dec 2026).

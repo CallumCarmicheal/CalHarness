@@ -82,7 +82,6 @@
 .forge-text > [role="button"][aria-pressed="true"]:not(.gap) { color: var(--accent); }
 .forge-text > [aria-pressed="true"] [class^="is-"], .forge-negative .forge-text [class^="is-"] { color: inherit; }
 .forge-text > .break { padding: 0 6px; background: var(--hover); color: var(--muted); font: 600 0.8em/1.6 var(--code-font); }
-.forge-text.tags > .sentence { font-family: var(--font, inherit); font-size: 1.05em; }
 .forge-prompt ins { text-decoration: none; }
 .forge-prompt ins { text-decoration: underline 2px color-mix(in oklab, var(--accent) 60%, transparent); text-underline-offset: 4px; }
 .forge-prompt > .forge-gone { margin: 0; }
@@ -104,9 +103,41 @@
 .forge-set { display: grid; gap: 10px; }
 .forge-set > .link { justify-self: start; }
 .forge-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 12px; }
+/* What several prompts share, and each of them small. */
+.forge-together .forge-fields { margin-top: 0; }
+.forge-together > .hint, .forge-together > .forge-state { margin: 0 6px; }
+.forge-grid > .forge-prompt > header > input { flex: none; margin: 0 2px 0 6px; }
+.forge-prompt > .forge-small { margin-top: auto; }
+.forge-small > .icon-button.forge-differs { color: var(--accent); }
+.forge-small .forge-go { flex: none; align-items: center; }
+.forge-small .forge-go button:not(.icon-button) { flex: none; border-color: var(--line); color: var(--text); }
+.forge-prompt.left-out > .forge-texts { opacity: 0.55; }
 .forge-option { margin: 0 6px; display: flex; align-items: baseline; gap: 10px; }
 .forge-option > span { flex: none; width: 84px; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
 .forge-option > div { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Each option of a mixer has a colour, at its name, at what is picked and at the words it filled. */
+.forge-tone-0 { --fill: #3b82f6; }
+.forge-tone-1 { --fill: #f59e0b; }
+.forge-tone-2 { --fill: #a855f7; }
+.forge-tone-3 { --fill: #22c55e; }
+.forge-tone-4 { --fill: #ec4899; }
+.forge-tone-5 { --fill: #06b6d4; }
+.forge-tone-6 { --fill: #f97316; }
+.forge-tone-7 { --fill: #84cc16; }
+.forge-mix { display: grid; grid-template-columns: fit-content(170px) 1fr; gap: 8px 14px; margin: 0 6px; }
+.forge-mix > .forge-option { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; margin: 0; }
+.forge-mix > .forge-option > span { width: auto; }
+.forge-prompt mark { padding: 1px 5px; border-radius: 5px; background: color-mix(in oklab, var(--fill) 26%, transparent); color: var(--text); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* One value can be several phrases, and is one mark all the same. */
+.forge-text mark { padding-inline: 0; border-radius: 0; }
+.forge-text mark.first { padding-left: 3px; border-radius: 5px 0 0 5px; }
+.forge-text mark.last { padding-right: 3px; border-radius: 0 5px 5px 0; }
+.forge-text mark.first.last { border-radius: 5px; }
+.forge-mix .forge-chip[aria-checked="true"] { border-color: var(--fill); background: color-mix(in oklab, var(--fill) 26%, transparent); }
+@container (max-width: 560px) {
+  .forge-mix { grid-template-columns: 1fr; gap: 14px; }
+  .forge-mix > .forge-option { row-gap: 7px; }
+}
 .forge-go .forge-refer { flex: none; margin-left: -8px; padding: 5px 7px; }
 .forge-edit { --edit: #eab308; }
 .forge-edit h4 small::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--edit); vertical-align: middle; }
